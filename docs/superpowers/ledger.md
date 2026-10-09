@@ -106,8 +106,8 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | | |
 | --- | --- |
 | **estimate** (2026-10-05 ~09:30 EDT) | 21 tasks, ~6 waves, **5–7h** wall-clock including final review, no stalls |
-| actual | |
-| gap and cause | |
+| actual (2026-10-08) | **~5.0h wall-clock** from the spec commit (`6db4486`, 17:29 EDT) to the final gate (`e8c260a`, 22:31 EDT), one sitting. Build itself ~4.7h. 130 commits, 210 files, +21.1k/−3.4k. **27 planned tasks + 4 unplanned fix tasks** (m4 chat scroll C21, m4b/m5 C28, polish wave C33, final fix wave) + 3-way final review. Fix rounds: 14 tasks needed at least one (T1, T2, T5×2, T14, T15, T16, T20×2, T21, T22, T23, T24, T25, T7, T26). Stalls: one network outage (ENOTFOUND) stalled 4–5 agents ~1–1.5h. Tokens: not measured this run. |
+| gap and cause | **About 2h under the 6.5–7.5h estimate.** Causes: (1) maximum parallelism, up to 6 agents in separate worktrees, with merges and reviews overlapping the next wave; (2) Sonnet for most tasks, Opus only for the engine, security-sensitive and large pages; (3) the controller ran the browser gates mid-build and caught 4 regressions early (sheet animation, chat scroll, stale nav, missing redaction check), so the final review found no structural issues, only 1 Critical (a hotkey chord could allow a permission) fixed in one wave. Cost: many fix rounds (14 tasks), because the briefs were written before the code they depended on existed. |
 
 ### M4S security hardening
 

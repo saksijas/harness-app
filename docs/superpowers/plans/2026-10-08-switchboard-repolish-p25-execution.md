@@ -267,3 +267,33 @@ This record, the spec's "As built", the README dashboard section, the CHANGELOG 
 - A `telegram` origin value is reserved but unused (C25).
 - Remove at cleanup: `ActivityFeed.tsx`, `agents-panel.css`, the unrouted `Questions` component.
 - The live checklists the operator keeps for real devices (iOS keyboard, long-press drag) are not part of this build.
+
+
+## Final review, fix wave and gate (added at close)
+
+- **Final review:** three Opus reviewers by area (backend; frontend core; settings, e2e, docs) over `309364c..f902ca4`.
+  - **Critical B-C1:** the "g a" chord on Chat allowed the newest pending permission.
+  - **Important:** keys firing behind modals; a notice ending the working turn; the 24px toast Undo; `/api/overview` rebuilding the whole inbox on every poll; three README errors.
+- **One fix wave** (`7954f39..ffc53c1`, 18 commits) fixed every Critical, Important, pre-merge minor and safe delete, including:
+  - a single guarded hotkey path, with `QuestionCard` moved onto the registry;
+  - redaction in `steps.clean()`;
+  - the Telegram approval heads without run ids;
+  - a narrow needs-you count.
+- **Re-review:** Opus, all items addressed, no new breakage.
+- **Operator change merged into the PR** (`b3cb515`): Settings is one tab bar at every width; General became Access; `/settings` opens Agents & personas. The `rp_browser` artifact was regenerated for it (`e8c260a`).
+- **Final gate on `e8c260a`:**
+  - Python E2E: 185 passed. Python unit (fix wave): 6679 passed.
+  - ruff: clean.
+  - Vitest: 776 passed.
+  - Playwright: `e2e:rp`, `e2e`, `e2e:m4`, `e2e:m4l`, `e2e:m4b`, `e2e:m4r`, `e2e:m5` all pass.
+  - Tap-target failures: 0 on phone and desktop.
+- **Deferred, still open:**
+  - Done-today rows show only the role;
+  - crew quiet wording differs from Agents;
+  - Enter on a `<summary>` opens the item;
+  - parallel tool calls can end a snooze early;
+  - `messages.kind` is not an enum;
+  - the toast Undo size is only checked by a stylesheet test;
+  - `lib/format.ts` `ago` is dead code;
+  - "Start now" for queued tasks needs a server change (C16);
+  - `test_m4r_long_command` flaked once.
