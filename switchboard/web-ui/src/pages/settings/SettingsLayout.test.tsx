@@ -26,7 +26,7 @@ function api() {
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
     "GET /api/personas": () => json([]),
     "GET /api/executor": () => json(executorStatus()),
-    "GET /api/grants": () => json({ active: [], proposed: [] }),
+    "GET /api/grants": () => json({ active: [], proposed: [], roles: [], kinds: [], repos: ["app"] }), // repolish Task 23
     "GET /api/github": () => json({ configured: true, signed_in: false, login: null, fix: "x" }),
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
@@ -84,7 +84,7 @@ const CARDS: Record<string, string[]> = {
   connections: ["GitHub", "Linear"],
   repositories: ["Configured repositories"],
   agents: ["Personas", "Accounts"],
-  permissions: ["Permission grants"],
+  permissions: ["Permission presets", "Permission grants"], // repolish Task 23
   advanced: ["Workflow executor"],
 };
 
