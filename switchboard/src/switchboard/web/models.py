@@ -120,6 +120,7 @@ class MessageOut(BaseModel):
     text: str
     question_id: str | None
     created_at: str
+    kind: str | None = None  # repolish Task 18: "notice" or null (chat)
 
 
 class InboxOut(BaseModel):
@@ -213,6 +214,9 @@ class ActiveRunOut(RunOut):
     title: str
     latest: EventOut | None  # newest assistant text or tool call
     pending_question_id: str | None
+    # repolish Task 16: the heartbeat's silence, for "Quiet for N min".
+    minutes_since_output: int | None = None
+    # end repolish Task 16
 
     # repolish Task 3
     @computed_field
@@ -664,6 +668,16 @@ class DeliveredOut(BaseModel):
     pr: PrOut
     workflow_id: str | None = None
     delivered_at: str | None = None
+    # repolish Task 19: the chat's delivery card ("PR ready: {short title}",
+    # "Closed" once the task is done or cancelled).
+    task_status: str | None = None
+
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 19
 
 
 class RefusedStartOut(BaseModel):

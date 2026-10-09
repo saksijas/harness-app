@@ -14,9 +14,23 @@ type Choice = "grant" | "hour" | "no";
 const KEY = ["grants"] as const;
 const LABELS: Record<Choice, string> = { grant: "Grant", hour: "Grant for 1 hour", no: "No" };
 
+// repolish Task 23: shared with the preset picker, plus plain-word labels.
+export const GRANTS_KEY = KEY;
+export const ROLE_WORDS: Record<string, string> = {
+  planner: "Planner", builder: "Builder", reviewer: "Reviewer", stack_reviewer: "Stack reviewer", manual: "Manual",
+};
+export const KIND_WORDS: Record<string, string> = {
+  read: "Read files", edit_in_worktree: "Edit files", bash_read: "Run read-only commands",
+  bash: "Run any command", other_tool: "Other tools",
+};
+// end repolish Task 23
+
 function useGrants() {
   return useQuery({ queryKey: KEY, queryFn: () => unwrap(api.GET("/api/grants")), retry: false });
 }
+// repolish Task 23: the picker shares the grants query.
+export { useGrants };
+// end repolish Task 23
 
 function useGrantActions() {
   const client = useQueryClient();
@@ -145,7 +159,7 @@ export function PermissionGrants() {
             {data.roles.map((r) => (
               <label key={r}>
                 <input type="checkbox" checked={roles.includes(r)} onChange={() => toggle(roles, setRoles, r)} />{" "}
-                {r}
+                {ROLE_WORDS[r] ?? r}{/* repolish Task 23 */}
               </label>
             ))}
           </fieldset>
@@ -154,7 +168,7 @@ export function PermissionGrants() {
             {data.kinds.map((k) => (
               <label key={k}>
                 <input type="checkbox" checked={kinds.includes(k)} onChange={() => toggle(kinds, setKinds, k)} />{" "}
-                {k}
+                {KIND_WORDS[k] ?? k}{/* repolish Task 23 */}
               </label>
             ))}
           </fieldset>

@@ -45,7 +45,7 @@ export function ChatSearch({
               <button type="button" onClick={() => onPick(hit.key, hit.at)}>
                 <span>
                   <span className="muted small">
-                    {hit.sender === "mine" ? "You" : "Orchestrator"} · {dayKey(hit.at)} {clock(hit.at)}
+                    {hit.sender === "mine" ? "You" : hit.sender === "notice" ? "Notice" : "Orchestrator"} · {dayKey(hit.at)} {clock(hit.at)}
                   </span>
                   <br />
                   {hit.before}

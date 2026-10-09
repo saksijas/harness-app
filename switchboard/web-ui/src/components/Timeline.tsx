@@ -46,7 +46,19 @@ function Single({ e, live }: { e: ApiEvent; live: boolean }) {
   );
 }
 
-export function Timeline({ events, live, rawDefault }: { events: ApiEvent[]; live: boolean; rawDefault?: boolean }) {
+// repolish Task 11: `label` names the lists (the run page's is "Activity").
+export function Timeline({
+  events,
+  live,
+  rawDefault,
+  label,
+}: {
+  events: ApiEvent[];
+  live: boolean;
+  rawDefault?: boolean;
+  label?: string;
+}) {
+  // end repolish Task 11
   const [raw, setRaw] = useState(() => readRaw() || !!rawDefault);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const { entries, hidden } = groupSteps(events, { live });
@@ -60,7 +72,7 @@ export function Timeline({ events, live, rawDefault }: { events: ApiEvent[]; liv
         <input type="checkbox" role="switch" checked={raw} onChange={toggleRaw} /> Show raw log
       </label>
       {raw ? (
-        <ol className="raw-log">
+        <ol className="raw-log" aria-label={label} /* repolish Task 11 */>
           {events.map((e) => (
             <li key={e.id}>
               <code>
@@ -70,7 +82,7 @@ export function Timeline({ events, live, rawDefault }: { events: ApiEvent[]; liv
           ))}
         </ol>
       ) : (
-        <ol className="tl-list">
+        <ol className="tl-list" aria-label={label} /* repolish Task 11 */>
           {entries.map((en, i) => {
             const isLast = i === entries.length - 1;
             if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} />;

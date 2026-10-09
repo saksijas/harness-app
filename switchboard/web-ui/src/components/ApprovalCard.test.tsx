@@ -119,17 +119,21 @@ test("a refused Always allow shows the reason", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("no grant may cover this request");
 });
 
+// repolish Task 19: the collapsed line is the frame's ("You allowed this ·
+// 2:14 PM"); Core's auto-allow line is kept as Core wrote it.
 test.each([
-  ["allowed", "Allowed by you · 14:02"],
-  ["auto", "Auto-allowed by grant: reading code for Planner runs on app"],
-  ["denied", "Denied by you · 14:03"],
-])("an answered card (%s) is one line with no buttons", (outcome, line) => {
+  ["allowed", "Allowed by you · 14:02", "You allowed this · "],
+  ["auto", "Auto-allowed by grant: reading code for Planner runs on app", "Auto-allowed by grant: reading code for Planner runs on app · "],
+  ["denied", "Denied by you · 14:03", "You denied this · "],
+])("an answered card (%s) is one line with no buttons", (outcome, line, shown) => {
   mockApi({});
   renderPage(
     <ApprovalCard card={approvalCard({ status: "answered", outcome, outcome_line: line, offer: null })} />,
   );
-  const row = screen.getByText((_, el) => el?.classList.contains("collapsed") ?? false);
-  expect(row).toHaveTextContent(`Planner · Queue 409 — Agent wants to run a command: ${line}`);
+  const row = screen.getByRole("article", { name: "Approval request" });
+  expect(row).toHaveTextContent("Planner wants to read code");
+  expect(row.querySelector(".action-resolved")).toHaveTextContent(shown);
+  // end repolish Task 19
   expect(screen.queryAllByRole("button")).toHaveLength(0);
   expect(screen.queryByText("$ cat docs/ledger.md")).toBeNull();
 });

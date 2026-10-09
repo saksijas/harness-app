@@ -212,6 +212,8 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
 
   // 5. The continued run's heartbeat line.
   await page.getByRole("list", { name: "Runs" }).getByRole("link", { name: restart.run_id }).click();
+  // repolish Task 11: the heartbeat line lives under the run's Details.
+  await page.locator(".run-details > summary").click();
   const beat = page.getByLabel("Heartbeat");
   await expect(beat).toBeVisible();
   await checkPage(page, "run page with the heartbeat", pages);

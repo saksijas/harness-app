@@ -449,7 +449,9 @@ def candidates_out(core: Core, wf_id: str) -> list[CandidateOut]:
 def delivered(core: Core, limit: int = DELIVERED_LIMIT) -> list[DeliveredOut]:
     """The most recent delivered workflows that have a PR receipt."""
     rows = core.conn.execute(
-        "SELECT w.*, t.title AS task_title FROM workflows w JOIN tasks t"
+        # repolish Task 19: t.status AS task_status
+        "SELECT w.*, t.title AS task_title, t.status AS task_status"
+        " FROM workflows w JOIN tasks t"
         " ON t.id = w.task_id WHERE w.status = 'delivered'"
         " ORDER BY w.updated_at DESC, w.rowid DESC LIMIT ?",
         (limit,),
@@ -478,6 +480,7 @@ def delivered(core: Core, limit: int = DELIVERED_LIMIT) -> list[DeliveredOut]:
                 pr=pr,
                 workflow_id=row["id"],
                 delivered_at=row["updated_at"],
+                task_status=row["task_status"],  # repolish Task 19
             )
         )
     return out

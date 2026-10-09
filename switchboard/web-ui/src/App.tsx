@@ -2,12 +2,19 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { ChatPage } from "./pages/ChatPage"; // chat-agents
 import { Agents } from "./pages/Agents"; // repolish Task 5
-import { Personas } from "./pages/Personas";
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage } from "./pages/Questions";
 import { Inbox } from "./pages/Inbox"; // repolish Task 15
 import { RunDetail } from "./pages/RunDetail";
-import { Settings } from "./pages/Settings";
+// repolish Task 21
+import { Advanced } from "./pages/settings/Advanced";
+import { AgentsSettings } from "./pages/settings/AgentsSettings";
+import { Connections } from "./pages/settings/Connections";
+import { General } from "./pages/settings/General";
+import { Permissions } from "./pages/settings/Permissions";
+import { Repositories } from "./pages/settings/Repositories";
+import { SettingsLayout } from "./pages/settings/SettingsLayout";
+// end repolish Task 21
 import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
 import { TaskDetail } from "./pages/TaskDetail";
 
@@ -33,8 +40,18 @@ export function App() {
         <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
         <Route path="/chat" element={<Redirect to="/" />} />
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/settings/agents" element={<Personas />} />
+        {/* repolish Task 21 */}
+        <Route path="/settings" element={<SettingsLayout />}>
+          <Route index element={<General />} />
+          <Route path="general" element={<General />} />
+          <Route path="connections" element={<Connections />} />
+          <Route path="repositories" element={<Repositories />} />
+          <Route path="agents" element={<AgentsSettings />} />
+          <Route path="permissions" element={<Permissions />} />
+          <Route path="advanced" element={<Advanced />} />
+          <Route path="*" element={<p className="muted">Not found.</p>} />
+        </Route>
+        {/* end repolish Task 21 */}
         <Route path="*" element={<p className="muted">Not found.</p>} />
       </Routes>
     </AppShell>

@@ -29,7 +29,8 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
 }
 
 async function feedLines(page: Page): Promise<string[]> {
-  return page.getByRole("list", { name: "Activity" }).locator("li > :not(time)").allInnerTexts();
+  // repolish Task 11: the run page's timeline: one line per step or group.
+  return page.getByRole("list", { name: "Activity" }).locator(":scope > li").allInnerTexts();
 }
 
 // repolish Task 15: one Inbox list; an empty section is not drawn.
@@ -80,11 +81,11 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
   // Wait for the literal values before recording them (no point-in-time reads).
-  await expect(page.locator("#run-heading + p .badge")).toHaveText("running");
+  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("running");
   await expect(page.getByLabel("Worker")).toHaveText(/^claude · claude-a · build · branch sb\//);
   steps.push({
     step: "2 a task is created and started from the form",
-    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
     worker: await page.getByLabel("Worker").innerText(),
   });
 
@@ -94,7 +95,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     tool: "Bash",
     input: { command: "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 uv run pytest -q" },
   });
-  await expect(page.getByText("Bash: GITHUB_TOKEN=*** uv run pytest -q")).toBeVisible();
+  // repolish Task 11: the timeline says the step; the command is in the raw log.
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Ran the tests")).toBeVisible();
   await expect(page.getByText("ghp_abcdefghijklmnopqrstuvwxyz0123")).toHaveCount(0);
   await page.screenshot({ path: "test-results/m2b-run.png", fullPage: true });
   steps.push({
@@ -176,9 +178,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   };
   await finished.getByRole("link", { name: "Builder finished its turn" }).click();
   // end repolish Task 15
-  await expect(page.locator("#run-heading + p .badge")).toHaveText("idle");
+  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("idle");
   // The badge (run query) and the feed (activity + stream) update separately.
-  await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Finished its turn")).toBeVisible(); // repolish Task 11
   const files = page.getByRole("list", { name: "Files changed" });
   await expect(files.getByText("USAGE.md")).toBeVisible();
   // Answering moves the run waiting -> running with its own run.status event
@@ -187,7 +189,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,
-    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
     feed: await feedLines(page),
     files_changed: await files.getByRole("listitem").allInnerTexts(),
   });
@@ -220,10 +222,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const reordered = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/queue/reorder"),
   );
-  await page.getByRole("button", { name: "Move Tag the release up" }).click();
+  // repolish Task 16: on a phone the ↑↓ buttons are gone; the ⋯ menu moves it.
+  await page.getByLabel("Actions for Tag the release").click();
+  await page.getByRole("button", { name: "Move to top" }).click();
   expect((await reordered).status()).toBe(200);
   await expect(queue.getByRole("link")).toHaveText(["Tag the release", "Bump the version"]);
-  await expect(page.getByRole("button", { name: "Move Tag the release up" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  await expect(page.getByRole("button", { name: "Move to top" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  // end repolish Task 16
   const overview = await (await page.request.get("/api/overview")).json();
   await page.screenshot({ path: "test-results/m2b-phone-inbox.png", fullPage: true });
   steps.push({
@@ -252,6 +259,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     .getByRole("region", { name: "Ready to review" }) // repolish Task 15
     .getByRole("link", { name: "Builder finished its turn" })
     .click();
+  // repolish Task 11: the run's setup lives under its Details disclosure.
+  await page.locator(".run-details > summary").click();
   const setup = page.getByRole("region", { name: "Setup" });
   await expect(setup).toBeVisible();
   for (const summary of ["What the repository ships", "Instructions sent"]) {
@@ -294,10 +303,12 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   expect(stackRequestOverflow, "the stack request is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m4b-phone-stack-request.png", fullPage: true });
   // end M4b Task 16
+  await page.keyboard.press("Escape"); // repolish Task 16: /tasks/new is a modal sheet; close it to reach the tabs
   // M3c: Settings with the account list (Check now answers 409 here: this
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
-  await nav.getByRole("link", { name: "Settings" }).click();
+  // repolish Task 21: Settings is six pages; each card is checked on its own.
+  await page.goto("/app/settings/agents");
   const accountsTable = page.getByRole("table", { name: "Accounts" });
   // exact: the Health cell's name now includes "Check claude-a now".
   await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
@@ -320,12 +331,19 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
+  expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
+  const accountRow = await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts();
+  const checkNowText = await checkAlert.innerText();
+  await page.goto("/app/settings/repositories"); // repolish Task 21
   await page.getByRole("button", { name: "Add repo" }).click();
   const pickerAlert = page.getByRole("alert").filter({ hasText: "GitHub is not set up" });
   await expect(pickerAlert).toBeVisible();
   const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
   await page.getByLabel("Repository (owner/name)").fill(longSlug);
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
+  const pickerText = await pickerAlert.innerText(); // repolish Task 21
+  expect(await overflow(), "Repositories is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
+  await page.goto("/app/settings/connections"); // repolish Task 21
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
   const githubSection = page.getByRole("region", { name: "GitHub" });
@@ -344,10 +362,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // Read before leaving Settings (M4 Task 19 visits the delivery pages next).
   const settingsFacts = {
     // By DOM: at phone width the rows are cards (display: block).
-    account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+    account_row: accountRow,
     account_roles: accountRoles,
-    check_now: await checkAlert.innerText(),
-    picker: await pickerAlert.innerText(),
+    check_now: checkNowText,
+    picker: pickerText,
     github_command: githubCommand, // M3c github login
   };
   // M4 Task 19: a delivered workflow's timeline (long SHAs, paths, slug,

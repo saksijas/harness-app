@@ -130,6 +130,17 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   await expect(conversation.getByText(/^Started the delivery\./)).toBeInViewport();
   await expect(page.getByLabel("Message to the orchestrator")).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+  // repolish fix-m4-scroll: the offline banner and the crew row together must
+  // not scroll the document either (the stream is down, a run is working).
+  await page.route("**/api/events/stream", (route) => route.abort());
+  await page.reload();
+  await expect(page.locator(".conn-banner")).toBeVisible();
+  await expect(page.locator(".crew-row")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  await page.unroute("**/api/events/stream");
+  await page.reload();
+  await expect(page.locator(".conn-banner")).toHaveCount(0);
+  // end repolish fix-m4-scroll
   await checkPage(page, "chat", pages);
   steps.push({
     step: "1 the chat request starts a delivery and the orchestrator answers",

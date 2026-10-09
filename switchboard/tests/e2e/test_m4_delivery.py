@@ -231,6 +231,15 @@ def test_m4_delivery(tmp_path, monkeypatch):
         assert texts[0] == w.first_line(gate)
         assert texts[1].startswith("PR opened: ")
         assert w.telegram.sent[1]["text"].endswith("https://github.com/octo/app/pull/1")
+        # repolish Task 19: the "PR opened" row (core_to_user, Telegram) is
+        # never in the dashboard conversation, so never a bubble; the chat
+        # shows the delivery card, built from the inbox's delivered item.
+        convo = w.api("GET", "/api/conversation").json()["messages"]
+        assert [m for m in convo if "PR opened" in m["text"]] == []
+        inbox = w.api("GET", "/api/inbox").json()["delivered"]
+        assert [(d["task_id"], d["task_status"]) for d in inbox] == [(tid, "done")]
+        assert inbox[0]["short_title"] and inbox[0]["delivered_at"]
+        # end repolish Task 19
         snap = w.snapshot()
         assert snap["ops"] == [["push", "succeeded", 1], ["pr", "succeeded", 1]]
         facts = dict(
