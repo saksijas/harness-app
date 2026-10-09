@@ -2817,3 +2817,9 @@ label.preset-choice { display: block; padding-block: 11px; }
 .inbox-title > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .inbox-title { padding-block: var(--s1); }
 /* end repolish C33 */
+
+/* repolish final fix: toast buttons (B-I3) — Undo is the only undo on phones: at least 44px, above sonner's 24px rule */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  height: auto; min-height: var(--tap); min-width: var(--tap); font-size: var(--fs-sm);
+}
+/* end repolish final fix: toast buttons */
