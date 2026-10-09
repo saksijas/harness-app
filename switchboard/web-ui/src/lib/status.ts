@@ -30,6 +30,7 @@ type RunLike = {
   status: string;
   pending_question_id?: string | null;
   heartbeat?: { minutes_since_output?: number | null } | null;
+  minutes_since_output?: number | null; // repolish Task 16: /api/overview serves it flat
 };
 
 export function statusOf(run: RunLike): Status {
@@ -37,7 +38,7 @@ export function statusOf(run: RunLike): Status {
   switch (run.status) {
     case "starting": return "starting";
     case "running": {
-      const quiet = run.heartbeat?.minutes_since_output;
+      const quiet = run.heartbeat?.minutes_since_output ?? run.minutes_since_output; // repolish Task 16
       return typeof quiet === "number" && quiet >= QUIET_AFTER_MINUTES ? "quiet" : "working";
     }
     case "waiting": return "needs_you";

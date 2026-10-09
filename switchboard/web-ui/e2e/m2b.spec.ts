@@ -207,10 +207,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const reordered = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/queue/reorder"),
   );
-  await page.getByRole("button", { name: "Move Tag the release up" }).click();
+  // repolish Task 16: on a phone the ↑↓ buttons are gone; the ⋯ menu moves it.
+  await page.getByLabel("Actions for Tag the release").click();
+  await page.getByRole("button", { name: "Move to top" }).click();
   expect((await reordered).status()).toBe(200);
   await expect(queue.getByRole("link")).toHaveText(["Tag the release", "Bump the version"]);
-  await expect(page.getByRole("button", { name: "Move Tag the release up" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  await expect(page.getByRole("button", { name: "Move to top" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  // end repolish Task 16
   const overview = await (await page.request.get("/api/overview")).json();
   await page.screenshot({ path: "test-results/m2b-phone-inbox.png", fullPage: true });
   steps.push({
@@ -283,6 +288,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   expect(stackRequestOverflow, "the stack request is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m4b-phone-stack-request.png", fullPage: true });
   // end M4b Task 16
+  await page.keyboard.press("Escape"); // repolish Task 16: /tasks/new is a modal sheet; close it to reach the tabs
   // M3c: Settings with the account list (Check now answers 409 here: this
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).

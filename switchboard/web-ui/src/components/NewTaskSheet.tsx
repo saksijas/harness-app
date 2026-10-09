@@ -41,7 +41,7 @@ export function NewTaskSheet({
       open={open}
       onOpenChange={onOpenChange}
       direction={desktop ? "right" : "bottom"}
-      snapPoints={desktop ? undefined : [0.6, 1]}
+      // repolish Task 6 follow-up: no snap points; the phone sheet opens full height and stays still
     >
       <Drawer.Portal>
         <Drawer.Overlay className="sheet-overlay" />
