@@ -7,6 +7,7 @@ import type {
   ApprovalGroupData,
   Approvals,
   Message,
+  Overview, // repolish Task 20
   Question,
 } from "../api/types";
 // chat approvals
@@ -19,6 +20,8 @@ import { ChatSearch } from "../components/chat/ChatSearch";
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
 import { NoticePill } from "../components/NoticePill"; // repolish Task 18
+import { WorkingIndicator } from "../components/WorkingIndicator"; // repolish Task 20
+import { toolLine } from "../components/orchestratorTools"; // repolish Task 20
 import { useThreadScroll } from "../components/chat/useThreadScroll";
 import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
 import { readSeen, writeSeen } from "../lib/chatSeen";
@@ -31,7 +34,6 @@ import {
   sendPosted,
 } from "../lib/chatSend";
 import { dayKey } from "../lib/chatTime";
-import { describeEvent } from "../lib/format";
 import { useLiveEvents } from "../live/LiveEvents";
 // repolish Task 19
 import { useNavigate } from "react-router";
@@ -62,7 +64,10 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   // of the latest page (the boundary after "Load older") stays on screen.
   const [thread, setThread] = useState<Thread>(EMPTY);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
-  const [working, setWorking] = useState<string | null>(null);
+  // repolish Task 20: the latest operator send and what the orchestrator did since.
+  const [turn, setTurn] = useState<Turn | null>(null);
+  const markRef = useRef(0); // highest live event id seen
+  // end repolish Task 20
   // chat approvals: the cards (Core's), other operator questions, notices
   const approvals = useApprovals();
   const inbox = useInbox();
@@ -99,22 +104,24 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (head) setThread((current) => merge(current, head, "newer"));
   }, [head]);
 
-  // "Working: <tool>" while the orchestrator acts. Its reply ends the turn;
-  // the reply_to_user tool event lands after the reply's message, so it must
-  // clear the line too, and a silent turn clears it after a minute.
+  // repolish Task 20: this turn's steps are the orchestrator.tool events since
+  // the send. Its reply ends the turn; the reply_to_user tool event lands
+  // after the reply's message and is not a step.
   useLiveEvents((event) => {
-    if (event.kind === "orchestrator.tool") {
-      setWorking(event.data.tool === "reply_to_user" ? null : describeEvent(event));
+    if (event.kind === "orchestrator.tool" && event.data.tool !== "reply_to_user") {
+      const line = toolLine(event.data.tool); // ruling C19: fixed sentences, no ids
+      const id = event.id;
+      // only this turn's steps: ids above the high-water mark taken at the send
+      // (server ids, so a skewed browser clock cannot matter)
+      setTurn((t) =>
+        t && t.replyAt === null && id > t.mark
+          ? { ...t, lines: [...t.lines, line], lastEventAt: Date.now() }
+          : t,
+      );
     }
-    if (event.kind === "message.recorded" && event.data.direction === "orch_to_user") {
-      setWorking(null);
-    }
+    markRef.current = Math.max(markRef.current, event.id);
   });
-  useEffect(() => {
-    if (working === null) return;
-    const timer = setTimeout(() => setWorking(null), 60_000);
-    return () => clearTimeout(timer);
-  }, [working]);
+  // end repolish Task 20
 
   const loadOlder = useMutation({
     mutationFn: (before: string) =>
@@ -133,6 +140,30 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     [thread, page?.messages],
   );
 
+  // repolish Task 20: a refetch that shows a reply newer than the send ends the
+  // turn even when the stream missed its message.recorded.
+  // Server data only: the operator's own message (not seen at send) gives the
+  // start; the reply is an orchestrator message not seen at send, created at or
+  // after it. "Worked for" is the difference of those two server timestamps.
+  useEffect(() => {
+    setTurn((t) => {
+      if (!t || t.replyAt !== null) return t;
+      const mine = shown.find(
+        (m) => m.direction === "user_to_orch" && !t.seen.has(m.id) && m.text === t.text,
+      );
+      const sentAt = mine ? Date.parse(mine.created_at) : t.serverSentAt;
+      const reply = shown.find(
+        (m) =>
+          m.direction === "orch_to_user" &&
+          !t.seen.has(m.id) &&
+          (sentAt === null || Date.parse(m.created_at) >= sentAt),
+      );
+      if (reply) return { ...t, serverSentAt: sentAt, replyAt: Date.parse(reply.created_at) };
+      return sentAt === t.serverSentAt ? t : { ...t, serverSentAt: sentAt };
+    });
+  }, [shown]);
+  // end repolish Task 20
+
   // Optimistic sends: a message shows the moment it is sent, with Retry if it
   // fails, and goes when the server's own copy arrives.
   const [sends, setSends] = useState<Send[]>([]);
@@ -143,17 +174,22 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
       const reason = error instanceof Error ? error.message : "the message was not sent";
+      setTurn((t) => (t?.id === send.id ? null : t)); // repolish Task 20: only its own turn
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
     } finally {
       void client.invalidateQueries({ queryKey: keys.conversation });
     }
   };
+  // The newest event id the client knows: the live stream's, or the overview's.
+  const markNow = () =>
+    Math.max(markRef.current, client.getQueryData<Overview>(keys.overview)?.last_event_id ?? 0);
   const submit = () => {
     const body = text.trim();
     if (!body || !page?.orchestrator_on) return;
     counter.current += 1;
     const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
     setSends((cur) => [...cur, send]);
+    setTurn(newTurn(send, shown, markNow())); // repolish Task 20: shows at once
     setText("");
     void dispatch(send);
   };
@@ -162,6 +198,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (!failed) return;
     const again = retrySend(failed);
     setSends((cur) => cur.map((s) => (s.id === id ? again : s)));
+    setTurn(newTurn(again, shown, markNow())); // repolish Task 20
     void dispatch(again);
   };
   useEffect(() => {
@@ -343,6 +380,22 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
   const off = !page!.orchestrator_on;
 
+  // repolish Task 20: the indicator sits right after the newest operator message.
+  const mineKeys = new Set(entries.filter((e) => e.sender === "mine").map((e) => e.key));
+  const lastMine = [...rows].reverse().find((r) => "key" in r && mineKeys.has(r.key))?.key;
+  const indicator = (key: string): ReactNode =>
+    turn && key === lastMine ? (
+      <li key={`working:${key}`} className="working-row" data-key="working">
+        <WorkingIndicator
+          sentAt={turn.serverSentAt ?? turn.replyAt ?? turn.startedAt}
+          toolLines={turn.lines}
+          replyAt={turn.replyAt}
+          lastEventAt={turn.lastEventAt}
+        />
+      </li>
+    ) : null;
+  // end repolish Task 20
+
   const renderRow = (row: (typeof rows)[number]): ReactNode => {
     if (row.type === "day") {
       return (
@@ -468,7 +521,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
           )}
           {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
           <ol className="messages" aria-label="Conversation">
-            {rows.map(renderRow)}
+            {rows.map((row) => [renderRow(row), indicator(row.key)] /* repolish Task 20 */)}
           </ol>
         </div>
         {!scroll.atBottom && (
@@ -496,16 +549,40 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         {/* chat approvals */}
         {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
         {/* end chat approvals */}
-        {working && (
-          <p className="muted small" role="status">
-            Working: {working}
-          </p>
-        )}
       </div>
       <Composer value={text} onChange={setText} onSend={submit} off={off} />
     </section>
   );
 }
+
+// repolish Task 20
+interface Turn {
+  id: string; // the send it belongs to
+  text: string;
+  mark: number; // event-id high-water mark at the send
+  seen: Set<string>; // message ids shown at the send
+  serverSentAt: number | null; // the operator message's server created_at
+  replyAt: number | null; // the reply's server created_at
+  startedAt: number; // browser clock: only local elapsed time
+  lastEventAt: number; // browser clock
+  lines: string[];
+}
+
+function newTurn(send: Send, shown: Message[], mark: number): Turn {
+  const now = Date.now();
+  return {
+    id: send.id,
+    text: send.text,
+    mark,
+    seen: new Set(shown.map((m) => m.id)),
+    serverSentAt: null,
+    replyAt: null,
+    startedAt: now,
+    lastEventAt: now,
+    lines: [],
+  };
+}
+// end repolish Task 20
 
 interface Thread {
   order: string[]; // message ids, oldest first

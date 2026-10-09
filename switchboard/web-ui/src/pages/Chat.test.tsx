@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { event, message } from "../test/fixtures";
 import { json, latestSource, mockApi, renderPage } from "../test/utils";
 import { Chat } from "./Chat";
@@ -33,6 +33,7 @@ test("history, sending, and replies arriving live", async () => {
     latestSource().emit(
       event({
         id: 20,
+        at: new Date().toISOString(),
         subject_type: "orchestrator",
         subject_id: "orchestrator",
         kind: "orchestrator.tool",
@@ -40,12 +41,14 @@ test("history, sending, and replies arriving live", async () => {
       }),
     ),
   );
-  expect(await screen.findByRole("status")).toHaveTextContent("Working: start_run task_id=t_2");
+  // repolish Task 20: the "Working: <tool>" line became the working indicator
+  expect(await screen.findByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
   replies = [...page.messages, message({ id: "m_3", direction: "orch_to_user", text: "Started." })];
   act(() =>
     latestSource().emit(
       event({
         id: 21,
+        at: new Date().toISOString(),
         subject_type: "message",
         subject_id: "m_3",
         kind: "message.recorded",
@@ -234,3 +237,220 @@ test("a notice between two replies is one note, not a bubble, and its markup sta
   expect(document.querySelectorAll("li.msg.theirs.first")).toHaveLength(2);
 });
 // end repolish Task 18
+
+// repolish Task 20
+test("the typing bubble shows on send, becomes Working, then Worked for", async () => {
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  expect(screen.queryByLabelText("The orchestrator is typing")).toBeNull();
+  await userEvent.type(
+    screen.getByLabelText("Message to the orchestrator"),
+    "start it{Control>}{Enter}{/Control}",
+  );
+  expect(screen.getByLabelText("The orchestrator is typing")).toBeInTheDocument();
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 30,
+        at: new Date().toISOString(),
+        subject_type: "orchestrator",
+        subject_id: "orchestrator",
+        kind: "orchestrator.tool",
+        data: { tool: "start_run", summary: "task_id=t_2", ok: true },
+      }),
+    ),
+  );
+  const head = await screen.findByRole("button", { name: /Working… 1 step/ });
+  await userEvent.click(head);
+  expect(screen.getByText("Started a task")).toBeInTheDocument(); // ruling C19
+  expect(screen.queryByText(/start_run|t_2/)).toBeNull();
+  replies = [...page.messages, message({ id: "m_9", direction: "orch_to_user", text: "Started." })];
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 31,
+        at: new Date().toISOString(),
+        subject_type: "message",
+        subject_id: "m_9",
+        kind: "message.recorded",
+        data: { direction: "orch_to_user", channel: "web" },
+      }),
+    ),
+  );
+  expect(await screen.findByRole("button", { name: /Worked for \d+s/ })).toBeInTheDocument();
+});
+// end repolish Task 20
+
+// repolish Task 20 fix round 1
+test("a refetch showing a newer reply ends the turn (no live event needed)", async () => {
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  await userEvent.type(
+    screen.getByLabelText("Message to the orchestrator"),
+    "start it{Control>}{Enter}{/Control}",
+  );
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 40,
+        at: new Date().toISOString(),
+        subject_type: "orchestrator",
+        subject_id: "orchestrator",
+        kind: "orchestrator.tool",
+        data: { tool: "start_run", summary: "task_id=t_2", ok: true },
+      }),
+    ),
+  );
+  await screen.findByRole("button", { name: /Working… 1 step/ });
+  replies = [
+    ...page.messages,
+    message({
+      id: "m_9",
+      direction: "orch_to_user",
+      text: "Started.",
+      created_at: new Date(Date.now() + 1000).toISOString(),
+    }),
+  ];
+  // the stream missed the reply's message.recorded; a later message event refetches
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 41,
+        subject_type: "message",
+        subject_id: "m_8",
+        kind: "message.recorded",
+        data: { direction: "user_to_orch", channel: "web" },
+      }),
+    ),
+  );
+  expect(await screen.findByRole("button", { name: /Worked for \d+s/ })).toBeInTheDocument();
+});
+
+const SERVER_NOW = () => Date.now();
+
+async function sendStartIt() {
+  await userEvent.type(
+    screen.getByLabelText("Message to the orchestrator"),
+    "start it{Control>}{Enter}{/Control}",
+  );
+}
+
+function toolEvent(id: number, at = "2020-01-01T00:00:00Z") {
+  return event({
+    id,
+    at, // deliberately unrelated to any clock: only the id may matter
+    subject_type: "orchestrator",
+    subject_id: "orchestrator",
+    kind: "orchestrator.tool",
+    data: { tool: "start_run", summary: "task_id=t_2", ok: true },
+  });
+}
+
+test("events at or below the id seen at send time are not this turn's steps", async () => {
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  act(() => latestSource().emit(toolEvent(60))); // before the send: raises the mark
+  await sendStartIt();
+  act(() => latestSource().emit(toolEvent(55))); // late, older than the mark
+  expect(screen.getByLabelText("The orchestrator is typing")).toBeInTheDocument();
+  act(() => latestSource().emit(toolEvent(61)));
+  expect(await screen.findByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+});
+
+test("a reply older than the operator's own message does not end the turn", async () => {
+  const server = SERVER_NOW();
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  await sendStartIt();
+  replies = [
+    ...page.messages,
+    message({ id: "m_mine", text: "start it", created_at: new Date(server).toISOString() }),
+    message({
+      id: "m_late",
+      direction: "orch_to_user",
+      text: "Old news.",
+      created_at: new Date(server - 10_000).toISOString(),
+    }),
+  ];
+  act(() => latestSource().emit(toolEvent(70)));
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 71,
+        subject_type: "message",
+        subject_id: "m_mine",
+        kind: "message.recorded",
+        data: { direction: "user_to_orch", channel: "web" },
+      }),
+    ),
+  );
+  await screen.findByText("Old news.");
+  expect(screen.queryByRole("button", { name: /Worked for/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+});
+
+test.each([
+  ["ahead", 5 * 60_000],
+  ["behind", -5 * 60_000],
+])("a browser clock 5 minutes %s of the server still works", async (_name, skew) => {
+  const realNow = Date.now.bind(Date);
+  const server = realNow();
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
+  try {
+    let replies = page.messages;
+    mockApi({
+      "GET /api/conversation": () => json({ ...page, messages: replies }),
+      "POST /api/chat": () => json({ status: "queued" }, 202),
+    });
+    renderPage(<Chat />);
+    await screen.findByText("Two runs.");
+    await sendStartIt();
+    act(() => latestSource().emit(toolEvent(80)));
+    expect(await screen.findByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+    replies = [
+      ...page.messages,
+      message({ id: "m_mine", text: "start it", created_at: new Date(server).toISOString() }),
+      message({
+        id: "m_done",
+        direction: "orch_to_user",
+        text: "Started.",
+        created_at: new Date(server + 7_000).toISOString(),
+      }),
+    ];
+    act(() =>
+      latestSource().emit(
+        event({
+          id: 81,
+          subject_type: "message",
+          subject_id: "m_mine",
+          kind: "message.recorded",
+          data: { direction: "user_to_orch", channel: "web" },
+        }),
+      ),
+    );
+    // seconds come from the server's two timestamps, not the browser clock
+    expect(await screen.findByRole("button", { name: "Worked for 7s" })).toBeInTheDocument();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+// end repolish Task 20 fix round 1
