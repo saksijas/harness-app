@@ -358,6 +358,7 @@ def api_router(
             mode=body.mode,
             persona_id=persona.id if persona else None,
             queued=body.queue and not body.start,
+            origin="dashboard",  # repolish Task 24
         )
         note = None
         if body.start:

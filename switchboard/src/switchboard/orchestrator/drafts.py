@@ -42,6 +42,7 @@ def create_non_user_draft(
             mode=mode,
             persona_id=persona_id,
             workflow="manual",
+            origin="orchestrator",  # repolish Task 24
         )
         core._event("task", task_id, NON_USER_DRAFT, wake=wake)
     return core.get_task(task_id)

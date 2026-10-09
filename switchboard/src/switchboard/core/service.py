@@ -5,6 +5,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace  # repolish Task 24
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -141,6 +142,7 @@ class Core:
         mode: str = "code",
         persona_id: str | None = None,
         workflow: str = "manual",  # M4 Task 1
+        origin: str | None = None,  # repolish Task 24
     ) -> Task:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}; one of {list(MODES)}")
@@ -159,6 +161,7 @@ class Core:
                 mode=mode,
                 persona_id=persona_id,
                 workflow=workflow,
+                origin=origin,  # repolish Task 24
             )
         # end M4 Task 1
         return self.get_task(task_id)
@@ -177,6 +180,7 @@ class Core:
         mode: str,
         persona_id: str | None,
         workflow: str,
+        origin: str | None = None,  # repolish Task 24
     ) -> None:
         """Inside a transaction (intake writes the task, its workflow and its
         brief in one). Same row and event as create_task always wrote."""
@@ -221,7 +225,33 @@ class Core:
             mode=mode,
             persona_id=persona_id,
             workflow=workflow,
+            # repolish Task 24: who made the task; older events carry none.
+            **({"origin": origin} if origin else {}),
+            # end repolish Task 24
         )
+
+    # repolish Task 24 (Ruling C25): origins are "orchestrator", "dashboard",
+    # "linear", "workflow" and "telegram". "telegram" is valid but unused
+    # today: Telegram messages go through the orchestrator, so the tasks it
+    # makes read "orchestrator".
+    def task_origins(self, ids: list[str]) -> dict[str, str | None]:
+        """The `origin` each task's `task.created` event recorded (None for
+        tasks created before origins existed), one query for all `ids`."""
+        out: dict[str, str | None] = {}
+        for i in range(0, len(ids), 500):  # old SQLite caps bound variables
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                "SELECT subject_id, data_json FROM events "
+                f"WHERE subject_type = 'task' AND kind = 'task.created' "
+                f"AND subject_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for r in rows:
+                out[r["subject_id"]] = json.loads(r["data_json"]).get("origin")
+        return out
+
+    # end repolish Task 24
 
     # end M4 Task 1
 
@@ -231,7 +261,11 @@ class Core:
         ).fetchone()
         if row is None:
             raise NotFound(task_id)
-        return Task.from_row(row)
+        # repolish Task 24
+        return replace(
+            Task.from_row(row), origin=self.task_origins([task_id]).get(task_id)
+        )
+        # end repolish Task 24
 
     def list_tasks(self, statuses: tuple[str, ...] | None = None) -> list[Task]:
         if statuses:
@@ -243,7 +277,11 @@ class Core:
             )
         else:
             rows = self.conn.execute("SELECT * FROM tasks ORDER BY created_at DESC")
-        return [Task.from_row(row) for row in rows]
+        # repolish Task 24: one query for every task's origin.
+        tasks = [Task.from_row(row) for row in rows]
+        origins = self.task_origins([t.id for t in tasks])
+        return [replace(t, origin=origins.get(t.id)) for t in tasks]
+        # end repolish Task 24
 
     def queue_task(self, task_id: str) -> Task:
         _refuse_closed(self.get_task(task_id))  # M4 Task 11a fixes

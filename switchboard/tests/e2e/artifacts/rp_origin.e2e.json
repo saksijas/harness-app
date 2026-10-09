@@ -1,0 +1,66 @@
+{
+  "detail": {
+    "before origins": [
+      null,
+      "draft"
+    ],
+    "dashboard draft": [
+      "dashboard",
+      "draft"
+    ],
+    "dashboard queued": [
+      "dashboard",
+      "active"
+    ],
+    "delivery": [
+      "workflow",
+      "draft"
+    ],
+    "orchestrator draft": [
+      "orchestrator",
+      "draft"
+    ]
+  },
+  "linear_row": "skipped: RPWorld has no Linear fake",
+  "list": [
+    [
+      "Dash draft",
+      "dashboard"
+    ],
+    [
+      "Dash queued",
+      "dashboard"
+    ],
+    [
+      "Deliver it",
+      "workflow"
+    ],
+    [
+      "Old task",
+      null
+    ],
+    [
+      "Orch draft",
+      "orchestrator"
+    ]
+  ],
+  "overview_drafts": [
+    [
+      "Dash draft",
+      "dashboard"
+    ],
+    [
+      "Deliver it",
+      "workflow"
+    ],
+    [
+      "Old task",
+      null
+    ],
+    [
+      "Orch draft",
+      "orchestrator"
+    ]
+  ],
+  "overview_queue": []
+}
