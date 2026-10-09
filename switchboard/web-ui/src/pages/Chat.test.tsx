@@ -269,7 +269,12 @@ test("the typing bubble shows on send, becomes Working, then Worked for", async 
   await userEvent.click(head);
   expect(screen.getByText("Started a task")).toBeInTheDocument(); // ruling C19
   expect(screen.queryByText(/start_run|t_2/)).toBeNull();
-  replies = [...page.messages, message({ id: "m_9", direction: "orch_to_user", text: "Started." })];
+  // repolish final fix: the operator's own copy is listed with the reply (B-I2)
+  replies = [
+    ...page.messages,
+    message({ id: "m_mine", text: "start it", created_at: page.messages[0]!.created_at }),
+    message({ id: "m_9", direction: "orch_to_user", text: "Started." }),
+  ];
   act(() =>
     latestSource().emit(
       event({
@@ -314,6 +319,7 @@ test("a refetch showing a newer reply ends the turn (no live event needed)", asy
   await screen.findByRole("button", { name: /Working… 1 step/ });
   replies = [
     ...page.messages,
+    message({ id: "m_mine", text: "start it", created_at: new Date().toISOString() }), // repolish final fix (B-I2)
     message({
       id: "m_9",
       direction: "orch_to_user",
@@ -454,3 +460,80 @@ test.each([
   }
 });
 // end repolish Task 20 fix round 1
+
+// repolish final fix (B-I2): notices are not replies.
+// Failure modes: a notice mid-turn ends the turn ("Worked for") and later
+// steps are dropped; a reply is taken before the operator's own server copy
+// is known (any orchestrator message ends the turn, "Worked for 0s"); the
+// screen-reader announcement reads a notice as "Orchestrator: …".
+function messageEvent(id: number, subject: string, direction: "orch_to_user" | "user_to_orch") {
+  return event({
+    id,
+    subject_type: "message",
+    subject_id: subject,
+    kind: "message.recorded",
+    data: { direction, channel: "web" },
+  });
+}
+
+test("a notice mid-turn does not end the turn, and later steps still count", async () => {
+  const server = SERVER_NOW();
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  await sendStartIt();
+  act(() => latestSource().emit(toolEvent(80)));
+  replies = [
+    ...page.messages,
+    message({ id: "m_mine", text: "start it", created_at: new Date(server).toISOString() }),
+    message({
+      id: "m_note",
+      direction: "orch_to_user",
+      kind: "notice",
+      text: "Account claude-a needs a login",
+      created_at: new Date(server + 1000).toISOString(),
+    }),
+  ];
+  act(() => latestSource().emit(messageEvent(81, "m_note", "orch_to_user")));
+  await screen.findByRole("note");
+  expect(screen.queryByRole("button", { name: /Worked for/ })).toBeNull();
+  act(() => latestSource().emit(toolEvent(82)));
+  expect(await screen.findByRole("button", { name: /Working… 2 steps/ })).toBeInTheDocument();
+  // the notice is not announced as the orchestrator's reply
+  expect(document.querySelector('.sr-only[aria-live="polite"]')?.textContent ?? "").not.toMatch(/needs a login/);
+});
+
+test("before the operator's own copy is listed, a new orchestrator message does not end the turn", async () => {
+  const server = SERVER_NOW();
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  await sendStartIt();
+  act(() => latestSource().emit(toolEvent(90)));
+  // an orchestrator message arrives before the operator's own copy is listed
+  replies = [
+    ...page.messages,
+    message({ id: "m_other", direction: "orch_to_user", text: "Run finished.", created_at: new Date(server).toISOString() }),
+  ];
+  act(() => latestSource().emit(messageEvent(91, "m_other", "orch_to_user")));
+  await screen.findByText("Run finished.");
+  expect(screen.queryByRole("button", { name: /Worked for/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+  // the copy arrives with the real reply: now the turn ends
+  replies = [
+    ...replies,
+    message({ id: "m_mine", text: "start it", created_at: new Date(server + 500).toISOString() }),
+    message({ id: "m_9", direction: "orch_to_user", text: "Started.", created_at: new Date(server + 2000).toISOString() }),
+  ];
+  act(() => latestSource().emit(messageEvent(92, "m_9", "orch_to_user")));
+  expect(await screen.findByRole("button", { name: /Worked for 2s/ })).toBeInTheDocument();
+});
+// end repolish final fix
