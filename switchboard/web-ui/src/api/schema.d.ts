@@ -1431,6 +1431,8 @@ export interface components {
             mode: string;
             /** Note */
             note?: string | null;
+            /** Origin */
+            origin?: string | null;
             /** Parent Id */
             parent_id: string | null;
             /** Persona Id */
@@ -3159,6 +3161,8 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            /** Origin */
+            origin?: string | null;
             /** Parent Id */
             parent_id: string | null;
             /** Persona Id */
@@ -3212,6 +3216,8 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            /** Origin */
+            origin?: string | null;
             /** Parent Id */
             parent_id: string | null;
             /** Persona Id */

@@ -1,0 +1,128 @@
+// repolish Task 24: task-draft cards in the chat (spec §15.3, R11).
+//
+// Failure modes written first:
+// 1. a draft the operator made on the dashboard shows a card in the chat;
+// 2. Start double-queues (the second call's 409 must show inline);
+// 3. Later deletes or queues the task instead of only collapsing the card;
+// 4. Edit loses the draft's repo or mode (or its id, so the old draft stays);
+// 5. an old task without origin breaks the chat.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import { persona, task } from "../test/fixtures";
+import { json, mockApi, renderPage } from "../test/utils";
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn() as unknown as Element["scrollIntoView"];
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  try {
+    window.localStorage.removeItem("sb.draftLater");
+  } catch {
+    // no storage
+  }
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const draft = (over: Parameters<typeof task>[0] = {}) =>
+  task({
+    id: "t_d",
+    status: "draft",
+    title: "Bump the lockfile",
+    short_title: "Bump lockfile",
+    origin: "orchestrator",
+    ...over,
+  });
+
+function chat(drafts: ReturnType<typeof task>[], over: Parameters<typeof mockApi>[0] = {}) {
+  const calls = mockApi({
+    "GET /api/overview": () =>
+      json({ runs: [], tasks: [], queue: [], drafts, pending_questions: 0 }),
+    "GET /api/inbox": () => json({ questions: [], runs: [] }),
+    "GET /api/conversation": () => json({ messages: [], orchestrator_on: true, next_before: null }),
+    "GET /api/approvals": () => json({ cards: [], groups: [], notices: [] }),
+    "GET /api/repos": () =>
+      json([
+        { alias: "app", default_branch: "main" },
+        { alias: "web", default_branch: "main" },
+      ]),
+    "GET /api/personas": () => json([]),
+    ...over,
+  });
+  renderPage(<App />, { path: "/", route: "/*" });
+  return calls;
+}
+
+describe("TaskDraftCard", () => {
+  it("shows a card for an orchestrator draft with the repo and role", async () => {
+    chat([draft({ repo: "web", mode: "plan" })]);
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    expect(within(card).getByRole("heading", { name: "Draft: Bump lockfile" })).toBeInTheDocument();
+    expect(card).toHaveTextContent("web · Plan");
+    for (const label of ["Start", "Edit", "Later"]) {
+      expect(within(card).getByRole("button", { name: label })).toBeInTheDocument();
+    }
+  });
+
+  it("shows none for a dashboard draft or an old task without origin", async () => {
+    chat([
+      draft({ id: "t_a", origin: "dashboard" }),
+      draft({ id: "t_b", origin: null }),
+      draft({ id: "t_c", origin: undefined }),
+    ]);
+    await screen.findByRole("textbox", { name: "Message to the orchestrator" });
+    expect(screen.queryByRole("article", { name: "Task draft" })).toBeNull();
+  });
+
+  it("Start queues once; a second click's 409 shows inline", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()], {
+      "POST /api/tasks/t_d/queue": () => json({ detail: "task is queued, not a draft" }, 409),
+    });
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Start" }));
+    expect(await within(card).findByRole("alert")).toHaveTextContent("task is queued, not a draft");
+    expect(calls.filter((c) => c.path === "/api/tasks/t_d/queue")).toHaveLength(1);
+  });
+
+  it("Later collapses the card and keeps the task", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()]);
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Later" }));
+    expect(await screen.findByText(/Left as a draft/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("Edit opens the sheet with title, body, repo and mode; saving closes the old draft", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft({ repo: "web", mode: "plan", body: "Do the thing" })], {
+      "GET /api/personas": () => json([persona()]),
+      "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),
+      "POST /api/tasks/t_d/close": () => json(task({ id: "t_d", status: "cancelled" })),
+    });
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    expect(within(dialog).getByRole("textbox", { name: "Title" })).toHaveValue("Bump the lockfile");
+    expect(within(dialog).getByRole("textbox", { name: /what should the agent do/i })).toHaveValue(
+      "Do the thing",
+    );
+    expect(within(dialog).getByRole("combobox", { name: "Repository" })).toHaveValue("web");
+    expect(within(dialog).getByRole("combobox", { name: "Mode" })).toHaveValue("plan");
+    expect(within(dialog).queryByRole("group", { name: "Templates" })).toBeNull();
+    const save = within(dialog).getByRole("button", { name: "Save as draft" });
+    await waitFor(() => expect(save).toBeEnabled()); // the personas have loaded
+    await user.click(save);
+    await waitFor(() => expect(calls.map((c) => `${c.method} ${c.path}`)).toContain("POST /api/tasks/t_d/close"));
+    const made = calls.find((c) => c.method === "POST" && c.path === "/api/tasks")
+      ?.body as Record<string, unknown>;
+    expect(made).toMatchObject({ title: "Bump the lockfile", repo: "web", mode: "plan" });
+    expect(calls.find((c) => c.path === "/api/tasks/t_d/close")?.body).toEqual({
+      status: "cancelled",
+    });
+  });
+});

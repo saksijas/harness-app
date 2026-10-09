@@ -34,7 +34,7 @@ export function Composer({
       }}
     >
       {/* repolish Task 6 */}
-      <button type="button" className="composer-plus" aria-label="New task" onClick={newTask.open}>
+      <button type="button" className="composer-plus" aria-label="New task" onClick={() => newTask.open()}> {/* repolish Task 24: open takes a prefill */}
         +
       </button>
       {/* end repolish Task 6 */}

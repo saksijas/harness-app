@@ -92,3 +92,32 @@ describe("New task sheet (repolish Task 6)", () => {
     expect(where()).toBe("/tasks/t1");
   });
 });
+
+// repolish Task 24
+describe("New task templates (repolish Task 24)", () => {
+  it("shows the chips only while title and body are empty; a click fills both", async () => {
+    const user = userEvent.setup();
+    app("/");
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    const group = await screen.findByRole("group", { name: "Templates" });
+    expect(group.querySelectorAll("button")).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Bug fix" }));
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Fix: ");
+    expect(screen.getByRole("textbox", { name: /what should the agent do/i })).toHaveValue(
+      "What happens:\nWhat should happen:\nHow to reproduce:",
+    );
+    expect(screen.queryByRole("group", { name: "Templates" })).toBeNull();
+  });
+
+  it("never replaces typed text: one letter hides the chips", async () => {
+    const user = userEvent.setup();
+    app("/");
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    await screen.findByRole("group", { name: "Templates" });
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "x");
+    expect(screen.queryByRole("group", { name: "Templates" })).toBeNull();
+    await user.clear(screen.getByRole("textbox", { name: "Title" }));
+    expect(screen.getByRole("group", { name: "Templates" })).toBeInTheDocument();
+  });
+});
+// end repolish Task 24

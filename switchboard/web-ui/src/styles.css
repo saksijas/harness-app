@@ -2538,3 +2538,19 @@ table.accounts .fix-command {
 .action-resolved { margin: var(--s1) 0 0; }
 .approval-wrap > p[role], .question-wrap > p[role] { margin: var(--s2) 0 0; }
 /* end repolish Task 19 */
+
+/* repolish Task 24 */
+.templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0 0 var(--s3);
+}
+.template-chip {
+  min-height: var(--tap);
+  padding: 0 var(--s3);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+}
+.action-task_draft .action-error { margin: var(--s2) 0 0; }
+/* end repolish Task 24 */

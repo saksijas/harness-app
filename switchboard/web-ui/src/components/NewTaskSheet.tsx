@@ -12,12 +12,22 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Drawer } from "vaul";
+import type { Mode } from "../lib/modes"; // repolish Task 24
 import { EMPTY_DRAFT, NewTask, type NewTaskDraft } from "../pages/NewTask";
 import { useIsDesktop } from "./AppShell";
 
-/** Task 24 extends `open` with a prefill; callers always go through `open()`. */
+/** `open()` keeps the half-written task; `open(prefill)` replaces it (Task 24:
+ * a task-draft card's Edit passes the draft's fields and its id). */
+export interface NewTaskPrefill {
+  title?: string;
+  body?: string;
+  repo?: string;
+  mode?: Mode; // repolish Task 24
+  personaId?: string; // repolish Task 24
+  draftId?: string; // repolish Task 24: the draft this edit replaces
+}
 export interface NewTaskApi {
-  open: () => void;
+  open: (prefill?: NewTaskPrefill) => void;
 }
 const Ctx = createContext<NewTaskApi>({ open: () => {} });
 export const useNewTask = (): NewTaskApi => useContext(Ctx);
@@ -78,7 +88,17 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
     },
     [onRoute, navigate],
   );
-  const api = useMemo<NewTaskApi>(() => ({ open: () => setOpened(true) }), []);
+  // repolish Task 24: open(prefill) replaces the draft with the prefill.
+  const api = useMemo<NewTaskApi>(
+    () => ({
+      open: (prefill) => {
+        if (prefill) setDraft({ ...EMPTY_DRAFT, ...prefill });
+        setOpened(true);
+      },
+    }),
+    [],
+  );
+  // end repolish Task 24
   return (
     <Ctx.Provider value={api}>
       {children}

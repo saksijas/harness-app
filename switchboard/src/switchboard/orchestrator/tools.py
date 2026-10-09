@@ -735,6 +735,7 @@ class OrchestratorTools:
                 mode=mode,
                 persona_id=persona.id if persona else None,
                 queued=queue and not start,
+                origin="orchestrator",  # repolish Task 24
             )
         # end M4S final fix C2
         extra = {"mode": task.mode, "persona": persona.name if persona else None}
