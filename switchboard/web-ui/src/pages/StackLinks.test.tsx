@@ -28,8 +28,8 @@ import { renderApp } from "../test/utils"; // repolish Task 15
 import { TaskDetail } from "./TaskDetail";
 
 // repolish Task 15: the one Inbox list (pages/Inbox.tsx) shows the server's
-// stack_review items (sb/inbox.py) under "Ready to review". The findings
-// count and freshness now live on the review page, and the old "payload
+// stack_review items (sb/inbox.py) under "Ready to review", findings and a
+// stale state in the detail (fix round 1). The old "payload
 // without stack_reviews" case has no counterpart (the items endpoint always
 // sends `items`).
 test("Ready to review lists completed stack reviews linking to their page", async () => {
@@ -38,12 +38,12 @@ test("Ready to review lists completed stack reviews linking to their page", asyn
     inboxItems: [
       inboxItem({
         key: "stack_review:sr_1", kind: "stack_review", section: "ready", title: "Stack review finished",
-        detail: "octo/app #11, #12, #13", role: "stack_review", href: "/stack-reviews/sr_1", primary: "Review",
+        detail: "octo/app #11, #12, #13 · 2 findings (1 critical)", role: "stack_review", href: "/stack-reviews/sr_1", primary: "Review",
         run_id: null, question_id: null, task_id: null,
       }),
       inboxItem({
         key: "stack_review:sr_2", kind: "stack_review", section: "ready", title: "Stack review finished",
-        detail: "octo/app #7", role: "stack_review", href: "/stack-reviews/sr_2", primary: "Review",
+        detail: "octo/app #7 · 0 findings · stale", role: "stack_review", href: "/stack-reviews/sr_2", primary: "Review",
         run_id: null, question_id: null, task_id: null,
       }),
     ],
@@ -54,8 +54,8 @@ test("Ready to review lists completed stack reviews linking to their page", asyn
     "/stack-reviews/sr_1",
     "/stack-reviews/sr_2",
   ]);
-  expect(rows[0]).toHaveTextContent("octo/app #11, #12, #13");
-  expect(rows[1]).toHaveTextContent("octo/app #7");
+  expect(rows[0]).toHaveTextContent("octo/app #11, #12, #13 · 2 findings (1 critical)"); // fix round 1: findings back
+  expect(rows[1]).toHaveTextContent("octo/app #7 · 0 findings · stale"); // fix round 1: stale back
 });
 // end repolish Task 15
 

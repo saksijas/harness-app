@@ -142,10 +142,32 @@ describe("Inbox page (repolish Task 15)", () => {
     mockMatchMedia(true);
     const { calls } = renderApp(<App />, { route: "/inbox", inboxItems: [question] });
     await screen.findByText("Builder has a question");
-    await userEvent.keyboard("je");
     const row = screen.getByText("Builder has a question").closest("li")!;
-    expect(within(row).getByRole("status")).toHaveTextContent("Answer it first.");
+    // fix round 1: the live region is there, empty, before it speaks (a
+    // region inserted already filled is not announced by some readers)
+    const status = within(row).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    await userEvent.keyboard("je");
+    expect(within(row).getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Answer it first.");
     expect(posts(calls)).toEqual([]);
+  });
+
+  // fix round 1: a menu opened by a swipe or a tap closes like any popup
+  it("the ⋯ menu closes on Escape and on a click outside it", async () => {
+    renderApp(<App />, { route: "/inbox", inboxItems: [question] });
+    const row = (await screen.findByText("Builder has a question")).closest("li")!;
+    const menu = row.querySelector("details")!;
+    await userEvent.click(within(row).getByText("More actions"));
+    expect(menu).toHaveAttribute("open");
+    await userEvent.keyboard("{Escape}");
+    expect(menu).not.toHaveAttribute("open");
+    await userEvent.click(within(row).getByText("More actions"));
+    expect(menu).toHaveAttribute("open");
+    await userEvent.click(within(row).getByRole("button", { name: "Snooze 1 hour" }).closest(".inbox-menu-list")!);
+    expect(menu).toHaveAttribute("open"); // a click inside keeps it
+    await userEvent.click(screen.getByRole("heading", { name: "Inbox" }));
+    expect(menu).not.toHaveAttribute("open");
   });
 
   it("E clears a delivery with Undo; U still undoes after the toast is gone", async () => {
@@ -312,7 +334,7 @@ describe("Inbox page (repolish Task 15)", () => {
       item({ key: "approval:q_p", kind: "approval", title: "Builder wants to run a command", detail: "Needs a push", href: "/questions/q_p" }),
       item({ key: "stuck:q_f", kind: "stuck", title: "Builder stopped after an error", detail: "Broke the build", href: "/questions/q_f" }),
       item({ key: "stuck:r_x", kind: "stuck", title: "Reviewer stopped after an error", detail: "Crashed quietly", href: "/runs/r_x", primary: null }),
-      item({ key: "delivery:t_3", kind: "delivery", section: "ready", title: "PR ready: Add logging", detail: "", href: "/tasks/t_3", primary: "Review" }),
+      item({ key: "delivery:t_3", kind: "delivery", section: "ready", title: "PR ready: Add logging", detail: "PR #7 · draft, not approved", href: "/tasks/t_3", primary: "Review" }),
       item({ key: "stack_review:sr_1", kind: "stack_review", section: "ready", title: "Stack review finished", detail: "octo/app #12, #13", href: "/stack-reviews/sr_1", primary: "Review" }),
       item({ key: "finished:r_i", kind: "finished", section: "ready", title: "Builder finished its turn", detail: "Finished docs", href: "/runs/r_i", primary: "Review" }),
     ] });
@@ -323,6 +345,8 @@ describe("Inbox page (repolish Task 15)", () => {
     expect(within(needs).getByRole("link", { name: "Reviewer stopped after an error" })).toHaveAttribute("href", "/runs/r_x");
     const ready = screen.getByRole("region", { name: "Ready to review" });
     expect(within(ready).getByRole("link", { name: "PR ready: Add logging" })).toHaveAttribute("href", "/tasks/t_3");
+    // fix round 1: the PR's state is back on the row (the server's detail)
+    expect(within(ready).getByRole("link", { name: "PR ready: Add logging" }).closest("li")).toHaveTextContent("PR #7 · draft, not approved");
     expect(within(ready).getByRole("link", { name: "Stack review finished" })).toHaveAttribute("href", "/stack-reviews/sr_1");
     expect(ready).toHaveTextContent("octo/app #12, #13");
     expect(within(ready).getByRole("link", { name: "Builder finished its turn" })).toHaveAttribute("href", "/runs/r_i");

@@ -1,9 +1,6 @@
 [
   {
     "api_as_someone_else": 403,
-    "failures": [
-      "No failures."
-    ],
     "me": {
       "auth_enabled": false,
       "email": "me@example.com"
@@ -14,33 +11,28 @@
       "Agents",
       "Settings"
     ],
-    "needs_you": [
-      "Nothing waits on you."
-    ],
+    "needs_you": [],
     "path": "/app/inbox",
-    "ready_to_inspect": [
-      "Nothing to inspect."
-    ],
-    "step": "1 the dashboard opens on the inbox"
+    "ready_to_review": [],
+    "step": "1 the dashboard opens on the inbox",
+    "zero_state": "You're all caught up."
   },
   {
-    "run_status": "running",
+    "run_status": "",
     "step": "2 a task is created and started from the form",
-    "worker": "claude \u00b7 claude-a \u00b7 build \u00b7 branch sb/<task Fix the README>"
+    "worker": ""
   },
   {
     "feed": [
-      "run created (claude, claude-a)",
-      "account claude-a chosen",
-      "status \u2192 running",
+      "Starting up",
       "Reading README.md",
-      "Bash: GITHUB_TOKEN=*** uv run pytest -q"
+      "Ran the tests"
     ],
     "step": "3 agent text and tool calls appear live, secrets redacted"
   },
   {
     "needs_you": [
-      "Claude wants to run git push"
+      "Builder wants to run a command"
     ],
     "pending_badge": "1",
     "question_id": "<question 1>",
@@ -69,35 +61,28 @@
       "id": "<question 1>",
       "status": "answered"
     },
-    "step": "5 a with nothing selected sends nothing; j then a allows"
+    "step": "5 a on the inbox sends nothing; Enter opens the question and a allows"
   },
   {
     "feed": [
-      "run created (claude, claude-a)",
-      "account claude-a chosen",
-      "status \u2192 running",
+      "Starting up",
       "Reading README.md",
-      "Bash: GITHUB_TOKEN=*** uv run pytest -q",
-      "status \u2192 waiting",
-      "status \u2192 running",
+      "Ran the tests",
+      "Waiting for you",
       "Pushed; added USAGE.md.",
-      "status \u2192 idle"
+      "Finished its turn"
     ],
     "files_changed": [
+      "top level\n1\n+0 \u22120\nUSAGE.md new",
       "USAGE.md new"
     ],
     "inbox": {
-      "failures": [
-        "No failures."
-      ],
-      "needs_you": [
-        "Nothing waits on you."
-      ],
-      "ready_to_inspect": [
-        "Fix the README"
+      "needs_you": [],
+      "ready_to_review": [
+        "Builder finished its turn"
       ]
     },
-    "run_status": "idle",
+    "run_status": "",
     "step": "6 the run continues, goes idle and is ready to inspect"
   },
   {

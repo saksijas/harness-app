@@ -476,17 +476,22 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await expect(page.getByText("Loading…")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
   await checkPage(page, "inbox delivered", pages);
+  // fix round 1: the row's detail carries the PR's state again
+  await expect(deliveryRow.getByText(/ready for review/)).toBeVisible();
   const deliveryHref = await deliveryRow.getByRole("link", { name: "Review" }).getAttribute("href");
   const readyTitles = await group(page, "Ready to review");
+  const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox
+  const prLine = noAgo(await deliveryRow.locator(".inbox-detail").innerText());
   await deliveryRow.getByRole("link", { name: "Review" }).click();
   const prLink = rail.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();
   steps.push({
     step: "9 the inbox lists the PR under Ready to review; Review opens it",
-    needs_you: await group(page, "Needs you"),
+    needs_you: needsYouOnInbox,
     ready_to_review: readyTitles,
     delivery_href_is_task: (deliveryHref ?? "").startsWith("/app/tasks/"),
     pr_href: await prLink.getAttribute("href"),
+    pr_line: prLine,
   });
   // end repolish Task 15
 

@@ -1377,23 +1377,8 @@ td {
   }
 }
 
-/* The inbox's groups sit inside its panel, not as panels of their own. */
-.inbox section {
-  background: none;
-  border: 0;
-  padding: 0;
-  margin-top: 12px;
-}
-
-.inbox ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.inbox li + li {
-  margin-top: 8px;
-}
+/* repolish Task 15 fix round 1: the old Inbox groups' .inbox rules were
+   removed with the component (pages/Inbox.tsx uses .inbox-* classes). */
 
 /* personas (Task 9): cards, not a table, so the page fits a phone. */
 .personas {
@@ -2438,9 +2423,14 @@ table.accounts .fix-command {
 .inbox-initial { font-weight: 600; }
 .inbox-ring { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; background: var(--bg); border-radius: 50%; }
 .inbox-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.inbox-title { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* fix round 1: the title link is a 44px-tall tap target (rows without a primary button open through it) */
+/* (it stretches across .inbox-text, a column, so its width is the row's text width) */
+.inbox-title { display: flex; align-items: center; min-height: var(--tap); min-width: 0;
+  color: var(--text); text-decoration: none; }
+.inbox-title > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-note { margin: var(--s1) 0 0; }
+.inbox-note:empty { margin: 0; }
 .inbox-primary { flex: none; }
 .inbox-menu { position: relative; flex: none; }
 .inbox-menu > summary { list-style: none; display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap);

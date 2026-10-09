@@ -296,6 +296,23 @@ function InboxRow({
     ref.current?.scrollIntoView?.({ block: "nearest" });
     ref.current?.querySelector<HTMLElement>(".inbox-title")?.focus({ preventScroll: true });
   }, [selected]);
+  // fix round 1: an open menu closes on Escape and on a press outside it.
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onMenu(false);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && !menuRef.current?.contains(e.target)) onMenu(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [menuOpen, onMenu]);
   const style = dx ? ({ "--dx": `${dx}px` } as CSSProperties) : undefined;
   return (
     <li
@@ -310,8 +327,13 @@ function InboxRow({
           <strong>{item.title}</strong>
         </Link>
         <Second item={item} />
-        {note && (
-          <p role={note.role} className="small inbox-note">
+        {/* fix round 1: the status region is always mounted (empty), so a
+            reader announces the words when they arrive */}
+        <p role="status" className="small inbox-note">
+          {note?.role === "status" ? note.text : ""}
+        </p>
+        {note?.role === "alert" && (
+          <p role="alert" className="small inbox-note">
             {note.text}
           </p>
         )}
@@ -322,6 +344,7 @@ function InboxRow({
         </Link>
       )}
       <details
+        ref={menuRef}
         className="inbox-menu"
         open={menuOpen}
         onToggle={(e) => {

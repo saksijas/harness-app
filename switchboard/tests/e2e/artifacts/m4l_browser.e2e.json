@@ -39,7 +39,7 @@
       "workflow": "waiting_operator"
     },
     "needs_you": [
-      "An agent has a question"
+      "A plan is ready for your approval"
     ],
     "needs_you_detail": [
       "Queueing a locked task\u2026"

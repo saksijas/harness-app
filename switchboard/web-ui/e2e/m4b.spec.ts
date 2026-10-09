@@ -193,6 +193,8 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   // end repolish Task 15
   await checkPage(page, "inbox", pages);
   const readyText = await ready.innerText();
+  // fix round 1: the row's detail names the PRs, the findings and a stale state
+  const readyDetail = noAgo(await reviewRow.locator(".inbox-detail").innerText());
   await ready.click();
   await expect(page).toHaveURL(new RegExp(`${reviewUrl}$`));
   await expect(page.getByText("Review complete.")).toBeVisible();
@@ -201,6 +203,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
     export: exportText.split("\n"),
     has_stale_block: exportText.includes("**Stale:**"),
     inbox: readyText,
+    inbox_detail: readyDetail, // repolish Task 15 fix round 1
   });
 
   // 5. #12 moves on GitHub; a minute later Check now asks GitHub once per
