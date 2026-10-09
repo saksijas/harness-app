@@ -4,6 +4,50 @@ All notable changes to Switchboard are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Repolish (PR #49): a phone-first, chat-first dashboard.** Design, plans and execution records:
+  [spec](docs/superpowers/specs/2026-10-08-switchboard-repolish-design.md),
+  [Phases 0-1](docs/superpowers/plans/2026-10-08-switchboard-repolish-p01-execution.md),
+  [Phases 2-5](docs/superpowers/plans/2026-10-08-switchboard-repolish-p25-execution.md).
+  - Four tabs (Chat, Inbox, Agents, Settings): a tab bar on phones, a rail on a laptop. Old links
+    redirect (`/chat`, `/questions`, `/personas`). Dark only; one status vocabulary; short task titles;
+    plain-language copy with no raw ids in primary text.
+  - The run page reads as a story: status sentence, plan (from the agent's own to-do list), a grouped
+    plain-English timeline with a *Show raw log* switch, files changed by folder, and a composer
+    (Send queues; *Send now* interrupts).
+  - One Inbox for everything that waits on you, with snooze, clear and undo, by swipe and by keyboard;
+    the tab badge counts *Needs you*.
+  - A crew row (phones) and crew panel (laptop) in Chat; notices as pills; one action-card frame for
+    questions, approvals, delivered PRs and task drafts; a working indicator; replies that open with a
+    summary.
+  - Agents shows *Up next* (reorder by handle or long-press) and *Done today*, and "Quiet for N min".
+  - Settings in six pages, with plain-word connection, repository and account cards, usage meters, and
+    permission **presets** (Ask me first, Edit freely, Edit and run, Custom) over grants.
+  - New task opens as a sheet from the composer's **+**, with template chips; the orchestrator's task
+    drafts appear as cards with Start, Edit and Later.
+  - `Cmd-K` command palette and a `?` keyboard map from one hotkey registry.
+- **API:** `EventOut.step`, `RunDetailOut.plan`, `TaskOut.short_title` and `origin`,
+  `ActiveRunOut.short_title` and `minutes_since_output`, `DeliveredOut.short_title` and `task_status`,
+  `OverviewOut.needs_you` (`pending_questions` stays for older clients), `MessageOut.kind`,
+  `GET /api/inbox/items` and `POST /api/inbox/items/{key}/snooze|clear|restore`.
+- **Schema:** migration 12 adds `messages.kind` (null means chat; `notice` for health and warning
+  messages). Older rows read null.
+
+### Changed
+
+- The dashboard has no light theme any more.
+- The New task page is a sheet over Chat; `/app/tasks/new` still works and opens it.
+- Telegram question heads read the role and short title instead of the run id.
+- "Edit freely" in the permission presets grants read and edit-in-worktree only; read-only commands
+  still ask.
+
+### Removed
+
+- The old Inbox groups component and the Chat agents drawer.
+
 ## [1.0.0] - 2026-10-06
 
 The first release. Switchboard is a phone-first orchestrator for Claude and Codex coding

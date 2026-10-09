@@ -318,11 +318,19 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
   It never shows agent text that hasn't been checked.
 - **Dashboard (installable PWA):**
-  - **Inbox:** *Needs you*, *Ready to inspect*, *Failures* and *Delivered*.
-  - **Run pages:** live activity, steering, and the heartbeat.
+  - **Four tabs, dark only:** Chat, Inbox, Agents and Settings (old links redirect). Tasks go by a
+    short title and one status vocabulary, with raw ids kept under Details.
+  - **Chat:** the orchestrator conversation with a crew row of agents and their status, notices as
+    pills, and action cards for questions, approvals, delivered PRs and task drafts. The **+**
+    opens New task as a sheet, with templates.
+  - **Inbox:** one list from the server: *Needs you*, *Ready to review* and *Heads up*. Snooze,
+    clear and undo, by swipe or keyboard. The badge counts *Needs you*.
+  - **Run pages** read as a story: status sentence, plan, a plain-English timeline (raw log one
+    switch away), the files changed, and a composer. Details holds the heartbeat and setup.
   - **Task pages:** the timeline, Health card, executor chip and graph panel.
-  - **Chat and queue:** the orchestrator chat, plus the queue and drafts.
-  - **Personas and settings:** persona editing and the accounts, repos and executor settings.
+  - **Agents:** by status, plus the queue (*Up next*), *Done today* and drafts.
+  - **Settings:** six pages, including permission presets over grants and the persona editor.
+  - **`Cmd-K`** opens a command palette and **`?`** the keyboard map.
 - **CLI** (run from `switchboard/`):
   - `switchboard serve` and `doctor`
   - `repo add` / `repo mcp-pin` / `repo trust-git-config`
@@ -356,9 +364,10 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | fixes found during M5 | doctor never creates root-owned database files (#23); the heartbeat's git probe goes through the `.git/config` guard (#24, security) | #23, #24 |
 | **M5 LangGraph executor** | opt-in LangGraph executor with Core still deciding, graph saves, crash recovery at 10 points, parity on every M4 scenario, backup, repair, dashboard graph | #22 (plan), #27 |
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
+| **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
 
 **By the numbers**, at M5's latest gate:
-- **Tests:** about 6,500 Python tests and about 350 dashboard tests pass.
+- **Tests:** about 6,900 Python tests and about 760 dashboard tests pass (after the repolish).
 - **End-to-end scenarios:** each one writes a deterministic artifact, and the browser flows run at phone width.
 - **Final security reviews:**
   - M4S found two Critical issues: a Codex token that could be published, and a DNS bypass.
