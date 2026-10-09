@@ -1025,9 +1025,10 @@ raw id in primary text; ids live under **Details**.
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a
     status ring and a one-line note; tapping an agent opens its run, or the question it waits on.
-  - **Notices** (health, stalls, warnings) are small pills, not chat bubbles. They are stored as
+  - **Notices** (health and orchestrator warnings) are small pills, not chat bubbles. They are stored as
     their own message kind (`messages.kind = "notice"`, schema version 12); replies and your
-    messages have no kind.
+    messages have no kind. Stall and Linear messages still have no kind, so they show as chat
+    bubbles.
   - Questions, approvals, a delivered PR ("PR ready") and task drafts the orchestrator wrote are
     **action cards**: one frame, at most three choices, and once answered the card collapses to
     one line ("You allowed this - 3:41 PM"). A PR card offers Review, Open PR and Ask for changes;
@@ -1073,20 +1074,21 @@ raw id in primary text; ids live under **Details**.
   run's activity, and its phase and status history.
 - **Settings** (`/app/settings`) is six pages: a grouped list on a phone, a sub-nav on a laptop.
   - *General*: who you are signed in as (via Tailscale) and the build version.
-  - *Connections*: GitHub, Linear and the accounts: health in plain words, a usage meter
-    ("72% of weekly limit used, resets Mon"), the fix line and **Check now** (a press within 30
-    seconds of the last probe answers from it). Enable, disable and login stay on the CLI.
+  - *Connections*: GitHub and Linear.
   - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
     sees, or a typed `owner/name`), follows the clone, and shows the root `chattr +i` lines when
     the server needs them; each repo's delivery settings.
-  - *Agents & personas*: list, create, edit, archive and restore personas (see
-    [Personas](#personas-modes-and-repo-native-setup)).
+  - *Agents & personas*: the accounts (health in plain words, a usage meter ("72% of weekly
+    limit used, resets Mon"), the fix line and **Check now**; a press within 30 seconds of the
+    last probe answers from it; enable, disable and login stay on the CLI), and list, create,
+    edit, archive and restore personas (see [Personas](#personas-modes-and-repo-native-setup)).
   - *Permissions*: a **preset** per repository over the grants below it: *Ask me first* (no
     standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
     and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
     creates ordinary grants, shown as chips with "n min left" and Revoke; it never touches an
-    all-repo grant or a yolo repo, which read as *Custom*. "Customize by role" keeps the per-role
-    grant editor.
+    all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
+    disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
+    per-role grant editor.
   - *Advanced*: the workflow executor settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
 - **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
   an agent or an Inbox item, or to run an action such as starting a task. It never stops, pauses or
