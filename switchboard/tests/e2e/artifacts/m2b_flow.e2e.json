@@ -24,17 +24,15 @@
     "step": "1 the dashboard opens on the inbox"
   },
   {
-    "run_status": "running",
+    "run_status": "",
     "step": "2 a task is created and started from the form",
-    "worker": "claude \u00b7 claude-a \u00b7 build \u00b7 branch sb/<task Fix the README>"
+    "worker": ""
   },
   {
     "feed": [
-      "run created (claude, claude-a)",
-      "account claude-a chosen",
-      "status \u2192 running",
+      "Starting up",
       "Reading README.md",
-      "Bash: GITHUB_TOKEN=*** uv run pytest -q"
+      "Ran the tests"
     ],
     "step": "3 agent text and tool calls appear live, secrets redacted"
   },
@@ -73,17 +71,15 @@
   },
   {
     "feed": [
-      "run created (claude, claude-a)",
-      "account claude-a chosen",
-      "status \u2192 running",
+      "Starting up",
       "Reading README.md",
-      "Bash: GITHUB_TOKEN=*** uv run pytest -q",
-      "status \u2192 waiting",
-      "status \u2192 running",
+      "Ran the tests",
+      "Waiting for you",
       "Pushed; added USAGE.md.",
-      "status \u2192 idle"
+      "Finished its turn"
     ],
     "files_changed": [
+      "top level\n1\n+0 \u22120\nUSAGE.md new",
       "USAGE.md new"
     ],
     "inbox": {
@@ -97,7 +93,7 @@
         "Fix the README"
       ]
     },
-    "run_status": "idle",
+    "run_status": "",
     "step": "6 the run continues, goes idle and is ready to inspect"
   },
   {
@@ -177,24 +173,20 @@
     },
     "settings": {
       "account_roles": {
-        "columnheaders": [
-          "Account",
-          "Provider",
-          "Runs",
-          "State",
-          "Usage",
-          "Health"
-        ],
-        "first_row_cells": 6,
-        "rows": 3
+        "cards": 1,
+        "has_check_now": 1,
+        "heading": "claude-a"
       },
       "account_row": [
         "claude-a",
-        "claude",
-        "1/1",
-        "not checked",
-        "-",
-        "Check now"
+        "Checking\u2026",
+        "",
+        "claude \u00b7 not checked",
+        "",
+        "1 of 1 running",
+        "",
+        "Check now",
+        "fix: switchboard account check claude-a Copy"
       ],
       "check_now": "claude-a: health checks are off in this build",
       "github_command": "switchboard github login, then restart the daemon",

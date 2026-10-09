@@ -261,7 +261,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
   await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
   await page.goto("/app/tasks/new"); // repolish Task 4
-  await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
+  await expect(page.locator("#new-heading")).toBeVisible(); // repolish Task 22: two "New task" h2s now (sheet + page)
   // One control per label: a select wrapped in its label once matched
   // getByLabel("Mode") twice ("Default for this mode" is a Persona option).
   await expect(page.getByLabel("Mode")).toHaveCount(1);
@@ -288,30 +288,19 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
   // repolish Task 21: Settings is six pages; each card is checked on its own.
   await page.goto("/app/settings/agents");
-  const accountsTable = page.getByRole("table", { name: "Accounts" });
-  // exact: the Health cell's name now includes "Check claude-a now".
-  await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
-  // Task 12 review: the cards keep their table semantics (explicit roles;
-  // the header row is visually hidden, not display: none).
+  // repolish Task 22: accounts are cards (health, running count, meters, Check now).
+  const accountCards = page.getByRole("region", { name: "claude-a", exact: true });
+  await expect(accountCards).toBeVisible();
   const accountRoles = {
-    rows: await accountsTable.getByRole("row").count(),
-    columnheaders: await accountsTable.getByRole("columnheader").allInnerTexts(),
-    first_row_cells: await accountsTable.getByRole("row").nth(1).getByRole("cell").count(),
+    cards: await page.locator("section.account-card").count(),
+    heading: await accountCards.getByRole("heading", { level: 3 }).innerText(),
+    has_check_now: await accountCards.getByRole("button", { name: "Check claude-a now" }).count(),
   };
-  expect(accountRoles.columnheaders).toEqual([
-    "Account",
-    "Provider",
-    "Runs",
-    "State",
-    "Usage",
-    "Health",
-  ]);
-  expect(accountRoles.first_row_cells).toBe(6);
-  await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
+  await accountCards.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
   expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
-  const accountRow = await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts();
+  const accountRow = (await page.locator("section.account-card").first().innerText()).split("\n");
   const checkNowText = await checkAlert.innerText();
   await page.goto("/app/settings/repositories"); // repolish Task 21
   await page.getByRole("button", { name: "Add repo" }).click();
@@ -326,13 +315,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
   const githubSection = page.getByRole("region", { name: "GitHub" });
-  await expect(githubSection.getByText("GitHub: not set up")).toBeVisible();
+  await expect(githubSection.getByText(/^GitHub isn't set up yet\./)).toBeVisible(); // repolish Task 22
+  await githubSection.getByText("Set up manually").click(); // repolish Task 22
   const githubCommand = await githubSection.locator("pre.command").innerText();
   // end M3c github login
   // M4L Task 12: this daemon has no Linear intake, so Settings shows the
   // off card with its login command, which must wrap at phone width too.
   const linearCard = page.getByRole("region", { name: "Linear", exact: true });
-  await expect(linearCard.getByText(/^Linear is off/)).toBeVisible();
+  await expect(linearCard.getByText("Linear isn't connected. Connect it to start tasks from issues.")).toBeVisible(); // repolish Task 22
+  await linearCard.getByText("Set up manually").click(); // repolish Task 22
   await expect(linearCard.locator("pre.command")).toBeVisible();
   // end M4L Task 12
   const settingsOverflow = await overflow();

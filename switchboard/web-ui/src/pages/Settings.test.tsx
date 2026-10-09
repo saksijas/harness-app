@@ -101,24 +101,20 @@ function accounts() {
   };
 }
 
+/** An account's card (repolish Task 22: cards, not table rows). */
 function row(alias: string): HTMLElement {
-  const cell = screen.getByRole("cell", { name: alias });
-  const tr = cell.closest("tr");
-  if (!tr) throw new Error(`no row for ${alias}`);
-  return tr;
+  return screen.getByRole("region", { name: alias });
 }
 
-/** The full-width fix line under an account's row (Settings cards fit). */
+/** The fix line inside an account's card. */
 function fixRow(alias: string): HTMLElement {
-  const next = row(alias).nextElementSibling;
-  if (!(next instanceof HTMLElement) || !next.classList.contains("fix-row")) {
-    throw new Error(`no fix line under ${alias}`);
-  }
-  return next;
+  const line = row(alias).querySelector<HTMLElement>(".fix-row");
+  if (!line) throw new Error(`no fix line under ${alias}`);
+  return line;
 }
 
 function hasFixRow(alias: string): boolean {
-  return row(alias).nextElementSibling?.classList.contains("fix-row") ?? false;
+  return row(alias).querySelector(".fix-row") !== null;
 }
 
 test("shows the login, capacity, account states, repositories and version", async () => {
@@ -132,16 +128,16 @@ test("shows the login, capacity, account states, repositories and version", asyn
       ]),
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  expect(await screen.findByText(/Signed in through Tailscale as me@example.com/)).toBeInTheDocument();
+  expect(await screen.findByText("You're signed in as me@example.com via Tailscale.")).toBeInTheDocument();
   expect(await screen.findByText("1 of 3 run slots in use")).toBeInTheDocument();
-  expect(within(row("claude-a")).getByText("ready")).toBeInTheDocument();
-  expect(within(row("claude-a")).getByText("1/1")).toBeInTheDocument();
-  expect(within(row("claude-b")).getByText("needs re-login")).toBeInTheDocument();
-  expect(within(row("claude-c")).getByText(/^cooling down until /)).toBeInTheDocument();
+  expect(within(row("claude-a")).getByText(/· ready$/)).toBeInTheDocument();
+  expect(within(row("claude-a")).getByText("1 of 1 running")).toBeInTheDocument();
+  expect(within(row("claude-b")).getByText(/· needs re-login$/)).toBeInTheDocument();
+  expect(within(row("claude-c")).getByText(/· cooling down until /)).toBeInTheDocument();
   // The cooldown is over: the account is ready again.
-  expect(within(row("codex-a")).getByText("ready")).toBeInTheDocument();
+  expect(within(row("codex-a")).getByText(/· ready$/)).toBeInTheDocument();
   expect(await screen.findByRole("cell", { name: "docs" })).toBeInTheDocument();
-  expect(within(row("docs")).getByText("trunk")).toBeInTheDocument();
+  expect(within(screen.getByRole("cell", { name: "docs" }).closest("tr")!).getByText("trunk")).toBeInTheDocument();
   expect(screen.getByText(/^Switchboard \d+\.\d+\.\d+/)).toBeInTheDocument();
 });
 
@@ -230,18 +226,19 @@ test("shows health status, usage and a fix line with Check now, and keeps old pa
     },
   });
   const { container } = renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  await screen.findByRole("cell", { name: "claude-a" });
-  expect(within(row("claude-a")).getByText("weekly 41%, session 12%")).toBeInTheDocument();
-  expect(within(row("claude-a")).getByText("ready")).toBeInTheDocument();
+  await screen.findByRole("region", { name: "claude-a" });
+  expect(within(row("claude-a")).getByText("41% of weekly limit used")).toBeInTheDocument();
+  expect(within(row("claude-a")).getByText("12% of session limit used")).toBeInTheDocument();
+  expect(within(row("claude-a")).getByText(/· ready$/)).toBeInTheDocument();
   expect(within(row("claude-a")).getByText("logged in")).toBeInTheDocument();
-  expect(within(row("claude-b")).getByText("needs login")).toBeInTheDocument();
+  expect(within(row("claude-b")).getByText(/· needs login$/)).toBeInTheDocument();
   expect(fixRow("claude-b")).toHaveTextContent("fix: switchboard account login claude-b");
   // Health detail is text, never markup.
   expect(within(row("claude-b")).getByText("<b>not logged in</b>")).toBeInTheDocument();
-  expect(container.querySelector("td b")).toBeNull();
-  expect(within(row("claude-c")).getByText("needs re-login")).toBeInTheDocument(); // M2b fallback
+  expect(container.querySelector(".account-card b")).toBeNull();
+  expect(within(row("claude-c")).getByText(/· needs re-login$/)).toBeInTheDocument(); // M2b fallback
   // A cooldown ends by itself: the clear-cooldown command is an override, not a fix.
-  expect(within(row("codex-a")).getByText("cooling (weekly) until Oct 09 09:00Z")).toBeInTheDocument();
+  expect(within(row("codex-a")).getByText(/· cooling \(weekly\) until Oct 09 09:00Z$/)).toBeInTheDocument();
   expect(within(fixRow("codex-a")).queryByText(/^fix:/)).toBeNull();
   expect(within(fixRow("codex-a")).getByText(/comes back by itself/)).toBeInTheDocument();
   // Fix lines (with --config) are rendered as the server sent them.
@@ -274,7 +271,7 @@ test("Check now is disabled while running and a server error does not blank the 
     },
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  await screen.findByRole("cell", { name: "claude-a" });
+  await screen.findByRole("region", { name: "claude-a" });
   const button = within(row("claude-a")).getByRole("button", { name: "Check claude-a now" });
   await userEvent.click(button);
   await waitFor(() => expect(button).toBeDisabled());
@@ -287,7 +284,7 @@ test("Check now is disabled while running and a server error does not blank the 
     "claude-a: health checks are off in this build",
   );
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
-  expect(screen.getByRole("cell", { name: "claude-a" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "claude-a" })).toBeInTheDocument();
   expect(button).toBeEnabled();
 });
 
@@ -305,7 +302,7 @@ test("a check still running on the server keeps the row checking and refreshes u
     "GET /api/repos": () => json([]),
   });
   renderPage(<Settings checkPollMs={10} />, { path: "/settings", route: "/settings" });
-  await screen.findByRole("cell", { name: "claude-a" });
+  await screen.findByRole("region", { name: "claude-a" });
   expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeDisabled();
   expect(await within(row("claude-a")).findByText("checked again")).toBeInTheDocument();
   expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeEnabled();
@@ -324,31 +321,24 @@ test("Settings offers Add repo in the Repositories section", async () => {
   expect(screen.getByRole("cell", { name: "app" })).toBeInTheDocument();
 });
 
-test("the accounts table keeps explicit table roles for its phone card layout", async () => {
+test("accounts are cards: one named region per account, no table", async () => {
   mockApi({
     "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
     "GET /api/accounts": () => json(healthAccounts()),
     "GET /api/repos": () => json([]),
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  const table = await screen.findByRole("table", { name: "Accounts" });
-  // Explicit, not implicit: CSS display:block on a phone drops the implicit ones.
-  expect(table).toHaveAttribute("role", "table");
-  const groups = table.querySelectorAll("thead, tbody");
-  expect(groups).toHaveLength(1 + 4); // Settings cards fit: one row group per account
-  for (const g of groups) expect(g).toHaveAttribute("role", "rowgroup");
-  const rows = table.querySelectorAll("tr");
-  expect(rows).toHaveLength(5 + 2); // Settings cards fit: plus the fix lines of claude-b and codex-a
-  for (const r of rows) expect(r).toHaveAttribute("role", "row");
-  const headers = table.querySelectorAll("th");
-  expect(headers).toHaveLength(6);
-  for (const h of headers) expect(h).toHaveAttribute("role", "columnheader");
-  const cells = table.querySelectorAll("td");
-  expect(cells).toHaveLength(4 * 6 + 2); // Settings cards fit: one full-width cell per fix line
-  for (const c of cells) expect(c).toHaveAttribute("role", "cell");
-  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-    "Account", "Provider", "Runs", "State", "Usage", "Health",
-  ]);
+  await screen.findByRole("region", { name: "claude-a" });
+  for (const alias of ["claude-a", "claude-b", "claude-c", "codex-a"]) {
+    expect(within(row(alias)).getByRole("heading", { level: 3, name: alias })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole("table", { name: "Accounts" })).toBeNull();
+  // claude-a: 41% weekly and 12% session
+  expect(within(row("claude-a")).getAllByRole("meter")).toHaveLength(2);
+  // Health words: ok, auth, none reported (not usable), ok.
+  expect(within(row("claude-a")).getByText("Healthy")).toBeInTheDocument();
+  expect(within(row("claude-b")).getByText("Can't reach account")).toBeInTheDocument();
+  expect(within(row("claude-c")).getByText("Can't reach account")).toBeInTheDocument();
 });
 
 test("a check that never finishes is polled with backoff and given up after two minutes", async () => {
@@ -406,7 +396,7 @@ test("Check now keeps pending state and errors per account", async () => {
     "POST /api/accounts/claude-b/check": gated("claude-b", "b is broken"),
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  await screen.findByRole("cell", { name: "claude-a" });
+  await screen.findByRole("region", { name: "claude-a" });
   const a = within(row("claude-a")).getByRole("button", { name: "Check claude-a now" });
   const b = within(row("claude-b")).getByRole("button", { name: "Check claude-b now" });
   await userEvent.click(a);
@@ -454,12 +444,12 @@ test("shows the GitHub login state next to the other sections", async () => {
   });
   renderPage(<Settings />);
   const github = await screen.findByRole("region", { name: "GitHub" });
-  expect(await within(github).findByText("GitHub: not signed in")).toBeInTheDocument();
+  expect(await within(github).findByText("GitHub isn't connected. Connect it to add repositories and open pull requests.")).toBeInTheDocument();
   expect(
     within(github).getByText("switchboard github login --config /home/me/sb"),
   ).toBeInTheDocument();
   expect(
-    await screen.findByText("Signed in through Tailscale as me@example.com"),
+    await screen.findByText("You're signed in as me@example.com via Tailscale."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -498,14 +488,16 @@ test("shows each repository's delivery settings, read-only", async () => {
   expect(within(app).getByText("octo/app")).toBeInTheDocument();
   expect(within(app).getByText("draft PRs")).toBeInTheDocument();
   expect(within(app).getByText("docs/review-checklist.md")).toBeInTheDocument();
-  const commands = within(app).getByRole("list", { name: "Validation commands" });
-  const items = within(commands).getAllByRole("listitem");
+  const checks = within(app).getByRole("list", { name: "Checks before delivery" });
+  const items = within(checks).getAllByRole("listitem");
   expect(items[0]).toHaveTextContent("tests");
-  expect(items[0]).toHaveTextContent("uv run pytest -q");
   expect(items[0]).toHaveTextContent("required");
+  const raw = within(app).getByRole("list", { name: "Validation commands" });
+  expect(raw.closest("details")).not.toHaveAttribute("open");
+  expect(within(raw).getAllByRole("listitem")[0]).toHaveTextContent("uv run pytest -q");
+  expect(within(raw).getAllByRole("listitem")[1]).toHaveTextContent("in src");
   expect(items[1]).toHaveTextContent("optional");
   expect(items[1]).toHaveTextContent("network");
-  expect(items[1]).toHaveTextContent("in src");
   const docs = screen.getByRole("region", { name: "Delivery settings: docs" });
   expect(within(docs).getByText("not set")).toBeInTheDocument();
   expect(within(docs).getByText(/deliveries are refused/)).toBeInTheDocument();
@@ -532,19 +524,13 @@ test("the fix command is its own full-width line in code style, with a copy butt
     "GET /api/repos": () => json([]),
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  await screen.findByRole("cell", { name: "claude-b" });
+  await screen.findByRole("region", { name: "claude-b" });
   const line = fixRow("claude-b");
-  // One cell spanning every column of the table.
-  const cells = within(line).getAllByRole("cell");
-  expect(cells).toHaveLength(1);
-  expect(cells[0]).toHaveAttribute("colspan", "6");
   // The command alone is the code; the label is plain text.
   const code = within(line).getByText(long);
   expect(code.tagName).toBe("CODE");
   expect(code).toHaveClass("fix-command");
   expect(line).toHaveTextContent(`fix: ${long}`);
-  // Not in the State cell any more.
-  expect(within(row("claude-b")).queryByText(long)).toBeNull();
   // The copy button copies the command, never the label.
   await userEvent.click(within(line).getByRole("button", { name: "Copy the fix for claude-b" }));
   expect(writeText).toHaveBeenCalledWith(long);
@@ -554,18 +540,16 @@ test("the fix command is its own full-width line in code style, with a copy butt
   Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
 });
 
-test("Check now and the alias never break mid-word; the table scrolls in its own card", async () => {
+test("Check now and the alias never break mid-word; the card holds them", async () => {
   mockApi({
     "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
     "GET /api/accounts": () => json(healthAccounts()),
     "GET /api/repos": () => json([]),
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
-  await screen.findByRole("cell", { name: "claude-b" });
+  await screen.findByRole("region", { name: "claude-b" });
   for (const alias of ["claude-a", "claude-b", "claude-c", "codex-a"]) {
     expect(within(row(alias)).getByRole("button", { name: `Check ${alias} now` })).toHaveClass("nowrap");
     expect(within(row(alias)).getByText(alias)).toHaveClass("nowrap");
   }
-  const table = screen.getByRole("table", { name: "Accounts" });
-  expect(table.parentElement).toHaveClass("table-scroll");
 });

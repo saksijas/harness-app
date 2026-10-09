@@ -38,7 +38,14 @@ function card(): HTMLElement {
 test("off: 'Linear is off', the login command alone as code, then plain text; no Poll now", async () => {
   mockApi({ "GET /api/linear": () => json(linearOff()) });
   renderPage(<LinearCard />);
-  expect(await screen.findByText("Linear is off (linear_config_dir is not set)")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Linear isn't connected. Connect it to start tasks from issues."),
+  ).toBeInTheDocument();
+  const manual = card().querySelector("details");
+  expect(manual).not.toBeNull();
+  expect(manual).not.toHaveAttribute("open");
+  expect(manual?.querySelector("summary")).toHaveTextContent("Set up manually");
+  expect(manual).toContainElement(card().querySelector("pre.command"));
   const command = within(card()).getByText("switchboard linear login --config <dir>");
   expect(command.tagName).toBe("CODE");
   expect(command.textContent).toBe("switchboard linear login --config <dir>");
@@ -67,7 +74,7 @@ test("on and signed in: who, workspace, last poll, open deliveries", async () =>
     "GET /api/linear": () => json({ ...linearStatus(), api_key: "lin_api_SECRET", fingerprint: "abcd" }),
   });
   renderPage(<LinearCard />);
-  expect(await screen.findByText("Linear: signed in as Mustafa (Acme)")).toBeInTheDocument();
+  expect(await screen.findByText("Connected as Mustafa (Acme)")).toBeInTheDocument();
   expect(card()).toHaveTextContent("1 of 3 Linear deliveries open");
   expect(card()).toHaveTextContent("Last poll");
   expect(card()).toHaveTextContent("linear_team");
@@ -91,7 +98,7 @@ test("signed out: the problem and its fix command", async () => {
       ),
   });
   renderPage(<LinearCard />);
-  expect(await screen.findByText("Linear: not signed in")).toBeInTheDocument();
+  expect(await screen.findByText("Linear isn't connected. Connect it to start tasks from issues.")).toBeInTheDocument();
   expect(card()).toHaveTextContent("the Linear key was rejected");
   expect(
     within(card()).getByText("sudo -u switchboard switchboard linear login --config /etc/switchboard")
@@ -113,7 +120,7 @@ test("errors, backoff, truncation and skipped issues render as text", async () =
       ),
   });
   const { container } = renderPage(<LinearCard />);
-  await screen.findByText(/Linear: signed in as Mustafa/);
+  await screen.findByText(/Connected as Mustafa/);
   expect(container.querySelector("img")).toBeNull();
   expect(card().textContent?.split(XSS).length).toBe(4);
   expect(card()).toHaveTextContent("Backing off until");
@@ -137,7 +144,7 @@ test("Poll now: disabled while polling; the answer replaces the status", async (
   await userEvent.click(poll);
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   release(json(linearStatus({ viewer: "Mustafa M" })));
-  expect(await screen.findByText("Linear: signed in as Mustafa M (Acme)")).toBeInTheDocument();
+  expect(await screen.findByText("Connected as Mustafa M (Acme)")).toBeInTheDocument();
   expect(card()).not.toHaveTextContent("Linear is unavailable");
 });
 
@@ -159,6 +166,7 @@ test("a failing status read is a quiet line, not an alert", async () => {
   renderPage(<LinearCard />);
   expect(await screen.findByText(/Linear status could not be read: boom/)).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(card()).not.toHaveTextContent("Connected");
 });
 
 
@@ -193,7 +201,7 @@ test("no repo mapped: says so and names repos.yaml", async () => {
 test("on comes from the API's `on`, not max_open", async () => {
   mockApi({ "GET /api/linear": () => json(linearStatus({ max_open: 0 })) });
   renderPage(<LinearCard />);
-  expect(await screen.findByText("Linear: signed in as Mustafa (Acme)")).toBeInTheDocument();
+  expect(await screen.findByText("Connected as Mustafa (Acme)")).toBeInTheDocument();
   expect(within(card()).getByRole("button", { name: "Poll now" })).toBeEnabled();
 });
 
@@ -203,7 +211,7 @@ test("issues waiting for a slot and the next poll are shown passively", async ()
       json(linearStatus({ waiting: 2, next_poll_at: "2026-10-01T12:31:00+00:00" })),
   });
   renderPage(<LinearCard />);
-  await screen.findByText(/Linear: signed in as Mustafa/);
+  await screen.findByText(/Connected as Mustafa/);
   expect(card()).toHaveTextContent("2 issues wait for a free slot");
   expect(card()).toHaveTextContent("Next poll 2026-10-01 12:31 (UTC)");
 });
