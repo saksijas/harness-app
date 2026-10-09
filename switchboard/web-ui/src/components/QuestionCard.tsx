@@ -75,7 +75,7 @@ export function questionLabel(question: Question): string {
     workflowTitle(question) || // M4 Task 19
     runTitle(question) || // M4R Task 13
     TITLES[question.kind] ||
-    question.kind
+    "A question" // repolish final fix (B-M4): never the raw kind
   );
 }
 
@@ -160,7 +160,7 @@ export function QuestionCard({
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
   const title =
-    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? question.kind; // M4R Task 13: runTitle
+    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? "A question"; // M4R Task 13: runTitle; repolish final fix (B-M4)
   // M4R Task 13: a stall or cap question's own lines (as Telegram's).
   const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
   // end M4 Task 19

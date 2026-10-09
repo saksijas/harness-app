@@ -174,3 +174,19 @@ describe("chat hotkeys survive the crew", () => {
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(before);
   });
 });
+
+// repolish final fix (B-M5): a run without a title is named by its role, never its id
+describe("crew fallback names (repolish final fix)", () => {
+  it("an untitled run reads as its role", async () => {
+    mockMatchMedia(true);
+    routes({
+      "GET /api/overview": () =>
+        json(overview({ runs: [activeRun({ id: "r_untitled", short_title: "", title: "", role: "builder" })] })),
+    });
+    renderPage(<App />, { path: "/chat", route: "/*" });
+    const panel = await screen.findByRole("complementary", { name: "Crew" });
+    await within(panel).findByRole("link", { name: /^Builder, / });
+    expect(panel.textContent).not.toContain("r_untitled");
+  });
+});
+// end repolish final fix

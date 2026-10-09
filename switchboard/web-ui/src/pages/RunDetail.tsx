@@ -268,7 +268,7 @@ function RunView({ runId }: { runId: string }) {
         />
         <h1>{statusSentence(sentenceRun, latest, now)}</h1>
         <p className="run-title">
-          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : r.task_id}
+          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : "Loading…" /* repolish final fix (B-M5) */}
         </p>
         <div className="run-actions">
           <button

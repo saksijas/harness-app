@@ -122,7 +122,7 @@ export function Agents() {
   const noMatch = needle !== "" && ordered.length === 0 && data.runs.length > 0;
   const empty = !noMatch && ordered.length === 0 && data.queue.length === 0 && data.drafts.length === 0;
   const row = (run: ActiveRun) => {
-    const name = run.title || run.id;
+    const name = run.title || roleName(run.role); // repolish final fix (B-M5): never the id
     const status = statusOf(run); // repolish Task 16
     return (
       <li key={run.id} className={ordered[index] === run ? "selected" : undefined}>

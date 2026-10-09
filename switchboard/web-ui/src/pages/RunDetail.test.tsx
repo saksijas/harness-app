@@ -677,3 +677,12 @@ test("Details holds repo, branch, account, run id and the heartbeat", async () =
   expect(details).toHaveTextContent("r_1");
 });
 // end repolish Task 11
+
+// repolish final fix (B-M5): while its task loads the title reads Loading…, not the task id
+test("the task id is never shown as the title while the task loads", async () => {
+  api({ "GET /api/tasks/t_1": () => new Promise<Response>(() => {}) });
+  open();
+  await screen.findByText("Loading…", { selector: ".run-title" });
+  expect(document.querySelector(".run-title")?.textContent).not.toContain("t_1");
+});
+// end repolish final fix

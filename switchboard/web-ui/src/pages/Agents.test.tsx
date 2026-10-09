@@ -74,13 +74,15 @@ test("Enter with nothing selected opens nothing; no row starts selected", async 
   expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_2");
 });
 
-test("an untitled run's activity is labelled by its id", async () => {
+// repolish final fix (B-M5): by its role, never its id
+test("an untitled run's activity is labelled by its role", async () => {
   mockApi({
-    "GET /api/overview": () => json(overview({ runs: [activeRun({ id: "r_7", title: "" })] })),
+    "GET /api/overview": () => json(overview({ runs: [activeRun({ id: "r_7", title: "", role: "builder" })] })),
   });
   renderPage(<Agents />);
-  expect(await screen.findByLabelText("Latest activity of r_7")).toBeInTheDocument();
+  expect(await screen.findByLabelText("Latest activity of Builder")).toBeInTheDocument();
 });
+// end repolish final fix
 
 test("reordering the queue posts the new order and shows it at once", async () => {
   let release: () => void = () => {};
@@ -306,3 +308,14 @@ test("a quiet run reads Quiet for N min (repolish Task 16)", async () => {
   expect(await screen.findByText(/Quiet for 14 min/)).toBeInTheDocument();
 });
 // end repolish Task 16
+
+// repolish final fix (B-M5): a run without a title is named by its role, never its id
+test("an untitled run reads as its role on Agents", async () => {
+  renderApp(<App />, {
+    route: "/agents",
+    overview: { runs: [activeRun({ id: "r_untitled", title: "", short_title: "", role: "builder" })], queue: [], drafts: [] },
+  });
+  expect(await screen.findByRole("link", { name: "Builder" })).toBeInTheDocument();
+  expect(within(screen.getByRole("main")).queryByText(/r_untitled/)).toBeNull();
+});
+// end repolish final fix
