@@ -118,7 +118,11 @@ def test_message_events_carry_no_text(core):
     assert (event.subject_type, event.subject_id, event.kind) == (
         "message", message.id, "message.recorded"
     )  # fmt: skip
-    assert event.data == {"direction": "orch_to_user", "channel": "web"}
+    # repolish Task 18 follow-up: `kind` is the message kind (an enum word), never text.
+    kind = event.data.get("kind")
+    assert kind is None or (isinstance(kind, str) and len(kind) <= 20 and "secret" not in kind)
+    assert {k: v for k, v in event.data.items() if k != "kind"} == {"direction": "orch_to_user", "channel": "web"}
+    assert "secret plans" not in str(event.data)
 
 
 def test_sessions_expire_and_are_pruned(core, clock):
