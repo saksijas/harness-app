@@ -25,7 +25,7 @@ import { type APIRequestContext, type Locator, type Page, chromium, expect, test
 //    without a way back.
 // Facts go to tests/e2e/artifacts/rp_browser.e2e.json through the server
 // (one entry per test and project); screenshots to
-// test-results/rp/{project}-{page}.png for the operator's review.
+// screenshots/rp/{project}-{page}.png for the operator's review.
 
 const NO_CHROMIUM = "Chromium is not installed: run `pnpm exec playwright install chromium`";
 if (!existsSync(chromium.executablePath())) {
@@ -33,7 +33,8 @@ if (!existsSync(chromium.executablePath())) {
   test.skip(true, NO_CHROMIUM);
 }
 
-const SHOTS = "test-results/rp";
+// screenshots live outside test-results/ (other flows wipe it): kept for the operator
+const SHOTS = "screenshots/rp";
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123";
 const SETTINGS = ["general", "connections", "repositories", "agents", "permissions", "advanced"];
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;

@@ -24,7 +24,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_RP_PORT);
 // daemon (tests/e2e/rp_server.py on the repolish E2E world) serving the built
 // dashboard. `pnpm run e2e:rp` builds first, then runs this. UTC and en-US so
 // every visible text is the same on any host. Screenshots go to
-// test-results/rp/{project}-{page}.png (git-ignored, kept, never compared,
+// screenshots/rp/{project}-{page}.png (git-ignored, kept, never compared,
 // for the operator's review); the facts go to
 // tests/e2e/artifacts/rp_browser.e2e.json through the server.
 export default defineConfig({
