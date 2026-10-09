@@ -144,10 +144,18 @@ test("all empty: one sentence (repolish Task 5)", async () => {
   expect(within(screen.getByRole("main")).queryByRole("region")).toBeNull();
 });
 
-test("the header + links to a new task (repolish Task 5)", async () => {
-  renderApp(<App />, { route: "/agents", overview: { runs: [], queue: [], drafts: [] } });
-  expect(await screen.findByRole("link", { name: "New task" })).toHaveAttribute("href", "/tasks/new");
+// repolish final fix (B-M2, closes Ruling C10's follow-up): "+" opens the
+// sheet in place; dismissing it leaves the operator on Agents, not Chat.
+test("the header + opens New task over Agents, and dismissing stays on Agents", async () => {
+  const { router } = renderApp(<App />, { route: "/agents", overview: { runs: [], queue: [], drafts: [] } });
+  await userEvent.click(await screen.findByRole("button", { name: "New task" }));
+  expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
+  expect(router.location.pathname).toBe("/agents");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(router.location.pathname).toBe("/agents");
 });
+// end repolish final fix
 
 test("the queue sits in the page grid that cannot widen (repolish Task 5)", async () => {
   // jsdom cannot measure: Task 12's Playwright pass measures 390px and 44px taps.
