@@ -102,6 +102,7 @@ describe("TaskDraftCard", () => {
     const calls = chat([draft({ repo: "web", mode: "plan", body: "Do the thing" })], {
       "GET /api/personas": () => json([persona()]),
       "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),
+      "GET /api/tasks/t_d": () => json(draft({ repo: "web", mode: "plan" })),
       "POST /api/tasks/t_d/close": () => json(task({ id: "t_d", status: "cancelled" })),
     });
     const card = await screen.findByRole("article", { name: "Task draft" });
@@ -124,5 +125,83 @@ describe("TaskDraftCard", () => {
     expect(calls.find((c) => c.path === "/api/tasks/t_d/close")?.body).toEqual({
       status: "cancelled",
     });
+  });
+
+  async function editAndSave(calls: ReturnType<typeof chat>, user: ReturnType<typeof userEvent.setup>) {
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    const save = within(dialog).getByRole("button", { name: "Save as draft" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    return { calls, dialog };
+  }
+
+  it("Edit keeps the original when it was started meanwhile, and says so", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()], {
+      "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),
+      "GET /api/tasks/t_d": () => json(draft({ status: "active" })),
+      "POST /api/tasks/t_d/close": () => json(task({ id: "t_d", status: "cancelled" })),
+    });
+    const { dialog } = await editAndSave(calls, user);
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(/already started/);
+    expect(calls.some((c) => c.path === "/api/tasks/t_d/close")).toBe(false);
+  });
+
+  it("a failed close is shown, not swallowed", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()], {
+      "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),
+      "GET /api/tasks/t_d": () => json(draft()),
+      "POST /api/tasks/t_d/close": () => json({ detail: "boom" }, 500),
+    });
+    const { dialog } = await editAndSave(calls, user);
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(/could not be cancelled/);
+  });
+
+  it("dismissing the edit drops the draft id: a later save cancels nothing", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()], {
+      "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),
+      "GET /api/tasks/t_d": () => json(draft()),
+      "POST /api/tasks/t_d/close": () => json(task({ id: "t_d", status: "cancelled" })),
+    });
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "New task" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    const save = within(dialog).getByRole("button", { name: "Save as draft" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/tasks")).toBe(true));
+    expect(calls.some((c) => c.path.startsWith("/api/tasks/t_d"))).toBe(false);
+  });
+
+  it("after a refused start the edit is spent: saving again closes nothing twice", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()], {
+      "POST /api/tasks": () =>
+        json({ id: "t_new", refused: { error: "no slot", code: "x" } }, 201),
+      "GET /api/tasks/t_d": () => json(draft()),
+      "POST /api/tasks/t_d/close": () => json(task({ id: "t_d", status: "cancelled" })),
+    });
+    const { dialog } = await editAndSave(calls, user);
+    expect(await within(dialog).findByText(/Created, but not started/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Save as draft" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/api/tasks")).toHaveLength(2));
+    expect(calls.filter((c) => c.path === "/api/tasks/t_d/close")).toHaveLength(1);
+  });
+
+  it("Later shows when it was pressed", async () => {
+    const user = userEvent.setup();
+    chat([draft({ created_at: "2020-01-01T08:00:00+00:00" })]);
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Later" }));
+    const raw = JSON.parse(window.localStorage.getItem("sb.draftLater") ?? "{}") as Record<string, string>;
+    expect(Date.now() - Date.parse(raw.t_d ?? "")).toBeLessThan(60_000);
   });
 });

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
 import { TEMPLATES } from "../lib/templates"; // repolish Task 24
@@ -127,6 +127,10 @@ export function NewTask({
   );
   const [refused, setRefused] = useState<CreatedTask | null>(null);
   // end M4 Task 19
+  // repolish Task 24
+  const keptNote = useRef<string | null>(null);
+  const [draftNote, setDraftNote] = useState<{ text: string; taskId: string } | null>(null);
+  // end repolish Task 24
   const create = useMutation({
     mutationFn: async (then: Then) => {
       const made = await unwrap(
@@ -153,16 +157,29 @@ export function NewTask({
       );
       // repolish Task 24: there is no update endpoint, so editing an
       // orchestrator's draft creates the edited task and closes the old one.
-      if (draft.draftId) {
+      // It closes the original only if it is still a draft (it may have been
+      // started since), and the edit is spent either way: the id is dropped,
+      // so a later save can never cancel anything.
+      const original = draft.draftId;
+      if (original) {
+        setDraft((d) => ({ ...d, draftId: undefined }));
+        keptNote.current = null;
         try {
-          await unwrap(
-            api.POST("/api/tasks/{task_id}/close", {
-              params: { path: { task_id: draft.draftId } },
-              body: { status: "cancelled" },
-            }),
+          const old = await unwrap(
+            api.GET("/api/tasks/{task_id}", { params: { path: { task_id: original } } }),
           );
-        } catch {
-          // the edited task exists; a draft that stays is only clutter
+          if (old.status === "draft") {
+            await unwrap(
+              api.POST("/api/tasks/{task_id}/close", {
+                params: { path: { task_id: original } },
+                body: { status: "cancelled" },
+              }),
+            );
+          } else {
+            keptNote.current = "The original draft was already started, so it was kept.";
+          }
+        } catch (error) {
+          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${error instanceof Error ? error.message : "error"}).`;
         }
         void queryClient.invalidateQueries({ queryKey: keys.overview });
       }
@@ -174,6 +191,12 @@ export function NewTask({
       // the task's link (creating it again would duplicate it).
       if (task.refused) {
         setRefused(task);
+        return;
+      }
+      // repolish Task 24: say what happened to the original, without closing the sheet.
+      if (keptNote.current) {
+        setDraftNote({ text: keptNote.current, taskId: task.id });
+        setDraft(EMPTY_DRAFT);
         return;
       }
       if (onDone) onDone(task.id); // repolish Task 6: only after the request resolved
@@ -383,6 +406,11 @@ export function NewTask({
                 Fix: {refusal.fix}
               </>
             )}
+          </p>
+        )}
+        {draftNote && (
+          <p role="status">
+            {draftNote.text} <Link to={`/tasks/${draftNote.taskId}`}>Open the new task</Link>
           </p>
         )}
         {refused?.refused && (

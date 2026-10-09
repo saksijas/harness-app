@@ -230,22 +230,26 @@ class Core:
             # end repolish Task 24
         )
 
-    # repolish Task 24
+    # repolish Task 24 (Ruling C25): origins are "orchestrator", "dashboard",
+    # "linear", "workflow" and "telegram". "telegram" is valid but unused
+    # today: Telegram messages go through the orchestrator, so the tasks it
+    # makes read "orchestrator".
     def task_origins(self, ids: list[str]) -> dict[str, str | None]:
         """The `origin` each task's `task.created` event recorded (None for
         tasks created before origins existed), one query for all `ids`."""
-        if not ids:
-            return {}
-        marks = ",".join("?" for _ in ids)
-        rows = self.conn.execute(
-            "SELECT subject_id, data_json FROM events "
-            f"WHERE subject_type = 'task' AND kind = 'task.created' "
-            f"AND subject_id IN ({marks})",
-            ids,
-        ).fetchall()
-        return {
-            r["subject_id"]: json.loads(r["data_json"]).get("origin") for r in rows
-        }
+        out: dict[str, str | None] = {}
+        for i in range(0, len(ids), 500):  # old SQLite caps bound variables
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                "SELECT subject_id, data_json FROM events "
+                f"WHERE subject_type = 'task' AND kind = 'task.created' "
+                f"AND subject_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for r in rows:
+                out[r["subject_id"]] = json.loads(r["data_json"]).get("origin")
+        return out
 
     # end repolish Task 24
 

@@ -16,18 +16,20 @@ import { useNewTask } from "./NewTaskSheet";
 
 const LATER_KEY = "sb.draftLater";
 
-function readLater(): Set<string> {
+/** Task id -> when Later was pressed. */
+function readLater(): Record<string, string> {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(LATER_KEY) ?? "[]") as unknown;
-    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+    const raw = JSON.parse(window.localStorage.getItem(LATER_KEY) ?? "{}") as unknown;
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
   } catch {
-    return new Set();
+    return {};
   }
 }
 
-function writeLater(ids: Set<string>): void {
+function writeLater(left: Record<string, string>): void {
   try {
-    window.localStorage.setItem(LATER_KEY, JSON.stringify([...ids].slice(-200)));
+    const keep = Object.entries(left).slice(-200);
+    window.localStorage.setItem(LATER_KEY, JSON.stringify(Object.fromEntries(keep)));
   } catch {
     // storage can be blocked; Later then lasts until the page reloads
   }
@@ -39,7 +41,7 @@ const asMode = (m: string): Mode | undefined =>
 export function TaskDraftCard({ task }: { task: Task }) {
   const client = useQueryClient();
   const { open } = useNewTask();
-  const [later, setLater] = useState(() => readLater().has(task.id));
+  const [later, setLater] = useState<string | null>(() => readLater()[task.id] ?? null);
   const mode = asMode(task.mode);
   const role = roleName(modeRole(mode ?? "code"));
   const start = useMutation({
@@ -58,7 +60,7 @@ export function TaskDraftCard({ task }: { task: Task }) {
         avatar={{ role: modeRole(mode ?? "code"), status: "waiting" }}
         title={`Draft: ${shortTitle}`}
         choices={[]}
-        resolved={{ text: "Left as a draft", at: task.created_at }}
+        resolved={{ text: "Left as a draft", at: later }}
       />
     );
   }
@@ -103,8 +105,9 @@ export function TaskDraftCard({ task }: { task: Task }) {
         {
           label: "Later",
           onChoose: () => {
-            writeLater(readLater().add(task.id));
-            setLater(true);
+            const at = new Date().toISOString();
+            writeLater({ ...readLater(), [task.id]: at });
+            setLater(at);
           },
         },
       ]}

@@ -84,6 +84,8 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
   const change = useCallback(
     (next: boolean) => {
       setOpened(next);
+      // repolish Task 24: dismissing an edit spends it; a later save cancels nothing.
+      if (!next) setDraft((d) => (d.draftId ? { ...d, draftId: undefined } : d));
       if (!next && onRoute) void navigate("/", { replace: true });
     },
     [onRoute, navigate],
