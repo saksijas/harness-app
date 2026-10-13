@@ -123,20 +123,29 @@ def _parse(text: str | None) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
+# P1 Task 6: replaces M3c Task 5's `_fresh_windows`, which judged every
+# window by `accounts.usage_at`.
 def _fresh_windows(s: st.AccountState, now: datetime) -> list[st.UsageWindow]:
-    """The usage windows that still say something: from a reading at most
-    USAGE_FRESH old, and whose window has not reset yet."""
-    at = _parse(s.usage_at)
-    if at is None or now - at > USAGE_FRESH:
-        return []
-    # M3c Task 5 fixes: a reading from the future (beyond clock skew) is stale.
-    if at - now > USAGE_SKEW:
-        return []
+    """The usage windows that still say something: read at most USAGE_FRESH
+    ago, and whose window has not reset yet. The age is the window's own
+    (`seen_at`; a row from before windows carried one falls back to
+    `usage_at`), so a fresh session reading does not vouch for an old weekly
+    percent."""
     out = []
     for w in s.usage:
         # M3c Task 5 fixes: None is unknown; a non-int ("93", True) is dropped
         # here too, so a state built outside `_load` cannot crash selection.
         if not st.is_percent(w.used_percent):
+            continue
+        at = w.seen_at or _parse(s.usage_at)
+        if at is None:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        if now - at > USAGE_FRESH:
+            continue
+        # M3c Task 5 fixes: a reading from the future (beyond clock skew) is stale.
+        if at - now > USAGE_SKEW:
             continue
         resets = w.resets_at
         if resets is not None and resets.tzinfo is None:
@@ -144,6 +153,9 @@ def _fresh_windows(s: st.AccountState, now: datetime) -> list[st.UsageWindow]:
         if resets is None or resets > now:
             out.append(w)
     return out
+
+
+# end P1 Task 6
 
 
 def _until(text: str) -> str:

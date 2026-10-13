@@ -1,0 +1,188 @@
+{
+  "worlds": {
+    "cli_telegram": [
+      {
+        "cli_list": [
+          "<gamma>  1  app  default  waiting  Gamma prompt\n<alpha>  2  app  Builder  waiting  Alpha prompt\n<beta>  3  app  default  waiting  Beta prompt",
+          "<gamma>  1  app  default  waiting  Gamma prompt\n<alpha>  2  app  Builder  waiting  Alpha prompt"
+        ],
+        "positions": [
+          [
+            1,
+            "default"
+          ],
+          [
+            2,
+            "Builder"
+          ],
+          [
+            3,
+            "default"
+          ]
+        ],
+        "refusals": [
+          "error: unknown repo: nope",
+          "error: unknown persona: ghost",
+          "error: no backlog item <beta>",
+          "error: no backlog item bl1"
+        ],
+        "step": "6 add, list, move and rm agree with /backlog",
+        "telegram": [
+          "Backlog:\n<gamma>  1  app  default  waiting  Gamma prompt\n<alpha>  2  app  Builder  waiting  Alpha prompt",
+          "Added <delta> at position 3.",
+          "Backlog:\n<gamma>  1  app  default  waiting  Gamma prompt\n<alpha>  2  app  Builder  waiting  Alpha prompt\n<delta>  3  app  default  waiting  Delta from the phone"
+        ]
+      }
+    ],
+    "delivery": [
+      {
+        "account": [
+          "claude-a"
+        ],
+        "blocked": true,
+        "started_after": true,
+        "step": "3 queued work blocks the backlog; gone, it starts"
+      }
+    ],
+    "failure": [
+      {
+        "calls": [
+          "boom",
+          "fine",
+          "boom",
+          "fine"
+        ],
+        "failed": [
+          {
+            "error": "RuntimeError: the job broke",
+            "name": "boom"
+          },
+          {
+            "error": "RuntimeError: the job broke",
+            "name": "boom"
+          }
+        ],
+        "stamps": {
+          "boom": "2026-10-05T09:10:30+00:00",
+          "fine": "2026-10-05T09:10:30+00:00",
+          "spare_quota": "2026-10-05T09:10:30+00:00"
+        },
+        "step": "5 a raising job is recorded and the others still run"
+      }
+    ],
+    "one_at_a_time": [
+      {
+        "after": [
+          [
+            true,
+            true
+          ],
+          [
+            true,
+            false
+          ]
+        ],
+        "held": [
+          true,
+          false
+        ],
+        "starts": 2,
+        "step": "4 one at a time; the next starts when the first closed"
+      },
+      {
+        "after": [
+          [
+            true,
+            true
+          ],
+          [
+            true,
+            true
+          ],
+          [
+            true,
+            false
+          ]
+        ],
+        "run_status": "failed",
+        "step": "4b a failed run ends its item; the next one starts"
+      }
+    ],
+    "pinned_limit": [
+      {
+        "account": "claude-a",
+        "actions": [
+          "retry",
+          "requeue",
+          "stop"
+        ],
+        "auto_moved": 0,
+        "status": "waiting",
+        "step": "7 a backlog run hitting a limit does not auto-move"
+      }
+    ],
+    "pinned_queue": [
+      {
+        "after": [
+          "claude-a"
+        ],
+        "pin_after_finish": null,
+        "step": "8 a queued pinned task starts only on its account",
+        "unpinned_later_task_runs_on": [
+          "claude-b"
+        ],
+        "while_pinned_account_cools": []
+      }
+    ],
+    "slow_job": [
+      {
+        "runs": [
+          "slow",
+          "slow"
+        ],
+        "slow_started_after_done": true,
+        "slow_started_first": true,
+        "slow_started_while_in_flight": false,
+        "step": "9 a slow job neither blocks the tick nor runs twice at once"
+      }
+    ],
+    "window": [
+      {
+        "before": [
+          null,
+          null
+        ],
+        "last_run": "2026-10-05T16:30:30+00:00",
+        "position": [
+          [
+            1,
+            true
+          ],
+          [
+            2,
+            false
+          ]
+        ],
+        "runs": [
+          "claude-a"
+        ],
+        "started": [
+          {
+            "account": "claude-a",
+            "id": "bl1",
+            "task_id": "t1"
+          }
+        ],
+        "step": "1 closed at 30 h, open at 23 h and 60 %"
+      },
+      {
+        "finished": [
+          true,
+          false
+        ],
+        "started": 1,
+        "step": "2 at 86 % and on 7 h old usage nothing starts"
+      }
+    ]
+  }
+}

@@ -61,7 +61,10 @@ if [[ $target != probe ]]; then
   # The git pin of every run (core/worktrees.py), as deploy/sudoers keeps it.
   keep+=(GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL
          GIT_OPTIONAL_LOCKS GIT_PAGER GIT_CONFIG_COUNT GIT_NO_REPLACE_OBJECTS
-         GIT_GRAFT_FILE)
+         GIT_GRAFT_FILE
+         # P1 Task 1: the run identity env (core/workspace_env.IDENTITY_NAMES)
+         SB_RUN_SLUG SB_WORKTREE SB_REPO_ROOT SB_DB_NAME COMPOSE_PROJECT_NAME
+         SB_PORT_BASE)
   for i in 0 1 2 3 4 5 6; do
     keep+=("GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i")
   done

@@ -38,6 +38,52 @@ CODEX_TRUST_HELP = (
 )
 
 
+# P1 Task 10
+def _report_command(args: argparse.Namespace, config: Config) -> int:
+    from datetime import UTC, datetime, timedelta
+
+    from switchboard.core.service import NotFound
+    from switchboard.report import render
+    from switchboard.report.digest import build_digest
+    from switchboard.report.model import build_task_report
+
+    base = config.settings.base_url
+    core = _core(config)
+    try:
+        if args.command == "report":
+            try:
+                rep = build_task_report(core, args.task)
+            except NotFound:
+                print(f"no such task: {args.task}", file=sys.stderr)
+                return 2
+            print(render.render_telegram_report(rep, base))
+            return 0
+        now = datetime.now(UTC)
+        try:
+            until = datetime.fromisoformat(args.until) if args.until else now
+            since = (
+                datetime.fromisoformat(args.since)
+                if args.since
+                else until - timedelta(hours=24)
+            )
+            if since.tzinfo is None or until.tzinfo is None:
+                raise ValueError("a time needs a zone, like 2026-10-13T08:00:00Z")
+        except ValueError as exc:
+            print(f"bad time: {exc}", file=sys.stderr)
+            return 2
+        digest = build_digest(core, since.astimezone(UTC), until.astimezone(UTC))
+        if args.format == "md":
+            print(render.render_markdown_digest(digest), end="")
+        else:
+            print(render.render_telegram_digest(digest, base))
+        return 0
+    finally:
+        core.conn.close()
+
+
+# end P1 Task 10
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="switchboard")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -174,6 +220,42 @@ def main(argv: list[str] | None = None) -> int:
 
     grants_cli.add_parsers(sub)
     # end yolo mode
+    # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
+    from switchboard.jobs import backlog as backlog_module
+
+    backlog_module.add_parsers(sub)
+    # end P1 Task 7
+    # P1 Task 8: cache-ttl [--root DIR ...] [--json] (tools/cache_ttl.py).
+    cache_ttl_cmd = sub.add_parser(
+        "cache-ttl", help="what a 1h subagent prompt-cache TTL would save"
+    )
+    cache_ttl_cmd.add_argument(
+        "--root",
+        action="append",
+        type=Path,
+        default=None,
+        help="a transcript dir (repeatable; default: each Claude account's projects)",
+    )
+    cache_ttl_cmd.add_argument("--json", action="store_true")
+    cache_ttl_cmd.add_argument(
+        "--now", default=None, help="ISO time to measure back from (default: now)"
+    )
+    add_config_argument(cache_ttl_cmd)
+    # end P1 Task 8
+    # P1 Task 10: report <task>; digest [--since --until --format].
+    report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
+    report_cmd.add_argument("task")
+    add_config_argument(report_cmd)
+    digest_cmd = sub.add_parser("digest", help="what happened since a moment")
+    digest_cmd.add_argument(
+        "--since", default=None, help="ISO time with a zone (default: 24 h ago)"
+    )
+    digest_cmd.add_argument(
+        "--until", default=None, help="ISO time with a zone (default: now)"
+    )
+    digest_cmd.add_argument("--format", choices=("text", "md"), default="text")
+    add_config_argument(digest_cmd)
+    # end P1 Task 10
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -363,6 +445,35 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backup":
         return backup_cli.run(args, config)
     # end M5 Task 6
+
+    # P1 Task 7
+    if args.command == "backlog":
+        return backlog_module.run(args, config)
+    # end P1 Task 7
+
+    # P1 Task 8
+    if args.command == "cache-ttl":
+        import json
+        from datetime import UTC, datetime
+
+        from switchboard.tools import cache_ttl
+
+        roots = args.root or cache_ttl.default_roots(config)
+        report = cache_ttl.analyze(
+            roots, datetime.fromisoformat(args.now) if args.now else datetime.now(UTC)
+        )
+        if args.json:
+            ok, why = cache_ttl.recommend(report)
+            doc = {**report.to_json(), "enable_1h": ok, "advice": why}
+            print(json.dumps(doc, indent=2, sort_keys=True))
+        else:
+            print(cache_ttl.format_report(report))
+        return 0
+    # end P1 Task 8
+    # P1 Task 10
+    if args.command in ("report", "digest"):
+        return _report_command(args, config)
+    # end P1 Task 10
 
     # yolo mode
     if args.command == "grants":

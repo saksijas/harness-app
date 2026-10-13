@@ -54,6 +54,7 @@ import math
 import time
 import uuid
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime  # P1 Task 5
 from typing import Any, Literal
 
 from claude_agent_sdk import (
@@ -65,6 +66,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from switchboard.core import account_state as st  # P1 Task 5
 from switchboard.runtimes.base import UsageSample
 
 log = logging.getLogger(__name__)
@@ -190,17 +192,65 @@ def usage_sample(msg: ResultMessage, segment: str, seq: int) -> UsageSample | No
 
 
 def rate_limit_data(msg: RateLimitEvent) -> dict[str, Any]:
-    """Status and reset time only; an unknown status is "unknown"."""
+    """Status, reset time, and (P1 Task 5) which window and how full it is.
+    An unknown status is "unknown"; `utilization` is the SDK's 0.0-1.0
+    fraction, kept only when it is a finite number."""
     info = msg.rate_limit_info
     status = getattr(info, "status", None)
     resets_at = getattr(info, "resets_at", None)
     if isinstance(resets_at, bool) or not isinstance(resets_at, int):
         resets_at = None
     known = isinstance(status, str) and status in RATE_LIMIT_STATUSES
+    # P1 Task 5
+    window = getattr(info, "rate_limit_type", None)
+    util = getattr(info, "utilization", None)
+    nonnum = isinstance(util, bool) or not isinstance(util, (int, float))
+    if nonnum or not math.isfinite(util):
+        util = None
+    # end P1 Task 5
     return {
         "status": status if known else "unknown",
         "resets_at": resets_at,
+        "rate_limit_type": window[:40] if isinstance(window, str) else None,  # P1 T5
+        "utilization": util,  # P1 Task 5
     }
+
+
+# P1 Task 5: a rate-limit event as usage windows.
+_WINDOW_KINDS: dict[str, st.Kind] = {
+    "five_hour": "session",
+    "seven_day": "weekly",
+    "seven_day_opus": "weekly",
+    "seven_day_sonnet": "weekly",
+}
+
+
+def windows_from_rate_limit(info: Mapping[str, Any]) -> list[st.UsageWindow]:
+    """The usage window a `run.runtime.rate_limit` event data carries (see
+    `rate_limit_data`): `five_hour` is the session, the `seven_day*` types are
+    weekly, any other type is `other`. `used_percent` is `utilization` (the
+    SDK's 0.0-1.0 fraction, types.py `RateLimitInfo`) stored as 0-100. An
+    event without a window type or a utilization measured nothing: none."""
+    kind_name, util = info.get("rate_limit_type"), info.get("utilization")
+    if not isinstance(kind_name, str) or isinstance(util, bool):
+        return []
+    if not isinstance(util, (int, float)) or not math.isfinite(util):
+        return []
+    resets = info.get("resets_at")
+    when = (
+        datetime.fromtimestamp(resets, UTC)
+        if isinstance(resets, int) and not isinstance(resets, bool)
+        else None
+    )
+    pct = max(0, min(100, round(util * 100)))
+    return [
+        st.UsageWindow(
+            _WINDOW_KINDS.get(kind_name, "other"), pct, when, source=kind_name
+        )
+    ]
+
+
+# end P1 Task 5
 
 
 class ConnectionSignals:

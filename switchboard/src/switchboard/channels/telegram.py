@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta  # P1 Task 10
 from typing import Any
 
 import httpx
@@ -57,6 +58,10 @@ MAX_RETRY_AFTER = 3600
 UserText = Callable[[str, str], Awaitable[None]]
 
 OFFSET_KEY = "telegram.offset"
+# P1 Task 10
+LAST_OPERATOR_KEY = "telegram.last_operator_at"
+DIGEST_WINDOW = timedelta(hours=24)
+# end P1 Task 10
 # yolo mode: both name /grants (channels/grants_telegram.py).
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
@@ -179,6 +184,17 @@ class TelegramChannel:
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
+        # P1 Task 6: a runtime's accounts are all at their limit (one notice
+        # per episode; the text is Core's own).
+        if kind == "capacity_out":
+            try:
+                text = str(data["text"])
+                row = self.core.record_message("core_to_user", "telegram", text)
+                self.post(text, message_id=row.id)
+            except Exception:
+                log.exception("could not post the provider-out notice %s", data)
+            return
+        # end P1 Task 6
         # yolo mode: a grant proposal, with its Grant / 1 hour / No buttons.
         if kind == "grant_proposed":
             try:
@@ -630,6 +646,10 @@ class TelegramChannel:
         text = str(message.get("text") or "").strip()
         if not text:
             return
+        # P1 Task 10: the digest goes out before the reply to this message.
+        name = text.split(" ", 1)[0].split("@", 1)[0].lower()
+        self._digest_if_back(name if text.startswith("/") else None)
+        # end P1 Task 10
         reply = message.get("reply_to_message")
         if reply is not None:
             row = self.core.message_by_external_id(
@@ -746,10 +766,99 @@ class TelegramChannel:
             self.post(truncate(text, f"{self.base_url}/"), buttons=buttons or None)
             return
         # end yolo mode
+        # P1 Task 7
+        elif name == "/backlog":
+            reply = self._backlog(arg)
+        # end P1 Task 7
+        # P1 Task 10
+        elif name == "/report":
+            reply = self._report(arg)
+        elif name == "/digest":
+            reply = self._digest_text(self._now() - DIGEST_WINDOW)
+        # end P1 Task 10
         else:
             reply = HELP
         self.post(truncate(reply, f"{self.base_url}/"))
 
+    # P1 Task 10: /report <task>, /digest, and the digest when the operator
+    # comes back after `digest_after_silence_hours` of silence (roadmap 001b).
+    def _now(self) -> datetime:
+        return self.core.clock().astimezone(UTC)
+
+    def _report(self, arg: str) -> str:
+        from switchboard.report import render
+        from switchboard.report.model import build_task_report
+
+        if not arg:
+            return "Use /report <task id>."
+        try:
+            rep = build_task_report(self.core, arg.split()[0])
+        except NotFound:
+            return f"No task {arg.split()[0]}."
+        return render.render_telegram_report(rep, self.base_url)
+
+    def _digest_text(self, since: datetime) -> str:
+        from switchboard.report import render
+        from switchboard.report.digest import build_digest
+
+        digest = build_digest(self.core, since, self._now())
+        return render.render_telegram_digest(digest, self.base_url)
+
+    def _note_operator(self) -> datetime | None:
+        """Record that the operator is here now; when they were last here
+        and the silence is long enough, the digest of the time since."""
+        now = self._now()
+        stored = self.core.get_kv(LAST_OPERATOR_KEY)
+        self.core.set_kv(LAST_OPERATOR_KEY, now.isoformat(timespec="seconds"))
+        if stored is None:
+            return None
+        last = datetime.fromisoformat(stored)
+        hours = self.manager.config.settings.digest_after_silence_hours
+        return last if now - last >= timedelta(hours=hours) else None
+
+    def _digest_if_back(self, command: str | None) -> None:
+        try:
+            since = self._note_operator()
+            if since is None or command == "/digest":
+                return
+            from switchboard.report import render
+            from switchboard.report.digest import build_digest
+
+            digest = build_digest(self.core, since, self._now())
+            if not render.is_empty(digest):
+                self.post(render.render_telegram_digest(digest, self.base_url))
+        except Exception:  # the operator's message is handled regardless
+            log.exception("digest on return failed; handling the message")
+
+    # end P1 Task 10
+    # P1 Task 7: /backlog lists the spare-quota backlog; `/backlog add <repo>
+    # <prompt>` adds one with the mode's default persona.
+    def _backlog(self, arg: str) -> str:
+        from switchboard.jobs import backlog
+
+        verb, _, rest = arg.partition(" ")
+        if verb.lower() == "add":
+            repo, _, prompt = rest.strip().partition(" ")
+            try:
+                self.manager.config.repo(repo)
+            except KeyError:
+                return f"Unknown repo {repo!r}. Use /backlog add <repo> <prompt>."
+            try:
+                item = backlog.add(
+                    self.core, repo, backlog.DEFAULT_PERSONA, prompt
+                )
+            except backlog.BacklogError as exc:
+                return f"{exc}. Use /backlog add <repo> <prompt>."
+            return f"Added {item.id} at position {item.position}."
+        rows = backlog.items(self.core)
+        if not rows:
+            return "The backlog is empty. /backlog add <repo> <prompt> adds one."
+        shown = rows[: backlog.TELEGRAM_ROWS_MAX]
+        more = len(rows) - len(shown)
+        lines = [backlog.shown(i) for i in shown]
+        return "Backlog:\n" + "\n".join(lines) + (f"\n+{more} more" if more else "")
+
+    # end P1 Task 7
     async def _stop(self, run_id: str) -> str:
         try:
             before = self.core.get_run(run_id)

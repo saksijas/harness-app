@@ -2753,3 +2753,14 @@ label.preset-choice { display: block; padding-block: 11px; }
   height: auto; min-height: var(--tap); min-width: var(--tap); font-size: var(--fs-sm);
 }
 /* end repolish final fix: toast buttons */
+
+/* P1 Task 5 */
+.accounts-capacity {
+  list-style: none;
+  margin: 0 0 var(--space-3, 12px);
+  padding: 0;
+}
+.accounts-capacity li[data-stale="true"] .muted {
+  color: var(--warn, inherit);
+}
+/* end P1 Task 5 */

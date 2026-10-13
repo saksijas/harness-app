@@ -1,0 +1,78 @@
+{
+  "worlds": {
+    "cli": [
+      {
+        "json": {
+          "advice": "1h subagent TTL saves 16.0% of input cost (2 expiries of 5-60 min): set CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h in ~/.claude/settings.json env",
+          "calls": 6,
+          "enable_1h": true,
+          "files": {
+            "main": 1,
+            "subagent": 1
+          },
+          "groups": {
+            "main": {
+              "calls": 2,
+              "e1": 2000,
+              "ev_5_60": 0,
+              "ev_5_60_tok": 0,
+              "usd_cf": 0.035,
+              "usd_cur": 0.035
+            },
+            "subagent": {
+              "calls": 4,
+              "e1": 0,
+              "ev_5_60": 2,
+              "ev_5_60_tok": 70010,
+              "usd_cf": 0.298,
+              "usd_cur": 0.3616
+            },
+            "subagent|claude-sonnet-5-5": {
+              "calls": 4,
+              "e1": 0,
+              "ev_5_60": 2,
+              "ev_5_60_tok": 70010,
+              "usd_cf": 0.298,
+              "usd_cur": 0.3616
+            },
+            "total": {
+              "calls": 6,
+              "e1": 2000,
+              "ev_5_60": 2,
+              "ev_5_60_tok": 70010,
+              "usd_cf": 0.3331,
+              "usd_cur": 0.3966
+            }
+          }
+        },
+        "step": "4 the CLI's JSON equals analyze; text names the verdict",
+        "text": [
+          "calls 3; files main 0, subagent 1",
+          "subagent: 3 calls, usd 0.02 -> 0.04 (+55.4%), ev_5-60 0 (0 tok), e1 0",
+          "subagent|claude-sonnet-5-5: 3 calls, usd 0.02 -> 0.04 (+55.4%), ev_5-60 0 (0 tok), e1 0",
+          "total: 3 calls, usd 0.02 -> 0.04 (+55.4%), ev_5-60 0 (0 tok), e1 0",
+          "keep 5m: 1h subagent TTL changes input cost by +55.4%, under the 5% saving it needs"
+        ]
+      }
+    ],
+    "empty": [
+      {
+        "stamped": true,
+        "step": "6 no transcripts: no note, the run is still stamped"
+      }
+    ],
+    "job": [
+      {
+        "first": [
+          "Prompt-cache TTL check: 9 calls, subagent expiries of 5-60 min: 2 (70010 tok).",
+          "Input cost with a 1h subagent TTL: -11.9% (list price).",
+          "1h subagent TTL saves 11.9% of input cost (2 expiries of 5-60 min): set CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h in ~/.claude/settings.json env"
+        ],
+        "last_run": "2026-11-04T09:02:30+00:00",
+        "notes": 1,
+        "started": "2026-10-05T09:00:00+00:00",
+        "step": "5 one note at the first tick, none before 30 days, none when empty"
+      }
+    ]
+  }
+}

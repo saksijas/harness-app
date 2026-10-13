@@ -404,6 +404,8 @@ async def test_retry_on_another_account_hands_off_without_the_title(world):
         return "handoff"
 
     world.manager.move_session = handoff
+    # P1 Task 6: this checks the operator-question path
+    world.manager.config.settings.auto_move_on_limit = False
     got = await admit(world, linear_brief())
     step = world.open_step(got.workflow_id)
     run = world.run_of(step.id)

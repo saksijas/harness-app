@@ -110,7 +110,7 @@
             "https://box.ts.net/app/tasks/t1"
           ],
           [
-            "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+            "PR opened: Queue answers 409. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -317,7 +317,7 @@
             "https://box.ts.net/app/tasks/t1"
           ],
           [
-            "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+            "PR opened: Queue answers 409. 1 check(s) passed, review: approved (0) after 1 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],

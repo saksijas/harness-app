@@ -33,6 +33,7 @@ import json
 import logging
 import sys
 
+from switchboard.core.workspace_env import IDENTITY_NAMES  # P1 Task 1
 from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.runtimes.env import codex_env, scrubbed_overrides
 from switchboard.runtimes.fake import FakeRuntime
@@ -124,7 +125,9 @@ def test_m4l_auth_key(tmp_path, monkeypatch, caplog):
         plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
         run = w.wait(lambda: w.run_of(plan), "the plan run row")
         spec, prompt = _spec_of(w, run["id"])
-        assert "env" not in {f.name for f in dataclasses.fields(spec)}
+        # P1 Task 1: RunSpec.env holds the run identity names and nothing else
+        assert set(spec.env) <= set(IDENTITY_NAMES)
+        # end P1 Task 1
         assert KEY not in repr(spec) and KEY not in prompt
 
         # Claude: the SDK merges {**os.environ, **options.env}: blanked.

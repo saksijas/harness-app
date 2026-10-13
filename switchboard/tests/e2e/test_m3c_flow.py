@@ -270,6 +270,8 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
         "dashboard_dir": str(tmp_path / "no-dashboard"),
         "health_interval_minutes": 60,
         "probe_timeout_seconds": PROBE_TIMEOUT,
+        # P1 Task 6: this flow is the operator's "retry on another account"
+        "auto_move_on_limit": False,
     }
     (cfg / "switchboard.yaml").write_text(yaml.safe_dump(settings))
     accounts_yaml = [

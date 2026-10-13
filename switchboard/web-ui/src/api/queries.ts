@@ -603,3 +603,13 @@ export function useInboxAction(): {
   };
 }
 // end repolish Task 15
+
+// P1 Task 10: the work report of one task.
+export const useTaskReport = (taskId: string) =>
+  useQuery({
+    queryKey: ["task-report", taskId] as const,
+    queryFn: () =>
+      unwrap(api.GET("/api/tasks/{task_id}/report", { params: { path: { task_id: taskId } } })),
+    enabled: taskId !== "",
+  });
+// end P1 Task 10

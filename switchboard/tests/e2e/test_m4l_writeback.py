@@ -136,11 +136,15 @@ def test_m4l_writeback_a(tmp_path, monkeypatch):
         assert [o[2] for o in _ops(w)] == ["succeeded"] * 5
         adopted = [r[5] for r in w.linear_ops()]
         assert adopted == [False, False, False, True, False]  # reconciled
-        assert w.telegram_texts() == [
-            f"🧭 Linear issue {issue.identifier} · delivery",
-            # M4L final fixes (22), deliberate: the notice names the issue.
-            f"PR opened for {issue.identifier}: {TITLE} {pr['url']}",
-        ]
+        first, notice = w.telegram_texts()
+        assert first == f"🧭 Linear issue {issue.identifier} · delivery"
+        # M4L final fixes (22), deliberate: the notice names the issue.
+        # P1 Task 10: and the agent title (never the raw one), a summary, the link.
+        assert notice.startswith(
+            f"PR opened for {issue.identifier}: Linear issue {issue.identifier}. "
+        )
+        assert notice.endswith(f" {pr['url']}")
+        assert TITLE not in notice
         # The identity line names (and links) the delivery's own issue; the
         # title and every single-line agent field break ENG-99 (wave-1 7a).
         # M4L fence refs, deliberate: Linear may scan code blocks, so the

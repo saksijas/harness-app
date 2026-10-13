@@ -233,6 +233,8 @@ It uses the runtimes' own signals, a process probe and a git fingerprint of the 
 
 Each hook is fatal or non-fatal according to a policy table.
 
+**Parallel builders on one repo.** Worktrees isolate files only, so Core hands hooks, checks and agents per-delivery names (`SB_RUN_SLUG`, `SB_DB_NAME`, `COMPOSE_PROJECT_NAME`) and a leased block of ten ports (`SB_PORT_BASE`). A hook that creates a database or a compose stack from them, and removes it in `before_remove`, keeps two deliveries apart; `workspace.copy` brings in files such as `.env.test`, and `concurrency: serial` is the escape hatch for a resource that can't be split. Doctor warns on secrets in the copy list, hard-coded ports and a missing teardown. Recipes: the [isolation cookbook](docs/superpowers/reference/isolation-cookbook.md).
+
 **The hook guard.** **Agents can't register hooks.** Before any session starts, the guard compares these files in the worktree with the base branch:
 - the hook files and settings keys;
 - anything under `.claude/{skills,agents,commands}`.

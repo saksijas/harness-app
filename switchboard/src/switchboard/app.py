@@ -20,7 +20,12 @@ from switchboard.config import (
     pop_secret,
     telegram_token,
 )
-from switchboard.core import capacity, persona_seed, worktrees  # M4S T13
+from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
+    capacity,
+    persona_seed,
+    workspace_sweep,
+    worktrees,
+)
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
@@ -413,6 +418,38 @@ def build(
 
     # end M4 Task 13a
 
+    # P1 Task 7: the job runner (jobs/runner.py); spare_quota is its one job
+    # for now. Its tick has its own try, after the other work.
+    from switchboard.jobs import spare_quota
+    from switchboard.jobs.runner import Job, JobRunner
+
+    job_runner = JobRunner(core)
+
+    async def run_spare_quota(job_core: Any, now: Any) -> None:
+        await spare_quota.run(job_core, now, manager=manager, config=config)
+
+    job_runner.register(Job("spare_quota", spare_quota.EVERY, run_spare_quota))
+    # end P1 Task 7
+
+    # P1 Task 8: the monthly prompt-cache TTL check
+    from switchboard.jobs import cache_ttl_job
+
+    async def run_cache_ttl(job_core: Any, now: Any) -> None:
+        await cache_ttl_job.run(job_core, now, notify=send_notice, config=config)
+
+    job_runner.register(Job("cache_ttl", cache_ttl_job.EVERY, run_cache_ttl))
+    # end P1 Task 8
+
+    # P1 Task 2: a workspace kept after a failed removal is swept without a
+    # restart (the startup sweep covers the daemon dying mid-close).
+    async def run_workspace_sweep(job_core: Any, now: Any) -> None:
+        await workspace_sweep.sweep_closed_workspaces(job_core, engine.hooks, now)
+
+    job_runner.register(
+        Job("workspace_sweep", workspace_sweep.EVERY, run_workspace_sweep)
+    )
+    # end P1 Task 2
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
@@ -455,6 +492,12 @@ def build(
             except Exception:
                 log.exception("applying permission grants failed; will retry")
             # end yolo mode
+            # P1 Task 7: due jobs; a failing job never stops the tick.
+            try:
+                await job_runner.tick(core.clock())
+            except Exception:
+                log.exception("job runner tick failed; will retry")
+            # end P1 Task 7
 
     async def close_live_sessions() -> None:
         # Leave DB statuses alone so recover() resumes these runs on next boot.
@@ -480,6 +523,14 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # P1 Task 2: closed tasks' leftover worktrees and port blocks.
+        try:
+            await workspace_sweep.sweep_closed_workspaces(
+                core, engine.hooks, core.clock()
+            )
+        except Exception:
+            log.exception("the startup workspace sweep failed")
+        # end P1 Task 2
         await manager.pump_queue()
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.
@@ -506,6 +557,7 @@ def build(
             live.stop()
             for task in background:
                 await _stop(task)
+            await job_runner.shutdown()  # final-fix 6: jobs in flight end
             # M4R Task 5: heartbeat probes still in flight are dropped.
             try:
                 await manager.heartbeat.stop()
@@ -576,6 +628,9 @@ def build(
     app.state.orchestrator = orchestrator
     app.state.streams = live
     app.state.health = monitor  # M3c Task 3
+    # P1 Task 7: later tasks register their jobs on it
+    app.state.jobs = job_runner
+    # end P1 Task 7
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)

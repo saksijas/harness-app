@@ -5,6 +5,7 @@ import logging
 import os  # M3c Task 6 fixes
 import re  # M4 Task 1
 import stat  # M4 final security review (I4)
+import warnings  # P1 Task 3
 from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Self
@@ -129,6 +130,28 @@ def _relative_inside(value: str, what: str, *, allow_dot: bool = False) -> str:
         raise ValueError(f"{what} must not be .git or inside it")
     # end M4 Task 1 fixes
     return normal
+
+
+# P1 Task 3: the operator's copy-list and a repo's concurrency (roadmap 018).
+with warnings.catch_warnings():
+    # `copy` is the operator's key (018 W3); it shadows BaseModel.copy, which
+    # pydantic deprecated for model_copy.
+    warnings.filterwarnings("ignore", message='Field name "copy"')
+
+    class WorkspaceConfig(BaseModel):
+        """`workspace:` of a repo: files outside git a new build worktree
+        gets a copy of (`core/workspace_copy.py`)."""
+
+        model_config = ConfigDict(extra="forbid")
+        copy: list[str] = Field(default_factory=list)
+
+        @field_validator("copy")
+        @classmethod
+        def _copy_inside(cls, v: list[str]) -> list[str]:
+            return [_relative_inside(e, f"workspace.copy entry {e!r}") for e in v]
+
+
+# end P1 Task 3
 
 
 class ValidationCommand(BaseModel):
@@ -635,6 +658,11 @@ class RepoConfig(BaseModel):
     # default; doctor WARNs per repo with it on.
     yolo: bool = False
     # end yolo mode
+    # P1 Task 3: files a new build worktree copies from the checkout; "serial":
+    # at most one open delivery of this repo (admission holds the next).
+    workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
+    concurrency: Literal["parallel", "serial"] = "parallel"
+    # end P1 Task 3
 
     @field_validator("github")
     @classmethod
@@ -780,6 +808,25 @@ class Settings(BaseModel):
     worktree_root: Path
     tailscale_login: str
     max_concurrent_runs: int = 2
+    # P1 Task 2: each building task leases `port_block` consecutive ports of
+    # `port_range` (inclusive); its commands see the first as SB_PORT_BASE.
+    port_range: tuple[int, int] = (20000, 29999)
+    port_block: int = 10
+
+    @model_validator(mode="after")
+    def _port_range_fits(self) -> "Settings":
+        lo, hi = self.port_range
+        if lo < 1024:
+            raise ValueError("port_range must start at 1024 or above")
+        if self.port_block < 1:
+            raise ValueError("port_block must be at least 1")
+        if hi - lo + 1 < self.port_block:
+            raise ValueError("port_range must hold at least one port_block")
+        if hi > 65535:
+            raise ValueError("port_range must end at 65535 or below")
+        return self
+
+    # end P1 Task 2
     stall_minutes: int = 20
     claude_model: str = "claude-opus-5-5"
     # None: let the Codex app-server pick its own default model.
@@ -791,6 +838,10 @@ class Settings(BaseModel):
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None
+    # P1 Task 10: the operator's first Telegram message after this many hours
+    # of silence gets the work digest before the reply.
+    digest_after_silence_hours: int = Field(default=8, ge=1)
+    # end P1 Task 10
     # M4 final security review (I4): the bot token from a file (0600, owned
     # by the daemon user) instead of SWITCHBOARD_TELEGRAM_TOKEN. Popping the
     # variable does not erase the daemon's launch environment, which a
@@ -827,6 +878,10 @@ class Settings(BaseModel):
     # (core/capacity.select_account).
     usage_skip_percent: int = Field(default=90, ge=1, le=100)
     # end M3c Task 5
+    # P1 Task 6: a run that hits a usage limit moves to another eligible
+    # account by itself (off: the failure question is asked, as before).
+    auto_move_on_limit: bool = True
+    # end P1 Task 6
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
     delivery: DeliverySettings = Field(default_factory=DeliverySettings)

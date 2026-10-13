@@ -104,6 +104,7 @@ from typing import Any
 import pytest
 
 from switchboard.config import RepoConfig, RepoEgress
+from switchboard.core.workspace_env import IDENTITY_NAMES  # P1 Task 1
 from switchboard.egress import hosts as egress_hosts
 from switchboard.egress import proxy as egress_proxy
 from switchboard.egress.render import NS_RE, namespaces_for, render, write_staging
@@ -589,7 +590,12 @@ def test_launcher_paths_are_literals_and_every_step_execs():  # 5, 7
         assert literal in lines, literal
     # PATH is set before any command runs; LC_ALL=C for the regex.
     assert lines[:3] == ["set -euo pipefail", "export LC_ALL=C", ROOT_PATH]
-    assert "SB_" not in text  # no test override at all
+    # P1 Task 1: the run identity names are kept; no other SB_ name
+    bare = text
+    for name in IDENTITY_NAMES:
+        bare = bare.replace(name, "")
+    assert "SB_" not in bare  # no test override at all
+    # end P1 Task 1
     assert "<<" not in text  # no here-document or here-string
     assert f"NS_RE='^{NS_RE.pattern}$'" in lines
     assert "LIB=/usr/local/libexec/switchboard" in lines
@@ -1404,6 +1410,10 @@ def test_sudoers_launcher_rule_keeps_the_union_and_nothing_else():  # 22
     assert len(kept) == len(set(kept))
     assert set(kept) == set(kept_by(WORKER)) | set(kept_by(CODEX_WORKER))
     for name in kept:
+        # P1 Task 1: the run identity names are the only SB_ ones kept
+        if name in IDENTITY_NAMES:
+            continue
+        # end P1 Task 1
         assert not name.startswith(("SB_", "SWITCHBOARD_")), name
         assert "PROXY" not in name.upper() and "*" not in name, name
     # The direct lines stay (--version, --sb-fingerprint, --sb-session-copy).
