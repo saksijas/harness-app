@@ -1,0 +1,14 @@
+{
+  "worlds": {
+    "doctor": [
+      {
+        "lines": [
+          "WARN isolation copy dirty: workspace.copy lists .env, keys/id_rsa_ci, certs/site.pem, which looks like a secret; every worktree would get a copy; fix: copy only non-secret files (e.g. .env.test); secrets stay out of worktrees",
+          "WARN isolation port dirty: hook db hard-codes a port, so two deliveries on this repo collide; fix: use $SB_PORT_BASE (+0..9)",
+          "WARN isolation teardown dirty: an after_create hook sets something up and no before_remove hook tears it down; fix: add a before_remove hook that drops what after_create creates"
+        ],
+        "step": "1 one repo trips all three, the clean one none"
+      }
+    ]
+  }
+}
