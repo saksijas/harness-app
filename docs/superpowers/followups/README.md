@@ -2,6 +2,8 @@
 
 The plan for everything after the first release (v1.0.0, which is M1 to M5). This one file is the whole plan: eight phases, each with a short "why", a table of its items, and one section per item. Specs and plans still live in `../specs/` and `../plans/` once an item is picked up. Draft plans that agents wrote per item are in [`../plans/followups/`](../plans/followups/README.md) and are linked from each item.
 
+**Implementation plan:** [phases 0–7, with Phase 1 in detail](../plans/2026-10-13-switchboard-roadmap-plan.md).
+
 ## How it works
 
 - **Items are sections inside phases.** A heading like `### 017 — One correct PR watcher` is the item. Grep for the ID.
