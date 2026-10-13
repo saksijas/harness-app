@@ -483,9 +483,7 @@ async def test_runtime_never_hands_switchboard_secrets_to_the_cli(
     await rt.close("r_1")
 
 
-async def test_worker_sandbox_denies_reading_every_account_config_dir(
-    tmp_path, config
-):
+async def test_worker_sandbox_denies_reading_every_account_config_dir(tmp_path, config):
     """for_config (what app.build uses) hides all accounts' config dirs."""
     FakeClient.instances.clear()
     config.settings.worker_cli = Path("/usr/local/libexec/switchboard/worker-cli")

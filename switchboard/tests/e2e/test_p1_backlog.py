@@ -202,6 +202,25 @@ def test_backlog_one_at_a_time(tmp_path, monkeypatch):
             ],
             starts=len(started(w)),
         )
+        # the second task's run fails: it counts as ended, the third starts
+        add(w, "Third")
+        second = after[1]["task_id"]
+        [run2] = w.call(w.core.list_runs, task_id=second)
+        w.call(w.manager.runtimes["claude"].close, run2.id)
+        w.call(w.core.set_run_status, run2.id, "failed", error_kind="crash")
+        assert w.call(w.core.get_run, run2.id).status == "failed"
+        weekly(w, "claude-a", 20, 10 * H)
+        w.tick(minutes=11)
+        last = rows(w)
+        assert last[1]["finished_at"] is not None
+        assert last[2]["task_id"] is not None
+        w.record(
+            "4b a failed run ends its item; the next one starts",
+            run_status=w.call(w.core.get_run, run2.id).status,
+            after=[
+                [r["task_id"] is not None, r["finished_at"] is not None] for r in last
+            ],
+        )
         write_world_artifact(w, ARTIFACT, "one_at_a_time")
     finally:
         w.stop()

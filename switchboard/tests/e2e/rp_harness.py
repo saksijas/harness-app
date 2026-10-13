@@ -125,8 +125,9 @@ class RPWorld(M4RWorld):
         assert r.status_code == 201, r.text
         tid = r.json()["id"]
         return self.wait(
-            lambda: (got := self.api("GET", f"/api/tasks/{tid}").json()["runs"])
-            and got[0],
+            lambda: (
+                (got := self.api("GET", f"/api/tasks/{tid}").json()["runs"]) and got[0]
+            ),
             f"the run of {title!r}",
         )
 

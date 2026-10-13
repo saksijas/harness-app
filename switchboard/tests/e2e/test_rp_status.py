@@ -45,4 +45,6 @@ def test_rp_overview_quiet_minutes(tmp_path, monkeypatch):
         assert row["minutes_since_output"] == beat
     finally:
         w.stop()
+
+
 # end repolish Task 16

@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 EVERY = timedelta(minutes=10)
 TITLE_MAX = 80
 DONE_TASK = ("done", "cancelled")
-DONE_RUN = ("done", "stopped")
+# `failed` has ended; `idle` waits for input and has not.
+DONE_RUN = ("done", "stopped", "failed")
 
 
 def window_open(

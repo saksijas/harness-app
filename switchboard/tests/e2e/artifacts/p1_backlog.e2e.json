@@ -88,6 +88,24 @@
         ],
         "starts": 2,
         "step": "4 one at a time; the next starts when the first closed"
+      },
+      {
+        "after": [
+          [
+            true,
+            true
+          ],
+          [
+            true,
+            true
+          ],
+          [
+            true,
+            false
+          ]
+        ],
+        "run_status": "failed",
+        "step": "4b a failed run ends its item; the next one starts"
       }
     ],
     "window": [

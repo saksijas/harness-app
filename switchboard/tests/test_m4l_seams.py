@@ -225,9 +225,7 @@ def test_manual_run_fences_a_linear_task_body():
     for capability in ("build", "read_only"):
         assert OPEN in manual_prompt(task(body=EVIL), capability)
     plain = manual_prompt(task(linear_id=None, title="Fix readme", body="Do X."))
-    assert plain == (
-        "# Task: Fix readme\n\nDo X.\n\n" + plain.split("Do X.\n\n", 1)[1]
-    )
+    assert plain == ("# Task: Fix readme\n\nDo X.\n\n" + plain.split("Do X.\n\n", 1)[1])
     assert "<<<DATA" not in plain
     assert "<<<DATA" not in manual_prompt(task(body=""))
 

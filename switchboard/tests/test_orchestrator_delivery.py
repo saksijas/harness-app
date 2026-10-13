@@ -366,9 +366,7 @@ async def test_answer_and_escalate_routine_questions(world, tools):
     # M4S final fix C, a deliberate change: escalated inside its own routine
     # wake (outside any wake it is refused, as answering is).
     with t.in_wake("routine_question", question_ids=(q2.id,)):
-        r2 = payload(
-            await t.escalate_question({"question_id": q2.id, "note": "scope"})
-        )
+        r2 = payload(await t.escalate_question({"question_id": q2.id, "note": "scope"}))
     assert r2["escalated"] is True
     text = error_text(await t.answer_question({"question_id": q2.id, "text": "x"}))
     assert "escalated" in text
