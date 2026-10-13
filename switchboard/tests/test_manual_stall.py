@@ -514,9 +514,8 @@ async def test_a_future_rate_limit_keeps_its_reset_time(env):
     assert q.body["sentence"] == (
         f"{run.account} resets at {st.utc_iso(later)}: retry then."
     )
-    assert (
-        f"the account {run.account} is limited until {st.utc_iso(later)};"
-        in (q.body["detail"])
+    assert f"the account {run.account} is limited until {st.utc_iso(later)};" in (
+        q.body["detail"]
     )
 
 

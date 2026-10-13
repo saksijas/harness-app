@@ -25,34 +25,22 @@ def write(d: Path, name: str, text: str) -> None:
 
 
 def test_load_config(tmp_path: Path) -> None:
-    write(
-        tmp_path,
-        "switchboard.yaml",
-        """
+    write(tmp_path, "switchboard.yaml", """
 db_path: /var/lib/sb/sb.db
 worktree_root: /var/lib/sb/worktrees
 tailscale_login: me@example.com
 max_concurrent_runs: 3
-""",
-    )
-    write(
-        tmp_path,
-        "accounts.yaml",
-        """
+""")
+    write(tmp_path, "accounts.yaml", """
 accounts:
   - {alias: claude-a, provider: claude, config_dir: /home/sb/.claude-a}
-""",
-    )
-    write(
-        tmp_path,
-        "repos.yaml",
-        """
+""")
+    write(tmp_path, "repos.yaml", """
 repos:
   - alias: app
     path: /srv/app
     auto_allow_commands: ["uv run pytest"]
-""",
-    )
+""")
     cfg = load_config(tmp_path)
     assert cfg.settings.max_concurrent_runs == 3
     assert cfg.settings.stall_minutes == 20

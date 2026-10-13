@@ -31,9 +31,7 @@ def test_rp_short_titles(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
     w.start()
     try:
-        r = w.api(
-            "POST", "/api/tasks", json={"title": TITLES[0], "repo": "app", "body": "x"}
-        )
+        r = w.api("POST", "/api/tasks", json={"title": TITLES[0], "repo": "app", "body": "x"})
         assert r.status_code in (200, 201), r.text
         task = r.json()
         overview = w.api("GET", "/api/overview").json()
@@ -46,12 +44,7 @@ def test_rp_short_titles(tmp_path, monkeypatch):
         w.stop()
     assert len(served) == 1
     rendered = (
-        json.dumps(
-            {"rows": rows, "served": served},
-            indent=2,
-            sort_keys=True,
-            ensure_ascii=False,
-        )
+        json.dumps({"rows": rows, "served": served}, indent=2, sort_keys=True, ensure_ascii=False)
         + "\n"
     )
     path = ARTIFACTS / "rp_short_titles.e2e.json"

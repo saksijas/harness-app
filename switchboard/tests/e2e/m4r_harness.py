@@ -544,7 +544,6 @@ class M4RWorld(World):
         )
         self.wait(lambda: len(self.telegram.acks) > before, "the tap's answer", seconds)
         return self.telegram.acks[before][1]
-
     # end M4R final fix P
 
     def runs_of_step(self, step_id: str) -> list[dict]:

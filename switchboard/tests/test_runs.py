@@ -285,24 +285,10 @@ async def test_stall_ignores_recent_and_non_running(env):
 @pytest.mark.parametrize(
     ("kind", "body", "bad"),
     [
-        (
-            "failure",
-            {
-                "error_kind": "crash",
-                "detail": "d",
-                "actions": ["retry", "requeue", "stop"],
-            },
-            {},
-        ),
-        (
-            "failure",
-            {
-                "error_kind": "crash",
-                "detail": "d",
-                "actions": ["retry", "requeue", "stop"],
-            },
-            {"action": "bogus"},
-        ),
+        ("failure", {"error_kind": "crash", "detail": "d",
+                     "actions": ["retry", "requeue", "stop"]}, {}),
+        ("failure", {"error_kind": "crash", "detail": "d",
+                     "actions": ["retry", "requeue", "stop"]}, {"action": "bogus"}),
         ("permission", {"tool": "Bash", "input": {}}, {}),
         ("permission", {"tool": "Bash", "input": {}}, {"allow": "yes"}),
         ("approval", {"title": "Ship?"}, {"message": "hm"}),
@@ -407,9 +393,8 @@ async def test_task_without_runtime_or_account_is_parked_not_blocking(env):
     assert core.get_task(codex.id).status == "draft"
     assert core.get_task(good.id).status == "active"
     events = core.events_for("task", codex.id)
-    assert any(
-        e["kind"] == "task.start_failed" and "codex" in e["error"] for e in events
-    )
+    assert any(e["kind"] == "task.start_failed" and "codex" in e["error"]
+               for e in events)
     assert [d["task_id"] for k, d in seen if k == "task_start_failed"] == [codex.id]
 
 

@@ -58,16 +58,15 @@ def test_list_tasks_filters_statuses(core):
 
 def test_transaction_rolls_back_task_and_event(core):
     with pytest.raises(RuntimeError), core.tx():
-        core.conn.execute(
-            "INSERT INTO tasks (id, title, body, repo, status, phase, "
-            "default_runtime, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            ("t_rollback", "A", "", "app", "draft", "brainstorm", "claude", "now"),
-        )
-        raise RuntimeError("abort")
-    assert (
-        core.conn.execute("SELECT 1 FROM tasks WHERE id = 't_rollback'").fetchone()
-        is None
-    )
+            core.conn.execute(
+                "INSERT INTO tasks (id, title, body, repo, status, phase, "
+                "default_runtime, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("t_rollback", "A", "", "app", "draft", "brainstorm", "claude", "now"),
+            )
+            raise RuntimeError("abort")
+    assert core.conn.execute(
+        "SELECT 1 FROM tasks WHERE id = 't_rollback'"
+    ).fetchone() is None
 
 
 def _queue(core):

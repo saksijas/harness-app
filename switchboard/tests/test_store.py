@@ -7,10 +7,8 @@ from switchboard.core.store import connect, new_id
 
 def test_schema_and_pending_uniqueness(tmp_path):
     conn = connect(tmp_path / "db.sqlite")
-    names = {
-        r["name"]
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-    }
+    names = {r["name"] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"tasks", "runs", "questions", "messages", "accounts", "events"} <= names
     task_insert = (
         "INSERT INTO tasks (id,title,body,repo,status,phase,default_runtime,"

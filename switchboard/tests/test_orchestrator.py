@@ -153,7 +153,9 @@ async def test_two_errors_reset_the_session_and_warn(core) -> None:
     # in fresh sessions (tests/test_m4s_wake_sessions.py).
     await orch.handle(WakeEvent("user_message", "Run r_1 finished"))
     assert brain.opened == ["s-old", None]
-    assert brain.prompts[1].startswith(RETRY_NOTE + "[user_message] Run r_1 finished")
+    assert brain.prompts[1].startswith(
+        RETRY_NOTE + "[user_message] Run r_1 finished"
+    )
     assert brain.prompts[2].startswith(
         RESET_NOTE + RETRY_NOTE + "[user_message] Run r_1 finished"
     )

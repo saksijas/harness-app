@@ -62,7 +62,8 @@ def test_state_changes_write_events(core):
     capacity.set_cooldown(core, "claude-a", core.clock() + timedelta(minutes=5))
     capacity.mark_unusable(core, "claude-b")
     rows = core.conn.execute(
-        "SELECT subject_id, kind FROM events WHERE subject_type = 'account' ORDER BY id"
+        "SELECT subject_id, kind FROM events WHERE subject_type = 'account'"
+        " ORDER BY id"
     ).fetchall()
     assert [(r["subject_id"], r["kind"]) for r in rows] == [
         ("claude-a", "account.cooldown"),

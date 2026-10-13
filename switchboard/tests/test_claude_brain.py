@@ -599,6 +599,4 @@ def test_prompt_carries_the_tldr_rule_once(tmp_path) -> None:
     assert "no markdown" in text.lower()
     # the routine-question session is not a chat reply: no summary rule there
     assert "three sentences" not in question_system_prompt(repos)
-
-
 # end repolish Task 20
