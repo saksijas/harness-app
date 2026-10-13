@@ -14,7 +14,7 @@ Ways it can fail, written before the code:
 
 import dataclasses
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from switchboard.core import account_state
 from switchboard.report.digest import build_digest
@@ -56,6 +56,12 @@ def test_report_completed_delivery(tmp_path, monkeypatch):
         rep = _report(w, tid)
         prs = w.prs()
         wf = w.workflow()
+        wall = int(
+            (
+                datetime.fromisoformat(wf["updated_at"])
+                - datetime.fromisoformat(wf["created_at"])
+            ).total_seconds()
+        )
         cand = w.rows("SELECT base_sha, head_sha FROM candidates")
         receipts = w.rows("SELECT status FROM validation_receipts")
         verdicts = w.rows("SELECT verdict, packets_json FROM verdicts")
@@ -76,7 +82,7 @@ def test_report_completed_delivery(tmp_path, monkeypatch):
     kinds = [s.step for s in rep.steps]
     assert {"plan", "build", "review"} <= set(kinds)
     assert rep.blocked == [] and rep.issues == []
-    assert rep.wall_seconds > 0 or rep.wall_seconds == 0
+    assert rep.wall_seconds == wall
     write_world_artifact(w, NAME, "completed")
 
 
