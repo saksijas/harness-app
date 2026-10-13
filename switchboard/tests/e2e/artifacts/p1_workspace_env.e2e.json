@@ -1,0 +1,29 @@
+[
+  {
+    "agent_env": {
+      "COMPOSE_PROJECT_NAME": "sb_app_t1",
+      "SB_DB_NAME": "sb_app_t1",
+      "SB_REPO_ROOT": "<tmp>/repos/app",
+      "SB_RUN_SLUG": "sb_app_t1",
+      "SB_WORKTREE": "<tmp>/worktrees/app/t1"
+    },
+    "check_env": [
+      "COMPOSE_PROJECT_NAME=sb_app_t1",
+      "SB_DB_NAME=sb_app_t1",
+      "SB_REPO_ROOT=<tmp>/repos/app",
+      "SB_RUN_SLUG=sb_app_t1",
+      "SB_WORKTREE=<tmp>/worktrees/app/t1.c1.check"
+    ],
+    "hook_env": [
+      "COMPOSE_PROJECT_NAME=sb_app_t1",
+      "SB_DB_NAME=sb_app_t1",
+      "SB_HOOK_PHASE=after_create",
+      "SB_REPO=app",
+      "SB_REPO_ROOT=<tmp>/repos/app",
+      "SB_RUN_SLUG=sb_app_t1",
+      "SB_TASK_ID=t1",
+      "SB_WORKTREE=<tmp>/worktrees/app/t1"
+    ],
+    "step": "1 the identity reaches hooks, checks and the agent"
+  }
+]

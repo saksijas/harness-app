@@ -21,6 +21,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     persona_resolve,
     plan_keep,
     session_move,
+    workspace_env,  # P1 Task 1
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
@@ -472,6 +473,16 @@ class RunManager:
             skills=eff.listed_skills if eff else snap.skills,
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
+            # P1 Task 1
+            env=workspace_env.identity_env(
+                workspace_env.identity_for(
+                    self.core,
+                    run.task_id,
+                    repo_root=repo.path,
+                    worktree=Path(run.worktree or ""),
+                )
+            ),
+            # end P1 Task 1
             tools=snap.tools,  # M4S Task 5
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies

@@ -276,6 +276,13 @@ async def test_the_hook_sees_the_worktree_its_argv_and_a_fixed_env(
         "SB_HOOK_PHASE": "after_create",
         "SB_TASK_ID": world.task.id,
         "SB_REPO": "app",
+        # P1 Task 1: the run identity
+        "SB_RUN_SLUG": f"sb_app_{world.task.id}",
+        "SB_DB_NAME": f"sb_app_{world.task.id}",
+        "COMPOSE_PROJECT_NAME": f"sb_app_{world.task.id}",
+        "SB_WORKTREE": str(world.wt),
+        "SB_REPO_ROOT": str(world.config.repos[0].path),
+        # end P1 Task 1
     }
     env = seen["env"]
     assert {k: env[k] for k in expected} == expected

@@ -910,6 +910,7 @@ class CodexRuntime:
             **self.env_for(spec.config_dir),
             "TMPDIR": str(tmp),
             **git_env,
+            **spec.env,  # P1 Task 1
             **hop_env(egress),
         }
         # end M4S Task 11
@@ -936,7 +937,9 @@ class CodexRuntime:
             # end M4 Task 13b
             # M4S Task 19: and the view before the thread, for the backstop.
             config, turned_off, before = await self._thread_config(
-                session.conn, spec, git_env
+                session.conn,
+                spec,
+                {**git_env, **spec.env},  # P1 Task 1: the identity in the policy too
             )
             if resume:
                 # ThreadResumeParams has no dynamicTools (codex-cli 0.159.3)

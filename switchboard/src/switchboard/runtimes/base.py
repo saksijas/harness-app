@@ -52,6 +52,10 @@ class RunSpec:
     skills: tuple[str, ...] = ()
     plugins: tuple[str, ...] = ()  # absolute plugin directories (M3b Task 5)
     capability: str = "build"
+    # P1 Task 1: the run identity env (core/workspace_env.identity_env): sudo
+    # and the sandbox drop the daemon's env, so each runtime carries it itself.
+    env: dict[str, str] = field(default_factory=dict)
+    # end P1 Task 1
     # Repo MCP servers: Claude runs with strict_mcp_config unless allow_mcp;
     # Codex turns off every server in the project layer of its own config
     # unless allow_mcp (runtimes/codex.py) and posts the names it turned
