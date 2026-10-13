@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 from switchboard.config import Config, RepoConfig  # M4S Task 4: Config
 from switchboard.core import persona_resolve, worktrees
 from switchboard.core.github import GitHubError
-from switchboard.core.models import Message, Task
+from switchboard.core.models import Message, Task, agent_title  # P1 Task 3
 from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso, new_id
@@ -606,6 +606,30 @@ def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
         raise _refused(problem, "run `switchboard doctor`")
 
 
+# P1 Task 3
+def _check_serial(engine: "DeliveryEngine", repo: Any) -> None:
+    """`concurrency: serial`: the next delivery waits for the open one (a
+    started delivery that is not yet delivered or cancelled; drafts do not
+    count). Core's title only (M4L ruling D2)."""
+    if repo.concurrency != "serial":
+        return
+    row = engine.core.conn.execute(
+        "SELECT t.id FROM workflows w JOIN tasks t ON t.id = w.task_id"
+        " WHERE t.repo = ? AND w.kind = 'deliver'"
+        " AND w.status IN ('active', 'waiting_operator')"
+        " ORDER BY w.created_at, w.id LIMIT 1",
+        (repo.alias,),
+    ).fetchone()
+    if row is None:
+        return
+    open_title = agent_title(engine.core.get_task(row["id"]))
+    raise AdmissionRefused(
+        f"repo {repo.alias} is serial; delivery {open_title} is open",
+        "wait until that delivery is delivered, or cancel it, then start this one",
+    )
+
+
+# end P1 Task 3
 async def check_admission(
     engine: "DeliveryEngine", repo_alias: str, chosen: DeliveryPersonas
 ) -> Admission:
@@ -620,6 +644,9 @@ async def check_admission(
         ) from None
     if problem := await engine.manager.repo_guard.problem(repo):
         raise _refused(problem, "run the commands above as root, then try again")
+    # P1 Task 3: a serial repo holds one open delivery.
+    _check_serial(engine, repo)
+    # end P1 Task 3
     slug = await asyncio.to_thread(slug_for, repo)
     _check_validation(engine, repo)
     await _check_github(engine)

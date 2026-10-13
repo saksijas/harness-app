@@ -42,6 +42,10 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     Core,
     TaskClosedError,
 )
+from switchboard.core.workspace_copy import (  # P1 Task 3
+    WorkspaceCopyError,
+    copy_workspace_files,
+)
 
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
 from switchboard.runtimes.base import (
@@ -987,12 +991,29 @@ class RunManager:
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
             else:
+                # P1 Task 3: a manual run's new worktree gets the operator's
+                # copy-list (a delivery's build worktree gets it in
+                # AgentSteps.start).
+                fresh = not (
+                    self.config.settings.worktree_root / repo.alias / task.id
+                ).exists()
                 path, branch = worktrees.ensure_worktree(
                     repo,
                     self.config.settings.worktree_root,
                     task.id,
                     git_config=git_config,  # M4S Task 13
                 )
+                if fresh and repo.workspace.copy:
+                    try:
+                        await asyncio.to_thread(
+                            copy_workspace_files,
+                            repo.path,
+                            path,
+                            list(repo.workspace.copy),
+                        )
+                    except WorkspaceCopyError as exc:
+                        raise RuntimeUnavailable(str(exc)) from exc
+                # end P1 Task 3
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)

@@ -57,6 +57,7 @@ from switchboard.core.runs import (
     WorkspaceBusy,
 )
 from switchboard.core.service import Core, NotFound, TaskClosedError
+from switchboard.core.workspace_copy import WorkspaceCopyError  # P1 Task 3
 from switchboard.workflow import (  # M4b Task 2: kinds
     executors,  # M5 Task 3
     kinds,
@@ -1116,6 +1117,7 @@ class DeliveryEngine:
             RuntimeUnavailable,
             PersonaMismatch,
             worktrees.WorktreeError,
+            WorkspaceCopyError,  # P1 Task 3
             NotFound,
             OSError,
         ) as exc:
