@@ -827,6 +827,10 @@ class Settings(BaseModel):
     # (core/capacity.select_account).
     usage_skip_percent: int = Field(default=90, ge=1, le=100)
     # end M3c Task 5
+    # P1 Task 6: a run that hits a usage limit moves to another eligible
+    # account by itself (off: the failure question is asked, as before).
+    auto_move_on_limit: bool = True
+    # end P1 Task 6
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
     delivery: DeliverySettings = Field(default_factory=DeliverySettings)

@@ -25,6 +25,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
+from switchboard.core.capacity_view import capacity_view  # P1 Task 6
 from switchboard.core.heartbeat import JUDGED, HeartbeatMonitor, Verdict  # M4R T5
 from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
     ROUTINE_KIND,
@@ -1257,7 +1258,73 @@ class RunManager:
                     waiting.add(out.runtime)  # this runtime waits, others go on
                     continue
                 started.append(out)
+            await self._provider_out(waiting)  # P1 Task 6
         return started
+
+    # P1 Task 6: "provider out" (roadmap 007b). A runtime is out while its
+    # queued tasks wait with every account unable to start and at least one
+    # cooling down (so there is a time to name). One notice per episode: the
+    # kv key `capacity.out.<runtime>` marks it, and is cleared once an account
+    # can start work again (or nothing waits).
+    OUT_SHOWN = 5
+
+    async def _provider_out(self, waiting: set[str]) -> None:
+        for runtime in self.runtimes:
+            key = f"capacity.out.{runtime}"
+            marked = self.core.get_kv(key) is not None
+            resumes = self._resume_time(runtime) if runtime in waiting else None
+            if resumes is not None:
+                if not marked:
+                    self.core.set_kv(key, st.utc_iso(self.core.clock()))
+                    await self._notify(
+                        "capacity_out",
+                        {"runtime": runtime, "text": self._out_text(runtime, resumes)},
+                    )
+                continue
+            if not marked:
+                continue
+            mine = [
+                t
+                for t in self.core.list_tasks(("queued",))
+                if self._queue_runtime(t) == runtime
+            ]
+            freed = capacity.select_account(
+                self.core,
+                runtime,
+                skip_percent=self.config.settings.usage_skip_percent,
+            ).alias
+            # Held behind another runtime's wait (the pump did not look at
+            # this one) with no free account and tasks left: still out.
+            if runtime not in waiting and mine and freed is None:
+                continue
+            self.core.set_kv(key, None)
+
+    def _resume_time(self, runtime: str) -> datetime | None:
+        """When the first cooling-down account of `runtime` can run again."""
+        now = self.core.clock()
+        ends = [
+            a.cooldown_until
+            for a in capacity_view(self.core, now)
+            if a.runtime == runtime and a.cooldown_until is not None
+        ]
+        return min(ends) if ends else None
+
+    def _out_text(self, runtime: str, resumes: datetime) -> str:
+        at = resumes.astimezone(self.local_tz).strftime("%H:%M")
+        tasks = [
+            t
+            for t in self.core.list_tasks(("queued",))
+            if self._queue_runtime(t) == runtime
+        ]
+        shown = [f"{agent_title(t)} (resumes ~{at})" for t in tasks[: self.OUT_SHOWN]]
+        if len(tasks) > self.OUT_SHOWN:
+            shown.append(f"+{len(tasks) - self.OUT_SHOWN} more")
+        return (
+            f"{runtime.capitalize()} accounts are all at their limit. "
+            f"Waiting: {', '.join(shown)}"
+        )
+
+    # end P1 Task 6
 
     # --- RuntimeCallbacks ------------------------------------------------
 
@@ -1571,6 +1638,18 @@ class RunManager:
                 return
         elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
+        # P1 Task 6: a usage limit moves the run on by itself when another
+        # account can take it (a refused move falls back to the question).
+        if (
+            error_kind == "rate_limit"
+            and limit is not None
+            and self.config.settings.auto_move_on_limit
+            and run_id not in self._refused_kind
+            and (others := self._other_accounts(run, "rate_limit"))
+        ):
+            await self._auto_move(run, others[0])
+            return
+        # end P1 Task 6
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
@@ -2410,6 +2489,20 @@ class RunManager:
         never finished (the daemon stopped during it), else None: the run's
         latest answered failure question chose it, and no
         `run.account_switched` (nor a refusal) was written after the answer."""
+        # P1 Task 6: a Core move (no question) the daemon stopped during.
+        auto = self.core.conn.execute(
+            "SELECT id FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND kind IN ('run.auto_moved', 'run.account_switched',"
+            " 'run.account_switch_refused') ORDER BY id DESC LIMIT 1",
+            (run.id,),
+        ).fetchone()
+        if auto is not None:
+            last = self.core.conn.execute(
+                "SELECT kind FROM events WHERE id = ?", (auto["id"],)
+            ).fetchone()
+            if last["kind"] == "run.auto_moved":
+                return "rate_limit"
+        # end P1 Task 6
         row = self.core.conn.execute(
             "SELECT q.body_json, q.answer_json, e.id AS answered FROM questions q"
             " JOIN events e ON e.subject_type = 'question' AND e.subject_id = q.id"
@@ -2448,6 +2541,46 @@ class RunManager:
             await self._deliver(self.core.get_run(run_id), text, mode)
 
     # end M3c Task 7 fixes
+
+    # P1 Task 6
+    async def _auto_move(self, run: Run, target: str) -> None:
+        """Core's own "retry on another account" for a usage limit: no
+        question is raised and nobody answered, so the move is made with an
+        in-memory answer (`answered_by` "core", never stored: no reader of
+        `answered_by` sees a Core move as the operator's)."""
+        await self.runtimes[run.runtime].close(run.id)
+        if (pending := self.core.pending_question_for(run.id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        if run.status != "running":
+            self.core.set_run_status(run.id, "running")
+        run = self.core.get_run(run.id)
+        self.core.record_event(
+            "run",
+            run.id,
+            "run.auto_moved",
+            task_id=run.task_id,
+            from_account=run.account,
+            to_account=target,
+            reason="rate_limit",
+        )
+        move = Question(
+            id="",
+            run_id=run.id,
+            kind="failure",
+            body={"error_kind": "rate_limit"},
+            status="answered",
+            answer={"action": "retry_other_account", "account": target},
+            answered_by="core",
+            answered_via="core",
+            answered_at=self.core.now(),
+            created_at=self.core.now(),
+        )
+        await self._retry_other_account(run, move)
+
+    # end P1 Task 6
 
     async def _retry_other_account(self, run: Run, q: Question) -> None:
         kind = self._move_kind(q.body)  # M3c final fixes

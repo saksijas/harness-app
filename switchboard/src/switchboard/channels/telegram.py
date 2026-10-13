@@ -179,6 +179,17 @@ class TelegramChannel:
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
+        # P1 Task 6: a runtime's accounts are all at their limit (one notice
+        # per episode; the text is Core's own).
+        if kind == "capacity_out":
+            try:
+                text = str(data["text"])
+                row = self.core.record_message("core_to_user", "telegram", text)
+                self.post(text, message_id=row.id)
+            except Exception:
+                log.exception("could not post the provider-out notice %s", data)
+            return
+        # end P1 Task 6
         # yolo mode: a grant proposal, with its Grant / 1 hour / No buttons.
         if kind == "grant_proposed":
             try:

@@ -72,6 +72,8 @@ def transcript(account: AccountConfig) -> object:
 def env(harness, config):
     for a in config.accounts:
         a.config_dir.mkdir(parents=True, exist_ok=True)
+    # P1 Task 6: these tests are the operator's "retry on another account"
+    config.settings.auto_move_on_limit = False
     return SimpleNamespace(**vars(harness), config=config)
 
 
@@ -737,6 +739,7 @@ def codex(tmp_path, config):
         AccountConfig(alias="codex-b", provider="codex", config_dir=tmp_path / "xb"),
     ]
     make_repo(config.repos[0].path)
+    config.settings.auto_move_on_limit = False  # P1 Task 6
     core = Core(connect(tmp_path / "db.sqlite"))
     capacity.sync_accounts(core, config.accounts)
     fake = FakeRuntime()

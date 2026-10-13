@@ -338,3 +338,28 @@ def test_backlog_cli_and_telegram(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "cli_telegram")
     finally:
         w.stop()
+
+
+# P1 Task 6
+def test_fresh_session_reading_does_not_vouch_for_old_weekly(tmp_path, monkeypatch):
+    """The gate judges the weekly window by its own age: a session reading
+    taken now must not make a 7 h old weekly reading pass."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        add(w, "Spare-time work")
+        weekly(w, "claude-a", 60, 23 * H)
+        w.clock.advance(7 * H)
+        w.call(
+            account_state.record_usage,
+            w.core,
+            "claude-a",
+            [UsageWindow("session", 10, w.clock.now + 4 * H)],
+        )
+        w.tick(minutes=10)
+        assert rows(w)[0]["task_id"] is None, "an old weekly reading passed"
+    finally:
+        w.stop()
+
+
+# end P1 Task 6
