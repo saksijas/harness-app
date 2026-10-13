@@ -22,34 +22,47 @@ The port block is leased per task from `port_range` (default 20000-29999) and fr
 - **Secrets stay out.** `workspace.copy` takes non-secret files such as `.env.test`; doctor warns on `.env`, keys and anything named `secret` or `credential`.
 - **Pair setup with teardown.** An `after_create` without a `before_remove` is a doctor WARN.
 
+## Where a database can and can't be reached
+
+Hooks and validation commands run offline under M4S, and nothing the operator sets opens the network (`network: true` is refused). On the Linux server they run under bubblewrap with `--unshare-net`, so 127.0.0.1 is their own empty loopback; `/run`, `/var/run` and the other daemon socket directories are masked and `/tmp` is private, so a host database's Unix socket is not there either. The macOS laptop sandbox denies the network too. So **a database server on the host or on another machine is not reachable from a hook or a check.** Use a file database, or start a server inside the command.
+
 ## SQLite: a copy per delivery
 
 ```yaml
 hooks:
   - name: db-up
     phase: after_create
-    run: ["sh", "-c", "cp -n db/template.sqlite \"db/$SB_DB_NAME.sqlite\""]
+    run: ["sh", "-c", "rm -f \"db/$SB_DB_NAME.sqlite\" && cp db/template.sqlite \"db/$SB_DB_NAME.sqlite\""]
   - name: db-down
     phase: before_remove
+    fatal: false
     run: ["sh", "-c", "rm -f \"db/$SB_DB_NAME.sqlite\""]
 ```
 
-Point the app at `db/$SB_DB_NAME.sqlite`.
+Point the app at `db/$SB_DB_NAME.sqlite`. The `rm -f` first makes a retry after a crash start clean.
 
-## Postgres: a database from a template
+## Postgres: a throwaway cluster inside the check command
+
+Start the server, run the tests and stop it in the same command, with the data directory and socket in the worktree and the port from the lease. The process group is killed when the command ends, so stop it yourself first.
 
 ```yaml
-hooks:
-  - name: pg-up
-    phase: after_create
-    run: ["sh", "-c", "dropdb --if-exists \"$SB_DB_NAME\" && createdb -T app_template \"$SB_DB_NAME\""]
-  - name: pg-down
-    phase: before_remove
-    fatal: false
-    run: ["sh", "-c", "dropdb --if-exists \"$SB_DB_NAME\""]
+validation:
+  commands:
+    - name: e2e
+      run:
+        - sh
+        - -c
+        - |
+          set -e
+          D="$SB_WORKTREE/.switchboard/pg"
+          rm -rf "$D" && initdb -D "$D" -A trust >/dev/null
+          pg_ctl -D "$D" -w -o "-p $SB_PORT_BASE -k $D -c listen_addresses=''" start
+          trap 'pg_ctl -D "$D" -m immediate stop' EXIT
+          createdb -h "$D" -p "$SB_PORT_BASE" "$SB_DB_NAME"
+          PGHOST="$D" PGPORT="$SB_PORT_BASE" PGDATABASE="$SB_DB_NAME" npm run e2e
 ```
 
-The server must be reachable from the hook (hooks run offline: a local socket or loopback works).
+Postgres must be installed where the check runs. If the `.switchboard/pg` path is too long for a Unix socket (about 100 characters), put the data directory under `$TMPDIR` instead. `createdb -T <template>` against a **host** Postgres does not work under M4S, for the reasons above; a template is only useful inside the cluster you started yourself.
 
 ## Docker compose: a project per delivery
 
@@ -66,7 +79,7 @@ hooks:
     run: ["sh", "-c", "docker compose -p \"$COMPOSE_PROJECT_NAME\" down -v || true"]
 ```
 
-Publish ports as `${SB_PORT_BASE}:80` in the compose file, never fixed numbers.
+Containers outlive the hook because the Docker daemon owns them, not the hook's process group, so the `before_remove` teardown is the only thing that stops them. Publish ports as `${SB_PORT_BASE}:80` in the compose file, never fixed numbers.
 
 ## Ports: a block of ten
 
@@ -76,7 +89,7 @@ Use `$SB_PORT_BASE` for the first service, `$((SB_PORT_BASE + 1))` for the next,
 validation:
   commands:
     - name: e2e
-      run: ["sh", "-c", "PORT=$SB_PORT_BASE npm run e2e"]
+      run: ["sh", "-c", "PORT=\"$SB_PORT_BASE\" npm run e2e"]
 ```
 
 ## When a resource can't be split
