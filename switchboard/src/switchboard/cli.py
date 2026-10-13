@@ -174,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
 
     grants_cli.add_parsers(sub)
     # end yolo mode
+    # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
+    from switchboard.jobs import backlog as backlog_module
+
+    backlog_module.add_parsers(sub)
+    # end P1 Task 7
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -363,6 +368,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backup":
         return backup_cli.run(args, config)
     # end M5 Task 6
+
+    # P1 Task 7
+    if args.command == "backlog":
+        return backlog_module.run(args, config)
+    # end P1 Task 7
 
     # yolo mode
     if args.command == "grants":
