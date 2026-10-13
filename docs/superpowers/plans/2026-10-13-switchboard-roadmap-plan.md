@@ -16,7 +16,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 
 - **Testing (AGENTS.md):** E2E first. Each task's test is a scenario in an existing world (`M4RWorld`, `RPWorld`) with a deterministic artifact `tests/e2e/artifacts/p1_<name>.e2e.json` compared with the committed file. The scenario docstring lists the failure modes first. No unit tests written after the code; a pure function may get a table test written *before* its code.
 - **Commands (from `switchboard/`):** `uv run pytest -q`, `uv run pytest -q tests/e2e/<file>.py`, `uv run ruff check .`; artifacts: `SWITCHBOARD_UPDATE_ARTIFACTS=1 uv run pytest -q tests/e2e/<file>.py`. Web: `pnpm test`, `pnpm build`, `pnpm e2e:p1`.
-- **Migrations:** additive only, one `(version, statements)` entry appended to `MIGRATIONS` in `sb/core/migrations.py`. Numbers are reserved per task so parallel tasks don't collide: **13** Task 2 (`port_leases`), **14** Task 7 (`backlog`), **15** Task 9 (`workflows(updated_at)` index).
+- **Migrations:** additive only, one `(version, statements)` entry appended to `MIGRATIONS` in `sb/core/migrations.py`. Numbers are reserved per task so parallel tasks don't collide: **13** Task 7 (`backlog`), **14** Task 9 (`workflows(updated_at)` index), **15** Task 2 (`port_leases`), in merge order: `migrate` applies by `user_version`, so a lower number merged later would be skipped.
 - **Single writer:** every write goes through `Core.tx()`; `*_tx` helpers assert `in_transaction`.
 - **Sandbox env:** sudo `env_reset` and bwrap `--clearenv` drop env vars. Values for hooks and checks travel as **argv** through a prefix like `HOOK_PREFIX` (`sb/core/hooks.py:87-90`); for agents through `RunSpec` plus `deploy/sudoers` `env_keep`, `deploy/sb-netns-exec` and Codex `shell_environment_policy` (`pin_env_policy`, `sb/runtimes/codex.py:372`).
 - **Operator text:** Core values only (`agent_title`), never raw `task.title` (M4L ruling D2).
@@ -201,13 +201,13 @@ Pull one item at a time from the 016 map and 002c, each with its own small plan 
 
 **Files:**
 - Create: `sb/core/port_lease.py`, `sb/core/workspace_sweep.py`
-- Modify: `sb/core/migrations.py` (migration **13**), `sb/config.py` (`Settings.port_range`, `Settings.port_block`), `sb/workflow/agent_steps.py:313,680` (lease before `after_create`), `sb/core/runs.py:958` (manual tasks), `sb/core/runs.py:2592-2645` (`close_task` frees), `sb/app.py:470` (sweep after `engine.recover()`), `sb/core/workspace_env.py` (`identity_for` reads the lease)
+- Modify: `sb/core/migrations.py` (migration **15**), `sb/config.py` (`Settings.port_range`, `Settings.port_block`), `sb/workflow/agent_steps.py:313,680` (lease before `after_create`), `sb/core/runs.py:958` (manual tasks), `sb/core/runs.py:2592-2645` (`close_task` frees), `sb/app.py:470` (sweep after `engine.recover()`), `sb/core/workspace_env.py` (`identity_for` reads the lease)
 - Test: `tests/e2e/test_p1_port_lease.py`, artifact `p1_port_lease.e2e.json`
 
 **Interfaces:**
 - Consumes: `identity_for`, `identity_env` (Task 1).
 - Produces:
-  - Migration 13: `CREATE TABLE port_leases(task_id TEXT PRIMARY KEY, base INTEGER NOT NULL UNIQUE, leased_at TEXT NOT NULL)`.
+  - Migration 15: `CREATE TABLE port_leases(task_id TEXT PRIMARY KEY, base INTEGER NOT NULL UNIQUE, leased_at TEXT NOT NULL)`.
   - `Settings.port_range: tuple[int, int] = (20000, 29999)`, `Settings.port_block: int = 10`. Validator: `1 <= port_block`, `hi - lo + 1 >= port_block`, `1024 <= lo`.
   - `lease_ports_tx(conn, task_id: str, settings) -> int | None`: returns the existing lease if the task has one (idempotent); otherwise the lowest free base in `range(lo, hi - block + 2, block)`; `None` when the range is exhausted.
   - `free_ports_tx(conn, task_id: str) -> bool`.
@@ -328,7 +328,7 @@ Pull one item at a time from the 016 map and 002c, each with its own small plan 
 
 **Files:**
 - Create: `sb/jobs/__init__.py`, `sb/jobs/runner.py`, `sb/jobs/spare_quota.py`, `sb/jobs/backlog.py`
-- Modify: `sb/core/migrations.py` (migration **14**), `sb/app.py:416` (`tick_forever` calls `JobRunner.tick`, fenced), `sb/cli.py` (`backlog` group), `sb/channels/telegram.py` (`/backlog`)
+- Modify: `sb/core/migrations.py` (migration **13**), `sb/app.py:416` (`tick_forever` calls `JobRunner.tick`, fenced), `sb/cli.py` (`backlog` group), `sb/channels/telegram.py` (`/backlog`)
 - Test: `tests/test_spare_quota_window.py` (a table test written first), `tests/e2e/test_p1_backlog.py`, artifact `p1_backlog.e2e.json`
 
 **Interfaces:**
@@ -337,7 +337,7 @@ Pull one item at a time from the 016 map and 002c, each with its own small plan 
   - `@dataclass(frozen=True) class Job: name: str; every: timedelta; run: Callable[[Core, datetime], Awaitable[None]]`
   - `class JobRunner: register(job: Job) -> None; async tick(now: datetime) -> list[str]` runs the due jobs one at a time, stamps kv `jobs.<name>.last_run` (ISO) after each run, and returns the names it ran. A raising job is logged, stamped and recorded as event `job.failed {name, error}`; it never stops the tick.
   - `window_open(now: datetime, reset_at: datetime | None, used_pct: float | None, data_age: timedelta | None, *, lead: timedelta = timedelta(hours=24), max_used: float = 85.0, max_age: timedelta = timedelta(hours=6)) -> bool`. It returns True only when every input is present, `data_age <= max_age`, `0 <= reset_at - now <= lead`, and `used_pct <= max_used`.
-  - Migration 14: `CREATE TABLE backlog(id TEXT PRIMARY KEY, position INTEGER NOT NULL, repo TEXT NOT NULL, persona TEXT NOT NULL, prompt TEXT NOT NULL, created_at TEXT NOT NULL, task_id TEXT, finished_at TEXT)`.
+  - Migration 13: `CREATE TABLE backlog(id TEXT PRIMARY KEY, position INTEGER NOT NULL, repo TEXT NOT NULL, persona TEXT NOT NULL, prompt TEXT NOT NULL, created_at TEXT NOT NULL, task_id TEXT, finished_at TEXT)`.
   - CLI: `switchboard backlog add --repo R --persona P "prompt"`, `backlog list`, `backlog move ID POS`, `backlog rm ID`. Telegram: `/backlog` lists the items, and `/backlog add <repo> <prompt>` adds one with the default persona.
   - Job `spare_quota` every 10 min. When an account's **weekly** window is open, no delivery is queued or waiting, a global slot is free and no backlog task is running, it starts the top unstarted item as a manual task pinned to that account. Starting goes through the manual-task path; if that path has no account parameter, add `account: str | None = None` to it. It records `backlog.started {id, task_id, account}`, and `finished_at` is set when the task closes.
 
@@ -398,7 +398,7 @@ Pull one item at a time from the 016 map and 002c, each with its own small plan 
 
 **Files:**
 - Create: `sb/report/__init__.py`, `sb/report/model.py`, `sb/report/digest.py`
-- Modify: `sb/core/migrations.py` (migration **15**: `CREATE INDEX IF NOT EXISTS workflows_updated_at ON workflows(updated_at)`)
+- Modify: `sb/core/migrations.py` (migration **14**: `CREATE INDEX IF NOT EXISTS workflows_updated_at ON workflows(updated_at)`)
 - Test: `tests/e2e/test_p1_report_model.py`, artifact `p1_report_model.e2e.json`
 
 **Interfaces:**
