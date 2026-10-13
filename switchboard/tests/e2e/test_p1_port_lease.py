@@ -263,10 +263,12 @@ def test_periodic_sweep_cleans_kept_workspace(tmp_path, monkeypatch):
         runner = w.app.state.jobs
         now = w.call(w.core.clock) + timedelta(minutes=11)
         ran = w.call(runner.tick, now)
+        w.call(runner.drain)  # jobs run as tasks
         assert "workspace_sweep" in ran
         assert leases(w) == {} and not w.worktree_of(tid).exists()
         assert len(swept_events(w, tid)) == 1
         again = w.call(runner.tick, now + timedelta(minutes=11))
+        w.call(runner.drain)
         assert "workspace_sweep" in again and len(swept_events(w, tid)) == 1
         w.record(
             "5 the periodic job sweeps a kept workspace without a restart",

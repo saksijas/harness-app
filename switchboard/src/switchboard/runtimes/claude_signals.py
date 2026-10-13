@@ -243,7 +243,11 @@ def windows_from_rate_limit(info: Mapping[str, Any]) -> list[st.UsageWindow]:
         else None
     )
     pct = max(0, min(100, round(util * 100)))
-    return [st.UsageWindow(_WINDOW_KINDS.get(kind_name, "other"), pct, when)]
+    return [
+        st.UsageWindow(
+            _WINDOW_KINDS.get(kind_name, "other"), pct, when, source=kind_name
+        )
+    ]
 
 
 # end P1 Task 5

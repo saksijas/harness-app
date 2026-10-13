@@ -557,6 +557,7 @@ def build(
             live.stop()
             for task in background:
                 await _stop(task)
+            await job_runner.shutdown()  # final-fix 6: jobs in flight end
             # M4R Task 5: heartbeat probes still in flight are dropped.
             try:
                 await manager.heartbeat.stop()

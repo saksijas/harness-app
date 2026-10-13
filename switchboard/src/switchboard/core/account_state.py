@@ -37,6 +37,10 @@ class UsageWindow:
     # age then falls back to `accounts.usage_at`).
     # compare=False: a reading is equal to the same reading seen later.
     seen_at: datetime | None = field(default=None, compare=False)
+    # final-fix 2: the Claude `rate_limit_type` a reading came from (the three
+    # weekly types share one kind; a newer reading of the same type replaces
+    # it, another type only when fuller). None: a probe or an old row.
+    source: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,7 @@ def _dump(windows: Sequence[UsageWindow]) -> str:
                 "used_percent": w.used_percent,
                 "resets_at": utc_iso(w.resets_at) if w.resets_at else None,
                 "seen_at": utc_iso(w.seen_at) if w.seen_at else None,  # P1 Task 5
+                "source": w.source,  # final-fix 2
             }
             for w in windows
         ]
@@ -140,7 +145,9 @@ def _load(text: str | None, alias: str = "") -> tuple[UsageWindow, ...]:
             resets = datetime.fromisoformat(d["resets_at"]) if d["resets_at"] else None
             seen = d.get("seen_at")  # P1 Task 5: absent in older rows
             seen_at = datetime.fromisoformat(seen) if seen else None
-            windows.append(UsageWindow(d["kind"], pct, resets, seen_at))
+            source = d.get("source")
+            source = source if isinstance(source, str) else None
+            windows.append(UsageWindow(d["kind"], pct, resets, seen_at, source))
         return tuple(windows)
     except (ValueError, KeyError, TypeError):
         log.warning("account %s: ignoring malformed usage_json", alias)
@@ -238,20 +245,46 @@ def merge_usage(core: Core, alias: str, windows: Sequence[UsageWindow]) -> None:
     kind (and one not yet reset) is kept, one of the same kind is replaced."""
     with core.tx():
         row = core.conn.execute(
-            "SELECT usage_json FROM accounts WHERE alias = ?", (alias,)
+            "SELECT usage_json, usage_at FROM accounts WHERE alias = ?", (alias,)
         ).fetchone()
         if row is None:
             raise KeyError(alias)
         now = datetime.fromisoformat(core.now())
-        new = {w.kind for w in windows}
-        kept = [
+        stored = [
             w
             for w in _load(row["usage_json"], alias)
-            if w.kind not in new
-            and (w.resets_at is None or w.resets_at.astimezone(UTC) > now)
+            if w.resets_at is None or w.resets_at.astimezone(UTC) > now
         ]
+        # final-fix 3: a legacy window (no seen_at) was measured at the row's
+        # usage_at; stamp it so a merge never makes it look fresh.
+        old_at = None
+        if row["usage_at"]:
+            try:
+                old_at = datetime.fromisoformat(row["usage_at"])
+            except ValueError:
+                old_at = None
+        stored = [
+            replace(w, seen_at=old_at) if w.seen_at is None and old_at else w
+            for w in stored
+        ]
+        kept = [w for w in stored if w.kind not in {x.kind for x in windows}]
         # a kept window keeps its own seen_at; a new one was measured now
-        stamped = [replace(w, seen_at=now) for w in windows]
+        stamped = []
+        for w in windows:
+            w = replace(w, seen_at=now)
+            if w.kind == "weekly":
+                # final-fix 2: the three weekly types share a kind. A newer
+                # reading of the same type replaces; another type only when
+                # fuller (the fullest window is the binding one).
+                cur = next((x for x in stored if x.kind == "weekly"), None)
+                if (
+                    cur is not None
+                    and cur.source != w.source
+                    and (w.used_percent or 0) < (cur.used_percent or 0)
+                ):
+                    stamped.append(cur)
+                    continue
+            stamped.append(w)
         usage_json = _dump([*kept, *stamped])
         core.conn.execute(
             "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = ?",

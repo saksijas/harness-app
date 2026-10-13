@@ -108,6 +108,41 @@
         "step": "4b a failed run ends its item; the next one starts"
       }
     ],
+    "pinned_limit": [
+      {
+        "account": "claude-a",
+        "actions": [
+          "retry",
+          "requeue",
+          "stop"
+        ],
+        "auto_moved": 0,
+        "status": "waiting",
+        "step": "7 a backlog run hitting a limit does not auto-move"
+      }
+    ],
+    "pinned_queue": [
+      {
+        "after": [
+          "claude-a"
+        ],
+        "pin": "claude-a",
+        "step": "8 a queued pinned task starts only on its account",
+        "while_pinned_account_cools": []
+      }
+    ],
+    "slow_job": [
+      {
+        "runs": [
+          "slow",
+          "slow"
+        ],
+        "slow_started_after_done": true,
+        "slow_started_first": true,
+        "slow_started_while_in_flight": false,
+        "step": "9 a slow job neither blocks the tick nor runs twice at once"
+      }
+    ],
     "window": [
       {
         "before": [

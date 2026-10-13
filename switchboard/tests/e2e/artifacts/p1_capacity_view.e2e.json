@@ -32,6 +32,7 @@
     ],
     "stale": [
       {
+        "old_row_after_session_event_h": 2.0,
         "old_row_age_h": 2.0,
         "step": "2 a reading goes stale",
         "telegram_fresh": [
@@ -48,6 +49,39 @@
           7.0,
           0.0
         ]
+      }
+    ],
+    "weekly_fullest": [
+      {
+        "opus_55_replaces_40": [
+          [
+            "weekly",
+            55,
+            "2026-10-21T14:00:00+00:00"
+          ]
+        ],
+        "overall_40": [
+          [
+            "weekly",
+            40,
+            "2026-10-20T14:00:00+00:00"
+          ]
+        ],
+        "overall_95": [
+          [
+            "weekly",
+            95,
+            "2026-10-20T14:00:00+00:00"
+          ]
+        ],
+        "sonnet_10_keeps_95": [
+          [
+            "weekly",
+            95,
+            "2026-10-20T14:00:00+00:00"
+          ]
+        ],
+        "step": "2b the fullest weekly window wins; the same type replaces"
       }
     ],
     "windows": [

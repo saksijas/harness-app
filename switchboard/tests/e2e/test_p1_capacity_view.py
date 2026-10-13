@@ -139,6 +139,48 @@ def test_claude_rate_limit_event_records_windows(tmp_path, monkeypatch):
         w.stop()
 
 
+def test_weekly_windows_keep_the_fullest(tmp_path, monkeypatch):
+    """final-fix 2: seven_day, seven_day_opus and seven_day_sonnet share the
+    weekly kind; a later, emptier reading of another type must not hide the
+    fullest one, a newer reading of the same type replaces it."""
+    w = RPWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        run = w.manual_run("Weekly windows")
+        alias = run["account"]
+        record = w.manager.record_runtime_event
+
+        def event(kind: str, util: float, resets: int) -> None:
+            w.call(
+                record, run["id"], RL,
+                {"status": "allowed", "resets_at": resets,
+                 "rate_limit_type": kind, "utilization": util},
+            )  # fmt: skip
+
+        far = RESETS + 86400
+        event("seven_day", 0.95, RESETS)
+        overall = _usage(w, alias)
+        event("seven_day_sonnet", 0.10, far)
+        after_sonnet = _usage(w, alias)
+        assert after_sonnet == overall and overall[0][1] == 95
+        event("seven_day", 0.40, RESETS)
+        after_overall = _usage(w, alias)
+        assert after_overall[0][1] == 40
+        event("seven_day_opus", 0.55, far)
+        after_opus = _usage(w, alias)
+        assert after_opus[0][1] == 55 and len(after_opus) == 1
+        w.record(
+            "2b the fullest weekly window wins; the same type replaces",
+            overall_95=overall,
+            sonnet_10_keeps_95=after_sonnet,
+            overall_40=after_overall,
+            opus_55_replaces_40=after_opus,
+        )
+        write_world_artifact(w, ARTIFACT, "weekly_fullest")
+    finally:
+        w.stop()
+
+
 def test_capacity_view_stale_age(tmp_path, monkeypatch):
     w = RPWorld(tmp_path, monkeypatch)
     w.start()
@@ -187,6 +229,13 @@ def test_capacity_view_stale_age(tmp_path, monkeypatch):
         )
         old_row = w.call(st.window_age, w.core, "claude-b", "weekly", now)
         assert old_row == timedelta(hours=2)
+        # final-fix 3: a session event on that old row does not make its
+        # legacy weekly window look fresh
+        w.call(
+            st.merge_usage, w.core, "claude-b", [st.UsageWindow("session", 5, reset)]
+        )
+        old_merged = w.call(st.window_age, w.core, "claude-b", "weekly", now)
+        assert old_merged == timedelta(hours=2), old_merged
         assert any(x.startswith("claude-a") and "stale 7h" in x for x in stale), stale
         assert not any("42%" in x for x in stale), stale
         assert any(
@@ -203,6 +252,7 @@ def test_capacity_view_stale_age(tmp_path, monkeypatch):
                 session_age.total_seconds(),
             ],
             old_row_age_h=old_row.total_seconds() / 3600,
+            old_row_after_session_event_h=old_merged.total_seconds() / 3600,
         )
         write_world_artifact(w, ARTIFACT, "stale")
     finally:

@@ -366,6 +366,7 @@ class M4RWorld(World):
                 before = len(self.verdict_log)
                 await self.gate.run_once()
                 await self.engine.settle()
+                await self.app.state.jobs.drain()  # final-fix 6: jobs run as tasks
                 for _, got in self.verdict_log[before:]:
                     out.extend(got)
                 if until is not None and until(out):
@@ -751,6 +752,7 @@ class PhoneWorld(M4RWorld):
             before = len(self.verdict_log)
             await self.gate.run_once()
             await self.engine.settle()
+            await self.app.state.jobs.drain()  # final-fix 6: jobs run as tasks
             for _, got in self.verdict_log[before:]:
                 out.extend(got)
             if until is not None and until(out):

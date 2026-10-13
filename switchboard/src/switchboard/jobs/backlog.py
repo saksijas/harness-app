@@ -104,7 +104,17 @@ def remove(core: Core, item_id: str) -> None:
         core._event("backlog", item_id, "backlog.removed")
 
 
+PIN_KEY = "backlog.pin."  # kv: PIN_KEY + task_id -> the pinned account
+
+
+def pinned_account(core: Core, task_id: str) -> str | None:
+    """The account a backlog task is pinned to (it never runs or moves
+    elsewhere: only spare weekly quota is meant to be spent on it)."""
+    return core.get_kv(PIN_KEY + task_id)
+
+
 def mark_started(core: Core, item_id: str, task_id: str, account: str) -> None:
+    core.set_kv(PIN_KEY + task_id, account)  # durable pin (final-fix 1)
     with core.tx():
         core.conn.execute(
             "UPDATE backlog SET task_id = ? WHERE id = ?", (task_id, item_id)

@@ -817,10 +817,10 @@ class TelegramChannel:
         return last if now - last >= timedelta(hours=hours) else None
 
     def _digest_if_back(self, command: str | None) -> None:
-        since = self._note_operator()
-        if since is None or command == "/digest":
-            return
         try:
+            since = self._note_operator()
+            if since is None or command == "/digest":
+                return
             from switchboard.report import render
             from switchboard.report.digest import build_digest
 

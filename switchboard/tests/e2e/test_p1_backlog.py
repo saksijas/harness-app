@@ -363,3 +363,129 @@ def test_fresh_session_reading_does_not_vouch_for_old_weekly(tmp_path, monkeypat
 
 
 # end P1 Task 6
+
+
+LIMIT = "You've hit your usage limit."
+
+
+def test_backlog_run_is_pinned_on_a_limit(tmp_path, monkeypatch):
+    """final-fix 1: a backlog run that hits a usage limit is never moved to
+    another account (its quota there is not spare); the old question stays."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        add(w, "Spare quota work")
+        weekly(w, "claude-a", 10, 12 * H)
+        weekly(w, "claude-b", 95, 12 * H)
+        w.tick(minutes=11)
+        task_id = rows(w)[0]["task_id"]
+        [run] = w.call(w.core.list_runs, task_id=task_id)
+        assert run.account == "claude-a"
+        w.call(w.manager.failed, run.id, "rate_limit", LIMIT)
+        w.settle()
+        moved = w.rows(
+            "SELECT id FROM events WHERE kind = 'run.auto_moved' AND subject_id = ?",
+            run.id,
+        )
+        after = w.call(w.core.get_run, run.id)
+        assert moved == [] and after.account == "claude-a"
+        q = w.call(w.core.pending_question_for, run.id)
+        assert q is not None and "retry_other_account" not in q.body["actions"]
+        w.record(
+            "7 a backlog run hitting a limit does not auto-move",
+            auto_moved=len(moved),
+            account=after.account,
+            status=after.status,
+            actions=q.body["actions"],
+        )
+        write_world_artifact(w, ARTIFACT, "pinned_limit")
+    finally:
+        w.stop()
+
+
+def test_queued_pinned_task_starts_only_on_its_account(tmp_path, monkeypatch):
+    """final-fix 1: a pinned backlog task that queued is started by the queue
+    pass on its own account only, not on whichever account is free."""
+    from switchboard.core import account_state as st
+    from switchboard.jobs import backlog
+
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        item = w.call(backlog.add, w.core, "app", "default", "Pinned work")
+        r = w.api("POST", "/api/tasks", json={"title": "Pinned work", "repo": "app"})
+        assert r.status_code == 201, r.text
+        tid = r.json()["id"]
+        w.call(backlog.mark_started, w.core, item.id, tid, "claude-a")
+        w.call(
+            st.set_typed_cooldown,
+            w.core,
+            "claude-a",
+            w.clock.now + 2 * H,
+            "weekly",
+            "weekly limit reached",
+        )
+        w.call(w.core.queue_task, tid)
+        w.tick(minutes=5)  # claude-b is free, but the task is pinned to claude-a
+        assert w.call(w.core.get_task, tid).status == "queued"
+        assert run_account(w, tid) == []
+        w.clock.advance(3 * H)
+        w.tick(minutes=2)
+        w.wait(lambda: run_account(w, tid), "the pinned run")
+        assert run_account(w, tid) == ["claude-a"]
+        w.record(
+            "8 a queued pinned task starts only on its account",
+            while_pinned_account_cools=[],
+            after=run_account(w, tid),
+            pin=w.call(backlog.pinned_account, w.core, tid),
+        )
+        write_world_artifact(w, ARTIFACT, "pinned_queue")
+    finally:
+        w.stop()
+
+
+def test_slow_job_does_not_block_tick(tmp_path, monkeypatch):
+    """final-fix 6: a job body is its own task: tick returns at once, a job
+    still in flight is not started twice, drain waits, shutdown cancels."""
+    import asyncio
+
+    from switchboard.jobs.runner import Job
+
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        runner = w.client.app.state.jobs
+        gate: dict[str, asyncio.Event] = {}
+        calls: list[str] = []
+
+        async def slow(core: Core, now) -> None:
+            calls.append("slow")
+            gate["go"] = gate.get("go") or asyncio.Event()
+            await gate["go"].wait()
+
+        runner.register(Job("slow", timedelta(minutes=1), slow))
+        now = w.call(w.core.clock) + timedelta(hours=1)
+
+        async def scenario() -> dict:
+            first = await runner.tick(now)
+            await asyncio.sleep(0)
+            second = await runner.tick(now + timedelta(minutes=5))
+            gate["go"].set()
+            await runner.drain()
+            third = await runner.tick(now + timedelta(minutes=10))
+            await runner.drain()
+            return {"first": first, "second": second, "third": third}
+
+        got = w.call(scenario)
+        assert "slow" in got["first"] and "slow" not in got["second"]
+        assert "slow" in got["third"] and calls == ["slow", "slow"]
+        w.record(
+            "9 a slow job neither blocks the tick nor runs twice at once",
+            slow_started_first=("slow" in got["first"]),
+            slow_started_while_in_flight=("slow" in got["second"]),
+            slow_started_after_done=("slow" in got["third"]),
+            runs=calls,
+        )
+        write_world_artifact(w, ARTIFACT, "slow_job")
+    finally:
+        w.stop()

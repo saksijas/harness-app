@@ -1296,7 +1296,10 @@ class RunManager:
                 # raises RuntimeUnavailable (parked below) when it can never
                 # run (no configured account, locked to another runtime).
                 try:
-                    out = await self._start(task.id)
+                    # final-fix 1: a queued backlog task keeps its pin
+                    out = await self._start(
+                        task.id, account=self._pinned_account(task.id)
+                    )
                 except (
                     worktrees.WorktreeError,
                     persona_resolve.PersonaMismatch,
@@ -1337,7 +1340,10 @@ class RunManager:
                     waiting.add(out.runtime)  # this runtime waits, others go on
                     continue
                 started.append(out)
-            await self._provider_out(waiting)  # P1 Task 6
+            try:
+                await self._provider_out(waiting)  # P1 Task 6
+            except Exception:
+                log.exception("provider-out check failed")
         return started
 
     # P1 Task 6: "provider out" (roadmap 007b). A runtime is out while its
@@ -2474,6 +2480,12 @@ class RunManager:
         a refused move's question (`move_kind`), else its own error_kind."""
         return str(body.get("move_kind") or body.get("error_kind") or "failure")
 
+    def _pinned_account(self, task_id: str) -> str | None:
+        """The account a spare-quota backlog task is pinned to, if any."""
+        from switchboard.jobs import backlog
+
+        return backlog.pinned_account(self.core, task_id)
+
     def _other_accounts(self, run: Run, error_kind: str) -> list[str]:
         """The accounts a run failing with `error_kind` could move to, in
         preference order (persona first, then least used): only for a rate
@@ -2482,6 +2494,9 @@ class RunManager:
         no other is under it (usage is a preference). Never raises: the
         failure question is raised either way."""
         if error_kind not in self.MOVE_KINDS or not run.account:
+            return []
+        # final-fix 1: a pinned (backlog) run never moves to another account
+        if self._pinned_account(run.task_id) is not None:
             return []
         try:
             selection = capacity.select_account(
