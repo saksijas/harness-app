@@ -4,7 +4,7 @@ Scope: the "Worktree resource isolation" row from the 2026-10-05 broad sweep (fi
 
 Product facts come from `/workspace/harness-app-knowledge.md` (snapshot 2026-10-07) and `/workspace/hsrc/config.py` (`WorkspaceHook`, `ValidationCommand`). The live repo was not re-read for this report, and about 15+ PRs have landed since the snapshot.
 
-Follow-up: [018](../../followups/018-worktree-resource-isolation.md).
+Follow-up: [018](../../followups/README.md#018--per-worktree-resource-isolation).
 
 **Checked in code after the report (2026-10-13):** hooks already get `SB_HOOK_PHASE`, `SB_TASK_ID` and `SB_REPO` (`switchboard/src/switchboard/core/hooks.py:88`). The builder netns `sb-b-<alias>` is per delivery repo, not per account (`switchboard/src/switchboard/egress/render.py:64`). Builders on the same repo still share one loopback, so the port finding stands. The text below is the radar as delivered.
 

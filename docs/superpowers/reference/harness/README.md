@@ -10,7 +10,7 @@ These are the prompts, agent role definitions, review checklists and role/policy
 | `skills/` | the Hermes intake skill |
 | `review-contract-doc.md`, `hermes-control-PROTOCOL.md` | the review contract doc and the old control channel's protocol |
 
-Which of these to port into Switchboard, and how, is tracked in follow-up 015 (`../../followups/015-port-harness-prompts.md`). Everything else the cleanup removed (code, docs, tests, configs, tools) is mapped in follow-up 016 (`../../followups/016-harness-salvage.md`). The originals, with their full history, are in git before PR #28.
+Which of these to port into Switchboard, and how, is tracked in follow-up 015 (`../../followups/README.md#015--port-the-useful-harness-prompts-and-agent-roles`). Everything else the cleanup removed (code, docs, tests, configs, tools) is mapped in follow-up 016 (`../../followups/README.md#016--harness-salvage-the-rest`). The originals, with their full history, are in git before PR #28.
 
 ## Harness docs (restored, follow-up 016)
 
@@ -31,6 +31,6 @@ The cleanup also deleted about 320 Harness docs (runbooks, diagnoses, incident n
 | `tools-and-secrets/` | 2 | standard MCP connectors with secrets by reference, scoping an MCP server to one role |
 | `remote-and-approvals/` | 1 | a phone console's trust model: closed intents, two-step confirm, expiry, idempotency |
 
-What each one is worth and where it could go is in follow-up 016 (`../../followups/016-harness-salvage.md`). The code and the other docs stay in git at `f93f54b^`.
+What each one is worth and where it could go is in follow-up 016 (`../../followups/README.md#016--harness-salvage-the-rest`). The code and the other docs stay in git at `f93f54b^`.
 
 **Redactions.** Private strings in these docs were replaced, and nothing else was changed: the operator's username in paths and launchd labels (`<operator>`), the Linear workspace slug (`<workspace>`), a customer repo and its integration branch (`<project-repo>`, `<integration-branch>`), and two UUIDs (`<uuid>`). No tokens, hostnames or account ids were found.

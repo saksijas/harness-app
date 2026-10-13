@@ -119,12 +119,11 @@ def test_the_execution_record_states_what_is_pending():
 
 
 def test_followup_006_is_shipped_and_001_notes_its_stall_half():
-    followups = DOCS / "followups"
-    f6 = (followups / "006-stall-recovery-m4r.md").read_text()
-    assert f6.splitlines()[2].startswith("**Status:** shipped (M4R")
-    assert "stall half" in (followups / "001-work-report.md").read_text()
-    index = (followups / "README.md").read_text()
+    # The roadmap is one file; shipped items leave it and sit in its Done list.
+    index = (DOCS / "followups" / "README.md").read_text()
     assert "shipped (M4R" in index and "planned (M4R)" not in index
+    assert "**006 Stall recovery (M4R):** shipped" in index
+    assert "stall half" in index
 
 
 # M4R final fix P: docs that said what the code does not do. Ways it can fail,

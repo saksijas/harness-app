@@ -109,8 +109,8 @@ one file each, picked into a milestone in the operator's order:
   (014). The earlier ideas (001 work report, 002 items deferred from M4, 003
   self-improvement, 004 self-maintenance) follow as they fit.
 - **015 and 016,** which the Harness cleanup (#28) left ready to plan:
-  [port the useful Harness prompts and agent roles](docs/superpowers/followups/015-port-harness-prompts.md)
-  and [what the cleanup removed that Switchboard can still use](docs/superpowers/followups/016-harness-salvage.md).
+  [port the useful Harness prompts and agent roles](docs/superpowers/followups/README.md#015--port-the-useful-harness-prompts-and-agent-roles)
+  and [what the cleanup removed that Switchboard can still use](docs/superpowers/followups/README.md#016--harness-salvage-the-rest).
 
 ## Quick start: run locally
 
@@ -302,7 +302,7 @@ All links are relative to the repository root.
 | Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md), [M4S](docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md), [M4R](docs/superpowers/specs/2026-10-05-switchboard-m4r-stall-recovery-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
 | [Plans index](docs/superpowers/plans/README.md) | Every milestone plan and its **execution record** (what was built, decisions, open items) | developers |
 | [Delivery ledger](docs/superpowers/ledger.md) | Estimated time compared with actual time per milestone, and lessons learned | planning |
-| [Follow-ups](docs/superpowers/followups/README.md) | Feature ideas after the first release, one file each, with a status | operator |
+| [Follow-ups](docs/superpowers/followups/README.md) | The phased roadmap after the first release, one section per item, with a status | operator |
 | [Research radar](docs/superpowers/research/README.md) | How to track what the wider agent ecosystem adopts; prompt and report template | operator, agents |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents in this repo (E2E-first testing, parallel execution of milestone builds) | agents |
 
@@ -385,7 +385,7 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 ├── docs/superpowers/
 │   ├── specs/                design spec, roadmap, milestone designs
 │   ├── plans/                milestone plans and execution records
-│   ├── followups/            feature ideas after the first release, one file each
+│   ├── followups/            the phased roadmap after the first release (one README)
 │   ├── research/             research radar: prompt and report template
 │   └── ledger.md             estimated vs actual time per milestone
 ├── .claude/skills/           delivery-ledger: how milestone work is planned and reported

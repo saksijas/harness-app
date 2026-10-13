@@ -19,7 +19,7 @@ Inputs:
 - the operator's decisions D1-D3 (2026-10-07, binding);
 - the four queued deliveries `t_e56e012b82fa`, `t_613abcf99701`, `t_6a9373161ae9` and
   `t_d1a1a36276ae`;
-- follow-up 017 §6 ([`followups/017-pr-watcher.md`](../followups/017-pr-watcher.md)): a merged
+- follow-up 017 §6 ([`followups/README.md`](../followups/README.md#017--one-correct-pr-watcher-owned-by-core)): a merged
   docs PR queues the builds.
 
 Paths: `web/` = `switchboard/web-ui/src/`, `sb/` = `switchboard/src/switchboard/`. Line numbers are
