@@ -437,6 +437,12 @@ MIGRATIONS: list[Migration] = [
         ("ALTER TABLE messages ADD COLUMN kind TEXT",),
     ),
     # end repolish Task 18
+    # P1 Task 9: the digest reads workflows by recency (work report, 001a).
+    (
+        14,
+        ("CREATE INDEX IF NOT EXISTS workflows_updated_at ON workflows(updated_at)",),
+    ),
+    # end P1 Task 9
 ]
 
 
