@@ -1171,7 +1171,10 @@ class DeliveryEngine:
         whose end may notify nothing (a run set `done` in a transaction):
         record why and try again after `busy_retry_seconds`."""
         holder = exc.holder_run or "a start in flight"
-        self._retry_later(wf_id, f"workspace busy ({holder})")
+        # P1 Task 2: PortsExhausted carries its own note.
+        note = getattr(exc, "note", None)
+        # end P1 Task 2
+        self._retry_later(wf_id, note or f"workspace busy ({holder})")
 
     def _retry_later(self, wf_id: str, reason: str) -> None:
         self._waiting[wf_id] = reason

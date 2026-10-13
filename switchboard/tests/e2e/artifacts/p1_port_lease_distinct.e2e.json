@@ -1,0 +1,18 @@
+[
+  {
+    "bases": [
+      20000,
+      20010
+    ],
+    "leased_bases": [
+      20000,
+      20010
+    ],
+    "slug_prefix": "sb_app_",
+    "step": "1 two deliveries of one repo: distinct blocks and slugs",
+    "tasks": [
+      "t1",
+      "t2"
+    ]
+  }
+]

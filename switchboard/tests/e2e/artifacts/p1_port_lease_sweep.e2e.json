@@ -1,0 +1,12 @@
+[
+  {
+    "before_remove_runs": 1,
+    "lease_kept_at_close": 20000,
+    "step": "3 a crash in close: swept once at the next start",
+    "swept": {
+      "ran_before_remove": false,
+      "task_id": "t1"
+    },
+    "swept_after_second_start": 1
+  }
+]

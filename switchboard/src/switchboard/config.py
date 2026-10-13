@@ -808,6 +808,25 @@ class Settings(BaseModel):
     worktree_root: Path
     tailscale_login: str
     max_concurrent_runs: int = 2
+    # P1 Task 2: each building task leases `port_block` consecutive ports of
+    # `port_range` (inclusive); its commands see the first as SB_PORT_BASE.
+    port_range: tuple[int, int] = (20000, 29999)
+    port_block: int = 10
+
+    @model_validator(mode="after")
+    def _port_range_fits(self) -> "Settings":
+        lo, hi = self.port_range
+        if lo < 1024:
+            raise ValueError("port_range must start at 1024 or above")
+        if self.port_block < 1:
+            raise ValueError("port_block must be at least 1")
+        if hi - lo + 1 < self.port_block:
+            raise ValueError("port_range must hold at least one port_block")
+        if hi > 65535:
+            raise ValueError("port_range must end at 65535 or below")
+        return self
+
+    # end P1 Task 2
     stall_minutes: int = 20
     claude_model: str = "claude-opus-5-5"
     # None: let the Codex app-server pick its own default model.

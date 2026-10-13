@@ -20,7 +20,12 @@ from switchboard.config import (
     pop_secret,
     telegram_token,
 )
-from switchboard.core import capacity, persona_seed, worktrees  # M4S T13
+from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
+    capacity,
+    persona_seed,
+    workspace_sweep,
+    worktrees,
+)
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
@@ -435,6 +440,16 @@ def build(
     job_runner.register(Job("cache_ttl", cache_ttl_job.EVERY, run_cache_ttl))
     # end P1 Task 8
 
+    # P1 Task 2: a workspace kept after a failed removal is swept without a
+    # restart (the startup sweep covers the daemon dying mid-close).
+    async def run_workspace_sweep(job_core: Any, now: Any) -> None:
+        await workspace_sweep.sweep_closed_workspaces(job_core, engine.hooks, now)
+
+    job_runner.register(
+        Job("workspace_sweep", workspace_sweep.EVERY, run_workspace_sweep)
+    )
+    # end P1 Task 2
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
@@ -508,6 +523,14 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # P1 Task 2: closed tasks' leftover worktrees and port blocks.
+        try:
+            await workspace_sweep.sweep_closed_workspaces(
+                core, engine.hooks, core.clock()
+            )
+        except Exception:
+            log.exception("the startup workspace sweep failed")
+        # end P1 Task 2
         await manager.pump_queue()
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.

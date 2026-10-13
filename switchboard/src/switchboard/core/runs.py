@@ -20,6 +20,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     mcp_pins,  # M4S Task 12
     persona_resolve,
     plan_keep,
+    port_lease,  # P1 Task 2
     session_move,
     workspace_env,  # P1 Task 1
     worktrees,
@@ -89,6 +90,31 @@ class WorkspaceBusy(Exception):
         )
         self.task_id = task_id
         self.holder_run = holder_run
+
+
+# P1 Task 2
+class PortsExhausted(WorkspaceBusy):
+    """Every port block of `Settings.port_range` is leased: the task waits
+    for one (the engine retries; a manual start is refused)."""
+
+    def __init__(self, task_id: str, leased: int, total: int) -> None:
+        super().__init__(task_id, None)
+        self.note = f"waiting for a free port block ({leased} of {total} leased)"
+        self.args = (self.note,)
+
+
+def lease_or_wait(core: Core, task_id: str, settings: Any) -> int:
+    """The task's port block base (leased now if it has none);
+    PortsExhausted when the range is full."""
+    with core.tx():
+        base = port_lease.lease_ports_tx(core.conn, task_id, settings)
+        leased = port_lease.leased_count(core.conn)
+    if base is None:
+        raise PortsExhausted(task_id, leased, port_lease.block_count(settings))
+    return base
+
+
+# end P1 Task 2
 
 
 class RuntimeUnavailable(Exception):
@@ -1034,6 +1060,9 @@ class RunManager:
                 fresh = not (
                     self.config.settings.worktree_root / repo.alias / task.id
                 ).exists()
+                # P1 Task 2: a manual task gets its port block like a build.
+                lease_or_wait(self.core, task.id, self.config.settings)
+                # end P1 Task 2
                 path, branch = worktrees.ensure_worktree(
                     repo,
                     self.config.settings.worktree_root,
@@ -2716,6 +2745,7 @@ class RunManager:
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
+        kept_workspace = False  # P1 Task 2
         if task.worktree:
             # M3c Task 9 fixes: a repo gone from the list (restart after a
             # hand edit) leaves its worktree in place; the task still closes.
@@ -2744,8 +2774,34 @@ class RunManager:
                 if guarded and before is not None:
                     await before(task, Path(task.worktree))
                 # end M4R Task 11
-                worktrees.release_worktree(repo, Path(task.worktree))
+                # P1 Task 2: a worktree that will not go (a crash, a failing
+                # git) no longer keeps the task open: it closes with the lease
+                # kept, and the startup sweep removes both.
+                try:
+                    worktrees.release_worktree(repo, Path(task.worktree))
+                except Exception:
+                    log.exception(
+                        "task %s: removing worktree %s failed; the"
+                        " periodic sweep retries",
+                        task_id,
+                        task.worktree,
+                    )
+                    kept_workspace = True
+                    self.core.record_event(
+                        "task",
+                        task_id,
+                        "workspace.kept",
+                        task_id=task_id,
+                        reason="removing the worktree failed; the periodic"
+                        " sweep retries",
+                    )
+                # end P1 Task 2
             # end M3c Task 9 fixes
+        # P1 Task 2: after before_remove, the port block is free again.
+        if not kept_workspace:
+            with self.core.tx():
+                port_lease.free_ports_tx(self.core.conn, task_id)
+        # end P1 Task 2
         # M4 Task 8: the workflow closes with its task (and releases its
         # workspaces); a failure there never undoes the close.
         closed = self.core.set_task_status(task_id, status)

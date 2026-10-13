@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from switchboard.core import port_lease  # P1 Task 2
 from switchboard.core.service import Core
 
 SLUG_MAX = 48
@@ -48,8 +49,8 @@ def identity_for(
 ) -> WorkspaceIdentity:
     """The identity of `task_id`'s workspace. `worktree` is where the command
     runs (a check's checkout, a hook's workspace); the task's own build
-    worktree when omitted. `port_base` stays None until the port lease
-    (roadmap 018 W2) fills it from `core`."""
+    worktree when omitted. `port_base` is the task's port lease (roadmap 018
+    W2), None before the task builds."""
     task = core.get_task(task_id)
     where = worktree if worktree is not None else Path(task.worktree or "")
     return WorkspaceIdentity(
@@ -57,7 +58,9 @@ def identity_for(
         slug=slug_for(task.repo, task.id),
         worktree=where,
         repo_root=repo_root,
-        port_base=None,
+        # P1 Task 2
+        port_base=port_lease.leased_base(core.conn, task.id),
+        # end P1 Task 2
     )
 
 

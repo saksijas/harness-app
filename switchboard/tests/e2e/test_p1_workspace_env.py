@@ -69,7 +69,7 @@ def test_identity_reaches_hooks_checks_and_agent(tmp_path, monkeypatch):
         assert f"SB_DB_NAME={slug}" in hook_env
         assert f"SB_WORKTREE={w.worktree_of(task_id)}" in hook_env
         assert f"SB_REPO_ROOT={w.repo_path}" in hook_env
-        assert "SB_PORT_BASE" not in hook_env  # the lease is Task 2's
+        assert "SB_PORT_BASE=20000" in hook_env  # P1 Task 2: the port lease
         # the M4R variables of a hook stay, next to the new ones
         assert "SB_HOOK_PHASE=after_create" in hook_env
         assert f"SB_TASK_ID={task_id}" in hook_env and "SB_REPO=app" in hook_env
