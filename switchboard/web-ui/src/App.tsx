@@ -16,6 +16,7 @@ import { Repositories } from "./pages/settings/Repositories";
 import { SettingsLayout } from "./pages/settings/SettingsLayout";
 // end repolish Task 21
 import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
+import { ReportPage } from "./pages/ReportPage"; // P1 Task 10
 import { TaskDetail } from "./pages/TaskDetail";
 
 // repolish Task 4
@@ -37,6 +38,7 @@ export function App() {
         <Route path="/tasks/new" element={<ChatPage />} /> {/* repolish Task 6: the sheet opens over the chat */}
         <Route path="/tasks/:taskId" element={<TaskDetail />} />
         <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
+<Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
         <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
         <Route path="/chat" element={<Redirect to="/" />} />
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
