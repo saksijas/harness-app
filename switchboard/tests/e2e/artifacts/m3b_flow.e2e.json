@@ -235,6 +235,7 @@
       "GIT_PAGER",
       "GIT_WORK_TREE",
       "SB_DB_NAME",
+      "SB_PORT_BASE",
       "SB_REPO_ROOT",
       "SB_RUN_SLUG",
       "SB_WORKTREE"
