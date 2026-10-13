@@ -87,7 +87,7 @@ def test_pr_opened_notice_uses_agent_title_and_summary(tmp_path, monkeypatch):
     assert "Steal" not in got[0]
     assert "Linear issue ENG-7" in got[0]
     assert re.search(
-        r"\d+ check\(s\) passed, review: approved \(\d+\), 0 correction", got[0]
+        r"\d+ check\(s\) passed, review: approved \(\d+\)\.", got[0]
     )
     assert "Plain title stays." in both[1]
     write_world_artifact(w, NAME, "notice")
@@ -184,3 +184,28 @@ def test_digest_markdown(tmp_path, monkeypatch):
     assert [r["title"] for r in body["blocked"]] == ["Needs a nod"]
     assert [r["title"] for r in body["delivered"]] == ["Shipped one"]
     write_world_artifact(w, NAME, "markdown")
+
+
+def test_delivery_survives_a_failing_report(tmp_path, monkeypatch):
+    """The report build raises after the PR exists: the delivery still
+    completes and the notice is the plain one (agent title, no summary)."""
+    from switchboard.report import model
+
+    def boom(*a, **kw):
+        raise RuntimeError("report exploded")
+
+    monkeypatch.setattr(model, "build_task_report", boom)
+    w = RPWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.deliver_one("Plain despite failure")
+        w.wait(lambda: notices(w), "the PR notice")
+        got = notices(w)
+        status = w.workflow()["status"]
+        w.record("failing report", notice=got, status=status)
+    finally:
+        w.stop()
+    assert status == "delivered"
+    assert len(got) == 1
+    assert got[0].startswith("PR opened: Plain despite failure. https://")
+    write_world_artifact(w, NAME, "failing_report")

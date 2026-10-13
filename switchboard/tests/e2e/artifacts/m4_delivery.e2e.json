@@ -138,7 +138,7 @@
           "https://box.ts.net/app/tasks/t1/plan"
         ],
         [
-          "PR opened (draft): make POST /queue on a runtime-locked task answer 409 in app. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
+          "PR opened (draft): make POST /queue on a runtime-locked task answer 409 in app. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1",
           "https://github.com/octo/app/pull/1"
         ]
       ],
@@ -226,7 +226,7 @@
         "https://box.ts.net/app/tasks/t1/plan"
       ],
       [
-        "PR opened: make POST /queue on a runtime-locked task answer 409 in app. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
+        "PR opened: make POST /queue on a runtime-locked task answer 409 in app. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1",
         "https://github.com/octo/app/pull/1"
       ]
     ],

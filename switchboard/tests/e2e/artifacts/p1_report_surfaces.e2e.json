@@ -1,5 +1,14 @@
 {
   "worlds": {
+    "failing_report": [
+      {
+        "notice": [
+          "PR opened: Plain despite failure. https://github.com/octo/app/pull/1"
+        ],
+        "status": "delivered",
+        "step": "failing report"
+      }
+    ],
     "markdown": [
       {
         "md": [
@@ -39,12 +48,12 @@
     "notice": [
       {
         "notice": [
-          "PR opened for ENG-7: Linear issue ENG-7. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened for ENG-7: Linear issue ENG-7. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ],
         "step": "linear notice"
       },
       {
-        "notice": "PR opened: Plain title stays. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/2",
+        "notice": "PR opened: Plain title stays. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/2",
         "step": "plain notice",
         "task": "t1"
       }

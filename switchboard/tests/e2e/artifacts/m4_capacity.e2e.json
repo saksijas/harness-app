@@ -237,7 +237,7 @@
         "https://box.ts.net/app/tasks/t1/plan"
       ],
       [
-        "PR opened: Queue 409. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
+        "PR opened: Queue 409. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1",
         "https://github.com/octo/app/pull/1"
       ]
     ],

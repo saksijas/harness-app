@@ -68,7 +68,7 @@
         "step": "R1: crash at start, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -175,7 +175,7 @@
         "step": "R12: crash at before_publish, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -262,7 +262,7 @@
         "step": "R2: crash at aput, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -359,7 +359,7 @@
         "step": "R3: crash at aput, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -472,7 +472,7 @@
         "step": "R4: crash at push, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -585,7 +585,7 @@
         "step": "R5: crash at login, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -703,7 +703,7 @@
         "step": "R6: crash at create_pr, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -821,7 +821,7 @@
         "step": "R7: crash at finish_delivered, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -903,7 +903,7 @@
         "step": "R8: crash at aput, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ],
@@ -1005,7 +1005,7 @@
         "step": "R9: crash at aput_writes, restart, delivered",
         "telegram": [
           "\ud83e\udded Restart points \u00b7 delivery",
-          "PR opened: Restart points. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+          "PR opened: Restart points. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
       }
     ]

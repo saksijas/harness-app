@@ -809,12 +809,15 @@ class TelegramChannel:
         since = self._note_operator()
         if since is None or command == "/digest":
             return
-        from switchboard.report import render
-        from switchboard.report.digest import build_digest
+        try:
+            from switchboard.report import render
+            from switchboard.report.digest import build_digest
 
-        digest = build_digest(self.core, since, self._now())
-        if not render.is_empty(digest):
-            self.post(render.render_telegram_digest(digest, self.base_url))
+            digest = build_digest(self.core, since, self._now())
+            if not render.is_empty(digest):
+                self.post(render.render_telegram_digest(digest, self.base_url))
+        except Exception:  # the operator's message is handled regardless
+            log.exception("digest on return failed; handling the message")
 
     # end P1 Task 10
     # P1 Task 7: /backlog lists the spare-quota backlog; `/backlog add <repo>

@@ -686,11 +686,20 @@ class PublishStep:
         ident = view.task.linear_id
         issue = f" for {ident}" if ident else ""
         # P1 Task 10
-        from switchboard.report.model import build_task_report
-        from switchboard.report.render import pr_summary
+        # The report only decorates the notice: a failure here must never
+        # fail a delivery whose PR already exists.
+        try:
+            from switchboard.report.model import build_task_report
+            from switchboard.report.render import pr_summary
 
-        report = build_task_report(core, view.task.id)
-        title, summary = report.title, pr_summary(report)
+            report = build_task_report(core, view.task.id)
+            title, summary = report.title, pr_summary(report)
+        except Exception:
+            log.exception("work report for the PR notice failed; plain notice")
+            from switchboard.core.models import agent_title
+            from switchboard.steps import clean
+
+            title, summary = clean(agent_title(view.task)), ""
         # end P1 Task 10
         with core.tx():  # plan review I10: the notice row is part of delivering
             notice_id = transitions.deliver_tx(
@@ -702,8 +711,8 @@ class PublishStep:
                 notice_channel="telegram" if e.notify_operator is not None else None,
                 # P1 Task 10: the agent title (never the raw task title)
                 # and a one-line summary of what shipped.
-                notice=f"PR opened{issue}{draft}: {title[:120]}. {summary} "
-                f"{receipt['url']}",
+                notice=f"PR opened{issue}{draft}: {title[:120]}."
+                f"{' ' + summary if summary else ''} {receipt['url']}",
                 # end P1 Task 10
             )
         # M4R Task 11: the `delivered` event hooks, at the transition only

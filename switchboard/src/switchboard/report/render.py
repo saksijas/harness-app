@@ -65,10 +65,14 @@ def _facts(r: TaskReport) -> list[str]:
 
 def pr_summary(r: TaskReport) -> str:
     """One line of what shipped, for the "PR opened" notice."""
-    return (
-        f"{r.checks_passed} check(s) passed, review: {_verdicts(r)},"
-        f" {r.corrections} correction(s)."
-    )
+    if r.verdicts:
+        verdict, findings = r.verdicts[-1]
+        review = f"{verdict} ({findings})"
+    else:
+        review = "none yet"
+    if r.corrections:
+        review += f" after {r.corrections} correction(s)"
+    return f"{r.checks_passed} check(s) passed, review: {review}."
 
 
 def render_telegram_report(r: TaskReport, base_url: str = "") -> str:
