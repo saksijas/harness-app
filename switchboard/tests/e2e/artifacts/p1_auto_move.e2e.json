@@ -1,5 +1,12 @@
 {
   "worlds": {
+    "busy_not_out": [
+      {
+        "notices": 0,
+        "runs_on_b": 1,
+        "step": "5 a busy account is not a provider-out"
+      }
+    ],
     "limit_moves": [
       {
         "after": {

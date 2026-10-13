@@ -276,3 +276,39 @@ def test_provider_out_notice_once(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "provider_out")
     finally:
         w.stop()
+
+
+def test_busy_account_is_not_a_provider_out(tmp_path, monkeypatch):
+    """claude-a cools, claude-b is at max_runs: the queued task waits, but the
+    accounts are not "all at their limit", so no notice and no kv key."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        base = len(w.telegram.sent)
+        w.call(
+            account_state.set_typed_cooldown,
+            w.core,
+            "claude-a",
+            w.clock.now + 2 * H,
+            "weekly",
+            "weekly limit reached",
+        )
+        busy = _start(w, "Busy work")
+        assert busy["run"]["account"] == "claude-b"
+        max_runs = w.call(account_state.get_state, w.core, "claude-b").max_runs
+        extra = [_start(w, f"More {i}") for i in range(max_runs - 1)]
+        r = w.api("POST", "/api/tasks", json={"title": "Waits", "repo": "app"})
+        assert r.status_code == 201, r.text
+        w.call(w.core.queue_task, r.json()["id"])
+        w.tick(minutes=5)
+        assert w.call(w.core.get_task, r.json()["id"]).status == "queued"
+        assert [m["text"] for m in w.telegram.sent[base:]] == []
+        assert w.call(w.core.get_kv, "capacity.out.claude") is None
+        w.record(
+            "5 a busy account is not a provider-out",
+            runs_on_b=1 + len(extra),
+            notices=0,
+        )
+        write_world_artifact(w, ARTIFACT, "busy_not_out")
+    finally:
+        w.stop()

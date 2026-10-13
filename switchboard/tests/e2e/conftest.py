@@ -88,10 +88,14 @@ def _safe(name: str) -> str:
 # "resumes ~14:00"); the artifacts compare them, so every E2E runs in UTC.
 @pytest.fixture(autouse=True)
 def _utc_zone(monkeypatch):
+    saved = os.environ.get("TZ")
     monkeypatch.setenv("TZ", "UTC")
     time.tzset()
     yield
-    monkeypatch.undo()
+    if saved is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = saved
     time.tzset()
 
 

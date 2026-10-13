@@ -1300,13 +1300,20 @@ class RunManager:
             self.core.set_kv(key, None)
 
     def _resume_time(self, runtime: str) -> datetime | None:
-        """When the first cooling-down account of `runtime` can run again."""
+        """When the first cooling-down account of `runtime` can run again,
+        only if every enabled, usable account of it is cooling down (a usage
+        limit): an account that is busy, off or free means it is not out."""
         now = self.core.clock()
-        ends = [
-            a.cooldown_until
-            for a in capacity_view(self.core, now)
-            if a.runtime == runtime and a.cooldown_until is not None
-        ]
+        ends = []
+        for a in capacity_view(self.core, now):
+            if a.runtime != runtime:
+                continue
+            state = st.get_state(self.core, a.alias)
+            if state.disabled or not state.usable:
+                continue  # switched off: not a limit, not capacity either
+            if a.cooldown_until is None:
+                return None  # busy or free: not out
+            ends.append(a.cooldown_until)
         return min(ends) if ends else None
 
     def _out_text(self, runtime: str, resumes: datetime) -> str:
