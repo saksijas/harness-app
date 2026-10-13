@@ -94,14 +94,17 @@ def _open_account(
     could start on right now."""
     states = account_state.list_states(core)
     for state in states:
-        if state.provider != provider or state.usage_at is None:
+        if state.provider != provider:
             continue
-        age = now - datetime.fromisoformat(state.usage_at)
+        # P1 Task 6: the weekly window's own age; a fresh session reading
+        # must not make an old weekly one pass.
+        age = account_state.window_age(core, state.alias, "weekly", now)
         weekly = next((w for w in state.usage if w.kind == "weekly"), None)
         if weekly is None or not window_open(
             now, weekly.resets_at, weekly.used_percent, age
         ):
             continue
+        # end P1 Task 6
         others = [s.alias for s in states if s.alias != state.alias]
         pick = capacity.select_account(
             core, provider, skip_percent=skip_percent, exclude=others

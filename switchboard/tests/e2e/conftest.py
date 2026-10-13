@@ -23,6 +23,7 @@ parity test sets `SWITCHBOARD_E2E_EXECUTOR` itself, then runs an M4 scenario.
 import os
 import re
 import sys
+import time
 from collections import Counter
 
 import pytest
@@ -81,6 +82,24 @@ def _cache_facts_at_stop(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _safe(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-")
+
+
+# P1 Task 6: operator text names local times (the provider-out notice's
+# "resumes ~14:00"); the artifacts compare them, so every E2E runs in UTC.
+@pytest.fixture(autouse=True)
+def _utc_zone(monkeypatch):
+    saved = os.environ.get("TZ")
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    if saved is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = saved
+    time.tzset()
+
+
+# end P1 Task 6
 
 
 @pytest.fixture(autouse=True)

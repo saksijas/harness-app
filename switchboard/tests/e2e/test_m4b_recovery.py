@@ -33,7 +33,8 @@ from switchboard.core import account_state
 from switchboard.workflow.stack import intake as stack_intake
 from switchboard.workflow.stack import records as srec
 from switchboard.workflow.stack.verdicts import SnapshotFacts, pr_step_input
-from tests.e2e.m4_harness import end_turn, notices, write_world_artifact
+from tests.e2e.m4_harness import end_turn, write_world_artifact
+from tests.e2e.m4_harness import notices as all_notices
 from tests.e2e.m4b_harness import (
     GATED_STACK,
     StackAgents,
@@ -52,6 +53,11 @@ ARTIFACT = "m4b_recovery"
 # M4b final fix 6. M4R final fix P: Cancel is always alone on its row (was
 # [["Allow these changes", "Cancel review"]]).
 GATE_BUTTONS = [["Allow these changes"], ["Cancel review"]]
+
+
+def notices(w):
+    """The stack-review notices (P1 Task 6: not the provider-out line)."""
+    return [n for n in all_notices(w) if "at their limit" not in n["text"]]
 
 
 def route_packet() -> dict:
@@ -215,7 +221,7 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         assert w.run_of(comb) is None
         assert w.fake("codex").started == [] and w.fake("claude").started == []
         sent = len(w.telegram.sent)
-        assert sent == 1  # the gate only
+        assert sent == 2  # the gate, the provider-out notice (P1 Task 6)
         before = event_count(w)
         for _ in range(1000):
             w.call(w.manager.pump_queue)
@@ -279,7 +285,7 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         texts = w.telegram_texts()
         ready = [t for t in texts if t.startswith("Stack review ready")]
         assert len(ready) == 1, texts
-        assert len(texts) == 2, texts  # the gate and the notice: nothing else
+        assert len(texts) == 3, texts  # gate, provider-out line, notice: nothing else
         assert [n["sent"] for n in notices(w)] == [True]
         cks = w.checkouts()
         names = [c["name"] for c in cks]
