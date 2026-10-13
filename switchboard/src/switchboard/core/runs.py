@@ -1297,9 +1297,8 @@ class RunManager:
                 # run (no configured account, locked to another runtime).
                 try:
                     # final-fix 1: a queued backlog task keeps its pin
-                    out = await self._start(
-                        task.id, account=self._pinned_account(task.id)
-                    )
+                    pinned = self._pinned_account(task.id)
+                    out = await self._start(task.id, account=pinned)
                 except (
                     worktrees.WorktreeError,
                     persona_resolve.PersonaMismatch,
@@ -1337,6 +1336,11 @@ class RunManager:
                 if isinstance(out, _Waiting):
                     if out.cause == "slot":  # the daemon is full: keep order
                         break
+                    if pinned is not None:
+                        # final-fix 1: a pinned task waits for its own account
+                        # alone; it never holds back the runtime's other tasks
+                        skipped.add(task.id)
+                        continue
                     waiting.add(out.runtime)  # this runtime waits, others go on
                     continue
                 started.append(out)

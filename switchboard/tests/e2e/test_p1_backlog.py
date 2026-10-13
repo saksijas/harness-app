@@ -426,18 +426,28 @@ def test_queued_pinned_task_starts_only_on_its_account(tmp_path, monkeypatch):
             "weekly limit reached",
         )
         w.call(w.core.queue_task, tid)
-        w.tick(minutes=5)  # claude-b is free, but the task is pinned to claude-a
+        # an unpinned task queued after it must not wait behind the pin
+        r2 = w.api("POST", "/api/tasks", json={"title": "Other work", "repo": "app"})
+        assert r2.status_code == 201, r2.text
+        other = r2.json()["id"]
+        w.call(w.core.queue_task, other)
+        w.tick(minutes=5)  # claude-b is free, but the first task is pinned to a
         assert w.call(w.core.get_task, tid).status == "queued"
         assert run_account(w, tid) == []
+        w.wait(lambda: run_account(w, other), "the unpinned task's run")
+        assert run_account(w, other) == ["claude-b"]
         w.clock.advance(3 * H)
         w.tick(minutes=2)
         w.wait(lambda: run_account(w, tid), "the pinned run")
         assert run_account(w, tid) == ["claude-a"]
+        w.call(backlog.mark_finished, w.core, item.id)  # finishing clears the pin
+        assert w.call(backlog.pinned_account, w.core, tid) is None
         w.record(
             "8 a queued pinned task starts only on its account",
             while_pinned_account_cools=[],
+            unpinned_later_task_runs_on=run_account(w, other),
             after=run_account(w, tid),
-            pin=w.call(backlog.pinned_account, w.core, tid),
+            pin_after_finish=w.call(backlog.pinned_account, w.core, tid),
         )
         write_world_artifact(w, ARTIFACT, "pinned_queue")
     finally:

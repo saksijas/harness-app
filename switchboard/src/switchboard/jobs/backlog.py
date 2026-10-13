@@ -100,6 +100,8 @@ def remove(core: Core, item_id: str) -> None:
             f"{item_id} is running as task {item.task_id}; stop that task first"
         )
     with core.tx():
+        if item.task_id is not None:
+            core.conn.execute("DELETE FROM kv WHERE key = ?", (PIN_KEY + item.task_id,))
         core.conn.execute("DELETE FROM backlog WHERE id = ?", (item_id,))
         core._event("backlog", item_id, "backlog.removed")
 
@@ -114,8 +116,14 @@ def pinned_account(core: Core, task_id: str) -> str | None:
 
 
 def mark_started(core: Core, item_id: str, task_id: str, account: str) -> None:
-    core.set_kv(PIN_KEY + task_id, account)  # durable pin (final-fix 1)
     with core.tx():
+        # durable pin (final-fix 1), in the same transaction as the row
+        core.conn.execute(
+            "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+            " updated_at = excluded.updated_at",
+            (PIN_KEY + task_id, account, core.now()),
+        )
         core.conn.execute(
             "UPDATE backlog SET task_id = ? WHERE id = ?", (task_id, item_id)
         )
@@ -131,6 +139,13 @@ def mark_started(core: Core, item_id: str, task_id: str, account: str) -> None:
 
 def mark_finished(core: Core, item_id: str) -> None:
     with core.tx():
+        row = core.conn.execute(
+            "SELECT task_id FROM backlog WHERE id = ?", (item_id,)
+        ).fetchone()
+        if row is not None and row["task_id"] is not None:
+            core.conn.execute(
+                "DELETE FROM kv WHERE key = ?", (PIN_KEY + row["task_id"],)
+            )
         core.conn.execute(
             "UPDATE backlog SET finished_at = ? WHERE id = ? AND finished_at IS NULL",
             (core.now(), item_id),

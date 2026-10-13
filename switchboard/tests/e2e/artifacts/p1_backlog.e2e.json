@@ -126,8 +126,11 @@
         "after": [
           "claude-a"
         ],
-        "pin": "claude-a",
+        "pin_after_finish": null,
         "step": "8 a queued pinned task starts only on its account",
+        "unpinned_later_task_runs_on": [
+          "claude-b"
+        ],
         "while_pinned_account_cools": []
       }
     ],
