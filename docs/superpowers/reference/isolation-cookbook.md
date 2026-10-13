@@ -24,7 +24,7 @@ The port block is leased per task from `port_range` (default 20000-29999) and fr
 
 ## Where a database can and can't be reached
 
-Hooks and validation commands run offline under M4S, and nothing the operator sets opens the network (`network: true` is refused). On the Linux server they run under bubblewrap with `--unshare-net`, so 127.0.0.1 is their own empty loopback; `/run`, `/var/run` and the other daemon socket directories are masked and `/tmp` is private, so a host database's Unix socket is not there either. The macOS laptop sandbox denies the network too. So **a database server on the host or on another machine is not reachable from a hook or a check.** Use a file database, or start a server inside the command.
+Hooks and validation commands run offline under M4S, and nothing the operator sets opens the network (`network: true` is refused). On the Linux server they run under bubblewrap with `--unshare-net`, so 127.0.0.1 is their own empty loopback; `/run`, `/var/run` and the other daemon socket directories are masked and `/tmp` is private, so a host database's Unix socket is not there either. The macOS laptop sandbox denies the network too (`(deny network*)`), and under that rule even binding a Unix socket fails (`Operation not permitted`), so no database server can run inside a hook or check there. So **a database server on the host or on another machine is not reachable from a hook or a check.** Use a file database, or (Linux only) start a server inside the command. On the macOS laptop runner SQLite is the only option.
 
 ## SQLite: a copy per delivery
 
@@ -41,9 +41,9 @@ hooks:
 
 Point the app at `db/$SB_DB_NAME.sqlite`. The `rm -f` first makes a retry after a crash start clean.
 
-## Postgres: a throwaway cluster inside the check command
+## Postgres: a throwaway cluster inside the check command (Linux only)
 
-Start the server, run the tests and stop it in the same command, with the data directory and socket in the worktree and the port from the lease. The process group is killed when the command ends, so stop it yourself first.
+Not available on the macOS laptop runner (see above); use the SQLite recipe there. Start the server, run the tests and stop it in the same command, with the data directory and socket in a short private directory and the port from the lease. The process group is killed when the command ends, so stop it yourself first.
 
 ```yaml
 validation:
@@ -54,15 +54,15 @@ validation:
         - -c
         - |
           set -e
-          D="$SB_WORKTREE/.switchboard/pg"
-          rm -rf "$D" && initdb -D "$D" -A trust >/dev/null
-          pg_ctl -D "$D" -w -o "-p $SB_PORT_BASE -k $D -c listen_addresses=''" start
-          trap 'pg_ctl -D "$D" -m immediate stop' EXIT
+          D=$(mktemp -d /tmp/sbpg.XXXXXX)
+          trap 'pg_ctl -D "$D" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$D"' EXIT
+          initdb -D "$D" -A trust >/dev/null
+          pg_ctl -D "$D" -w -o "-p $SB_PORT_BASE -k \"$D\" -c listen_addresses=''" start
           createdb -h "$D" -p "$SB_PORT_BASE" "$SB_DB_NAME"
           PGHOST="$D" PGPORT="$SB_PORT_BASE" PGDATABASE="$SB_DB_NAME" npm run e2e
 ```
 
-Postgres must be installed where the check runs. If the `.switchboard/pg` path is too long for a Unix socket (about 100 characters), put the data directory under `$TMPDIR` instead. `createdb -T <template>` against a **host** Postgres does not work under M4S, for the reasons above; a template is only useful inside the cluster you started yourself.
+Postgres must be installed where the check runs. The directory is made under `/tmp` (private to the command on Linux) because a Unix socket path over 103 bytes is rejected, and `$TMPDIR` inside the checkout is longer. `createdb -T <template>` against a **host** Postgres does not work under M4S, for the reasons above; a template is only useful inside the cluster you started yourself.
 
 ## Docker compose: a project per delivery
 
