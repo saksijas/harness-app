@@ -29,6 +29,61 @@
         "title": "AcceptanceCheckOut",
         "type": "object"
       },
+      "AccountCapacityOut": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "cooldown_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown Until"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "usage_age_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Age S"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/CapacityWindowOut"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "alias",
+          "runtime",
+          "state",
+          "windows",
+          "usage_age_s",
+          "cooldown_until"
+        ],
+        "title": "AccountCapacityOut",
+        "type": "object"
+      },
       "AccountOut": {
         "properties": {
           "active_runs": {
@@ -694,6 +749,14 @@
             "title": "Active Runs",
             "type": "integer"
           },
+          "capacity": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AccountCapacityOut"
+            },
+            "title": "Capacity",
+            "type": "array"
+          },
           "max_concurrent_runs": {
             "title": "Max Concurrent Runs",
             "type": "integer"
@@ -716,6 +779,54 @@
           "active_runs"
         ],
         "title": "CapacityOut",
+        "type": "object"
+      },
+      "CapacityWindowOut": {
+        "properties": {
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age S"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "used_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Percent"
+          }
+        },
+        "required": [
+          "kind",
+          "used_percent",
+          "resets_at"
+        ],
+        "title": "CapacityWindowOut",
         "type": "object"
       },
       "CardOut": {

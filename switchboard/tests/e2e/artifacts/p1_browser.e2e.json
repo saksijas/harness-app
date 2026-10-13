@@ -1,0 +1,70 @@
+{
+  "capacity desktop": [
+    {
+      "rows": [
+        "claude-a \u00b7 claude \u00b7 session 42% (resets 14:00) \u00b7 weekly 61% (Tue) \u00b7 0m old",
+        "claude-b \u00b7 claude \u00b7 session stale 7h \u00b7 weekly stale 7h",
+        "codex-a \u00b7 codex \u00b7 weekly 61% (Tue) \u00b7 0m old"
+      ],
+      "sideways": false,
+      "step": "capacity rows"
+    },
+    {
+      "capacity": [
+        [
+          "claude",
+          "claude-a",
+          0,
+          2
+        ],
+        [
+          "claude",
+          "claude-b",
+          25200,
+          2
+        ],
+        [
+          "codex",
+          "codex-a",
+          0,
+          1
+        ]
+      ],
+      "step": "server facts"
+    }
+  ],
+  "capacity phone": [
+    {
+      "rows": [
+        "claude-a \u00b7 claude \u00b7 session 42% (resets 14:00) \u00b7 weekly 61% (Tue) \u00b7 0m old",
+        "claude-b \u00b7 claude \u00b7 session stale 7h \u00b7 weekly stale 7h",
+        "codex-a \u00b7 codex \u00b7 weekly 61% (Tue) \u00b7 0m old"
+      ],
+      "sideways": false,
+      "step": "capacity rows"
+    },
+    {
+      "capacity": [
+        [
+          "claude",
+          "claude-a",
+          0,
+          2
+        ],
+        [
+          "claude",
+          "claude-b",
+          25200,
+          2
+        ],
+        [
+          "codex",
+          "codex-a",
+          0,
+          1
+        ]
+      ],
+      "step": "server facts"
+    }
+  ]
+}

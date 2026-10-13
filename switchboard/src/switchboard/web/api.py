@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from switchboard.core import account_state, capacity, worktrees
 from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
+from switchboard.core.capacity_view import capacity_dicts  # P1 Task 5
 from switchboard.core.github import GitHubAuth, Runner, run_cmd  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 10
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run, agent_title
@@ -760,6 +761,7 @@ def api_router(
     async def accounts() -> CapacityOut:
         return CapacityOut(
             accounts=account_rows(),
+            capacity=capacity_dicts(core, core.clock()),  # P1 Task 5
             max_concurrent_runs=settings.max_concurrent_runs,
             active_runs=len(core.list_runs(statuses=ACTIVE_RUN_STATUSES)),
             orchestrator_account=orchestrator_account() if chat is not None else None,

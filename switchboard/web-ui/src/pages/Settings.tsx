@@ -1,3 +1,4 @@
+import { AccountsCapacity } from "../components/AccountsCapacity"; // P1 Task 5
 import { useState } from "react";
 import { useAccountChecks, useCheckAccount } from "../api/queries";
 import type { Account, Repo } from "../api/types";
@@ -191,6 +192,10 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
         ) : (
           // repolish Task 22: one card per account (health, running count,
           // usage meters, Check now); the fix line sits under it.
+          <>
+          {/* P1 Task 5 */}
+          <AccountsCapacity rows={accounts.data.capacity ?? []} />
+          {/* end P1 Task 5 */}
           <div className="account-cards">
             {(accounts.data.accounts as Account[]).map((a) => {
               // A server-side check polled past its limit is given up:
@@ -248,6 +253,7 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
               );
             })}
           </div>
+          </>
         )}
         {Object.entries(checks.errors).map(([alias, message]) => (
           <p role="alert" key={alias}>
