@@ -36,4 +36,5 @@ async def run(
 ) -> None:
     roots = cache_ttl.default_roots(config)
     report = await asyncio.to_thread(cache_ttl.analyze, roots, now)
-    await notify(note(report))
+    if report.calls:  # nothing measured, nothing to report
+        await notify(note(report))
