@@ -2711,12 +2711,20 @@ class RunManager:
                     worktrees.release_worktree(repo, Path(task.worktree))
                 except Exception:
                     log.exception(
-                        "task %s: removing worktree %s failed; the startup"
-                        " sweep retries",
+                        "task %s: removing worktree %s failed; the"
+                        " periodic sweep retries",
                         task_id,
                         task.worktree,
                     )
                     kept_workspace = True
+                    self.core.record_event(
+                        "task",
+                        task_id,
+                        "workspace.kept",
+                        task_id=task_id,
+                        reason="removing the worktree failed; the periodic"
+                        " sweep retries",
+                    )
                 # end P1 Task 2
             # end M3c Task 9 fixes
         # P1 Task 2: after before_remove, the port block is free again.

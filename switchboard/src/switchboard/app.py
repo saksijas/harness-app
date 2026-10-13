@@ -431,6 +431,16 @@ def build(
     job_runner.register(Job("spare_quota", spare_quota.EVERY, run_spare_quota))
     # end P1 Task 7
 
+    # P1 Task 2: a workspace kept after a failed removal is swept without a
+    # restart (the startup sweep covers the daemon dying mid-close).
+    async def run_workspace_sweep(job_core: Any, now: Any) -> None:
+        await workspace_sweep.sweep_closed_workspaces(job_core, engine.hooks, now)
+
+    job_runner.register(
+        Job("workspace_sweep", workspace_sweep.EVERY, run_workspace_sweep)
+    )
+    # end P1 Task 2
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)

@@ -13,6 +13,8 @@ Ways it can fail, written before the code:
 5. the lease outlives a closed task, so the next task cannot reuse base 20000.
 """
 
+from datetime import timedelta
+
 from switchboard.core import worktrees
 from tests.e2e.m4_harness import CHANGE, Agents, open_run, to_build
 from tests.e2e.m4r_harness import M4RWorld
@@ -153,6 +155,12 @@ def test_sweep_after_crash_in_close(tmp_path, monkeypatch):
             "SELECT COUNT(*) AS n FROM hook_runs WHERE phase = 'before_remove'"
         )
         assert before[0]["n"] == 1
+        kept_events = [
+            e
+            for e in w.call(w.core.events_for, "task", tid)
+            if e["kind"] == "workspace.kept"
+        ]
+        assert len(kept_events) == 1 and kept_events[0]["task_id"] == tid
         w.restart()
         w.settle()
         swept = [e for e in swept_events(w, tid)]
@@ -229,3 +237,42 @@ def test_port_range_exhausted_waits(tmp_path, monkeypatch):
     finally:
         w.stop()
     w.write_artifact(ARTIFACT + "_exhausted")
+
+
+def test_periodic_sweep_cleans_kept_workspace(tmp_path, monkeypatch):
+    """Ways it can fail: a workspace kept after a failed removal stays (with
+    its port block) until the next restart; the job sweeps a task twice; the
+    operator gets no `workspace.kept` event."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.edit_repo(hooks=[AFTER_CREATE, BEFORE_REMOVE])
+    real = worktrees.release_worktree
+    calls: list[str] = []
+
+    def flaky(repo, path):
+        calls.append(str(path))
+        if len(calls) == 1:
+            raise OSError("git worktree remove failed")
+        return real(repo, path)
+
+    monkeypatch.setattr(worktrees, "release_worktree", flaky)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid = deliver(w, a, seen, "Queue answers 409")
+        assert leases(w) == {tid: 20000}  # kept: nothing freed it yet
+        runner = w.app.state.jobs
+        now = w.call(w.core.clock) + timedelta(minutes=11)
+        ran = w.call(runner.tick, now)
+        assert "workspace_sweep" in ran
+        assert leases(w) == {} and not w.worktree_of(tid).exists()
+        assert len(swept_events(w, tid)) == 1
+        again = w.call(runner.tick, now + timedelta(minutes=11))
+        assert "workspace_sweep" in again and len(swept_events(w, tid)) == 1
+        w.record(
+            "5 the periodic job sweeps a kept workspace without a restart",
+            swept=len(swept_events(w, tid)),
+            leases_after={},
+        )
+    finally:
+        w.stop()
+    w.write_artifact(ARTIFACT + "_periodic")

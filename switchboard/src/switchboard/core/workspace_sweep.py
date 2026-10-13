@@ -10,7 +10,7 @@ there, removes the worktree, frees the lease and records `workspace.swept`.
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +18,8 @@ from switchboard.core import port_lease, worktrees
 from switchboard.core.service import Core
 
 log = logging.getLogger(__name__)
+
+EVERY = timedelta(minutes=10)
 
 
 def _candidates(core: Core) -> list[Any]:
