@@ -179,6 +179,23 @@ def main(argv: list[str] | None = None) -> int:
 
     backlog_module.add_parsers(sub)
     # end P1 Task 7
+    # P1 Task 8: cache-ttl [--root DIR ...] [--json] (tools/cache_ttl.py).
+    cache_ttl_cmd = sub.add_parser(
+        "cache-ttl", help="what a 1h subagent prompt-cache TTL would save"
+    )
+    cache_ttl_cmd.add_argument(
+        "--root",
+        action="append",
+        type=Path,
+        default=None,
+        help="a transcript dir (repeatable; default: each Claude account's projects)",
+    )
+    cache_ttl_cmd.add_argument("--json", action="store_true")
+    cache_ttl_cmd.add_argument(
+        "--now", default=None, help="ISO time to measure back from (default: now)"
+    )
+    add_config_argument(cache_ttl_cmd)
+    # end P1 Task 8
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -373,6 +390,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backlog":
         return backlog_module.run(args, config)
     # end P1 Task 7
+
+    # P1 Task 8
+    if args.command == "cache-ttl":
+        import json
+        from datetime import UTC, datetime
+
+        from switchboard.tools import cache_ttl
+
+        roots = args.root or cache_ttl.default_roots(config)
+        report = cache_ttl.analyze(
+            roots, datetime.fromisoformat(args.now) if args.now else datetime.now(UTC)
+        )
+        if args.json:
+            ok, why = cache_ttl.recommend(report)
+            doc = {**report.to_json(), "enable_1h": ok, "advice": why}
+            print(json.dumps(doc, indent=2, sort_keys=True))
+        else:
+            print(cache_ttl.format_report(report))
+        return 0
+    # end P1 Task 8
 
     # yolo mode
     if args.command == "grants":

@@ -426,6 +426,15 @@ def build(
     job_runner.register(Job("spare_quota", spare_quota.EVERY, run_spare_quota))
     # end P1 Task 7
 
+    # P1 Task 8: the monthly prompt-cache TTL check
+    from switchboard.jobs import cache_ttl_job
+
+    async def run_cache_ttl(job_core: Any, now: Any) -> None:
+        await cache_ttl_job.run(job_core, now, notify=send_notice, config=config)
+
+    job_runner.register(Job("cache_ttl", cache_ttl_job.EVERY, run_cache_ttl))
+    # end P1 Task 8
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
