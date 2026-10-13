@@ -100,7 +100,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 - **Record:** [M5 execution record](../plans/2026-10-04-switchboard-m5-langgraph-execution.md) ("Live checklist (L1-L5): pending the operator").
 - **Design and plan:** [design](../specs/2026-10-04-switchboard-m5-langgraph-design.md), [plan](../plans/2026-10-04-switchboard-m5-langgraph.md).
 
-## Done looks like
+### Done looks like
 
 - Each checklist item has a pass or fail line in its execution record, with the date.
 - A failure becomes a numbered idea (019 and up) in the right phase, never a silent edit to the record.
