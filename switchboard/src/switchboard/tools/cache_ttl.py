@@ -119,9 +119,11 @@ def _calls(path: Path, since: datetime):
         for line in fh:
             try:
                 rec = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
-            msg = rec.get("message") if isinstance(rec, dict) else None
+            if not isinstance(rec, dict):
+                continue
+            msg = rec.get("message")
             if rec.get("type") != "assistant" or not isinstance(msg, dict):
                 continue
             usage, at = msg.get("usage"), _stamp(rec.get("timestamp"))
