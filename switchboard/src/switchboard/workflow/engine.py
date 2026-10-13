@@ -44,7 +44,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
 )
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.heartbeat import JUDGED, Verdict  # M4R Task 9
-from switchboard.core.models import Question, Run, Task
+from switchboard.core.models import Question, Run, Task, agent_title  # P1 Task 3
 from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.runs import (
     STOP_REASON_CLOSE,
@@ -57,6 +57,7 @@ from switchboard.core.runs import (
     WorkspaceBusy,
 )
 from switchboard.core.service import Core, NotFound, TaskClosedError
+from switchboard.core.workspace_copy import WorkspaceCopyError  # P1 Task 3
 from switchboard.workflow import (  # M4b Task 2: kinds
     executors,  # M5 Task 3
     kinds,
@@ -1082,6 +1083,11 @@ class DeliveryEngine:
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
             return
+        # P1 Task 3: a serial repo runs one delivery; the later waits here.
+        if (why := self._serial_hold(view)) is not None:
+            self._retry_later(view.workflow.id, why)
+            return
+        # end P1 Task 3
         # M4R Task 12: a step that would start over one of the task's caps
         # does not start (no workspace, no reservation, no run): the cap
         # question is raised on it instead (spec §7.4).
@@ -1116,6 +1122,7 @@ class DeliveryEngine:
             RuntimeUnavailable,
             PersonaMismatch,
             worktrees.WorktreeError,
+            WorkspaceCopyError,  # P1 Task 3
             NotFound,
             OSError,
         ) as exc:
@@ -1127,12 +1134,47 @@ class DeliveryEngine:
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
 
+    # P1 Task 3
+    def _serial_hold(self, view: WorkflowView) -> str | None:
+        """`concurrency: serial` (018 W5): the reason this delivery waits, when
+        an earlier-admitted delivery of the repo is still open (admission
+        order, so exactly one runs and no check races another). Core's title
+        only (M4L ruling D2)."""
+        task, wf = view.task, view.workflow
+        try:
+            if self.config.repo(task.repo).concurrency != "serial":
+                return None
+        except KeyError:
+            return None
+        # Admission order is the `workflow.admitted` event's id: the clock
+        # can tie, the event ids never do.
+        row = self.core.conn.execute(
+            "SELECT t.id FROM workflows w JOIN tasks t ON t.id = w.task_id"
+            " JOIN events e ON e.subject_type = 'workflow' AND e.subject_id = w.id"
+            "  AND e.kind = 'workflow.admitted'"
+            " WHERE t.repo = ? AND w.kind = 'deliver' AND w.id != ?"
+            " AND w.status IN ('active', 'waiting_operator')"
+            " AND e.id < (SELECT MAX(id) FROM events WHERE subject_type = 'workflow'"
+            "  AND subject_id = ? AND kind = 'workflow.admitted')"
+            " ORDER BY e.id LIMIT 1",
+            (task.repo, wf.id, wf.id),
+        ).fetchone()
+        if row is None:
+            return None
+        title = agent_title(self.core.get_task(row["id"]))
+        return f"repo {task.repo} is serial; delivery {title} is open"
+
+    # end P1 Task 3
+
     def _busy_wait(self, wf_id: str, exc: WorkspaceBusy) -> None:
         """Task 11a review I2: the reservation is held by another holder,
         whose end may notify nothing (a run set `done` in a transaction):
         record why and try again after `busy_retry_seconds`."""
         holder = exc.holder_run or "a start in flight"
-        self._waiting[wf_id] = f"workspace busy ({holder})"
+        self._retry_later(wf_id, f"workspace busy ({holder})")
+
+    def _retry_later(self, wf_id: str, reason: str) -> None:
+        self._waiting[wf_id] = reason
         if self._stopped or wf_id in self._busy_timers:
             return
 

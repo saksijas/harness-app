@@ -5,6 +5,7 @@ import logging
 import os  # M3c Task 6 fixes
 import re  # M4 Task 1
 import stat  # M4 final security review (I4)
+import warnings  # P1 Task 3
 from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Self
@@ -129,6 +130,28 @@ def _relative_inside(value: str, what: str, *, allow_dot: bool = False) -> str:
         raise ValueError(f"{what} must not be .git or inside it")
     # end M4 Task 1 fixes
     return normal
+
+
+# P1 Task 3: the operator's copy-list and a repo's concurrency (roadmap 018).
+with warnings.catch_warnings():
+    # `copy` is the operator's key (018 W3); it shadows BaseModel.copy, which
+    # pydantic deprecated for model_copy.
+    warnings.filterwarnings("ignore", message='Field name "copy"')
+
+    class WorkspaceConfig(BaseModel):
+        """`workspace:` of a repo: files outside git a new build worktree
+        gets a copy of (`core/workspace_copy.py`)."""
+
+        model_config = ConfigDict(extra="forbid")
+        copy: list[str] = Field(default_factory=list)
+
+        @field_validator("copy")
+        @classmethod
+        def _copy_inside(cls, v: list[str]) -> list[str]:
+            return [_relative_inside(e, f"workspace.copy entry {e!r}") for e in v]
+
+
+# end P1 Task 3
 
 
 class ValidationCommand(BaseModel):
@@ -635,6 +658,11 @@ class RepoConfig(BaseModel):
     # default; doctor WARNs per repo with it on.
     yolo: bool = False
     # end yolo mode
+    # P1 Task 3: files a new build worktree copies from the checkout; "serial":
+    # at most one open delivery of this repo (admission holds the next).
+    workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
+    concurrency: Literal["parallel", "serial"] = "parallel"
+    # end P1 Task 3
 
     @field_validator("github")
     @classmethod

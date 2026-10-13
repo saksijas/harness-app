@@ -42,6 +42,10 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     Core,
     TaskClosedError,
 )
+from switchboard.core.workspace_copy import (  # P1 Task 3
+    WorkspaceCopyError,
+    copy_workspace_files,
+)
 
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
 from switchboard.runtimes.base import (
@@ -678,6 +682,43 @@ class RunManager:
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
 
     # M4R Task 8
+    # P1 Task 3
+    async def _copy_for_manual_run(
+        self, task_id: str, repo: RepoConfig, path: Path, fresh: bool
+    ) -> None:
+        """The copy-list for a manual run's worktree: when it is new, or an
+        earlier copy of it failed (`workspace.copy_failed`), and no
+        `workspace.copied` event names it (a delivery's build worktree has
+        one)."""
+
+        def seen(kind: str) -> bool:
+            return (
+                self.core.conn.execute(
+                    "SELECT 1 FROM events WHERE subject_type = 'task'"
+                    " AND subject_id = ? AND kind = ?"
+                    " AND json_extract(data_json, '$.worktree') = ? LIMIT 1",
+                    (task_id, kind, str(path)),
+                ).fetchone()
+                is not None
+            )
+
+        if seen("workspace.copied") or not (fresh or seen("workspace.copy_failed")):
+            return
+        try:
+            copied = await asyncio.to_thread(
+                copy_workspace_files, repo.path, path, list(repo.workspace.copy)
+            )
+        except WorkspaceCopyError as exc:
+            self.core.record_task_event(
+                task_id, "workspace.copy_failed", worktree=str(path), reason=str(exc)
+            )
+            raise RuntimeUnavailable(str(exc)) from exc
+        self.core.record_task_event(
+            task_id, "workspace.copied", worktree=str(path), entries=copied
+        )
+
+    # end P1 Task 3
+
     async def _hook_refusal(self, run: Run) -> "hook_guard.GuardResult | None":
         """The worktree hook guard before a session reopens: the refused
         result when the run's cwd is its task's live build workspace and the
@@ -987,12 +1028,21 @@ class RunManager:
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
             else:
+                # P1 Task 3: a manual run's new worktree gets the operator's
+                # copy-list (a delivery's build worktree gets it in
+                # AgentSteps.start).
+                fresh = not (
+                    self.config.settings.worktree_root / repo.alias / task.id
+                ).exists()
                 path, branch = worktrees.ensure_worktree(
                     repo,
                     self.config.settings.worktree_root,
                     task.id,
                     git_config=git_config,  # M4S Task 13
                 )
+                if repo.workspace.copy:
+                    await self._copy_for_manual_run(task.id, repo, path, fresh)
+                # end P1 Task 3
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)

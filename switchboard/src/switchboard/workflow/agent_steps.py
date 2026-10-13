@@ -34,6 +34,7 @@ from switchboard.core import (  # M4R Task 9: stalls
 )
 from switchboard.core.models import Run, agent_title  # M4L Task 6
 from switchboard.core.runs import StepLaunch
+from switchboard.core.workspace_copy import copy_workspace_files  # P1 Task 3
 from switchboard.workflow import (
     checkpoint,  # M4R Task 9
     gitops,
@@ -274,6 +275,39 @@ class AgentSteps:
     # end M4 Task 13b
 
     # --- workspaces --------------------------------------------------------
+
+    # P1 Task 3
+    async def _copy_workspace_files(
+        self, view: WorkflowView, step: Step, ws_id: str, path: Path
+    ) -> None:
+        """The repo's `workspace.copy` into a new build worktree, once per
+        worktree (a `workspace.copied` task event says so). WorkspaceCopyError
+        reaches the engine, which asks `start_failed`; a retry copies again."""
+        entries = self.repo(view).workspace.copy
+        if step.kind != "build" or not entries:
+            return
+        task = view.task
+        seen = self.core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = 'workspace.copied'"
+            " AND json_extract(data_json, '$.workspace_id') = ? LIMIT 1",
+            (task.id, ws_id),
+        ).fetchone()
+        if seen is not None:
+            return
+        repo_root = self.repo(view).path
+        copied = await asyncio.to_thread(
+            copy_workspace_files, repo_root, path, list(entries)
+        )
+        self.core.record_task_event(
+            task.id,
+            "workspace.copied",
+            workspace_id=ws_id,
+            worktree=str(path),
+            entries=copied,
+        )
+
+    # end P1 Task 3
 
     async def workspace_for(self, view: WorkflowView, step: Step) -> tuple[str, Path]:
         """The step's checkout (workspace id, path), created if needed."""
@@ -675,6 +709,9 @@ class AgentSteps:
             )
             return
         ws_id, path = await self.workspace_for(view, step)
+        # P1 Task 3: the operator's copy-list, before any after_create hook.
+        await self._copy_workspace_files(view, step, ws_id, path)
+        # end P1 Task 3
         # M4R Task 11: the repo's after_create hooks once per build worktree,
         # right after it exists (HookFailed / WorkspaceBusy reach the engine).
         await self.engine.hooks.after_create(view, step, ws_id, path)
