@@ -294,7 +294,7 @@
         "https://box.ts.net/app/tasks/t1"
       ],
       [
-        "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+        "PR opened: Queue answers 409. 1 check(s) passed, review: corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), approved (0), 6 correction(s). https://github.com/octo/app/pull/1",
         "https://github.com/octo/app/pull/1"
       ]
     ],
@@ -702,7 +702,7 @@
             "https://box.ts.net/app/tasks/t1"
           ],
           [
-            "PR opened (draft, not approved): Queue answers 409 https://github.com/octo/app/pull/1",
+            "PR opened (draft, not approved): Queue answers 409. 0 check(s) passed, review: corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), 5 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -1079,7 +1079,7 @@
             "https://box.ts.net/app/tasks/t1"
           ],
           [
-            "PR opened (draft, not approved): Queue answers 409 https://github.com/octo/app/pull/1",
+            "PR opened (draft, not approved): Queue answers 409. 1 check(s) passed, review: corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), 5 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],

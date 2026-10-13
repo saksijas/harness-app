@@ -51,3 +51,29 @@ test("capacity rows: three accounts, one stale", async ({ page, request }, info)
   ]);
 });
 // end P1 Task 5
+
+// P1 Task 10: the work report page.
+// Ways it can fail, written first:
+// 1. the page does not show the task's PR link;
+// 2. the slow build is not listed as slow (with its time);
+// 3. the sections are not all there, or Blocked is not first;
+// 4. the page scrolls sideways at 390px.
+test("report page: PR link and the slow step", async ({ page, request }, info) => {
+  const { task_id: taskId, pr_url: prUrl } = await control(request, "/_test/report_world");
+  await page.goto(`/app/tasks/${taskId}/report`);
+  await expect(page.getByRole("heading", { name: "Queue answers 409", level: 2 })).toBeVisible();
+  const headings = await page.getByRole("heading", { level: 3 }).allTextContents();
+  expect(headings).toEqual(["Blocked", "Shipped", "Time", "Issues"]);
+  await expect(page.getByRole("link", { name: prUrl })).toHaveAttribute("href", prUrl);
+  const slow = page.getByRole("list", { name: "Slow steps" }).getByRole("listitem");
+  await expect(slow).toHaveCount(1);
+  await expect(slow).toContainText("Slow: build 2h00m");
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(sideways).toBe(false);
+  await finish(request, info.project.name, "report", [
+    { step: "report page", headings, slow: await slow.allTextContents(), prUrl, sideways },
+  ]);
+});
+// end P1 Task 10

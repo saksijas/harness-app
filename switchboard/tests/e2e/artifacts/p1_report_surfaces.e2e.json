@@ -1,0 +1,146 @@
+{
+  "worlds": {
+    "markdown": [
+      {
+        "md": [
+          "# Switchboard digest, 2026-10-05 09:00 to 2026-10-05 09:05 UTC",
+          "",
+          "## Blocked (1)",
+          "",
+          "- **Needs a nod** (`t1`)",
+          "  - Checks: 0 passed, 0 failed. Review: none yet",
+          "  - Took 5m, 0 correction(s)",
+          "  - Blocked: A plan is ready for your approval (/questions/q1)",
+          "",
+          "## Failed (0)",
+          "",
+          "None.",
+          "",
+          "## Delivered (1)",
+          "",
+          "- **Shipped one** (`t2`)",
+          "  - PR open: https://github.com/octo/app/pull/1",
+          "  - 1 build(s), e324c98..2323c7f",
+          "  - Checks: 1 passed, 0 failed. Review: approved (0)",
+          "  - Took 0s, 0 correction(s)",
+          "",
+          "## In progress (0)",
+          "",
+          "None."
+        ],
+        "step": "markdown",
+        "text": [
+          "Digest 2026-10-05 09:00 to 2026-10-05 09:05 UTC: 1 delivered, 1 blocked, 0 failed, 0 in progress",
+          "Blocked: Needs a nod: A plan is ready for your approval (https://box.ts.net/questions/q1)",
+          "Delivered: Shipped one https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "notice": [
+      {
+        "notice": [
+          "PR opened for ENG-7: Linear issue ENG-7. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
+        ],
+        "step": "linear notice"
+      },
+      {
+        "notice": "PR opened: Plain title stays. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/2",
+        "step": "plain notice",
+        "task": "t1"
+      }
+    ],
+    "report": [
+      {
+        "api": {
+          "blocked": [],
+          "checks_failed": 0,
+          "checks_passed": 1,
+          "commit_range": "e324c98..2323c7f",
+          "commits": 1,
+          "corrections": 0,
+          "cost_usd": null,
+          "failed": false,
+          "issues": [],
+          "pr_state": "open",
+          "pr_url": "https://github.com/octo/app/pull/1",
+          "status": "delivered",
+          "steps": [
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan_gate",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "build",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "freeze",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "validate",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "review",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "publish",
+              "usual_seconds": null
+            }
+          ],
+          "task_id": "t1",
+          "title": "Queue answers 409",
+          "verdicts": [
+            {
+              "packets": 0,
+              "verdict": "approved"
+            }
+          ],
+          "wall_seconds": 0
+        },
+        "cli": "Queue answers 409\nPR open: https://github.com/octo/app/pull/1\n1 build(s), e324c98..2323c7f\nChecks: 1 passed, 0 failed. Review: approved (0)\nTook 0s, 0 correction(s)\nReport: https://box.ts.net/app/tasks/t1/report",
+        "step": "report",
+        "telegram": "Queue answers 409\nPR open: https://github.com/octo/app/pull/1\n1 build(s), e324c98..2323c7f\nChecks: 1 passed, 0 failed. Review: approved (0)\nTook 0s, 0 correction(s)\nReport: https://box.ts.net/app/tasks/t1/report"
+      }
+    ],
+    "silence": [
+      {
+        "nine": [
+          "Digest 2026-10-05 16:00 to 2026-10-06 01:00 UTC: 1 delivered, 0 blocked, 0 failed, 0 in progress\nDelivered: Second while away https://github.com/octo/app/pull/2",
+          "Nothing running, queue empty, no pending questions.\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet"
+        ],
+        "seven": [
+          "Nothing running, queue empty, no pending questions.\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet"
+        ],
+        "step": "silence"
+      }
+    ]
+  }
+}

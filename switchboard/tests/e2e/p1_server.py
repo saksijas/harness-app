@@ -103,6 +103,21 @@ def make_app(state: Path, port: int) -> FastAPI:
                 for a in rows
             ]
         }
+        # P1 Task 10: the report suite's facts are the report API's
+        if body["suite"] == "report" and reported:
+            rep = await asyncio.to_thread(
+                lambda: w.api("GET", f"/api/tasks/{reported['task_id']}/report").json()
+            )
+            facts = {
+                "report": {
+                    "title": rep["title"],
+                    "pr_url": rep["pr_url"],
+                    "slow": [s["step"] for s in rep["steps"] if s["slow"]],
+                    "blocked": rep["blocked"],
+                    "issues": rep["issues"],
+                }
+            }
+        # end P1 Task 10
         entry = [*body["steps"], {"step": "server facts", **facts}]
         key = f"{body['suite']} {body['project']}"
         rendered = json.dumps(entry, sort_keys=True, indent=2) + "\n"
@@ -113,6 +128,33 @@ def make_app(state: Path, port: int) -> FastAPI:
         expected = json.dumps(whole.get(key), sort_keys=True, indent=2) + "\n"
         return {"match": rendered == expected, "rendered": rendered}
 
+    # P1 Task 10: one delivery with a PR and a slow build, for the report page.
+    reported: dict[str, Any] = {}
+
+    def build_report() -> dict[str, Any]:
+        tid = w.deliver_one("Queue answers 409")
+        builds = w.rows(
+            "SELECT id, created_at FROM workflow_steps WHERE kind = 'build'"
+        )
+        for step in builds:
+            late = datetime.fromisoformat(step["created_at"]) + timedelta(hours=2)
+            w.call(
+                lambda step=step, late=late: w.core.conn.execute(
+                    "UPDATE workflow_steps SET finished_at = ? WHERE id = ?",
+                    (late.isoformat(timespec="seconds"), step["id"]),
+                )
+            )
+        return {"task_id": tid, "pr_url": w.prs()[0]["url"]}
+
+    @control.post("/report_world")
+    async def report_world() -> dict[str, Any]:
+        served.loop = asyncio.get_running_loop()
+        async with lock:
+            if not reported:
+                reported.update(await asyncio.to_thread(build_report))
+        return reported
+
+    # end P1 Task 10
     app.include_router(control)
     return app
 

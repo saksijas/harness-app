@@ -244,7 +244,7 @@
               "https://box.ts.net/app/tasks/t1/plan"
             ],
             [
-              "PR opened: Saves file moved aside https://github.com/octo/app/pull/1",
+              "PR opened: Saves file moved aside. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
               "https://github.com/octo/app/pull/1"
             ]
           ],
@@ -413,7 +413,7 @@
               "https://box.ts.net/app/tasks/t1/plan"
             ],
             [
-              "PR opened: Tampered save b https://github.com/octo/app/pull/1",
+              "PR opened: Tampered save b. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
               "https://github.com/octo/app/pull/1"
             ]
           ],
@@ -586,7 +586,7 @@
               "https://box.ts.net/app/tasks/t1/plan"
             ],
             [
-              "PR opened: Tampered save b2 https://github.com/octo/app/pull/1",
+              "PR opened: Tampered save b2. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
               "https://github.com/octo/app/pull/1"
             ]
           ],
@@ -809,7 +809,7 @@
               "https://box.ts.net/app/tasks/t1/plan"
             ],
             [
-              "PR opened: Saves file replaced https://github.com/octo/app/pull/1",
+              "PR opened: Saves file replaced. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
               "https://github.com/octo/app/pull/1"
             ]
           ],
@@ -1018,11 +1018,11 @@
               "https://box.ts.net/app/tasks/t1/plan"
             ],
             [
-              "PR opened: Backup and restore https://github.com/octo/app/pull/1",
+              "PR opened: Backup and restore. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
               "https://github.com/octo/app/pull/1"
             ],
             [
-              "PR opened: Backup and restore https://github.com/octo/app/pull/1",
+              "PR opened: Backup and restore. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
               "https://github.com/octo/app/pull/1"
             ]
           ],

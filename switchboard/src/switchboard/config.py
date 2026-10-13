@@ -791,6 +791,10 @@ class Settings(BaseModel):
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None
+    # P1 Task 10: the operator's first Telegram message after this many hours
+    # of silence gets the work digest before the reply.
+    digest_after_silence_hours: int = Field(default=8, ge=1)
+    # end P1 Task 10
     # M4 final security review (I4): the bot token from a file (0600, owned
     # by the daemon user) instead of SWITCHBOARD_TELEGRAM_TOKEN. Popping the
     # variable does not erase the daemon's launch environment, which a

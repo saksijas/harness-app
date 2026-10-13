@@ -225,7 +225,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened: One push when the remote has it https://github.com/octo/app/pull/1",
+            "PR opened: One push when the remote has it. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -342,7 +342,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened: One update when the remote has it https://github.com/octo/app/pull/1",
+            "PR opened: One update when the remote has it. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -559,7 +559,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened: One PR after a lost create https://github.com/octo/app/pull/1",
+            "PR opened: One PR after a lost create. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],

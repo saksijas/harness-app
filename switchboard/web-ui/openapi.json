@@ -1535,6 +1535,56 @@
         "title": "DeliveryPersonasIn",
         "type": "object"
       },
+      "DigestOut": {
+        "properties": {
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/TaskReportOut"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "delivered": {
+            "items": {
+              "$ref": "#/components/schemas/TaskReportOut"
+            },
+            "title": "Delivered",
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/TaskReportOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "in_progress": {
+            "items": {
+              "$ref": "#/components/schemas/TaskReportOut"
+            },
+            "title": "In Progress",
+            "type": "array"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "delivered",
+          "in_progress",
+          "blocked",
+          "failed"
+        ],
+        "title": "DigestOut",
+        "type": "object"
+      },
       "DroppedPluginOut": {
         "properties": {
           "name": {
@@ -6835,6 +6885,49 @@
         "title": "StepOut",
         "type": "object"
       },
+      "StepTimeOut": {
+        "properties": {
+          "causes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "slow": {
+            "title": "Slow",
+            "type": "boolean"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "usual_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual Seconds"
+          }
+        },
+        "required": [
+          "step",
+          "seconds",
+          "usual_seconds",
+          "slow",
+          "causes"
+        ],
+        "title": "StepTimeOut",
+        "type": "object"
+      },
       "TaskBudgetOut": {
         "properties": {
           "cap_question_id": {
@@ -7267,6 +7360,139 @@
         "title": "TaskOut",
         "type": "object"
       },
+      "TaskReportOut": {
+        "properties": {
+          "blocked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "checks_failed": {
+            "title": "Checks Failed",
+            "type": "integer"
+          },
+          "checks_passed": {
+            "title": "Checks Passed",
+            "type": "integer"
+          },
+          "commit_range": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Range"
+          },
+          "commits": {
+            "title": "Commits",
+            "type": "integer"
+          },
+          "corrections": {
+            "title": "Corrections",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "pr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr State"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepTimeOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictOut"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          },
+          "wall_seconds": {
+            "title": "Wall Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "pr_url",
+          "pr_state",
+          "commits",
+          "commit_range",
+          "checks_passed",
+          "checks_failed",
+          "verdicts",
+          "steps",
+          "corrections",
+          "cost_usd",
+          "wall_seconds",
+          "blocked",
+          "issues",
+          "status",
+          "failed"
+        ],
+        "title": "TaskReportOut",
+        "type": "object"
+      },
       "TopRunOut": {
         "properties": {
           "account": {
@@ -7507,6 +7733,24 @@
           "receipts"
         ],
         "title": "ValidationOut",
+        "type": "object"
+      },
+      "VerdictOut": {
+        "properties": {
+          "packets": {
+            "title": "Packets",
+            "type": "integer"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "packets"
+        ],
+        "title": "VerdictOut",
         "type": "object"
       },
       "VerdictRowOut": {
@@ -8084,6 +8328,69 @@
           }
         },
         "summary": "Conversation"
+      }
+    },
+    "/api/digest": {
+      "get": {
+        "operationId": "digest_api_digest_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Digest"
       }
     },
     "/api/events/stream": {
@@ -11322,6 +11629,61 @@
           }
         },
         "summary": "Queue Task"
+      }
+    },
+    "/api/tasks/{task_id}/report": {
+      "get": {
+        "operationId": "task_report_api_tasks__task_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Report"
       }
     },
     "/api/tasks/{task_id}/start-delivery": {

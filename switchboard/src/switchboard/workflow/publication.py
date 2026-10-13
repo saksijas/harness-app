@@ -685,6 +685,13 @@ class PublishStep:
         # M4L final fixes (22): a Linear delivery's notice names its issue.
         ident = view.task.linear_id
         issue = f" for {ident}" if ident else ""
+        # P1 Task 10
+        from switchboard.report.model import build_task_report
+        from switchboard.report.render import pr_summary
+
+        report = build_task_report(core, view.task.id)
+        title, summary = report.title, pr_summary(report)
+        # end P1 Task 10
         with core.tx():  # plan review I10: the notice row is part of delivering
             notice_id = transitions.deliver_tx(
                 core,
@@ -693,8 +700,11 @@ class PublishStep:
                 step_id=step.id,
                 receipt=receipt,
                 notice_channel="telegram" if e.notify_operator is not None else None,
-                notice=f"PR opened{issue}{draft}: {view.task.title[:120]} "
+                # P1 Task 10: the agent title (never the raw task title)
+                # and a one-line summary of what shipped.
+                notice=f"PR opened{issue}{draft}: {title[:120]}. {summary} "
                 f"{receipt['url']}",
+                # end P1 Task 10
             )
         # M4R Task 11: the `delivered` event hooks, at the transition only
         # (recover's finish_delivered never fires them again).

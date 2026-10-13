@@ -510,7 +510,7 @@
       {
         "notice_rows": [
           [
-            "PR opened: Notice older than a sent one https://github.com/octo/app/pull/1",
+            "PR opened: Notice older than a sent one. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             false
           ],
           [
@@ -539,7 +539,7 @@
         ],
         "notice_rows": [
           [
-            "PR opened: Notice older than a sent one https://github.com/octo/app/pull/1",
+            "PR opened: Notice older than a sent one. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             true
           ],
           [
@@ -622,14 +622,14 @@
             "https://github.com/octo/app/pull/9"
           ],
           [
-            "PR opened: Notice older than a sent one https://github.com/octo/app/pull/1",
+            "PR opened: Notice older than a sent one. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
         "telegram_texts": [
           "\ud83e\udded Notice older than a sent one \u00b7 delivery",
           "PR opened: Another delivery https://github.com/octo/app/pull/9",
-          "PR opened: Notice older than a sent one https://github.com/octo/app/pull/1"
+          "PR opened: Notice older than a sent one. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
         ],
         "validations": [
           [
@@ -652,7 +652,7 @@
           {
             "id": "m1",
             "sent": false,
-            "text": "PR opened: Delivered before the restart https://github.com/octo/app/pull/1"
+            "text": "PR opened: Delivered before the restart. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
           }
         ],
         "d_task": "active",
@@ -699,13 +699,13 @@
           {
             "id": "m1",
             "sent": true,
-            "text": "PR opened: Delivered before the restart https://github.com/octo/app/pull/1"
+            "text": "PR opened: Delivered before the restart. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1"
           }
         ],
         "d_task": "done",
         "gate_answer": 200,
         "resent": [
-          "PR opened: Delivered before the restart https://github.com/octo/app/pull/1",
+          "PR opened: Delivered before the restart. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
           "\u2753 Planner \u00b7 Routine question escalated",
           "\ud83e\udded Gate pending at the restart \u00b7 delivery"
         ],

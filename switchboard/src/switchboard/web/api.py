@@ -862,6 +862,11 @@ def api_router(
 
     router.include_router(inbox_router(core))
     # end repolish Task 14
+    # P1 Task 10: the work report and the digest.
+    from switchboard.web.report_api import report_router
+
+    router.include_router(report_router(core))
+    # end P1 Task 10
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

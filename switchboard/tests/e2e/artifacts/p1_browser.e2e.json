@@ -66,5 +66,61 @@
       ],
       "step": "server facts"
     }
+  ],
+  "report desktop": [
+    {
+      "headings": [
+        "Blocked",
+        "Shipped",
+        "Time",
+        "Issues"
+      ],
+      "prUrl": "https://github.com/octo/app/pull/1",
+      "sideways": false,
+      "slow": [
+        "Slow: build 2h00m"
+      ],
+      "step": "report page"
+    },
+    {
+      "report": {
+        "blocked": [],
+        "issues": [],
+        "pr_url": "https://github.com/octo/app/pull/1",
+        "slow": [
+          "build"
+        ],
+        "title": "Queue answers 409"
+      },
+      "step": "server facts"
+    }
+  ],
+  "report phone": [
+    {
+      "headings": [
+        "Blocked",
+        "Shipped",
+        "Time",
+        "Issues"
+      ],
+      "prUrl": "https://github.com/octo/app/pull/1",
+      "sideways": false,
+      "slow": [
+        "Slow: build 2h00m"
+      ],
+      "step": "report page"
+    },
+    {
+      "report": {
+        "blocked": [],
+        "issues": [],
+        "pr_url": "https://github.com/octo/app/pull/1",
+        "slow": [
+          "build"
+        ],
+        "title": "Queue answers 409"
+      },
+      "step": "server facts"
+    }
   ]
 }

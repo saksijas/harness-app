@@ -38,6 +38,52 @@ CODEX_TRUST_HELP = (
 )
 
 
+# P1 Task 10
+def _report_command(args: argparse.Namespace, config: Config) -> int:
+    from datetime import UTC, datetime, timedelta
+
+    from switchboard.core.service import NotFound
+    from switchboard.report import render
+    from switchboard.report.digest import build_digest
+    from switchboard.report.model import build_task_report
+
+    base = config.settings.base_url
+    core = _core(config)
+    try:
+        if args.command == "report":
+            try:
+                rep = build_task_report(core, args.task)
+            except NotFound:
+                print(f"no such task: {args.task}", file=sys.stderr)
+                return 2
+            print(render.render_telegram_report(rep, base))
+            return 0
+        now = datetime.now(UTC)
+        try:
+            until = datetime.fromisoformat(args.until) if args.until else now
+            since = (
+                datetime.fromisoformat(args.since)
+                if args.since
+                else until - timedelta(hours=24)
+            )
+            if since.tzinfo is None or until.tzinfo is None:
+                raise ValueError("a time needs a zone, like 2026-10-13T08:00:00Z")
+        except ValueError as exc:
+            print(f"bad time: {exc}", file=sys.stderr)
+            return 2
+        digest = build_digest(core, since.astimezone(UTC), until.astimezone(UTC))
+        if args.format == "md":
+            print(render.render_markdown_digest(digest), end="")
+        else:
+            print(render.render_telegram_digest(digest, base))
+        return 0
+    finally:
+        core.conn.close()
+
+
+# end P1 Task 10
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="switchboard")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -179,6 +225,20 @@ def main(argv: list[str] | None = None) -> int:
 
     backlog_module.add_parsers(sub)
     # end P1 Task 7
+    # P1 Task 10: report <task>; digest [--since --until --format].
+    report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
+    report_cmd.add_argument("task")
+    add_config_argument(report_cmd)
+    digest_cmd = sub.add_parser("digest", help="what happened since a moment")
+    digest_cmd.add_argument(
+        "--since", default=None, help="ISO time with a zone (default: 24 h ago)"
+    )
+    digest_cmd.add_argument(
+        "--until", default=None, help="ISO time with a zone (default: now)"
+    )
+    digest_cmd.add_argument("--format", choices=("text", "md"), default="text")
+    add_config_argument(digest_cmd)
+    # end P1 Task 10
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -373,6 +433,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backlog":
         return backlog_module.run(args, config)
     # end P1 Task 7
+
+    # P1 Task 10
+    if args.command in ("report", "digest"):
+        return _report_command(args, config)
+    # end P1 Task 10
 
     # yolo mode
     if args.command == "grants":

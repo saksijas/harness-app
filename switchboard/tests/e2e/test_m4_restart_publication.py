@@ -80,9 +80,10 @@ def _delivered_once(w: World, f: dict) -> dict:
         "the task closed done",
     )
     rows = notices(w)
-    assert [r["text"] for r in rows] == [
-        f"PR opened: {f['title']} https://github.com/octo/app/pull/1"
-    ]
+    assert len(rows) == 1
+    # P1 Task 10: the notice carries a one-line summary before the link
+    assert rows[0]["text"].startswith(f"PR opened: {f['title']}. ")
+    assert rows[0]["text"].endswith(" https://github.com/octo/app/pull/1")
     assert rows[0]["sent"] is True
     opened = [t for t in w.telegram_texts() if t.startswith("PR opened: ")]
     assert len(opened) == 1

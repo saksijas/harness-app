@@ -479,7 +479,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened for ENG-1: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
+            "PR opened for ENG-1: Linear issue ENG-1. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -732,7 +732,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened for ENG-1: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
+            "PR opened for ENG-1: Linear issue ENG-1. 1 check(s) passed, review: approved (0), 0 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -1453,7 +1453,7 @@
             "https://box.ts.net/app/tasks/t1"
           ],
           [
-            "PR opened for ENG-1 (draft, not approved): Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "PR opened for ENG-1 (draft, not approved): Linear issue ENG-1. 1 check(s) passed, review: corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), corrections_required (1), 5 correction(s). https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],

@@ -409,9 +409,10 @@ def test_m4_restart_with_questions_pending(tmp_path, monkeypatch):
         w.wf_id = a_wf
         assert texts.count(w.first_line(gate)) == 1
         opened = [t for t in texts if t.startswith("PR opened: ")]
-        assert opened == [
-            "PR opened: Delivered before the restart https://github.com/octo/app/pull/1"
-        ]
+        # P1 Task 10: title, a one-line summary, then the link
+        assert len(opened) == 1
+        assert opened[0].startswith("PR opened: Delivered before the restart. ")
+        assert opened[0].endswith(" https://github.com/octo/app/pull/1")
         assert len(texts) == 3, texts
         everything = " ".join(m["text"] for m in w.telegram.sent)
         assert "legacy table" in everything
@@ -494,7 +495,11 @@ def test_m4_restart_notice_order(tmp_path, monkeypatch):
         task = w.api("GET", f"/api/tasks/{d['task']}").json()
         assert task["status"] == "done"
         rows = notices(w)
-        assert [(r["text"].split(" https")[0], r["sent"]) for r in rows] == [
+        # P1 Task 10: each notice is title, ". <summary>", link
+        heads = [
+            (r["text"].split(". ")[0].split(" https")[0], r["sent"]) for r in rows
+        ]
+        assert heads == [
             ("PR opened: Notice older than a sent one", False),
             ("PR opened: Another delivery", True),
         ]

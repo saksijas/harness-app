@@ -231,8 +231,8 @@ A script that measures from transcripts whether a 1-hour prompt-cache TTL for su
 **Salvage rows that target 001** (in [016](#016--harness-salvage-the-rest)): per-block token cost analysis (the "why was it costly" half), bounded-memory transcript readers, `explain` and `stuck` commands (one read-only "why is this task here and what unblocks it"), PR-body plain-text hygiene (also in [phase 4](#016-salvage-items-reviews-builders-and-test-selection)), and a Mermaid export of the plan graph for the report.
 
 **Open questions.**
-- Digest timing: on demand, at a fixed hour, or "when I come back" (first message after N hours of silence)?
-- Should the digest also cover the controller's own build process (subagent waves), or only Switchboard deliveries?
+- **Answered (P1 Task 10).** Digest timing: on demand (`/digest`, `switchboard digest`) and when the operator comes back: their first Telegram message after `digest_after_silence_hours` (default 8) of silence gets the digest before the reply. No fixed-hour digest.
+- **Answered (P1 Task 10).** Scope: Switchboard deliveries only, not the controller's own build waves.
 
 **Plans:** [delivery plan](../plans/followups/2026-10-07-followup-001-work-report-delivery-plan.md) · [summary](../plans/followups/2026-10-07-followup-001-work-report-summary.md).
 
