@@ -1132,7 +1132,10 @@ class DeliveryEngine:
         whose end may notify nothing (a run set `done` in a transaction):
         record why and try again after `busy_retry_seconds`."""
         holder = exc.holder_run or "a start in flight"
-        self._waiting[wf_id] = f"workspace busy ({holder})"
+        # P1 Task 2: PortsExhausted carries its own note.
+        note = getattr(exc, "note", None)
+        self._waiting[wf_id] = note or f"workspace busy ({holder})"
+        # end P1 Task 2
         if self._stopped or wf_id in self._busy_timers:
             return
 

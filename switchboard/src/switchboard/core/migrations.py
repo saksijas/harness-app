@@ -455,6 +455,16 @@ MIGRATIONS: list[Migration] = [
         ("CREATE INDEX IF NOT EXISTS workflows_updated_at ON workflows(updated_at)",),
     ),
     # end P1 Task 9
+    # P1 Task 2: per-task port blocks (core/port_lease.py).
+    (
+        15,
+        (
+            "CREATE TABLE port_leases ("
+            " task_id TEXT PRIMARY KEY, base INTEGER NOT NULL UNIQUE,"
+            " leased_at TEXT NOT NULL)",
+        ),
+    ),
+    # end P1 Task 2
 ]
 
 

@@ -33,7 +33,7 @@ from switchboard.core import (  # M4R Task 9: stalls
     worktrees,
 )
 from switchboard.core.models import Run, agent_title  # M4L Task 6
-from switchboard.core.runs import StepLaunch
+from switchboard.core.runs import StepLaunch, lease_or_wait  # P1 Task 2
 from switchboard.workflow import (
     checkpoint,  # M4R Task 9
     gitops,
@@ -675,6 +675,11 @@ class AgentSteps:
             )
             return
         ws_id, path = await self.workspace_for(view, step)
+        # P1 Task 2: a build's port block, leased before its after_create
+        # hooks can read SB_PORT_BASE (PortsExhausted waits, like a busy one).
+        if step.kind == "build":
+            lease_or_wait(self.core, view.task.id, self.settings)
+        # end P1 Task 2
         # M4R Task 11: the repo's after_create hooks once per build worktree,
         # right after it exists (HookFailed / WorkspaceBusy reach the engine).
         await self.engine.hooks.after_create(view, step, ws_id, path)

@@ -20,7 +20,12 @@ from switchboard.config import (
     pop_secret,
     telegram_token,
 )
-from switchboard.core import capacity, persona_seed, worktrees  # M4S T13
+from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
+    capacity,
+    persona_seed,
+    workspace_sweep,
+    worktrees,
+)
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
@@ -499,6 +504,14 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # P1 Task 2: closed tasks' leftover worktrees and port blocks.
+        try:
+            await workspace_sweep.sweep_closed_workspaces(
+                core, engine.hooks, core.clock()
+            )
+        except Exception:
+            log.exception("the startup workspace sweep failed")
+        # end P1 Task 2
         await manager.pump_queue()
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.
