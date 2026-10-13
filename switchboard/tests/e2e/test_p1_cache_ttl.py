@@ -48,7 +48,7 @@ def test_analyze_and_recommend(tmp_path):
     waiting = report_for(root, "waiting")
     sub = waiting.groups["subagent"]
     assert sub.ev_5_60 == 2, "10 min gaps are two 5-60 min expiries"
-    assert sub.ev_5_60_tok == 120000  # the 90 min gap and first call excluded
+    assert sub.ev_5_60_tok == 70010  # saved: min(write, previous prompt, 5m write)
     assert sub.calls == 4 and waiting.files == {"main": 1, "subagent": 1}
     main = waiting.groups["main"]
     assert main.usd_cf == main.usd_cur and main.e1 == 2000

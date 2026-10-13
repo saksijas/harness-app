@@ -15,10 +15,12 @@ Method, per transcript file (streamed line by line, never loaded whole):
 - input-side cost = input + 5m writes (1.25x) + 1h writes (2x) + reads (per
   model), at list price: a share of a usage limit, not a bill;
 - an expiry is a call that follows a gap of more than 300 s with a rewrite of
-  at least 2,000 tokens; gaps of 5-60 min are what a 1h TTL saves, longer
-  gaps nothing saves;
+  at least 2,000 tokens that exceeds its cache read;
+  gaps of 5-60 min are what a 1h TTL saves,
+  longer gaps nothing saves;
 - counterfactual (`usd_cf`): subagent writes cost 2x and each saved expiry's
-  rewritten tokens cost a read instead of a write; the main thread is as is;
+  saved tokens (min of the write, the previous prompt and the 5m write)
+  cost a read instead of a write; the main thread is as is;
 - a subagent's first call has no earlier call to expire after; its prefix is
   shared with the main thread, so it is never counted as an expiry.
 """
@@ -29,15 +31,20 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-# (input, cache read) in USD per million tokens, list price. Matched by the
-# longest key that prefixes the model name; unknown models price like Opus 5.5.
+# (base input, cache-read multiplier) in USD per million tokens, list price.
+# Matched by the longest key that prefixes the model name; unknown models price
+# like claude-opus-5-5 with a read multiplier of 0.1.
 PRICES: dict[str, tuple[float, float]] = {
-    "claude-opus-5-5": (5.0, 0.5),
-    "claude-opus-4": (5.0, 0.5),
-    "claude-sonnet-5-5": (3.0, 0.3),
-    "claude-sonnet-4": (3.0, 0.3),
-    "claude-haiku-4-5": (1.0, 0.1),
+    "claude-opus-5-5": (4.0, 0.05),
+    "claude-sonnet-5-5": (2.0, 0.1),
+    "claude-fable-5-1": (10.0, 0.025),
+    "claude-fable-5": (10.0, 0.1),
+    "claude-haiku-5-5": (0.10, 0.1),
+    "claude-haiku-4-5-20251001": (1.0, 0.1),
 }
+UNKNOWN_PRICE = (4.0, 0.1)
+HAIKU_5_5_LONG = 0.50  # base input when the call's prompt exceeds the limit
+HAIKU_5_5_LONG_PROMPT = 100_000
 DEFAULT_MODEL = "claude-opus-5-5"
 WRITE_5M = 1.25
 WRITE_1H = 2.0
@@ -48,9 +55,14 @@ MIN_SAVING = 0.05
 MAIN, SUB, TOTAL = "main", "subagent", "total"
 
 
-def price(model: str) -> tuple[float, float]:
+def price(model: str, prompt_tokens: int = 0) -> tuple[float, float]:
+    """(base input, cache read) USD per million tokens for one call."""
     keys = [k for k in PRICES if model.startswith(k)]
-    return PRICES[max(keys, key=len)] if keys else PRICES[DEFAULT_MODEL]
+    base, mult = PRICES[max(keys, key=len)] if keys else UNKNOWN_PRICE
+    long_haiku = keys and max(keys, key=len) == "claude-haiku-5-5"
+    if long_haiku and prompt_tokens > HAIKU_5_5_LONG_PROMPT:
+        base = HAIKU_5_5_LONG
+    return base, base * mult
 
 
 @dataclass
@@ -146,25 +158,35 @@ def _call_cost(usage: dict[str, Any], model: str) -> tuple[int, int, int, int]:
 
 def _read_file(path: Path, since: datetime, sub: bool, groups: dict[str, GroupCost]):
     last: datetime | None = None
+    last_prompt = 0
     n = 0
     for at, model, usage in _calls(path, since):
         n += 1
         plain, w5, w1, reads = _call_cost(usage, model)
-        p_in, p_read = price(model)
+        written = w5 + w1
+        prompt = plain + reads + written
+        p_in, p_read = price(model, prompt)
         cur = (plain * p_in + w5 * p_in * WRITE_5M + w1 * p_in * WRITE_1H
                + reads * p_read) / 1e6  # fmt: skip
-        cf = cur
         cost = GroupCost(calls=1, usd_cur=cur, e1=w1)
+        cf = cur
         if sub:
-            written = w5 + w1
-            cf = (plain * p_in + written * p_in * WRITE_1H + reads * p_read) / 1e6
+            saved = 0
             gap = at - last if last is not None else None
-            saved = gap is not None and EXPIRY_GAP < gap <= LONG_GAP
-            if saved and written >= EXPIRY_MIN_TOKENS:
-                cost.ev_5_60, cost.ev_5_60_tok = 1, written
-                cf -= written * (p_in * WRITE_1H - p_read) / 1e6
+            if (
+                gap is not None
+                and EXPIRY_GAP < gap <= LONG_GAP
+                and written >= EXPIRY_MIN_TOKENS
+                and written > reads
+            ):
+                saved = min(written, last_prompt, w5)
+                cost.ev_5_60, cost.ev_5_60_tok = 1, saved
+            cf = (
+                plain * p_in + (written - saved) * p_in * WRITE_1H
+                + saved * p_read + reads * p_read
+            ) / 1e6  # fmt: skip
         cost.usd_cf = cf
-        last = at
+        last, last_prompt = at, prompt
         for key in ((SUB, f"{SUB}|{model}") if sub else (MAIN,)):
             groups.setdefault(key, GroupCost()).add(cost)
     return n
