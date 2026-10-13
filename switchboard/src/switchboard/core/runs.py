@@ -1298,6 +1298,26 @@ class RunManager:
             self.core.record_event("run", run_id, event_kind, **data)
         except Exception:
             log.exception("could not record %s for %s", event_kind, run_id)
+            return
+        # P1 Task 5: a Claude rate-limit event is also a usage reading.
+        if event_kind == "run.runtime.rate_limit":
+            try:
+                self._record_claude_usage(run_id, data)
+            except Exception:
+                log.exception("could not record usage from %s", run_id)
+        # end P1 Task 5
+
+    # P1 Task 5
+    def _record_claude_usage(self, run_id: str, data: dict[str, Any]) -> None:
+        from switchboard.runtimes.claude_signals import windows_from_rate_limit
+
+        run = self.core.get_run(run_id)
+        if run.runtime != "claude" or not run.account:
+            return
+        if windows := windows_from_rate_limit(data):
+            st.merge_usage(self.core, run.account, windows)
+
+    # end P1 Task 5
 
     # end M4 Task 13a
 

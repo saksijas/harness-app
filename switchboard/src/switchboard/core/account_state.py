@@ -222,6 +222,34 @@ def record_usage(core: Core, alias: str, windows: Sequence[UsageWindow]) -> None
             raise KeyError(alias)
 
 
+# P1 Task 5: a Claude rate-limit event reports one window; keep the others.
+def merge_usage(core: Core, alias: str, windows: Sequence[UsageWindow]) -> None:
+    """Record `windows` over the stored reading: a stored window of another
+    kind (and one not yet reset) is kept, one of the same kind is replaced."""
+    with core.tx():
+        row = core.conn.execute(
+            "SELECT usage_json FROM accounts WHERE alias = ?", (alias,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(alias)
+        now = datetime.fromisoformat(core.now())
+        new = {w.kind for w in windows}
+        kept = [
+            w
+            for w in _load(row["usage_json"], alias)
+            if w.kind not in new
+            and (w.resets_at is None or w.resets_at.astimezone(UTC) > now)
+        ]
+        usage_json = _dump([*kept, *windows])
+        core.conn.execute(
+            "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = ?",
+            (usage_json, core.now(), alias),
+        )
+
+
+# end P1 Task 5
+
+
 def _fingerprint(value: str) -> str:
     if not _HEX.fullmatch(value):
         # Never echo the value: it may be a credential passed by mistake.

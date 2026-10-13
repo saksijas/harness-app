@@ -1,0 +1,82 @@
+{
+  "worlds": {
+    "both": [
+      {
+        "api": [
+          [
+            "claude",
+            "claude-a",
+            "not checked",
+            0
+          ],
+          [
+            "claude",
+            "claude-b",
+            "not checked",
+            0
+          ],
+          [
+            "codex",
+            "codex-a",
+            "not checked",
+            1
+          ]
+        ],
+        "step": "3 both runtimes",
+        "telegram": [
+          "claude-a \u00b7 no usage yet",
+          "claude-b \u00b7 no usage yet",
+          "codex-a \u00b7 weekly 30% (Tue) \u00b7 0m old"
+        ]
+      }
+    ],
+    "stale": [
+      {
+        "step": "2 a reading goes stale",
+        "telegram_fresh": [
+          "claude-a \u00b7 session 42% (resets 14:00) \u00b7 weekly 61% (Mon) \u00b7 3m old"
+        ],
+        "telegram_stale": [
+          "claude-a \u00b7 stale 7h"
+        ],
+        "usage_age_s": 25200
+      }
+    ],
+    "windows": [
+      {
+        "session_and_weekly": [
+          [
+            "session",
+            42,
+            "2026-10-20T14:00:00+00:00"
+          ],
+          [
+            "weekly",
+            61,
+            "2026-10-20T14:00:00+00:00"
+          ]
+        ],
+        "session_only": [
+          [
+            "session",
+            42,
+            "2026-10-20T14:00:00+00:00"
+          ]
+        ],
+        "step": "1 events become windows",
+        "weekly_replaced": [
+          [
+            "session",
+            42,
+            "2026-10-20T14:00:00+00:00"
+          ],
+          [
+            "weekly",
+            70,
+            "2026-10-20T14:00:00+00:00"
+          ]
+        ]
+      }
+    ]
+  }
+}

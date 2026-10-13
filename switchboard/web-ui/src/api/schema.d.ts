@@ -1137,6 +1137,21 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /** AccountCapacityOut */
+        AccountCapacityOut: {
+            /** Alias */
+            alias: string;
+            /** Cooldown Until */
+            cooldown_until: string | null;
+            /** Runtime */
+            runtime: string;
+            /** State */
+            state: string;
+            /** Usage Age S */
+            usage_age_s: number | null;
+            /** Windows */
+            windows: components["schemas"]["UsageOut"][];
+        };
         /** AccountOut */
         AccountOut: {
             /** Active Runs */
@@ -1334,6 +1349,11 @@ export interface components {
             accounts: components["schemas"]["AccountOut"][];
             /** Active Runs */
             active_runs: number;
+            /**
+             * Capacity
+             * @default []
+             */
+            capacity: components["schemas"]["AccountCapacityOut"][];
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
             /** Orchestrator Account */
