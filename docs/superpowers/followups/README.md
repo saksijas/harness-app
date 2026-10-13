@@ -18,13 +18,13 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5 | S (spends quota) | pending the operator |
-| [1](#phase-1-capacity-cost-and-isolation) | Capacity, cost and isolation | 018, 007, CC2, CC10, 001 | M | 018 ready; 001 ready (stall half shipped in M4R); 007, CC2, CC10 idea |
+| [1](#phase-1-capacity-cost-and-isolation) | Capacity, cost and isolation | 007, CC2, CC10, 001 | M | 001 ready (stall half shipped in M4R); 007, CC2, CC10 idea |
 | [2](#phase-2-the-pr-loop) | The PR loop | 017 (with CC1), CC9, 010, 002a | M to L | idea |
 | [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c | S each | 016 ready; 002c idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c | S each | 016 ready; 002c, 019 idea |
 
 ## Old file to new place
 
@@ -47,12 +47,12 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 015 port Harness prompts | [015](#015--port-the-useful-harness-prompts-and-agent-roles), phase 4 |
 | 016 Harness salvage | split: [reviews, builders, test selection](#016-salvage-items-reviews-builders-and-test-selection) phase 4; [the rest](#016--harness-salvage-the-rest) phase 7 |
 | 017 PR watcher | [017](#017--one-correct-pr-watcher-owned-by-core), phase 2 |
-| 018 worktree resource isolation | [018](#018--per-worktree-resource-isolation), phase 1 |
+| 018 worktree resource isolation | shipped (Phase 1); removed, see Done |
 
 ## Order
 
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
-2. **Phase 1** first: isolation (018) and capacity (007, CC2) make parallel work safe, and the work report (001) makes a night readable.
+2. **Phase 1** first: isolation (018, shipped) and capacity (007, CC2) make parallel work safe, and the work report (001) makes a night readable.
 3. **Phase 2** then **phase 3**: one correct PR watcher, then the measuring stick. Phases 4 and 5 change prompts and models, and 008 judges them.
 4. **Phase 4**, then **phase 5** (learning loop on spare quota and measured evals).
 5. **Phase 6** whenever security work is due; run CC11 (a small audit) early. **Phase 7** is pulled from as needed.
@@ -117,41 +117,10 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [018](#018--per-worktree-resource-isolation) | Per-worktree resource isolation | ready | M | none |
 | [007](#007--quota-scheduler-across-claude-and-codex-accounts) | Quota scheduler across Claude and Codex accounts | idea | M | none (016 usage census helps) |
 | [CC2](#cc2--spend-spare-weekly-quota-bucket-list) | Spend spare weekly quota ("bucket list") | idea | S to M | 007 |
-| [CC10](#cc10--prompt-cache-ttl-check) | Prompt-cache TTL check | idea | S | 004-style scheduled job (phase 5) for the monthly run |
+| [CC10](#cc10--prompt-cache-ttl-check) | Prompt-cache TTL check | idea | S | the job runner built in Phase 1 (Task 7) for the monthly run |
 | [001](#001--work-report) | Work report: completion breakdown with links, and why anything was slow or blocked | ready (stall half shipped in M4R) | M | 006 (shipped) |
-
----
-
-### 018 — Per-worktree resource isolation
-
-**Status:** ready. **Added:** 2026-10-13, by the operator (research radar). **Report:** [2026-10-13 radar](../research/reports/2026-10-13-worktree-resource-isolation.md).
-
-**Asked for.** Worktrees isolate files only. Two builders in parallel on the same repo can still collide on a fixed port, one shared local database or one Docker compose stack. Every peer tool (Conductor, Codex app, Claude Code, worktrunk, Symphony) solves this the same way: hooks create per-workspace resources from variables the tool hands them. Switchboard has the hook phases; it lacks the variables.
-
-**Today (checked in code, 2026-10-13).**
-- **Hook phases:** `after_create`, `before_run`, `after_run`, `before_publish`, `before_remove`, operator config only, with a fatal flag (M4R).
-- **Hook env:** hooks already get `SB_HOOK_PHASE`, `SB_TASK_ID` and `SB_REPO` (`switchboard/src/switchboard/core/hooks.py:18`, `:88`). The radar could not see this. There is no slug, worktree path, port, DB name or compose project, and validation commands and the agent env don't get them.
-- **Network namespace:** the builder netns is `sb-b-<alias>`, one per **delivery repo**, not per account as the radar inferred (`switchboard/src/switchboard/egress/render.py:12`, `:64`). Builders on the same repo therefore share a loopback, so the port collision is real.
-
-**Done looks like (smallest first; W numbers are from the report).**
-1. **W1 Run identity env.** Core adds `SB_RUN_ID`, `SB_RUN_SLUG` (DB-safe: `[a-z0-9_]`, at most 48 chars, hash suffix, as in worktrunk's `sanitize_db`), `SB_WORKTREE`, `SB_REPO_ROOT`, `SB_DB_NAME` and `COMPOSE_PROJECT_NAME=sb-<slug>` to every workspace hook, validation command and agent env. No behaviour change.
-2. **W2 + W6 Port lease.** `SB_PORT_BASE`: a block of 10 ports leased from a configured range (for example 20000 to 29999), stored in SQLite with the run. It is freed on terminal state, and the startup sweep frees it and runs `before_remove` for runs that ended while Core was down (fold into the 10-12 G5 sweep). Use a lease, not a hash or a probe, because those race or collide.
-3. **W3 Copy-list.** `repos.yaml` `workspace.copy: [.env.test]` is copied by Core at create. The repo's `.worktreeinclude` is never used. Doctor warns when a copied file matches secret patterns.
-4. **W4 Cookbook + doctor.** Hook recipes for a SQLite copy, a Postgres `TEMPLATE` DB and `compose -p`. Doctor warns on hard-coded ports in hooks or checks, and on an `after_create` that creates resources without a matching `before_remove`.
-5. **W5 `concurrency: serial` per repo** for repos with a resource that can't be isolated.
-6. **Teardown kills the process group or cgroup,** so a dev server that changed process group can't keep its port open (Conductor's warning).
-
-**Not now.**
-- **W7 Docker/compose inside offline validation:** the Docker socket is root-equivalent, so it needs an M4S decision first.
-- **W8 per-run netns:** touches the locked M4S design.
-- Ephemeral cloud DB branches (need egress during checks), devcontainers, direnv/mise.
-
-**Open question.** Do the worker OS users already share the pnpm and uv caches inside bwrap, and are they writable? (Unverified.)
-
-**Plans:** none yet. Fits 013's parallel waves ([phase 4](#013--parallel-plan-execution)).
 
 ---
 
@@ -171,6 +140,11 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 - **Empty windows.** When the whole runtime is empty, waiting tasks are listed once in Telegram with their resume time.
 
 **Salvage rows that target 007** (in [016](#1-accounts-credentials-and-quota)): the Claude usage census (percent-used without running `claude`), long-lived setup tokens, login-expiry warning and safe renewal, the credential-diagnosis checklist, and the `monthly_spend` and model-specific limit families. Host memory and disk thresholds (016 section 3, host pressure) are also input here.
+
+**Checked 2026-10-13.**
+- The Claude SDK already exposes `rate_limit_type` and `utilization` (`claude_agent_sdk/types.py:1392-1417`); the draft's fact-check task is dropped.
+- The 90% threshold is the setting `usage_skip_percent` (`switchboard/src/switchboard/config.py`). Use `Kind = session|weekly` (`core/account_state.py`).
+- The migration numbers in the drafts (11, 12) are taken.
 
 **Plans:** [draft](../plans/followups/2026-10-07-followup-007-quota-scheduler-draft.md) · [delivery plan, with 008](../plans/followups/2026-10-07-followup-007-008-delivery-plan.md).
 
@@ -202,7 +176,7 @@ A script that measures from transcripts whether a 1-hour prompt-cache TTL for su
 - Caveat: Sonnet 5.5 is missing from the script's price table, so it was priced as Opus.
 
 **For Switchboard.**
-- Run the script monthly on the agent accounts' transcripts, as a 004-style scheduled job.
+- Run the script monthly on the agent accounts' transcripts, as a scheduled job on the minimal job runner Phase 1 builds (Task 7); it no longer waits for phase 5.
 - Re-check after runtime changes (a new default model, a new session pattern, a change in how long steps wait).
 - Add Sonnet 5.5 to the price table before trusting the Sonnet line.
 
@@ -226,7 +200,7 @@ A script that measures from transcripts whether a 1-hour prompt-cache TTL for su
 **Notes.**
 - Most of the data already exists in M4 as recorded rows: steps, runs, events, receipts, verdicts, publication ops and questions. This is mainly a read model plus rendering, plus a stall detector, the one new behaviour.
 - **The stall half shipped in M4R:** Core measures a heartbeat per run, records each stall with its cause (`stalls`), sends the first-stall notice and asks on the second, and keeps per-task usage (`run_usage`, `task_budgets`) and hook runs (`hook_runs`). The report reads those tables and the `run.stalled`, `stall.*`, `budget.*` and `hook.ran` events; the task page's Health card and `GET /api/tasks/<id>/health` are its per-task half. **What is left is the read model and the digest.**
-- Operator-facing text must use Switchboard's own titles for untrusted sources (M4L ruling D2).
+- Operator-facing text must use Switchboard's own titles for untrusted sources (M4L ruling D2). The "PR opened" notice still uses the raw `view.task.title[:120]` (`workflow/publication.py`); Phase 1 Task 10 switches it to `agent_title`.
 
 **Salvage rows that target 001** (in [016](#016--harness-salvage-the-rest)): per-block token cost analysis (the "why was it costly" half), bounded-memory transcript readers, `explain` and `stuck` commands (one read-only "why is this task here and what unblocks it"), PR-body plain-text hygiene (also in [phase 4](#016-salvage-items-reviews-builders-and-test-selection)), and a Mermaid export of the plan graph for the report.
 
@@ -382,7 +356,7 @@ After new commits land on a watched PR: a commit counts as a **fix** if its mess
 | [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 for W5 |
 | [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 to judge it |
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
-| [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007, 018 |
+| [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 
 ---
@@ -525,7 +499,7 @@ If an agent's turn ends with "shall I...?" or a recommendation it did not carry 
 8. **One PR at the end:** the integration branch, reviewed as a whole, published as exactly one PR (M4's rule). Stacked PRs per milestone are an option.
 9. **Work report (001):** waves, timings, merges, gates and stalls on the phone.
 
-**Ties.** M4R stall handling applies per task unchanged; M4S role isolation and egress per task; 007 decides how wide a wave can go; 008 measures whether parallel plans are faster without more corrections; 018 isolates ports and databases for parallel builders on one repo.
+**Ties.** M4R stall handling applies per task unchanged; M4S role isolation and egress per task; 007 decides how wide a wave can go; 008 measures whether parallel plans are faster without more corrections; 018 (shipped) isolates ports and databases for parallel builders on one repo.
 
 **Open questions.**
 - Should the plan schema for tasks (dependencies, owned files) be a new structured section of the plan output, or a separate "task graph" output?
@@ -833,7 +807,8 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
 | [016](#016--harness-salvage-the-rest) | Harness salvage map (usage census, job table, notifications, drain and reboot recovery, self-update rollback, `explain` and `stuck`, and more) | ready | S to L each | varies |
-| [002c](#leftovers-from-002-and-011) | Leftovers from 002 and 011 (agent-config `@path` imports, macOS sandbox, `step_id`, suite speed, Symphony gaps) | idea | S each | none |
+| [002c](#leftovers-from-002-and-011) | Leftovers from 002 and 011 (agent-config `@path` imports, macOS sandbox, `step_id`, suite speed, Symphony gaps, cgroup per run) | idea | S each | none |
+| [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 
 ---
 
@@ -846,6 +821,8 @@ From 002:
 - **macOS validation sandbox.** Best effort today: allow-default with denials. Move to a deny-default profile, or run validation in a VM or container on the Mac.
 - **Validation `step_id` in `ValidationOut`.** The timeline currently infers which step a validation belongs to.
 - **Suite speed.** The full suite takes 7 to 13 minutes. Consider `pytest-xdist`.
+
+From 018 (shipped): hooks and checks have their process group killed at the end of each command, so a hook can't keep a server running. The remaining gap is an agent process that calls `setsid` and so leaves the group; closing it needs a cgroup per run.
 
 From 011 ("Next", gaps worth adopting from OpenAI Symphony, checked against its code at commit `be10a1b`; [radar report](../research/reports/2026-10-06-symphony-and-uber-gateway.md)). The 011 verdicts: the operator-merges rule is stricter than Symphony's agent-side merge; stall handling shipped in M4R ahead of Symphony; do not copy unlimited retries with one stall signal, unsandboxed repo shell hooks, agent-side merge, or trust in the deployer for approval and sandbox policy. Open gaps, each small:
 1. **Tracker reconciliation of running work (S).** Every tick, re-fetch the Linear state of every running task, and again before any restart. Stop a run whose issue was cancelled or left the active states (`SPEC.md:803-811`, `831-839`). First check whether M4L already does this.
@@ -1006,8 +983,19 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 **Plans:** [summary draft](../plans/followups/2026-10-07-followup-016-harness-salvage-draft.md) · [Part A delivery plan](../plans/followups/2026-10-07-followup-016-part-a-delivery-plan.md). Reference folder: [reference/harness](../reference/harness/README.md).
 
+### 019 — Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing`
+
+**Status:** idea. **Size:** S. **Added:** 2026-10-13, found during the Phase 1 gate.
+
+**The problem.** The test fails about 1 run in 3 on main (as of 2026-10-13). A flaky test hides real failures and makes every gate a coin toss.
+
+**Done looks like.** Find the race, fix it (the code or the test, whichever is wrong), and prove 50 consecutive passes of the test.
+
+---
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).
 - **006 Stall recovery (M4R):** shipped, [PR #21](https://github.com/saksijas/harness-app/pull/21). [Design](../specs/2026-10-05-switchboard-m4r-stall-recovery-design.md), [execution record](../plans/2026-10-05-switchboard-m4r-stall-recovery-execution.md).
+- **018 Per-worktree resource isolation:** shipped in Phase 1. Run identity env (`SB_RUN_SLUG`, `SB_WORKTREE`, `SB_REPO_ROOT`, `SB_DB_NAME`, `COMPOSE_PROJECT_NAME`) for hooks, checks and agents; a per-task port lease (`SB_PORT_BASE`, a block of 10) with a startup and periodic sweep; `workspace.copy`; `concurrency: serial`; doctor `isolation` lines and the [isolation cookbook](../reference/isolation-cookbook.md). Hooks and checks already had their process group killed; an agent process that calls `setsid` needs a cgroup and moved to [phase 7](#leftovers-from-002-and-011).
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).

@@ -3548,7 +3548,18 @@ def stall_checks(
             ("config ownership", lambda: _config_ownership(config, host, uids, user))
         )
     lines.append(("account hooks", lambda: _account_hooks(config)))
-    return [_m4r_line(name, build) for name, build in lines]
+    found = [_m4r_line(name, build) for name, build in lines]
+    # P1 Task 4
+    try:
+        found += _isolation_checks(config)
+    except Exception as exc:  # the type only, as _m4r_line
+        found.append(Check(
+            "isolation", False,
+            f"doctor could not check this ({type(exc).__name__}); fix: report "
+            "it if it repeats",
+        ))  # fmt: skip
+    # end P1 Task 4
+    return found
 
 
 def _m4r_line(name: str, build: Callable[[], Check]) -> Check:
@@ -3791,6 +3802,62 @@ def _hooks_config(
         f"{workspace} workspace hook(s), {len(events)} event hook(s); every "
         "event hook command passes the path rules",
     )  # fmt: skip
+
+
+# P1 Task 4: isolation lines (roadmap 018): per repo, WARN only.
+SECRET_COPY = re.compile(
+    r"(^|/)(\.env(\.(local|prod\w*))?|.*secret.*|.*credential.*|.*\.pem|.*\.key"
+    r"|id_rsa\w*)$",
+    re.I,
+)
+HARDCODED_PORT = re.compile(
+    r"\b(localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}\b|--port[ =]\d{2,5}\b"
+    r"|-p\s*\d{2,5}:\d{2,5}"
+)
+
+
+def _isolation_checks(config: Config) -> list[Check]:
+    """`isolation copy|port|teardown <alias>`: WARN lines, never a FAIL."""
+    found: list[Check] = []
+    for repo in config.repos:
+        secret = [e for e in repo.workspace.copy if SECRET_COPY.search(e)]
+        if secret:
+            found.append(Check(
+                f"isolation copy {repo.alias}", True,
+                f"workspace.copy lists {', '.join(secret)}, which looks like a "
+                "secret; every worktree would get a copy"
+                "; fix: copy only non-secret files (e.g. .env.test); secrets "
+                "stay out of worktrees",
+                warn=True,
+            ))  # fmt: skip
+        argvs = [(f"hook {h.name}", h.run) for h in repo.hooks]
+        if repo.validation is not None:
+            argvs += [(f"check {c.name}", c.run) for c in repo.validation.commands]
+        fixed = [
+            who for who, run in argvs if any(HARDCODED_PORT.search(a) for a in run)
+        ]
+        if fixed:
+            found.append(Check(
+                f"isolation port {repo.alias}", True,
+                f"{', '.join(fixed)} hard-codes a port, so two deliveries on "
+                "this repo collide"
+                "; fix: use $SB_PORT_BASE (+0..9)",
+                warn=True,
+            ))  # fmt: skip
+        phases = {h.phase for h in repo.hooks}
+        if "after_create" in phases and "before_remove" not in phases:
+            found.append(Check(
+                f"isolation teardown {repo.alias}", True,
+                "an after_create hook sets something up and no before_remove "
+                "hook tears it down"
+                "; fix: add a before_remove hook that drops what after_create "
+                "creates",
+                warn=True,
+            ))  # fmt: skip
+    return found
+
+
+# end P1 Task 4
 
 
 def _hook_sandbox(
