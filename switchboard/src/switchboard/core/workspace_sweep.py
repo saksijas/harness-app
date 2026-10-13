@@ -78,8 +78,7 @@ async def sweep_closed_workspaces(
 
 def _ran(core: Core, task_id: str) -> bool:
     row = core.conn.execute(
-        "SELECT 1 FROM hook_runs WHERE task_id = ? AND phase = 'before_remove'"
-        " LIMIT 1",
+        "SELECT 1 FROM hook_runs WHERE task_id = ? AND phase = 'before_remove' LIMIT 1",
         (task_id,),
     ).fetchone()
     return row is not None
