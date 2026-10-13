@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pytest
 
+from switchboard.core.workspace_env import IDENTITY_NAMES  # P1 Task 1
+
 DEPLOY = Path(__file__).parent.parent / "deploy"
 WORKER = "/usr/local/libexec/switchboard/claude-worker"
 CODEX_WORKER = "/usr/local/libexec/switchboard/codex-worker"
@@ -124,11 +126,14 @@ def test_sudoers_allows_only_the_three_wrappers() -> None:
     line = defaults[f"Defaults!{WORKER}"]
     assert line.startswith(prefix) and line.endswith('"')
     kept = line.removeprefix(prefix).removesuffix('"').split()
-    assert sorted(kept) == sorted([*SDK_ENV, *readonly_git_names()])
+    assert sorted(kept) == sorted(
+        [*SDK_ENV, *readonly_git_names(), *IDENTITY_NAMES]  # P1 Task 1
+    )
     codex_line = defaults[f"Defaults!{CODEX_WORKER}"]
     codex_kept = codex_line.split('env_keep += "')[1].removesuffix('"').split()
     assert sorted(codex_kept) == sorted(
-        ["CODEX_HOME", "PWD", "TMPDIR", *readonly_git_names()]
+        # P1 Task 1: IDENTITY_NAMES
+        ["CODEX_HOME", "PWD", "TMPDIR", *readonly_git_names(), *IDENTITY_NAMES]
     )
     for text in lines:
         if CODEX_WORKER in text and text.startswith("Defaults"):

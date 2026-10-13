@@ -245,6 +245,21 @@ class M4RWorld(World):
         data["repos"][0].update(update)
         path.write_text(yaml.safe_dump(data))
 
+    # P1 Task 1
+    def worktree_of(self, task_id: str) -> Path:
+        """The task's build worktree, as its row names it."""
+        row = self.rows("SELECT worktree FROM tasks WHERE id = ?", task_id)[0]
+        assert row["worktree"], f"task {task_id} has no worktree"
+        return Path(row["worktree"])
+
+    def read_worktree(self, rel: str, task_id: str | None = None) -> str:
+        """A file of the task's build worktree (the delivery's own task when
+        `task_id` is omitted)."""
+        tid = task_id or self.workflow()["task_id"]
+        return (self.worktree_of(tid) / rel).read_text()
+
+    # end P1 Task 1
+
     # --- the daemon -------------------------------------------------------------
 
     def _runtimes(self, config: Any) -> dict[str, Any]:

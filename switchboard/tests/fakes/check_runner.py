@@ -40,4 +40,7 @@ class DirectCheckRunner:
         return Launch([sys.executable, "-c", code], self._env(checkout), checkout)
 
     def launch(self, checkout: Path, cmd: CommandSpec) -> Launch:
-        return Launch(list(cmd.argv), self._env(checkout), checkout / cmd.cwd)
+        # P1 Task 1: launch_argv carries the run identity prefix
+        return Launch(
+            list(cmd.launch_argv), self._env(checkout), checkout / cmd.cwd
+        )

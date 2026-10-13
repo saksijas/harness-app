@@ -84,6 +84,7 @@
           "cwd",
           "disable_mcp",
           "effort",
+          "env",
           "git_dir",
           "instructions",
           "legacy_setup",
