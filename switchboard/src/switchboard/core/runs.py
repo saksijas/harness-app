@@ -765,8 +765,10 @@ class RunManager:
         runtime: str | None = None,
         role: str | None = None,
         prompt: str | None = None,
+        account: str | None = None,  # P1 Task 7
     ) -> Run | None:
-        """Start a run now, or queue the task and return None (no capacity)."""
+        """Start a run now, or queue the task and return None (no capacity).
+        `account` (P1 Task 7): run only on that account, never another."""
         # M4 Task 8: a task its delivery workflow drives starts only through
         # its steps; refused before any claim, worktree or run.
         guard = self.workflow_guard
@@ -780,7 +782,13 @@ class RunManager:
                 "running in this daemon"
             )
         # end M4 Task 8
-        out = await self._start(task_id, runtime=runtime, role=role, prompt=prompt)
+        out = await self._start(
+            task_id,
+            runtime=runtime,
+            role=role,
+            prompt=prompt,
+            account=account,  # P1 Task 7
+        )
         return out if isinstance(out, Run) else None
 
     # M4 Task 8
@@ -869,6 +877,7 @@ class RunManager:
         role: str | None = None,
         prompt: str | None = None,
         launch: StepLaunch | None = None,  # M4 Task 8
+        account: str | None = None,  # P1 Task 7: pin the run to this account
     ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
@@ -916,12 +925,24 @@ class RunManager:
                 if launch is not None
                 else snap.preferred_accounts
             )
+            excluded = launch.exclude_accounts if launch is not None else ()
+            # P1 Task 7: a pinned start excludes every other account
+            if account is not None:
+                excluded = (
+                    *excluded,
+                    *(
+                        s.alias
+                        for s in st.list_states(self.core)
+                        if s.alias != account
+                    ),
+                )
+            # end P1 Task 7
             selection = capacity.select_account(
                 self.core,
                 runtime,
                 preferred,
                 skip_percent=self.config.settings.usage_skip_percent,
-                exclude=launch.exclude_accounts if launch is not None else (),
+                exclude=excluded,
             )
             # end M4 Task 8
             account = selection.alias

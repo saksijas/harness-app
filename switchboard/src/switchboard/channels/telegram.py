@@ -746,10 +746,42 @@ class TelegramChannel:
             self.post(truncate(text, f"{self.base_url}/"), buttons=buttons or None)
             return
         # end yolo mode
+        # P1 Task 7
+        elif name == "/backlog":
+            reply = self._backlog(arg)
+        # end P1 Task 7
         else:
             reply = HELP
         self.post(truncate(reply, f"{self.base_url}/"))
 
+    # P1 Task 7: /backlog lists the spare-quota backlog; `/backlog add <repo>
+    # <prompt>` adds one with the mode's default persona.
+    def _backlog(self, arg: str) -> str:
+        from switchboard.jobs import backlog
+
+        verb, _, rest = arg.partition(" ")
+        if verb.lower() == "add":
+            repo, _, prompt = rest.strip().partition(" ")
+            try:
+                self.manager.config.repo(repo)
+            except KeyError:
+                return f"Unknown repo {repo!r}. Use /backlog add <repo> <prompt>."
+            try:
+                item = backlog.add(
+                    self.core, repo, backlog.DEFAULT_PERSONA, prompt
+                )
+            except backlog.BacklogError as exc:
+                return f"{exc}. Use /backlog add <repo> <prompt>."
+            return f"Added {item.id} at position {item.position}."
+        rows = backlog.items(self.core)
+        if not rows:
+            return "The backlog is empty. /backlog add <repo> <prompt> adds one."
+        shown = rows[: backlog.TELEGRAM_ROWS_MAX]
+        more = len(rows) - len(shown)
+        lines = [backlog.shown(i) for i in shown]
+        return "Backlog:\n" + "\n".join(lines) + (f"\n+{more} more" if more else "")
+
+    # end P1 Task 7
     async def _stop(self, run_id: str) -> str:
         try:
             before = self.core.get_run(run_id)

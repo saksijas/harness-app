@@ -413,6 +413,19 @@ def build(
 
     # end M4 Task 13a
 
+    # P1 Task 7: the job runner (jobs/runner.py); spare_quota is its one job
+    # for now. Its tick has its own try, after the other work.
+    from switchboard.jobs import spare_quota
+    from switchboard.jobs.runner import Job, JobRunner
+
+    job_runner = JobRunner(core)
+
+    async def run_spare_quota(job_core: Any, now: Any) -> None:
+        await spare_quota.run(job_core, now, manager=manager, config=config)
+
+    job_runner.register(Job("spare_quota", spare_quota.EVERY, run_spare_quota))
+    # end P1 Task 7
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
@@ -455,6 +468,12 @@ def build(
             except Exception:
                 log.exception("applying permission grants failed; will retry")
             # end yolo mode
+            # P1 Task 7: due jobs; a failing job never stops the tick.
+            try:
+                await job_runner.tick(core.clock())
+            except Exception:
+                log.exception("job runner tick failed; will retry")
+            # end P1 Task 7
 
     async def close_live_sessions() -> None:
         # Leave DB statuses alone so recover() resumes these runs on next boot.
@@ -576,6 +595,9 @@ def build(
     app.state.orchestrator = orchestrator
     app.state.streams = live
     app.state.health = monitor  # M3c Task 3
+    # P1 Task 7: later tasks register their jobs on it
+    app.state.jobs = job_runner
+    # end P1 Task 7
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
