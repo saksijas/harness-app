@@ -381,6 +381,9 @@ def _age(seconds: int) -> str:
 
 
 def _window_text(w: dict[str, Any]) -> str:
+    age = w.get("age_s")
+    if age is not None and age > USAGE_FRESH.total_seconds():
+        return f"{w['kind']} stale {_age(age)}"  # an old window shows no percent
     when = datetime.fromisoformat(w["resets_at"]) if w["resets_at"] else None
     pct = "?" if w["used_percent"] is None else f"{w['used_percent']}%"
     if when is None:
@@ -392,18 +395,22 @@ def _window_text(w: dict[str, Any]) -> str:
 
 def account_line(a: dict[str, Any]) -> str:
     """`claude-a · session 42% (resets 14:00) · weekly 61% (Mon) · 3m old`.
-    A reading older than USAGE_FRESH shows `stale 7h` instead of percents."""
+    A window older than USAGE_FRESH shows `stale 7h` instead of its percent;
+    the trailing age is the oldest fresh window's."""
     parts = [a["alias"]]
     if a["state"] not in ("ready", "not checked"):  # only what blocks it
         parts.append(a["state"])
-    age = a["usage_age_s"]
-    if age is None or not a["windows"]:
+    if a["usage_age_s"] is None or not a["windows"]:
         parts.append("no usage yet")
-    elif age > USAGE_FRESH.total_seconds():
-        parts.append(f"stale {_age(age)}")
-    else:
-        parts += [_window_text(w) for w in a["windows"]]
-        parts.append(f"{_age(age)} old")
+        return " · ".join(parts)
+    parts += [_window_text(w) for w in a["windows"]]
+    fresh = [
+        w["age_s"]
+        for w in a["windows"]
+        if w.get("age_s") is not None and w["age_s"] <= USAGE_FRESH.total_seconds()
+    ]
+    if fresh:
+        parts.append(f"{_age(max(fresh))} old")
     return " · ".join(parts)
 
 
@@ -439,8 +446,9 @@ def format_status(snapshot: dict[str, Any]) -> str:
         lines.append(f"Drafts: {drafts_total}")
     if pending:
         lines.append(f"Pending questions: {pending} (/inbox)")
-    # P1 Task 5
-    lines += [account_line(a) for a in snapshot.get("accounts", [])]
-    # end P1 Task 5
     text = "\n".join(lines) or "Nothing running, queue empty, no pending questions."
+    # P1 Task 5: the accounts follow; they do not defeat the fallback above.
+    if accounts := snapshot.get("accounts", []):
+        text += "\n" + "\n".join(account_line(a) for a in accounts)
+    # end P1 Task 5
     return truncate(text, "(see the web page)")

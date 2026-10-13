@@ -11,8 +11,8 @@ import logging
 import math
 import re
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from switchboard.core.service import Core
@@ -33,6 +33,10 @@ class UsageWindow:
     kind: Kind
     used_percent: int | None
     resets_at: datetime | None
+    # P1 Task 5: when this window was last measured (None: an old row; its
+    # age then falls back to `accounts.usage_at`).
+    # compare=False: a reading is equal to the same reading seen later.
+    seen_at: datetime | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,7 @@ def _dump(windows: Sequence[UsageWindow]) -> str:
                 "kind": w.kind,
                 "used_percent": w.used_percent,
                 "resets_at": utc_iso(w.resets_at) if w.resets_at else None,
+                "seen_at": utc_iso(w.seen_at) if w.seen_at else None,  # P1 Task 5
             }
             for w in windows
         ]
@@ -133,7 +138,9 @@ def _load(text: str | None, alias: str = "") -> tuple[UsageWindow, ...]:
                 log.warning("account %s: ignoring a non-numeric used_percent", alias)
                 continue
             resets = datetime.fromisoformat(d["resets_at"]) if d["resets_at"] else None
-            windows.append(UsageWindow(d["kind"], pct, resets))
+            seen = d.get("seen_at")  # P1 Task 5: absent in older rows
+            seen_at = datetime.fromisoformat(seen) if seen else None
+            windows.append(UsageWindow(d["kind"], pct, resets, seen_at))
         return tuple(windows)
     except (ValueError, KeyError, TypeError):
         log.warning("account %s: ignoring malformed usage_json", alias)
@@ -212,6 +219,9 @@ def record_health(core: Core, alias: str, health: Health, detail: str) -> None:
 
 def record_usage(core: Core, alias: str, windows: Sequence[UsageWindow]) -> None:
     # A usage reading is a measurement, not a transition: no event row.
+    # P1 Task 5: a window without its own time was measured now.
+    stamp = datetime.fromisoformat(core.now())
+    windows = [replace(w, seen_at=w.seen_at or stamp) for w in windows]
     usage_json = _dump(windows)  # a naive resets_at is refused before the tx
     with core.tx():
         cur = core.conn.execute(
@@ -240,11 +250,40 @@ def merge_usage(core: Core, alias: str, windows: Sequence[UsageWindow]) -> None:
             if w.kind not in new
             and (w.resets_at is None or w.resets_at.astimezone(UTC) > now)
         ]
-        usage_json = _dump([*kept, *windows])
+        # a kept window keeps its own seen_at; a new one was measured now
+        stamped = [replace(w, seen_at=now) for w in windows]
+        usage_json = _dump([*kept, *stamped])
         core.conn.execute(
             "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = ?",
             (usage_json, core.now(), alias),
         )
+
+
+def window_age(core: Core, alias: str, kind: Kind, now: datetime) -> timedelta | None:
+    """How old the stored `kind` window of `alias` is: its own `seen_at`, or
+    `accounts.usage_at` for a row written before windows carried one. None:
+    no such window (or no time at all)."""
+    s = get_state(core, alias)
+    for w in s.usage:
+        if w.kind == kind:
+            return reading_age(w, s.usage_at, now)
+    return None
+
+
+def reading_age(
+    w: UsageWindow, usage_at: str | None, now: datetime
+) -> timedelta | None:
+    seen = w.seen_at
+    if seen is None and usage_at:
+        try:
+            seen = datetime.fromisoformat(usage_at)
+        except ValueError:
+            return None
+    if seen is None:
+        return None
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=UTC)
+    return max(timedelta(0), now - seen)
 
 
 # end P1 Task 5

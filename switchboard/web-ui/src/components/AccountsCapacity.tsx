@@ -10,6 +10,7 @@ export const USAGE_FRESH_S = 6 * 3600;
 const age = (s: number): string => (s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`);
 
 function windowText(w: Row["windows"][number]): string {
+  if (w.age_s != null && w.age_s > USAGE_FRESH_S) return `${w.kind} stale ${age(w.age_s)}`;
   const pct = w.used_percent === null ? "?" : `${w.used_percent}%`;
   if (!w.resets_at) return `${w.kind} ${pct}`;
   const when = new Date(w.resets_at);
@@ -28,10 +29,12 @@ export function AccountsCapacity({ rows }: { rows: Row[] }) {
   return (
     <ul className="accounts-capacity" aria-label="Account capacity">
       {rows.map((a) => {
-        const old = a.usage_age_s !== null && a.usage_age_s > USAGE_FRESH_S;
         const none = a.usage_age_s === null || a.windows.length === 0;
+        const stale = (w: Row["windows"][number]) => w.age_s != null && w.age_s > USAGE_FRESH_S;
+        const fresh = a.windows.filter((w) => !stale(w) && w.age_s != null);
+        const oldest = fresh.reduce((m, w) => Math.max(m, w.age_s as number), 0);
         return (
-          <li key={a.alias} data-stale={old ? "true" : "false"}>
+          <li key={a.alias} data-stale={!none && a.windows.some(stale) ? "true" : "false"}>
             <strong className="nowrap">{a.alias}</strong>
             <span className="muted small">
               {" · "}
@@ -40,9 +43,7 @@ export function AccountsCapacity({ rows }: { rows: Row[] }) {
               {" · "}
               {none
                 ? "no usage yet"
-                : old
-                  ? `stale ${age(a.usage_age_s as number)}`
-                  : `${a.windows.map(windowText).join(" · ")} · ${age(a.usage_age_s as number)} old`}
+                : [...a.windows.map(windowText), ...(fresh.length ? [`${age(oldest)} old`] : [])].join(" · ")}
             </span>
           </li>
         );

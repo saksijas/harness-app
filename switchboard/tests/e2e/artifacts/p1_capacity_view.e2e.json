@@ -32,18 +32,27 @@
     ],
     "stale": [
       {
+        "old_row_age_h": 2.0,
         "step": "2 a reading goes stale",
         "telegram_fresh": [
           "claude-a \u00b7 session 42% (resets 14:00) \u00b7 weekly 61% (Mon) \u00b7 3m old"
         ],
-        "telegram_stale": [
-          "claude-a \u00b7 stale 7h"
+        "telegram_mixed": [
+          "claude-a \u00b7 weekly stale 7h \u00b7 session 50% (resets 14:00) \u00b7 0m old"
         ],
-        "usage_age_s": 25200
+        "telegram_stale": [
+          "claude-a \u00b7 session stale 7h \u00b7 weekly stale 7h"
+        ],
+        "usage_age_s": 25200,
+        "window_ages_h": [
+          7.0,
+          0.0
+        ]
       }
     ],
     "windows": [
       {
+        "codex_and_accountless_events_write": [],
         "session_and_weekly": [
           [
             "session",

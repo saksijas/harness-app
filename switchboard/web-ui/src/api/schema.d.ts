@@ -1150,7 +1150,7 @@ export interface components {
             /** Usage Age S */
             usage_age_s: number | null;
             /** Windows */
-            windows: components["schemas"]["UsageOut"][];
+            windows: components["schemas"]["CapacityWindowOut"][];
         };
         /** AccountOut */
         AccountOut: {
@@ -1358,6 +1358,17 @@ export interface components {
             max_concurrent_runs: number;
             /** Orchestrator Account */
             orchestrator_account?: string | null;
+        };
+        /** CapacityWindowOut */
+        CapacityWindowOut: {
+            /** Age S */
+            age_s?: number | null;
+            /** Kind */
+            kind: string;
+            /** Resets At */
+            resets_at: string | null;
+            /** Used Percent */
+            used_percent: number | null;
         };
         /** CardOut */
         CardOut: {

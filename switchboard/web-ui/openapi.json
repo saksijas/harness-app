@@ -67,7 +67,7 @@
           },
           "windows": {
             "items": {
-              "$ref": "#/components/schemas/UsageOut"
+              "$ref": "#/components/schemas/CapacityWindowOut"
             },
             "title": "Windows",
             "type": "array"
@@ -779,6 +779,54 @@
           "active_runs"
         ],
         "title": "CapacityOut",
+        "type": "object"
+      },
+      "CapacityWindowOut": {
+        "properties": {
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age S"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "used_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Percent"
+          }
+        },
+        "required": [
+          "kind",
+          "used_percent",
+          "resets_at"
+        ],
+        "title": "CapacityWindowOut",
         "type": "object"
       },
       "CardOut": {
