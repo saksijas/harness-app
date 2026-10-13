@@ -300,7 +300,11 @@ class AgentSteps:
             copy_workspace_files, repo_root, path, list(entries)
         )
         self.core.record_task_event(
-            task.id, "workspace.copied", workspace_id=ws_id, entries=copied
+            task.id,
+            "workspace.copied",
+            workspace_id=ws_id,
+            worktree=str(path),
+            entries=copied,
         )
 
     # end P1 Task 3

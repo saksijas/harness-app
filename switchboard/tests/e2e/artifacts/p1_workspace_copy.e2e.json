@@ -42,6 +42,14 @@
         "step": "1 an ignored file is in the worktree before after_create"
       }
     ],
+    "manual": [
+      {
+        "events": [
+          "workspace.copy_failed"
+        ],
+        "step": "1 failed copy, then a retry copies"
+      }
+    ],
     "parallel": [
       {
         "status": 201,
@@ -74,17 +82,11 @@
     ],
     "serial": [
       {
-        "detail": {
-          "fix": "wait until that delivery is delivered, or cancel it, then start this one",
-          "message": "repo app is serial; delivery Queue answers 409 is open; fix: wait until that delivery is delivered, or cancel it, then start this one",
-          "reason": "repo app is serial; delivery Queue answers 409 is open"
-        },
-        "status": 422,
-        "step": "1 the second is held"
+        "reason": "repo app is serial; delivery Queue answers 409 is open",
+        "step": "1 the second is held with the reason"
       },
       {
-        "status": 201,
-        "step": "2 admitted once the first is delivered"
+        "step": "2 the second starts by itself once the first is delivered"
       }
     ],
     "worktreeinclude": [

@@ -193,28 +193,83 @@ def test_serial_repo_admits_one(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
     w.edit_repo(concurrency="serial")
     w.start()
+    w.call(setattr, w.engine, "busy_retry_seconds", 0.2)
     try:
         first = admit_to_review(w, w.agents, "Queue answers 409")
         held = _start(w, "Second one")
-        assert held.status_code == 422, held.text
-        detail = held.json()["detail"]
-        assert (
-            detail["reason"] == "repo app is serial; delivery Queue answers 409 is open"
+        assert held.status_code == 201, held.text  # admitted, then held
+        second = held.json()["id"]
+        w.settle()
+        reason = "repo app is serial; delivery Queue answers 409 is open"
+        wf2 = w.rows("SELECT id FROM workflows WHERE task_id = ?", second)[0]["id"]
+        w.wait(
+            lambda: w.call(w.engine.waiting_reason, wf2) == reason,
+            "the held reason",
         )
-        counts = w.rows("SELECT COUNT(*) AS n FROM tasks WHERE title = 'Second one'")
-        assert counts[0]["n"] == 0  # a refusal writes nothing
-        w.record("1 the second is held", status=held.status_code, detail=detail)
+        assert (
+            w.rows("SELECT COUNT(*) AS n FROM runs WHERE task_id = ?", second)[0]["n"]
+            == 0
+        )
+        w.record("1 the second is held with the reason", reason=reason)
 
         w.agents.review(first["review_run"], verdict="approved")
         w.agents.finish(first["review_run"])
-        w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-        w.settle()
-        admitted = _start(w, "Second one")
-        assert admitted.status_code == 201, admitted.text
-        w.record("2 admitted once the first is delivered", status=admitted.status_code)
+        w.wait(
+            lambda: (
+                w.rows("SELECT status FROM workflows ORDER BY admitted_at")[0]["status"]
+                == "delivered"
+            ),
+            "the first delivered",
+            60,
+        )
+        started = w.wait(
+            lambda: w.rows(
+                "SELECT 1 FROM runs WHERE task_id = ? AND role = 'plan'", second
+            ),
+            "the second starting by itself",
+            30,
+        )
+        assert started
+        w.record("2 the second starts by itself once the first is delivered")
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "serial")
+
+
+def test_manual_run_copy_and_retry(tmp_path, monkeypatch):
+    """A manual run's new worktree gets the copy-list; when the copy fails
+    the run does not start, and the retry copies (the worktree exists by
+    then, so the copy must not depend on the worktree being new)."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.edit_repo(workspace={"copy": [".env.test"]})
+    w.start()
+    try:
+        r = w.api(
+            "POST", "/api/tasks", json={"title": "Manual", "repo": "app", "start": True}
+        )
+        assert r.status_code == 409, r.text
+        assert "'.env.test'" in r.json()["detail"]
+        tid = w.rows("SELECT id FROM tasks WHERE title = 'Manual'")[0]["id"]
+        assert w.rows("SELECT 1 FROM events WHERE kind = 'workspace.copy_failed'")
+        assert (
+            w.rows("SELECT COUNT(*) AS n FROM runs WHERE task_id = ?", tid)[0]["n"] == 0
+        )
+        _repo_file(w, ".env.test", "DB=local\n")
+        q = w.api("POST", f"/api/tasks/{tid}/queue")
+        assert q.status_code == 200, q.text
+        w.wait(
+            lambda: w.rows("SELECT 1 FROM runs WHERE task_id = ?", tid), "the run", 30
+        )
+        assert w.read_worktree(".env.test", tid) == "DB=local\n"
+        events = [
+            e["kind"]
+            for e in w.call(w.core.events_for, "task", tid)
+            if e["kind"].startswith("workspace.copy")
+        ]
+        w.record("1 failed copy, then a retry copies", events=events)
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "manual")
 
 
 def test_parallel_repo_is_the_default(tmp_path, monkeypatch):
