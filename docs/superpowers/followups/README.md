@@ -35,6 +35,7 @@ drops ideas here, and each one waits until it is picked into a milestone.
 | [015](015-port-harness-prompts.md) | Port the useful Harness prompts and agent roles: a verdict per Harness file, and eight improvements (the Builder sees the review contract and checklist, a starter checklist, Builder turn discipline, a sharper plan, model tiers, target documents, orchestrator sequencing, an optional critic). The files stay in `../reference/harness/` | ready | operator, 2026-10-06, during the cleanup |
 | [016](016-harness-salvage.md) | Harness salvage: what the cleanup removed that Switchboard can still use (usage census, job table, notifications, drain and reboot recovery, host pressure, self-update rollback, test selection, eval design, `explain` and `stuck`); 45 docs restored under `reference/harness/docs/`, the rest mapped to git | ready | operator, 2026-10-06, during the Harness cleanup |
 | [017](017-pr-watcher.md) | One correct PR watcher owned by Core (no more agent-written babysit loops), plus an audit of this machine's agent history for re-invented watchers and their cost | idea | operator, 2026-10-07 (audit of another machine: 227 watchers, 98% flawed, ~$570–720 wasted) |
+| [018](018-worktree-resource-isolation.md) | Per-worktree resource isolation: run identity env for hooks, checks and agents, a leased port block, an operator copy-list, isolation recipes and doctor checks, serial repos | ready | operator research radar, 2026-10-13 |
 
 ## Order (operator, 2026-10-05)
 
