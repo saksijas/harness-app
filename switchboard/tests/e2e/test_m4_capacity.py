@@ -164,9 +164,10 @@ def test_m4_capacity(tmp_path, monkeypatch):
         claude_runs = [s.run_id for s, _ in w.fake("claude").started]
         assert sorted(r["id"] for r in _runs(w, tid)) == sorted(claude_runs)
         assert len(claude_runs) == 2  # plan, build
-        # nothing to decide: no failure question, no Telegram message.
+        # nothing to decide: no failure question; P1 Task 6: Telegram gets the one
+        # provider-out notice and nothing else.
         assert [q for q in _questions(w) if q[1] == "failure"] == []
-        assert len(w.telegram.sent) == 1  # the plan gate only
+        assert len(w.telegram.sent) == 2  # the plan gate, the provider-out notice
         w.record(
             "1 the only Codex account cools: the review waits",
             task=tid,
@@ -240,7 +241,7 @@ def test_m4_capacity(tmp_path, monkeypatch):
         assert cl_runs[0]["runtime"] == "claude"
         assert w.fake("codex").started == []
         _waiting_view(w, tid)  # the review still waits
-        assert len(w.telegram.sent) == 1
+        assert len(w.telegram.sent) == 2  # P1 Task 6: still the one notice
         w.record(
             "2 the queue while the review waits",
             queue={
@@ -286,7 +287,7 @@ def test_m4_capacity(tmp_path, monkeypatch):
         assert cx_runs[0]["runtime"] == "codex" and cx_runs[0]["account"] == "codex-a"
         snap = w.snapshot()
         texts = [t[0] for t in snap["telegram"]]
-        assert len(texts) == 2 and texts[1].startswith("PR opened: ")
+        assert len(texts) == 3 and texts[2].startswith("PR opened: ")  # P1 Task 6
         assert [q for q in _questions(w) if q[1] == "failure"] == []
         w.record(
             "4 approved -> delivered; the manual Codex task runs next",

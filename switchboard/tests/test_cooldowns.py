@@ -219,6 +219,15 @@ def test_reached_flag_without_windows_is_other():
 # --- extend-only writes --------------------------------------------------
 
 
+# P1 Task 6: these tests read the failure question a limit raises.
+@pytest.fixture(autouse=True)
+def _ask_on_limit(config):
+    config.settings.auto_move_on_limit = False
+
+
+# end P1 Task 6
+
+
 def _at(core, when):
     core.clock = lambda: when
 

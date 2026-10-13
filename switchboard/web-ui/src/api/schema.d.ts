@@ -130,6 +130,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Digest */
+        get: operations["digest_api_digest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/stream": {
         parameters: {
             query?: never;
@@ -995,6 +1012,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Report */
+        get: operations["task_report_api_tasks__task_id__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/start-delivery": {
         parameters: {
             query?: never;
@@ -1136,6 +1170,21 @@ export interface components {
             name: string;
             /** Ok */
             ok: boolean;
+        };
+        /** AccountCapacityOut */
+        AccountCapacityOut: {
+            /** Alias */
+            alias: string;
+            /** Cooldown Until */
+            cooldown_until: string | null;
+            /** Runtime */
+            runtime: string;
+            /** State */
+            state: string;
+            /** Usage Age S */
+            usage_age_s: number | null;
+            /** Windows */
+            windows: components["schemas"]["CapacityWindowOut"][];
         };
         /** AccountOut */
         AccountOut: {
@@ -1334,10 +1383,26 @@ export interface components {
             accounts: components["schemas"]["AccountOut"][];
             /** Active Runs */
             active_runs: number;
+            /**
+             * Capacity
+             * @default []
+             */
+            capacity: components["schemas"]["AccountCapacityOut"][];
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
             /** Orchestrator Account */
             orchestrator_account?: string | null;
+        };
+        /** CapacityWindowOut */
+        CapacityWindowOut: {
+            /** Age S */
+            age_s?: number | null;
+            /** Kind */
+            kind: string;
+            /** Resets At */
+            resets_at: string | null;
+            /** Used Percent */
+            used_percent: number | null;
         };
         /** CardOut */
         CardOut: {
@@ -1536,6 +1601,21 @@ export interface components {
             plan?: string | null;
             /** Review */
             review?: string | null;
+        };
+        /** DigestOut */
+        DigestOut: {
+            /** Blocked */
+            blocked: components["schemas"]["TaskReportOut"][];
+            /** Delivered */
+            delivered: components["schemas"]["TaskReportOut"][];
+            /** Failed */
+            failed: components["schemas"]["TaskReportOut"][];
+            /** In Progress */
+            in_progress: components["schemas"]["TaskReportOut"][];
+            /** Since */
+            since: string;
+            /** Until */
+            until: string;
         };
         /** DroppedPluginOut */
         DroppedPluginOut: {
@@ -3127,6 +3207,19 @@ export interface components {
             /** State */
             state: string;
         };
+        /** StepTimeOut */
+        StepTimeOut: {
+            /** Causes */
+            causes: string[];
+            /** Seconds */
+            seconds: number;
+            /** Slow */
+            slow: boolean;
+            /** Step */
+            step: string;
+            /** Usual Seconds */
+            usual_seconds: number | null;
+        };
         /** TaskBudgetOut */
         TaskBudgetOut: {
             /** Cap Question Id */
@@ -3239,6 +3332,43 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /** TaskReportOut */
+        TaskReportOut: {
+            /** Blocked */
+            blocked: string[];
+            /** Checks Failed */
+            checks_failed: number;
+            /** Checks Passed */
+            checks_passed: number;
+            /** Commit Range */
+            commit_range: string | null;
+            /** Commits */
+            commits: number;
+            /** Corrections */
+            corrections: number;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Failed */
+            failed: boolean;
+            /** Issues */
+            issues: string[];
+            /** Pr State */
+            pr_state: string | null;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Status */
+            status: string;
+            /** Steps */
+            steps: components["schemas"]["StepTimeOut"][];
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Verdicts */
+            verdicts: components["schemas"]["VerdictOut"][];
+            /** Wall Seconds */
+            wall_seconds: number;
+        };
         /** TopRunOut */
         TopRunOut: {
             /** Account */
@@ -3307,6 +3437,13 @@ export interface components {
             started_at?: string | null;
             /** Status */
             status: string;
+        };
+        /** VerdictOut */
+        VerdictOut: {
+            /** Packets */
+            packets: number;
+            /** Verdict */
+            verdict: string;
         };
         /** VerdictRowOut */
         VerdictRowOut: {
@@ -3612,6 +3749,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    digest_api_digest_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigestOut"];
                 };
             };
             /** @description Validation Error */
@@ -5620,6 +5790,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_report_api_tasks__task_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskReportOut"];
                 };
             };
             /** @description Validation Error */

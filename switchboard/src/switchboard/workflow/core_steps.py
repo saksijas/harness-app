@@ -37,7 +37,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from switchboard.core import worktrees  # M4S final fix D
+from switchboard.core import (
+    workspace_env,  # P1 Task 1
+    worktrees,  # M4S final fix D
+)
 from switchboard.core.github import GitHubError
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
@@ -613,6 +616,11 @@ class ValidateStep:
                 attempt=attempt,
                 log_dir=e.validation_log_dir,
                 monotonic=e.monotonic,
+                # P1 Task 1: SB_WORKTREE is the check checkout
+                identity=workspace_env.identity_for(
+                    core, view.task.id, repo_root=repo.path, worktree=path
+                ),
+                # end P1 Task 1
             )
             if out.status == "infra_error":
                 await self._infra(

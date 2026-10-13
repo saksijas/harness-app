@@ -20,10 +20,13 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     mcp_pins,  # M4S Task 12
     persona_resolve,
     plan_keep,
+    port_lease,  # P1 Task 2
     session_move,
+    workspace_env,  # P1 Task 1
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
+from switchboard.core.capacity_view import capacity_view  # P1 Task 6
 from switchboard.core.heartbeat import JUDGED, HeartbeatMonitor, Verdict  # M4R T5
 from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
     ROUTINE_KIND,
@@ -40,6 +43,10 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     AccountUnavailable,
     Core,
     TaskClosedError,
+)
+from switchboard.core.workspace_copy import (  # P1 Task 3
+    WorkspaceCopyError,
+    copy_workspace_files,
 )
 
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
@@ -84,6 +91,31 @@ class WorkspaceBusy(Exception):
         )
         self.task_id = task_id
         self.holder_run = holder_run
+
+
+# P1 Task 2
+class PortsExhausted(WorkspaceBusy):
+    """Every port block of `Settings.port_range` is leased: the task waits
+    for one (the engine retries; a manual start is refused)."""
+
+    def __init__(self, task_id: str, leased: int, total: int) -> None:
+        super().__init__(task_id, None)
+        self.note = f"waiting for a free port block ({leased} of {total} leased)"
+        self.args = (self.note,)
+
+
+def lease_or_wait(core: Core, task_id: str, settings: Any) -> int:
+    """The task's port block base (leased now if it has none);
+    PortsExhausted when the range is full."""
+    with core.tx():
+        base = port_lease.lease_ports_tx(core.conn, task_id, settings)
+        leased = port_lease.leased_count(core.conn)
+    if base is None:
+        raise PortsExhausted(task_id, leased, port_lease.block_count(settings))
+    return base
+
+
+# end P1 Task 2
 
 
 class RuntimeUnavailable(Exception):
@@ -472,6 +504,16 @@ class RunManager:
             skills=eff.listed_skills if eff else snap.skills,
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
+            # P1 Task 1
+            env=workspace_env.identity_env(
+                workspace_env.identity_for(
+                    self.core,
+                    run.task_id,
+                    repo_root=repo.path,
+                    worktree=Path(run.worktree or ""),
+                )
+            ),
+            # end P1 Task 1
             tools=snap.tools,  # M4S Task 5
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies
@@ -667,6 +709,43 @@ class RunManager:
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
 
     # M4R Task 8
+    # P1 Task 3
+    async def _copy_for_manual_run(
+        self, task_id: str, repo: RepoConfig, path: Path, fresh: bool
+    ) -> None:
+        """The copy-list for a manual run's worktree: when it is new, or an
+        earlier copy of it failed (`workspace.copy_failed`), and no
+        `workspace.copied` event names it (a delivery's build worktree has
+        one)."""
+
+        def seen(kind: str) -> bool:
+            return (
+                self.core.conn.execute(
+                    "SELECT 1 FROM events WHERE subject_type = 'task'"
+                    " AND subject_id = ? AND kind = ?"
+                    " AND json_extract(data_json, '$.worktree') = ? LIMIT 1",
+                    (task_id, kind, str(path)),
+                ).fetchone()
+                is not None
+            )
+
+        if seen("workspace.copied") or not (fresh or seen("workspace.copy_failed")):
+            return
+        try:
+            copied = await asyncio.to_thread(
+                copy_workspace_files, repo.path, path, list(repo.workspace.copy)
+            )
+        except WorkspaceCopyError as exc:
+            self.core.record_task_event(
+                task_id, "workspace.copy_failed", worktree=str(path), reason=str(exc)
+            )
+            raise RuntimeUnavailable(str(exc)) from exc
+        self.core.record_task_event(
+            task_id, "workspace.copied", worktree=str(path), entries=copied
+        )
+
+    # end P1 Task 3
+
     async def _hook_refusal(self, run: Run) -> "hook_guard.GuardResult | None":
         """The worktree hook guard before a session reopens: the refused
         result when the run's cwd is its task's live build workspace and the
@@ -765,8 +844,10 @@ class RunManager:
         runtime: str | None = None,
         role: str | None = None,
         prompt: str | None = None,
+        account: str | None = None,  # P1 Task 7
     ) -> Run | None:
-        """Start a run now, or queue the task and return None (no capacity)."""
+        """Start a run now, or queue the task and return None (no capacity).
+        `account` (P1 Task 7): run only on that account, never another."""
         # M4 Task 8: a task its delivery workflow drives starts only through
         # its steps; refused before any claim, worktree or run.
         guard = self.workflow_guard
@@ -780,7 +861,13 @@ class RunManager:
                 "running in this daemon"
             )
         # end M4 Task 8
-        out = await self._start(task_id, runtime=runtime, role=role, prompt=prompt)
+        out = await self._start(
+            task_id,
+            runtime=runtime,
+            role=role,
+            prompt=prompt,
+            account=account,  # P1 Task 7
+        )
         return out if isinstance(out, Run) else None
 
     # M4 Task 8
@@ -869,6 +956,7 @@ class RunManager:
         role: str | None = None,
         prompt: str | None = None,
         launch: StepLaunch | None = None,  # M4 Task 8
+        account: str | None = None,  # P1 Task 7: pin the run to this account
     ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
@@ -916,12 +1004,24 @@ class RunManager:
                 if launch is not None
                 else snap.preferred_accounts
             )
+            excluded = launch.exclude_accounts if launch is not None else ()
+            # P1 Task 7: a pinned start excludes every other account
+            if account is not None:
+                excluded = (
+                    *excluded,
+                    *(
+                        s.alias
+                        for s in st.list_states(self.core)
+                        if s.alias != account
+                    ),
+                )
+            # end P1 Task 7
             selection = capacity.select_account(
                 self.core,
                 runtime,
                 preferred,
                 skip_percent=self.config.settings.usage_skip_percent,
-                exclude=launch.exclude_accounts if launch is not None else (),
+                exclude=excluded,
             )
             # end M4 Task 8
             account = selection.alias
@@ -955,12 +1055,24 @@ class RunManager:
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
             else:
+                # P1 Task 3: a manual run's new worktree gets the operator's
+                # copy-list (a delivery's build worktree gets it in
+                # AgentSteps.start).
+                fresh = not (
+                    self.config.settings.worktree_root / repo.alias / task.id
+                ).exists()
+                # P1 Task 2: a manual task gets its port block like a build.
+                lease_or_wait(self.core, task.id, self.config.settings)
+                # end P1 Task 2
                 path, branch = worktrees.ensure_worktree(
                     repo,
                     self.config.settings.worktree_root,
                     task.id,
                     git_config=git_config,  # M4S Task 13
                 )
+                if repo.workspace.copy:
+                    await self._copy_for_manual_run(task.id, repo, path, fresh)
+                # end P1 Task 3
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)
@@ -1184,7 +1296,9 @@ class RunManager:
                 # raises RuntimeUnavailable (parked below) when it can never
                 # run (no configured account, locked to another runtime).
                 try:
-                    out = await self._start(task.id)
+                    # final-fix 1: a queued backlog task keeps its pin
+                    pinned = self._pinned_account(task.id)
+                    out = await self._start(task.id, account=pinned)
                 except (
                     worktrees.WorktreeError,
                     persona_resolve.PersonaMismatch,
@@ -1222,10 +1336,91 @@ class RunManager:
                 if isinstance(out, _Waiting):
                     if out.cause == "slot":  # the daemon is full: keep order
                         break
+                    if pinned is not None:
+                        # final-fix 1: a pinned task waits for its own account
+                        # alone; it never holds back the runtime's other tasks
+                        skipped.add(task.id)
+                        continue
                     waiting.add(out.runtime)  # this runtime waits, others go on
                     continue
                 started.append(out)
+            try:
+                await self._provider_out(waiting)  # P1 Task 6
+            except Exception:
+                log.exception("provider-out check failed")
         return started
+
+    # P1 Task 6: "provider out" (roadmap 007b). A runtime is out while its
+    # queued tasks wait with every account unable to start and at least one
+    # cooling down (so there is a time to name). One notice per episode: the
+    # kv key `capacity.out.<runtime>` marks it, and is cleared once an account
+    # can start work again (or nothing waits).
+    OUT_SHOWN = 5
+
+    async def _provider_out(self, waiting: set[str]) -> None:
+        for runtime in self.runtimes:
+            key = f"capacity.out.{runtime}"
+            marked = self.core.get_kv(key) is not None
+            resumes = self._resume_time(runtime) if runtime in waiting else None
+            if resumes is not None:
+                if not marked:
+                    self.core.set_kv(key, st.utc_iso(self.core.clock()))
+                    await self._notify(
+                        "capacity_out",
+                        {"runtime": runtime, "text": self._out_text(runtime, resumes)},
+                    )
+                continue
+            if not marked:
+                continue
+            mine = [
+                t
+                for t in self.core.list_tasks(("queued",))
+                if self._queue_runtime(t) == runtime
+            ]
+            freed = capacity.select_account(
+                self.core,
+                runtime,
+                skip_percent=self.config.settings.usage_skip_percent,
+            ).alias
+            # Held behind another runtime's wait (the pump did not look at
+            # this one) with no free account and tasks left: still out.
+            if runtime not in waiting and mine and freed is None:
+                continue
+            self.core.set_kv(key, None)
+
+    def _resume_time(self, runtime: str) -> datetime | None:
+        """When the first cooling-down account of `runtime` can run again,
+        only if every enabled, usable account of it is cooling down (a usage
+        limit): an account that is busy, off or free means it is not out."""
+        now = self.core.clock()
+        ends = []
+        for a in capacity_view(self.core, now):
+            if a.runtime != runtime:
+                continue
+            state = st.get_state(self.core, a.alias)
+            if state.disabled or not state.usable:
+                continue  # switched off: not a limit, not capacity either
+            if a.cooldown_until is None:
+                return None  # busy or free: not out
+            ends.append(a.cooldown_until)
+        return min(ends) if ends else None
+
+    def _out_text(self, runtime: str, resumes: datetime) -> str:
+        at = resumes.astimezone(self.local_tz).strftime("%H:%M")
+        tasks = [
+            t
+            for t in self.core.list_tasks(("queued",))
+            if self._queue_runtime(t) == runtime
+        ]
+        shown = [f"{agent_title(t)} (resumes ~{at})" for t in tasks[: self.OUT_SHOWN]]
+        if len(tasks) > self.OUT_SHOWN:
+            shown.append(f"+{len(tasks) - self.OUT_SHOWN} more")
+        return (
+            f"{runtime.capitalize()} accounts are all at their limit. "
+            f"Waiting: {', '.join(shown)}"
+        )
+
+    # end P1 Task 6
 
     # --- RuntimeCallbacks ------------------------------------------------
 
@@ -1298,6 +1493,26 @@ class RunManager:
             self.core.record_event("run", run_id, event_kind, **data)
         except Exception:
             log.exception("could not record %s for %s", event_kind, run_id)
+            return
+        # P1 Task 5: a Claude rate-limit event is also a usage reading.
+        if event_kind == "run.runtime.rate_limit":
+            try:
+                self._record_claude_usage(run_id, data)
+            except Exception:
+                log.exception("could not record usage from %s", run_id)
+        # end P1 Task 5
+
+    # P1 Task 5
+    def _record_claude_usage(self, run_id: str, data: dict[str, Any]) -> None:
+        from switchboard.runtimes.claude_signals import windows_from_rate_limit
+
+        run = self.core.get_run(run_id)
+        if run.runtime != "claude" or not run.account:
+            return
+        if windows := windows_from_rate_limit(data):
+            st.merge_usage(self.core, run.account, windows)
+
+    # end P1 Task 5
 
     # end M4 Task 13a
 
@@ -1519,6 +1734,18 @@ class RunManager:
                 return
         elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
+        # P1 Task 6: a usage limit moves the run on by itself when another
+        # account can take it (a refused move falls back to the question).
+        if (
+            error_kind == "rate_limit"
+            and limit is not None
+            and self.config.settings.auto_move_on_limit
+            and run_id not in self._refused_kind
+            and (others := self._other_accounts(run, "rate_limit"))
+        ):
+            await self._auto_move(run, others[0])
+            return
+        # end P1 Task 6
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
@@ -2257,6 +2484,12 @@ class RunManager:
         a refused move's question (`move_kind`), else its own error_kind."""
         return str(body.get("move_kind") or body.get("error_kind") or "failure")
 
+    def _pinned_account(self, task_id: str) -> str | None:
+        """The account a spare-quota backlog task is pinned to, if any."""
+        from switchboard.jobs import backlog
+
+        return backlog.pinned_account(self.core, task_id)
+
     def _other_accounts(self, run: Run, error_kind: str) -> list[str]:
         """The accounts a run failing with `error_kind` could move to, in
         preference order (persona first, then least used): only for a rate
@@ -2265,6 +2498,9 @@ class RunManager:
         no other is under it (usage is a preference). Never raises: the
         failure question is raised either way."""
         if error_kind not in self.MOVE_KINDS or not run.account:
+            return []
+        # final-fix 1: a pinned (backlog) run never moves to another account
+        if self._pinned_account(run.task_id) is not None:
             return []
         try:
             selection = capacity.select_account(
@@ -2358,6 +2594,20 @@ class RunManager:
         never finished (the daemon stopped during it), else None: the run's
         latest answered failure question chose it, and no
         `run.account_switched` (nor a refusal) was written after the answer."""
+        # P1 Task 6: a Core move (no question) the daemon stopped during.
+        auto = self.core.conn.execute(
+            "SELECT id FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND kind IN ('run.auto_moved', 'run.account_switched',"
+            " 'run.account_switch_refused') ORDER BY id DESC LIMIT 1",
+            (run.id,),
+        ).fetchone()
+        if auto is not None:
+            last = self.core.conn.execute(
+                "SELECT kind FROM events WHERE id = ?", (auto["id"],)
+            ).fetchone()
+            if last["kind"] == "run.auto_moved":
+                return "rate_limit"
+        # end P1 Task 6
         row = self.core.conn.execute(
             "SELECT q.body_json, q.answer_json, e.id AS answered FROM questions q"
             " JOIN events e ON e.subject_type = 'question' AND e.subject_id = q.id"
@@ -2396,6 +2646,46 @@ class RunManager:
             await self._deliver(self.core.get_run(run_id), text, mode)
 
     # end M3c Task 7 fixes
+
+    # P1 Task 6
+    async def _auto_move(self, run: Run, target: str) -> None:
+        """Core's own "retry on another account" for a usage limit: no
+        question is raised and nobody answered, so the move is made with an
+        in-memory answer (`answered_by` "core", never stored: no reader of
+        `answered_by` sees a Core move as the operator's)."""
+        await self.runtimes[run.runtime].close(run.id)
+        if (pending := self.core.pending_question_for(run.id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        if run.status != "running":
+            self.core.set_run_status(run.id, "running")
+        run = self.core.get_run(run.id)
+        self.core.record_event(
+            "run",
+            run.id,
+            "run.auto_moved",
+            task_id=run.task_id,
+            from_account=run.account,
+            to_account=target,
+            reason="rate_limit",
+        )
+        move = Question(
+            id="",
+            run_id=run.id,
+            kind="failure",
+            body={"error_kind": "rate_limit"},
+            status="answered",
+            answer={"action": "retry_other_account", "account": target},
+            answered_by="core",
+            answered_via="core",
+            answered_at=self.core.now(),
+            created_at=self.core.now(),
+        )
+        await self._retry_other_account(run, move)
+
+    # end P1 Task 6
 
     async def _retry_other_account(self, run: Run, q: Question) -> None:
         kind = self._move_kind(q.body)  # M3c final fixes
@@ -2614,6 +2904,7 @@ class RunManager:
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
+        kept_workspace = False  # P1 Task 2
         if task.worktree:
             # M3c Task 9 fixes: a repo gone from the list (restart after a
             # hand edit) leaves its worktree in place; the task still closes.
@@ -2642,8 +2933,34 @@ class RunManager:
                 if guarded and before is not None:
                     await before(task, Path(task.worktree))
                 # end M4R Task 11
-                worktrees.release_worktree(repo, Path(task.worktree))
+                # P1 Task 2: a worktree that will not go (a crash, a failing
+                # git) no longer keeps the task open: it closes with the lease
+                # kept, and the startup sweep removes both.
+                try:
+                    worktrees.release_worktree(repo, Path(task.worktree))
+                except Exception:
+                    log.exception(
+                        "task %s: removing worktree %s failed; the"
+                        " periodic sweep retries",
+                        task_id,
+                        task.worktree,
+                    )
+                    kept_workspace = True
+                    self.core.record_event(
+                        "task",
+                        task_id,
+                        "workspace.kept",
+                        task_id=task_id,
+                        reason="removing the worktree failed; the periodic"
+                        " sweep retries",
+                    )
+                # end P1 Task 2
             # end M3c Task 9 fixes
+        # P1 Task 2: after before_remove, the port block is free again.
+        if not kept_workspace:
+            with self.core.tx():
+                port_lease.free_ports_tx(self.core.conn, task_id)
+        # end P1 Task 2
         # M4 Task 8: the workflow closes with its task (and releases its
         # workspaces); a failure there never undoes the close.
         closed = self.core.set_task_status(task_id, status)

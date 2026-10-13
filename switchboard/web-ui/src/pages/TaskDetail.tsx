@@ -159,6 +159,11 @@ export function TaskDetail() {
         <TaskHealthCard taskId={t.id} />
         {/* end M4R Task 13 */}
         <SavedPlan taskId={t.id} /> {/* keep-plans */}
+        {/* P1 Task 10 */}
+        <p>
+          <Link to={`/tasks/${t.id}/report`}>Work report</Link>
+        </p>
+        {/* end P1 Task 10 */}
         {delivery && <WorkflowTimeline task={t} delivery={delivery} />}
         {/* M4b final fix 8: a stack task's steps and its running review. */}
         {t.stack_review_id && <StackSteps reviewId={t.stack_review_id} />}

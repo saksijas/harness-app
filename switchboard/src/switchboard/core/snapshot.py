@@ -1,10 +1,12 @@
 """Read-only status snapshot shared by /status and the orchestrator."""
 
 from collections.abc import Container, Iterable  # M4S final fix C2
-from datetime import timedelta  # M4b Task 13
+from datetime import datetime, timedelta  # M4b Task 13; P1 Task 5
 from typing import Any
 
 from switchboard.core import persona_store
+from switchboard.core.capacity import USAGE_FRESH  # P1 Task 5
+from switchboard.core.capacity_view import capacity_dicts  # P1 Task 5
 from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.service import Core
@@ -170,6 +172,9 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         **_deliveries(core, pending),  # M4 Task 16
         "linear": _linear(core),  # M4L Task 10
         **_stack_reviews(core),  # M4b Task 13
+        # P1 Task 5
+        "accounts": capacity_dicts(core, core.clock()),
+        # end P1 Task 5
     }
 
 
@@ -370,6 +375,48 @@ def _more(total: int, shown: int) -> str:
     return f" +{total - shown} more" if total > shown else ""
 
 
+# P1 Task 5
+def _age(seconds: int) -> str:
+    return f"{seconds // 60}m" if seconds < 3600 else f"{seconds // 3600}h"
+
+
+def _window_text(w: dict[str, Any]) -> str:
+    age = w.get("age_s")
+    if age is not None and age > USAGE_FRESH.total_seconds():
+        return f"{w['kind']} stale {_age(age)}"  # an old window shows no percent
+    when = datetime.fromisoformat(w["resets_at"]) if w["resets_at"] else None
+    pct = "?" if w["used_percent"] is None else f"{w['used_percent']}%"
+    if when is None:
+        return f"{w['kind']} {pct}"
+    # a session resets today (a time), a longer window on a day (its weekday)
+    at = f"resets {when:%H:%M}" if w["kind"] == "session" else f"{when:%a}"
+    return f"{w['kind']} {pct} ({at})"
+
+
+def account_line(a: dict[str, Any]) -> str:
+    """`claude-a · session 42% (resets 14:00) · weekly 61% (Mon) · 3m old`.
+    A window older than USAGE_FRESH shows `stale 7h` instead of its percent;
+    the trailing age is the oldest fresh window's."""
+    parts = [a["alias"]]
+    if a["state"] not in ("ready", "not checked"):  # only what blocks it
+        parts.append(a["state"])
+    if a["usage_age_s"] is None or not a["windows"]:
+        parts.append("no usage yet")
+        return " · ".join(parts)
+    parts += [_window_text(w) for w in a["windows"]]
+    fresh = [
+        w["age_s"]
+        for w in a["windows"]
+        if w.get("age_s") is not None and w["age_s"] <= USAGE_FRESH.total_seconds()
+    ]
+    if fresh:
+        parts.append(f"{_age(max(fresh))} old")
+    return " · ".join(parts)
+
+
+# end P1 Task 5
+
+
 def format_status(snapshot: dict[str, Any]) -> str:
     runs, queue = snapshot["runs"], snapshot["queue"]
     runs_total = snapshot.get("runs_total", len(runs))
@@ -400,4 +447,8 @@ def format_status(snapshot: dict[str, Any]) -> str:
     if pending:
         lines.append(f"Pending questions: {pending} (/inbox)")
     text = "\n".join(lines) or "Nothing running, queue empty, no pending questions."
+    # P1 Task 5: the accounts follow; they do not defeat the fallback above.
+    if accounts := snapshot.get("accounts", []):
+        text += "\n" + "\n".join(account_line(a) for a in accounts)
+    # end P1 Task 5
     return truncate(text, "(see the web page)")

@@ -1,0 +1,85 @@
+{
+  "worlds": {
+    "busy_not_out": [
+      {
+        "notices": 0,
+        "runs_on_b": 1,
+        "step": "5 a busy account is not a provider-out"
+      }
+    ],
+    "limit_moves": [
+      {
+        "after": {
+          "account": "claude-b",
+          "status": "running"
+        },
+        "auto_moved": [
+          {
+            "from_account": "claude-a",
+            "reason": "rate_limit",
+            "task_id": "t1",
+            "to_account": "claude-b"
+          }
+        ],
+        "first_account": "claude-a",
+        "questions": [],
+        "step": "1 a usage limit moves the build on, no question",
+        "switched": [
+          {
+            "from": "claude-a",
+            "mode": "session_copy",
+            "to": "claude-b"
+          }
+        ]
+      }
+    ],
+    "off_asks": [
+      {
+        "account": {
+          "account": "claude-a",
+          "status": "waiting"
+        },
+        "actions": [
+          "retry",
+          "requeue",
+          "stop",
+          "retry_other_account"
+        ],
+        "other_accounts": [
+          "claude-b"
+        ],
+        "step": "3 with auto_move_on_limit off today's question appears"
+      }
+    ],
+    "provider_out": [
+      {
+        "after_ticks": 1,
+        "first": [
+          "Claude accounts are all at their limit. Waiting: Fix the login form (resumes ~11:00), Tidy the imports (resumes ~11:00)"
+        ],
+        "key_while_out": true,
+        "second": [
+          "Claude accounts are all at their limit. Waiting: Write the docs (resumes ~17:14)"
+        ],
+        "step": "4 one provider-out notice per episode",
+        "total": 2
+      }
+    ],
+    "review_stays": [
+      {
+        "actions": [
+          "retry",
+          "stop"
+        ],
+        "builder": "claude-a",
+        "reviewer": "claude-b",
+        "run": {
+          "account": "claude-b",
+          "status": "waiting"
+        },
+        "step": "2 a review never moves onto its builder's account",
+        "task": "t1"
+      }
+    ]
+  }
+}

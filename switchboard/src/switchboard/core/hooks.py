@@ -58,6 +58,7 @@ from switchboard.config import (
     RepoConfig,
     WorkspaceHook,
 )
+from switchboard.core import workspace_env  # P1 Task 1
 from switchboard.core.models import Task, agent_title
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
@@ -142,13 +143,26 @@ def _ran(timed_out: bool, exit_code: int | None) -> HookResult:
 
 
 def hook_command(
-    hook: WorkspaceHook, *, task_id: str, repo: str
+    hook: WorkspaceHook,
+    *,
+    task_id: str,
+    repo: str,
+    identity: workspace_env.WorkspaceIdentity | None = None,  # P1 Task 1
 ) -> validation.CommandSpec:
     """The CommandSpec a check runner runs for `hook`: never networked, its
-    phase deciding the wrapper mode (`before_publish`: a check checkout)."""
+    phase deciding the wrapper mode (`before_publish`: a check checkout).
+    P1 Task 1: with an `identity`, its variables (SB_RUN_SLUG, SB_WORKTREE,
+    ...) follow the SB_* ones in the argv prefix."""
+    # P1 Task 1
+    ident_prefix = (
+        workspace_env.identity_argv_prefix(workspace_env.identity_env(identity))
+        if identity is not None
+        else []
+    )
+    # end P1 Task 1
     return validation.CommandSpec(
         name=hook.name,
-        argv=(*HOOK_PREFIX, hook.phase, task_id, repo, *hook.run),
+        argv=(*HOOK_PREFIX, hook.phase, task_id, repo, *ident_prefix, *hook.run),
         cwd=hook.cwd,
         timeout=hook.timeout_seconds,
         required=hook.is_fatal,
@@ -305,7 +319,15 @@ class WorkspaceHookRunner:
         workspace_id: str | None,
     ) -> HookOutcome:
         hr_id = new_id("hr")
-        spec = hook_command(hook, task_id=task_id, repo=repo)
+        # P1 Task 1
+        identity = workspace_env.identity_for(
+            self.core,
+            task_id,
+            repo_root=self.config.repo(repo).path,
+            worktree=workspace,
+        )
+        spec = hook_command(hook, task_id=task_id, repo=repo, identity=identity)
+        # end P1 Task 1
         started_at = self.core.now()
         t0 = self.monotonic()
         # The validation preflight: the sandbox proves it works (server: the

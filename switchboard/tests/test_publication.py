@@ -141,7 +141,10 @@ async def test_publishes_exactly_the_bound_sha(world, monkeypatch):
     assert not p.worktree.exists()
     assert _clone_branch(world, p.branch) == moved  # the branch is kept
     url = "https://github.com/octo/app/pull/1"
-    assert world.telegram_notices == [f"PR opened: Add a health endpoint {url}"]
+    # P1 Task 10: the agent title, a one-line summary, then the link
+    [notice] = world.telegram_notices
+    assert notice.startswith("PR opened: Add a health endpoint. ")
+    assert notice.endswith(f" {url}")
 
     ops = _ops(world, p.wf_id)
     assert ops["push"].state == "succeeded" and ops["push"].attempts == 1

@@ -56,6 +56,11 @@ from switchboard.activity import redact
 from switchboard.config import Config, ValidationCommand, ValidationConfig
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
+from switchboard.core.workspace_env import (  # P1 Task 1
+    WorkspaceIdentity,
+    identity_argv_prefix,
+    identity_env,
+)
 
 OUTPUT_LOG_CAP = 5 * 1024 * 1024
 TAIL_LINES = 200
@@ -243,11 +248,34 @@ class CommandSpec:
     # root, offline, with the same profile and masks.
     mode: Literal["check", "hook"] = "check"
     # end M4R Task 7
+    # P1 Task 1: the run identity prefix (core/workspace_env). Kept apart
+    # from `argv` so receipts and the PR table record the configured command,
+    # not a per-attempt checkout path; runners launch `launch_argv`.
+    env_prefix: tuple[str, ...] = ()
+
+    @property
+    def launch_argv(self) -> tuple[str, ...]:
+        return (*self.env_prefix, *self.argv)
+
+    # end P1 Task 1
 
     @classmethod
     def from_config(
-        cls, cmd: ValidationCommand, validation: ValidationConfig
+        cls,
+        cmd: ValidationCommand,
+        validation: ValidationConfig,
+        identity: "WorkspaceIdentity | None" = None,  # P1 Task 1
     ) -> "CommandSpec":
+        """P1 Task 1: with an `identity`, the command gets the run identity
+        variables; its SB_WORKTREE is the CHECK CHECKOUT the command runs in
+        (not the task's build worktree)."""
+        # P1 Task 1
+        prefix = (
+            tuple(identity_argv_prefix(identity_env(identity)))
+            if identity is not None
+            else ()
+        )
+        # end P1 Task 1
         return cls(
             cmd.name,
             tuple(cmd.run),
@@ -257,6 +285,7 @@ class CommandSpec:
             cmd.network,
             validation.macos_network,
             validation.linux_network,
+            env_prefix=prefix,  # P1 Task 1
         )
 
 
@@ -428,7 +457,7 @@ class SandboxCheckRunner:
                 str(cmd.timeout),
                 "0",  # M4S Task 9: always offline (was: 1 for network: true)
                 "--",
-                *(("/bin/true",) if preflight else cmd.argv),
+                *(("/bin/true",) if preflight else cmd.launch_argv),  # P1 Task 1
             ]
             return Launch(argv, {"PATH": SERVER_PATH, "LANG": "C.UTF-8"}, checkout)
         real, workdir = _checkout_paths(checkout, cmd.cwd)
@@ -440,7 +469,11 @@ class SandboxCheckRunner:
             "TMPDIR": str(real / ".switchboard" / "tmp"),
         }
         true = "/bin/true" if self.mode == "linux" else "/usr/bin/true"  # macOS
-        inner = [true] if preflight else ["/bin/sh", "-c", SCRATCH_SH, "sh", *cmd.argv]
+        inner = (  # P1 Task 1: launch_argv (was: cmd.argv)
+            [true]
+            if preflight
+            else ["/bin/sh", "-c", SCRATCH_SH, "sh", *cmd.launch_argv]
+        )
         deny = macos_deny_read(self.config)
         if self.mode == "linux":
             return Launch(
@@ -807,12 +840,16 @@ async def run_validation(
     attempt: int,
     log_dir: Path,
     monotonic: Callable[[], float] = time.monotonic,
+    identity: WorkspaceIdentity | None = None,  # P1 Task 1
 ) -> Outcome:
     """Run every command of `validation` against the checkout and record the
     validation, its receipts and their events. Logs go to
-    `<log_dir>/<validation id>/<seq>.log`."""
+    `<log_dir>/<validation id>/<seq>.log`. P1 Task 1: an `identity` (its
+    worktree the `checkout`) gives every command the run identity env."""
     cfg_digest = config_digest(validation)
-    specs = [CommandSpec.from_config(c, validation) for c in validation.commands]
+    specs = [  # P1 Task 1: identity
+        CommandSpec.from_config(c, validation, identity) for c in validation.commands
+    ]
     described = runner.describe()
     va_id = new_id("va")
     with core.tx():

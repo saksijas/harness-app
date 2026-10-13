@@ -98,7 +98,7 @@ def test_m5_capacity_wait_writes_no_save(tmp_path, monkeypatch):
         assert parked["interrupt"]["step_id"] == review["id"]
         assert parked["interrupt"]["run_id"] is None
         assert [q for q in m5.question_rows(w, wf) if q[1] == "failure"] == []
-        assert len(w.telegram.sent) == 1  # the plan gate only
+        assert len(w.telegram.sent) == 2  # the plan gate, the provider-out notice
         before = {
             "saves": m5.save_counts(w, wf),
             "footprint": _footprint(w),
@@ -146,7 +146,7 @@ def test_m5_capacity_wait_writes_no_save(tmp_path, monkeypatch):
         assert detail["delivery"]["waiting_reason"] == reason
         assert w.step("review", "waiting_capacity") is not None
         assert w.fake("codex").started == [] and w.run_of(review) is None
-        assert len(w.telegram.sent) == 1
+        assert len(w.telegram.sent) == 2  # P1 Task 6: still the one notice
         assert [q for q in m5.question_rows(w, wf) if q[1] == "failure"] == []
         w.record(
             "2 three simulated hours of ten-minute ticks: nothing written",

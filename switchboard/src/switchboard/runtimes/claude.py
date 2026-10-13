@@ -398,6 +398,7 @@ class ClaudeRuntime:
                 worktrees.readonly_git_env, spec.git_dir, spec.cwd
             )
             isolation["env"] = {**isolation["env"], **git_env}
+        isolation["env"] = {**isolation["env"], **spec.env}  # P1 Task 1
         # Persona (M3b): role text appended to Claude Code's own prompt,
         # effort, and operator plugins (each becomes --plugin-dir). Every new
         # session gets the claude_code preset: system_prompt=None makes the

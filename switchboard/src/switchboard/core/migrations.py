@@ -437,6 +437,34 @@ MIGRATIONS: list[Migration] = [
         ("ALTER TABLE messages ADD COLUMN kind TEXT",),
     ),
     # end repolish Task 18
+    # P1 Task 7: the spare-quota backlog (sb/jobs/backlog.py). Version 13 is
+    # reserved for this task; Task 9 takes 14, Task 2 takes 15.
+    (
+        13,
+        (
+            "CREATE TABLE backlog ("
+            " id TEXT PRIMARY KEY, position INTEGER NOT NULL,"
+            " repo TEXT NOT NULL, persona TEXT NOT NULL, prompt TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, task_id TEXT, finished_at TEXT)",
+        ),
+    ),
+    # end P1 Task 7
+    # P1 Task 9: the digest reads workflows by recency (work report, 001a).
+    (
+        14,
+        ("CREATE INDEX IF NOT EXISTS workflows_updated_at ON workflows(updated_at)",),
+    ),
+    # end P1 Task 9
+    # P1 Task 2: per-task port blocks (core/port_lease.py).
+    (
+        15,
+        (
+            "CREATE TABLE port_leases ("
+            " task_id TEXT PRIMARY KEY, base INTEGER NOT NULL UNIQUE,"
+            " leased_at TEXT NOT NULL)",
+        ),
+    ),
+    # end P1 Task 2
 ]
 
 

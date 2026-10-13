@@ -426,7 +426,7 @@
         "https://box.ts.net/app/tasks/t1/plan"
       ],
       [
-        "PR opened: make queueing a locked task a 409 in app https://github.com/octo/app/pull/1",
+        "PR opened: make queueing a locked task a 409 in app. 1 check(s) passed, review: approved (0) after 1 correction(s). https://github.com/octo/app/pull/1",
         "https://github.com/octo/app/pull/1"
       ]
     ],

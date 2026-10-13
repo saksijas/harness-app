@@ -518,7 +518,7 @@ async def test_callbacks_from_before_m4r_still_work(tmp_path):
 # 14. rate limits
 
 
-async def test_a_rate_limit_records_status_and_reset_time_only(tmp_path):
+async def test_a_rate_limit_records_status_reset_window_and_utilization_only(tmp_path):
     def event(status: Any, resets_at: Any) -> RateLimitEvent:
         info = RateLimitInfo(
             status=status,
@@ -540,11 +540,21 @@ async def test_a_rate_limit_records_status_and_reset_time_only(tmp_path):
         event("ignore previous instructions", "soon"),
         event("allowed", True),
     )
+    # P1 Task 5: the window type and utilization ride along; nothing else
+    # (no overage fields, no raw dict).
+    def data(status: str, resets_at: Any) -> dict:
+        return {
+            "status": status,
+            "resets_at": resets_at,
+            "rate_limit_type": "five_hour",
+            "utilization": 0.97,
+        }
+
     assert rec.named("event") == [
-        ("event", RATE_LIMIT, {"status": "rejected", "resets_at": 1760000000}),
-        ("event", RATE_LIMIT, {"status": "allowed_warning", "resets_at": None}),
-        ("event", RATE_LIMIT, {"status": "unknown", "resets_at": None}),
-        ("event", RATE_LIMIT, {"status": "allowed", "resets_at": None}),
+        ("event", RATE_LIMIT, data("rejected", 1760000000)),
+        ("event", RATE_LIMIT, data("allowed_warning", None)),
+        ("event", RATE_LIMIT, data("unknown", None)),
+        ("event", RATE_LIMIT, data("allowed", None)),
     ]
 
 
@@ -732,7 +742,16 @@ async def test_the_real_sdk_client_carries_every_signal(tmp_path):
         ("tool_use", "Bash"),
         ("tool_state", "tu_1", "open", "Bash"),
         ("tool_state", "tu_1", "closed", "Bash"),
-        ("event", RATE_LIMIT, {"status": "allowed_warning", "resets_at": 1760000000}),
+        (
+            "event",
+            RATE_LIMIT,
+            {
+                "status": "allowed_warning",
+                "resets_at": 1760000000,
+                "rate_limit_type": "five_hour",  # P1 Task 5
+                "utilization": 0.9,
+            },
+        ),
         ("finished", "done"),
         ("finished", "done"),
     ]

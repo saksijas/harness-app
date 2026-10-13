@@ -308,8 +308,26 @@ class AccountOut(BaseModel):
     # end M3c Task 10
 
 
+# P1 Task 5: the one capacity view (core/capacity_view.py).
+class CapacityWindowOut(UsageOut):
+    age_s: int | None = None  # seconds since this window was measured
+
+
+class AccountCapacityOut(BaseModel):
+    alias: str
+    runtime: str
+    state: str
+    windows: list[CapacityWindowOut]
+    usage_age_s: int | None  # seconds since the usage reading; None: none yet
+    cooldown_until: str | None  # UTC ISO, only while in the future
+
+
+# end P1 Task 5
+
+
 class CapacityOut(BaseModel):
     accounts: list[AccountOut]
+    capacity: list[AccountCapacityOut] = []  # P1 Task 5
     max_concurrent_runs: int
     active_runs: int
     # orchestrator failover: the account the orchestrator uses now (None

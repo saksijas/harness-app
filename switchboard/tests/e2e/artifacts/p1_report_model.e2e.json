@@ -1,0 +1,422 @@
+{
+  "worlds": {
+    "blocked": [
+      {
+        "report": {
+          "blocked": [
+            "A plan is ready for your approval (/questions/q1)"
+          ],
+          "checks_failed": 0,
+          "checks_passed": 0,
+          "commit_range": null,
+          "commits": 0,
+          "corrections": 0,
+          "cost_usd": null,
+          "failed": false,
+          "issues": [],
+          "pr_state": null,
+          "pr_url": null,
+          "status": "waiting_operator",
+          "steps": [
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan_gate",
+              "usual_seconds": null
+            }
+          ],
+          "task_id": "t1",
+          "title": "Needs a plan nod",
+          "verdicts": [],
+          "wall_seconds": 0
+        },
+        "step": "plan gate"
+      },
+      {
+        "report": {
+          "blocked": [
+            "Which queue name? (/questions/q2)"
+          ],
+          "checks_failed": 0,
+          "checks_passed": 0,
+          "commit_range": null,
+          "commits": 0,
+          "corrections": 0,
+          "cost_usd": null,
+          "failed": false,
+          "issues": [],
+          "pr_state": null,
+          "pr_url": null,
+          "status": "active",
+          "steps": [
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan_gate",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "build",
+              "usual_seconds": null
+            }
+          ],
+          "task_id": "t1",
+          "title": "Needs a plan nod",
+          "verdicts": [],
+          "wall_seconds": 0
+        },
+        "step": "build question"
+      }
+    ],
+    "completed": [
+      {
+        "report": {
+          "blocked": [],
+          "checks_failed": 0,
+          "checks_passed": 1,
+          "commit_range": "e324c98..2323c7f",
+          "commits": 1,
+          "corrections": 0,
+          "cost_usd": null,
+          "failed": false,
+          "issues": [],
+          "pr_state": "open",
+          "pr_url": "https://github.com/octo/app/pull/1",
+          "status": "delivered",
+          "steps": [
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan_gate",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "build",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "freeze",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "validate",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "review",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "publish",
+              "usual_seconds": null
+            }
+          ],
+          "task_id": "t1",
+          "title": "Queue answers 409",
+          "verdicts": [
+            [
+              "approved",
+              0
+            ]
+          ],
+          "wall_seconds": 0
+        },
+        "step": "completed delivery"
+      }
+    ],
+    "digest": [
+      {
+        "buckets": {
+          "blocked": [
+            "1"
+          ],
+          "delivered": [
+            "1"
+          ],
+          "failed": [
+            "1"
+          ],
+          "in_progress": [
+            "1"
+          ]
+        },
+        "digest": {
+          "blocked": [
+            {
+              "blocked": [
+                "A plan is ready for your approval (/questions/q1)"
+              ],
+              "checks_failed": 0,
+              "checks_passed": 0,
+              "commit_range": null,
+              "commits": 0,
+              "corrections": 0,
+              "cost_usd": null,
+              "failed": false,
+              "issues": [],
+              "pr_state": null,
+              "pr_url": null,
+              "status": "waiting_operator",
+              "steps": [
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "plan",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 300,
+                  "slow": false,
+                  "step": "plan_gate",
+                  "usual_seconds": null
+                }
+              ],
+              "task_id": "t3",
+              "title": "Waiting on you",
+              "verdicts": [],
+              "wall_seconds": 300
+            }
+          ],
+          "delivered": [
+            {
+              "blocked": [],
+              "checks_failed": 0,
+              "checks_passed": 1,
+              "commit_range": "e324c98..2323c7f",
+              "commits": 1,
+              "corrections": 0,
+              "cost_usd": null,
+              "failed": false,
+              "issues": [],
+              "pr_state": "open",
+              "pr_url": "https://github.com/octo/app/pull/1",
+              "status": "delivered",
+              "steps": [
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "plan",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "plan_gate",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "build",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "freeze",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "validate",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "review",
+                  "usual_seconds": null
+                },
+                {
+                  "causes": [],
+                  "seconds": 0,
+                  "slow": false,
+                  "step": "publish",
+                  "usual_seconds": null
+                }
+              ],
+              "task_id": "t1",
+              "title": "Delivered one",
+              "verdicts": [
+                [
+                  "approved",
+                  0
+                ]
+              ],
+              "wall_seconds": 0
+            }
+          ],
+          "failed": [
+            {
+              "blocked": [
+                "Stopped after an error (/questions/q2)"
+              ],
+              "checks_failed": 0,
+              "checks_passed": 0,
+              "commit_range": null,
+              "commits": 0,
+              "corrections": 0,
+              "cost_usd": null,
+              "failed": true,
+              "issues": [],
+              "pr_state": null,
+              "pr_url": null,
+              "status": "active",
+              "steps": [
+                {
+                  "causes": [],
+                  "seconds": 300,
+                  "slow": false,
+                  "step": "plan",
+                  "usual_seconds": null
+                }
+              ],
+              "task_id": "t4",
+              "title": "Went wrong",
+              "verdicts": [],
+              "wall_seconds": 300
+            }
+          ],
+          "in_progress": [
+            {
+              "blocked": [],
+              "checks_failed": 0,
+              "checks_passed": 0,
+              "commit_range": null,
+              "commits": 0,
+              "corrections": 0,
+              "cost_usd": null,
+              "failed": false,
+              "issues": [],
+              "pr_state": null,
+              "pr_url": null,
+              "status": "active",
+              "steps": [
+                {
+                  "causes": [],
+                  "seconds": 300,
+                  "slow": false,
+                  "step": "plan",
+                  "usual_seconds": null
+                }
+              ],
+              "task_id": "t2",
+              "title": "Still going",
+              "verdicts": [],
+              "wall_seconds": 300
+            }
+          ],
+          "since": "2026-10-05 09:00:00+00:00",
+          "until": "2026-10-05 09:10:00+00:00"
+        },
+        "step": "digest"
+      }
+    ],
+    "slow": [
+      {
+        "report": {
+          "blocked": [],
+          "checks_failed": 0,
+          "checks_passed": 0,
+          "commit_range": null,
+          "commits": 0,
+          "corrections": 0,
+          "cost_usd": null,
+          "failed": false,
+          "issues": [],
+          "pr_state": null,
+          "pr_url": null,
+          "status": "active",
+          "steps": [
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan",
+              "usual_seconds": null
+            },
+            {
+              "causes": [],
+              "seconds": 0,
+              "slow": false,
+              "step": "plan_gate",
+              "usual_seconds": null
+            },
+            {
+              "causes": [
+                "waiting for capacity (claude-d, until 2026-10-05 09:40 UTC)"
+              ],
+              "seconds": 2460,
+              "slow": true,
+              "step": "build",
+              "usual_seconds": null
+            }
+          ],
+          "task_id": "t1",
+          "title": "Slow build",
+          "verdicts": [],
+          "wall_seconds": 2460
+        },
+        "step": "slow build"
+      }
+    ],
+    "title": [
+      {
+        "linear": "Linear issue ENG-7",
+        "plain": "alert(2)Fix docs",
+        "step": "titles"
+      }
+    ]
+  }
+}

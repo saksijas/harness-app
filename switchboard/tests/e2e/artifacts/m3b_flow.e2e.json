@@ -209,6 +209,7 @@
     "status": 201,
     "step": "6 review runs on codex, read-only",
     "thread_env_pin": [
+      "COMPOSE_PROJECT_NAME",
       "GIT_COMMON_DIR",
       "GIT_CONFIG_COUNT",
       "GIT_CONFIG_GLOBAL",
@@ -232,7 +233,12 @@
       "GIT_NO_REPLACE_OBJECTS",
       "GIT_OPTIONAL_LOCKS",
       "GIT_PAGER",
-      "GIT_WORK_TREE"
+      "GIT_WORK_TREE",
+      "SB_DB_NAME",
+      "SB_PORT_BASE",
+      "SB_REPO_ROOT",
+      "SB_RUN_SLUG",
+      "SB_WORKTREE"
     ],
     "thread_env_policy_keys": [
       "set"
