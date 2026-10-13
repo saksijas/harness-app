@@ -119,17 +119,41 @@ def test_monthly_job_sends_one_note(tmp_path, monkeypatch):
         w.clock.advance(timedelta(days=29))
         w.tick(minutes=1)
         assert len(notes()) == 1, "not due before 30 days"
+        stamp = w.call(w.core.get_kv, "jobs.cache_ttl.last_run")
         w.clock.advance(timedelta(days=1))
         w.tick(minutes=1)
-        # the fixtures are older than 14 days by now: the second note is empty
-        w.wait(lambda: len(notes()) == 2, "the second note")
+        # the fixtures are older than 14 days by now: 0 calls, so no note
+        w.wait(
+            lambda: w.call(w.core.get_kv, "jobs.cache_ttl.last_run") != stamp,
+            "the second run",
+        )
+        assert len(notes()) == 1, "an empty analysis sends nothing"
         w.record(
-            "5 one note at the first tick, none before 30 days, one at 30",
+            "5 one note at the first tick, none before 30 days, none when empty",
             first=first.splitlines(),
-            second=notes()[1].splitlines(),
+            notes=len(notes()),
             last_run=w.call(w.core.get_kv, "jobs.cache_ttl.last_run"),
             started=T0.isoformat(),
         )
         write_world_artifact(w, ARTIFACT, "job")
+    finally:
+        w.stop()
+
+
+def test_monthly_job_without_transcripts_is_silent(tmp_path, monkeypatch):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.tick(minutes=1)
+        w.wait(
+            lambda: w.call(w.core.get_kv, "jobs.cache_ttl.last_run"),
+            "the job to run",
+        )
+        assert not [m for m in w.telegram.sent if "Prompt-cache" in m["text"]]
+        w.record(
+            "6 no transcripts: no note, the run is still stamped",
+            stamped=w.call(w.core.get_kv, "jobs.cache_ttl.last_run") is not None,
+        )
+        write_world_artifact(w, ARTIFACT, "empty")
     finally:
         w.stop()
