@@ -81,6 +81,11 @@ def _delivery_waiting(core: Core) -> bool:
     return queued is not None or waiting is not None
 
 
+# P5a Task 6: the UX reviewer's gate asks the same question.
+delivery_waiting = _delivery_waiting
+# end P5a Task 6
+
+
 def _persona(core: Core, name: str) -> Any:
     if name == backlog.DEFAULT_PERSONA:
         return None

@@ -1,0 +1,18 @@
+[
+  {
+    "pattern": {
+      "occurrences": 3,
+      "session_ids": [
+        "a1aaaaaa",
+        "a1bbbbbb",
+        "a1cccccc"
+      ],
+      "sessions": 3,
+      "shape": "docs/guide.md",
+      "tokens": 3900,
+      "type": "first_read",
+      "usd": 0.0027
+    },
+    "step": "1 three subagent sessions, three ids"
+  }
+]
