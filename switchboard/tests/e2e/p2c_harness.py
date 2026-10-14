@@ -6,8 +6,8 @@ dir and config) plus what the helper scenarios need:
 - `request(run_id, kind, brief)`: a worker's `request_agent` call through
   Core's handler (the runtime callback), its answer; `request_task` the
   same call left open (an asyncio.Task); `hold_helpers()` keeps every new
-  request open (nothing decides it: the stand-in for a helper still at
-  work) until `resolve(id, text)`;
+  request at work (`running`, the stand-in for a started helper) until
+  `resolve(id, text)`; `skip_dispatch()` leaves it undispatched;
 - `helpers()`: the `helper_requests` rows, in creation order;
 - `script_helper(kind, final_text)`: the scripted runtime answer for the next
   child run of that kind (consumed from Task 3 on);
@@ -52,13 +52,25 @@ class HelperWorld(M4RWorld):
         return self.call(task.result)
 
     def hold_helpers(self) -> None:
-        """New requests stay open: Core's dispatch does nothing (this
-        daemon only; a restart builds a new manager)."""
+        """New requests are dispatched and stay at work: Core's dispatch only
+        moves the row to `running` (the stand-in for Task 3's started
+        helper; this daemon only, a restart builds a new manager)."""
+        from switchboard.helpers import store as helper_store
 
         async def held(helper_id: str) -> None:
-            return None
+            with self.core.tx() as conn:
+                helper_store.set_state_tx(conn, helper_id, "running", now=self.clock())
 
         self.manager._dispatch_helper = held  # type: ignore[method-assign]
+
+    def skip_dispatch(self) -> None:
+        """New requests are never dispatched: the daemon dies between
+        `request_helper` and the dispatch (the row stays `requested`)."""
+
+        async def never(helper_id: str) -> None:
+            return None
+
+        self.manager._dispatch_helper = never  # type: ignore[method-assign]
 
     def resolve(self, helper_id: str, text: str) -> bool:
         return self.call(self.manager.resolve_helper, helper_id, text)

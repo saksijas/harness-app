@@ -322,6 +322,9 @@ def _declares_worker_server(path: Path) -> bool:
 # P2c Task 2: `request_agent` (runtimes/worker_tools), the parent's side.
 HELPERS_UNAVAILABLE = "helpers are not available yet"  # Task 3 replaces the stub
 HELPER_NOT_ALLOWED = "request_agent is not available for this run"
+HELPER_QUESTION_PENDING = "a question to the operator is already pending for this run"
+# Fix round 1 (ruling R3): manual runs of these roles are reviewers too.
+HELPER_REVIEW_ROLES = ("review", "review_stack")
 HELPER_WAITING_ON = "helper:"  # + the request id: the run.status event's waiting_on
 HELPER_RESTATED = "helpers.restated."  # + the request id: the kv key, set once
 HELPER_EVENT = "run.runtime.helper_tool"  # runtimes/codex.HELPER_EVENT
@@ -511,13 +514,14 @@ class RunManager:
         `helpers.enabled`, a task with no parent (depth 1: a helper never
         requests helpers), and a plain task run or a `plan`/`build` step
         run (correction builds included). Never a review step of any kind,
-        re-reviews included: reviewer independence (M4)."""
+        re-reviews included: reviewer independence (M4), and never a manual
+        run of a review role (ruling R3)."""
         if not self.config.settings.helpers.enabled:
             return False
         if self.core.get_task(run.task_id).parent_id is not None:
             return False
         if run.step_id is None:
-            return True
+            return run.role not in HELPER_REVIEW_ROLES  # ruling R3
         row = self.core.conn.execute(
             "SELECT kind FROM workflow_steps WHERE id = ?", (run.step_id,)
         ).fetchone()
@@ -1784,10 +1788,16 @@ class RunManager:
             raise ValueError("request_agent needs a known kind and a brief")
         if not self._helper_allowed(self.core.get_run(run_id)):
             return HELPER_NOT_ALLOWED
+        # A pending question holds the lock until it is answered: say so
+        # plainly instead of waiting on it (re-checked under the lock).
+        if self.core.pending_question_for(run_id):
+            return HELPER_QUESTION_PENDING
         lock = self._question_locks.setdefault(run_id, asyncio.Lock())
         async with lock:
-            if self._closed(run_id) or self.core.pending_question_for(run_id):
+            if self._closed(run_id):
                 raise RunClosed(run_id)
+            if self.core.pending_question_for(run_id):
+                return HELPER_QUESTION_PENDING
             handle = self.request_helper(run_id, kind, brief)
             try:
                 await self._dispatch_helper(handle.id)
@@ -1811,17 +1821,8 @@ class RunManager:
                 brief=brief,
                 now=self.core.clock(),
             )
-            conn.execute(
-                "UPDATE runs SET status = 'waiting', last_activity_at = ?"
-                " WHERE id = ?",
-                (self.core.now(), run_id),
-            )
-            self.core._event(
-                "run",
-                run_id,
-                "run.status",
-                status="waiting",
-                waiting_on=HELPER_WAITING_ON + row.id,
+            self.core._set_run_status_tx(
+                run_id, "waiting", waiting_on=HELPER_WAITING_ON + row.id
             )
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._helper_waiters[row.id] = future
@@ -1843,7 +1844,10 @@ class RunManager:
         await self.resolve_helper(helper_id, HELPERS_UNAVAILABLE)
 
     def _waiting_on(self, run_id: str) -> str | None:
-        """What a `waiting` run waits on, from its latest run.status event."""
+        """What a `waiting` run waits on, from its latest run.status event.
+        Invariant: every `waiting` run.status event of a helper request
+        carries `waiting_on: helper:<id>` (`request_helper` writes it), so a
+        run waiting on a question or anything else never matches one."""
         row = self.core.conn.execute(
             "SELECT json_extract(data_json, '$.status'),"
             " json_extract(data_json, '$.waiting_on') FROM events"
@@ -1865,19 +1869,9 @@ class RunManager:
             HELPER_WAITING_ON + row.id
         ):
             return False
-        self.core.conn.execute(
-            "UPDATE runs SET status = 'running', last_activity_at = ?"
-            " WHERE id = ? AND status = 'waiting'",
-            (self.core.now(), run.id),
-        )
-        self.core._event(
-            "run", run.id, "run.status", status="running", helper_id=row.id
-        )
+        self.core._set_run_status_tx(run.id, "running", helper_id=row.id)
         if restated:
-            self.core.conn.execute(
-                "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)",
-                (key, self.core.now(), self.core.now()),
-            )
+            self.core.set_kv_tx(key, self.core.now())
         return True
 
     async def resolve_helper(self, helper_id: str, text: str) -> bool:
@@ -1925,6 +1919,11 @@ class RunManager:
             )
         if row.state == "refused" and row.reason == "unavailable":
             return HELPERS_UNAVAILABLE
+        if row.state == "refused" and row.reason == "interrupted":
+            return (
+                f"Helper {row.kind} was interrupted: the daemon restarted before"
+                " it started. Continue without it, or ask again."
+            )
         reason = f" ({row.reason})" if row.reason else ""
         return f"Helper {row.kind} ended {row.state}{reason}; continue without it."
 
@@ -1933,6 +1932,19 @@ class RunManager:
         resumes with the outcome restated (once; `resolve_helper`)."""
         from switchboard.helpers import store as helper_store
 
+        # Ruling R4: a request never dispatched (the daemon died between the
+        # row and the dispatch) has nothing that will ever end it.
+        with self.core.tx() as conn:
+            for (helper_id,) in conn.execute(
+                "SELECT id FROM helper_requests WHERE state = 'requested'"
+            ).fetchall():
+                helper_store.set_state_tx(
+                    conn,
+                    helper_id,
+                    "refused",
+                    now=self.core.clock(),
+                    reason="interrupted",
+                )
         marks = ",".join("?" * len(helper_store.TERMINAL_STATES))
         rows = self.core.conn.execute(
             "SELECT h.id FROM helper_requests h JOIN runs r ON r.id = h.parent_run_id"

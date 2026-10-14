@@ -36,6 +36,11 @@
           ]
         ],
         "step": "1 a call parks the run waiting, the stub answer resumes it"
+      },
+      {
+        "answer": "a question to the operator is already pending for this run",
+        "rows": 1,
+        "step": "2 a pending question"
       }
     ],
     "codex": [
@@ -124,6 +129,19 @@
         "step": "4 helpers.enabled false"
       }
     ],
+    "interrupted": [
+      {
+        "outcome": "Helper test was interrupted: the daemon restarted before it started. Continue without it, or ask again.",
+        "restates": 1,
+        "row": {
+          "kind": "test",
+          "reason": "interrupted",
+          "state": "refused"
+        },
+        "run_status": "running",
+        "step": "an undispatched request at restart: refused interrupted, told once"
+      }
+    ],
     "restart": [
       {
         "first_resolve": true,
@@ -144,6 +162,26 @@
           "done"
         ],
         "step": "B the request ended while down: recover restates it once, fenced"
+      }
+    ],
+    "reviewer": [
+      {
+        "answer": "request_agent is not available for this run",
+        "rule_of_two": {
+          "builder": [],
+          "planner": [],
+          "reviewer": [
+            "dynamic_tool:request_agent"
+          ],
+          "stack_reviewer": [
+            "dynamic_tool:request_agent"
+          ]
+        },
+        "run": {
+          "helper_tool": false,
+          "routine_tool": false
+        },
+        "step": "a manual review run: no tool, Core refuses; rule of two flags it"
       }
     ]
   }

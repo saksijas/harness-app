@@ -39,6 +39,7 @@ from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.security import rule_of_two
 from tests.e2e.m4_harness import (
     Agents,
+    asked,
     codex_received,
     codex_reply,
     codex_script,
@@ -287,6 +288,12 @@ def test_p2c_tool_call_parks_and_resumes(tmp_path, monkeypatch):
             statuses=_statuses(w, rid),
             restated_after_restart=False,
         )
+        # a question already pending: told so in plain words, nothing written
+        asked(w, rid, "decision", {"questions": []})
+        pending = w.request(rid, "review", "while a question is open")
+        assert pending == "a question to the operator is already pending for this run"
+        assert len(w.helpers()) == 1
+        w.record("2 a pending question", answer=pending, rows=len(w.helpers()))
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "call")
@@ -314,6 +321,7 @@ def test_restart_restates_once(tmp_path, monkeypatch):
         w.hold_helpers()
         w.request_task(rid, "review", "Second read of the queue change")
         w.wait(lambda: w.helpers(), "the request row")
+        w.wait(lambda: w.helpers()[0]["state"] == "running", "the helper at work")
         [row] = w.helpers()
         assert w.call(w.core.get_run, rid).status == "waiting"
         w.restart()  # the open call dies with its session
@@ -321,14 +329,13 @@ def test_restart_restates_once(tmp_path, monkeypatch):
         assert _restates(w, rid) == []
 
         def end(helper_id: str, state: str, **kw) -> None:
-            def go() -> None:
+            def go() -> bool:
                 with w.core.tx() as conn:
-                    for step in ("running", state):
-                        helper_store.set_state_tx(
-                            conn, helper_id, step, now=w.clock(), **kw
-                        )
+                    return helper_store.set_state_tx(
+                        conn, helper_id, state, now=w.clock(), **kw
+                    )
 
-            w.call(go)
+            assert w.call(go)
 
         end(
             row["id"],
@@ -359,7 +366,10 @@ def test_restart_restates_once(tmp_path, monkeypatch):
         # it from the row (the result fenced), once across restarts.
         w.hold_helpers()
         w.request_task(rid, "research", "Find the queue's callers")
-        w.wait(lambda: len(w.helpers()) == 2, "the second request row")
+        w.wait(
+            lambda: [r["state"] for r in w.helpers()] == ["done", "running"],
+            "the second helper at work",
+        )
         row2 = w.helpers()[1]
         w.stop()
         w.start()
@@ -390,6 +400,89 @@ def test_restart_restates_once(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "restart")
+
+
+# --- 3b. the daemon dies between the request and its dispatch (ruling R4) ---
+
+
+def test_restart_interrupts_undispatched(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        run = _plain_run(w, "Interrupted request")
+        rid = run["id"]
+        w.skip_dispatch()
+        w.request_task(rid, "test", "Run the checks on my commit")
+        w.wait(lambda: w.helpers(), "the request row")
+        [row] = w.helpers()
+        assert row["state"] == "requested"
+        assert w.call(w.core.get_run, rid).status == "waiting"
+        w.restart()
+        w.wait(lambda: _restates(w, rid), "the interrupted answer")
+        [row] = w.helpers()
+        assert (row["state"], row["reason"]) == ("refused", "interrupted")
+        [restated] = _restates(w, rid)
+        assert "interrupted" in restated
+        assert w.call(w.core.get_run, rid).status == "running"
+        w.restart()
+        w.restart()
+        assert len(_restates(w, rid)) == 1
+        w.record(
+            "an undispatched request at restart: refused interrupted, told once",
+            row={k: row[k] for k in ("kind", "state", "reason")},
+            outcome=restated.split("Its outcome:\n", 1)[1].split("\n", 1)[0],
+            restates=1,
+            run_status="running",
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "interrupted")
+
+
+# --- 3c. reviewers never get the tool, manual ones included (ruling R3) ---
+
+
+def test_p2c_tool_manual_reviewer(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        tid = w.call(lambda: w.core.create_task("Review by hand", "app", body="x")).id
+        started = w.call(w.manager.start_task, tid, role="review")
+        assert started is not None and started.step_id is None
+        assert started.role == "review"
+        spec = _spec_of(w, started.id)
+        assert _tools(spec) == {"helper_tool": False, "routine_tool": False}
+        answer = w.request(started.id, "research", "served by mistake")
+        assert answer == "request_agent is not available for this run"
+        assert w.helpers() == []
+        assert w.call(w.core.get_run, started.id).status == "running"
+        # The rule-of-two check exempts request_agent for worker roles only.
+        start = {"dynamicTools": [wt.codex_dynamic_tool(), wt.codex_helper_tool()]}
+        flagged = {
+            role: [
+                x
+                for x in rule_of_two.effective_codex(
+                    role, start, {}, env={}, config_read={}, plan=None
+                ).widenings
+                if x.startswith("dynamic_tool:")
+            ]
+            for role in ("planner", "builder", "reviewer", "stack_reviewer")
+        }
+        assert flagged == {
+            "planner": [],
+            "builder": [],
+            "reviewer": ["dynamic_tool:request_agent"],
+            "stack_reviewer": ["dynamic_tool:request_agent"],
+        }
+        w.record(
+            "a manual review run: no tool, Core refuses; rule of two flags it",
+            run=_tools(spec),
+            answer=answer,
+            rule_of_two=flagged,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "reviewer")
 
 
 # --- 4. Codex: the dynamic tool twin and the rule of two ---
