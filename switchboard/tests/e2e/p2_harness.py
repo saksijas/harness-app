@@ -59,6 +59,10 @@ class FakeJudge:
     def __init__(self) -> None:
         self.answers: list[str] = []
         self.calls: list[tuple[str, str]] = []
+        self.account_alias: str | None = "fake"  # P2 Task 7: None = no account
+
+    def account(self) -> str | None:  # P2 Task 7
+        return self.account_alias
 
     def script(self, *answers: str | BaseException) -> None:  # P2 Task 7
         """Answers in order; an exception instance is raised instead (P2

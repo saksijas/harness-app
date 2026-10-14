@@ -70,6 +70,8 @@ SYSTEM_PROMPT = (
     " with the JSON the user message asks for, nothing else."
 )
 NOTE_MAX = 300
+DIFF_MAX_CHARS = 20_000  # per item, besides `judge_diff_max_lines`
+PROMPT_MAX_CHARS = 120_000  # items past this go to a later judgement
 ERROR_MAX = 200
 
 HEAD_KEY = "pr_watch.judge.head.{}"
@@ -78,6 +80,11 @@ MATERIAL_KEY = "pr_watch.judge.material.{}"
 
 
 class JudgeClient(Protocol):
+    def account(self) -> str | None:
+        """The account the next call would use; None when none is usable
+        (the judgement then waits, queued, with nothing written)."""
+        ...
+
     async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str: ...
 
 
@@ -207,7 +214,10 @@ def _diff(commits: list[CommitInfo], path: str, max_lines: int) -> str:
         return "(no change to this file since the comment)"
     if len(lines) > max_lines:
         lines = [*lines[:max_lines], f"(diff cut at {max_lines} lines)"]
-    return "\n".join(lines)
+    text = "\n".join(lines)
+    if len(text) > DIFF_MAX_CHARS:
+        text = text[:DIFF_MAX_CHARS] + f"\n(diff cut at {DIFF_MAX_CHARS} characters)"
+    return text
 
 
 async def queue_after_pass(
@@ -314,10 +324,16 @@ def build_prompt(
     keys: list[str],
     diffs: dict[str, str],
     reply_marks: dict[str, int],
-) -> str:
-    """The judge-v1 prompt. Core values (ids, the head SHA, slug and number)
-    are outside the fences; everything from GitHub is inside."""
+) -> tuple[str, list[str]]:
+    """The judge-v1 prompt and the keys it holds. Core values (ids, the head
+    SHA, slug and number) are outside the fences; everything from GitHub is
+    inside. Items that would take the prompt past PROMPT_MAX_CHARS are left
+    out (the caller queues them again); no key back means even the first
+    item does not fit."""
+    pr = f"{w.slug}#{w.number}"
+    size = len(render_prompt(pr, head_sha, []))
     blocks: list[str] = []
+    kept: list[str] = []
     for key in keys:
         gh_id = int(key.split(":", 1)[1])
         row = conn.execute(
@@ -338,8 +354,13 @@ def build_prompt(
             part.append(fence("reply", f"by: {x.author}\n\n{x.body}"))
         part.append(f"Diff of the file for C{gh_id}:")
         part.append(fence("diff", diffs.get(key, "(no diff recorded)")))
-        blocks.append("\n".join(part))
-    return render_prompt(f"{w.slug}#{w.number}", head_sha, blocks)
+        block = "\n".join(part)
+        if size + len(block) + 2 > PROMPT_MAX_CHARS:
+            continue
+        size += len(block) + 2
+        blocks.append(block)
+        kept.append(key)
+    return render_prompt(pr, head_sha, blocks), kept
 
 
 def render_prompt(pr: str, head_sha: str, blocks: list[str]) -> str:
@@ -351,34 +372,43 @@ def render_prompt(pr: str, head_sha: str, blocks: list[str]) -> str:
 
 # --- the answer --------------------------------------------------------------
 
-_TOP = {"head_sha", "findings"}
-_FINDING = {"id", "verdict", "evidence", "note"}
-
-
 def parse_answer(text: str) -> dict[str, Any] | None:
-    """The answer's JSON in the one allowed shape, else None. A single
-    surrounding ``` fence is tolerated; nothing else around the JSON is."""
-    s = text.strip()
-    if s.startswith("```") and s.endswith("```") and len(s) > 6:
-        s = s[3:-3].strip()
-        if s.startswith("json"):
-            s = s[4:].strip()
-    try:
-        data = json.loads(s)
-    except ValueError:
+    """The first JSON object in `text` (prose or a code fence around it is
+    tolerated) as {head_sha, findings: [{id, verdict, evidence, note}]},
+    else None. Strict where binding needs it: `head_sha` and every `id` are
+    text and every verdict is one of VERDICTS. Unknown keys are ignored;
+    `evidence` and `note` are coerced to text."""
+    decoder = json.JSONDecoder()
+    at = text.find("{")
+    while at != -1:
+        try:
+            data, _ = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        break
+    else:
         return None
-    if not isinstance(data, dict) or set(data) != _TOP:
+    if not isinstance(data, dict):
         return None
-    if not isinstance(data["head_sha"], str) or not isinstance(data["findings"], list):
+    head, findings = data.get("head_sha"), data.get("findings")
+    if not isinstance(head, str) or not isinstance(findings, list):
         return None
-    for f in data["findings"]:
-        if not isinstance(f, dict) or set(f) != _FINDING:
+    out = []
+    for f in findings:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str):
             return None
-        if not all(isinstance(f[k], str) for k in _FINDING):
+        if f.get("verdict") not in VERDICTS:
             return None
-        if f["verdict"] not in VERDICTS:
-            return None
-    return data
+        out.append(
+            {
+                "id": f["id"],
+                "verdict": f["verdict"],
+                "evidence": str(f.get("evidence") or ""),
+                "note": str(f.get("note") or ""),
+            }
+        )
+    return {"head_sha": head, "findings": out}
 
 
 def _bind(
@@ -441,6 +471,7 @@ def _end_tx(
         " WHERE id = ?",
         (state, error, iso(now), jid),
     )
+    core.conn.execute("DELETE FROM kv WHERE key = ?", (MATERIAL_KEY.format(jid),))
     if state == "discarded":
         store._event(
             core.conn, now, watch_id, "pr_watch.judge_discarded",
@@ -453,11 +484,35 @@ def _end_tx(
         )  # fmt: skip
 
 
+def _forget_stopped(core: Core) -> None:
+    """Drop the judge's per-watch kv markers of stopped watches."""
+    stale = core.conn.execute(
+        "SELECT key FROM kv WHERE key IN (SELECT ? || id FROM pr_watches"
+        " WHERE state = 'stopped' UNION ALL SELECT ? || id FROM pr_watches"
+        " WHERE state = 'stopped')",
+        (HEAD_KEY.format(""), REPLIES_KEY.format("")),
+    ).fetchall()
+    if stale:
+        with core.tx():
+            core.conn.executemany(
+                "DELETE FROM kv WHERE key = ?", [(r["key"],) for r in stale]
+            )
+
+
 async def run_next(
     core: Core, client: JudgeClient, settings: PrWatchSettings, *, now: datetime
 ) -> Outcome:
-    """Judge the oldest queued judgement (FIFO, one at a time)."""
+    """Judge the oldest queued judgement (FIFO, one at a time). With no
+    usable account it returns "waiting" and writes nothing."""
     s = settings
+    _forget_stopped(core)
+    if core.conn.execute(
+        "SELECT 1 FROM pr_watch_judgements WHERE state = 'queued' LIMIT 1"
+    ).fetchone() is None:
+        return "idle"
+    alias = client.account()
+    if alias is None:
+        return "waiting"
     with core.tx():
         row = core.conn.execute(
             "SELECT * FROM pr_watch_judgements WHERE state = 'queued'"
@@ -476,32 +531,52 @@ async def run_next(
             return "discarded"
         raw = core.get_kv(MATERIAL_KEY.format(jid))
         material = json.loads(raw) if raw else {}
-        prompt = build_prompt(
+        prompt, kept = build_prompt(
             core.conn, w, head, keys,
             material.get("diffs", {}), material.get("seen", {}),
         )  # fmt: skip
+        if not kept:
+            _end_tx(
+                core, jid, w.id, "failed", now,
+                error=f"prompt too large: one comment is over {PROMPT_MAX_CHARS}"
+                " characters",
+            )  # fmt: skip
+            return "failed"
+        rest = [k for k in keys if k not in kept]
+        if rest:  # too long for one prompt: the rest is judged next
+            keys = sorted(kept)
+            core.conn.execute(
+                "UPDATE pr_watch_judgements SET item_keys_json = ? WHERE id = ?",
+                (json.dumps(keys), jid),
+            )
+            later = queue_judgement_tx(core.conn, w.id, head, rest, now=now)
+            if later is not None and raw:
+                _kv_set_tx(core.conn, MATERIAL_KEY.format(later), raw, now)
         core.conn.execute(
             "UPDATE pr_watch_judgements SET state = 'running', updated_at = ?"
             " WHERE id = ?",
             (iso(now), jid),
         )
-        store._event(core.conn, now, w.id, "pr_watch.judge_started", judgement=jid)
+        store._event(
+            core.conn, now, w.id, "pr_watch.judge_started",
+            judgement=jid, account=alias,
+        )  # fmt: skip
     timeout_s = float(s.judge_timeout_minutes * 60)
     try:
         async with asyncio.timeout(timeout_s):
             text = await client.judge(prompt, model=s.judge_model, timeout_s=timeout_s)
-    except NoAccount:
+    except NoAccount:  # the account went away between account() and the call
         with core.tx():
             core.conn.execute(
                 "UPDATE pr_watch_judgements SET state = 'queued', updated_at = ?"
                 " WHERE id = ? AND state = 'running'",
-                (iso(now), jid),
+                (iso(core.clock()), jid),
             )
         return "waiting"
     except TimeoutError:
         with core.tx():
             _end_tx(
-                core, jid, w.id, "failed", now,
+                core, jid, w.id, "failed", core.clock(),
                 error=f"timeout: no answer within {s.judge_timeout_minutes} minutes",
             )  # fmt: skip
         return "failed"
@@ -509,11 +584,11 @@ async def run_next(
         log.exception("judgement %s failed", jid)
         with core.tx():
             _end_tx(
-                core, jid, w.id, "failed", now,
+                core, jid, w.id, "failed", core.clock(),
                 error=f"{type(exc).__name__}: {exc}"[:ERROR_MAX],
             )  # fmt: skip
         return "failed"
-    return _apply(core, jid, w.id, head, keys, text, now)
+    return _apply(core, jid, w.id, head, keys, text, core.clock())
 
 
 def _apply(
@@ -543,7 +618,8 @@ def _apply(
         for f in answer["findings"]:
             gh_id = int(ids[f["id"]].split(":", 1)[1])
             counts[f["verdict"]] += 1
-            # `fixed` is sticky: nothing overwrites it.
+            # `fixed` is sticky: nothing overwrites it. The note is the model's
+            # text (it may echo comment bodies): untrusted, never in a notice.
             core.conn.execute(
                 "UPDATE pr_watch_items SET verdict = ?, verdict_head = ?,"
                 " verdict_note = ? WHERE watch_id = ? AND kind = 'review_comment'"
@@ -588,6 +664,12 @@ class ClaudeSdkJudge:
             if a.provider == "claude" and a.alias == sel.alias:
                 return a
         raise NoAccount("no Claude account is usable for the judge")
+
+    def account(self) -> str | None:
+        try:
+            return str(self._account().alias)
+        except NoAccount:
+            return None
 
     async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str:
         from switchboard.runtimes.egress import plan_for

@@ -20,7 +20,10 @@ scenario below):
 7. "all addressed" is announced on every poll, or never
    (`test_all_addressed_notice_once`);
 8. a hung model call blocks the queue forever, or no usable account fails
-   the judgement instead of waiting (`test_judge_timeout_and_no_account`).
+   the judgement (or writes an event every 10 s) instead of waiting
+   (`test_judge_timeout_and_no_account`);
+9. a large PR overflows the prompt (`test_judge_splits_a_large_prompt`), or
+   the judge's kv grows forever (material and markers are dropped).
 
 Each scenario is one world of `artifacts/p2_judge.e2e.json`.
 """
@@ -119,6 +122,24 @@ def judge_events(w: P2World) -> list[list]:
     ]
 
 
+def material_keys(w: P2World) -> list[str]:
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT key FROM kv WHERE key LIKE 'pr_watch.judge.%' ORDER BY key"
+        ).fetchall()
+    )
+    return [r["key"] for r in rows if ".material." in r["key"]]
+
+
+def judge_kv(w: P2World) -> list[str]:
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT key FROM kv WHERE key LIKE 'pr_watch.judge.%' ORDER BY key"
+        ).fetchall()
+    )
+    return [r["key"] for r in rows]
+
+
 def compare_calls(w: P2World) -> int:
     return sum(
         1
@@ -208,7 +229,7 @@ def test_judge_answer_bound_to_head_and_ids(tmp_path, monkeypatch):
             (H3, answer(H3, *both, ("C999", "fixed")), "unknown_id"),
             (H4, answer(H4, ("C501", "fixed")), "missing_id"),
             (H5, answer(H5, *both, ("C501", "fixed")), "duplicate_id"),
-            (H6, "Sure! Everything is fixed: " + answer(H6, *both), "bad_json"),
+            (H6, "Sure! Everything looks fixed to me.", "bad_json"),
         ]
         for head, text, reason in cases:
             push(w, head, {H1: [commit(head, "core/a.py", "core/b.py")]})
@@ -222,7 +243,7 @@ def test_judge_answer_bound_to_head_and_ids(tmp_path, monkeypatch):
         assert prompt.count("<<<END DATA comment>>>") == 2
         neutral = "\u2039" * 3 + "END DATA comment" + "\u203a" * 3
         assert neutral in prompt
-        w.record("1 wrong head, unknown, missing, duplicate id, prose: discarded",
+        w.record("1 wrong head, unknown/missing/duplicate id, no JSON: discarded",
                  judgements=judgements(w), verdicts=w.verdicts(wid),
                  prompt=prompt)  # fmt: skip
 
@@ -244,6 +265,25 @@ def test_judge_answer_bound_to_head_and_ids(tmp_path, monkeypatch):
         w.record("2 the head moved before the call: discarded, no call",
                  judgements=judgements(w), events=judge_events(w),
                  calls=len(w.judge.calls))  # fmt: skip
+
+        # Prose and a code fence around valid JSON, an unknown key and a null
+        # note: the answer binds (only head, ids and verdicts are strict).
+        h9 = "9" * 40
+        push(w, h9, {H1: [commit(h9, "core/a.py", "core/b.py")]})
+        loose = json.loads(answer(h9, ("C501", "fixed"), ("C502", "unclear")))
+        loose["confidence"] = "high"
+        loose["findings"][1]["note"] = None
+        w.judge.script(
+            "Here is my ruling:\n```JSON\n" + json.dumps(loose) + "\n```\nThanks {"
+        )
+        poll(w)
+        assert w.judge_next() == "done"
+        assert w.verdicts(wid) == {
+            501: ["fixed", h9, "C501 fixed"], 502: ["unclear", h9, ""],
+        }  # fmt: skip
+        assert material_keys(w) == []
+        w.record("3 prose around valid JSON: accepted", verdicts=w.verdicts(wid),
+                 judgements=judgements(w))  # fmt: skip
         write_world_artifact(w, ARTIFACT, "bound_to_head_and_ids")
     finally:
         w.stop()
@@ -280,6 +320,14 @@ def test_judge_only_on_new_reply_or_touched_file(tmp_path, monkeypatch):
         w.record("2 a reply on the thread: one judgement, once",
                  judgements=judgements(w), verdicts=w.verdicts(wid),
                  calls=len(w.judge.calls))  # fmt: skip
+
+        assert len(judge_kv(w)) == 2  # the head and reply markers
+        w.pr_read(PR, state="MERGED", mergedAt="2026-10-05T11:00:00Z")
+        poll(w)
+        assert w.watch(wid)["state"] == "stopped"
+        assert w.judge_next() == "idle"
+        assert judge_kv(w) == []
+        w.record("3 merged: the judge's markers are dropped", kv=judge_kv(w))
         write_world_artifact(w, ARTIFACT, "only_on_reply_or_touch")
     finally:
         w.stop()
@@ -358,11 +406,18 @@ def test_judge_timeout_and_no_account(tmp_path, monkeypatch):
     try:
         setup(w, inline(501, "core/a.py"))
         push(w, H2, {H1: [commit(H2, "core/a.py")]})
-        w.judge.script(judge.NoAccount("none"), TimeoutError())
+        w.judge.account_alias = None
         poll(w)
+        events = judge_events(w)
+        assert w.judge_next() == "waiting"
         assert w.judge_next() == "waiting"
         assert judgements(w)[0][3] == "queued"
+        assert judge_events(w) == events  # nothing written while it waits
+        assert w.judge.calls == []
+        w.judge.account_alias = "fake"
+        w.judge.script(TimeoutError())
         assert w.judge_next() == "failed"
+        assert len(w.judge.calls) == 1
         assert judgements(w)[0][3:] == [
             "failed", "timeout: no answer within 30 minutes"
         ]
@@ -370,5 +425,33 @@ def test_judge_timeout_and_no_account(tmp_path, monkeypatch):
         w.record("1 no account: waits; then a timeout: failed, error kept",
                  judgements=judgements(w), events=judge_events(w))  # fmt: skip
         write_world_artifact(w, ARTIFACT, "timeout_no_account")
+    finally:
+        w.stop()
+
+
+def test_judge_splits_a_large_prompt(tmp_path, monkeypatch):
+    w = P2World(tmp_path, monkeypatch)
+    try:
+        setup(w, inline(501, "core/a.py"), inline(502, "core/b.py"))
+        base = len(judge.render_prompt(f"octo/app#{PR}", H2, []))
+        monkeypatch.setattr(judge, "PROMPT_MAX_CHARS", base + 500)
+        push(w, H2, {H1: [commit(H2, "core/a.py", "core/b.py")]})
+        w.judge.script(
+            answer(H2, ("C501", "not_fixed")), answer(H2, ("C502", "not_fixed"))
+        )
+        poll(w)
+        assert w.judge_next() == "done"
+        first = w.judge.calls[0][0]
+        assert "C501" in first and "C502" not in first
+        assert len(first) <= base + 500
+        assert w.judge_next() == "done"
+        assert "C502" in w.judge.calls[1][0]
+        assert [j[2:4] for j in judgements(w)] == [
+            [["review_comment:501"], "done"], [["review_comment:502"], "done"],
+        ]  # fmt: skip
+        assert material_keys(w) == []
+        w.record("1 two comments over the cap: two judgements, one each",
+                 judgements=judgements(w), events=judge_events(w))  # fmt: skip
+        write_world_artifact(w, ARTIFACT, "split_prompt")
     finally:
         w.stop()
