@@ -31,7 +31,7 @@
       ]
     },
     "capacity_blocked": {
-      "action": null,
+      "action": "See accounts",
       "first_screen": null,
       "open_cards": [
         "plan"
@@ -199,9 +199,9 @@
       ]
     },
     "capacity_blocked": {
-      "action": null,
+      "action": "See accounts",
       "first_screen": {
-        "action": null,
+        "action": true,
         "done_hidden": true,
         "sentence": true
       },

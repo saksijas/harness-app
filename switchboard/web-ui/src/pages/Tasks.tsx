@@ -211,6 +211,9 @@ export function Tasks() {
                   onClick={() => setMovingOpen((o) => !o)}
                 >
                   {heading}
+                  <span className="fold-mark" aria-hidden="true">
+                    {movingOpen ? "▾" : "▸"}
+                  </span>
                 </button>
               </h2>
             ) : (

@@ -1,0 +1,65 @@
+{
+  "desktop": [
+    {
+      "capacity": [
+        "claude-a 54% left"
+      ],
+      "moving": [
+        "capacity_blocked",
+        "review_changes",
+        "checks_failed",
+        "build_round_2"
+      ],
+      "needs_buttons": [
+        "Answer"
+      ],
+      "needs_you": [
+        "A plan is ready for your approval",
+        "Delivery stalled"
+      ],
+      "ready": [
+        "ready"
+      ],
+      "ready_pr": "Open #43 2 of 2 passed 0 open comments Stop Open on GitHub",
+      "regions": [
+        "Needs you",
+        "Moving",
+        "Ready",
+        "Capacity"
+      ],
+      "step": "home"
+    }
+  ],
+  "phone": [
+    {
+      "capacity": [
+        "claude-a 54% left"
+      ],
+      "moving": [
+        "capacity_blocked",
+        "review_changes",
+        "checks_failed",
+        "build_round_2",
+        "draft"
+      ],
+      "needs_buttons": [
+        "Answer"
+      ],
+      "needs_you": [
+        "A plan is ready for your approval",
+        "Delivery stalled"
+      ],
+      "ready": [
+        "ready"
+      ],
+      "ready_pr": "Open #43 2 of 2 passed 0 open comments Stop Open on GitHub",
+      "regions": [
+        "Needs you",
+        "Moving",
+        "Ready",
+        "Capacity"
+      ],
+      "step": "home"
+    }
+  ]
+}

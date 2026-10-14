@@ -13,6 +13,12 @@ browser read on each task page (pill, sentence, action, stepper, open card,
 the phone's first screen) as the `project` entry of
 tests/e2e/artifacts/p2e_task_page.e2e.json; with SWITCHBOARD_UPDATE_ARTIFACTS=1
 it rewrites that entry, otherwise it compares.
+
+P2e Task 5: `POST /_test/home_world` -> `{world: task id}` (Task 4's states
+plus tests/e2e/p2e_home_world.py), and `POST /_test/finish_home {project,
+steps}` -> `{match, rendered}` for tests/e2e/artifacts/p2e_home_browser.e2e.json.
+Every account cools down from start-up (p2e_tasks.cool_all), so capacity
+reads the same whatever test runs first.
 """
 
 import argparse
@@ -25,9 +31,11 @@ from typing import Any
 import uvicorn
 from fastapi import APIRouter, FastAPI
 
-from tests.e2e import m2b_server, p2e_tasks
+from tests.e2e import m2b_server, p2e_home_world, p2e_tasks  # P2e Task 5: home world
 
 ARTIFACT = Path(__file__).parent / "artifacts" / "p2e_task_page.e2e.json"
+# P2e Task 5
+HOME_ARTIFACT = Path(__file__).parent / "artifacts" / "p2e_home_browser.e2e.json"
 
 
 def make_app(port: int, state: Path) -> FastAPI:
@@ -35,6 +43,8 @@ def make_app(port: int, state: Path) -> FastAPI:
     core = app.state.core
     control = APIRouter(prefix="/_test")
     seeded: dict[str, str] = {}
+    p2e_tasks.cool_all(core)  # P2e Task 5: the same capacity for every test
+    home: dict[str, str] = {}  # P2e Task 5
 
     @control.post("/task_states")
     async def task_states() -> dict[str, str]:
@@ -52,6 +62,27 @@ def make_app(port: int, state: Path) -> FastAPI:
         expected = json.dumps(saved.get(body["project"]), sort_keys=True, indent=2)
         return {"match": entry == expected, "rendered": entry}
 
+    # P2e Task 5: Home's world (Task 4's states plus a watched PR and a usage
+    # reading), seeded once; and Home's artifact, one entry per project.
+    @control.post("/home_world")
+    async def home_world() -> dict[str, str]:
+        if not seeded:
+            seeded.update(p2e_tasks.seed(core))
+        if not home:
+            home.update(p2e_home_world.seed(core))
+        return {**seeded, **home}
+
+    @control.post("/finish_home")
+    async def finish_home(body: dict[str, Any]) -> dict[str, Any]:
+        saved = json.loads(HOME_ARTIFACT.read_text()) if HOME_ARTIFACT.exists() else {}
+        entry = json.dumps(body["steps"], sort_keys=True, indent=2)
+        if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+            saved[body["project"]] = body["steps"]
+            HOME_ARTIFACT.write_text(json.dumps(saved, sort_keys=True, indent=2) + "\n")
+        expected = json.dumps(saved.get(body["project"]), sort_keys=True, indent=2)
+        return {"match": entry == expected, "rendered": entry}
+
+    # end P2e Task 5
     app.include_router(control)
     return app
 

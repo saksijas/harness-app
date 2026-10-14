@@ -85,6 +85,7 @@ export function TaskRow({
       className={`task-row${dx ? " swiping" : ""}`}
       data-task={task.id}
       data-status={pill.key}
+      data-swipe={swipeable || undefined}
       style={style}
     >
       <div className="task-row-main">
