@@ -37,6 +37,11 @@
         "step": "4 only starting findings are reset at boot"
       }
     ],
+    "scout_gate": [
+      {
+        "step": "7 a Scout start that crosses the cap with its estimate waits"
+      }
+    ],
     "scout_tick": [
       {
         "findings": 1,

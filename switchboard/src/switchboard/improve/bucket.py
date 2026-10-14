@@ -69,7 +69,7 @@ def etag(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _signature(path: Path) -> tuple[int, int, int] | None:
+def signature(path: Path) -> tuple[int, int, int] | None:
     try:
         st = path.stat()
     except FileNotFoundError:
@@ -114,11 +114,11 @@ def modify(path: Path, change: Callable[[str], str | None]) -> bool:
     re-stat'ed before the replace and the change redone (up to 3 times)."""
     with locked(path):
         for _ in range(RETRIES):
-            seen = _signature(path)
+            seen = signature(path)
             new = change(read(path))
             if new is None:
                 return False
-            if _signature(path) == seen:
+            if signature(path) == seen:
                 write(path, new)
                 return True
         raise OSError("the bucket list kept changing; try again")

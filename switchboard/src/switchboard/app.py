@@ -715,8 +715,10 @@ def build(
     app.state.health = monitor  # M3c Task 3
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner
-    app.state.improve_jobs = improve_jobs  # P5a Task 9
     # end P1 Task 7
+    # P5a Task 9
+    app.state.improve_jobs = improve_jobs
+    # end P5a Task 9
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)

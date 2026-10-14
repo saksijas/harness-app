@@ -22,6 +22,7 @@ completion; the runner's own `last_run` stamp only paces the checks.
 `starting` goes back to `new`.
 """
 
+import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -33,6 +34,7 @@ from switchboard.core.model_call import ModelClient
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 from switchboard.improve import bucket, label, miner, proposals, scout, spare, store, ux
+from switchboard.jobs import spare_quota
 from switchboard.jobs.runner import Job, JobRunner
 
 log = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ DONE = "improve.{}.done"
 BUCKET_SIG = "improve.bucket.sig"
 BUCKET_SYNCED = "improve.bucket.synced"
 UX_PENDING = "improve.ux.model_pending"  # kv: the model step awaits a window
+SCOUT_EST_USD = 1.0  # one Scout run, for the gate (its own budget is the rest)
 UX_PREFLIGHT_USD = 0.10  # a retry waits for a window a UX judging could fit in
 
 
@@ -134,13 +137,41 @@ class ImproveJobs:
 
     async def run_miner(self, core: Core, now: datetime) -> None:
         s = self.settings
+        # Each step on its own: one failure never skips the rest.
         if due(core, "miner", s.miner_every_days, now):
-            miner.run_miner(core, self.config.settings, self.miner_roots(), now=now)
-            _mark_done(core, "miner", now)
-        # Every tick, window or not: it waits (writes nothing) when the gate is
-        # closed, so a step skipped in one window is retried in the next.
-        await label.label_new(core, self.label_client, s, now=now)
-        proposals.weekly_digest(core)
+            try:
+                await self._mine(core, now)
+                _mark_done(core, "miner", now)
+            except Exception:
+                log.exception("improve miner: mining failed")
+        try:
+            # Every tick, window or not: it waits (writes nothing) when the
+            # gate is closed, so a step skipped in one window is retried.
+            await label.label_new(core, self.label_client, s, now=now)
+        except Exception:
+            log.exception("improve miner: labelling failed")
+        try:
+            proposals.weekly_digest(core)
+        except Exception:
+            log.exception("improve miner: weekly digest failed")
+
+    async def _mine(self, core: Core, now: datetime) -> None:
+        """`miner.run_miner` with its two blocking file steps (walking the
+        transcripts, writing the report) off the event loop; the database
+        writes stay on it."""
+        settings = self.config.settings
+        since = now - timedelta(days=settings.improve.transcript_days)
+        report = await asyncio.to_thread(
+            miner.mine, self.miner_roots(), since=since, prices=miner.price
+        )
+        created = miner.store_findings(core, report, now=now)
+        path = await asyncio.to_thread(
+            miner.write_report, Path(settings.db_path).parent, report, now=now
+        )
+        core.record_event(
+            "improve", "miner", "improve.mined", sessions=report.sessions,
+            patterns=len(report.patterns), created=created, report=path.name,
+        )  # fmt: skip
 
     # --- Scout ---------------------------------------------------------------
 
@@ -149,10 +180,20 @@ class ImproveJobs:
         s = self.settings
         if not due(core, "scout", s.scout_every_days, now):
             return
-        task_id = await scout.run_scout(
-            core, self.engine, self.config.settings, now=now
+        if core.get_kv(scout.PENDING_KEY) is not None:
+            return
+        # The one shared gate, on the account Scout would run on.
+        account = spare_quota.open_account(
+            core, now, "claude", self.config.settings.usage_skip_percent
         )
-        if task_id is not None:  # gated or refused: retried on the next tick
+        ok, why = may_spend(core, s, account, SCOUT_EST_USD, now=now)
+        if not ok:
+            log.info("scout: skipped, %s", why)
+            return
+        task_id = await scout.run_scout(
+            core, self.engine, self.config.settings, now=now, account=account
+        )
+        if task_id is not None:  # refused by Scout itself: retried next tick
             _mark_done(core, "scout", now)
 
     # --- UX ------------------------------------------------------------------
@@ -177,7 +218,7 @@ class ImproveJobs:
     # --- bucket list -----------------------------------------------------------
 
     async def run_bucket(self, core: Core, now: datetime) -> None:
-        path = bucket._signature(bucket.bucket_path(self.config))
+        path = bucket.signature(bucket.bucket_path(self.config))
         sig = repr(path)
         stamp = core.get_kv(BUCKET_SYNCED)
         stale = True

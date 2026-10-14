@@ -156,6 +156,11 @@ class ImproveWorld(M4RWorld):
     def start(self) -> Any:
         """The daemon, with the improvement jobs on this world's fakes."""
         client = super().start()
+        runner = self.app.state.jobs
+        # The daemon's own tick must not run these jobs behind a scenario's
+        # back: they are taken off the runner and driven by `run_job` alone.
+        self.improve_job_names = {n for n in runner._jobs if n.startswith("improve_")}
+        self.improve_jobs = {n: runner._jobs.pop(n) for n in self.improve_job_names}
         jobs = self.app.state.improve_jobs
         jobs.label_client = self.label_client
         jobs.ux_judge = self.ux_judge
@@ -166,7 +171,7 @@ class ImproveWorld(M4RWorld):
     def run_job(self, name: str) -> Any:
         """One registered job, now and to its end (the runner's due-ness is
         its own business; the job's own `*_every_days` check still applies)."""
-        job = self.app.state.jobs._jobs[name]
+        job = self.improve_jobs[name]
         return self.call(job.run, self.core, self.clock())
 
     # end P5a Task 9

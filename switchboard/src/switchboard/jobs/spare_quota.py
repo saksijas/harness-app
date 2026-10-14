@@ -92,7 +92,7 @@ def _persona(core: Core, name: str) -> Any:
     return next((p for p in persona_store.list_personas(core) if p.name == name), None)
 
 
-def _open_account(
+def open_account(
     core: Core, now: datetime, provider: str, skip_percent: int
 ) -> str | None:
     """An account of `provider` that the weekly window favors and that a run
@@ -145,7 +145,7 @@ async def run(core: Core, now: datetime, *, manager: Any, config: Any) -> None:
     except persona_resolve.PersonaMismatch as exc:
         log.warning("backlog %s: %s", item.id, exc)
         return
-    account = _open_account(core, now, runtime, config.settings.usage_skip_percent)
+    account = open_account(core, now, runtime, config.settings.usage_skip_percent)
     if account is None:
         return
     title = " ".join(item.prompt.split())[:TITLE_MAX]

@@ -37,7 +37,7 @@ def unlabelled(w):
 
 
 def last(w):
-    return w.core.get_kv(label.LAST_KEY)
+    return w.call(w.core.get_kv, label.LAST_KEY)
 
 
 def test_spare_quota_and_weekly_cap(tmp_path, monkeypatch):
@@ -160,7 +160,7 @@ def test_scout_job_collects_every_tick(tmp_path, monkeypatch):
     try:
         weekly(w, "claude-a", 10, 12 * H)
         w.run_job("improve_scout")  # due: starts Scout
-        task_id = w.core.get_kv(scout.PENDING_KEY)
+        task_id = w.call(w.core.get_kv, scout.PENDING_KEY)
         assert task_id and len(w.runtimes["claude"].started) == 1
         w.run_job("improve_scout")  # not due, still running: nothing new
         assert len(w.runtimes["claude"].started) == 1
@@ -171,17 +171,17 @@ def test_scout_job_collects_every_tick(tmp_path, monkeypatch):
             ' "why": "It helps."}]\n```\n',
         )
         w.run_job("improve_scout")  # not due, but the tick collects
-        assert w.core.get_kv(scout.PENDING_KEY) is None
+        assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
         assert [f["source"] for f in w.findings()] == ["scout"]
         assert len(w.runtimes["claude"].started) == 1
         # an overdue Scout is stopped by the tick too
         w.clock.advance(timedelta(days=8))
         weekly(w, "claude-a", 10, 12 * H)
         w.run_job("improve_scout")
-        assert w.core.get_kv(scout.PENDING_KEY)
+        assert w.call(w.core.get_kv, scout.PENDING_KEY)
         w.clock.advance(timedelta(minutes=31))
         w.run_job("improve_scout")
-        assert w.core.get_kv(scout.PENDING_KEY) is None
+        assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
         runs = len(w.runtimes["claude"].started)
         w.record(
             "3 the scout job collects on every tick, past its time too",
@@ -225,17 +225,17 @@ def test_bucket_sync_on_change_and_interval(tmp_path, monkeypatch):
         path.write_text("- [ ] tidy the readme\n")
         w.run_job("improve_bucket")
         assert len(backlog.items(w.core)) == 1
-        synced = w.core.get_kv(schedule.BUCKET_SYNCED)
+        synced = w.call(w.core.get_kv, schedule.BUCKET_SYNCED)
         w.clock.advance(timedelta(minutes=1))
         w.run_job("improve_bucket")  # unchanged and recent: no sync
-        assert w.core.get_kv(schedule.BUCKET_SYNCED) == synced
+        assert w.call(w.core.get_kv, schedule.BUCKET_SYNCED) == synced
         path.write_text("- [ ] tidy the readme\n- [ ] add a faq\n")
         w.run_job("improve_bucket")  # changed: synced at once
         assert len(backlog.items(w.core)) == 2
-        synced = w.core.get_kv(schedule.BUCKET_SYNCED)
+        synced = w.call(w.core.get_kv, schedule.BUCKET_SYNCED)
         w.clock.advance(timedelta(minutes=11))
         w.run_job("improve_bucket")  # unchanged but ten minutes old
-        assert w.core.get_kv(schedule.BUCKET_SYNCED) != synced
+        assert w.call(w.core.get_kv, schedule.BUCKET_SYNCED) != synced
         w.record("5 bucket list: on change, and every ten minutes",
                  items=len(backlog.items(w.core)))  # fmt: skip
         write_world_artifact(w, ARTIFACT, "bucket")
@@ -259,5 +259,38 @@ def test_label_without_account_writes_nothing(tmp_path, monkeypatch):
         assert len(w.model_calls) == 1 and unlabelled(w)
         w.record("6 a lost account writes nothing", spend=len(w.spend_rows()))
         write_world_artifact(w, ARTIFACT, "no_account")
+    finally:
+        w.stop()
+
+
+def test_scout_start_goes_through_the_shared_gate(tmp_path, monkeypatch):
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        weekly(w, "claude-a", 10, 12 * H)
+        with w.core.tx():  # 4.50 of 5.00 spent: Scout alone would still fit
+            store.record_spend_tx(
+                w.core.conn, source="ux", model="m", usd=4.5, now=w.clock()
+            )
+        w.run_job("improve_scout")
+        assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
+        assert w.runtimes["claude"].started == []
+        with w.core.tx():
+            w.core.conn.execute("DELETE FROM improve_spend")
+        w.run_job("improve_scout")  # retried on the next tick, and now fits
+        assert w.call(w.core.get_kv, scout.PENDING_KEY)
+        w.record("7 a Scout start that crosses the cap with its estimate waits")
+        write_world_artifact(w, ARTIFACT, "scout_gate")
+    finally:
+        w.stop()
+
+
+def test_default_config_registers_the_improve_jobs(tmp_path, monkeypatch):
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        names = w.improve_job_names
+        want = {"improve_miner", "improve_scout", "improve_ux", "improve_bucket"}
+        assert want <= names
     finally:
         w.stop()
