@@ -44,8 +44,9 @@ def _delivery(core: Core, row: Any) -> Any:
 
 
 def _dead(wf: Any) -> bool:
-    """The linked delivery will never deliver: none, cancelled or manual."""
-    return wf is None or wf.status in ("cancelled", "manual")
+    """The linked delivery is not running: none, a draft (a refused restart
+    left it), cancelled or manual."""
+    return wf is None or wf.status in ("draft", "cancelled", "manual")
 
 
 def _claim(core: Core, finding_id: str, *, expect: tuple[str, ...]) -> bool:

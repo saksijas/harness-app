@@ -253,3 +253,47 @@ def test_digest_restart_and_next_week(tmp_path, monkeypatch):
     finally:
         w.stop()
     w.write_artifact(ARTIFACT + "_digest")
+
+
+def test_restart_refused_then_retry_and_dismiss(tmp_path, monkeypatch):
+    """13 a dead started finding whose restart is refused keeps a draft; the
+    retry succeeds; 14 dismiss in that state cancels the draft."""
+    from switchboard.workflow import intake
+
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.edit_settings(improve={"repo": "app"})
+    w.start()
+    try:
+        real = intake.start_delivery
+        fail = {"on": False}
+
+        async def flaky(*a, **k):
+            if fail["on"]:
+                raise intake.AdmissionRefused("github is down", "try again")
+            return await real(*a, **k)
+
+        monkeypatch.setattr(intake, "start_delivery", flaky)
+        fids = [add(w, "s1", "script"), add(w, "s2", "script")]
+        firsts = [w.call(proposals.start_finding, w.core, w.engine, f) for f in fids]
+        for t in firsts:
+            w.call(w.manager.close_task, t, "cancelled")
+        w.settle()
+        fail["on"] = True
+        for f in fids:
+            with pytest.raises(intake.AdmissionRefused):
+                w.call(proposals.start_finding, w.core, w.engine, f)
+            assert state(w, f) == "started"
+        fail["on"] = False
+        again = w.call(proposals.start_finding, w.core, w.engine, fids[0])
+        assert again not in firsts and state(w, fids[0]) == "started"
+        assert records.workflow_for_task(w.core, again).status == "active"
+        w.record("13 refused restart then retry succeeds", state=state(w, fids[0]))
+
+        w.call(proposals.dismiss, w.core, fids[1], engine=w.engine)
+        d = next(r for r in w.findings() if r["id"] == fids[1])
+        assert d["state"] == "dismissed"
+        assert w.core.get_task(d["task_id"]).status == "cancelled"
+        w.record("14 dismiss in that state", state=d["state"])
+    finally:
+        w.stop()
+    w.write_artifact(ARTIFACT + "_restart")
