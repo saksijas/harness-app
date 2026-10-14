@@ -202,8 +202,9 @@ def _ended_text(row: HelperRow) -> str:
     return ENDED.get(row.state, UNKNOWN)
 
 
-async def handle_button(engine: Any, data: str) -> str:
-    """The note for an `hp:` tap. Never raises on bad data; a tap on anything
+async def handle_button(engine: Any, data: str, *, via: str = "telegram") -> str:
+    """The note for an `hp:` tap (`via`: the surface that sent it; P2c Task 7
+    adds the dashboard's "api"). Never raises on bad data; a tap on anything
     but a waiting proposal writes nothing."""
     from switchboard.workflow import intake
 
@@ -228,7 +229,7 @@ async def handle_button(engine: Any, data: str) -> str:
             return f"Dismissed: {title}"
         try:
             await intake.start_delivery(
-                engine, row.child_task_id, by="operator", via="telegram"
+                engine, row.child_task_id, by="operator", via=via
             )
         except intake.AdmissionRefused as exc:
             return f"Not started: {exc.reason}. Fix: {exc.fix}"[:200]

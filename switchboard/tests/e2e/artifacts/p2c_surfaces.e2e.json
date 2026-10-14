@@ -1,0 +1,108 @@
+{
+  "worlds": {
+    "surfaces": [
+      {
+        "detail_helpers_equal_list": true,
+        "has_child": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "keys": [
+          "child_task_id",
+          "child_title",
+          "created_at",
+          "id",
+          "kind",
+          "reason",
+          "seen_sha7",
+          "state"
+        ],
+        "kinds": [
+          "review",
+          "research",
+          "implement",
+          "review"
+        ],
+        "reasons": [
+          null,
+          null,
+          null,
+          "limit"
+        ],
+        "sha7_is_head": true,
+        "states": [
+          "done",
+          "done",
+          "proposed",
+          "refused"
+        ],
+        "step": "1 the parent's helper list: kind, state, reason, child, sha7; no text",
+        "untrusted_text_in_api": false
+      },
+      {
+        "implement_helper_of": "implement",
+        "parent_title": "Queue fix",
+        "review_helper_of": "review",
+        "step": "2 a child names its parent; brief and result come from their own call",
+        "text_keys": [
+          "brief",
+          "id",
+          "result"
+        ],
+        "unknown_helper": 404,
+        "unknown_task": 404
+      },
+      {
+        "entry": {
+          "open": 0,
+          "total": 4
+        },
+        "step": "3 the snapshot counts helpers per task"
+      },
+      {
+        "clear_status": 409,
+        "detail": "Implement for Queue fix",
+        "on_home": true,
+        "primary": "Start",
+        "step": "4 a pending proposal is a Needs-you item on Home, never clearable",
+        "title": "A separate task is proposed"
+      },
+      {
+        "draft": "cancelled",
+        "inbox_proposals": 0,
+        "not_a_proposal": 404,
+        "second_dismiss": 409,
+        "start_after_dismiss": "That proposal was dismissed.",
+        "state": "dismissed",
+        "step": "5 Dismiss cancels the draft; a second tap or a Start is a 409",
+        "unknown": 404
+      },
+      {
+        "inbox_proposals": 0,
+        "second_start": "That task has already started.",
+        "state": "started",
+        "step": "6 Start starts the draft delivery once; a second tap is a 409",
+        "workflow": "active"
+      },
+      {
+        "all_requests": 5,
+        "lines": [
+          "<id>  review    done                     task <id>  child <id>  sha <sha7>  2026-10-05 09:00",
+          "<id>  research  done                     task <id>  child <id>  sha <sha7>  2026-10-05 09:00",
+          "<id>  implement dismissed (operator)     task <id>  child <id>  2026-10-05 09:00",
+          "<id>  review    refused (limit)          task <id>  no child  2026-10-05 09:00"
+        ],
+        "step": "7 switchboard helpers prints one line per request",
+        "unknown_task_exit": 2
+      },
+      {
+        "open": 1,
+        "state": "running",
+        "step": "8 a running helper is open in the snapshot",
+        "total": 1
+      }
+    ]
+  }
+}

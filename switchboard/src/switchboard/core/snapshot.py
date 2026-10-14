@@ -176,7 +176,38 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         "accounts": capacity_dicts(core, core.clock()),
         # end P1 Task 5
         **_pr_watches(core),  # P2 Task 4
+        **_helpers(core),  # P2c Task 7
     }
+
+
+# P2c Task 7
+def _helpers(core: Core) -> dict[str, Any]:
+    """Helper counts per parent task (the key is left out when no task has a
+    request): `open` is requested, waiting for capacity or running (a
+    proposal waits for the operator and is not open); `total` is every
+    request. Counts only: the brief and the result never reach a session."""
+    from switchboard.helpers.store import OPEN_STATES
+
+    marks = ",".join("?" * len(OPEN_STATES))
+    rows = core.conn.execute(
+        f"SELECT parent_task_id AS task_id,"
+        f" SUM(state IN ({marks})) AS open, COUNT(*) AS total"
+        " FROM helper_requests GROUP BY parent_task_id"
+        " ORDER BY MAX(created_at) DESC, parent_task_id",
+        OPEN_STATES,
+    ).fetchall()
+    if not rows:
+        return {}
+    return {
+        "helpers": [
+            {"task_id": r["task_id"], "open": int(r["open"]), "total": int(r["total"])}
+            for r in rows[:LIST_CAP]
+        ],
+        "helpers_total": len(rows),
+    }
+
+
+# end P2c Task 7
 
 
 # P2 Task 4
