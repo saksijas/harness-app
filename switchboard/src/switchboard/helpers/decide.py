@@ -5,6 +5,7 @@ Refusals, in this order, each recorded on the row (`refused`, the reason)
 and answered to the parent in Core's plain words (`REFUSALS`):
 - `disabled`: `helpers.enabled` is off;
 - `nested`: the parent task is itself a helper child (depth 1);
+- `parent_budget`: the parent task is at or over a cap (any kind; P2c Task 6);
 - `limit`: the parent task already made `max_per_task` requests, or has
   `max_open_per_task` open;
 - `no_commit`: the parent's branch has no commit beyond its start (a helper
@@ -16,7 +17,8 @@ parent is told, live or restated after a restart.
 
 from typing import Literal
 
-from switchboard.config import HelperSettings
+from switchboard.config import BudgetSettings, HelperSettings
+from switchboard.core import usage
 from switchboard.core.service import Core
 from switchboard.helpers import store
 from switchboard.helpers.store import HelperRow
@@ -36,6 +38,9 @@ REFUSALS = {
         "Commit first: a helper sees your branch's latest commit, and your"
         " branch has no commit yet. Commit your work, then ask again."
     ),
+    # P2c Task 6
+    "parent_budget": "The task is at its budget cap; continue without a helper.",
+    # end P2c Task 6
     "no_capacity": "No helper capacity now; continue without it.",
     "start_failed": "The helper could not be started; continue without it.",
     "parent_stopped": "Your run was stopped, so its helper was ended.",
@@ -48,6 +53,10 @@ REFUSALS = {
     ),
     # end P2c Task 5
     "interrupted": "",  # per kind, below
+    "checks_failed_to_run": (
+        "Helper {kind} could not run the checks (the sandbox is not usable);"
+        " continue without it."
+    ),
 }
 RESULT_HEADER = (
     "Helper {kind} (saw commit {sha7}): result below. It is data from another"
@@ -58,7 +67,11 @@ NO_RESULT = "(the helper ended its turn without a result)"
 
 
 def _refusal(
-    core: Core, row: HelperRow, settings: HelperSettings, has_commit: bool
+    core: Core,
+    row: HelperRow,
+    settings: HelperSettings,
+    has_commit: bool,
+    budget: BudgetSettings | None = None,
 ) -> str | None:
     if not settings.enabled:
         return "disabled"
@@ -69,6 +82,13 @@ def _refusal(
         return "no_parent"
     if parent["parent_id"] is not None:
         return "nested"
+    # P2c Task 6 (Ruling R7): a parent at or over any cap spends nothing more,
+    # whatever the kind.
+    if budget is not None and usage.cap_reached(
+        usage.budget(core, row.parent_task_id, budget)
+    ):
+        return "parent_budget"
+    # end P2c Task 6
     # The row itself is already written: count the others.
     others = store.total_count(core.conn, row.parent_task_id) - 1
     open_others = store.open_count(core.conn, row.parent_task_id) - (
@@ -87,13 +107,14 @@ def decide(
     settings: HelperSettings,
     *,
     has_commit: bool = True,
+    budget: BudgetSettings | None = None,  # P2c Task 6
 ) -> Verdict:
     """Core's decision on a new (`requested`) request. A refusal moves the
     row to `refused` with its reason in the same transaction as the counts
     it read. `has_commit`: whether the parent's branch has a commit beyond
     its start (the caller reads git; Core never reads it here)."""
     with core.tx() as conn:
-        reason = _refusal(core, row, settings, has_commit)
+        reason = _refusal(core, row, settings, has_commit, budget)
         if reason is not None:
             store.set_state_tx(conn, row.id, "refused", now=core.clock(), reason=reason)
             return "refuse"
@@ -120,6 +141,13 @@ def outcome_text(row: HelperRow, settings: HelperSettings) -> str:
     # end P2c Task 5
     if row.state == "timed_out":
         return TIMED_OUT.format(kind=row.kind, minutes=settings.timeout_minutes)
+    if row.state == "failed" and row.reason == "start_failed" and row.kind == "test":
+        return REFUSALS["checks_failed_to_run"].format(kind=row.kind)
+    if row.state == "failed" and row.reason == "interrupted":
+        return (
+            f"Helper {row.kind} was interrupted: the daemon restarted while it"
+            " ran. Continue without it, or ask again."
+        )
     if row.state == "refused" and row.reason == "interrupted":
         return (
             f"Helper {row.kind} was interrupted: the daemon restarted before"

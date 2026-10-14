@@ -1943,6 +1943,11 @@ class RunManager:
                     now=self.core.clock(),
                     reason="interrupted",
                 )
+        # P2c Task 4: a `test` request's checks died with the daemon
+        from switchboard.helpers import start as helper_start
+
+        await helper_start.recover_tests(self)
+        # end P2c Task 4
         # P2c Task 5: a proposal answers its parent at once, so a parent
         # still waiting on one (the daemon died before telling it) hears it.
         told = (*helper_store.TERMINAL_STATES, helper_store.PROPOSED)
