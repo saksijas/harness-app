@@ -199,28 +199,33 @@ class Core:
                 f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
             )
         pos = self._next_queue_pos() if queued else None
+        cols = (
+            "id, title, body, repo, linear_id, status, queue_pos, "
+            "phase, default_runtime, created_at, mode, persona_id, workflow"
+        )
+        vals: tuple[Any, ...] = (
+            task_id,
+            title,
+            body,
+            repo,
+            linear_id,
+            "queued" if queued else "draft",
+            pos,
+            "brainstorm",
+            runtime,
+            self.now(),
+            mode,
+            persona_id,
+            workflow,
+        )
+        # P2b Task 1: the column exists from migration 17; written only when set
+        if github_issue is not None:
+            cols += ", github_issue"
+            vals += (github_issue,)
+        # end P2b Task 1
         self.conn.execute(
-            "INSERT INTO tasks "
-            "(id, title, body, repo, linear_id, status, queue_pos, "
-            "phase, default_runtime, created_at, mode, persona_id, workflow, "
-            "github_issue) "  # P2b Task 1
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                task_id,
-                title,
-                body,
-                repo,
-                linear_id,
-                "queued" if queued else "draft",
-                pos,
-                "brainstorm",
-                runtime,
-                self.now(),
-                mode,
-                persona_id,
-                workflow,
-                github_issue,  # P2b Task 1
-            ),
+            f"INSERT INTO tasks ({cols}) VALUES ({', '.join('?' * len(vals))})",
+            vals,
         )
         self._event(
             "task",

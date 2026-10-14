@@ -198,6 +198,11 @@ def test_version_8_database_with_m4s_rows_migrates_to_9_intact(tmp_path):
     got = {t: _dump(again, t) for t in OLD_TABLES}
     assert all(r[-1] is None for r in got["workflows"])
     got["workflows"] = [r[:-1] for r in got["workflows"]]
+    # P2b Task 1 (deliberate): migration 17 appends tasks.github_issue (NULL on
+    # an older row); every older column must read exactly as before.
+    assert all(r[-1] is None for r in got["tasks"])
+    got["tasks"] = [r[:-1] for r in got["tasks"]]
+    # end P2b Task 1
     assert got == rows
     # end M5 Task 2
 
