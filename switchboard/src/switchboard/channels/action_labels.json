@@ -9,6 +9,8 @@
   "cancel": "Cancel delivery",
   "deny": "Deny: back to the builder",
   "extend_budget": "Extend the cap and continue",
+  "helper_proposal.dismiss": "Dismiss",
+  "helper_proposal.start": "Start",
   "hook_config.allow": "Allow these hooks",
   "hook_config.restore_hooks": "Restore hook files",
   "manual": "Take over manually",

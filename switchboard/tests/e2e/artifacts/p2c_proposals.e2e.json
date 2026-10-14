@@ -1,0 +1,122 @@
+{
+  "worlds": {
+    "flow": [
+      {
+        "answer": "Proposed to the operator as a separate task; continue without it.",
+        "buttons": [
+          [
+            "Start",
+            "hp:start:h1"
+          ],
+          [
+            "Dismiss",
+            "hp:dismiss:h1"
+          ]
+        ],
+        "draft": {
+          "brief_fenced": "helper_brief_untrusted",
+          "parent_is_requester": true,
+          "runs": 0,
+          "source": "helper",
+          "status": "draft",
+          "title": "Implement for Queue fix",
+          "workflow": "draft"
+        },
+        "notice": "Queue fix proposes a separate task: Implement for Queue fix",
+        "notice_has_brief": false,
+        "parent_status": "running",
+        "row": {
+          "kind": "implement",
+          "reason": null,
+          "state": "proposed"
+        },
+        "step": "1 implement: the parent is told at once, a draft child waits for a tap"
+      },
+      {
+        "state": "proposed",
+        "step": "2 a second proposal while one waits is accepted"
+      },
+      {
+        "dismiss_after_start": "That task has already started.",
+        "note": "Started: Implement for Queue fix",
+        "row": {
+          "kind": "implement",
+          "reason": null,
+          "state": "started"
+        },
+        "second_start": "That task has already started.",
+        "step": "3 Start starts the draft delivery; a second tap writes nothing",
+        "steps": [
+          "plan"
+        ],
+        "workflow": "active"
+      },
+      {
+        "dismiss_twice": "That proposal was dismissed.",
+        "draft": "cancelled",
+        "note": "Dismissed: Implement for Queue fix",
+        "row": {
+          "kind": "implement",
+          "reason": "operator",
+          "state": "dismissed"
+        },
+        "start_after_dismiss": "That proposal was dismissed.",
+        "step": "4 Dismiss cancels the draft; a later Start or Dismiss writes nothing"
+      },
+      {
+        "answers": [
+          "That button is no longer valid."
+        ],
+        "step": "5 unknown or forged buttons answer plainly and write nothing",
+        "taps": 5
+      },
+      {
+        "children": 3,
+        "fourth": "Helper limit reached for this task (a few helpers in all, one at a time); continue without one.",
+        "row": {
+          "kind": "implement",
+          "reason": "limit",
+          "state": "refused"
+        },
+        "step": "6 a 4th request is refused by the limit; no draft",
+        "third": "proposed"
+      },
+      {
+        "draft": "cancelled",
+        "row": {
+          "kind": "implement",
+          "reason": "parent_stopped",
+          "state": "dismissed"
+        },
+        "started_delivery": "active",
+        "step": "7 the parent stops: its waiting proposal is withdrawn, the draft cancelled; a started one is left alone",
+        "tap": "That proposal was withdrawn: the run that asked for it ended."
+      },
+      {
+        "dashboard_started": {
+          "kind": "implement",
+          "reason": null,
+          "state": "started"
+        },
+        "dashboard_workflow": "active",
+        "draft": "cancelled",
+        "row": {
+          "kind": "implement",
+          "reason": "parent_failed",
+          "state": "dismissed"
+        },
+        "step": "8 the parent fails: its waiting proposal is withdrawn; one started on the dashboard is followed, not cancelled",
+        "tap_after": "That task has already started."
+      }
+    ],
+    "restart": [
+      {
+        "dismiss": "Dismissed: Implement for Interrupted proposal",
+        "parent_status": "running",
+        "restates": 1,
+        "state_after_restarts": "proposed",
+        "step": "a restart before the parent heard: restated once, the proposal waits"
+      }
+    ]
+  }
+}
