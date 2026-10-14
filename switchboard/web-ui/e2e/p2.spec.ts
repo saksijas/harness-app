@@ -54,7 +54,9 @@ test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, req
   await expect(nine.getByRole("button", { name: /Re-watch/ })).toHaveCount(0);
 
   await seven.getByRole("button", { name: "Stop watching octo/app#7" }).click();
-  await expect(rows.filter({ hasText: /#7(?!\d)/ })).toHaveCount(0); // P2e Task 4
+  // P2e Task 10 fix round 2: the stop waits out its 5 s Undo window, then the row leaves
+  await expect(rows.filter({ hasText: /#7(?!\d)/ })).toHaveCount(1);
+  await expect(rows.filter({ hasText: /#7(?!\d)/ })).toHaveCount(0, { timeout: 12_000 });
   await expect(rows).toHaveCount(1);
   await finish(request, info.project.name, "watches", [
     { step: "watch list", rows: listed, sideways },

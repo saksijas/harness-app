@@ -12,7 +12,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { pillOf } from "../lib/status";
 import { json, mockApi, renderPage } from "../test/utils";
 import { DetailsPanel } from "./DetailsPanel";
@@ -73,7 +73,7 @@ describe("PrRow", () => {
     expect(screen.getByText("#7")).toBeInTheDocument();
   });
 
-  test("Stop has Undo, which re-watches; a paused watch offers Re-watch", async () => {
+  test("Stop waits out its Undo window and Undo sends nothing; a paused watch offers Re-watch", async () => {
     const calls = mockApi({
       "POST /api/pr-watches/pw_1/stop": () => json({ ...W, state: "stopped" }),
       "POST /api/pr-watches/pw_1/rewatch": () => json(W),
@@ -82,9 +82,10 @@ describe("PrRow", () => {
     const { unmount } = renderPage(<PrRow number={7} url={W.url} watch={W} />);
     expect(screen.queryByRole("button", { name: /Re-watch/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/stop"))).toBe(true));
     (toasted.mock.calls[0]?.[1] as unknown as { action: { onClick: () => void } }).action.onClick();
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/rewatch"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.some((c) => c.path.endsWith("/stop") || c.path.endsWith("/rewatch"))).toBe(false);
+    expect(screen.getByRole("button", { name: "Stop watching octo/app#7" })).toBeEnabled(); // usable again
     unmount();
     renderPage(<PrRow number={7} url={W.url} watch={{ ...W, state: "parked" }} />);
     expect(screen.getByRole("button", { name: "Re-watch octo/app#7" })).toBeInTheDocument();
@@ -190,4 +191,32 @@ test("StickyActionBar is a named toolbar", () => {
     </StickyActionBar>,
   );
   expect(within(screen.getByRole("toolbar", { name: "Plan decision" })).getByRole("button")).toHaveTextContent("Approve plan");
+});
+
+describe("Stop watching is deferred (P2e Task 10 fix round 2, R11)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  test("Stop then the 5 s timeout sends exactly one stop", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const calls = mockApi({ "POST /api/pr-watches/pw_1/stop": () => json({ ...W, state: "stopped" }) });
+    vi.spyOn(toast, "success").mockReturnValue("t");
+    renderPage(<PrRow number={7} url={W.url} watch={W} />);
+    fireEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" })); // disabled: no second one
+    expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(1);
+  });
+
+  test("leaving the screen inside the window sends the stop at once", async () => {
+    const calls = mockApi({ "POST /api/pr-watches/pw_1/stop": () => json({ ...W, state: "stopped" }) });
+    vi.spyOn(toast, "success").mockReturnValue("t");
+    const { unmount } = renderPage(<PrRow number={7} url={W.url} watch={W} />);
+    await userEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+    expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(0);
+    unmount();
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(1));
+  });
 });
