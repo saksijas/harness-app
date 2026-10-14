@@ -1586,9 +1586,9 @@ class DeliveryEngine:
         await self._on_delivered(wf_id, task, delivered)
         # P5a Task 7: a finding started from Improve is done when delivered.
         try:
-            from switchboard.improve import flow
+            from switchboard.improve import proposals
 
-            flow.mark_done(self.core, task.id)
+            proposals.mark_done(self.core, task.id)
         except Exception:
             log.exception("marking the improve finding of %s done failed", task.id)
         # end P5a Task 7

@@ -1,0 +1,15 @@
+[
+  {
+    "results": [
+      "str",
+      "FindingError",
+      "FindingError"
+    ],
+    "step": "7 two starts and a dismiss: one delivery, dismiss lost",
+    "tasks": 1
+  },
+  {
+    "state": "new",
+    "step": "8 refused before a draft: back to new"
+  }
+]
