@@ -1,0 +1,110 @@
+"""The self-improvement rows (migration 19): findings and model spend. Every
+`*_tx` helper needs `core.tx()`; reads take the connection. Nothing here talks
+to a model."""
+
+import json
+import sqlite3
+from datetime import UTC, datetime
+from typing import Any
+
+from switchboard.core.store import iso, new_id
+
+
+def _in_tx(conn: sqlite3.Connection, who: str) -> None:
+    if not conn.in_transaction:
+        raise AssertionError(f"{who} needs core.tx()")
+
+
+def week_of(now: datetime) -> str:
+    """The ISO week (in UTC) a spend counts into, e.g. `2026-W42`. A naive
+    datetime is refused: its week would depend on the host's zone."""
+    if now.tzinfo is None:
+        raise ValueError("week_of needs a timezone-aware datetime")
+    year, week, _ = now.astimezone(UTC).isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+def upsert_finding_tx(
+    conn: sqlite3.Connection,
+    *,
+    source: str,
+    kind: str,
+    fingerprint: str,
+    title: str,
+    summary: str,
+    detail_md: str,
+    evidence: dict[str, Any],
+    est_usd_saved: float | None = None,
+    est_minutes_saved: float | None = None,
+    now: datetime,
+) -> tuple[str, bool]:
+    """Insert a `new` finding, or return the existing one for the fingerprint
+    untouched (so a dismissed finding never comes back as `new`). Returns
+    (id, created)."""
+    _in_tx(conn, "upsert_finding_tx")
+    row = conn.execute(
+        "SELECT id FROM improve_findings WHERE fingerprint = ?", (fingerprint,)
+    ).fetchone()
+    if row is not None:
+        return str(row["id"]), False
+    fid = new_id("imp")
+    at = iso(now)
+    conn.execute(
+        "INSERT INTO improve_findings (id, source, kind, fingerprint, title,"
+        " summary, detail_md, evidence_json, est_usd_saved, est_minutes_saved,"
+        " state, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,'new',?,?)",
+        (fid, source, kind, fingerprint, title, summary, detail_md,
+         json.dumps(evidence, sort_keys=True), est_usd_saved, est_minutes_saved,
+         at, at),
+    )  # fmt: skip
+    return fid, True
+
+
+def set_state_tx(
+    conn: sqlite3.Connection,
+    finding_id: str,
+    state: str,
+    *,
+    now: datetime,
+    task_id: str | None = None,
+) -> bool:
+    """Move a finding to `state` (keeping its task unless one is given).
+    False when there is no such finding."""
+    _in_tx(conn, "set_state_tx")
+    cur = conn.execute(
+        "UPDATE improve_findings SET state = ?, task_id = COALESCE(?, task_id),"
+        " updated_at = ? WHERE id = ?",
+        (state, task_id, iso(now), finding_id),
+    )
+    return cur.rowcount == 1
+
+
+def findings(
+    conn: sqlite3.Connection, *, state: str | None = None
+) -> list[sqlite3.Row]:
+    """Oldest first; `state` filters."""
+    if state is None:
+        return conn.execute(
+            "SELECT * FROM improve_findings ORDER BY created_at, rowid"
+        ).fetchall()
+    return conn.execute(
+        "SELECT * FROM improve_findings WHERE state = ? ORDER BY created_at, rowid",
+        (state,),
+    ).fetchall()
+
+
+def record_spend_tx(
+    conn: sqlite3.Connection, *, source: str, model: str, usd: float, now: datetime
+) -> None:
+    _in_tx(conn, "record_spend_tx")
+    conn.execute(
+        "INSERT INTO improve_spend (source, model, usd, week, at) VALUES (?,?,?,?,?)",
+        (source, model, usd, week_of(now), iso(now)),
+    )
+
+
+def week_spend(conn: sqlite3.Connection, week: str) -> float:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(usd), 0) FROM improve_spend WHERE week = ?", (week,)
+    ).fetchone()
+    return float(row[0])

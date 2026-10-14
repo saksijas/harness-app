@@ -831,6 +831,24 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# P5a Task 1: self-improvement on spare quota (sb/improve).
+class ImproveSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_usd_per_week: float = Field(default=5.0, ge=0, le=100)
+    miner_every_days: int = Field(default=7, ge=1)
+    scout_every_days: int = Field(default=7, ge=1)
+    ux_every_days: int = Field(default=30, ge=1)
+    label_model: str = "claude-haiku-5-5"
+    ux_model: str = "claude-sonnet-5-5"
+    transcript_days: int = Field(default=14, ge=1, le=90)
+    bucket_max_line: int = Field(default=500, ge=1)
+
+
+# end P5a Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -841,6 +859,7 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":

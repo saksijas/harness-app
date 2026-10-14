@@ -508,6 +508,31 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end P2 Task 2
+    # P5a Task 1: the self-improvement tables (sb/improve/store.py).
+    (
+        19,
+        (
+            "CREATE TABLE improve_findings(id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL"
+            " CHECK(source IN ('scout','miner','ux','bucket','paste')),"
+            " kind TEXT NOT NULL CHECK(kind IN ('script','doc','ui','copy',"
+            "'rule','prompt','instructions','idea')),"
+            " fingerprint TEXT NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " summary TEXT NOT NULL, detail_md TEXT NOT NULL,"
+            " evidence_json TEXT NOT NULL DEFAULT '{}', est_usd_saved REAL,"
+            " est_minutes_saved REAL,"
+            " state TEXT NOT NULL CHECK(state IN ('new','started','dismissed','done')),"
+            " task_id TEXT REFERENCES tasks(id),"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX improve_findings_state"
+            " ON improve_findings(state, created_at)",
+            "CREATE TABLE improve_spend(id INTEGER PRIMARY KEY,"
+            " source TEXT NOT NULL, model TEXT NOT NULL, usd REAL NOT NULL,"
+            " week TEXT NOT NULL, at TEXT NOT NULL)",
+            "CREATE INDEX improve_spend_week ON improve_spend(week)",
+        ),
+    ),
+    # end P5a Task 1
 ]
 
 
