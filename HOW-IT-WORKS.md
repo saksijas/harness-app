@@ -9,6 +9,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
+   - [4b. Improve: Switchboard working on itself](#4b-improve-switchboard-working-on-itself)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
@@ -216,6 +217,45 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 | `merge_next_enabled` | true | merged docs PR drafts its plans |
 
 The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
+
+---
+
+## 4b. Improve: Switchboard working on itself
+
+Your accounts have a weekly allowance of work, and whatever is left when the week ends is lost. Improve spends some of that leftover on making Switchboard better. It never changes anything by itself: it finds ideas, and you choose which to act on.
+
+**Three helpers look for ideas**
+
+- **The Miner** reads the logs the coding agents leave on this machine (their session transcripts) and looks for waste: the same few commands run in session after session, the same file read at the start of every session, a call that keeps failing, a failure of one kind that keeps coming back, or a long stretch of look-only steps that a small script could do instead. A pattern has to show up in at least 3 sessions (a failing call, 3 times in one) before it counts. The Miner is plain code and never asks a model. Before anything is stored, private details are scrubbed: your home folder shows as `~`, and anything that looks like a password or key is replaced with `<secret>`. Only short patterns, counts and the first 8 characters of a session id are kept, never the raw text.
+- **Scout** looks for new tools and ideas on the web. It can search the web, open web pages and read files on this machine, and nothing else: it cannot change any file or run commands. Its answer is treated as plain information, never as orders, and the report it writes arrives as a draft you can start, like any other job. You can also paste ideas from somewhere else (for example another assistant) into the Paste box on the Improve page, or run `switchboard improve ingest <file or ->`. Pasted ideas are never sent to a model; they just become ideas on the page.
+- **The UX reviewer** checks the dashboard the way someone who is not an engineer would. It opens a demo copy at phone and desktop size and runs an automatic accessibility check (for example text that is too faint or buttons without a name). Only serious and critical accessibility problems are filed. A second step, where a model looks at the screenshots, is not switched on yet.
+
+**A cheap model gives each idea a title**
+
+The Miner's findings get a plain title, a kind and an estimate of the time saved. A small, cheap model does this, and it only sees the scrubbed patterns. The kinds are: a script, a rule, a document change, a screen change (`ui`), a wording change (`copy`), and changes to how agents are told to behave (prompt or instructions). Web pages, transcripts and pasted text cannot be trusted, so they are kept in a marked-off box whenever a model reads them, and any title that comes from them is cleaned and cut to 80 characters. Nothing in a page or a paste can start work.
+
+**Only leftover quota, under a weekly cap**
+
+A model step runs only when the account's weekly allowance is nearly over with some unused, and no delivery is waiting. There is also a dollar limit, `improve.max_usd_per_week` (5.00 by default), counted across all three helpers, including a Scout that is still running. A step that would go over is skipped and tried again later. Scout also has its own budget (what is left of the week's limit) and a time limit (`improve.scout_max_minutes`, 30). Mining and screenshots cost nothing, so they run whenever due: the Miner and Scout weekly, the UX reviewer monthly. When at least one new idea is waiting, you get one notice a week that says how many.
+
+**The bucket list**
+
+Your own wish list is a plain text file called `bucket-list.md` in Switchboard's data folder. Write one wish per line as `- [ ] what you want`. You can add `repo:name` (which project) and `persona:name` (which kind of worker) to a line; without them the first project and the usual builder are used. Switchboard turns each open line into a to-do and works through them when quota is spare. This is the one place where something starts without you pressing Start, because you wrote the line yourself. Edit the list on the Improve page or with `switchboard improve bucket edit` (also `show` and `sync`). Syncing twice makes no duplicates, a line you delete leaves a job already running alone, and a line over 500 characters is refused with a note.
+
+**The Improve page**
+
+It lives at Settings → Improve (not a main tab). It shows the new ideas in plain words, your bucket list, a box to paste ideas, and what was spent this week.
+
+- **Start** makes a draft delivery and starts it, like anything else you ask for.
+- **Changes to how agents behave** (prompt and instruction ideas) are asked twice: "This change isn't measured yet (Phase 3 evals). Start anyway?" That means no test exists yet that can tell whether the change helps; the tests Phase 3 adds will.
+- **Dismiss** hides an idea. When the job an idea started is delivered, the idea is marked done by itself. If that job failed or was cancelled, the idea can be started again or dismissed, but only through the API for now; the page does not offer it yet.
+- There is no kind of idea about permissions or access.
+
+**What is not there yet**
+
+- On a server, Scout has no internet. It stays idle until you set up an allowed route out to the internet for it, because opening the network to an agent that reads untrusted web pages is your call.
+- The model step of the UX reviewer (above).
+- Still to be planned: a way for agents to send feedback about their own tools, and regular maintenance jobs (dependency checks, flaky tests, dead code). Changes to agent prompts that are judged by tests come after Phase 3.
 
 ---
 
@@ -440,6 +480,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
+| **Phase 5a Learning loop** | the Miner, Scout and pasted ideas, cheap labelling, the UX reviewer (accessibility only for now), a markdown bucket list, proposals you start (prompt changes asked twice), a spare-quota schedule under a weekly dollar cap, and Settings → Improve | PR #TBD |
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).
@@ -458,7 +499,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
 - **Live checks are yours to run.** Each milestone ends with a live checklist that needs a real server, root and real accounts: M4S L1–L28 and M4R L1–L13, among others. Nothing in them has been run yet. The deploy README lists them.
 - **Laptop mode is best effort.** Full isolation needs server mode.
-- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, private evals, an improvement lane, GitHub Issues intake, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
+- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, private evals, an improvement lane, GitHub Issues intake, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Phase 5a's next items, CC6 `send_feedback` and the 004 job catalogue, are still to be planned. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
 - **Outside signals:** the [research radar](docs/superpowers/research/README.md) tracks them, for example a comparison with OpenAI's Symphony in PR #25.
 
 ---
