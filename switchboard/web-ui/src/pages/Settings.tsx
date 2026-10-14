@@ -1,9 +1,8 @@
-import { AccountsCapacity } from "../components/AccountsCapacity"; // P1 Task 5
+import { CapacityBar, type CapacityAccount } from "../components/CapacityBar"; // P2e Task 7
 import { useState } from "react";
 import { useAccountChecks, useCheckAccount } from "../api/queries";
 import type { Account, Repo } from "../api/types";
 import { HealthDot } from "../components/HealthDot"; // repolish Task 22
-import { UsageMeter } from "../components/UsageMeter"; // repolish Task 22
 import { ErrorNotice, plainError } from "../components/Notice";
 
 /** M2b label, for an account payload from before M3c (no `status`).
@@ -178,6 +177,8 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
   );
   const checks = useChecks(restart);
   const now = new Date();
+  // P2e Task 7: the one capacity view, matched to each card by alias
+  const capacityOf = (alias: string) => accounts.data?.capacity?.find((c) => c.alias === alias);
 
   return (
   <section aria-labelledby="capacity-heading">
@@ -194,9 +195,6 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
           // repolish Task 22: one card per account (health, running count,
           // usage meters, Check now); the fix line sits under it.
           <>
-          {/* P1 Task 5 */}
-          <AccountsCapacity rows={accounts.data.capacity ?? []} />
-          {/* end P1 Task 5 */}
           <div className="account-cards">
             {(accounts.data.accounts as Account[]).map((a) => {
               // A server-side check polled past its limit is given up:
@@ -230,16 +228,9 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
                   <p>
                     {a.active_runs} of {a.max_runs} running
                   </p>
-                  {(a.usage ?? [])
-                    .filter((u) => u.used_percent !== null)
-                    .map((u) => (
-                      <UsageMeter
-                        key={u.kind}
-                        percent={u.used_percent as number}
-                        resetsAt={u.resets_at}
-                        label={`${u.kind} limit`}
-                      />
-                    ))}
+                  {/* P2e Task 7 */}
+                  {capacityOf(a.alias) && <CapacityBar account={capacityOf(a.alias) as CapacityAccount} now={now} showName={false} />}
+                  {/* end P2e Task 7 */}
                   {a.health_detail && (
                     <div className="muted small health-detail">{a.health_detail}</div>
                   )}
