@@ -21,15 +21,28 @@ Otherwise it is rejected with `no_tests`, `passes_at_start`,
 
 A review candidate (a PR with at least one human review comment):
 `pr.head_sha` is the commit of the first human review; the reference is the
-human comments up to the moment the head moved (thread roots only; bots and
-empty bodies dropped), each with an outcome: `fixed` when a later PR commit
-touched lines within 3 of the comment, `dismissed` when none did, `unknown`
-without a path and line (thread resolution is not readable over the REST
-read layer, so it is not used).
+human comments up to the moment the head moved (thread roots only; bots,
+empty bodies and the PR author's own comments dropped, ruling R7).
+
+Each comment's outcome comes from `git diff -U0 head..final -- <path>`,
+`final` being the merge's second parent (the PR's last head): `fixed` when
+that diff touches lines within 3 of the comment, `dismissed` when it does
+not, `unknown` without a path and line. Limits of the method:
+- outcomes are all `unknown` when that diff would count main's changes as
+  review fixes: a merge with one parent (squash or rebase merge, so no PR
+  head to diff against), a head that is not an ancestor of `final`, or a
+  merge of main into the branch after the review (`rev-list --merges
+  head..final` non-empty);
+- a fix made in another file than the comment's reads as `dismissed`;
+- a comment on the old (LEFT) side is diffed as if its line were a head line;
+- thread resolution is not readable over the REST read layer, so unused.
 
 The brief (title and body) is untrusted PR text: HTML comments are removed,
 closing words are broken (`Fixes #3` -> `Fixes ref #3`), it is cut to 4,000
 characters and stored inside a `brief_untrusted` data fence.
+
+`--limit` caps how many merged PRs gh lists (newest first); `--since` is
+applied after that, to the listed ones.
 
 Reads only: `git` reads of the repo (`archive`, `diff`, `cat-file`,
 `rev-parse`, `merge-base`; the checkout and its index are never touched),
@@ -219,6 +232,9 @@ class _Git:
         with tarfile.open(fileobj=io.BytesIO(res.stdout)) as tar:
             tar.extractall(dest, filter="data")
 
+    def is_ancestor(self, a: str, b: str) -> bool:
+        return self._run("merge-base", "--is-ancestor", a, b).returncode == 0
+
     def merge_base(self, a: str, b: str) -> str | None:
         res = self._run("merge-base", a, b)
         return res.stdout.strip() if res.returncode == 0 else None
@@ -329,8 +345,22 @@ def _human(item: GhItem) -> bool:
     )
 
 
+def _outcome_base(git: _Git, head: str, merge_sha: str) -> str | None:
+    """The PR's last head when head..final shows only the PR's own later
+    commits, else None (every outcome is then `unknown`)."""
+    parents = git.parents(merge_sha)
+    if len(parents) < 2:
+        return None
+    final = parents[1]
+    if not git.is_ancestor(head, final):
+        return None
+    if git.out("rev-list", "--merges", f"{head}..{final}").strip():
+        return None
+    return final
+
+
 def review_reference(
-    items: list[GhItem], git: _Git, merge_sha: str
+    items: list[GhItem], git: _Git, merge_sha: str, pr_author: str = ""
 ) -> tuple[str, list[dict[str, Any]]] | str:
     """(head at the first human review, the normalized reference comments),
     or a rejection reason."""
@@ -358,16 +388,17 @@ def review_reference(
     )
     if not git.has_commit(head):
         return "head_not_local"
-    parents = git.parents(merge_sha)
-    final = parents[1] if len(parents) > 1 else merge_sha
+    final = _outcome_base(git, head, merge_sha)
     comments = []
     for i in ordered:
         if not _human(i) or (moved is not None and i.created_at >= moved):
             continue
+        if pr_author and i.author == pr_author:
+            continue
         if i.kind != "issue_comment" and i.commit_id != head:
             continue
         outcome = "unknown"
-        if i.kind == "review_comment" and i.path and i.line:
+        if final is not None and i.kind == "review_comment" and i.path and i.line:
             touched = _touched(git.diff_u0(head, final, i.path), i.line)
             outcome = "fixed" if touched else "dismissed"
         comments.append(
@@ -434,6 +465,17 @@ def _write_report(report: HarvestReport) -> None:
         "Candidates wait under `candidates/` until `switchboard eval accept "
         "<id>...`. Read each brief for leaks before accepting.",
         "",
+        "- The PR body is taken as it is now, not as it was at the first "
+        "review: read each review candidate's brief for edits made after "
+        'review ("Addressed review: ...") and cut them before accepting.',
+        "- Review outcomes come from the PR's own later commits near each "
+        "comment: a fix in another file reads as `dismissed`, a comment on "
+        "the old (LEFT) side is diffed as a head line, and every outcome is "
+        "`unknown` for a squash or rebase merge or when main was merged into "
+        "the branch.",
+        "- `--limit` caps the PRs listed (newest first); `--since` is applied "
+        "after it.",
+        "",
         "| PR | kind | result | candidate | title |",
         "| --- | --- | --- | --- | --- |",
     ]
@@ -490,7 +532,7 @@ async def _candidate(
         items = await gh_allow.pr_items(auth, repo.github, pr.number, runner=gh_runner)
     except ReadError as exc:
         return f"gh_{exc.kind}"
-    ref = review_reference(items, git, pr.merge_sha)
+    ref = review_reference(items, git, pr.merge_sha, pr.author)
     if isinstance(ref, str):
         return ref
     head, comments = ref
@@ -548,28 +590,35 @@ async def harvest(
     in_set = {p.name for p in (Path(set_path) / "tasks").glob("*")}
     scratch_root = eval_dir / "harvest-scratch"
     scratch_root.mkdir(parents=True, exist_ok=True)
-    for pr in prs:
-        at = _since(pr.merged_at)
-        if at is None or at < now - since:
-            continue
-        for kind in kinds:
-            tid = task_id(repo_alias, pr.number, kind)
-            if tid in in_set:
-                got: tuple[dict[str, Any], dict[str, bytes]] | str = "already_in_set"
-            elif not git.has_commit(pr.merge_sha):
-                got = "merge_not_local"
-            else:
-                task = _base_task(tid, kind, repo_alias, repo, pr)
-                got = await _candidate(
-                    task, kind, pr, git, repo, runner, auth, gh_runner, scratch_root
-                )
-            if isinstance(got, str):
-                report.rows.append(Row(pr.number, kind, f"rejected: {got}", pr.title))
+    try:
+        for pr in prs:
+            at = _since(pr.merged_at)
+            if at is None or at < now - since:
                 continue
-            _write(cands / tid, *got)
-            report.rows.append(Row(pr.number, kind, "kept", pr.title, tid))
-    shutil.rmtree(scratch_root, ignore_errors=True)
-    _write_report(report)
+            for kind in kinds:
+                tid = task_id(repo_alias, pr.number, kind)
+                if tid in in_set:
+                    got: tuple[dict[str, Any], dict[str, bytes]] | str = (
+                        "already_in_set"
+                    )
+                elif not git.has_commit(pr.merge_sha):
+                    got = "merge_not_local"
+                else:
+                    task = _base_task(tid, kind, repo_alias, repo, pr)
+                    got = await _candidate(
+                        task, kind, pr, git, repo, runner, auth, gh_runner, scratch_root
+                    )
+                if isinstance(got, str):
+                    report.rows.append(
+                        Row(pr.number, kind, f"rejected: {got}", pr.title)
+                    )
+                    continue
+                _write(cands / tid, *got)
+                report.rows.append(Row(pr.number, kind, "kept", pr.title, tid))
+    finally:
+        # a partial harvest still leaves its report and no scratch
+        shutil.rmtree(scratch_root, ignore_errors=True)
+        _write_report(report)
     return report
 
 

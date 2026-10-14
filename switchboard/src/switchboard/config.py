@@ -649,8 +649,10 @@ class EvalHarvestConfig(BaseModel):
     @classmethod
     def _setup(cls, v: list[list[str]]) -> list[list[str]]:
         for argv in v:
-            if not argv or any(not w or "\0" in w for w in argv):
-                raise ValueError("each setup command is a non-empty argv")
+            if not argv or len(argv) > 64:
+                raise ValueError("each setup command is an argv of 1..64 words")
+            if any(not w or len(w) > 1000 or "\0" in w for w in argv):
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
         return v
 
 

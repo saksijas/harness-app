@@ -68,7 +68,7 @@ P2 Task 1 (PR watcher reads; the module is prwatch/gh_reads.py):
   (state "rate_limit_reset", default now + 300).
 
 P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
-- State key `merged_prs["<slug>"]` = [{number, title, body, mergeCommit:
+- State key `merged_prs["<slug>"]` = [{number, title, body, author, mergeCommit:
   {"oid"}, baseRefName, files: [{"path"}], mergedAt}]. `pr list --repo
   <slug> --state merged` answers from it (newest mergedAt first, `--json`
   projected, `--limit` applied) whenever the key exists. Review comments

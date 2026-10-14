@@ -98,6 +98,7 @@ def gh_state(w: P3World, h: dict[str, str]) -> None:
             "baseRefName": "main",
             "files": [{"path": f} for f in files],
             "mergedAt": (now - timedelta(days=days)).isoformat(),
+            "author": {"login": "carol"},
         }
 
     prs = [
@@ -117,6 +118,7 @@ def gh_state(w: P3World, h: dict[str, str]) -> None:
     reads[f"{SLUG}#11"] = {
         "issue_comments": [
             item(1, "alice", "Please add a docstring.", "2026-10-01T10:00:00Z"),
+            item(4, "carol", "Ready for review!", "2026-10-01T09:00:00Z"),
             item(2, "ci-bot[bot]", "Coverage 90%.", "2026-10-01T10:01:00Z"),
             item(3, "alice", "Thanks, merging.", "2026-10-03T10:00:00Z"),
         ],
@@ -236,6 +238,8 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
         "review_comment-11": "dismissed",
         "review-20": "unknown",
     }
+    # ruling R7: the PR author's own comment is not a review comment
+    assert "issue_comment-4" not in outcomes
     w.record("3 review candidate", head_sha=rtask["pr"]["head_sha"],
              start_sha=rtask["start_sha"], reference=ref)  # fmt: skip
 
@@ -319,3 +323,88 @@ def test_harvest_offline_install_and_allowlist(tmp_path, monkeypatch):
     w.record("2 allowlist refuses", refused=refused, bad_since=err.strip())
     assert w.gh_state().get("forbidden", []) == []
     w.write_artifact("p3_harvest_install")
+
+
+def test_harvest_outcome_limits_and_fails_at_merge(tmp_path, monkeypatch):
+    """Outcomes are `unknown` when the head..final diff would count main's
+    changes (a squash merge; main merged into the branch); a test that fails
+    at the merge too is rejected `fails_at_merge`."""
+    w = P3World(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        validation_mod, "runner_for", lambda *a, **k: DirectCheckRunner()
+    )
+    repo, clock = w.fixture_path, w.clock
+    # PR 21: reviewed at a1, then squash-merged (one parent)
+    git("checkout", "-q", "-b", "pr21", cwd=repo)
+    a1 = commit_files(repo, {"calc.py": CALC_B1}, "sub()", clock)
+    commit_files(repo, {"calc.py": CALC_B2}, "review fix", clock)
+    git("checkout", "-q", "main", cwd=repo)
+    m21 = commit_files(repo, {"calc.py": CALC_B2}, "sub() (#21)", clock)
+    # PR 22: reviewed at b1; main merged into the branch, then merged --no-ff
+    git("checkout", "-q", "-b", "pr22", cwd=repo)
+    b1 = commit_files(repo, {"notes.md": "one\ntwo\nthree\n"}, "notes", clock)
+    git("checkout", "-q", "main", cwd=repo)
+    commit_files(repo, {"README.md": "# calc\n"}, "docs on main", clock)
+    git("checkout", "-q", "pr22", cwd=repo)
+    git("merge", "-q", "--no-ff", "main", "-m", "merge main", cwd=repo, clock=clock)
+    git("checkout", "-q", "main", cwd=repo)
+    git("merge", "-q", "--no-ff", "pr22", "-m", "Merge PR 22", cwd=repo, clock=clock)
+    m22 = git("rev-parse", "HEAD", cwd=repo)
+    # PR 23: a test that fails before and after
+    m23 = commit_files(
+        repo,
+        {"tests/test_broken.py": "def test_broken():\n    assert False\n"},
+        "broken test (#23)",
+        clock,
+    )
+    now = datetime.now(UTC)
+
+    def merged(n: int, oid: str, files: list[str]) -> dict:
+        return {
+            "number": n, "title": f"PR {n}", "body": "", "author": {"login": "carol"},
+            "mergeCommit": {"oid": oid}, "baseRefName": "main",
+            "files": [{"path": f} for f in files],
+            "mergedAt": (now - timedelta(days=30 - n)).isoformat(),
+        }  # fmt: skip
+
+    def comment(gh_id: int, path: str, line: int, sha: str) -> dict:
+        return {
+            "gh_id": gh_id, "author": "alice", "association": "MEMBER",
+            "body": f"comment {gh_id}", "created_at": "2026-10-01T11:00:00Z",
+            "path": path, "line": line, "commit_id": sha, "in_reply_to": None,
+        }  # fmt: skip
+
+    w.set_gh(
+        read_only=True,
+        merged_prs={
+            SLUG: [
+                merged(21, m21, ["calc.py"]),
+                merged(22, m22, ["notes.md"]),
+                merged(23, m23, ["tests/test_broken.py"]),
+            ]
+        },
+        pr_reads={
+            f"{SLUG}#21": {"review_comments": [comment(30, "calc.py", 10, a1)]},
+            f"{SLUG}#22": {"review_comments": [comment(31, "notes.md", 2, b1)]},
+            f"{SLUG}#23": {},
+        },
+    )
+    configure_repo(w)
+    code, _, err = harvest_cli(w)
+    assert code == 0, err
+    cands = w.set_dir / "candidates"
+    report = json.loads((cands / "harvest-report.json").read_text())
+    rows = sorted(f"{r['pr']} {r['kind']}: {r['result']}" for r in report["rows"])
+    assert "23 delivery: rejected: fails_at_merge" in rows
+    assert "21 review: kept" in rows and "22 review: kept" in rows
+    outcomes = {}
+    for n in (21, 22):
+        d = cands / f"fixture-pr{n}-review"
+        ref = json.loads((d / "reference.json").read_text())
+        outcomes.update({c["id"]: c["outcome"] for c in ref["comments"]})
+    assert outcomes == {"review_comment-30": "unknown", "review_comment-31": "unknown"}
+    md = (cands / "harvest-report.md").read_text()
+    assert "taken as it is now" in md and "dismissed" in md
+    w.record("1 rows", rows=rows)
+    w.record("2 outcomes", outcomes=outcomes)
+    w.write_artifact("p3_harvest_limits")

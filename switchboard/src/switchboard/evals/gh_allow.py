@@ -18,7 +18,7 @@ from switchboard.core.github import GH_BASE_ENVS, GitHubAuth, Runner, run_cmd
 from switchboard.prwatch import gh_reads
 from switchboard.prwatch.gh_reads import ReadError, classify_gh_failure, parse_ndjson
 
-MERGED_FIELDS = "number,title,body,mergeCommit,baseRefName,files,mergedAt"
+MERGED_FIELDS = "number,title,body,author,mergeCommit,baseRefName,files,mergedAt"
 LIMIT_MAX = 1000
 
 _S = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
@@ -44,6 +44,7 @@ class MergedPr:
     base_ref: str
     files: tuple[str, ...]
     merged_at: str
+    author: str  # "" when GitHub reports none (a deleted account)
 
 
 def check_argv(args: list[str]) -> None:
@@ -58,6 +59,15 @@ def check_argv(args: list[str]) -> None:
         raise ValueError("gh eval read: argument not allowed")
     if not any(p.match(" ".join(shape)) for p in _ALLOWED):
         raise ValueError(f"gh eval read: not allowlisted: {' '.join(args[:2])}")
+    # the regexes admit shapes; the values get the read layer's own rules
+    if "--repo" in shape:
+        gh_reads._slug(shape[shape.index("--repo") + 1])
+    else:
+        gh_reads._slug("/".join(shape[2].split("/")[1:3]))
+    if "--limit" in shape and not 1 <= int(shape[shape.index("--limit") + 1]) <= (
+        LIMIT_MAX
+    ):
+        raise ValueError(f"gh eval read: limit must be 1..{LIMIT_MAX}")
 
 
 async def _gh(auth: GitHubAuth, args: list[str], runner: Runner):
@@ -90,6 +100,11 @@ def _merged(obj: Any) -> MergedPr:
         )
     ):
         raise ReadError("junk", "pull request fields are not as expected")
+    who = obj.get("author")
+    if who is not None and not (
+        isinstance(who, dict) and isinstance(who.get("login"), str)
+    ):
+        raise ReadError("junk", "author is not as expected")
     text = {}
     for key in ("title", "body", "baseRefName", "mergedAt"):
         v = obj.get(key)
@@ -106,13 +121,15 @@ def _merged(obj: Any) -> MergedPr:
         text["baseRefName"],
         tuple(f["path"] for f in files),
         text["mergedAt"],
+        who["login"] if who else "",
     )
 
 
 async def merged_prs(
     auth: GitHubAuth, slug: str, limit: int, *, runner: Runner = run_cmd
 ) -> list[MergedPr]:
-    """The repo's merged PRs, newest first as gh lists them (at most `limit`)."""
+    """The repo's merged PRs, newest first as gh lists them (at most `limit`;
+    the caller's `--since` filter applies after the limit)."""
     if (
         isinstance(limit, bool)
         or not isinstance(limit, int)
