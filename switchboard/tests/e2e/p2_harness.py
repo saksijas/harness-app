@@ -19,11 +19,32 @@ Ways this harness could make a scenario lie, written down before the code:
 3. `notices` reads a different table than the one the operator is sent from.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from switchboard.core.github import github_auth, run_cmd  # P2 Task 3
+from switchboard.prwatch import gh_reads, poller  # P2 Task 3
+from tests.e2e.m4_harness import Agents, Clock, admit_to_review  # P2 Task 3
 from tests.e2e.m4r_harness import M4RWorld
+
+# P2 Task 3
+
+
+def _world_datetime(clock: Clock) -> type[datetime]:
+    """`datetime` for gh_reads whose `now()` is the world's clock: a rate
+    limit's reset is judged against the world's time, not the host's."""
+
+    class WorldDatetime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> "WorldDatetime":  # type: ignore[override]
+            at = clock()
+            return cls.fromtimestamp(at.timestamp(), tz or UTC)
+
+    return WorldDatetime
+
+
+# end P2 Task 3
 
 
 class FakeJudge:
@@ -51,10 +72,90 @@ class P2World(M4RWorld):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         self.judge = FakeJudge()
+        # P2 Task 3
+        monkeypatch.setattr(gh_reads, "datetime", _world_datetime(self.clock))
+        # end P2 Task 3
 
-    def poll(self) -> None:
-        """One watcher pass over every due watch (Task 3)."""
-        raise NotImplementedError("P2World.poll is wired in Task 3")
+    # P2 Task 3
+    def poll(self) -> list[str]:
+        """One watcher pass over every due watch, at the world's time, through
+        the daemon's own settings, gh login and fake gh; the polled ids."""
+        return self.call(
+            poller.poll_due,
+            self.core,
+            self.config.settings.pr_watch,
+            github_auth(self.config),
+            now=self.clock(),
+            runner=run_cmd,
+        )
+
+    def deliver(self, title: str) -> dict:
+        """A dashboard delivery through review to its PR (fake gh); returns
+        admit_to_review's facts plus the delivered workflow."""
+        a = Agents(self)
+        f = admit_to_review(self, a, title)
+        a.review(f["review_run"], verdict="approved")
+        a.finish(f["review_run"])
+        self.wait(lambda: self.workflow()["status"] == "delivered", "delivered", 60)
+        self.settle()
+        return f
+
+    def pr_read(self, number: int, **fields: Any) -> dict:
+        """Create or update the fake's `pr_reads["octo/app#<n>"]` row (an
+        open PR with no comments and no checks to start with)."""
+        state = self.gh_state()
+        rows = state.setdefault("pr_reads", {})
+        key = f"octo/app#{number}"
+        row = rows.get(key) or {
+            "number": number,
+            "url": f"https://github.com/octo/app/pull/{number}",
+            "state": "OPEN",
+            "headRefOid": "a" * 40,
+            "baseRefName": "main",
+            "headRefName": f"feature-{number}",
+            "author": {"login": "sb-bot"},
+            "isDraft": False,
+            "mergedAt": None,
+            "issue_comments": [],
+            "review_comments": [],
+            "reviews": [],
+            "checks": "none",
+        }
+        row.update(fields)
+        rows[key] = row
+        self.set_gh(pr_reads=rows)
+        return row
+
+    def add_items(self, number: int, endpoint: str, *items: dict) -> None:
+        """Append comments or reviews to one endpoint of a pr_reads row."""
+        row = self.gh_state()["pr_reads"][f"octo/app#{number}"]
+        self.pr_read(number, **{endpoint: [*row[endpoint], *items]})
+
+    def watch_manual(self, number: int) -> str:
+        """Start a manual watch of octo/app#<n>; its id."""
+        watch, _ = self.call(
+            lambda: self.core.start_watch(
+                slug="octo/app", number=number,
+                url=f"https://github.com/octo/app/pull/{number}", task_id=None,
+                origin="manual", settings=self.config.settings.pr_watch,
+            )
+        )  # fmt: skip
+        return watch.id
+
+    def watch(self, watch_id: str) -> dict:
+        return next(r for r in self.watch_rows() if r["id"] == watch_id)
+
+    def gh_reads_calls(self) -> list[list[str]]:
+        """The watcher's gh calls so far (pr view/checks, api repos/..)."""
+        return [
+            c
+            for c in self.gh_state()["calls"]
+            if c[:2] in (["pr", "checks"], ["api", "user"])
+            or (c[:2] == ["pr", "view"] and "--json" in c and c[2].isdigit())
+            or (c[:1] == ["api"] and any(a.startswith("repos/") for a in c))
+        ]
+
+    # end P2 Task 3
 
     def advance(self, minutes: float) -> None:
         self.clock.advance(timedelta(minutes=minutes))

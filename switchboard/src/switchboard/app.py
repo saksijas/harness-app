@@ -450,6 +450,49 @@ def build(
     )
     # end P1 Task 2
 
+    # P2 Task 3: the PR watcher (sb/prwatch). Its notices are recorded rows
+    # posted after the commit: through Telegram (with buttons) when it is
+    # on, else the web messages alone. `poll_one` ("check now") uses the
+    # binding; the job polls every due watch, one at a time.
+    from switchboard.prwatch import notices as prwatch_notices
+    from switchboard.prwatch import poller as prwatch_poller
+
+    def post_watch_notice(message_id: str, buttons: list[tuple[str, str]]) -> None:
+        assert telegram is not None
+        if not buttons:
+            telegram.post_recorded(message_id)
+            return
+        from switchboard.text import truncate
+
+        row = core.get_message(message_id)
+        telegram.post(
+            truncate(row.text, f"{telegram.base_url}/"),
+            buttons=[[{"text": t, "callback_data": d} for t, d in buttons]],
+            message_id=message_id,
+        )
+
+    prwatch_notices.bind_poster(
+        core, post_watch_notice if telegram is not None else None
+    )
+    prwatch_poller.bind(
+        core,
+        settings=lambda: config.settings.pr_watch,
+        auth=github_auth(config),
+        runner=gh_runner or run_cmd,
+    )
+
+    async def run_pr_watch(job_core: Any, now: Any) -> None:
+        await prwatch_poller.poll_due(
+            job_core,
+            config.settings.pr_watch,
+            github_auth(config),
+            now=now,
+            runner=gh_runner or run_cmd,
+        )
+
+    job_runner.register(Job("pr_watch", prwatch_poller.EVERY, run_pr_watch))
+    # end P2 Task 3
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)

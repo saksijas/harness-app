@@ -1,0 +1,515 @@
+{
+  "worlds": {
+    "delivery_until_merge": [
+      {
+        "events": [
+          {
+            "data": "{\"number\": 1, \"origin\": \"delivery\", \"slug\": \"octo/app\", \"task_id\": \"t1\"}",
+            "kind": "pr_watch.started",
+            "watch": "pw1"
+          }
+        ],
+        "step": "1 delivered: one delivery watch",
+        "task": "t1",
+        "watch": {
+          "checks": "unknown",
+          "checks_json": "[]",
+          "errors": 0,
+          "head_sha": null,
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": null,
+          "next_poll_at": "2026-10-05T09:00:00+00:00",
+          "origin": "delivery",
+          "pr_state": null,
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "items": [
+          [
+            "issue_comment",
+            100,
+            "sb-bot",
+            1
+          ]
+        ],
+        "step": "2 first poll: baseline, no notice",
+        "watch": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "next_poll_at": "2026-10-05T09:05:00+00:00",
+          "origin": "delivery",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "items": [
+          [
+            "issue_comment",
+            100,
+            "sb-bot",
+            1
+          ],
+          [
+            "issue_comment",
+            203,
+            "alice",
+            0
+          ],
+          [
+            "issue_comment",
+            204,
+            "sb-bot",
+            0
+          ],
+          [
+            "review",
+            202,
+            "alice",
+            0
+          ],
+          [
+            "review_comment",
+            201,
+            "alice",
+            0
+          ]
+        ],
+        "keys": [
+          "comments:203"
+        ],
+        "notices": [
+          "3 new review comment(s) on PR #1 (Watched until merge)\nhttps://github.com/octo/app/pull/1"
+        ],
+        "step": "3 three reviewer items: one notice; again: none",
+        "watch": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:10:00+00:00",
+          "next_poll_at": "2026-10-05T09:15:00+00:00",
+          "origin": "delivery",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "events": [
+          {
+            "data": "{\"number\": 1, \"origin\": \"delivery\", \"slug\": \"octo/app\", \"task_id\": \"t1\"}",
+            "kind": "pr_watch.started",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"head_sha\": \"sha1\"}",
+            "kind": "pr_watch.head",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"reason\": \"merged\"}",
+            "kind": "pr_watch.stopped",
+            "watch": "pw1"
+          }
+        ],
+        "gh_calls_after": 0,
+        "keys": [
+          "comments:203",
+          "merged"
+        ],
+        "notices": [
+          "3 new review comment(s) on PR #1 (Watched until merge)\nhttps://github.com/octo/app/pull/1",
+          "PR #1 merged (Watched until merge); stopped watching it.\nhttps://github.com/octo/app/pull/1"
+        ],
+        "step": "4 merged: stopped, one notice, no gh after",
+        "watch": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:15:00+00:00",
+          "next_poll_at": "2026-10-05T09:15:00+00:00",
+          "origin": "delivery",
+          "pr_state": "MERGED",
+          "state": "stopped",
+          "stop_reason": "merged"
+        }
+      },
+      {
+        "rows": 1,
+        "step": "5 restart: still one (stopped) watch"
+      }
+    ],
+    "late_ci": [
+      {
+        "step": "1 no checks within the grace: waiting",
+        "watch": {
+          "checks": "waiting",
+          "checks_json": "[]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:05:00+00:00",
+          "next_poll_at": "2026-10-05T09:10:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "notices": [
+          "No CI reported on PR #9 (octo/app) at aaaaaaa after 10 minutes.\nhttps://github.com/octo/app/pull/9"
+        ],
+        "step": "2 after the grace: none, one no_ci notice",
+        "watch": {
+          "checks": "none",
+          "checks_json": "[]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:16:00+00:00",
+          "next_poll_at": "2026-10-05T09:21:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "notices": [
+          "No CI reported on PR #9 (octo/app) at aaaaaaa after 10 minutes.\nhttps://github.com/octo/app/pull/9",
+          "Checks failed on PR #9 (octo/app) at aaaaaaa: unit\nhttps://github.com/octo/app/pull/9"
+        ],
+        "step": "3 a check starts late and fails: one notice",
+        "watch": {
+          "checks": "failed",
+          "checks_json": "[[\"unit\",\"fail\"]]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:26:00+00:00",
+          "next_poll_at": "2026-10-05T09:31:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "events": [
+          {
+            "data": "{\"number\": 9, \"origin\": \"manual\", \"slug\": \"octo/app\", \"task_id\": null}",
+            "kind": "pr_watch.started",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"head_sha\": \"sha1\"}",
+            "kind": "pr_watch.head",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"head_sha\": \"sha2\"}",
+            "kind": "pr_watch.head",
+            "watch": "pw1"
+          }
+        ],
+        "keys": [
+          "no_ci:aaaaaaa",
+          "checks_failed:aaaaaaa",
+          "checks_passed:bbbbbbb"
+        ],
+        "notices": [
+          "No CI reported on PR #9 (octo/app) at aaaaaaa after 10 minutes.\nhttps://github.com/octo/app/pull/9",
+          "Checks failed on PR #9 (octo/app) at aaaaaaa: unit\nhttps://github.com/octo/app/pull/9",
+          "Checks passed on PR #9 (octo/app) at bbbbbbb.\nhttps://github.com/octo/app/pull/9"
+        ],
+        "step": "4 new head, passing: checks_passed keyed by the new head",
+        "watch": {
+          "checks": "passed",
+          "checks_json": "[[\"unit\",\"pass\"]]",
+          "errors": 0,
+          "head_sha": "sha2",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:31:00+00:00",
+          "next_poll_at": "2026-10-05T09:36:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      }
+    ],
+    "page_two_failure": [
+      {
+        "items": [],
+        "step": "1 page 2 fails: an error, page 1 not stored",
+        "watch": {
+          "checks": "unknown",
+          "checks_json": "[]",
+          "errors": 1,
+          "head_sha": null,
+          "id": "pw1",
+          "last_error": "failed",
+          "last_poll_at": null,
+          "next_poll_at": "2026-10-05T09:05:00+00:00",
+          "origin": "manual",
+          "pr_state": null,
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "buttons": [
+          [
+            [
+              {
+                "callback_data": "pw:pw1:rewatch",
+                "text": "Re-watch"
+              }
+            ]
+          ]
+        ],
+        "events": [
+          {
+            "data": "{\"number\": 7, \"origin\": \"manual\", \"slug\": \"octo/app\", \"task_id\": null}",
+            "kind": "pr_watch.started",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"error\": \"failed\", \"errors\": 1}",
+            "kind": "pr_watch.error",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"error\": \"failed\", \"errors\": 2}",
+            "kind": "pr_watch.error",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"error\": \"failed\", \"errors\": 3}",
+            "kind": "pr_watch.error",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"error\": \"failed\", \"errors\": 4}",
+            "kind": "pr_watch.error",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"error\": \"failed\", \"errors\": 5}",
+            "kind": "pr_watch.error",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"errors\": 5}",
+            "kind": "pr_watch.parked",
+            "watch": "pw1"
+          }
+        ],
+        "keys": [
+          "parked:5@never"
+        ],
+        "notices": [
+          "Paused watching PR #7 (octo/app) after 5 failed reads in a row (last: failed). Re-watch to try again.\nhttps://github.com/octo/app/pull/7"
+        ],
+        "step": "2 five in a row: parked, one notice with Re-watch",
+        "watch": {
+          "checks": "unknown",
+          "checks_json": "[]",
+          "errors": 5,
+          "head_sha": null,
+          "id": "pw1",
+          "last_error": "failed",
+          "last_poll_at": null,
+          "next_poll_at": "2026-10-05T10:55:00+00:00",
+          "origin": "manual",
+          "pr_state": null,
+          "state": "parked",
+          "stop_reason": null
+        }
+      }
+    ],
+    "polling_gap": [
+      {
+        "items": [
+          [
+            "review",
+            401,
+            "alice",
+            0
+          ]
+        ],
+        "keys": [
+          "comments:401"
+        ],
+        "last_poll_before": "2026-10-05T09:05:00+00:00",
+        "notices": [
+          "1 new review comment(s) on PR #11 (octo/app)\nhttps://github.com/octo/app/pull/11"
+        ],
+        "step": "1 a backdated review is new: tracked by id, not by time"
+      }
+    ],
+    "rate_limit": [
+      {
+        "events": [
+          {
+            "data": "{\"number\": 8, \"origin\": \"manual\", \"slug\": \"octo/app\", \"task_id\": null}",
+            "kind": "pr_watch.started",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:07:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:08:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:15:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:22:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:29:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:36:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"retry_at\": \"2026-10-05T09:43:00+00:00\"}",
+            "kind": "pr_watch.rate_limited",
+            "watch": "pw1"
+          }
+        ],
+        "step": "1 rate limited: waits for the reset, errors stay 0",
+        "watch": {
+          "checks": "unknown",
+          "checks_json": "[]",
+          "errors": 0,
+          "head_sha": null,
+          "id": "pw1",
+          "last_error": "rate_limited",
+          "last_poll_at": null,
+          "next_poll_at": "2026-10-05T09:43:00+00:00",
+          "origin": "manual",
+          "pr_state": null,
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "step": "2 limit lifted: an ordinary poll",
+        "watch": {
+          "checks": "waiting",
+          "checks_json": "[]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:49:00+00:00",
+          "next_poll_at": "2026-10-05T09:54:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      }
+    ],
+    "restart": [
+      {
+        "notices": [
+          "3 new review comment(s) on PR #1 (Restart mid-watch)\nhttps://github.com/octo/app/pull/1"
+        ],
+        "step": "1 three comments: one notice"
+      },
+      {
+        "notices": [
+          "3 new review comment(s) on PR #1 (Restart mid-watch)\nhttps://github.com/octo/app/pull/1"
+        ],
+        "step": "2 restart and poll: no notice, same watch",
+        "watch": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:10:00+00:00",
+          "next_poll_at": "2026-10-05T09:15:00+00:00",
+          "origin": "delivery",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "items": [
+          [
+            "issue_comment",
+            303,
+            "alice",
+            0
+          ],
+          [
+            "issue_comment",
+            304,
+            "bob",
+            0
+          ],
+          [
+            "review_comment",
+            301,
+            "alice",
+            0
+          ],
+          [
+            "review_comment",
+            302,
+            "alice",
+            0
+          ]
+        ],
+        "keys": [
+          "comments:303",
+          "comments:304"
+        ],
+        "notices": [
+          "3 new review comment(s) on PR #1 (Restart mid-watch)\nhttps://github.com/octo/app/pull/1",
+          "1 new review comment(s) on PR #1 (Restart mid-watch)\nhttps://github.com/octo/app/pull/1"
+        ],
+        "step": "3 one more comment: exactly one notice"
+      }
+    ]
+  }
+}
