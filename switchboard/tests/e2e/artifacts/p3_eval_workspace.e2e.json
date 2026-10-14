@@ -1,0 +1,21 @@
+[
+  {
+    "accept_paths": [],
+    "mirror_reflog": false,
+    "mirror_refs": [
+      "refs/heads/main sha1"
+    ],
+    "objects_in_store": 5,
+    "objects_of_start": 5,
+    "overlay_copies": [],
+    "refs_reachable": [
+      "sha1"
+    ],
+    "solution_commit": "sha2",
+    "solution_in_workspace": false,
+    "start_ancestors": [
+      "sha1"
+    ],
+    "step": "workspace"
+  }
+]

@@ -1,0 +1,53 @@
+[
+  {
+    "candidate_in_mirror": false,
+    "capture": {
+      "base_sha": "sha1",
+      "candidate_id": "cd1",
+      "candidate_seq": 1,
+      "head_sha": "sha2",
+      "not_approved": false,
+      "repo": "fixture",
+      "schema": "switchboard.eval_capture/1",
+      "task_id": "t1",
+      "workflow_id": "wf1"
+    },
+    "config": {
+      "accounts_kept": [
+        "claude-a",
+        "claude-b",
+        "codex-a"
+      ],
+      "db_in_eval_state": true,
+      "event_hooks": 0,
+      "linear_config_dir": null,
+      "orchestrator_on": false,
+      "pr_judge": false,
+      "pr_watch_auto_watch": false,
+      "pr_watch_enabled": false,
+      "repos": [
+        [
+          "fixture",
+          "eval/fixture"
+        ]
+      ],
+      "telegram_chat_id": null
+    },
+    "fake_gh_calls": 0,
+    "gh_calls": [
+      [
+        "api",
+        "user"
+      ]
+    ],
+    "gh_cli_refusals": false,
+    "live_db_unchanged": true,
+    "live_remote_unchanged": true,
+    "mirror_refs_unchanged": true,
+    "outbound": [],
+    "publish_step": "succeeded",
+    "step": "eval delivery",
+    "task": "done",
+    "workflow": "delivered"
+  }
+]
