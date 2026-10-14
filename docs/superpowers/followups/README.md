@@ -186,7 +186,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 **Ties.** 013 uses this to check that parallel plans are faster without more corrections; 015 W5 (model tiers) must be measured here before defaults change.
 
-**Plans:** [draft](../plans/followups/2026-10-07-followup-008-private-evals-draft.md) · [delivery plan, with 007](../plans/followups/2026-10-07-followup-007-008-delivery-plan.md).
+**Plans:** [Phase 3 plan](../plans/2026-10-14-switchboard-p3-evals.md) (delivery evals from git history + CC5 review evals; 9 tasks, no migration; builds now, beside 2b and 2e, because the operator starts the harness after evals) · [draft](../plans/followups/2026-10-07-followup-008-private-evals-draft.md) · [delivery plan, with 007](../plans/followups/2026-10-07-followup-007-008-delivery-plan.md).
 
 ---
 
