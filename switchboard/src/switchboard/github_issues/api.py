@@ -81,8 +81,18 @@ REPO_JQ = (
     " can_push: (.permissions.push // false)} | tojson"
 )
 USER_JQ = "{login: .login} | tojson"
+LABEL_JQ = "{name: .name} | tojson"  # P2b Task 8
 _JQS = frozenset(
-    {ISSUE_JQ, ISSUES_JQ, COMMENT_JQ, COMMENTS_JQ, EVENTS_JQ, REPO_JQ, USER_JQ}
+    {
+        ISSUE_JQ,
+        ISSUES_JQ,
+        COMMENT_JQ,
+        COMMENTS_JQ,
+        EVENTS_JQ,
+        REPO_JQ,
+        USER_JQ,
+        LABEL_JQ,  # P2b Task 8
+    }
 )
 
 _S = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
@@ -107,6 +117,8 @@ _ALLOWED = (
     ),
     re.compile(rf"^api repos/{_S} --jq JQ$"),
     re.compile(r"^api user --jq JQ$"),
+    # P2b Task 8: doctor and `github issues status` ask whether the label exists
+    re.compile(rf"^api repos/{_S}/labels/{_Q} --jq JQ$"),
     re.compile(r"^api users/[A-Za-z0-9-]{1,39} --jq JQ$"),
     # the one write
     re.compile(
@@ -367,6 +379,20 @@ class IssuesApi:
             has_issues=_bool(obj, "has_issues"),
             can_push=_bool(obj, "can_push"),
         )
+
+    # P2b Task 8
+    async def label_exists(self, slug: str, name: str) -> bool:
+        """Whether the repository has a label called `name` (a 404 is no)."""
+        path = f"repos/{_slug(slug)}/labels/{quote(name, safe='')}"
+        try:
+            res = await self._gh(["api", path, "--jq", LABEL_JQ])
+        except ReadError as exc:
+            if exc.kind == "not_found":
+                return False
+            raise
+        return isinstance(_one(res.out).get("name"), str)
+
+    # end P2b Task 8
 
     async def user_exists(self, login: str) -> bool:
         if not _LOGIN_RE.match(login):

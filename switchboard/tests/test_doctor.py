@@ -233,6 +233,8 @@ def test_isolated_host_passes(host) -> None:
         "git version", "delivery sandbox", "delivery app",
         # M4L Task 9: always reported (no linear_config_dir: PASS "off")
         "linear",
+        # P2b Task 8: always reported (github_issues off: PASS "off")
+        "github issues",
         # M4S Task 14: the server's security lines (the sealed world of
         # m4s_security_world below); no Codex account: no `codex account mcp`
         "egress namespaces", "egress probe", "egress backstop",

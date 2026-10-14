@@ -66,6 +66,34 @@ class CmdResult:
 Runner = Callable[[Sequence[str], Mapping[str, str], float], Awaitable[CmdResult]]
 
 
+# P2b Task 8
+SUDO = "/usr/bin/sudo"
+
+
+def daemon_hop(runner: "Runner", daemon_user: str) -> "Runner":
+    """`runner` through `sudo -n -u <daemon_user> -- env -u <token names>
+    KEY=VAL... <argv>` (server mode: gh runs as the daemon user, whose gh
+    config dir it is; doctor's `github auth` check does the same). The env
+    travels as `env` arguments because sudo resets it; token names are
+    unset."""
+    unset = [a for name in TOKEN_ENVS for a in ("-u", name)]
+
+    async def hopped(
+        argv: Sequence[str], env: Mapping[str, str], timeout: float
+    ) -> CmdResult:
+        kv = [f"{k}={v}" for k, v in env.items() if k not in TOKEN_ENVS]
+        return await runner(
+            [SUDO, "-n", "-u", daemon_user, "--", "env", *unset, *kv, *argv],
+            {"PATH": env.get("PATH", "/usr/bin:/bin")},
+            timeout,
+        )
+
+    return hopped
+
+
+# end P2b Task 8
+
+
 async def run_cmd(
     argv: Sequence[str], env: Mapping[str, str], timeout: float
 ) -> CmdResult:

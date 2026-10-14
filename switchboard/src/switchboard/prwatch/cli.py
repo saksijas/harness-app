@@ -40,7 +40,7 @@ def _refuse(reason: str) -> int:
     return 2
 
 
-def _core(config: Config) -> Core | str:
+def open_core(config: Config) -> Core | str:
     db_path = config.settings.db_path
     if not db_path.exists():
         return f"there is no database at {db_path}; start the daemon once first"
@@ -59,8 +59,11 @@ def _core(config: Config) -> Core | str:
         return f"cannot use the database {db_path}: {exc}"
 
 
+_core = open_core  # the name earlier callers use
+
+
 def run(args: argparse.Namespace, config: Config) -> int:
-    core = _core(config)
+    core = open_core(config)
     if isinstance(core, str):
         return _refuse(core)
     try:

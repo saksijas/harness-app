@@ -28,6 +28,7 @@ from typing import Any
 from switchboard.core.github import github_auth, run_cmd  # P2b Task 7
 from switchboard.github_issues.api import IssuesApi  # P2b Task 7
 from switchboard.github_issues.outbox import GhIssueOutbox  # P2b Task 7
+from tests.e2e import m4_harness  # P2b Task 8
 from tests.e2e.p2_harness import P2World
 
 SLUG = "octo/app"
@@ -42,11 +43,13 @@ class IssuesWorld(P2World):
         *,
         operator_login: str | None = OPERATOR,
         github_issues: dict[str, Any] | None = None,
+        autopoll: bool = False,  # P2b Task 8
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
+        self.autopoll = autopoll  # P2b Task 8
         self.operator_login = operator_login
-        settings = {**(github_issues or {}), "enabled": True}
+        settings = {"enabled": True, **(github_issues or {})}  # P2b Task 8
         if operator_login is not None:
             settings.setdefault("operator_login", operator_login)
         self.edit_settings(github_issues=settings)
@@ -149,38 +152,32 @@ class IssuesWorld(P2World):
 
     # --- passes (wired by later tasks) ------------------------------------------
 
+    # P2b Task 8
+    def start(self) -> Any:
+        """The daemon with the `github_issues` job on (`autopoll=True`) or
+        left to the scenario, which then drives `issues_poll`/`issues_pump`
+        itself (the default: the Task 6 and 7 scenarios count every call)."""
+        real = m4_harness.build
+
+        def build(*args: Any, **kwargs: Any) -> Any:
+            return real(*args, **kwargs, github_issues_autopoll=self.autopoll)
+
+        m4_harness.build = build  # type: ignore[assignment]
+        try:
+            return super().start()
+        finally:
+            m4_harness.build = real  # type: ignore[assignment]
+
+    # end P2b Task 8
+
     # P2b Task 6
     def issues_intake(self) -> Any:
-        """The running daemon's `GitHubIssuesIntake`, built once per app the
-        way Task 8's app will (the daemon's config, engine and gh login; its
-        `GitHubIssueSource` registered), so a Start and a poll share one
-        `poll_lock`."""
-        from switchboard.core.github import github_auth
-        from switchboard.github_issues import intake as gi
-        from switchboard.github_issues.api import IssuesApi
-        from switchboard.workflow import intake as wintake
-
-        if getattr(self, "_gi_app", None) is not self.app:
-            auth = github_auth(self.config)
-            assert auth is not None, "the world has no gh_config_dir"
-            self._gi = gi.GitHubIssuesIntake(
-                self.core, self.config, self.engine, lambda: IssuesApi(auth)
-            )
-            self._gi_source = gi.GitHubIssueSource(self._gi.kick)
-            wintake.register_source(self._gi_source)
-            self._gi_app = self.app
-        return self._gi
-
-    def stop(self) -> None:
-        """SOURCES is process-global: the source leaves with its daemon (as
-        the app's lifespan does for Linear's)."""
-        from switchboard.workflow import intake as wintake
-
-        source = getattr(self, "_gi_source", None)
-        if source is not None:
-            wintake.unregister_source(source)
-            self._gi_source = None
-        super().stop()
+        """The running daemon's own `GitHubIssuesIntake` (its source is
+        registered and its job built by the app, Task 8), so a Start and a
+        poll share one `poll_lock`."""
+        intake = self.app.state.github_issues
+        assert intake is not None, "github_issues is off in this world"
+        return intake
 
     def issues_poll(self, *, force: bool = False) -> Any:
         """One intake pass at the world's time (Task 6): `poll_once`, called
