@@ -16,7 +16,6 @@ The poller's Re-watch button predates this order (`pw:<id>:rewatch`); it is
 read too.
 """
 
-import json
 from datetime import UTC, datetime
 
 from switchboard.channels.action_labels import ACTION_LABELS
@@ -355,30 +354,28 @@ async def _start_draft(engine, task_id: str) -> str:
 
 
 async def _start_delta(engine, watch_id: str) -> str:
-    """Task 8's "Start review": the draft stack review its notice named."""
+    """Task 8's "Start review": kv `pr_watch.delta.draft.<watch id>` holds the
+    draft stack review's task id (`delta.draft_key`)."""
     from switchboard.workflow.stack import intake as stack_intake
+    from switchboard.workflow.stack import records as stack_records
     from switchboard.workflow.stack.types import StackRefused
 
     core: Core = engine.core
     watch_or_gone(core, watch_id)
-    raw = core.get_kv(DELTA_KV + watch_id)
-    if raw is None:
+    task_id = core.get_kv(DELTA_KV + watch_id)
+    if task_id is None:
         return "That review is no longer waiting."
-    review_id = raw
-    try:
-        loaded = json.loads(raw)
-        if isinstance(loaded, dict):
-            review_id = str(loaded.get("review_id", ""))
-        elif isinstance(loaded, str):
-            review_id = loaded
-    except ValueError:
-        pass
+    rv = stack_records.review_for_task(core, task_id)
+    if rv is None:
+        return "That review no longer exists."
+    if rv.draft_task_id != task_id:
+        return "That review has already started."
     try:
         await stack_intake.start_stack_review(
-            engine, review_id, by="operator", via="telegram"
+            engine, rv.id, by="operator", via="telegram"
         )
     except StackRefused as exc:
         if exc.kind == "not_draft":
             return "That review has already started."
-        return f"Not started: {exc}"[:200]
+        return f"Not started: {exc.reason}. Fix: {exc.fix}"[:200]
     return "Review started."

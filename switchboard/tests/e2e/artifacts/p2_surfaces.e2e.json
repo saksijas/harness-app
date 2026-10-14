@@ -180,12 +180,16 @@
     "delta_review_button": [
       {
         "again": "That review has already started.",
-        "data": "pw:delta:pw1",
-        "draft_before": null,
+        "buttons": [
+          [
+            "Start review",
+            "pw:delta:pw1"
+          ]
+        ],
+        "draft_cleared": true,
         "no_kv": "That review is no longer waiting.",
         "note": "Review started.",
-        "started": 1,
-        "step": "1 start the draft stack review",
+        "step": "1 start the delta draft",
         "unknown": "That watch no longer exists."
       }
     ],

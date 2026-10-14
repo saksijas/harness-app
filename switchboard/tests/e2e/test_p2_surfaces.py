@@ -18,12 +18,14 @@ Ways the surfaces fail, written before the code:
 Each scenario is one world of `artifacts/p2_surfaces.e2e.json`.
 """
 
+import json
+
 import pytest
 
 from switchboard.core.snapshot import format_status, status_snapshot
 from switchboard.prwatch import actions
 from tests.e2e.m4_harness import Agents, write_world_artifact
-from tests.e2e.m4b_harness import StackWorld
+from tests.e2e.m4b_harness import StackRemote
 from tests.e2e.m4s_security_harness import run_cli
 from tests.e2e.p2_harness import P2World
 from tests.e2e.test_p2_fixup import deliver_original
@@ -533,41 +535,60 @@ def test_start_draft_button(tmp_path, monkeypatch):
 
 
 def test_delta_review_button(tmp_path, monkeypatch):
-    """Task 8's "Start review" button, seeded: the draft stack review named
-    in kv `pr_watch.delta.draft.<watch id>` starts through the stack-review
-    start path; a second tap, a missing kv or an unknown watch writes nothing."""
-    w = StackWorld(tmp_path, monkeypatch)
+    """Task 8's "Start review" button on its real draft: `maybe_delta` makes
+    the draft stack review and the kv (the draft's task id); the tap starts it
+    through the stack-review start path. A second tap, a missing kv or an
+    unknown watch writes nothing."""
+    w = P2World(tmp_path, monkeypatch, pr_watch={"delta_enabled": True})
     w.start()
     try:
-        draft = w.create(start=False)
-        watch, _ = w.call(
-            lambda: w.core.start_watch(
-                slug="octo/app", number=11, url="https://github.com/octo/app/pull/11",
-                task_id=None, origin="manual", settings=w.config.settings.pr_watch,
-            )
+        # the stack review reads PRs 11-13 of the fake remote (M4b's world)
+        StackRemote(w).build()
+        w.set_gh(read_only=True)
+        base, head = "a" * 40, "b" * 40
+        patch = "@@ -1,0 +1,25 @@\n" + "".join(f"+line {i}\n" for i in range(25))
+        w.pr_read(11, headRefOid=base)
+        wid = w.watch_manual(11)
+        other = w.watch_manual(2)
+        w.poll()
+        w.set_gh(compare={f"{base}...{head}": [
+            {"sha": "1" * 40, "message": "more work", "parents": 1,
+             "files": [{"path": "app.py", "patch": patch}]},
+        ]})  # fmt: skip
+        w.pr_read(11, headRefOid=head)
+        w.advance(5)
+        w.poll()
+        w.advance(31)
+        w.poll()
+        task_id = w.call(w.core.get_kv, f"pr_watch.delta.draft.{wid}")
+        assert task_id is not None
+        (draft,) = sql(w, "SELECT id, draft_task_id FROM stack_reviews")
+        assert draft["draft_task_id"] == task_id
+        message = w.wait(
+            lambda: next(
+                (m for m in w.telegram.sent if m.get("buttons")
+                 and "draft stack review" in m["text"]), None),
+            "the delta notice",
         )  # fmt: skip
-        other, _ = w.call(
-            lambda: w.core.start_watch(
-                slug="octo/app", number=12, url="https://github.com/octo/app/pull/12",
-                task_id=None, origin="manual", settings=w.config.settings.pr_watch,
-            )
-        )  # fmt: skip
-        w.call(w.core.set_kv, f"pr_watch.delta.draft.{watch.id}", draft.review_id)
-        data = actions.callback("delta", watch.id)
-        assert len(data.encode()) <= 64
-        before = w.api("GET", f"/api/stack-reviews/{draft.review_id}").json()
-        assert before["snapshot"] is None
+        shown = buttons(message)
+        assert [label for label, _ in shown] == ["Start review"]
+        data = shown[0][1]
+        assert data == actions.callback("delta", wid) and len(data.encode()) <= 64
+        # the stack read answers from the fake remote, not the watcher's row
+        state = w.gh_state()
+        state.pop("pr_reads")
+        (w.gh_dir / "fake_state.json").write_text(json.dumps(state))
         note = tap(w, data)
         w.settle()
-        started = w.api("GET", f"/api/stack-reviews/{draft.review_id}").json()
-        assert started["snapshot"] is not None and started["draft_task_id"] is None
-        marks_after = marks(w)
+        (started,) = sql(w, "SELECT id, draft_task_id FROM stack_reviews")
+        assert started["draft_task_id"] is None
+        after = marks(w)
         again = tap(w, data)
-        no_kv = tap(w, actions.callback("delta", other.id))
+        no_kv = tap(w, actions.callback("delta", other))
         unknown = tap(w, "pw:delta:pw_000000000000")
-        assert marks(w) == marks_after
-        w.record("1 start the draft stack review", data=data, note=note,
-                 draft_before=before["snapshot"], started=started["snapshot"]["seq"],
+        assert marks(w) == after
+        w.record("1 start the delta draft", buttons=shown, note=note,
+                 draft_cleared=started["draft_task_id"] is None,
                  again=again, no_kv=no_kv, unknown=unknown)  # fmt: skip
         write_world_artifact(w, ARTIFACT, "delta_review_button")
     finally:
