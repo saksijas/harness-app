@@ -508,6 +508,28 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end P2 Task 2
+    # P2c Task 1: helper requests (agents request helper agents)
+    (
+        18,
+        (
+            "CREATE TABLE helper_requests(id TEXT PRIMARY KEY,"
+            " parent_task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " parent_run_id TEXT NOT NULL,"
+            " kind TEXT NOT NULL CHECK(kind IN"
+            " ('review','research','test','implement')),"
+            " brief TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN"
+            " ('requested','waiting_capacity','running','done',"
+            "'failed','timed_out','refused','proposed','dismissed','started')),"
+            " reason TEXT, child_task_id TEXT REFERENCES tasks(id),"
+            " seen_sha TEXT, result TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX helper_requests_parent"
+            " ON helper_requests(parent_task_id, state)",
+            "CREATE UNIQUE INDEX helper_requests_child"
+            " ON helper_requests(child_task_id) WHERE child_task_id IS NOT NULL",
+        ),
+    ),
+    # end P2c Task 1
 ]
 
 

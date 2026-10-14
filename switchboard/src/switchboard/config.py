@@ -831,6 +831,22 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# P2c Task 1: helper agents (sb/helpers). All defaults per the Phase 2c plan.
+class HelperSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_per_task: int = Field(default=3, ge=0, le=10)
+    max_open_per_task: int = Field(default=1, ge=1, le=3)
+    timeout_minutes: int = Field(default=30, ge=5, le=240)
+    wait_minutes: int = Field(default=10, ge=1, le=60)
+    result_cap_chars: int = Field(default=8000, ge=1000, le=30000)
+    brief_cap_chars: int = Field(default=4000, ge=200, le=20000)
+
+
+# end P2c Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -841,6 +857,7 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
