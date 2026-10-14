@@ -37,12 +37,13 @@ def test_seeding_is_idempotent(core: Core) -> None:
     assert seed_personas(core) == PRESETS
     assert seed_personas(core) == []
     personas = persona_store.list_personas(core)
-    assert len(personas) == 4
+    assert len(personas) == 5
     assert {p.seed_key for p in personas} == {
         "planner",
         "builder",
         "reviewer",
         "stack_reviewer",
+        "scout",
     }
 
 
