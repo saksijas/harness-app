@@ -123,6 +123,7 @@ from switchboard.evals.metrics import (
 from switchboard.evals.taskset import EvalSet, SetError, Task, check, load_set
 
 SPLITS = ("dev", "held_out", "all")
+KINDS = ("delivery", "review")  # P3 Task 7
 DEFAULT_MAX_USD = 20.0
 POLL_SECONDS = 2.0
 LOCK = "run.lock"
@@ -150,6 +151,7 @@ class Session:
     task: Task
     attempt_id: str
     wf_id: str | None = None
+    review: Any = None  # P3 Task 7: a review attempt's `ReviewReplay`
 
     @property
     def core(self) -> Any:
@@ -192,6 +194,8 @@ class Boundaries:
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     versions: Callable[[], dict[str, str | None]] = fingerprint.runtime_versions
     package: Path = fingerprint.PACKAGE
+    # P3 Task 7: the review judge's client, from (eval core, eval config)
+    judge: Callable[[Any, Config], Any] | None = None
 
 
 def default_boundaries(config: Config) -> Boundaries:
@@ -212,6 +216,7 @@ class RunOptions:
     exclusive: bool = False
     yes: bool = False
     resume: str | None = None
+    kind: str = "delivery"  # P3 Task 7: delivery | review
 
     def stored(self) -> dict[str, Any]:
         return {
@@ -222,6 +227,7 @@ class RunOptions:
             "parallel": self.parallel,
             "max_usd": self.max_usd,
             "exclusive": self.exclusive,
+            "kind": self.kind,  # P3 Task 7
         }
 
 
@@ -273,7 +279,7 @@ def _clamp(b: BudgetSettings, max_usd: float) -> BudgetSettings:
 
 
 def _select(es: EvalSet, opts: RunOptions) -> list[Task]:
-    tasks = [t for t in es.tasks if t.spec.kind == "delivery"]
+    tasks = [t for t in es.tasks if t.spec.kind == opts.kind]  # P3 Task 7
     if opts.split != "all":
         tasks = [t for t in tasks if t.spec.split == opts.split]
     if opts.tasks:
@@ -284,7 +290,7 @@ def _select(es: EvalSet, opts: RunOptions) -> list[Task]:
         wanted = set(opts.tasks)
         tasks = [t for t in tasks if t.id in wanted]
     if not tasks:
-        raise RunRefused(f"no delivery tasks in split {opts.split!r} to run")
+        raise RunRefused(f"no {opts.kind} tasks in split {opts.split!r} to run")
     return sorted(tasks, key=lambda t: t.id)
 
 
@@ -403,9 +409,12 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
             set_path=Path(o["set_path"]), split=o["split"], tasks=o["tasks"],
             repeat=o["repeat"], parallel=o["parallel"], max_usd=o["max_usd"],
             exclusive=o["exclusive"], yes=opts.yes, resume=run_id,
+            kind=o.get("kind", "delivery"),  # P3 Task 7
         )  # fmt: skip
     if opts.split not in SPLITS:
         raise RunRefused(f"--split must be one of {', '.join(SPLITS)}")
+    if opts.kind not in KINDS:  # P3 Task 7
+        raise RunRefused(f"--kind must be one of {', '.join(KINDS)}")
     if opts.repeat < 1 or opts.parallel < 1:
         raise RunRefused("--repeat and --parallel must be 1 or more")
     if opts.max_usd <= 0:
@@ -441,7 +450,10 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         spent = _resume_spend(eval_dir, run_id, done)
         if spent >= opts.max_usd:
             spent_out = spent
-    reviews = sum(1 for t in es.tasks if t.spec.kind == "review")
+    # P3 Task 7: the other kind's tasks are another run's
+    other = "review" if opts.kind == "delivery" else "delivery"
+    reviews = sum(1 for t in es.tasks if t.spec.kind == other)
+    # end P3 Task 7
     lines = [
         f"eval run{' --resume ' + run_id if run_id else ''}: {len(left)} attempts "
         f"({len(tasks)} tasks x {opts.repeat}, split {opts.split}"
@@ -450,7 +462,10 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         estimate(eval_dir, len(left), opts.set_path, opts.split),
     ]
     if reviews:
-        lines.append(f"note: {reviews} review tasks are not run by eval run")
+        lines.append(  # P3 Task 7: the other kind
+            f"note: {reviews} {other} tasks are not run by eval run"
+            + ("" if opts.kind == "review" else " (use --kind review)")
+        )
     if opts.parallel > 1:
         lines.append(
             f"note: --parallel {opts.parallel}: attempts run one at a time "
@@ -637,8 +652,10 @@ class EvalRun:
         )
 
     def spent(self, rows: list[dict[str, Any]]) -> float:
-        """What `--max-usd` is checked against: rows and crashed attempts."""
-        return round(self.rows_spent(rows) + self.crashed_spent(), 6)
+        """What `--max-usd` is checked against: rows and crashed attempts
+        (P3 Task 7: and the review judge's calibration)."""
+        cal = float(self.run.get("review_calibration_spent_usd") or 0.0)
+        return round(self.rows_spent(rows) + self.crashed_spent() + cal, 6)
 
     def execute(self) -> list[dict[str, Any]]:
         self._start()
@@ -681,7 +698,8 @@ class EvalRun:
     def _not_run(self, a: Attempt, spent: float, max_usd: float) -> dict[str, Any]:
         return {
             "run_id": self.run_id, "attempt_id": a.id, "task_id": a.task.id,
-            "repeat": a.repeat, "kind": "delivery", "task_digest": a.task.digest,
+            "repeat": a.repeat, "kind": a.task.spec.kind,  # P3 Task 7
+            "task_digest": a.task.digest,
             "split": a.task.spec.split, "outcome": "not_run", "counted": False,
             "reason": f"--max-usd {max_usd:.2f} reached (spent {spent:.2f})",
             "cost_usd": 0.0,
@@ -701,6 +719,12 @@ class EvalRun:
     def _attempt(self, a: Attempt) -> dict[str, Any]:
         from anyio.from_thread import start_blocking_portal
 
+        # P3 Task 7: a review task replays the review step only
+        if a.task.spec.kind == "review":
+            from switchboard.evals.review.replay import review_attempt
+
+            return review_attempt(self, a)
+        # end P3 Task 7
         state = self.dir / ledger.INSTANCE / a.id
         task, live = a.task, self.config.repo(a.task.spec.repo)
         budget = self.plan.budgets[task.id]
@@ -973,6 +997,12 @@ def report_md(run: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             f" | {r.get('cycles_used', '')} | {r.get('agent_minutes', '')}"
             f" | {float(r.get('cost_usd') or 0.0):.2f} |"
         )
+    # P3 Task 7: the review section
+    from switchboard.evals.review.replay import review_section
+
+    if section := review_section(run, rows):
+        lines += ["", *section]
+    # end P3 Task 7
     return "\n".join(lines) + "\n"
 
 

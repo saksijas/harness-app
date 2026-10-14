@@ -83,6 +83,12 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     rn.add_argument("--yes", action="store_true", help="spend the quota")
     rn.add_argument("--resume", metavar="RUN", help="finish a run that stopped")
     # end P3 Task 5
+    # P3 Task 7: review evals replay the review step on harvested PRs
+    rn.add_argument(
+        "--kind", choices=["delivery", "review"], default="delivery",
+        help="which tasks to run (default delivery)",
+    )  # fmt: skip
+    # end P3 Task 7
     for p in cmds.choices.values():
         add_config_argument(p)
 
@@ -222,6 +228,7 @@ def _run(args: argparse.Namespace, config: Config) -> int:
         set_path=args.set_path, split=args.split, tasks=args.tasks,
         repeat=args.repeat, parallel=args.parallel, max_usd=args.max_usd,
         exclusive=args.exclusive, yes=args.yes, resume=args.resume,
+        kind=args.kind,  # P3 Task 7
     )  # fmt: skip
     b = runner.default_boundaries(config)
     try:

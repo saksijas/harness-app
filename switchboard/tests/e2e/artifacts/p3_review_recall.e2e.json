@@ -1,0 +1,154 @@
+[
+  {
+    "calibration": {
+      "agreed": 18,
+      "agreement": 0.9,
+      "model": "claude-haiku-5-5",
+      "pairs": 20,
+      "status": "calibrated"
+    },
+    "judge_calls": 26,
+    "report": [
+      "## Review evals",
+      "",
+      "- Judge: calibrated, agreement 90% on 20 stored pairs (claude-haiku-5-5)",
+      "- Recall of fixed comments: 2/4 over 3 counted PRs",
+      "- False alarms: 1/4 findings. False alarms are findings no human raised: shown, not scored as wrong (a reviewer can be right where the humans were silent).",
+      "- Matches on dismissed comments (shown apart): 1",
+      "",
+      "| PR task | Outcome | Counted | Findings | Recall (fixed) | False alarms | Dismissed matched | Cost |",
+      "|---|---|---|---|---|---|---|---|",
+      "| fixture-pr11-review | reviewed | yes | 2 | 100% | 0 (0%) | 1 | 0.10 |",
+      "| fixture-pr12-review | reviewed | yes | 2 | 50% | 1 (50%) | 0 | 0.10 |",
+      "| fixture-pr13-review | reviewed | yes | 0 | 0% | 0 (n/a) | 0 | 0.10 |"
+    ],
+    "rows": [
+      {
+        "attempt_id": "fixture-pr11-review.1",
+        "candidates": 4,
+        "contaminated": false,
+        "cost_usd": 0.104,
+        "counted": true,
+        "dismissed_matched": 1,
+        "false_alarm_rate": 0.0,
+        "false_alarms": 0,
+        "findings": 2,
+        "judge": {
+          "agreement": 0.9,
+          "model": "claude-haiku-5-5",
+          "status": "calibrated"
+        },
+        "judge_cost_usd": 0.004,
+        "kind": "review",
+        "matches": [
+          {
+            "finding": "p1",
+            "judged": "same",
+            "outcome": "fixed",
+            "reference": "review_comment-1"
+          },
+          {
+            "finding": "p1",
+            "judged": "different",
+            "outcome": "dismissed",
+            "reference": "review_comment-2"
+          },
+          {
+            "finding": "p2",
+            "judged": "different",
+            "outcome": "fixed",
+            "reference": "review_comment-1"
+          },
+          {
+            "finding": "p2",
+            "judged": "same",
+            "outcome": "dismissed",
+            "reference": "review_comment-2"
+          }
+        ],
+        "outcome": "reviewed",
+        "recall_fixed": 1.0,
+        "references": {
+          "dismissed": 1,
+          "fixed": 1,
+          "unknown": 0
+        },
+        "review_cost_usd": 0.1,
+        "unknown_matched": 0,
+        "verdict": "corrections_required"
+      },
+      {
+        "attempt_id": "fixture-pr12-review.1",
+        "candidates": 2,
+        "contaminated": false,
+        "cost_usd": 0.102,
+        "counted": true,
+        "dismissed_matched": 0,
+        "false_alarm_rate": 0.5,
+        "false_alarms": 1,
+        "findings": 2,
+        "judge": {
+          "agreement": 0.9,
+          "model": "claude-haiku-5-5",
+          "status": "calibrated"
+        },
+        "judge_cost_usd": 0.002,
+        "kind": "review",
+        "matches": [
+          {
+            "finding": "p1",
+            "judged": "same",
+            "outcome": "fixed",
+            "reference": "review_comment-3"
+          },
+          {
+            "finding": "p2",
+            "judged": "different",
+            "outcome": "fixed",
+            "reference": "review_comment-3"
+          }
+        ],
+        "outcome": "reviewed",
+        "recall_fixed": 0.5,
+        "references": {
+          "dismissed": 0,
+          "fixed": 2,
+          "unknown": 0
+        },
+        "review_cost_usd": 0.1,
+        "unknown_matched": 0,
+        "verdict": "corrections_required"
+      },
+      {
+        "attempt_id": "fixture-pr13-review.1",
+        "candidates": 0,
+        "contaminated": false,
+        "cost_usd": 0.1,
+        "counted": true,
+        "dismissed_matched": 0,
+        "false_alarm_rate": null,
+        "false_alarms": 0,
+        "findings": 0,
+        "judge": {
+          "agreement": 0.9,
+          "model": "claude-haiku-5-5",
+          "status": "calibrated"
+        },
+        "judge_cost_usd": 0.0,
+        "kind": "review",
+        "matches": [],
+        "outcome": "reviewed",
+        "recall_fixed": 0.0,
+        "references": {
+          "dismissed": 0,
+          "fixed": 1,
+          "unknown": 1
+        },
+        "review_cost_usd": 0.1,
+        "unknown_matched": 0,
+        "verdict": "approved"
+      }
+    ],
+    "step": "three PRs replayed and judged"
+  }
+]
