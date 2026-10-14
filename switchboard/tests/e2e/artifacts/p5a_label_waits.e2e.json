@@ -1,0 +1,14 @@
+[
+  {
+    "calls": 0,
+    "step": "1 no account: nothing written"
+  },
+  {
+    "result": "skipped: weekly cap",
+    "step": "2 weekly cap"
+  },
+  {
+    "result": "skipped: delivery waiting",
+    "step": "3 delivery waiting"
+  }
+]

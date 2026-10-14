@@ -24,6 +24,7 @@ from collections.abc import Sequence  # P5a Task 6
 from pathlib import Path
 from typing import Any
 
+from switchboard.core.model_call import ModelResult  # P5a Task 4
 from switchboard.improve.ux import Capture, UxAnswer  # P5a Task 6
 from tests.e2e.m4r_harness import M4RWorld
 
@@ -96,6 +97,32 @@ class FakeCapturer:
 # end P5a Task 6
 
 
+# P5a Task 4
+class FakeLabelClient:
+    """The labelling model's boundary (`model_call.ModelClient`): answers come
+    from the world's `miner` queue; `systems` keeps the system prompt of each
+    call; `max_tokens` the cap each asked for."""
+
+    def __init__(self, model: FakeImproveModel, alias: str | None = "claude-a") -> None:
+        self.model = model
+        self.alias = alias
+        self.systems: list[str] = []
+        self.max_tokens: list[int | None] = []
+
+    def account(self) -> str | None:
+        return self.alias
+
+    async def ask(
+        self, prompt: str, *, system: str, model: str, max_tokens: int | None = None
+    ) -> ModelResult:
+        self.systems.append(system)
+        self.max_tokens.append(max_tokens)
+        return ModelResult(await self.model.ask("miner", prompt, model=model), 0.02)
+
+
+# end P5a Task 4
+
+
 class ImproveWorld(M4RWorld):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
@@ -106,6 +133,7 @@ class ImproveWorld(M4RWorld):
         self.ux_judge = FakeUxJudge(self.model)
         self.ux_capturer = FakeCapturer()
         # end P5a Task 6
+        self.label_client = FakeLabelClient(self.model)  # P5a Task 4
 
     def script_model(self, source: str, answer: str | BaseException) -> None:
         self.model.script(source, answer)
