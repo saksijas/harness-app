@@ -8,6 +8,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 2. [The pieces](#2-the-pieces)
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
 4. [Stack review](#4-stack-review)
+   - [4a. The PR watcher](#4a-the-pr-watcher)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
@@ -147,6 +148,74 @@ A **stack review** is a second, read-only workflow on the same engine.
 3. You get findings per PR and across the stack, plus a Markdown export. If a PR moves after the snapshot, it gets a "stale" badge.
 
 A stack review never pushes, comments, approves or merges.
+
+---
+
+## 4a. The PR watcher
+
+Switchboard opens one PR per delivery. The **PR watcher** keeps following it, and any other PR you name, until it is merged, closed or stopped. Code does the polling; no model is involved.
+
+**What is watched.** Every delivery PR is watched as soon as it is published (`pr_watch.auto_watch_deliveries`). You can also watch any PR by hand: `switchboard pr watch <url or owner/repo#12>`, `/watch` on Telegram, or the `watch_pr` tool in the orchestrator chat.
+
+**How it polls.**
+- Every 5 minutes (`poll_seconds`), through a read-only `gh` allowlist. All pages of comments, reviews and checks are read.
+- An error is a visible state on the watch line, never "nothing new". Errors back off 5, 10, 20, then 40 minutes, and the watch **parks** after 5 in a row; `rewatch` wakes it.
+- A GitHub rate limit waits for its reset and does not count as an error.
+- **Checks:** if no checks have appeared after a 10-minute grace, the state is "no CI", never "passed". A check that starts later still changes the state.
+
+**When it stops.** On merge, on close, when you stop it, or after 14 days (`deadline_days`).
+
+**What you hear.** One notice per condition, at most once: new review comments, failed checks, checks passed, no CI, a parked watch, a merge or close, the 14-day stop. The dedupe is a table keyed by watch and condition, so a restart repeats nothing. Notices carry Core's own text (the agent-written title, counts, short SHAs, check names); comment bodies never reach them. Buttons on Telegram and the dashboard:
+
+| Button | What it does |
+| --- | --- |
+| **Send to builder** | starts a fix delivery with the review comments (see below) |
+| **Ignore** | marks the comments as seen |
+| **Stop watching** / **Re-watch** | ends or resumes the watch |
+| **Start review** | on a delta re-review draft, starts the review |
+| **Start delivery** | on a draft made by a merged docs PR, starts the build (merge-next, below) |
+
+**Send to builder is a fix delivery on the PR's own branch.** It adopts the same PR, never opens a second one, and never force-pushes. If someone moved the branch while it was building, publication refuses and asks you. Its trusted base is the original delivery's base, and the hook guard flags hooks committed on the PR branch. A PR that was retargeted to another base is refused. Comment text reaches the builder only inside a fence.
+
+**The judge is the only model call.** When commits land after a comment, a tool-less Haiku call (`judge_model`) rules each comment fixed, not fixed or unclear, from a diff capped at 200 lines. Calls run one at a time. The answer is bound to the PR head SHA: an answer for another head, with unknown ids or with bad JSON is discarded and logged. `fixed` is sticky. With no usable account the judge waits and writes nothing.
+
+**Delta re-review** (new work on a watched PR that no comment explains) is **off by default** (`delta_enabled`). When on, it only creates a stack-review **draft**; you tap Start review.
+
+**A merged docs-only PR drafts its unbuilt plans.** When a watched PR that changed only files under `docs/` merges, each plan it added with no execution record and no delivery referencing it becomes a draft build delivery, with a Start delivery button. Deliveries still start only from you (`merge_next_enabled`).
+
+**Where to find it.**
+- CLI: `switchboard pr watch | list | stop | rewatch | check`.
+- Telegram: `/watch`, `/watches`.
+- API and dashboard: `/api/pr-watches` and the PR watch list.
+- Orchestrator tools: `watch_pr` and `pr_watch_status`.
+- For your own sessions: paste the rule in [docs/superpowers/reference/pr-watch-rule.md](docs/superpowers/reference/pr-watch-rule.md) into your `CLAUDE.md`, so they stop writing polling loops.
+- `switchboard audit pr-watchers` reads local session history, counts hand-written watcher loops, classifies their flaws and writes a redacted report under `docs/superpowers/research/reports/`.
+
+**Settings** (`pr_watch:` in the config; code in `switchboard/src/switchboard/config.py`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | true | the watcher runs |
+| `auto_watch_deliveries` | true | watch each delivery PR when published |
+| `poll_seconds` | 300 | poll interval (60 to 3600) |
+| `backoff_minutes` | 5, 10, 20, 40 | wait after consecutive errors |
+| `max_consecutive_errors` | 5 | errors before the watch parks |
+| `checks_grace_minutes` | 10 | wait for checks to appear before "no CI" |
+| `deadline_days` | 14 | hard stop for a watch |
+| `body_cap_chars` | 4000 | cap on one stored comment body |
+| `brief_cap_chars` | 30000 | cap on the fix delivery's brief |
+| `judge_enabled` | true | run the judge |
+| `judge_model` | `claude-haiku-5-5` | the judge's model |
+| `judge_timeout_minutes` | 30 | give up on one judge call |
+| `judge_diff_max_lines` | 200 | diff lines the judge sees |
+| `delta_enabled` | false | delta re-review drafts |
+| `delta_max_per_day` | 5 | cap on delta drafts per day |
+| `delta_min_new_lines` | 20 | new lines before a delta counts |
+| `delta_quiet_minutes` | 30 | quiet time after the last push |
+| `delta_fix_margin_lines` | 12 | a commit this near a comment counts as its fix |
+| `merge_next_enabled` | true | merged docs PR drafts its plans |
+
+The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
 
 ---
 
@@ -316,7 +385,8 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 - **Telegram:**
   - questions with buttons;
   - `/status` (runs, the queue, drafts; agent-written titles are marked `[agent-written]`);
-  - "PR opened" and failure notices.
+  - "PR opened" and failure notices;
+  - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher).
 
   It never shows agent text that hasn't been checked.
 - **Dashboard (installable PWA):**
@@ -339,6 +409,8 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - `account login`
   - `egress render`
   - `stack-review export`
+  - `pr watch` / `list` / `stop` / `rewatch` / `check`
+  - `audit pr-watchers`
   - `backup`
   - `workflow executor` (move a workflow between executors)
   - `openapi`
@@ -367,6 +439,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **M5 LangGraph executor** | opt-in LangGraph executor with Core still deciding, graph saves, crash recovery at 10 points, parity on every M4 scenario, backup, repair, dashboard graph | #22 (plan), #27 |
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
+| **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
 
 **By the numbers**, at M5's latest gate:
 - **Tests:** about 6,900 Python tests and about 760 dashboard tests pass (after the repolish).
