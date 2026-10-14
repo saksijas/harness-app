@@ -1,0 +1,56 @@
+[
+  {
+    "answered": [
+      {
+        "action": "cancel",
+        "counted": false,
+        "kind": "agent_config_gate"
+      }
+    ],
+    "commands": [
+      {
+        "argv": [
+          "<python>",
+          "-m",
+          "pytest",
+          "-q",
+          "-p",
+          "no:cacheprovider",
+          "tests/test_hidden_mul.py"
+        ],
+        "exit_code": 0,
+        "status": "passed",
+        "timed_out": false
+      }
+    ],
+    "counts": {
+      "agent_config_gate": 1,
+      "plan_gate": 1
+    },
+    "delivery": "gated",
+    "gate_paths": [
+      ".codex/config.toml"
+    ],
+    "infra_reason": null,
+    "lock_sha256": null,
+    "outcome": "not_delivered:gated",
+    "source": "clone",
+    "step": "agent-config gate refused",
+    "warm": {
+      "commands": [
+        [
+          "<python>",
+          "-c",
+          "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
+        ]
+      ],
+      "exit_codes": [
+        0
+      ],
+      "ran": true,
+      "source": "eval_harvest.setup"
+    },
+    "workflow": "cancelled",
+    "workspace_as_source": "infra"
+  }
+]

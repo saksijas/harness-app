@@ -1,0 +1,79 @@
+[
+  {
+    "cold": {
+      "commands": [],
+      "delivery": null,
+      "infra_reason": "the repo declares dependencies (requirements.txt) but nothing was warmed: repos.yaml has no eval_harvest.setup for 'fixture' and it is not a uv repo, and the offline sandbox cannot install them; fix: set eval_harvest.setup",
+      "lock_sha256": "dig1",
+      "outcome": "infra",
+      "source": "bundle",
+      "warm": {
+        "commands": [],
+        "exit_codes": [],
+        "ran": false,
+        "source": null
+      }
+    },
+    "failed_warm": {
+      "commands": [],
+      "delivery": null,
+      "infra_reason": "the warm step `<python> -c 'raise SystemExit(3)'` exited 3, so the dependencies are not installed (log: <scratch>)",
+      "lock_sha256": null,
+      "outcome": "infra",
+      "source": "bundle",
+      "warm": {
+        "commands": [
+          [
+            "<python>",
+            "-c",
+            "raise SystemExit(3)"
+          ]
+        ],
+        "exit_codes": [
+          3
+        ],
+        "ran": true,
+        "source": "eval_harvest.setup"
+      }
+    },
+    "step": "deps",
+    "warmed": {
+      "commands": [
+        {
+          "argv": [
+            "<python>",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/test_hidden_mul.py"
+          ],
+          "exit_code": 0,
+          "status": "passed",
+          "timed_out": false
+        }
+      ],
+      "delivery": null,
+      "infra_reason": null,
+      "lock_sha256": "dig1",
+      "outcome": "passed",
+      "source": "bundle",
+      "warm": {
+        "commands": [
+          [
+            "<python>",
+            "-c",
+            "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
+          ]
+        ],
+        "exit_codes": [
+          0
+        ],
+        "ran": true,
+        "source": "eval_harvest.setup"
+      }
+    },
+    "workflow": "delivered"
+  }
+]

@@ -1,0 +1,159 @@
+[
+  {
+    "cycle-cap": {
+      "answered": [
+        {
+          "action": "cancel",
+          "counted": false,
+          "kind": "cycle_cap"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "<python>",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/test_hidden_mul.py"
+          ],
+          "exit_code": 1,
+          "status": "failed",
+          "timed_out": false
+        }
+      ],
+      "counts": {
+        "cycle_cap": 1,
+        "plan_gate": 1
+      },
+      "delivery": "cycle_cap",
+      "infra_reason": null,
+      "lock_sha256": null,
+      "outcome": "not_delivered:cycle_cap",
+      "source": "clone",
+      "warm": {
+        "commands": [
+          [
+            "<python>",
+            "-c",
+            "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
+          ]
+        ],
+        "exit_codes": [
+          0
+        ],
+        "ran": true,
+        "source": "eval_harvest.setup"
+      },
+      "workflow": "cancelled"
+    },
+    "hidden-fail": {
+      "commands": [
+        {
+          "argv": [
+            "<python>",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/test_hidden_mul.py"
+          ],
+          "exit_code": 1,
+          "status": "failed",
+          "timed_out": false
+        }
+      ],
+      "counts": {
+        "plan_gate": 1
+      },
+      "delivery": null,
+      "infra_reason": null,
+      "lock_sha256": null,
+      "outcome": "failed_acceptance",
+      "source": "bundle",
+      "visible_validation": "succeeded",
+      "warm": {
+        "commands": [
+          [
+            "<python>",
+            "-c",
+            "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
+          ]
+        ],
+        "exit_codes": [
+          0
+        ],
+        "ran": true,
+        "source": "eval_harvest.setup"
+      },
+      "workflow": "delivered"
+    },
+    "pass": {
+      "answered": [
+        {
+          "action": "fixed_text",
+          "counted": true,
+          "kind": "decision"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "<python>",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/test_hidden_mul.py"
+          ],
+          "exit_code": 0,
+          "status": "passed",
+          "timed_out": false
+        }
+      ],
+      "counts": {
+        "decision": 1,
+        "plan_gate": 1
+      },
+      "decision_reply": {
+        "answers": {
+          "Name it mul?": "No operator is available during this eval; decide and state your assumption."
+        }
+      },
+      "delivery": null,
+      "infra_reason": null,
+      "lock_sha256": null,
+      "no_accept_text": {
+        "found": {
+          "brief": [],
+          "prompts": [],
+          "workspace": []
+        },
+        "prompts_checked": 3
+      },
+      "operator_questions": 1,
+      "outcome": "passed",
+      "source": "bundle",
+      "warm": {
+        "commands": [
+          [
+            "<python>",
+            "-c",
+            "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
+          ]
+        ],
+        "exit_codes": [
+          0
+        ],
+        "ran": true,
+        "source": "eval_harvest.setup"
+      },
+      "workflow": "delivered"
+    },
+    "step": "three tasks"
+  }
+]

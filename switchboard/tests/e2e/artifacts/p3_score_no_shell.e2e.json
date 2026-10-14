@@ -1,0 +1,12 @@
+[
+  {
+    "argv_tail": [
+      ";",
+      "touch",
+      "<tmp>/pwned"
+    ],
+    "marker_written": false,
+    "outcome": "passed",
+    "step": "no shell"
+  }
+]
