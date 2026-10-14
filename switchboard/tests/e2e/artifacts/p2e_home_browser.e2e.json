@@ -4,18 +4,19 @@
       "capacity": [
         "claude-a 54% left"
       ],
-      "moving": [
+      "moving_order": [
         "capacity_blocked",
         "review_changes",
         "checks_failed",
-        "build_round_2"
-      ],
-      "needs_buttons": [
-        "Answer"
+        "build_round_2",
+        "draft"
       ],
       "needs_you": [
-        "A plan is ready for your approval",
-        "Delivery stalled"
+        "A plan is ready for your approval / Answer",
+        "Delivery stalled / Answer"
+      ],
+      "needs_you_tasks": [
+        "pr_failing_checks"
       ],
       "ready": [
         "ready"
@@ -35,19 +36,19 @@
       "capacity": [
         "claude-a 54% left"
       ],
-      "moving": [
+      "moving_order": [
         "capacity_blocked",
         "review_changes",
         "checks_failed",
         "build_round_2",
         "draft"
       ],
-      "needs_buttons": [
-        "Answer"
-      ],
       "needs_you": [
-        "A plan is ready for your approval",
-        "Delivery stalled"
+        "A plan is ready for your approval / Answer",
+        "Delivery stalled / Answer"
+      ],
+      "needs_you_tasks": [
+        "pr_failing_checks"
       ],
       "ready": [
         "ready"

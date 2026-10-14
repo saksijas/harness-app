@@ -337,10 +337,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const row = needsYou.getByRole("listitem").filter({ hasText: world.question_title });
   await expect(row).toHaveCount(1);
   const sections = await page.locator("main section[aria-label] h2").allTextContents(); // P2e Task 5: Home's sections
-  const rows = await page.locator(".inbox-row .inbox-title").allTextContents();
+  const rows = await page.locator(".inbox-row .inbox-title, .decision-row .action-title").allTextContents(); // P2e Task 5
   // repolish C33: a title is never cut (it wraps); the detail line may ellipsize
   const cutTitles = await page
-    .locator(".inbox-row .inbox-title strong")
+    .locator(".inbox-row .inbox-title strong, .decision-row .action-title") // P2e Task 5
     .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent ?? ""));
   await noHScroll(page);
   const inboxTaps = await tapTargets(page);
@@ -348,7 +348,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   let swipeScrolled: boolean | null = null;
   let menuTaps: string[] = [];
   if (phone) {
-    // from the row's right half (on its detail line, not a link) leftwards
+    // from the row's right half (on its detail line) leftwards.
+    // P2e Task 5 fix round 1: the card's swipe left snoozes for an hour at once
+    // (its buttons offer the same); the card's buttons are measured instead.
+    menuTaps = await tapTargets(page);
     const box = (await row.locator(".inbox-detail").boundingBox())!;
     const x = box.x + box.width - 4;
     const y = box.y + box.height / 2;
@@ -358,17 +361,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     swipeScrolled = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(swipeScrolled).toBe(false);
     await page.mouse.up();
-    // the swipe revealed the row's actions (its menu): measured open
-    await expect(row.locator("details.inbox-menu")).toHaveAttribute("open", "");
-    menuTaps = await tapTargets(page);
-    await row.getByRole("button", { name: "Snooze 1 hour" }).click();
   } else {
-    // the row's menu, measured open, then closed again
-    await row.locator("details.inbox-menu > summary").click();
+    // P2e Task 5 fix round 1: the card's snoozes are buttons on it
     await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeVisible();
     menuTaps = await tapTargets(page);
-    await page.keyboard.press("Escape");
-    await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeHidden();
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("j");
     await page.keyboard.press("j");
@@ -386,8 +382,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   // fix round 1: a snooze is the server's, not an optimistic hide: snooze
   // again, reload, the row stays gone; then restore it through the API
   if (phone) {
-    await row.locator("details.inbox-menu > summary").click();
-    await row.getByRole("button", { name: "Snooze 1 hour" }).click();
+    await row.getByRole("button", { name: "Snooze 1 hour" }).click(); // P2e Task 5 fix round 1
   } else {
     await page.keyboard.press("j");
     await page.keyboard.press("j");

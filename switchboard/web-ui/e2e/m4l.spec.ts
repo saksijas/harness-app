@@ -180,7 +180,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   const gateState = await control(page.request, "/_test/agent/finish", {});
   await closeDetails(page); // P2e Task 4
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
-  const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
+  const gateLink = needsYou.locator("li.decision-row .action-choices button.primary").first(); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   await expect(gateLink).toBeVisible();
   // Started: the issue left the Linear list.
   await expect(fromLinear).toHaveCount(0);
@@ -189,7 +189,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     step: "3 Start admits the issue; plan v1 waits at the gate under Needs you",
     task_page: { ...started, url_is_task: taskUrl.startsWith("/app/tasks/") },
     after_finish: gateState,
-    needs_you: await needsYou.locator(".inbox-title").allInnerTexts(), // repolish Task 15: row titles
+    needs_you: await needsYou.locator(".inbox-title, .action-title").allInnerTexts(), // repolish Task 15: row titles; P2e Task 5
     needs_you_detail: (await needsYou.getByRole("listitem").locator(".muted").allInnerTexts()).map(
       noAgo,
     ),

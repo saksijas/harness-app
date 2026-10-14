@@ -157,7 +157,7 @@ const noAgo = (text: string) =>
 /** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
   // P2e Task 5: Home's Ready lists a watched PR as a ready row (the task title)
-  return page.getByRole("region", { name }).locator(".inbox-title, .ready-row > .task-row-title").allInnerTexts();
+  return page.getByRole("region", { name }).locator(".inbox-title, .action-title, .ready-row > .task-row-title").allInnerTexts();
 }
 // end repolish Task 15
 
@@ -208,7 +208,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   });
   const gateState = await control(page.request, "/_test/agent/finish", {});
   const needsYou = page.getByRole("region", { name: "Needs you" });
-  const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
+  const gateLink = needsYou.locator("li.decision-row .action-choices button.primary").first(); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   await expect(gateLink).toBeVisible();
   await expect(needsYou.getByText("Make queueing a locked…", { exact: false })).toBeVisible(); // repolish Task 15: the task's short title
   await checkPage(page, "inbox with the gate", pages);

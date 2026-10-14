@@ -159,13 +159,13 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   const failures = page.getByRole("region", { name: "Needs you" });
   const stuckRows = failures.locator('li[data-key^="stuck:"]');
   await expect(stuckRows).toHaveCount(1);
-  const stallLink = stuckRows.getByRole("link", { name: "Delivery stalled" }); // fix round 1: named again
-  await expect(stallLink).toBeVisible();
+  await expect(stuckRows.getByRole("heading", { name: "Delivery stalled" })).toBeVisible(); // fix round 1: named again
+  const stallLink = stuckRows.getByRole("button", { name: "Answer" }); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   await checkPage(page, "inbox with the stall question", pages);
   steps.push({
     step: "1 two stalls: the inbox lists one question",
     world,
-    failures: await stuckRows.locator(".inbox-title").allInnerTexts(),
+    failures: await stuckRows.locator(".action-title").allInnerTexts(), // P2e Task 5 fix round 1
   });
   // end repolish Task 15
 
@@ -226,8 +226,8 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   // repolish Task 15: the cap question is the one stuck row in Needs you
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   await expect(stuckRows).toHaveCount(1);
-  const capLink = stuckRows.getByRole("link", { name: "Over its budget" }); // fix round 1: named again
-  await expect(capLink).toBeVisible();
+  await expect(stuckRows.getByRole("heading", { name: "Over its budget" })).toBeVisible(); // fix round 1: named again
+  const capLink = stuckRows.getByRole("button", { name: "Answer" }); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   // end repolish Task 15
   await capLink.click();
   const capCard = page.getByRole("article", { name: "Budget cap reached question" });

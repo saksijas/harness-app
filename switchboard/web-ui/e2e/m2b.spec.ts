@@ -37,7 +37,7 @@ async function feedLines(page: Page): Promise<string[]> {
 // repolish Task 15: one Inbox list; an empty section is not drawn.
 /** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
-  return page.getByRole("region", { name }).locator(".inbox-title").allInnerTexts();
+  return page.getByRole("region", { name }).locator(".inbox-title, .action-title").allInnerTexts(); // P2e Task 5: cards
 }
 // end repolish Task 15
 
@@ -133,7 +133,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const needsYou = page.getByRole("region", { name: "Needs you" });
   // repolish Task 15: the row's title is the server's plain sentence, never the command
   const askRow = needsYou.getByRole("listitem").filter({ hasText: "Builder wants to run a command" });
-  await expect(askRow.getByRole("link", { name: "Builder wants to run a command" })).toBeVisible();
+  await expect(askRow.getByRole("heading", { name: "Builder wants to run a command" })).toBeVisible(); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   await expect(askRow).toContainText("Fix the README");
   await expect(needsYou).not.toContainText("git push");
   // The nav count comes from the overview, the group from the inbox query.

@@ -25,12 +25,16 @@ def _seed(core, n: int, start: int) -> None:
         with core.tx():
             s = _Seed(core, f"q{i}")
             if i % 3 == 0:
-                core.conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'done' WHERE id = ?", (tid,)
+                )
                 wf = s.workflow(tid, "delivered", cycles=0)
                 url = s.delivered(tid, wf, 1000 + i)
                 s.watch(tid, url, 1000 + i)
             elif i % 3 == 1:
-                core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (tid,)
+                )
                 wf = s.workflow(tid, "active", cycles=0)
                 s.approved_plan(wf)
                 s.step(wf, "build", "running")
