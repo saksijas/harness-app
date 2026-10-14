@@ -8,6 +8,7 @@ import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 import { Toaster } from "sonner"; // repolish Task 15
+import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
 
 // repolish Task 4: four places. Detail pages keep their parent tab active.
 const TABS: { to: string; label: string; icon: IconName; owns: (p: string) => boolean }[] = [
@@ -109,6 +110,7 @@ function GoToKeys() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
+  const theme = useResolvedTheme(); // P2e Task 1
   const status = useLiveStatus();
   const banner = useBanner(status); // repolish final fix (T4)
   // repolish Task 15: the browser tab title shows the same count as the badge (R5)
@@ -127,7 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
       {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}
       {desktop && (
-        <div className="rail">
+        <div className="nav-rail">
           <Tabs />
         </div>
       )}
@@ -153,7 +155,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </footer>
       )}
       {/* repolish Task 15: one toaster (snooze and clear; errors stay in their row) */}
-      <Toaster position={desktop ? "bottom-right" : "top-center"} theme="dark" />
+      <Toaster position={desktop ? "bottom-right" : "top-center"} theme={theme} />
     </div>
     </NewTaskProvider>
   );

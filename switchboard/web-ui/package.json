@@ -23,7 +23,8 @@
     "e2e:m5": "pnpm run build && playwright test -c playwright.m5.config.ts",
     "e2e:rp": "pnpm run build && playwright test -c playwright.rp.config.ts",
     "e2e:p1": "pnpm run build && playwright test -c playwright.p1.config.ts",
-    "e2e:p2": "pnpm run build && playwright test -c playwright.p2.config.ts"
+    "e2e:p2": "pnpm run build && playwright test -c playwright.p2.config.ts",
+    "e2e:p2e": "rm -f test-results/p2e-seed.json && pnpm run build && playwright test -c playwright.p2e.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.23",
@@ -37,6 +38,7 @@
     "vaul": "1.1.2"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.11.3",
     "@playwright/test": "1.63.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "7.0.1",

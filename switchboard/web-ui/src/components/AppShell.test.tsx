@@ -18,7 +18,7 @@ describe("AppShell (repolish Task 4)", () => {
     mockMatchMedia(true);
     renderApp(<App />, { route: "/" });
     await screen.findByRole("navigation", { name: "Main" });
-    expect(document.querySelector(".rail nav")).not.toBeNull();
+    expect(document.querySelector(".nav-rail nav")).not.toBeNull();
     expect(document.querySelector(".tabbar")).toBeNull();
   });
   it.each([

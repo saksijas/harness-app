@@ -62,6 +62,8 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
 async function tapTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const bad: string[] = [];
+    // P2e Task 1: 44px is a touch rule; a mouse (the desktop project) may be denser.
+    if (!matchMedia("(pointer: coarse)").matches) return bad;
     const selector = [
       "a", "button", "input", "select", "textarea", "summary",
       "label:has(input, select, textarea)",
