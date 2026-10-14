@@ -844,6 +844,9 @@ class ImproveSettings(BaseModel):
     ux_model: str = "claude-sonnet-5-5"
     transcript_days: int = Field(default=14, ge=1, le=90)
     bucket_max_line: int = Field(default=500, ge=1)
+    # P5a Task 7: the repo alias a started finding is delivered on.
+    repo: str = "harness"
+    # end P5a Task 7
 
 
 # end P5a Task 1
