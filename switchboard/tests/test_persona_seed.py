@@ -17,7 +17,7 @@ from switchboard.core.persona_seed import SEED_PATH, load_seed, seed_personas
 from switchboard.core.personas import PersonaSpec
 from switchboard.core.service import Core
 
-PRESETS = ["Planner", "Builder", "Reviewer", "Stack Reviewer"]
+PRESETS = ["Planner", "Builder", "Reviewer", "Stack Reviewer", "Scout"]
 
 
 def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
@@ -58,7 +58,7 @@ def test_operator_edits_renames_and_archives_survive_reseeding(core: Core) -> No
     names = {
         p.name: p for p in persona_store.list_personas(core, include_archived=True)
     }
-    assert set(names) == {"Architect", "Builder", "Reviewer", "Stack Reviewer"}
+    assert set(names) == {"Architect", "Builder", "Reviewer", "Stack Reviewer", "Scout"}
     assert names["Architect"].effort == "low" and names["Builder"].archived
 
 
@@ -153,7 +153,7 @@ def test_a_concurrent_seeder_does_not_crash_startup(
     monkeypatch.setattr(persona_store, "create_persona", racing_create)
     created = seed_personas(core)
     assert raced == ["planner"]
-    assert created == ["Builder", "Reviewer", "Stack Reviewer"]
+    assert created == ["Builder", "Reviewer", "Stack Reviewer", "Scout"]
     planners = [p for p in persona_store.list_personas(core) if p.seed_key == "planner"]
     assert [p.id for p in planners] == ["p_other"]
     assert seed_personas(core) == []
@@ -172,6 +172,6 @@ def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
             ),
         )
     with caplog.at_level("WARNING"):
-        assert seed_personas(core) == ["Builder", "Reviewer", "Stack Reviewer"]
+        assert seed_personas(core) == ["Builder", "Reviewer", "Stack Reviewer", "Scout"]
     assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
     assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))

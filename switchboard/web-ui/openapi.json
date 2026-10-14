@@ -3825,6 +3825,32 @@
         "title": "OverviewOut",
         "type": "object"
       },
+      "PasteIn": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PasteIn",
+        "type": "object"
+      },
+      "PasteOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "title": "PasteOut",
+        "type": "object"
+      },
       "PersonaOut": {
         "description": "A persona as the dashboard edits it: no seed_key (only `preset`).",
         "properties": {
@@ -9218,6 +9244,62 @@
           }
         },
         "summary": "Put Bucket"
+      }
+    },
+    "/api/improve/paste": {
+      "post": {
+        "operationId": "paste_api_improve_paste_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Paste"
       }
     },
     "/api/inbox": {
