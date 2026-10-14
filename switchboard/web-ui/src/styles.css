@@ -2840,24 +2840,26 @@ label.preset-choice { display: block; padding-block: 11px; }
 .inbox-title { padding-block: var(--s1); }
 /* end repolish C33 */
 
-/* repolish: Settings tabs (one horizontal bar at every width; scrolls on a phone) */
+/* P2e Task 9: Settings groups (desktop side nav; on a phone a grouped list and a back link) */
 .settings-layout { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
-.settings-tabs {
-  display: flex; gap: var(--s1); overflow-x: auto; scrollbar-width: none;
-  border-bottom: 1px solid var(--border); margin-inline: calc(-1 * var(--s1));
-  padding-inline: var(--s1); scroll-snap-type: x proximity;
+.settings-desktop { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--s5); }
+.settings-side { display: flex; flex-direction: column; gap: var(--s1); }
+.settings-side a {
+  display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3);
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm); border-radius: var(--r-sm);
 }
-.settings-tabs::-webkit-scrollbar { display: none; }
-.settings-tabs a {
-  flex: none; display: inline-flex; align-items: center; gap: var(--s2);
-  min-height: var(--tap); padding: 0 var(--s3); white-space: nowrap;
+.settings-side a:hover { background: var(--surface-2); color: var(--text); }
+.settings-side a[aria-current="page"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.settings-back {
+  display: inline-flex; align-items: center; min-height: var(--tap); width: fit-content;
   color: var(--text-2); text-decoration: none; font-size: var(--fs-sm);
-  border-bottom: 2px solid transparent; margin-bottom: -1px; scroll-snap-align: start;
 }
-.settings-tabs a:hover { color: var(--text); }
-.settings-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.settings-page { min-width: 0; }
 .settings-page > h1 { font-size: var(--fs-lg); margin: 0 0 var(--s3); }
-/* end repolish: Settings tabs */
+.theme-choice { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.theme-option { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.advanced-fold > summary { min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); cursor: pointer; }
+/* end P2e Task 9: Settings groups */
 /* repolish final fix: toast buttons (B-I3) — Undo is the only undo on phones: at least 44px, above sonner's 24px rule */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
   height: auto; min-height: var(--tap); min-width: var(--tap); font-size: var(--fs-sm);

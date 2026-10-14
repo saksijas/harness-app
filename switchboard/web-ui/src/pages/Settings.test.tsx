@@ -167,7 +167,7 @@ test("never shows config paths and offers no sign-out or push", async () => {
     "Check claude-c now",
     "Check codex-a now",
   ]);
-  expect(container.textContent).not.toMatch(/sign out|notif|push/i);
+  expect(container.textContent).not.toMatch(/sign out|push/i /* P2e Task 9: General now has a Notifications note */);
 });
 
 test("a failing endpoint only blanks its own section", async () => {

@@ -11,7 +11,8 @@ import { Advanced } from "./pages/settings/Advanced";
 import { AgentsSettings } from "./pages/settings/AgentsSettings";
 import { Connections } from "./pages/settings/Connections";
 import { General } from "./pages/settings/General";
-import { Permissions } from "./pages/settings/Permissions";
+import { AccountsSettings } from "./pages/settings/AccountsSettings"; // P2e Task 9
+import { SettingsHome } from "./pages/settings/SettingsHome"; // P2e Task 9
 import { Repositories } from "./pages/settings/Repositories";
 import { SettingsLayout } from "./pages/settings/SettingsLayout";
 // end repolish Task 21
@@ -42,19 +43,20 @@ export function App() {
         <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
         <Route path="/chat" element={<Redirect to="/" />} />
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
-        {/* repolish Task 21 */}
+        {/* P2e Task 9 */}
         <Route path="/settings" element={<SettingsLayout />}>
-          <Route index element={<AgentsSettings />} />
-          <Route path="access" element={<General />} />
-          <Route path="general" element={<Redirect to="/settings/access" />} />
+          <Route index element={<SettingsHome />} />
+          <Route path="general" element={<General />} />
+          <Route path="access" element={<Redirect to="/settings/general" />} />
           <Route path="connections" element={<Connections />} />
           <Route path="repositories" element={<Repositories />} />
+          <Route path="permissions" element={<Redirect to="/settings/repositories" />} />
           <Route path="agents" element={<AgentsSettings />} />
-          <Route path="permissions" element={<Permissions />} />
+          <Route path="accounts" element={<AccountsSettings />} />
           <Route path="advanced" element={<Advanced />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
         </Route>
-        {/* end repolish Task 21 */}
+        {/* end P2e Task 9 */}
         <Route path="*" element={<p className="muted">Not found.</p>} />
       </Routes>
     </AppShell>

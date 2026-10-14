@@ -13,7 +13,7 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { json, mockApi, renderPage } from "../../test/utils";
-import { AgentsSettings } from "./AgentsSettings";
+import { AccountsSettings } from "./AccountsSettings"; // P2e Task 9
 import { General } from "./General";
 import { Repositories } from "./Repositories";
 
@@ -90,7 +90,7 @@ test("Agents: each account card has health, running count, meter and Check now",
     "GET /api/personas": () => json([]),
     "GET /api/accounts": () => json(ACCOUNTS),
   });
-  renderPage(<AgentsSettings />);
+  renderPage(<AccountsSettings />);
   const a = await screen.findByRole("region", { name: "claude-a" });
   expect(within(a).getByText("Healthy")).toBeInTheDocument();
   expect(within(a).getByText("1 of 2 running")).toBeInTheDocument();
@@ -111,7 +111,7 @@ test("an account never checked says so, not Checking…", async () => {
     "GET /api/personas": () => json([]),
     "GET /api/accounts": () => json(ACCOUNTS),
   });
-  renderPage(<AgentsSettings />);
+  renderPage(<AccountsSettings />);
   const c = await screen.findByRole("region", { name: "claude-c" });
   expect(within(c).getByText("Not checked yet")).toBeInTheDocument();
   expect(within(c).queryByText("Checking…")).toBeNull();

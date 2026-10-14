@@ -70,31 +70,31 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " Agents & personas",
-        " Access",
+        " General",
         " Repositories",
-        " Permissions",
+        " Agents",
+        " Accounts",
         " Connections",
         " Advanced"
       ],
       "project": "desktop",
       "step": "settings",
       "tabBar": {
-        "access": true,
+        "accounts": true,
         "advanced": true,
         "agents": true,
         "connections": true,
-        "permissions": true,
+        "general": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
       "tapFailures": {
-        "access": [],
+        "accounts": [],
         "advanced": [],
         "agents": [],
         "connections": [],
+        "general": [],
         "index": [],
-        "permissions": [],
         "repositories": []
       }
     },
@@ -109,10 +109,10 @@
         "Chat",
         "Inbox",
         "Agents",
-        "Agents & personasSettings",
-        "AccessSettings",
+        "GeneralSettings",
         "RepositoriesSettings",
-        "PermissionsSettings",
+        "AgentsSettings",
+        "AccountsSettings",
         "ConnectionsSettings",
         "AdvancedSettings",
         "Crash on start",
@@ -247,31 +247,31 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " Agents & personas",
-        " Access",
-        " Repositories",
-        " Permissions",
-        " Connections",
-        " Advanced"
+        " General Who you are, look and alerts\u203a",
+        " Repositories Checks and what agents may do\u203a",
+        " Agents Personas\u203a",
+        " Accounts Capacity and health\u203a",
+        " Connections GitHub and Linear\u203a",
+        " Advanced Rarely needed\u203a"
       ],
       "project": "phone",
       "step": "settings",
       "tabBar": {
-        "access": true,
+        "accounts": true,
         "advanced": true,
         "agents": true,
         "connections": true,
-        "permissions": true,
+        "general": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
       "tapFailures": {
-        "access": [],
+        "accounts": [],
         "advanced": [],
         "agents": [],
         "connections": [],
+        "general": [],
         "index": [],
-        "permissions": [],
         "repositories": []
       }
     },
@@ -286,10 +286,10 @@
         "Chat",
         "Inbox",
         "Agents",
-        "Agents & personasSettings",
-        "AccessSettings",
+        "GeneralSettings",
         "RepositoriesSettings",
-        "PermissionsSettings",
+        "AgentsSettings",
+        "AccountsSettings",
         "ConnectionsSettings",
         "AdvancedSettings",
         "Crash on start",
