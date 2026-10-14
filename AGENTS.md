@@ -25,3 +25,7 @@ Run the tests from `switchboard/`: `uv run pytest -q`, and `uv run ruff check .`
 - **Controller gate:** the controller runs the full suite once per wave.
 - **Fence shared-file edits** (`# <milestone> Task <n>`) so merges stay mechanical.
 - **Product version:** follow-up 013 builds the same rule into Switchboard itself.
+
+## Review checklist
+
+- A PR that touches the eval set's `gate_paths` (listed in `evals/set.yaml`) carries an **Eval delta** block in its description. Make it with `switchboard eval cite RUN` from `switchboard/`. See [HOW-IT-WORKS, Evals](HOW-IT-WORKS.md#4b-evals).

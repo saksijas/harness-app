@@ -17,13 +17,12 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2 | S (spends quota) | pending the operator |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P3 | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
-| [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021 | S each | 016 ready; 002c, 019, 020, 021 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 026 | S each | 016 ready; 002c, 019, 020, 021, 026 idea |
 
 ## Old file to new place
 
@@ -36,7 +35,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 005 security hardening (M4S) | shipped (M4S, PR #20); removed, see Done |
 | 006 stall recovery (M4R) | shipped (M4R, PR #21); removed, see Done |
 | 007 quota scheduler | shipped (Phase 1); removed, see Done |
-| 008 private evals | [008](#008--private-evals), phase 3 |
+| 008 private evals | shipped (Phase 3); removed, see Done |
 | 009 improvement lane | [009](#009--improvement-lane), phase 5 |
 | 010 GitHub Issues intake | [010](#010--github-issues-intake), phase 2 |
 | 011 Symphony lifecycle | folded into M4S, M4R and 010; open gaps kept in [002c](#leftovers-from-002-and-011); removed, see Done |
@@ -121,6 +120,16 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - The live judge call: `uv run pytest -m live tests/live/test_p2_judge_live.py` from `switchboard/`, with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set. Run it on the server too, where the CLI runs as `worker_cli`.
   - `switchboard audit pr-watchers` run once, with its report committed under [`docs/superpowers/research/reports/`](../research/reports/).
 
+### L-P3: Phase 3 live checks (the first eval set)
+
+- **Where:** [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Evals".
+- **Record:** the Phase 3 execution record (added with the baseline).
+- **Items:**
+  - Harvest harness-app (`switchboard eval harvest --repo harness-app`), aiming at 16 to 30 delivery tasks and 6 to 10 review tasks. A reviewer checks each brief for leaks, then you approve the shortlist with `eval accept` and record the split with `eval freeze`.
+  - Label at least 60 pairs for `review/calibration.jsonl` so the review judge can pass its gate.
+  - One dev run on `main` (`eval run --yes`), then an A/A rerun. Both spend real quota.
+  - Done when a baseline exists and `eval report` on the A/A pair reads "no clear change". Write the baseline and its noise floor into the execution record.
+
 ### Done looks like
 
 - Each checklist item has a pass or fail line in its execution record, with the date.
@@ -151,42 +160,6 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 - **Reuse.** M4L's poller, outbox and E2E patterns. Also reuse Symphony's two-read adapter contract (`fetch_issues_by_states`, `fetch_issues_by_ids`) and refresh running tasks with full snapshots, not only a state string (`SPEC.md:1186-1228`) (S, inside this item).
 
 **Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md) · [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built).
-
----
-
-## Phase 3: measure
-
-**Why this phase.** Phases 4 and 5 change prompts, models and review rules. Without a way to re-run real work and compare, every such change is a guess (control-center's own wiki experiment showed no gain and leaked earlier reviews). Build the measuring stick before the changes it judges.
-
-| ID | Item | Status | Size | Depends on |
-| --- | --- | --- | --- | --- |
-| [008](#008--private-evals) | Private evals (with the CC5 method) | idea | L | 001 (cost and time data), 007 helps |
-
----
-
-### 008 — Private evals
-
-**Status:** idea. **Added:** 2026-10-05, by the operator: "drop SWE-bench Verified".
-
-**Done looks like.**
-- **Task set.** 20 to 50 real Switchboard tasks from our own repos and history, each with an acceptance check. Each task records its brief, its repo SHA, and what counts as done.
-- **One command** re-runs the set after any change to prompts, the harness, personas or runtimes. It records pass/fail, correction cycles, time and cost per task in the ledger style, and compares against the last run.
-- **Results are local.** Nothing is uploaded, and live quota is spent only when the operator starts a run.
-- **Gate.** Prompt and harness PRs (including 009's) cite the eval delta.
-
-**From control-center: the eval method (CC5).** Value high, effort M to L. Source: control-center `app/src/server/eval/` and `docs/research/review-upgrade/README-eval.md` ([review](../research/reports/2026-10-13-control-center-review.md)).
-- **Blind re-runs.** Re-run real review jobs on an old commit, blind to the outcome.
-- **Contamination check.** Scan transcripts and flag runs that read the existing PR comments as "contaminated"; they do not count.
-- **Matching.** Code only proposes match pairs (a new finding against a known one); a model judges each pair, calibrated against an Opus reference on 60 pairs.
-- **Outcome table.** Each finding ends as posted / dismissed / fixed.
-- **Provenance.** Each run is labelled with a hash of its prompts, and posted comments carry a release marker, so a result ties to the exact prompt set.
-- **Lesson (measure before adding context).** Their wiki ablation found that injecting a wiki gave no gain and leaked earlier reviews. Any "add context to the reviewer" idea (015 W1, CC7 memory) should be measured with this method first.
-
-**Salvage rows that target 008** (in [016](#016--harness-salvage-the-rest)): the controlled-comparison design from Harness (matched arms, held-out split with a digest, config fingerprints, "insufficient evidence" under 20 deliveries), the child-mix replay harness for cheaper subagent models, and the experiment rules (one variable per trial, a 90-minute trial).
-
-**Ties.** 013 uses this to check that parallel plans are faster without more corrections; 015 W5 (model tiers) must be measured here before defaults change.
-
-**Plans:** [Phase 3 plan](../plans/2026-10-14-switchboard-p3-evals.md) (delivery evals from git history + CC5 review evals; 9 tasks, no migration; builds now, beside 2b and 2e, because the operator starts the harness after evals) · [draft](../plans/followups/2026-10-07-followup-008-private-evals-draft.md) · [delivery plan, with 007](../plans/followups/2026-10-07-followup-007-008-delivery-plan.md).
 
 ---
 
@@ -680,6 +653,7 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 | [020](#020--phase-1-leftovers) | Phase 1 leftovers (ten small fixes from the final review) | idea | S each | none |
 | [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
+| [026](#026--phase-3-leftovers) | Phase 3 leftovers (placeholder) | idea | S each | none |
 
 ---
 
@@ -928,6 +902,18 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ---
 
+### 026 — Phase 3 leftovers
+
+**Status:** idea (placeholder). **Size:** S each. **Added:** 2026-10-14, from the Phase 3 build. The final review and the baseline run will add the real list.
+
+- Evals on the server box: `eval run` refuses in server mode today (laptop mode only).
+- Codex workers in evals: the Codex sandbox cannot be kept from reading the answers.
+- `--parallel` is recorded but attempts still run one at a time.
+- A dashboard view of eval runs and comparisons (the CLI is the only view now).
+- Make the Eval delta gate blocking, after three stable A/A runs.
+
+---
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).
@@ -940,3 +926,4 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+- **008 Private evals (with CC5):** shipped in Phase 3 (Phase 3 PR #TBD). Delivery evals from merged PRs with held-out tests, blind review evals with a calibrated judge, `switchboard eval check|harvest|accept|freeze|run|report|list|cite|outcomes`, no migration. The first real set and the baseline are Phase 0 item L-P3. [Plan](../plans/2026-10-14-switchboard-p3-evals.md); [HOW-IT-WORKS, Evals](../../../HOW-IT-WORKS.md#4b-evals).
