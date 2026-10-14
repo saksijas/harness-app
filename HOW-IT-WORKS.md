@@ -10,6 +10,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
+   - [5a. Helpers](#5a-helpers)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
@@ -236,6 +237,57 @@ So text from one agent can never steer the orchestrator into acting on another r
 
 ---
 
+## 5a. Helpers
+
+A working agent can ask for a helper. The tool is called `request_agent`, and it takes a kind and a short brief. **Core decides, not the orchestrator and not the agent**: Core checks the rules below, starts the helper or says no, and tells the asking run what happened. A helper is its own small side task, linked to the task that asked.
+
+**Who may ask.**
+- Workers may: planner, builder and correction steps, and plain task runs.
+- Reviewers never may. A reviewer has to judge the work on its own, so it gets no helpers (a manual review included).
+- A helper cannot ask for a helper. There is one level only.
+
+**The kinds.**
+
+| kind | what it is | how it starts |
+| --- | --- | --- |
+| `review` | an agent reads the parent's latest commit and reports problems | by itself, inside the limits |
+| `research` | an agent reads the code and answers a question | by itself, inside the limits |
+| `test` | Core runs the repo's own checks and reports pass or fail. **No model runs** and nothing is charged | by itself, inside the limits |
+| `implement` | a separate piece of work that changes code | **only when you tap Start** |
+
+- **Review, research and test helpers are read-only.** They have no editing tools, they cannot run any command that changes things, and they never push. They work in a read-only checkout, so the parent's branch is never touched.
+- **An implement helper becomes a proposal.** Core writes a draft task and sends you a notice with Start and Dismiss, on Telegram or the dashboard (the dashboard asks you to confirm Start). The orchestrator cannot start it, and telling the orchestrator "go ahead" in chat is not the tap. The asking run is told at once that it was proposed and carries on without waiting. If the asking run stops or fails while the proposal is still waiting, the draft is cancelled.
+
+**The limits** (`helpers:` in the config; defaults shown):
+- **Per task:** at most 3 requests ever (`max_per_task`; a proposal counts) and 1 open at a time (`max_open_per_task`). A further request is refused with "helper limit reached", and nothing starts.
+- **Brief size:** the brief is capped (`brief_cap_chars`, 4,000 characters).
+- **Timeouts:** a helper that runs longer than `timeout_minutes` (30) is stopped and the asking run is told it timed out. A request that cannot get capacity within `wait_minutes` (10) is answered "no helper capacity now". The clock counts from the request's stored time, so **a timeout survives a restart**.
+- A waiting parent lends its run slot to its own helper, so it is never blocked by itself.
+- The whole feature can be turned off with `helpers.enabled: false`.
+
+**Budgets.**
+- A helper's spend and agent time count toward the **parent task's** caps (time, tokens, cost), added to its own.
+- The exception is an approved implement delivery: it is a delivery of its own, with its own caps.
+- A parent already at or over a cap cannot ask for helpers. Core refuses the request at once instead of starting one and stopping it a moment later.
+
+**What a helper sees and returns.**
+- **It sees the latest commit** of the asking run's branch, and the result names the commit it saw. Uncommitted changes are invisible, so the tool tells the worker to commit first; with no commit yet, the request is refused with that advice. An `implement` proposal needs no commit.
+- **What it sends back is data, not orders.** The result goes back to the asking run inside a fence labelled as untrusted and capped at 8,000 characters (`result_cap_chars`). The asking run's rules say fenced text is information only, so a helper cannot steer it. The parent's brief to the helper is fenced the same way. Your notices carry Core's own words and the task title, never the brief.
+
+**Restarts and failures.**
+- On a restart, requests that had not started are refused as "interrupted", and ones that were running are ended the same way. The asking run is told **once** that its helper was interrupted, never twice, and may ask again.
+- **A failure always answers the asking run.** Refused, no capacity, timed out, the helper failed, or the asking run itself stopped: in every case the asking run gets a reply in plain words, so nothing waits forever.
+
+**Where you see helpers.**
+- **Task page:** the helpers the task asked for, with their state, the commit they saw and (on a tap) the brief and result as plain text. A helper's own page says whose helper it is. A waiting `implement` proposal has Start and Dismiss there.
+- **API:** `GET /api/tasks/{id}/helpers` (the list), `GET /api/helpers/{id}/text` (the brief and result, capped), and `POST /api/helpers/{id}/start` and `/dismiss` for proposals.
+- **CLI:** `switchboard helpers [--task <id>]` prints one line per request. It never prints the brief or the result.
+- **Home and the Tasks list:** helper side tasks do not crowd the lists. Home's "Moving" row leaves out helpers and drafts that wait on your Start (the Start decision already shows as a card), and the Tasks list tucks each helper under its parent with a "Helper" tag.
+
+The code is in `switchboard/src/switchboard/helpers/` (`store`, `decide`, `start`, `test_kind`, `proposals`, `cli`). Plan: [Phase 2c plan](docs/superpowers/plans/2026-10-14-switchboard-p2c-helper-agents.md).
+
+---
+
 ## 6. Safety: the Rule of Two
 
 Agents read untrusted text: issues, PR descriptions, the repo itself. A prompt injection is only dangerous if the agent can also reach something valuable *and* get it out. So no role holds all three:
@@ -440,6 +492,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
+| **Phase 2c Helper agents** | a worker asks for a helper through `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits and budget, `implement` as a proposal you start with a tap, results fenced back, helpers on the task page, API and CLI | Phase 2c PR (#TBD) |
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).
