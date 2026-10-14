@@ -32,7 +32,7 @@ from switchboard.github_issues.outbox import (
     GhIssueOutbox,
     ops_for_task,
 )
-from switchboard.prwatch.gh_reads import RateLimited
+from switchboard.prwatch.gh_reads import RateLimited, ReadError
 from switchboard.workflow import intake
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import Agents, write_world_artifact
@@ -415,31 +415,96 @@ def test_rate_limit_stops_the_pump_and_costs_no_attempt(tmp_path, monkeypatch):
         w.stop()
 
 
+def _plan_uncertain_then_delivered(w, a, seen):
+    """The plan comment's POST failed (uncertain, attempt 1); the PR op is
+    derived and pending. Returns the task id."""
+    tid, _ = seed(w)
+    approve_plan(w, a, seen)
+    w.set_gh(fail={"endpoint": "post", "mode": "error"})
+    w.issues_pump()
+    w.set_gh(fail=None)
+    deliver(w, a, seen)
+    w.advance(1)
+    return tid
+
+
 def test_one_bad_read_does_not_block_the_next_op(tmp_path, monkeypatch):
     w = IssuesWorld(tmp_path, monkeypatch)
     w.start()
     try:
         a, seen = Agents(w), set()
-        tid, _ = seed(w)
-        approve_plan(w, a, seen)
-        w.set_gh(fail={"endpoint": "post", "mode": "error"})
-        w.issues_pump()  # the plan comment: uncertain
-        w.set_gh(fail=None)
-        deliver(w, a, seen)
-        # Listing comments fails (the plan op's reconcile); the PR op is
-        # pending, needs no listing, and still posts.
-        w.set_gh(fail={"endpoint": "comments", "mode": "error"})
-        w.advance(1)
+        tid = _plan_uncertain_then_delivered(w, a, seen)
+        # A 403 listing the issue's comments is that op's problem (an attempt
+        # is counted, it backs off); the PR op needs no listing and posts.
+        w.set_gh(fail={"endpoint": "comments", "mode": "http_403"})
         assert w.issues_pump() == 1
         assert [o[:3] for o in ops(w, tid)] == [
             ["plan_approved", "uncertain", 2],
             ["pr_opened", "succeeded", 1],
         ]
         assert len(comments(w)) == 1
-        w.record("1 plan reconcile read failed: attempt counted, PR op sent",
-                 ops=ops(w, tid), comments=heads(w))  # fmt: skip
+        w.record(
+            "1 a 403 reading the plan op's comments: attempt counted, PR op sent",
+            ops=ops(w, tid),
+            comments=heads(w),
+        )
         check_clean(w)
         write_world_artifact(w, ARTIFACT, "bad_read_does_not_block")
+    finally:
+        w.stop()
+
+
+def test_outage_leaves_ops_unchanged_and_stops_the_pump(tmp_path, monkeypatch):
+    w = IssuesWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid = _plan_uncertain_then_delivered(w, a, seen)
+        w.call(GhIssueOutbox(w.core, w.config).derive)
+        before = ops(w, tid)
+        # An HTTP 500 is GitHub's trouble, not an op's: nothing is counted.
+        w.set_gh(fail={"endpoint": "comments", "mode": "http_500"})
+        with pytest.raises(ReadError):
+            w.issues_pump()
+        assert ops(w, tid) == before
+        assert [o[:3] for o in before] == [
+            ["plan_approved", "uncertain", 1],
+            ["pr_opened", "pending", 0],
+        ]
+        assert comments(w) == []
+        # A failing /user is global too.
+        w.set_gh(fail={"user": "error"})
+        with pytest.raises(ReadError):
+            w.issues_pump()
+        assert ops(w, tid) == before
+        w.record("1 HTTP 500 and a failing /user: both ops unchanged", ops=before)
+        w.set_gh(fail=None)
+        assert w.issues_pump() == 2
+        assert len(comments(w)) == 2
+        check_clean(w)
+        write_world_artifact(w, ARTIFACT, "outage_stops_the_pump")
+    finally:
+        w.stop()
+
+
+def test_missing_repository_fails_the_pr_op(tmp_path, monkeypatch):
+    w = IssuesWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid, _ = seed(w)
+        approve_plan(w, a, seen)
+        w.issues_pump()
+        deliver(w, a, seen)
+        w.set_gh(fail={"endpoint": "repo", "mode": "http_404"})
+        assert w.issues_pump() == 1
+        assert ops(w, tid)[1] == [
+            "pr_opened", "failed", 0, "GitHub no longer has the repository", False
+        ]  # fmt: skip
+        w.record("1 repository 404: failed, reason names the repository",
+                 ops=ops(w, tid))  # fmt: skip
+        check_clean(w)
+        write_world_artifact(w, ARTIFACT, "repository_missing")
     finally:
         w.stop()
 

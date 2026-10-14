@@ -63,6 +63,7 @@ _LIVE = ("pending", "attempted", "uncertain")
 STOPPED = "the delivery stopped before this was sent"
 FOREIGN = "marker on a foreign comment"
 GONE = "GitHub no longer has the issue"
+REPO_GONE = "GitHub no longer has the repository"
 BAD_REQUEST = "the recorded request is not usable"
 INTERNAL = "Switchboard could not send it (an internal error: {})"
 
@@ -190,8 +191,10 @@ class GhIssueOutbox:
 
     async def pump(self, api: IssuesApi) -> int:
         """Derive, then run every due op (at most PUMP_LIMIT); the number of
-        ops that reached a final state. Auth, rate-limit and outage errors on
-        a read propagate and leave every op as it was."""
+        ops that reached a final state. `RateLimited`, auth, a timeout and any
+        read failure that is not a 4xx on an op's own target (a 5xx, a dropped
+        connection, junk, a failed `viewer_login`) propagate and leave every
+        op as it was; a 4xx on an op's target is that op's problem only."""
         async with self._lock:
             if not self._settings.write_back:
                 return 0
@@ -244,23 +247,30 @@ class GhIssueOutbox:
         finally:
             _INFLIGHT.discard(op["id"])
 
-    def _read_trouble(self, op: dict, exc: ReadError) -> bool:
-        """A failed read on the op's own target. Only the global conditions
-        (auth, timeout) escape to the poller; a missing issue or repo ends the
-        op; anything else counts an attempt and backs off. Always False."""
-        if exc.kind in ("auth", "timeout"):
+    def _read_trouble(self, op: dict, exc: ReadError, gone: str = GONE) -> bool:
+        """A failed read on the op's own target. Only a 4xx is the op's
+        problem: 404/410 ends it (`gone`), any other 4xx counts an attempt and
+        backs off. Everything else (5xx, no status, exit 127, junk, timeout,
+        auth) is a global condition: it leaves the pump, the op unchanged.
+        Always False when it returns."""
+        status = getattr(exc, "status", None)
+        if exc.kind == "not_found" or status in (404, 410):
+            return self._finish(op["id"], "failed", None, gone)
+        if exc.kind in ("auth", "timeout") or not (
+            isinstance(status, int) and 400 <= status < 500
+        ):
             raise exc
-        if exc.kind == "not_found" or getattr(exc, "status", None) in (404, 410):
-            return self._finish(op["id"], "failed", None, GONE)
         if op["attempts"] + 1 >= MAX_ATTEMPTS:
             return self._finish(
                 op["id"],
                 "failed",
                 None,
-                f"gave up after {MAX_ATTEMPTS} attempts: GitHub read failed",
+                f"gave up after {MAX_ATTEMPTS} attempts: GitHub refused a read"
+                f" ({status})",
+                attempt=True,
             )
         to = "pending" if op["state"] == "pending" else "uncertain"
-        self._later(op["id"], to, f"GitHub read failed ({exc.kind})", count=True)
+        self._later(op["id"], to, f"GitHub refused a read ({status})", count=True)
         return False
 
     async def _run(self, api: IssuesApi, op: dict) -> bool:
@@ -278,8 +288,10 @@ class GhIssueOutbox:
             if plan != "succeeded":
                 return self._finish(op["id"], "skipped", None, STOPPED)
         if op["state"] in ("attempted", "uncertain"):
+            # The gh login is not the op's target: a failure here is global.
+            login = (await api.viewer_login()).casefold()
             try:
-                found = await self._reconcile(api, op, target)
+                found = await self._reconcile(api, op, target, login)
             except ReadError as exc:
                 return self._read_trouble(op, exc)
             if found == "foreign":
@@ -304,7 +316,7 @@ class GhIssueOutbox:
         except (KeyError, TypeError, ValueError):
             return self._finish(op["id"], "failed", None, BAD_REQUEST)
         except ReadError as exc:
-            return self._read_trouble(op, exc)
+            return self._read_trouble(op, exc, REPO_GONE)
         if not self._attempt(op):  # committed before the call
             return False
         try:
@@ -316,7 +328,7 @@ class GhIssueOutbox:
             if isinstance(exc, RateLimited) or exc.kind == "auth":
                 self._restore(op["id"], op["state"])  # not an attempt
                 raise
-            if exc.kind == "not_found":
+            if exc.kind == "not_found" or getattr(exc, "status", None) == 410:
                 return self._finish(op["id"], "failed", None, GONE)
             self._later(op["id"], "pending", f"GitHub refused it ({exc.kind})")
             return False
@@ -339,11 +351,10 @@ class GhIssueOutbox:
         )
 
     async def _reconcile(
-        self, api: IssuesApi, op: dict, target: _Target
+        self, api: IssuesApi, op: dict, target: _Target, login: str
     ) -> int | str | None:
         """The id of our comment on GitHub, "foreign" when someone else's
         comment carries the marker, None when it is not there."""
-        login = (await api.viewer_login()).casefold()
         since = (_utc(op["created_at"]) - RECONCILE_LEAD).strftime("%Y-%m-%dT%H:%M:%SZ")
         allow_foreign = bool((op["receipt"] or {}).get("allow_foreign"))
         mark = writeback.marker(op["op_key"])
@@ -423,9 +434,13 @@ class GhIssueOutbox:
         state: str,
         receipt: dict | None = None,
         error: str | None = None,
+        *,
+        attempt: bool = False,
     ) -> bool:
         with self.core.tx():
-            return self._cas_tx(op_id, _LIVE, state, receipt=receipt, error=error)
+            return self._cas_tx(
+                op_id, _LIVE, state, receipt=receipt, error=error, attempt=attempt
+            )
 
     def _cas_tx(
         self,

@@ -10,7 +10,7 @@
             "plan_approved",
             "uncertain",
             2,
-            "GitHub read failed (failed)",
+            "GitHub refused a read (403)",
             false
           ],
           [
@@ -21,7 +21,7 @@
             false
           ]
         ],
-        "step": "1 plan reconcile read failed: attempt counted, PR op sent"
+        "step": "1 a 403 reading the plan op's comments: attempt counted, PR op sent"
       }
     ],
     "base_not_default": [
@@ -125,6 +125,27 @@
         "step": "2 restart while attempted: adopted, still one each"
       }
     ],
+    "outage_stops_the_pump": [
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "uncertain",
+            1,
+            "outcome unknown (failed)",
+            false
+          ],
+          [
+            "pr_opened",
+            "pending",
+            0,
+            null,
+            false
+          ]
+        ],
+        "step": "1 HTTP 500 and a failing /user: both ops unchanged"
+      }
+    ],
     "plan_and_pr": [
       {
         "ops": [],
@@ -184,6 +205,27 @@
           ]
         ],
         "step": "1 rate limited, then sent once"
+      }
+    ],
+    "repository_missing": [
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            false
+          ],
+          [
+            "pr_opened",
+            "failed",
+            0,
+            "GitHub no longer has the repository",
+            false
+          ]
+        ],
+        "step": "1 repository 404: failed, reason names the repository"
       }
     ],
     "six_failures_then_retry": [
