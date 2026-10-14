@@ -14,20 +14,20 @@ import type { Delivered } from "../api/types";
 import { Chat } from "../pages/Chat";
 import { approvalCard, message, question } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
-import { ActionCard, deliveryCards, resolvedText } from "./ActionCard";
+import { DecisionCard, deliveryCards, resolvedText } from "./DecisionCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatQuestionCard } from "./QuestionCard";
 
-describe("ActionCard (repolish Task 19)", () => {
+describe("DecisionCard (repolish Task 19)", () => {
   it("renders at most three choices", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const choices = ["A", "B", "C", "D"].map((label) => ({ label, onChoose: vi.fn() }));
-    render(<ActionCard kind="question" avatar={{ role: "build", status: "needs_you" }} title="Builder has a question" choices={choices} />);
+    render(<DecisionCard kind="question" avatar={{ role: "build", status: "needs_you" }} title="Builder has a question" choices={choices} />);
     expect(screen.getAllByRole("button")).toHaveLength(3);
     error.mockRestore();
   });
   it("collapses when resolved", () => {
-    render(<ActionCard kind="approval" avatar={{ role: "build", status: "done" }} title="Builder wants to run a command" choices={[{ label: "Allow", onChoose: vi.fn() }]} resolved={{ text: "You allowed this", at: "2026-10-08T14:14:00Z" }} />);
+    render(<DecisionCard kind="grant" avatar={{ role: "build", status: "done" }} title="Builder wants to run a command" choices={[{ label: "Allow", onChoose: vi.fn() }]} resolved={{ text: "You allowed this", at: "2026-10-08T14:14:00Z" }} />);
     expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
     expect(screen.getByText(/You allowed this ·/)).toBeInTheDocument();
   });
@@ -50,7 +50,7 @@ describe("ActionCard (repolish Task 19)", () => {
   it("more links render beside the choices", () => {
     render(
       <MemoryRouter>
-        <ActionCard
+        <DecisionCard
           kind="question"
           avatar={{ role: null, status: "needs_you" }}
           title="Decision"

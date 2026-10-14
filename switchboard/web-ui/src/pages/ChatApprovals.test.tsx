@@ -83,7 +83,7 @@ test("cards sit in the thread in time order, with other operator questions", asy
   await waitFor(() => expect(rows()).toHaveLength(5));
   const order = rows();
   expect(order[0]).toMatch(/^You.*first/);
-  expect(order[1]).toMatch(/^Planner wants to/);
+  expect(order[1]).toMatch(/^Waiting for you/); // P2e Task 6: the oldest open card docks below
   expect(order[2]).toMatch(/^Always allowing X/);
   expect(order[4]).toMatch(/^Orchestrator.*later/);
   expect(screen.queryByText(/rename\?/)).toBeNull();
@@ -232,4 +232,44 @@ test("a on a group allows all of it", async () => {
     path: "/api/approvals/answer",
     body: { question_ids: ["q_1", "q_2"], allow: true },
   });
+});
+
+// P2e Task 6: the oldest open decision docks above the composer.
+// Failure modes written first: the newest docks instead; the counter counts
+// answered cards; the docked card also keeps live buttons in the thread
+// (two "Allow" buttons for one question); answering the first leaves "of 2".
+test("the oldest open decision docks with a counter, and answering it moves the dock on", async () => {
+  const older = approvalCard({ question_id: "q_old", task_title: "Older task", created_at: "2026-10-07T14:01:00+00:00" });
+  const newer = approvalCard({ question_id: "q_new", task_title: "Newer task", created_at: "2026-10-07T14:02:00+00:00" });
+  let cards = [newer, older]; // arrival order must not matter
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json({ cards, groups: [], notices: [] }),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  expect(within(dock).getByTestId("dock-count")).toHaveTextContent("1 of 2");
+  expect(dock.querySelector('[data-question-id="q_old"]')).not.toBeNull();
+  expect(dock.querySelector('[data-question-id="q_new"]')).toBeNull();
+  // the docked card has no second copy in the thread; the other keeps its own
+  expect(document.querySelectorAll('[data-question-id="q_old"]')).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
+  cards = [newer, { ...older, status: "answered", outcome: "allowed", outcome_line: "Allowed by you · 14:03", answered_at: "2026-10-07T14:03:00+00:00" }];
+  await act(async () => {
+    latestSource().emit(
+      event({ id: 31, subject_type: "question", subject_id: "q_old", kind: "question.answered", data: { by: "you", via: "dashboard" } }),
+    );
+  });
+  await waitFor(() => expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 1"));
+  expect(screen.getByRole("region", { name: "Needs your answer" }).querySelector('[data-question-id="q_new"]')).not.toBeNull();
+});
+
+test("no open decision, no dock", async () => {
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json({ cards: [], groups: [], notices: [] }),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("first");
+  expect(screen.queryByRole("region", { name: "Needs your answer" })).toBeNull();
 });

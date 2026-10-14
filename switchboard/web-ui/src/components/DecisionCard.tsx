@@ -4,30 +4,49 @@ import type { Delivered, Question } from "../api/types";
 import { roleName, type Status } from "../lib/status";
 import { StatusRing } from "./StatusRing";
 
-// repolish Task 19: the one card frame the chat and the Inbox share (spec
-// §13.3). Questions, approvals, delivery cards and (Task 24) task drafts all
-// render through it: an avatar with its status ring, a title, an optional
-// body, at most three choices and a "more" row. A resolved card is one line.
+// P2e Task 6: the one decision card (merges ActionCard, ApprovalCard's frame
+// and the Inbox row's shape). Plan gates, questions and grants, plus the
+// delivery and task-draft cards that share the frame, render through it: an
+// avatar with its status ring, a title, an optional body, one primary button,
+// at most two secondary ones and a "more" row. An answered card is one line
+// ("You allowed this · 9:41 · on Telegram").
+// (The frame began as repolish Task 19's ActionCard, spec §13.3.)
 
-export type ActionCardProps = {
-  kind: "question" | "approval" | "delivery" | "task_draft";
+export type DecisionKind = "plan_gate" | "question" | "grant" | "delivery" | "task_draft";
+
+export interface DecisionChoice {
+  label: string;
+  onChoose: () => void;
+  /** "primary" is the one main button (at most one per card); "danger" is a
+   * quiet secondary for a refusal. */
+  tone?: "primary" | "danger";
+  /** A keycap hint inside the button (aria-hidden: the name stays the label). */
+  shortcut?: string;
+}
+
+export type DecisionCardProps = {
+  /** What is being decided; it sets the card's accessible name. */
+  kind: DecisionKind;
   avatar: { role: string | null; status: Status };
+  /** The card's heading (an h3). */
   title: string;
   body?: ReactNode;
-  choices: { label: string; onChoose: () => void; tone?: "primary" | "danger"; shortcut?: string }[]; // at most 3
+  /** One primary button plus at most two secondary ones (three in all). */
+  choices: DecisionChoice[];
+  /** Extra links or buttons under the choices ("More…"). */
   more?: { label: string; href?: string; onChoose?: () => void }[];
-  resolved?: { text: string; at: string };
+  /** Once answered the card collapses to this line. `via` names the surface
+   * when it was not the dashboard ("Telegram" reads "· on Telegram"). */
+  resolved?: { text: string; at: string; via?: string };
 };
-// `shortcut` (beyond spec §13.3): the approval card's a / d keycap inside its
-// button, as before this frame (ChatPolish.test.tsx). It is aria-hidden, so
-// the button's name stays its label.
 
 export const MAX_CHOICES = 3;
 
 /** The card's accessible name by kind (the title is its heading). */
-const NAMES: Record<ActionCardProps["kind"], string> = {
+const NAMES: Record<DecisionKind, string> = {
+  plan_gate: "Plan to approve",
   question: "Question",
-  approval: "Approval request",
+  grant: "Approval request",
   delivery: "PR ready",
   task_draft: "Task draft",
 };
@@ -39,10 +58,10 @@ function clockOf(at: string): string {
     : when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-export function ActionCard({ kind, avatar, title, body, choices, more, resolved }: ActionCardProps) {
+export function DecisionCard({ kind, avatar, title, body, choices, more, resolved }: DecisionCardProps) {
   // Logging instead of throwing keeps a bad server payload from blanking the chat.
   if (choices.length > MAX_CHOICES && import.meta.env.DEV) {
-    console.error(`ActionCard: ${choices.length} choices; at most ${MAX_CHOICES}`);
+    console.error(`DecisionCard: ${choices.length} choices; at most ${MAX_CHOICES}`);
   }
   const shown = choices.slice(0, MAX_CHOICES);
   const role = roleName(avatar.role ?? "");
@@ -62,6 +81,7 @@ export function ActionCard({ kind, avatar, title, body, choices, more, resolved 
         <p className="action-resolved muted small">
           {resolved.text}
           {when && ` · ${when}`}
+          {resolved.via && ` · on ${resolved.via}`}
         </p>
       ) : (
         <>

@@ -194,3 +194,65 @@ test("Undo on Done leaves the task open", async ({ page, request }, info) => {
   expect((await (await request.get(`/api/tasks/${id}`)).json()).status).not.toBe("done");
 });
 // end P2e Task 2
+
+// P2e Task 6: the oldest open decision docks above the composer.
+// Ways it can fail, written first:
+// 1. the newest decision docks, or the counter is missing;
+// 2. the docked card keeps a second live copy in the thread;
+// 3. answering the docked one leaves "1 of 2", or docks nothing next;
+// 4. the dock covers the composer, scrolls the page sideways or fails axe.
+// The two approvals are served by the page (route-mocked), since the test
+// world holds one decision at most; the answer POST flips the served state.
+test("two pending decisions: the oldest docks, answering it makes the counter 1 of 1", async ({ page }, info) => {
+  const card = (id: string, task: string, at: string, answered = false) => ({
+    question_id: id, run_id: "r_x", task_id: "t_x", task_title: task, role: "planner", role_label: "Planner",
+    repo: "app", runtime: "claude", kind: "read", kind_label: "reads code", tool: "Bash",
+    heading: "Agent wants to run a command", description: "", lines: ["$ cat docs/ledger.md"],
+    status: answered ? "answered" : "pending", outcome: answered ? "allowed" : "pending",
+    outcome_line: answered ? "Allowed by you · 14:03" : "", created_at: at,
+    answered_at: answered ? "2026-10-07T14:03:00+00:00" : null, offer: null, group: `g_${id}`, note: "", grant_id: null,
+  });
+  const answered = new Set<string>();
+  await page.route("**/api/approvals", (route) =>
+    route.fulfill({
+      json: {
+        cards: [
+          card("q_new", "Newer task", "2026-10-07T14:02:00+00:00", answered.has("q_new")),
+          card("q_old", "Older task", "2026-10-07T14:01:00+00:00", answered.has("q_old")),
+        ],
+        groups: [], notices: [],
+      },
+    }),
+  );
+  // the world may hold a seeded plan gate; this test is about the two approvals
+  await page.route("**/api/inbox", async (route) => {
+    const real = await route.fetch();
+    await route.fulfill({ response: real, json: { ...(await real.json()), questions: [] } });
+  });
+  await page.route("**/api/questions/*/answer", (route) => {
+    answered.add(route.request().url().split("/").at(-2)!);
+    return route.fulfill({ json: { id: "q", status: "answered" } });
+  });
+  for (const scheme of ["light", "dark"] as const) {
+    answered.clear();
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    const dock = page.getByTestId("decision-dock");
+    await expect(dock.getByTestId("dock-count")).toContainText("1 of 2");
+    await expect(dock.locator('[data-question-id="q_old"]')).toHaveCount(1);
+    await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1);
+    await expect(page.locator('[data-question-id="q_new"]')).toHaveCount(1);
+    await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(0);
+    const composer = page.getByLabel("Message to the orchestrator");
+    const box = (await dock.boundingBox())!;
+    const field = (await composer.boundingBox())!;
+    expect(box.y + box.height, "dock sits above the composer").toBeLessThanOrEqual(field.y + 1);
+    await checkPage(page, `chat dock ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t6-dock-${scheme}-${info.project.name}.png` });
+    await dock.getByRole("button", { name: "Allow" }).click();
+    await expect(dock.getByTestId("dock-count")).toContainText("1 of 1");
+    await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(1);
+    await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1); // resolved, in the thread
+  }
+});
+// end P2e Task 6

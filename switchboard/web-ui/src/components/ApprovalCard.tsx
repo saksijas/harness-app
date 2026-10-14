@@ -8,7 +8,7 @@ import { headingPath, wantsTo } from "../lib/path";
 import { ShieldIcon } from "./icons";
 import { PathChip } from "./PathChip";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
-import { ActionCard, type ActionCardProps } from "./ActionCard"; // repolish Task 19
+import { DecisionCard, type DecisionCardProps } from "./DecisionCard"; // repolish Task 19
 
 /** chat approvals: a permission question as an approval card, from Core's
  * data only (core/approvals.py). The kind label, the command lines and the
@@ -136,7 +136,7 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
     if (!busy) answer.mutate(allowAnswer(allow));
   };
   const path = headingPath(card.heading);
-  const choices: ActionCardProps["choices"] = [
+  const choices: DecisionCardProps["choices"] = [
     { label: "Deny", tone: "danger", shortcut: "D", onChoose: () => send(false) },
     { label: "Allow", tone: "primary", shortcut: "A", onChoose: () => send(true) },
   ];
@@ -146,8 +146,8 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
   const error = answer.error ?? always.error;
   return (
     <div className="approval-wrap" data-question-id={card.question_id}>
-      <ActionCard
-        kind="approval"
+      <DecisionCard
+        kind="grant"
         avatar={avatar}
         title={title}
         resolved={

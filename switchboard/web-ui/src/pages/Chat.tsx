@@ -13,6 +13,8 @@ import type {
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
+import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
+import { dockOf } from "../lib/decisions"; // P2e Task 6
 import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 // repolish Task 25
@@ -40,7 +42,7 @@ import { dayKey } from "../lib/chatTime";
 import { useLiveEvents } from "../live/LiveEvents";
 // repolish Task 19
 import { useNavigate } from "react-router";
-import { ActionCard, deliveryCards } from "../components/ActionCard";
+import { DecisionCard, deliveryCards } from "../components/DecisionCard";
 import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
 import { ErrorNotice, plainError } from "../components/Notice";
 import { ListSkeleton } from "../components/Skeleton";
@@ -81,6 +83,10 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const items = approvalItems(approvals.data, inbox.data?.questions ?? [], expanded);
   const newest = newestPending(items);
+  // P2e Task 6: the oldest open decision docks above the composer.
+  const dock = dockOf(items.map((item) => ({ key: item.key, at: item.at, open: item.waiting > 0 && !item.notice })));
+  const docked = dock.current ? items.find((item) => item.key === dock.current!.key) ?? null : null;
+  // end P2e Task 6
   const hotkey = useMutation({
     mutationFn: async ({ target, allow }: { target: Pending; allow: boolean }) => {
       if (target.ids.length === 1) {
@@ -276,7 +282,8 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   }
   const cards = new Map<string, Item>();
   for (const item of items) {
-    cards.set(item.key, item);
+    // P2e Task 6: the docked card lives below; the thread keeps a note in its place.
+    cards.set(item.key, item.key === docked?.key ? { ...item, render: () => <DockedNote /> } : item);
     entries.push({ key: item.key, at: item.at, sender: "card", waiting: item.waiting > 0 });
   }
   // repolish Task 19: one delivery card per delivered task, at delivered_at.
@@ -295,7 +302,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       pending: null,
       waiting: 0,
       render: () => (
-        <ActionCard
+        <DecisionCard
           kind="delivery"
           avatar={{ role: null, status: d.resolved ? "done" : "ready" }}
           title={d.title}
@@ -562,6 +569,13 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
         {hotkey.error && <ErrorNotice error={hotkey.error} />}
         {/* end chat approvals */}
       </div>
+      {/* P2e Task 6 */}
+      {docked && (
+        <DecisionDock total={dock.total}>
+          {docked.render((update) => setExpanded(update))}
+        </DecisionDock>
+      )}
+      {/* end P2e Task 6 */}
       <Composer value={text} onChange={setText} onSend={submit} off={off} />
     </section>
   );
