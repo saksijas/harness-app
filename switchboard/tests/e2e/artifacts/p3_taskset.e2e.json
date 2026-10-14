@@ -27,20 +27,58 @@
     "step": "2 a dev task edit is fine"
   },
   {
+    "record": {
+      "frozen_at": "2026-01-01T00:00:00+00:00",
+      "held_out_digest": "dig2",
+      "set_name": "fixture-set"
+    },
+    "step": "3 the freeze was recorded outside the set"
+  },
+  {
     "cli": [
       2,
       [
-        "error: set: held_out: the held-out tasks changed after split_frozen_at 2026-01-01T00:00:00+00:00: digest dig3 is not the declared dig2"
+        "error: set: held_out: the held-out tasks changed since the freeze: digest dig3 is not the recorded dig2; to accept a change: switchboard eval refreeze --reason TEXT"
       ]
     ],
     "problems": [
-      "set: held_out: the held-out tasks changed after split_frozen_at 2026-01-01T00:00:00+00:00: digest dig3 is not the declared dig2"
+      "set: held_out: the held-out tasks changed since the freeze: digest dig3 is not the recorded dig2; to accept a change: switchboard eval refreeze --reason TEXT"
     ],
-    "step": "3 held-out tampering refused"
+    "step": "4 edit plus recomputed digest refused"
   },
   {
-    "problems": [],
-    "step": "4 not frozen yet: no refusal"
+    "problems": [
+      "set: held_out: split_frozen_at is 2999-01-01T00:00:00+00:00 but the split froze at 2026-01-01T00:00:00+00:00 (recorded in <tmp>/state/evals/freeze.json); to accept a change: switchboard eval refreeze --reason TEXT"
+    ],
+    "step": "5 null or later split_frozen_at refused"
+  },
+  {
+    "step": "6 held-out added, removed or moved is refused"
+  },
+  {
+    "problems": [
+      "set: held_out: the held-out tasks changed after split_frozen_at 2026-01-01T00:00:00+00:00: digest dig3 is not the declared dig2"
+    ],
+    "step": "7 first check with a stale declared digest"
+  },
+  {
+    "cli": [
+      0,
+      "refrozen: dig2 -> dig4"
+    ],
+    "log": [
+      {
+        "new": "dig4",
+        "old": "dig2",
+        "reason": "fixed a typo",
+        "set_name": "fixture-set"
+      }
+    ],
+    "step": "8 refreeze accepted and logged"
+  },
+  {
+    "ok": true,
+    "step": "9 digest invariances"
   },
   {
     "cli": [
@@ -77,6 +115,20 @@
       "review-1: overlay_escape: overlay path '../../../outside.txt' escapes the task directory"
     ],
     "step": "8 a reference file out of the task dir"
+  },
+  {
+    "ok": true,
+    "step": "9b symlinks out of accept/ (relative, absolute, dir)"
+  },
+  {
+    "problems": [
+      "add-mul-b: overlay_escape: task.yaml escapes the task directory"
+    ],
+    "step": "9c task.yaml as a symlink out"
+  },
+  {
+    "n": 4,
+    "step": "9d git failing is a problem line"
   },
   {
     "cli_code": 2,

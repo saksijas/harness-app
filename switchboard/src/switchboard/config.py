@@ -1011,6 +1011,19 @@ class Settings(BaseModel):
 
     # end M3c Task 9 fixes
 
+    # P3 Task 1: where eval results and the held-out freeze record live;
+    # None means <db dir>/evals.
+    eval_dir: Path | None = None
+
+    @field_validator("eval_dir")
+    @classmethod
+    def _eval_dir_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("eval_dir must be an absolute path")
+        return value
+
+    # end P3 Task 1
+
     @field_validator("plugin_dir")
     @classmethod
     def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:

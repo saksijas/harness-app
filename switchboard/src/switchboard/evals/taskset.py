@@ -204,6 +204,15 @@ def escaping(task_dir: Path, reference: str | None) -> list[str]:
     return bad
 
 
+def _text_or_bytes(data: bytes) -> bytes:
+    """A UTF-8 text file with CRLF line ends hashed as LF (a checkout on
+    another platform must not look like an edit); anything else as is."""
+    try:
+        return data.decode("utf-8").replace("\r\n", "\n").encode()
+    except UnicodeDecodeError:
+        return data
+
+
 def task_digest(task_dir: Path, raw: Mapping[str, Any]) -> str:
     """The canonical task.yaml plus the overlay files. A path that escapes the
     task dir is hashed by name only (it is never read: `check` refuses it)."""
@@ -218,7 +227,7 @@ def task_digest(task_dir: Path, raw: Mapping[str, Any]) -> str:
         if rel in bad or not p.is_file():
             h.update(b"-\n")
         else:
-            h.update(hashlib.sha256(p.read_bytes()).digest() + b"\n")
+            h.update(hashlib.sha256(_text_or_bytes(p.read_bytes())).digest() + b"\n")
     return DIGEST_PREFIX + h.hexdigest()
 
 
@@ -248,6 +257,13 @@ def load_tasks(root: Path) -> tuple[list[Task], list[Problem]]:
     seen: dict[str, str] = {}
     base = root / "tasks"
     for d in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []:
+        if not _inside((d / "task.yaml").resolve(), d.resolve()):
+            problems.append(
+                Problem(
+                    d.name, "overlay_escape", "task.yaml escapes the task directory"
+                )
+            )
+            continue
         try:
             raw = _read_yaml(d / "task.yaml")
             if not isinstance(raw, dict):
@@ -296,6 +312,7 @@ def load_set(path: Path) -> EvalSet:
 
 
 def _has_commit(repo: Path, sha: str) -> bool:
+    """Raises OSError or subprocess.SubprocessError when git cannot answer."""
     proc = subprocess.run(
         ["git", "-C", str(repo), "cat-file", "-e", f"{sha}^{{commit}}"],
         capture_output=True,
@@ -305,12 +322,10 @@ def _has_commit(repo: Path, sha: str) -> bool:
     return proc.returncode == 0
 
 
-def check(
-    es: EvalSet, repos: Mapping[str, Path], now: datetime | None = None
-) -> list[Problem]:
-    """Every problem of the set: what loading found, a start SHA (or review
-    head) missing from its repo, an overlay path that escapes its task dir,
-    and held-out tasks that changed after `split_frozen_at`."""
+def check(es: EvalSet, repos: Mapping[str, Path]) -> list[Problem]:
+    """Every problem of the set itself: what loading found, a start SHA (or
+    review head) missing from its repo, an overlay path that escapes its task
+    dir. The held-out freeze is `freeze.check_freeze`."""
     problems = list(es.load_problems)
     for t in es.tasks:
         s = t.spec
@@ -326,7 +341,16 @@ def check(
                 ("start_sha", s.start_sha),
                 ("pr.head_sha", s.pr and s.pr.head_sha),
             ):
-                if sha and not _has_commit(Path(repo), sha):
+                if not sha:
+                    continue
+                try:
+                    found = _has_commit(Path(repo), sha)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    problems.append(
+                        Problem(t.id, "repo", f"git could not check {label}: {exc}")
+                    )
+                    break
+                if not found:
                     problems.append(
                         Problem(
                             t.id,
@@ -346,19 +370,5 @@ def check(
         if ref is not None and not escaping(t.dir, ref) and not (t.dir / ref).is_file():
             problems.append(
                 Problem(t.id, "schema", f"reference_file {ref!r} does not exist")
-            )
-    frozen = es.spec.split_frozen_at
-    now = now or datetime.now(UTC)
-    if frozen is not None and now >= frozen:
-        actual = es.held_out_digest()
-        if actual != es.declared_held_out_digest:
-            problems.append(
-                Problem(
-                    "set",
-                    "held_out",
-                    f"the held-out tasks changed after split_frozen_at "
-                    f"{frozen.isoformat()}: digest {actual} is not the declared "
-                    f"{es.declared_held_out_digest}",
-                )
             )
     return problems

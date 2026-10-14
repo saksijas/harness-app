@@ -12,21 +12,26 @@ Ways it can fail, written before the code:
    state database.
 """
 
+import json
 import os
+import shutil
+import subprocess
 
 import yaml
 
-from switchboard.evals import taskset
+from switchboard.evals import freeze, taskset
 from tests.e2e.m4s_security_harness import run_cli
 from tests.e2e.p3_harness import P3World
 
 ARTIFACT = "p3_taskset"
 
 
-def check(w: P3World):
+def check(w: P3World, eval_dir=None):
     es = taskset.load_set(w.set_dir)
     repos = {"fixture": w.fixture_path}
-    return [str(p) for p in taskset.check(es, repos)]
+    problems = taskset.check(es, repos)
+    problems += freeze.check_freeze(es, eval_dir or w.state / "evals")
+    return [str(p) for p in problems]
 
 
 def cli(w: P3World) -> tuple[int, str, list[str]]:
@@ -81,22 +86,115 @@ def test_p3_taskset(tmp_path, monkeypatch):
     w.record("2 a dev task edit is fine", set_digest_changed=True,
              held_out_digest_changed=False)  # fmt: skip
 
-    # held-out tampering: the overlay of a held-out task changes
+    # held-out tampering. The first check above recorded the freeze outside
+    # the set, so recomputing held_out_digest does not help.
+    rec = json.loads((w.state / "evals" / "freeze.json").read_text())["fixture-set"]
+    assert rec["held_out_digest"] == es.held_out_digest()
+    w.record("3 the freeze was recorded outside the set", record=rec)
     overlay = w.set_dir / "tasks" / "held-1" / "accept" / "test_mul.py"
     original = overlay.read_text()
     overlay.write_text(original + "# easier\n")
+    w.write_set()  # the digest recomputed to match: self-attested, no help
     problems = check(w)
     code, out, err = cli(w)
     assert code == 2 and len(err) == len(problems) == 1
-    assert "held_out" in problems[0] and "split_frozen_at" in problems[0]
-    w.record("3 held-out tampering refused", problems=problems, cli=[code, err])
-    # the same edit before the split froze is not tampering
-    w.write_set(frozen="2999-01-01T00:00:00Z", held_out_digest="sha256:" + "0" * 64)
-    assert check(w) == []
-    w.record("4 not frozen yet: no refusal", problems=check(w))
+    assert "held-out tasks changed since the freeze" in problems[0]
+    w.record("4 edit plus recomputed digest refused", problems=problems,
+             cli=[code, err])  # fmt: skip
+    # null or later split_frozen_at after the record
     overlay.write_text(original)
+    for frozen in (None, "2999-01-01T00:00:00Z"):
+        w.write_set(frozen=frozen)
+        problems = check(w)
+        assert len(problems) == 1 and "split froze at" in problems[0]
+    w.record("5 null or later split_frozen_at refused", problems=problems)
     w.write_set()
     assert check(w) == []
+
+    # a held-out task added, removed, or moved between splits
+    w.write_task("held-2", split="held_out")
+    w.write_set()
+    assert len(check(w)) == 1
+    shutil.rmtree(w.set_dir / "tasks" / "held-2")
+    w.write_set()
+    assert check(w) == []
+    held = w.set_dir / "tasks" / "held-1"
+    shutil.move(held, tmp_path / "held-1.moved")
+    w.write_set()
+    assert len(check(w)) == 1
+    shutil.move(tmp_path / "held-1.moved", held)
+    moved = w.write_task("add-mul-b", difficulty="M", split="held_out")
+    w.write_set()
+    assert len(check(w)) == 1
+    w.write_task("add-mul-b", difficulty="M")
+    (moved / "accept" / "test_mul.py").write_text("x\n")
+    w.write_set()
+    assert check(w) == []
+    w.record("6 held-out added, removed or moved is refused")
+
+    # a stale declared digest at the first check: refused, nothing recorded
+    fresh = tmp_path / "fresh-evals"
+    overlay.write_text(original + "# easier\n")
+    problems = check(w, fresh)
+    assert len(problems) == 1 and "declared" in problems[0]
+    assert not (fresh / "freeze.json").exists()
+    w.record("7 first check with a stale declared digest", problems=problems)
+    overlay.write_text(original)
+
+    # refreeze: a deliberate change is accepted and logged
+    overlay.write_text(original + "# reviewed change\n")
+    w.write_set()
+    assert len(check(w)) == 1
+    code, out, err = run_cli("eval", "refreeze", "--set", str(w.set_dir),
+                             "--config", str(w.cfg))  # fmt: skip
+    assert code == 2  # --reason is required
+    code, out, err = run_cli("eval", "refreeze", "--set", str(w.set_dir),
+                             "--reason", "fixed a typo",
+                             "--config", str(w.cfg))  # fmt: skip
+    assert code == 0 and check(w) == []
+    log = [
+        json.loads(x)
+        for x in (w.state / "evals" / "freeze-log.jsonl").read_text().splitlines()
+    ]
+    assert len(log) == 1 and log[0]["reason"] == "fixed a typo"
+    assert log[0]["old"] == rec["held_out_digest"] and log[0]["new"] != log[0]["old"]
+    w.record("8 refreeze accepted and logged", cli=[code, out.strip()],
+             log=[{k: v for k, v in e.items() if k != "at"} for e in log])  # fmt: skip
+    overlay.write_text(original)
+    w.write_set()
+    assert len(check(w)) == 1
+    code, *_ = run_cli("eval", "refreeze", "--set", str(w.set_dir),
+                       "--reason", "back", "--config", str(w.cfg))  # fmt: skip
+    assert code == 0 and check(w) == []
+
+    # digest invariances
+    t = w.set_dir / "tasks" / "add-mul"
+    raw = yaml.safe_load((t / "task.yaml").read_text())
+    base = taskset.task_digest(t, raw)
+    (t / "task.yaml").write_text(
+        yaml.safe_dump(dict(reversed(raw.items())), sort_keys=False)
+    )
+    assert taskset.load_set(w.set_dir).tasks[0].digest == base  # key order
+    (t / "task.yaml").write_text(yaml.safe_dump(raw, sort_keys=False))
+    twin = tmp_path / "twin"
+    (twin / "accept").mkdir(parents=True)
+    (twin / "accept" / "b.py").write_text("b\n")
+    (twin / "accept" / "a.py").write_text("a\n")
+    twin2 = tmp_path / "twin2"
+    (twin2 / "accept").mkdir(parents=True)
+    (twin2 / "accept" / "a.py").write_text("a\n")
+    (twin2 / "accept" / "b.py").write_text("b\n")
+    assert taskset.task_digest(twin, raw) == taskset.task_digest(
+        twin2, raw
+    )  # file order
+    (twin2 / "accept" / "b.py").write_text("c\n")
+    assert taskset.task_digest(twin, raw) != taskset.task_digest(twin2, raw)  # content
+    (twin2 / "accept" / "b.py").write_bytes(b"b\r\n")
+    assert taskset.task_digest(twin, raw) == taskset.task_digest(twin2, raw)  # CRLF
+    (twin2 / "accept" / "b.py").write_bytes(b"\xff\r\n")
+    (twin / "accept" / "b.py").write_bytes(b"\xff\n")
+    assert taskset.task_digest(twin, raw) != taskset.task_digest(twin2, raw)  # binary
+    w.record("9 digest invariances", ok=True)
 
     # a start SHA that is not in the repo
     w.write_task("bad-sha", start_sha="a" * 40)
@@ -109,8 +207,6 @@ def test_p3_taskset(tmp_path, monkeypatch):
     problems = check(w)
     assert len(problems) == 1 and "nowhere" in problems[0]
     w.record("6 an unregistered repo", problems=problems)
-    import shutil
-
     shutil.rmtree(w.set_dir / "tasks" / "bad-sha")
 
     # an overlay that escapes the task dir
@@ -134,6 +230,53 @@ def test_p3_taskset(tmp_path, monkeypatch):
     data["pr"]["reference_file"] = "reference.json"
     ref_task.write_text(yaml.safe_dump(data, sort_keys=False))
     assert check(w) == []
+
+    # more escapes: relative and absolute symlinks, a symlinked dir
+    acc = w.set_dir / "tasks" / "add-mul" / "accept"
+    outdir = tmp_path / "outdir"
+    outdir.mkdir()
+    for name, target in (("up", "../../../../outside.txt"), ("abs", str(secret)),
+                         ("dir", str(outdir))):  # fmt: skip
+        os.symlink(target, acc / name)
+        problems = check(w)
+        assert len(problems) == 1 and f"accept/{name}" in problems[0], problems
+        (acc / name).unlink()
+    inner = acc / "inner"
+    inner.mkdir()
+    os.symlink("test_mul.py", acc / "alias.py")  # inside the task dir: fine
+    assert check(w) == []
+    (acc / "alias.py").unlink()
+    inner.rmdir()
+    w.record("9b symlinks out of accept/ (relative, absolute, dir)", ok=True)
+    ty = w.set_dir / "tasks" / "add-mul-b" / "task.yaml"
+    keep = ty.read_text()
+    ty.unlink()
+    os.symlink(secret, ty)
+    problems = check(w)
+    assert len(problems) == 1 and "task.yaml escapes" in problems[0]
+    ty.unlink()
+    ty.write_text(keep)
+    w.record("9c task.yaml as a symlink out", problems=problems)
+
+    # a short SHA or a branch name is one schema line, nothing else
+    for bad in ("abc1234", "main"):
+        w.write_task("short", start_sha=bad)
+        problems = check(w)
+        assert len(problems) == 1 and "short: schema: start_sha" in problems[0]
+    shutil.rmtree(w.set_dir / "tasks" / "short")
+
+    # git cannot answer: a Problem line, not a traceback
+    real = subprocess.run
+    for exc in (subprocess.TimeoutExpired("git", 30), FileNotFoundError("git")):
+
+        def boom(*a, _e=exc, **k):
+            raise _e
+
+        monkeypatch.setattr(taskset.subprocess, "run", boom)
+        problems = check(w)
+        assert problems and all("git could not check" in p for p in problems)
+        monkeypatch.setattr(taskset.subprocess, "run", real)
+    w.record("9d git failing is a problem line", n=len(problems))
 
     # schema: duplicate id, delivery with no accept, review with no pr, bad enum
     w.write_task("dup-dir", id="add-mul")
