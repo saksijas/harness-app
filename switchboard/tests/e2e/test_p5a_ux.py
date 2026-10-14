@@ -246,3 +246,52 @@ def test_missing_browser_is_skipped(tmp_path, monkeypatch):
     finally:
         w.stop()
     w.write_artifact("p5a_ux_nobrowser")
+
+
+def test_delivery_waiting_blocks_model(tmp_path, monkeypatch):
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        routes = w.config.settings.improve.ux_routes
+        w.ux_capturer.result = Capture(shots=shots(routes), violations=[])
+        open_window(w)
+        w.call(w.core.create_task, "Real work", "app", queued=True)
+        assert run(w) == 0 and w.model_calls == []
+        assert "delivery waiting" in (last(w) or "")
+        w.record("1 queued work: no model", result=last(w))
+    finally:
+        w.stop()
+    w.write_artifact("p5a_ux_waiting")
+
+
+def test_failed_call_is_billed_and_bad_result_skipped(tmp_path, monkeypatch):
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        routes = w.config.settings.improve.ux_routes
+        w.ux_capturer.result = Capture(shots=shots(routes), violations=[])
+        open_window(w)
+        w.script_model("ux", TimeoutError("slow"))
+        assert run(w) == 0
+        rows = w.spend_rows()
+        assert len(rows) == 1 and rows[0]["usd"] > 0
+        assert "model failed" in (last(w) or "")
+        w.record("1 failed call still spends", result=last(w), rows=len(rows))
+
+        # a malformed capture result is a skip, never a crash
+        out = tmp_path / "out"
+        out.mkdir()
+        outcomes = []
+        for text in ("{not json", '{"shots": [{"route": "/x"}], "axe": []}',
+                     '{"shots": [{"route": "/inbox", "size": "phone",'
+                     ' "file": "gone.png"}], "axe": []}'):  # fmt: skip
+            (out / "result.json").write_text(text)
+            try:
+                ux.read_result(out, ["/inbox"], ["/inbox"])
+            except Unavailable as exc:
+                outcomes.append(str(exc))
+        assert outcomes == ["capture failed: bad result"] * 3
+        w.record("2 bad result file", outcomes=outcomes)
+    finally:
+        w.stop()
+    w.write_artifact("p5a_ux_badresult")

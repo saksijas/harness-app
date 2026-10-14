@@ -15,6 +15,10 @@ already the project's browser tool, plus `@axe-core/playwright`); Python
 Playwright is not a dependency. No browser, Node or dashboard build: the whole
 run is `skipped: no browser` and makes no model call.
 
+Finding text from the model is plain text (control characters stripped, cut);
+`detail_md` of a `ux` finding is therefore plain text, and the Improve page
+(Task 8) must render it as text, never as Markdown or HTML.
+
 The result of the last run is kept in kv `improve.ux.last` (`LAST_KEY`).
 """
 
@@ -38,7 +42,7 @@ from switchboard.config import ImproveSettings
 from switchboard.core import account_state
 from switchboard.core.service import Core
 from switchboard.improve import store
-from switchboard.jobs.spare_quota import window_open
+from switchboard.jobs.spare_quota import delivery_waiting, window_open
 from switchboard.workflow.prompting import fence
 
 log = logging.getLogger(__name__)
@@ -49,7 +53,7 @@ SEVERE = ("serious", "critical")
 PROMPT = Path(__file__).parent / "prompts" / "ux-v1.md"
 WEB_UI = Path(__file__).resolve().parents[3] / "web-ui"
 MAX_FINDINGS = 10
-TITLE_MAX, SUMMARY_MAX, DETAIL_MAX = 80, 200, 2000
+TITLE_MAX, SUMMARY_MAX, DETAIL_MAX = 80, 200, 1000
 PAGE_RE = re.compile(r"^/[A-Za-z0-9_\-/{}.]{0,100}$")
 
 
@@ -161,25 +165,42 @@ class NodeCapturer:
         finally:
             with contextlib.suppress(ProcessLookupError):
                 daemon.terminate()
-            await daemon.wait()
+            try:
+                await asyncio.wait_for(daemon.wait(), 10)
+            except TimeoutError:
+                daemon.kill()
+                await daemon.wait()
             shutil.rmtree(state, ignore_errors=True)
         if code == 3:
             raise Unavailable("no browser")
         if code != 0:
-            raise Unavailable(f"capture failed: {out.strip()[-200:]}")
+            log.warning("ux capture failed (exit %s): %s", code, out.strip()[-500:])
+            raise Unavailable("capture failed")
+        return read_result(out_dir, real, routes)
+
+
+def read_result(out_dir: Path, real: list[str], routes: list[str]) -> Capture:
+    """The capture script's `result.json` as a Capture; anything malformed, a
+    route the script was not given or a missing screenshot is
+    `Unavailable("capture failed: bad result")`."""
+    try:
         data = json.loads((out_dir / "result.json").read_text())
         back = dict(zip(real, routes, strict=True))
-        return Capture(
-            shots=[
-                Shot(back[s["route"]], s["size"], out_dir / s["file"])
-                for s in data["shots"]
-            ],
-            violations=[
-                Violation(back[v["route"]], v["size"], v["id"], v["impact"],
-                          v["help"], int(v["nodes"]))
-                for v in data["axe"]
-            ],
-        )  # fmt: skip
+        shots = [
+            Shot(back[s["route"]], str(s["size"]), out_dir / s["file"])
+            for s in data["shots"]
+        ]
+        violations = [
+            Violation(back[v["route"]], str(v["size"]), str(v["id"]),
+                      str(v["impact"]), str(v["help"]), int(v["nodes"]))
+            for v in data["axe"]
+        ]  # fmt: skip
+        if not all(s.path.is_file() for s in shots):
+            raise ValueError("a screenshot is missing")
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        log.warning("ux capture result unusable: %r", exc)
+        raise Unavailable("capture failed: bad result") from exc
+    return Capture(shots=shots, violations=violations)
 
 
 async def _wait_listening(port: int, daemon: Any) -> None:
@@ -235,7 +256,7 @@ def _axe_findings(core: Core, capture: Capture, now: datetime) -> int:
 
 
 def _spare_reason(
-    core: Core, settings: ImproveSettings, judge: UxJudge, now: datetime
+    core: Core, settings: ImproveSettings, judge: UxJudge, now: datetime, est: float
 ) -> str | None:
     """Why the model step may not run now, or None when it may."""
     alias = judge.account()
@@ -250,9 +271,19 @@ def _spare_reason(
         now, weekly.resets_at, weekly.used_percent, age
     ):
         return "no spare quota"
-    if store.week_spend(core.conn, store.week_of(now)) >= settings.max_usd_per_week:
+    if delivery_waiting(core):
+        return "delivery waiting"
+    spent = store.week_spend(core.conn, store.week_of(now))
+    if spent + est > settings.max_usd_per_week:
         return "weekly cap"
     return None
+
+
+def _estimate_usd(prompt: str, images: int) -> float:
+    """A rough cost of one call, for the cap check and for a call that comes
+    back without usage: ~4 characters a token at $3 per million in, about
+    1,600 tokens an image, 2,000 tokens out at $15 per million."""
+    return (len(prompt) / 4 + images * 1600) * 3e-6 + 2000 * 15e-6
 
 
 def _prompt(capture: Capture) -> str:
@@ -314,7 +345,9 @@ async def run_ux(
             log.info("ux review %s", reason)
             return 0
         made = _axe_findings(core, capture, now)
-        skip = _spare_reason(core, settings, judge, now)
+        prompt = _prompt(capture)
+        est = _estimate_usd(prompt, len(capture.shots))
+        skip = _spare_reason(core, settings, judge, now, est)
         if skip is None and not capture.shots:
             skip = "no screenshots"
         if skip is not None:
@@ -322,18 +355,26 @@ async def run_ux(
             return made
         try:
             answer = await judge.judge(
-                _prompt(capture), images=[s.path for s in capture.shots],
+                prompt, images=[s.path for s in capture.shots],
                 model=settings.ux_model,
             )  # fmt: skip
         except Exception as exc:  # the code-made findings stand
             log.warning("ux judge failed: %s", type(exc).__name__)
+            with core.tx():  # the call may have been billed
+                store.record_spend_tx(
+                    core.conn, source="ux", model=settings.ux_model, usd=est, now=now
+                )
             core.set_kv(
                 LAST_KEY, f"ok: {made} findings; model failed: {type(exc).__name__}"
             )
             return made
     with core.tx():
         store.record_spend_tx(
-            core.conn, source="ux", model=settings.ux_model, usd=answer.usd, now=now
+            core.conn,
+            source="ux",
+            model=settings.ux_model,
+            usd=answer.usd if answer.usd > 0 else est,
+            now=now,
         )
     for item in _parse(answer.text, routes):
         fp = hashlib.sha256(
