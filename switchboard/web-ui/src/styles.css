@@ -383,7 +383,8 @@ pre.input {
   border-bottom: 1px solid var(--border);
 }
 
-.chat-head h2 {
+.chat-head h1 { /* P2e Task 10: the page title */
+  font-size: var(--fs-md);
   margin: 0;
   flex: 1;
 }
@@ -2239,6 +2240,7 @@ table.accounts .nowrap,
 
 /* P2e Task 5: Home and Tasks (the Agents page's rules went with it) */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-width: 0; }
+.plan-page h1 { margin: 0 0 var(--s2); font-size: var(--fs-lg); line-height: 1.25; } /* P2e Task 10 */
 .page-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1.25; }
 @media (min-width: 1024px) { .page-head h1 { font-size: var(--fs-xl); } }
 .home-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-width: var(--page-max); margin-inline: auto; min-width: 0; }

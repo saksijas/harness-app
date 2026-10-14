@@ -40,6 +40,8 @@ const SETTINGS = ["general", "repositories", "agents", "accounts", "connections"
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;
 // An item names a place, an agent or an inbox item ("Builder stopped after an
 // error" is an item's title); a command starts with its verb.
+// P2e Task 8/10: "Stop watching #n" is in Actions on purpose: it stops with an Undo toast
+const UNDOABLE = /^\s*Stop watching #\d+/;
 const COMMAND = /^\s*(stop|pause|grant|allow|deny)\b/i;
 
 type Steps = Record<string, unknown>[];
@@ -511,7 +513,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await expect(palette.locator("[cmdk-item]").first()).toBeVisible();
   const labels = await palette.locator("[cmdk-item]").allTextContents();
   const actions = await palette.locator("[cmdk-group]").filter({ hasText: /^Actions/ }).locator("[cmdk-item]").allTextContents();
-  const forbidden = [...labels.filter((l) => COMMAND.test(l)), ...actions.filter((l) => FORBIDDEN.test(l))];
+  const forbidden = [...labels.filter((l) => COMMAND.test(l) && !UNDOABLE.test(l)), ...actions.filter((l) => FORBIDDEN.test(l) && !UNDOABLE.test(l))];
   await noHScroll(page);
   const paletteTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-palette.png` });

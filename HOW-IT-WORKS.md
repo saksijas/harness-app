@@ -16,6 +16,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 9. [Accounts, personas and runtimes](#9-accounts-personas-and-runtimes)
 10. [Where state lives](#10-where-state-lives)
 11. [What you use: Telegram, dashboard, CLI, doctor](#11-what-you-use-telegram-dashboard-cli-doctor)
+    - [The dashboard](#the-dashboard)
 12. [What has been built](#12-what-has-been-built)
 13. [Limits and what comes next](#13-limits-and-what-comes-next)
 14. [Further reading](#further-reading)
@@ -389,20 +390,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher).
 
   It never shows agent text that hasn't been checked.
-- **Dashboard (installable PWA):**
-  - **Four tabs, dark only:** Chat, Inbox, Agents and Settings (old links redirect). Tasks go by a
-    short title and one status vocabulary, with raw ids kept under Details.
-  - **Chat:** the orchestrator conversation with a crew row of agents and their status, notices as
-    pills, and action cards for questions, approvals, delivered PRs and task drafts. The **+**
-    opens New task as a sheet, with templates.
-  - **Inbox:** one list from the server: *Needs you*, *Ready to review* and *Heads up*. Snooze,
-    clear and undo, by swipe or keyboard. The badge counts *Needs you*.
-  - **Run pages** read as a story: status sentence, plan, a plain-English timeline (raw log one
-    switch away), the files changed, and a composer. Details holds the heartbeat and setup.
-  - **Task pages:** the timeline, Health card, executor chip and graph panel.
-  - **Agents:** by status, plus the queue (*Up next*), *Done today* and drafts.
-  - **Settings:** six pages, including permission presets over grants and the persona editor.
-  - **`Cmd-K`** opens a command palette and **`?`** the keyboard map.
+- **Dashboard (installable PWA):** four places, Home, Tasks, Chat and Settings, described in [The dashboard](#the-dashboard) below.
 - **CLI** (run from `switchboard/`):
   - `switchboard serve` and `doctor`
   - `repo add` / `repo mcp-pin` / `repo trust-git-config`
@@ -417,6 +405,38 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
   [switchboard/README.md](switchboard/README.md) has all of them.
 - **`switchboard doctor`:** one line per check, PASS / WARN / FAIL, each with its fix. Run it after any change.
+
+### The dashboard
+
+The dashboard is about **tasks**. It works on a phone first, follows your device's light or dark setting (Settings, then General, then Appearance, can force one), and uses the same few words everywhere: *Needs you*, *Working*, *Waiting*, *Stuck*, *Failed*, *Done*, *Cancelled*.
+
+**Four places** (a bar at the bottom of a phone, a rail on the left of a desktop), and a **+ New** button that starts a task:
+
+- **Home** answers four questions, top to bottom.
+  - *What needs me?* Each item is a sentence with one button: approve a plan, answer a question, look at a PR whose checks failed.
+  - *What is moving?* The tasks being worked on, most recent first.
+  - *What is ready?* PRs waiting for your review.
+  - *Is anything stuck or out of quota?* A strip shows how much each account has left, tightest first.
+
+  ![Home on a phone](switchboard/web-ui/e2e/screens/p2e-t10-home-phone.png)
+  ![Home on a desktop](switchboard/web-ui/e2e/screens/p2e-t10-home-desktop.png)
+- **Tasks** lists every task with its pill and its one next step. You can snooze a task (swipe on a phone, the menu on a desktop) or mark it done; both have an Undo.
+
+  ![Tasks on a phone](switchboard/web-ui/e2e/screens/p2e-t10-tasks-phone.png)
+- **A task page** shows the pipeline, *Plan, Build, Check, Review, PR*, with the current stage marked, one sentence saying what is happening, and one action. A decision (approve the plan, retry) sits in a bar above the tab bar on a phone. A PR is a single row: its state, number, checks and open comments. Runs, plans and PR watches are drill-downs inside the task. **Details** (ids, branch, accounts, every step) is a column on a desktop and a sheet from the header on a phone.
+
+  ![A task waiting at the plan gate](switchboard/web-ui/e2e/screens/p2e-t10-task-plan-gate-phone.png)
+  ![A task whose PR is open](switchboard/web-ui/e2e/screens/p2e-t10-task-pr-open-desktop.png)
+- **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time.
+- **Settings** has six groups: General, Repositories, Agents, Accounts, Connections and Advanced.
+
+Other things worth knowing:
+
+- **Old links still work.** `/inbox`, `/agents`, `/runs/<id>`, plan pages and Telegram deep links land in the right place.
+- **Nothing is deleted by one tap.** Done and snooze offer Undo for a few seconds; anything bigger asks first in a dialog.
+- **A slow or failing server** shows what it had before, under a notice with Retry. It never shows a blank page.
+- **`Cmd-K`** (or the Search button on a phone) opens a palette that finds a task by title and a PR by number, and **`?`** shows the keyboard map.
+- **Checked:** every page is tested at phone and desktop size, in light and dark, for sideways scrolling, a single page title and contrast and labels (axe), by `web-ui/e2e/p2e.spec.ts`. The screenshots above come from that test.
 
 ---
 

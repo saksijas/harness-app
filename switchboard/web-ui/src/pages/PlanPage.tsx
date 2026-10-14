@@ -123,7 +123,7 @@ function Plan({
         <p className="small">
           <Link to={`/tasks/${taskId}`}>{title}</Link>
         </p>
-        <h2 id="plan-heading">{version != null ? `Plan v${version}` : "Plan"}</h2>
+        <h1 id="plan-heading">{version != null ? `Plan v${version}` : "Plan"}</h1> {/* P2e Task 10: the page title */}
         {plan.data && (
           <p className="muted small">
             by {plan.data.author}

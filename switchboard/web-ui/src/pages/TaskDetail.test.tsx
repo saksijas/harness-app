@@ -108,7 +108,7 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   const workers = screen.getByRole("list", { name: "Who ran it" });
   const reviewer = within(workers).getByText(/^Reviewer:/);
   for (const part of ["claude", "claude-b", "sb/t_1-review"]) expect(reviewer).toHaveTextContent(part);
-  expect(within(screen.getByRole("region", { name: "Details" })).getByText("build")).toBeInTheDocument(); // the phase
+  expect(within(screen.getByRole("region", { name: "Details" })).queryByText("Phase")).toBeNull(); // P2e Task 10: no internal word
   await unfold("Event log");
   expect(screen.getByText("task.phase (phase build)")).toBeInTheDocument();
   expect(await screen.findByText("Reviewing")).toBeInTheDocument();

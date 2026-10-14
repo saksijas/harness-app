@@ -851,3 +851,60 @@ test("Approve plan of…: pick a task, confirm on Cancel, nothing is approved by
   }
 });
 // end P2e Task 8
+
+// P2e Task 10: every route, light and dark, phone and desktop.
+// Ways it can fail, written first:
+// 1. a page has no <h1>, or two (the title in the header and another in the body);
+// 2. a page scrolls sideways, or axe finds a serious or critical problem in one theme;
+// 3. an internal word (phase, cycle, executor, run_id, sha256) shows on the first screen
+//    outside Details;
+// 4. a page shows "Not found." or a blank body;
+// 5. the docs' screenshots (HOW-IT-WORKS "The dashboard") go stale: they are taken here.
+const INTERNAL_WORDS = /\b(phase|cycle|executor|run_id|sha256)\b/i;
+const DOC_SHOTS = new Set(["home", "tasks", "task-plan-gate", "task-pr-open"]);
+test("every route: one h1, no sideways scroll, axe clean, no internal words, light and dark", async ({ page, request }, info) => {
+  const ids = await homeWorld(request);
+  const states = await taskStates(request);
+  const task = await (await request.get(`/api/tasks/${ids.build_round_2}`)).json();
+  const runId = task.runs[0].id as string;
+  const routes: [string, string][] = [
+    ["home", "/app/"],
+    ["tasks", "/app/tasks"],
+    ["tasks-moving", "/app/tasks?view=moving"],
+    ["task-plan-gate", `/app/tasks/${ids.plan_gate}`],
+    ["task-building", `/app/tasks/${ids.build_round_2}`],
+    ["task-pr-open", `/app/tasks/${states.pr_failing_checks}`],
+    ["task-merged", `/app/tasks/${states.merged}`],
+    ["task-stuck", `/app/tasks/${states.stuck}`],
+    ["plan", `/app/tasks/${ids.plan_gate}/plan`],
+    ["run", `/app/runs/${runId}`],
+    ["chat", "/app/chat"],
+    ["settings", "/app/settings"],
+    ...["general", "repositories", "agents", "accounts", "connections", "advanced"].map(
+      (s): [string, string] => [`settings-${s}`, `/app/settings/${s}`],
+    ),
+  ];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [name, url] of routes) {
+      const label = `${name} ${scheme} ${info.project.name}`;
+      await page.goto(url);
+      await expect(page.locator("h1:visible").first(), label).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(await page.locator("h1:visible").count(), `${label}: h1 count`).toBe(1);
+      await expect(page.getByText("Not found."), label).toHaveCount(0);
+      const firstScreen = await page.evaluate(() => {
+        const main = document.querySelector("main") ?? document.body;
+        const copy = main.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll(".details-panel, details, pre, code").forEach((n) => n.remove());
+        return copy.innerText;
+      });
+      expect(firstScreen.match(INTERNAL_WORDS)?.[0] ?? null, `${label}: internal word`).toBeNull();
+      await checkPage(page, label);
+      if (scheme === "light" && DOC_SHOTS.has(name)) {
+        await page.screenshot({ path: `e2e/screens/p2e-t10-${name}-${info.project.name}.png` });
+      }
+    }
+  }
+});
+// end P2e Task 10
