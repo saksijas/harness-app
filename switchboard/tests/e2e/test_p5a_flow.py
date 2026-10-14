@@ -47,7 +47,8 @@ def test_flow(tmp_path, monkeypatch):
         tid = w.call(flow.start_finding, w.core, w.engine, script)
         assert state(w, script) == "started"
         task = w.core.get_task(tid)
-        assert task.title.startswith("Improve: Fix the flaky x") and len(task.title) <= 89
+        assert task.title.startswith("Improve: Fix the flaky x")
+        assert len(task.title) <= 89
         assert "\n" not in task.title
         wf = records.workflow_for_task(w.core, tid)
         assert wf.status == "active"
