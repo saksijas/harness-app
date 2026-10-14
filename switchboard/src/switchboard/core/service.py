@@ -1238,3 +1238,20 @@ class Core:
             )
 
     # end P2 Task 2
+
+    # P2 Task 5
+    def watch_status(self, slug: str, number: int) -> dict[str, Any] | None:
+        """The PR's newest watch as the orchestrator's status tool shows it;
+        `None` when it was never watched."""
+        watch = prwatch_store.watch_for_pr(self.conn, slug, number)
+        if watch is None:
+            return None
+        return {
+            "state": watch.state,
+            "pr_state": watch.pr_state,
+            "checks": watch.checks,
+            "open_comments": prwatch_store.open_comment_count(self.conn, watch.id),
+            "last_error": watch.last_error,
+        }
+
+    # end P2 Task 5

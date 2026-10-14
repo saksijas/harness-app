@@ -109,6 +109,30 @@ def watch_for_task(conn: sqlite3.Connection, task_id: str) -> WatchRow | None:
     return WatchRow.from_row(row) if row else None
 
 
+# P2 Task 5
+def watch_for_pr(conn: sqlite3.Connection, slug: str, number: int) -> WatchRow | None:
+    """The PR's newest watch (live first)."""
+    row = conn.execute(
+        "SELECT * FROM pr_watches WHERE slug = ? AND number = ?"
+        " ORDER BY state = 'stopped', created_at DESC, rowid DESC LIMIT 1",
+        (slug, number),
+    ).fetchone()
+    return WatchRow.from_row(row) if row else None
+
+
+def open_comment_count(conn: sqlite3.Connection, watch_id: str) -> int:
+    """Non-baseline, non-ignored items whose verdict is not `fixed`."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM pr_watch_items WHERE watch_id = ?"
+        " AND baseline = 0 AND ignored = 0 AND COALESCE(verdict, '') != 'fixed'",
+        (watch_id,),
+    ).fetchone()
+    return int(row["n"])
+
+
+# end P2 Task 5
+
+
 def start_watch_tx(
     conn: sqlite3.Connection,
     *,

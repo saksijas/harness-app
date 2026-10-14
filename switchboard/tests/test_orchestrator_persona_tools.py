@@ -103,7 +103,7 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # M4L Task 10, a deliberate change: + deliver_linear_issue.
     # M4b Task 13, a deliberate change: + create/rerun_stack_review.
     # yolo mode, a deliberate change: + propose_grant.
-    assert len(TOOL_SPECS) == 16  # M4 Task 16: + the three delivery tools
+    assert len(TOOL_SPECS) == 18  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 
