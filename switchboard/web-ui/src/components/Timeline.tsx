@@ -106,6 +106,13 @@ export function Timeline({
                   }
                 >
                   <NamedIcon name="chevron" /> {en.summary}
+                  {/* P2e Task 8: failures stand apart, in the danger tone */}
+                  {en.failed > 0 && (
+                    <span className="tl-failed tone-danger">
+                      {en.summary ? " · " : ""}
+                      {en.failed} failed
+                    </span>
+                  )}
                 </button>
                 {expanded && (
                   <ol>

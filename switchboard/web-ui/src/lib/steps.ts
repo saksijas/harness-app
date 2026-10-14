@@ -1,7 +1,9 @@
 import type { ApiEvent } from "../api/types";
 
 // repolish Task 10: the browser only groups; the words come from the server's step.
-const ORDER = ["read", "search", "edit", "run", "web", "tool"] as const;
+// P2e Task 8: edit and run lead a summary; the rest follow in this order.
+const ORDER = ["edit", "run", "read", "search", "web", "tool"] as const;
+const NAMED = 2; // categories a summary names; the rest become "+N more"
 const PHRASE: Record<string, [string, string, string]> = {
   read: ["Read", "file", "files"],
   search: ["searched", "time", "times"],
@@ -13,21 +15,31 @@ const PHRASE: Record<string, [string, string, string]> = {
 
 export type Entry =
   | { type: "single"; event: ApiEvent }
-  | { type: "group"; events: ApiEvent[]; counts: [string, number][]; summary: string };
+  | { type: "group"; events: ApiEvent[]; counts: [string, number][]; summary: string; failed: number };
 
 function rank(g: string): number {
   const i = (ORDER as readonly string[]).indexOf(g);
   return i < 0 ? ORDER.length : i;
 }
 
+/** A step the runtime reported as failed (`is_error`, `ok: false` or `failed: true`). */
+export function stepFailed(e: ApiEvent): boolean {
+  const d = (e.data ?? {}) as Record<string, unknown>;
+  return d.is_error === true || d.ok === false || d.failed === true;
+}
+
+// P2e Task 8: at most two categories, then "+N more" counting the steps left out.
 function summary(counts: [string, number][]): string {
-  return counts
+  const rest = counts.slice(NAMED).reduce((sum, [, n]) => sum + n, 0);
+  const named = counts
+    .slice(0, NAMED)
     .map(([g, n], i) => {
       const [verb, one, many] = PHRASE[g] ?? PHRASE.tool!;
       const v = i === 0 ? verb.charAt(0).toUpperCase() + verb.slice(1) : verb.toLowerCase();
       return `${v} ${n} ${n === 1 ? one : many}`;
     })
     .join(" · ");
+  return rest > 0 ? `${named} · +${rest} more` : named;
 }
 
 export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entries: Entry[]; hidden: number } {
@@ -38,9 +50,14 @@ export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entri
     if (run.length === 1) entries.push({ type: "single", event: run[0]! });
     if (run.length > 1) {
       const tally = new Map<string, number>();
-      for (const e of run) tally.set(e.step!.group!, (tally.get(e.step!.group!) ?? 0) + 1);
+      // a failure is never counted as a success of its category
+      let failed = 0;
+      for (const e of run) {
+        if (stepFailed(e)) failed += 1;
+        else tally.set(e.step!.group!, (tally.get(e.step!.group!) ?? 0) + 1);
+      }
       const counts = [...tally].sort((a, b) => rank(a[0]) - rank(b[0]));
-      entries.push({ type: "group", events: run, counts, summary: summary(counts) });
+      entries.push({ type: "group", events: run, counts, summary: summary(counts), failed });
     }
     run = [];
   };
