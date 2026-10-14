@@ -24,7 +24,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from switchboard.core.github import (
@@ -114,6 +114,19 @@ _ALLOWED = (
         r"[^\s]*/sb-issue-comment-[A-Za-z0-9_]+\.json --jq JQ$"
     ),
 )
+
+
+# P2b Task 6
+class Listed(NamedTuple):
+    """`list_updated`'s answer (unpacks like a tuple)."""
+
+    issues: list[GhIssue]
+    truncated: bool
+    end: str | None = None
+    tie: int = 0
+
+
+# end P2b Task 6
 
 
 class Uncertain(GitHubError):
@@ -259,9 +272,15 @@ class IssuesApi:
         label: str | None,
         assignee: str | None,
         since: str | None,
-    ) -> list[GhIssue]:
+    ) -> "Listed":
         """Open issues (not PRs) matching label/assignee, updated since,
-        oldest update first. More than ISSUE_PAGES pages is ReadError("junk")."""
+        oldest update first (P2b Task 6, rulings R14 and round 2): past
+        ISSUE_PAGES pages the window is cut after the first ISSUE_PAGES *
+        PER_PAGE rows, keeping the whole run of rows that share the cut row's
+        `updated_at` (every page is fetched already), so the caller can move
+        on past that time without losing a row. `end` is the last kept raw
+        row's `updated_at` (PRs included); `tie` the size of the run at the
+        cut."""
         slug = _slug(slug)
         q = "state=open"
         if label:
@@ -273,19 +292,47 @@ class IssuesApi:
             ["api", "--paginate", f"repos/{slug}/issues?{q}", "--jq", ISSUES_JQ]
         )
         rows = parse_ndjson(res.out)
-        if len(rows) > ISSUE_PAGES * PER_PAGE:
-            raise ReadError("junk", "more issue pages than allowed")
+        # P2b Task 6: a long window is cut, never refused, and never inside
+        # a run of equal `updated_at`
+        cap = ISSUE_PAGES * PER_PAGE
+        truncated, tie = len(rows) > cap, 0
+        if truncated:
+            at = _str(rows[cap - 1], "updated_at")
+            keep = cap
+            while keep < len(rows) and _str(rows[keep], "updated_at") == at:
+                keep += 1
+            tie = sum(1 for r in rows[:keep] if _str(r, "updated_at") == at)
+            rows = rows[:keep]
+        end = _str(rows[-1], "updated_at") if rows else None
+        # end P2b Task 6
         out = []
         for obj in rows:
             if _bool(obj, "is_pr"):
                 continue  # a PR's html_url is /pull/N: dropped before any check
             out.append(_issue(obj, slug)[0])
-        return out
+        return Listed(out, truncated, end, tie)
 
     async def issue(self, slug: str, number: int) -> GhIssue:
         slug, n = _slug(slug), _num(number)
-        res = await self._gh(["api", f"repos/{slug}/issues/{n}", "--jq", ISSUE_JQ])
-        issue, is_pr = _issue(_one(res.out), slug)
+        # P2b Task 6 (ruling R15): gone (404, 410) is `not_found`; an issue
+        # GitHub now serves from another repository (a transfer redirects) is
+        # `transferred`; anything else malformed stays `junk` (an outage).
+        try:
+            res = await self._gh(["api", f"repos/{slug}/issues/{n}", "--jq", ISSUE_JQ])
+        except ReadError as exc:
+            if getattr(exc, "status", None) == 410:
+                raise ReadError("not_found", "gone") from None
+            raise
+        obj = _one(res.out)
+        repo_url = obj.get("repository_url")
+        if (
+            isinstance(repo_url, str)
+            and repo_url.lower().startswith("https://api.github.com/repos/")
+            and repo_url.lower() != f"https://api.github.com/repos/{slug.lower()}"
+        ):
+            raise ReadError("transferred", "the issue is in another repository")
+        # end P2b Task 6
+        issue, is_pr = _issue(obj, slug)
         if issue.number != n:
             raise ReadError("junk", "issue number does not match")
         if is_pr:

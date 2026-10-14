@@ -94,7 +94,8 @@ class ReadError(GitHubError):
 
     def __init__(
         self,
-        kind: Literal["failed", "timeout", "junk", "auth", "not_found"],
+        # P2b Task 6: "transferred" (an issue now in another repository)
+        kind: Literal["failed", "timeout", "junk", "auth", "not_found", "transferred"],
         reason: str = "",
     ):
         self.kind = kind

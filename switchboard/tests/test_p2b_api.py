@@ -118,7 +118,7 @@ ROWS = [
 CALLS = {
     "list": lambda i: i.list_updated(
         SLUG, label="switchboard", assignee=None, since=None
-    ),
+    ),  # P2b Task 6: returns (issues, truncated)
     "issue": lambda i: i.issue(SLUG, 7),
     "comments": lambda i: i.comments(SLUG, 7),
     "events": lambda i: i.label_events(SLUG, 7),
@@ -159,11 +159,12 @@ def test_user_exists_maps_404_only():
 def test_list_drops_pull_requests_and_maps_fields():
     out = nd(issue_obj(7), issue_obj(8, is_pr=True), issue_obj(9, labels=["a", "b"]))
     api, calls = api_for(CmdResult(0, out, ""))
-    got = run(
+    got, cut, end, _ = run(
         api.list_updated(
             SLUG, label="my label", assignee="octo-op", since="2026-10-14T11:00:00Z"
         )
     )
+    assert cut is False and end == "2026-10-14T12:00:00Z"
     assert [i.number for i in got] == [7, 9]
     assert isinstance(got[0], GhIssue) and got[0].slug == SLUG
     assert got[1].labels == ("a", "b") and got[0].assignees == ("octo-op",)
@@ -178,26 +179,63 @@ def test_list_drops_pull_requests_and_maps_fields():
 
 def test_list_omits_absent_filters():
     api, calls = api_for(CmdResult(0, "", ""))
-    assert run(api.list_updated(SLUG, label="x", assignee=None, since=None)) == []
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert (got.issues, got.truncated, got.end) == ([], False, None)
     assert "assignee" not in calls[0][3] and "since" not in calls[0][3]
 
 
-def test_a_fifth_page_is_junk_but_four_are_fine():
-    four = nd(*[issue_obj(n) for n in range(1, 201)])
+# P2b Task 6 (ruling R14, round 2): past 4 pages the first 200 rows come
+# back, plus the rest of the run that shares the 200th row's updated_at
+def _at(n: int) -> str:
+    return f"2026-10-14T{n // 3600:02d}:{n // 60 % 60:02d}:{n % 60:02d}Z"
+
+
+def test_a_fifth_page_is_cut_to_four():
+    four = nd(*[issue_obj(n, updated_at=_at(n)) for n in range(1, 201)])
     api, _ = api_for(CmdResult(0, four, ""))
-    assert len(run(api.list_updated(SLUG, label="x", assignee=None, since=None))) == 200
-    five = nd(*[issue_obj(n) for n in range(1, 202)])
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert len(got.issues) == 200 and got.truncated is False and got.end == _at(200)
+    five = nd(*[issue_obj(n, updated_at=_at(n)) for n in range(1, 202)])
     api, _ = api_for(CmdResult(0, five, ""))
-    with pytest.raises(ReadError) as e:
-        run(api.list_updated(SLUG, label="x", assignee=None, since=None))
-    assert e.value.kind == "junk"
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert [i.number for i in got.issues] == list(range(1, 201))
+    assert (got.truncated, got.end, got.tie) == (True, _at(200), 1)
+
+
+def test_the_cut_keeps_a_tie_whole():
+    rows = [issue_obj(n, updated_at=_at(n)) for n in range(1, 190)]
+    rows += [issue_obj(n, updated_at=_at(500)) for n in range(190, 240)]
+    rows += [issue_obj(240, updated_at=_at(600))]
+    api, _ = api_for(CmdResult(0, nd(*rows), ""))
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert [i.number for i in got.issues] == list(range(1, 240))
+    assert (got.truncated, got.end, got.tie) == (True, _at(500), 50)
 
 
 def test_pages_of_pull_requests_still_count():
-    out = nd(*[issue_obj(n, is_pr=True) for n in range(1, 202)])
+    out = nd(*[issue_obj(n, is_pr=True, updated_at=_at(n)) for n in range(1, 202)])
     api, _ = api_for(CmdResult(0, out, ""))
-    with pytest.raises(ReadError):
-        run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert (got.issues, got.truncated, got.end) == ([], True, _at(200))
+
+
+def test_issue_gone_or_transferred():
+    api, _ = api_for(CmdResult(1, "", "HTTP 410: Gone"))
+    with pytest.raises(ReadError) as e:
+        run(api.issue(SLUG, 7))
+    assert e.value.kind == "not_found"
+    moved = issue_obj(7, repository_url="https://api.github.com/repos/octo/elsewhere")
+    api, _ = api_for(CmdResult(0, json.dumps(moved), ""))
+    with pytest.raises(ReadError) as e:
+        run(api.issue(SLUG, 7))
+    assert e.value.kind == "transferred"
+    api, _ = api_for(CmdResult(0, "<html>no</html>", ""))
+    with pytest.raises(ReadError) as e:
+        run(api.issue(SLUG, 7))
+    assert e.value.kind == "junk"
+
+
+# end P2b Task 6
 
 
 @pytest.mark.parametrize(
@@ -621,8 +659,8 @@ def test_fake_serves_reads_and_one_post(fake):
     api, load, _ = fake
     i = api()
     got = run(i.list_updated(SLUG, label="switchboard", assignee=None, since=None))
-    assert [x.number for x in got] == [7]  # the PR is dropped
-    assert run(i.list_updated(SLUG, label="nope", assignee=None, since=None)) == []
+    assert [x.number for x in got.issues] == [7]  # the PR is dropped
+    assert run(i.list_updated(SLUG, label="nope", assignee=None, since=None))[0] == []
     assert (
         run(
             i.list_updated(
@@ -631,7 +669,7 @@ def test_fake_serves_reads_and_one_post(fake):
                 assignee="octo-op",
                 since="2026-10-14T13:00:00Z",
             )
-        )
+        ).issues
         == []
     )
     one = run(i.issue(SLUG, 7))

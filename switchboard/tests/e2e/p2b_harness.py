@@ -149,9 +149,45 @@ class IssuesWorld(P2World):
 
     # --- passes (wired by later tasks) ------------------------------------------
 
-    def issues_poll(self) -> Any:
-        """One intake pass at the world's time (Task 6)."""
-        raise NotImplementedError("wired in P2b Task 6")
+    # P2b Task 6
+    def issues_intake(self) -> Any:
+        """The running daemon's `GitHubIssuesIntake`, built once per app the
+        way Task 8's app will (the daemon's config, engine and gh login; its
+        `GitHubIssueSource` registered), so a Start and a poll share one
+        `poll_lock`."""
+        from switchboard.core.github import github_auth
+        from switchboard.github_issues import intake as gi
+        from switchboard.github_issues.api import IssuesApi
+        from switchboard.workflow import intake as wintake
+
+        if getattr(self, "_gi_app", None) is not self.app:
+            auth = github_auth(self.config)
+            assert auth is not None, "the world has no gh_config_dir"
+            self._gi = gi.GitHubIssuesIntake(
+                self.core, self.config, self.engine, lambda: IssuesApi(auth)
+            )
+            self._gi_source = gi.GitHubIssueSource(self._gi.kick)
+            wintake.register_source(self._gi_source)
+            self._gi_app = self.app
+        return self._gi
+
+    def stop(self) -> None:
+        """SOURCES is process-global: the source leaves with its daemon (as
+        the app's lifespan does for Linear's)."""
+        from switchboard.workflow import intake as wintake
+
+        source = getattr(self, "_gi_source", None)
+        if source is not None:
+            wintake.unregister_source(source)
+            self._gi_source = None
+        super().stop()
+
+    def issues_poll(self, *, force: bool = False) -> Any:
+        """One intake pass at the world's time (Task 6): `poll_once`, called
+        directly (Task 8 schedules it as a job); its PollStatus."""
+        return self.call(self.issues_intake().poll_once, force=force)
+
+    # end P2b Task 6
 
     # P2b Task 7
     def issues_pump(self) -> int:
