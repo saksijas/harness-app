@@ -4,7 +4,7 @@ to a model."""
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from switchboard.core.store import iso, new_id
@@ -16,8 +16,11 @@ def _in_tx(conn: sqlite3.Connection, who: str) -> None:
 
 
 def week_of(now: datetime) -> str:
-    """The ISO week a spend counts into, e.g. `2026-W42`."""
-    year, week, _ = now.isocalendar()
+    """The ISO week (in UTC) a spend counts into, e.g. `2026-W42`. A naive
+    datetime is refused: its week would depend on the host's zone."""
+    if now.tzinfo is None:
+        raise ValueError("week_of needs a timezone-aware datetime")
+    year, week, _ = now.astimezone(UTC).isocalendar()
     return f"{year}-W{week:02d}"
 
 

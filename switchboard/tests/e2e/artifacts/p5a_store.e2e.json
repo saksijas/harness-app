@@ -35,5 +35,9 @@
   {
     "field": "max_usd_per_week",
     "step": "7 bad config names the field"
+  },
+  {
+    "field": "max_usd_per_wek",
+    "step": "8 unknown improve key is rejected"
   }
 ]

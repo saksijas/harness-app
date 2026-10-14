@@ -9,7 +9,7 @@ Ways it can fail, written before the code:
 """
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -87,6 +87,12 @@ def test_findings_and_spend(tmp_path, monkeypatch):
         load_config(w.cfg)
     assert "max_usd_per_week" in str(err.value)
     w.record("7 bad config names the field", field="max_usd_per_week")
+
+    w.edit_settings(improve={"max_usd_per_wek": 3})
+    with pytest.raises(ValidationError) as err:
+        load_config(w.cfg)
+    assert "max_usd_per_wek" in str(err.value)
+    w.record("8 unknown improve key is rejected", field="max_usd_per_wek")
     w.write_artifact(ARTIFACT)
 
 
@@ -103,3 +109,12 @@ def test_defaults(tmp_path, monkeypatch):
         "claude-haiku-5-5", "claude-sonnet-5-5", 500)  # fmt: skip
     assert w.transcripts_dir.is_dir() and isinstance(w.clock(), datetime)
     assert w.clock().tzinfo is UTC
+
+
+def test_week_is_utc():
+    # Sunday 2026-10-18 22:00 at UTC-05:00 is Monday 03:00 UTC: week 43.
+    est = timezone(timedelta(hours=-5))
+    assert store.week_of(datetime(2026, 10, 18, 22, 0, tzinfo=est)) == "2026-W43"
+    assert store.week_of(datetime(2026, 10, 18, 22, 0, tzinfo=UTC)) == "2026-W42"
+    with pytest.raises(ValueError):
+        store.week_of(datetime(2026, 10, 18, 22, 0))
