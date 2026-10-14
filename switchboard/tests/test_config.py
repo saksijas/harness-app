@@ -397,3 +397,30 @@ def test_eval_dir_must_be_absolute(tmp_path):
 
 
 # end P3 Task 1 fix round 2
+
+
+# P3 Task 3 fix round 1
+def test_eval_port_range_never_overlaps_port_range(tmp_path):
+    from switchboard.config import Settings
+
+    base = {
+        "db_path": str(tmp_path / "sb.db"),
+        "worktree_root": str(tmp_path / "wt"),
+        "tailscale_login": "me@example.com",
+    }
+    s = Settings(**base)
+    (lo, hi), (elo, ehi) = s.port_range, s.eval_port_range
+    assert hi < elo or ehi < lo
+    with pytest.raises(ValidationError, match="overlaps port_range"):
+        Settings(**base, port_range=(20000, 30500))
+    with pytest.raises(ValidationError, match="overlaps port_range"):
+        Settings(**base, eval_port_range=(29990, 30100))
+    with pytest.raises(ValidationError, match="eval_port_range must lie within"):
+        Settings(**base, eval_port_range=(40000, 40003))  # under one port_block
+    assert Settings(**base, eval_port_range=(40000, 40009)).eval_port_range == (
+        40000,
+        40009,
+    )
+
+
+# end P3 Task 3 fix round 1

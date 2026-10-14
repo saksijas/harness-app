@@ -136,7 +136,9 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
-    source: Literal["conversation", "form", "linear", "pr_watch"]  # P2 Task 6
+    # P3 Task 3: "eval" (evals.instance.EvalSource)
+    source: Literal["conversation", "form", "linear", "pr_watch", "eval"]
+    # end P3 Task 3
     external_ref: str | None
     title: str
     request: str

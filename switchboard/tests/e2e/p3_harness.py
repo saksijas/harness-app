@@ -141,3 +141,181 @@ class P3World(M4RWorld):
         finally:
             conn.close()
         return {"mtime_ns": mtime, "rows": rows}
+
+
+# P3 Task 3
+class EvalDriver:
+    """An `EvalInstance` (the headless eval daemon) on the fixture repo at
+    `start_sha`, entered on its own event loop (a blocking portal), with the
+    world's fakes at the boundaries (FakeRuntime, DirectCheckRunner, the
+    world's monotonic clock and process probe). It has the surface M4's
+    `Agents` drives (`call`, `core`, `manager`, `settle`, `clock`), so the
+    scripted agents work in the eval instance unchanged.
+
+    Ways this driver could make a scenario lie, written down before the
+    code:
+    1. the eval daemon's tick runs on wall time and does work the scenario
+       did not ask for: a fresh `TickGate` is installed and never released;
+    2. the live config the instance is built from is not the world's: it
+       is `load_config(world.cfg)`, the file the live daemon reads;
+    3. the instance is left running when an assertion fails: `close` is
+       called from the test's `finally`."""
+
+    def __init__(
+        self,
+        world: "P3World",
+        state_dir: Path,
+        *,
+        start_sha: str | None = None,
+        accept_dirs: tuple[Path, ...] = (),
+    ) -> None:
+        import sys
+
+        from anyio.from_thread import start_blocking_portal
+
+        from switchboard.config import ValidationConfig, load_config
+        from switchboard.evals import mirror
+        from switchboard.evals.instance import EvalInstance
+        from switchboard.runtimes.fake import FakeRuntime
+        from tests.e2e.m4_harness import Agents
+        from tests.e2e.m4r_harness import TickGate
+        from tests.fakes.check_runner import DirectCheckRunner
+
+        self.w = world
+        self.clock = world.clock
+        self.state_dir = state_dir
+        self.start_sha = start_sha or world.c0
+        self.live_config = load_config(world.cfg)
+        validation = ValidationConfig.model_validate(
+            {
+                "commands": [
+                    {
+                        "name": "unit",
+                        "run": [sys.executable, "-m", "pytest", "-q", "-p",
+                                "no:cacheprovider", "tests"],
+                    }
+                ]
+            }
+        )  # fmt: skip
+        self.repo = mirror.prepare_repo(
+            self.live_config.repo("fixture"),
+            self.start_sha,
+            state_dir,
+            validation=validation,
+        )
+        self.mirror = mirror.mirror_path(state_dir, "fixture")
+        world.gate = TickGate()  # the eval daemon's tick never runs
+        self.runtimes = {"claude": FakeRuntime(), "codex": FakeRuntime()}
+        self.instance = EvalInstance(
+            self.live_config,
+            state_dir=state_dir,
+            repos=[self.repo],
+            accept_dirs=accept_dirs,
+            runtimes=self.runtimes,
+            check_runner=DirectCheckRunner(),
+            monotonic=world.monotonic,
+            process_probe=world.probe,
+            environ={},
+        )
+        self._portal_cm = start_blocking_portal()
+        self.portal = self._portal_cm.__enter__()
+        self._inst_cm = self.portal.wrap_async_context_manager(self.instance)
+        try:
+            self._inst_cm.__enter__()
+        except BaseException:
+            self._portal_cm.__exit__(None, None, None)
+            raise
+        self.core = self.instance.core
+        self.manager = self.instance.manager
+        self.engine = self.instance.engine
+        self.agents = Agents(self)  # type: ignore[arg-type]
+        self.wf_id: str | None = None
+
+    def close(self) -> None:
+        if self._inst_cm is None:
+            return
+        cm, self._inst_cm = self._inst_cm, None
+        try:
+            cm.__exit__(None, None, None)
+        finally:
+            self._portal_cm.__exit__(None, None, None)
+
+    # --- M4 World's surface, on the eval instance ------------------------------
+
+    def call(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        import asyncio
+
+        async def run() -> Any:
+            out = fn(*args, **kwargs)
+            if asyncio.iscoroutine(out):
+                out = await out
+            return out
+
+        return self.portal.call(run)
+
+    def settle(self) -> None:
+        self.call(self.engine.settle)
+
+    def wait(self, predicate: Any, what: str, seconds: float = 10) -> Any:
+        from tests.e2e.m4_harness import World
+
+        return World.wait(self, predicate, what, seconds)  # type: ignore[arg-type]
+
+    def admit(self, title: str, brief: str) -> str:
+        got = self.call(self.instance.admit, title=title, repo="fixture", brief=brief)
+        assert got.error is None, got.error
+        self.wf_id = got.workflow_id
+        self.settle()
+        return got.task.id
+
+    def step(self, kind: str, state: str | None = None) -> Any:
+        from switchboard.workflow import records
+
+        found = [
+            s
+            for s in self.call(records.steps_of, self.core, self.wf_id)
+            if s.kind == kind and (state is None or s.state == state)
+        ]
+        return found[-1] if found else None
+
+    def run_of(self, step: Any) -> Any:
+        from switchboard.workflow import records
+
+        return self.call(records.run_for_step, self.core, step.id)
+
+    def question(self) -> Any:
+        from switchboard.workflow import records
+
+        return self.call(records.pending_question, self.core, self.wf_id)
+
+    def answer(self, qid: str, answer: dict) -> None:
+        self.call(self.manager.answer, qid, answer, via="api")
+        self.settle()
+
+    def workflow(self) -> Any:
+        from switchboard.workflow import records
+
+        return self.call(records.get_workflow, self.core, self.wf_id)
+
+    def drive_to_build(self, title: str, brief: str) -> Any:
+        """Admitted, planned, the plan gate approved: the build run (started,
+        nothing committed yet)."""
+        a = self.agents
+        self.admit(title, brief)
+        plan = self.wait(lambda: self.step("plan", "running"), "the plan run")
+        prun = self.wait(lambda: self.run_of(plan), "the plan run row")
+        a.plan(prun, criteria=["mul(2, 3) == 6"], summary="Add mul().")
+        a.finish(prun)
+        gate = self.wait(self.question, "the plan gate")
+        self.answer(gate.id, {"action": "approve"})
+        build = self.wait(lambda: self.step("build", "running"), "the build run")
+        return self.wait(lambda: self.run_of(build), "the build run row")
+
+
+def git_lines(cwd: Path, *args: str) -> list[str]:
+    """A test-side git read (no global config) as sorted unique lines."""
+    out = git(*args, cwd=cwd)
+    return sorted(set(out.split()))
+
+
+# end P3 Task 3
