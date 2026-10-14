@@ -33,6 +33,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from switchboard.helpers import store as helper_store
+from switchboard.helpers.decide import REFUSALS  # P2c Task 3
 from switchboard.runtimes import policy
 from switchboard.runtimes import worker_tools as wt
 from switchboard.runtimes.claude import ClaudeRuntime
@@ -52,7 +53,11 @@ from tests.e2e.p2c_harness import HelperWorld
 from tests.test_claude_runtime import FakeClient, Recorder
 
 ARTIFACT = "p2c_tool"
-STUB = "helpers are not available yet"
+# P2c Task 3: the stub is gone; Core's decision answers these calls (a plain
+# run with no commit: no_commit; the Codex planner, max_per_task 0: limit).
+STUB = REFUSALS["no_commit"]
+LIMIT = REFUSALS["limit"]
+# end P2c Task 3
 P1 = packet("p1", "core/queue.py", (3, 4), "An unlocked task must answer 202.")
 CHANGE = {
     "core/queue.py": "def queue_status(locked):\n    return 409 if locked else 202\n"
@@ -266,7 +271,7 @@ def test_p2c_tool_call_parks_and_resumes(tmp_path, monkeypatch):
         assert (row["kind"], row["state"], row["reason"]) == (
             "research",
             "refused",
-            "unavailable",
+            "no_commit",  # P2c Task 3
         )
         assert (row["parent_task_id"], row["parent_run_id"]) == (run["task_id"], rid)
         events = w.run_events(rid, "run.status")
@@ -511,6 +516,7 @@ def test_p2c_tool_codex(tmp_path, monkeypatch):
         codex_runtime="app_server",
         delivery={"codex_routine_tool": True},
     )
+    w.edit_settings(helpers={"max_per_task": 0})  # P2c Task 3: answered at once
     log = codex_script(
         w,
         {
@@ -533,7 +539,7 @@ def test_p2c_tool_codex(tmp_path, monkeypatch):
         assert start["dynamicTools"][1] == wt.codex_helper_tool()
         reply = codex_reply(log, "h1")
         assert reply["result"] == {
-            "contentItems": [{"type": "inputText", "text": STUB}],
+            "contentItems": [{"type": "inputText", "text": LIMIT}],  # P2c T3
             "success": True,
         }
         [row] = w.helpers()

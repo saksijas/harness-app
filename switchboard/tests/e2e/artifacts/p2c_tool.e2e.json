@@ -2,7 +2,7 @@
   "worlds": {
     "call": [
       {
-        "answer": "helpers are not available yet",
+        "answer": "Commit first: a helper sees your branch's latest commit, and your branch has no commit yet. Commit your work, then ask again.",
         "malformed": [
           "invalid request: kind must be one of review, research, test, implement",
           "invalid request: brief must be 1..4000 characters",
@@ -14,7 +14,7 @@
         "row": {
           "brief": "Where are the queue tests?",
           "kind": "research",
-          "reason": "unavailable",
+          "reason": "no_commit",
           "state": "refused"
         },
         "statuses": [
@@ -55,7 +55,7 @@
         "reply": {
           "contentItems": [
             {
-              "text": "helpers are not available yet",
+              "text": "Helper limit reached for this task (a few helpers in all, one at a time); continue without one.",
               "type": "inputText"
             }
           ],

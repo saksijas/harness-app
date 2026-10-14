@@ -547,6 +547,13 @@ def build(
                 # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # P2c Task 3: helper requests waiting for capacity are retried;
+            # one past its wait or timeout (from its created_at) ends.
+            try:
+                await manager.tick_helpers()
+            except Exception:
+                log.exception("helper tick failed; will retry")
+            # end P2c Task 3
             # M4 Task 13a: its own try, so a failed tick above never keeps a
             # routine question from the operator (and vice versa).
             try:
