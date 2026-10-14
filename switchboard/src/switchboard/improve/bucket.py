@@ -8,10 +8,13 @@ rewritten. `sync` makes each open line one spare-quota backlog item (kv
 an item whose task has finished, rewriting only that line.
 """
 
+import fcntl
 import hashlib
 import os
 import re
 import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -21,6 +24,10 @@ from switchboard.jobs import backlog
 
 FILE_NAME = "bucket-list.md"
 KEY = "improve.bucket."
+DONE = KEY + "done."  # kv: spent fingerprints, so a re-opened line is not re-run
+MAX_ADDED = 200  # items one sync adds
+TEMP_PREFIX = ".bucket-"
+RETRIES = 3
 DEFAULT_PERSONA = "builder"
 _LINE = re.compile(r"^- \[([ xX])\][ \t]+(\S.*)$")
 _TAG = re.compile(r"(?:^|(?<=\s))(repo|persona):(\S+)")
@@ -50,23 +57,77 @@ def bucket_path(config: Any) -> Path:
 
 
 def read(path: Path) -> str:
+    """The file as written (newline="": a CRLF file keeps its CRLF)."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+            return fh.read()
     except FileNotFoundError:
         return ""
 
 
-def write(path: Path, text: str) -> None:
-    """Atomic: the operator's editor or a concurrent tick never sees half."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".bucket-")
+def etag(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _signature(path: Path) -> tuple[int, int, int] | None:
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Serialise the file's read-modify-write between Core's writers (the tick,
+    the dashboard save, the CLI edit save) on `<file>.lock`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _replace(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=TEMP_PREFIX)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def write(path: Path, text: str) -> None:
+    """Atomic: the operator's editor or a concurrent tick never sees half.
+    Callers hold `locked(path)`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _replace(path, text)
+
+
+def modify(path: Path, change: Callable[[str], str | None]) -> bool:
+    """Under the lock, rewrite the file with `change(text)` (None: leave it).
+    An editor that ignores the lock may save meanwhile, so the file is
+    re-stat'ed before the replace and the change redone (up to 3 times)."""
+    with locked(path):
+        for _ in range(RETRIES):
+            seen = _signature(path)
+            new = change(read(path))
+            if new is None:
+                return False
+            if _signature(path) == seen:
+                write(path, new)
+                return True
+        raise OSError("the bucket list kept changing; try again")
+
+
+def cleanup_temp(path: Path) -> None:
+    """Remove temp files a crash left next to the bucket list."""
+    for stale in path.parent.glob(TEMP_PREFIX + "*"):
+        stale.unlink(missing_ok=True)
 
 
 def _fingerprint(text: str, repo: str | None, persona: str | None) -> str:
@@ -102,16 +163,28 @@ def parse(text: str, max_line: int = 500) -> list[BucketLine]:
     return out
 
 
-def _item(core: Core, fingerprint: str) -> backlog.Item | None:
-    item_id = core.get_kv(KEY + fingerprint)
-    if item_id is None:
-        return None
-    return next((i for i in backlog.items(core) if i.id == item_id), None)
-
-
 def _note(line: BucketLine, why: str) -> str:
     shown = line.text if len(line.text) <= 40 else line.text[:39] + "…"
     return f"line {line.number} ({shown}): {why}"
+
+
+def _mappings(core: Core) -> dict[str, str]:
+    """fingerprint -> item id of every live mapping (not the spent marks)."""
+    rows = core.conn.execute(
+        "SELECT key, value FROM kv WHERE key LIKE ? AND key NOT LIKE ?",
+        (KEY + "%", DONE + "%"),
+    ).fetchall()
+    return {r["key"][len(KEY) :]: r["value"] for r in rows}
+
+
+def _map_tx(core: Core, fingerprint: str, item_id: str) -> None:
+    """The kv mapping, inside the caller's transaction."""
+    core.conn.execute(
+        "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+        " updated_at = excluded.updated_at",
+        (KEY + fingerprint, item_id, core.now()),
+    )
 
 
 def sync(core: Core, config: Any, path: Path) -> SyncResult:
@@ -120,6 +193,9 @@ def sync(core: Core, config: Any, path: Path) -> SyncResult:
     tick_finished(core, config, path)
     max_line = config.settings.improve.bucket_max_line
     lines = parse(read(path), max_line)
+    snapshot = {i.id: i for i in backlog.items(core)}  # one read per sync
+    maps = _mappings(core)
+    file_fps = {ln.fingerprint for ln in lines}
     open_fps: set[str] = set()
     seen: set[str] = set()
     for line in lines:
@@ -134,9 +210,18 @@ def sync(core: Core, config: Any, path: Path) -> SyncResult:
         if line.fingerprint in seen:
             continue  # a duplicate line is the same item
         seen.add(line.fingerprint)
-        item = _item(core, line.fingerprint)
+        item = snapshot.get(maps.get(line.fingerprint, ""))
         if item is not None and item.state != "finished":
             res.unchanged += 1
+            continue
+        if core.get_kv(DONE + line.fingerprint) is not None:
+            res.unchanged += 1  # already run: a re-opened line is not re-run
+            continue
+        if len(res.added) >= MAX_ADDED:
+            res.refused.append(
+                _note(line, f"not added: {MAX_ADDED} items per sync; sync again")
+            )
+            open_fps.discard(line.fingerprint)
             continue
         repo = line.repo or (config.repos[0].alias if config.repos else None)
         try:
@@ -155,26 +240,31 @@ def sync(core: Core, config: Any, path: Path) -> SyncResult:
                 open_fps.discard(line.fingerprint)
                 continue
             persona = backlog.DEFAULT_PERSONA  # no `builder` persona here
-        added = backlog.add(core, repo, persona, line.text)
-        core.set_kv(KEY + line.fingerprint, added.id)
-        res.added.append(added.id)
+        with core.tx():  # the item and its mapping, or neither
+            item_id = backlog.add_in_tx(core, repo, persona, line.text)
+            _map_tx(core, line.fingerprint, item_id)
+        res.added.append(item_id)
     # Mappings whose open line is gone (deleted or ticked by the operator).
-    rows = core.conn.execute(
-        "SELECT key, value FROM kv WHERE key LIKE ?", (KEY + "%",)
-    ).fetchall()
-    for row in rows:
-        fp = row["key"][len(KEY) :]
+    for fp, item_id in maps.items():
         if fp in open_fps:
             continue
-        item = next((i for i in backlog.items(core) if i.id == row["value"]), None)
+        item = snapshot.get(item_id)
         if item is None or item.state == "finished":
-            core.set_kv(row["key"], None)
+            # tick_finished already spends finished items; kept as a guard
+            core.set_kv(KEY + fp, None)
         elif item.state == "waiting":
             backlog.remove(core, item.id)
-            core.set_kv(row["key"], None)
+            core.set_kv(KEY + fp, None)
             res.removed.append(item.id)
         # started: the running task is left alone; the mapping stays so the
         # line can still be ticked if it returns, and is dropped once finished
+    # A spent mark lasts while its line (open or done) is in the file; once
+    # the operator deletes the line, the same text may be added afresh.
+    for row in core.conn.execute(
+        "SELECT key FROM kv WHERE key LIKE ?", (DONE + "%",)
+    ).fetchall():
+        if row["key"][len(DONE) :] not in file_fps:
+            core.set_kv(row["key"], None)
     return res
 
 
@@ -183,30 +273,39 @@ def tick_finished(core: Core, config: Any, path: Path | None = None) -> list[str
     rewritten, from the file as it is now: edits made while the task ran
     are kept). Returns the ticked item ids."""
     path = path or bucket_path(config)
-    ticked: list[str] = []
-    finished: dict[str, str] = {}
-    for row in core.conn.execute(
-        "SELECT key, value FROM kv WHERE key LIKE ?", (KEY + "%",)
-    ).fetchall():
-        item = next((i for i in backlog.items(core) if i.id == row["value"]), None)
-        if item is not None and item.state == "finished":
-            finished[row["key"][len(KEY) :]] = item.id
+    snapshot = {i.id: i for i in backlog.items(core)}
+    finished = {
+        fp: item_id
+        for fp, item_id in _mappings(core).items()
+        if item_id in snapshot and snapshot[item_id].state == "finished"
+    }
     if not finished:
-        return ticked
-    text = read(path)
-    raw_lines = text.splitlines(keepends=True)
-    fps = {ln.number: ln for ln in parse(text, config.settings.improve.bucket_max_line)}
-    changed = False
-    for number, line in fps.items():
-        if line.done or line.fingerprint not in finished:
-            continue
-        raw = raw_lines[number - 1]
-        raw_lines[number - 1] = raw.replace("- [ ]", "- [x]", 1)
-        changed = True
-        if finished[line.fingerprint] not in ticked:
-            ticked.append(finished[line.fingerprint])
-    if changed:
-        write(path, "".join(raw_lines))
-    for fp in finished:  # the line is ticked or gone: the mapping is spent
-        core.set_kv(KEY + fp, None)
+        return []
+    ticked: list[str] = []
+    max_line = config.settings.improve.bucket_max_line
+
+    def tick(text: str) -> str | None:
+        ticked.clear()
+        raw_lines = text.splitlines(keepends=True)
+        for line in parse(text, max_line):
+            if line.done or line.fingerprint not in finished:
+                continue
+            raw = raw_lines[line.number - 1]
+            raw_lines[line.number - 1] = raw.replace("- [ ]", "- [x]", 1)
+            if finished[line.fingerprint] not in ticked:
+                ticked.append(finished[line.fingerprint])
+        return "".join(raw_lines) if ticked else None
+
+    modify(path, tick)
+    # The line is ticked or gone: the mapping is spent, and the fingerprint is
+    # remembered so a stale save that re-opens the line does not re-run it.
+    with core.tx():
+        for fp, item_id in finished.items():
+            core.conn.execute("DELETE FROM kv WHERE key = ?", (KEY + fp,))
+            core.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (DONE + fp, item_id, core.now()),
+            )
     return ticked

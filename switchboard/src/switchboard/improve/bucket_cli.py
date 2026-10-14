@@ -51,9 +51,24 @@ def run(args: argparse.Namespace, config: Config) -> int:
         return 0
     if cmd == "edit":
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
+        opened = bucket.read(path)
+        editing = path.with_name(path.name + ".edit")
+        bucket.write(editing, opened)
         editor = shlex.split(os.environ.get("EDITOR") or "vi")
-        if subprocess.run([*editor, str(path)]).returncode != 0:
-            print("error: the editor failed; nothing was synced", file=sys.stderr)
-            return 2
+        try:
+            if subprocess.run([*editor, str(editing)]).returncode != 0:
+                print("error: the editor failed; nothing was saved", file=sys.stderr)
+                return 2
+            edited = bucket.read(editing)
+        finally:
+            editing.unlink(missing_ok=True)
+        with bucket.locked(path):
+            if bucket.etag(bucket.read(path)) != bucket.etag(opened):
+                print(
+                    "error: the bucket list changed while you edited it; "
+                    "nothing was saved. Edit again.",
+                    file=sys.stderr,
+                )
+                return 2
+            bucket.write(path, edited)
     return _sync(config)

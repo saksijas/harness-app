@@ -45,10 +45,30 @@
       "line 11 (Use a missing repo): unknown repo nope",
       "line 12 (Ask a ghost): unknown persona ghost"
     ],
-    "step": "5 API get/put writes the file then syncs"
+    "stale_status": 409,
+    "step": "5 API get/put writes the file then syncs; stale etag is 409; size is in bytes"
+  },
+  {
+    "reopened_added": 0,
+    "retyped_added": 1,
+    "step": "5b spent line is not re-run; deleted then retyped it is"
   },
   {
     "step": "6 CLI show and sync",
-    "sync_out": "added 1, unchanged 3, removed 0, refused 3"
+    "sync_out": "added 1, unchanged 4, removed 0, refused 3"
+  },
+  {
+    "after_fault": 6,
+    "after_retry": 7,
+    "step": "7 fault after insert: nothing half-written, then once"
+  },
+  {
+    "attempts": 2,
+    "step": "8 a concurrent save is kept (re-read and retried)"
+  },
+  {
+    "added": 200,
+    "noted": 6,
+    "step": "9 temp files cleaned; at most 200 items per sync"
   }
 ]

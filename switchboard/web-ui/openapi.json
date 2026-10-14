@@ -547,14 +547,18 @@
       },
       "BucketIn": {
         "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
           "text": {
-            "maxLength": 200000,
             "title": "Text",
             "type": "string"
           }
         },
         "required": [
-          "text"
+          "text",
+          "etag"
         ],
         "title": "BucketIn",
         "type": "object"
@@ -568,6 +572,10 @@
             },
             "title": "Added",
             "type": "array"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
           },
           "refused": {
             "default": [],
@@ -596,7 +604,8 @@
           }
         },
         "required": [
-          "text"
+          "text",
+          "etag"
         ],
         "title": "BucketOut",
         "type": "object"
