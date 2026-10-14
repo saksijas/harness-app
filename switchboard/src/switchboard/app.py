@@ -128,6 +128,10 @@ def build(
     # None: AsyncSqliteSaver.
     saver_factory: Any | None = None,
     # end M5 Task 8
+    # P2 Task 7: the PR judge's model boundary (tests: a FakeJudge); None:
+    # the real tool-less Claude call.
+    judge_client: Any | None = None,
+    # end P2 Task 7
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -500,6 +504,21 @@ def build(
 
     job_runner.register(Job("pr_watch", prwatch_poller.EVERY, run_pr_watch))
     # end P2 Task 3
+    # P2 Task 7: the judge, one queued judgement per run (FIFO); a judgement
+    # left running by a stopped daemon is queued again first.
+    from switchboard.prwatch import judge as prwatch_judge
+
+    prwatch_judge.requeue_running(core)
+    judge = judge_client or prwatch_judge.ClaudeSdkJudge(core, config)
+
+    async def run_pr_judge(job_core: Any, now: Any) -> None:
+        if config.settings.pr_watch.judge_enabled:
+            await prwatch_judge.run_next(
+                job_core, judge, config.settings.pr_watch, now=now
+            )
+
+    job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
+    # end P2 Task 7
 
     async def tick_forever() -> None:
         while True:
