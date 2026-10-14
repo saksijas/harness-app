@@ -179,7 +179,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 **Related:** 001 (watcher outcomes feed the report), 002a, 010, 013 (watching many PRs), 016 (dedupe lesson; the HTTP timeout that made merges look failed). Also the dashboard chat UI spec uses a merge event from this item: [spec](../specs/2026-10-07-switchboard-dashboard-chat-ui-design.md).
 
-**Plans:** none yet.
+**Plans:** [Phase 2a PR watcher plan](../plans/2026-10-13-switchboard-p2-pr-watcher.md) (017 with CC1 and CC9; 11 tasks in four waves, migration 16; not built).
 
 ---
 
