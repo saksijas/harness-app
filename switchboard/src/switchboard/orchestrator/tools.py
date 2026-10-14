@@ -35,7 +35,6 @@ import functools
 import json
 import logging
 import os  # M4S Task 21
-import re  # P2 Task 5
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
@@ -65,6 +64,7 @@ from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
 from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
+from switchboard.prwatch import gh_reads  # P2 Task 4
 from switchboard.workflow import intake, records, routine  # M4 Task 16
 from switchboard.workflow.intake import (  # M4 Task 16
     AdmissionRefused,
@@ -175,22 +175,15 @@ STACK_REFUSAL_TEXT = {
 # end M4b Task 13
 
 
-# P2 Task 5: replaced by prwatch.gh_reads.parse_pr_url once Task 1 merges.
-_PR_URL = re.compile(
-    r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([1-9][0-9]{0,8})(?:/.*)?"
-)
-_PR_SHORT = re.compile(r"([\w.-]+/[\w.-]+)#([1-9][0-9]{0,8})")
-
-
+# P2 Task 5; P2 Task 4: the one URL parser is prwatch.gh_reads.parse_pr_url.
 def _parse_pr(url: str) -> tuple[str, int, str]:
-    text = url.strip()
-    m = _PR_URL.fullmatch(text) or _PR_SHORT.fullmatch(text)
-    if m is None:
+    try:
+        slug, number = gh_reads.parse_pr_url(url)
+    except ValueError:
         raise ToolInputError(
             "url must be https://github.com/<owner>/<repo>/pull/<number> "
             "or <owner>/<repo>#<number>"
-        )
-    slug, number = m[1], int(m[2])
+        ) from None
     return slug, number, f"https://github.com/{slug}/pull/{number}"
 
 

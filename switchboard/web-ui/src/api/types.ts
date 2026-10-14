@@ -114,3 +114,8 @@ export type Approvals = Schemas["ApprovalsOut"];
 export type InboxItem = Schemas["InboxItemOut"];
 export type InboxItems = Schemas["InboxItemsOut"];
 // end repolish Task 15
+
+// P2 Task 4: the PR watcher
+export type PrWatch = Schemas["PrWatchOut"];
+export type PrWatchLine = Schemas["PrWatchLineOut"];
+// end P2 Task 4

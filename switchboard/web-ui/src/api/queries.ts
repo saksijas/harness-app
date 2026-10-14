@@ -613,3 +613,32 @@ export const useTaskReport = (taskId: string) =>
     enabled: taskId !== "",
   });
 // end P1 Task 10
+
+// P2 Task 4: PR watches. A watch's own events are not on the live stream, so
+// the list refreshes every 30 s and after each action.
+export const prWatchKeys = { all: ["pr-watches"] as const };
+
+export const usePrWatches = () =>
+  useQuery({
+    queryKey: prWatchKeys.all,
+    queryFn: () => unwrap(api.GET("/api/pr-watches")),
+    refetchInterval: 30_000,
+  });
+
+/** stop, rewatch or check; the list and the task cards refresh. */
+export const usePrWatchAction = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, verb }: { id: string; verb: "stop" | "rewatch" | "check" }) =>
+      unwrap(
+        api.POST(`/api/pr-watches/{watch_id}/${verb}` as "/api/pr-watches/{watch_id}/stop", {
+          params: { path: { watch_id: id } },
+        }),
+      ),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: prWatchKeys.all });
+      void client.invalidateQueries({ queryKey: keys.tasks });
+    },
+  });
+};
+// end P2 Task 4
