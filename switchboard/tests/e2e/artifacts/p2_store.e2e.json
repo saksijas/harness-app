@@ -89,6 +89,12 @@
     "step": "3 stopped then started again: a new id"
   },
   {
+    "notices": [
+      "watch test notice"
+    ],
+    "step": "4 notices() reads what send_notice sends"
+  },
+  {
     "events": [
       {
         "data": "{\"number\": 7, \"origin\": \"manual\", \"slug\": \"o/app\", \"task_id\": null}",
@@ -106,10 +112,10 @@
         "watch": "pw2"
       }
     ],
-    "step": "4 events"
+    "step": "5 events"
   },
   {
     "field": "poll_seconds",
-    "step": "5 bad config names the field"
+    "step": "6 bad config names the field"
   }
 ]

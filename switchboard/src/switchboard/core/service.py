@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal  # P2 Task 2
 from urllib.parse import urlsplit
 
+from switchboard.config import PrWatchSettings  # P2 Task 2
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
     MESSAGE_DIRECTIONS,
@@ -1222,7 +1223,7 @@ class Core:
         url: str,
         task_id: str | None,
         origin: Literal["delivery", "manual"],
-        settings: Any,
+        settings: PrWatchSettings,
     ) -> tuple[WatchRow, bool]:
         with self.tx():
             return prwatch_store.start_watch_tx(

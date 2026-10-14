@@ -60,14 +60,18 @@ class P2World(M4RWorld):
         self.clock.advance(timedelta(minutes=minutes))
 
     def notices(self) -> list[str]:
-        """The text of every operator notice sent so far (Telegram)."""
+        """The text of every operator notice since the world's start: the
+        messages `send_notice` records (kind 'notice', either direction)."""
         rows = self.call(
             lambda: self.core.conn.execute(
-                "SELECT text FROM messages WHERE direction = 'core_to_user'"
-                " AND channel = 'telegram' AND question_id IS NULL ORDER BY rowid"
+                "SELECT text FROM messages WHERE kind = 'notice' ORDER BY rowid"
             ).fetchall()
         )
         return [r["text"] for r in rows]
+
+    def send_notice(self, text: str) -> None:
+        """A notice through the daemon's real `send_notice` path."""
+        self.call(self.app.state.send_notice, text)
 
     def watch_rows(self) -> list[dict]:
         rows = self.call(

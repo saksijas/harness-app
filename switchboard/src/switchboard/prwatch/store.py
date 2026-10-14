@@ -8,6 +8,7 @@ from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
+from switchboard.config import PrWatchSettings
 from switchboard.core.store import iso, new_id
 
 StopReason = Literal["merged", "closed", "operator", "timeout"]
@@ -117,7 +118,7 @@ def start_watch_tx(
     task_id: str | None,
     origin: Literal["delivery", "manual"],
     now: datetime,
-    settings: Any,
+    settings: PrWatchSettings,
 ) -> tuple[WatchRow, bool]:
     """The live watch of this PR, or a new one (`True`): due now, with a
     deadline `settings.deadline_days` out."""

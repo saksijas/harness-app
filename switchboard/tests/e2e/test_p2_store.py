@@ -54,7 +54,12 @@ def test_watch_rows_and_dedupe(tmp_path, monkeypatch):
         assert [r["state"] for r in rows] == ["stopped", "watching"]
         w.record("3 stopped then started again: a new id", rows=rows)
 
-        w.record("4 events", events=w.watch_events())
+        assert w.notices() == []
+        w.send_notice("watch test notice")
+        assert w.notices() == ["watch test notice"]
+        w.record("4 notices() reads what send_notice sends", notices=w.notices())
+
+        w.record("5 events", events=w.watch_events())
     finally:
         w.stop()
 
@@ -62,5 +67,5 @@ def test_watch_rows_and_dedupe(tmp_path, monkeypatch):
     with pytest.raises(ValidationError) as err:
         load_config(w.cfg)
     assert "poll_seconds" in str(err.value)
-    w.record("5 bad config names the field", field="poll_seconds")
+    w.record("6 bad config names the field", field="poll_seconds")
     w.write_artifact(ARTIFACT)
