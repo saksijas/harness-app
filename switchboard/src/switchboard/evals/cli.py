@@ -83,6 +83,18 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     rn.add_argument("--yes", action="store_true", help="spend the quota")
     rn.add_argument("--resume", metavar="RUN", help="finish a run that stopped")
     # end P3 Task 5
+    # P3 Task 6: eval report | list | cite
+    rp = cmds.add_parser("report", help="compare a run with an earlier one")
+    rp.add_argument("run")
+    rp.add_argument(
+        "--against", metavar="RUN|last", default="last",
+        help="the baseline run (default: the last finished run on the same split)",
+    )  # fmt: skip
+    cmds.add_parser("list", help="the finished eval runs")
+    ct = cmds.add_parser("cite", help="print the Eval delta block for a PR")
+    ct.add_argument("run")
+    ct.add_argument("--against", metavar="RUN|last", default="last")
+    # end P3 Task 6
     for p in cmds.choices.values():
         add_config_argument(p)
 
@@ -102,6 +114,10 @@ def run(args: argparse.Namespace, config: Config) -> int:
     # end P3 Task 2
     if args.eval_command == "run":  # P3 Task 5
         return _run(args, config)
+    if args.eval_command in ("report", "list", "cite"):  # P3 Task 6
+        from switchboard.evals import compare_cli
+
+        return compare_cli.run(args, eval_dir(config))
     return 2
 
 
