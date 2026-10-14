@@ -67,8 +67,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
 
   // 1. The dashboard opens on the inbox; the API needs the Tailscale header.
   await page.goto("/app/inbox"); // repolish Task 5
-  await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
-  await expect(page.getByText("You're all caught up.")).toBeVisible(); // repolish Task 15
+  await expect(page.getByRole("heading", { name: "Home", level: 1 }) /* P2e Task 5 */).toBeVisible();
+  await expect(page.getByText("Nothing needs you.")).toBeVisible(); // repolish Task 15; P2e Task 5
   const me = await (await page.request.get("/api/me")).json();
   const outsider = await request.get("/api/overview", {
     headers: { "Tailscale-User-Login": "someone@example.com" },
@@ -78,9 +78,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     path: new URL(page.url()).pathname,
     nav: await page.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts(),
     // repolish Task 15: one list (Failures are "stuck" rows under Needs you)
-    zero_state: await page.locator(".inbox-empty").innerText(),
+    zero_state: await page.locator(".empty-state").first().innerText(), // P2e Task 5: Home's empty state
     needs_you: await group(page, "Needs you"),
-    ready_to_review: await group(page, "Ready to review"),
+    ready_to_review: await group(page, "Ready") /* P2e Task 5 */,
     // end repolish Task 15
     me,
     api_as_someone_else: outsider.status(),
@@ -88,6 +88,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
 
   // 2. A task is created and started from the New task form.
   await page.goto("/app/tasks/new"); // repolish Task 4
+  await page.getByRole("radio", { name: "Just make the change" }).check(); // P2e Task 5: Deliver is the default
   await page.getByLabel("Title").fill("Fix the README");
   await page.getByLabel("What should the agent do?").fill("Add a Usage section.");
   await page.getByRole("button", { name: "Start now" }).click();
@@ -128,7 +129,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     kind: "permission",
     body: { tool: "Bash", input: { command: "git push" }, title: "Claude wants to run git push" },
   });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
   const needsYou = page.getByRole("region", { name: "Needs you" });
   // repolish Task 15: the row's title is the server's plain sentence, never the command
   const askRow = needsYou.getByRole("listitem").filter({ hasText: "Builder wants to run a command" });
@@ -138,8 +139,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // The nav count comes from the overview, the group from the inbox query.
   const questionsLink = page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: /^Inbox/ });
-  await expect(questionsLink).toHaveText("Inbox1");
+    .getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */;
+  await expect(questionsLink).toHaveText("Home1"); // P2e Task 5
   steps.push({
     step: "4 the agent's question waits under Needs you",
     question_id: asked.question_id,
@@ -162,7 +163,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await page.keyboard.press("a");
   const received = await control(page.request, "/_test/agent/answer");
   await questionsLink.click();
-  await expect(page.getByText("You're all caught up.")).toBeVisible();
+  await expect(page.getByText("Nothing needs you.")).toBeVisible(); // P2e Task 5
   // end repolish Task 15
   const question = await (await page.request.get(`/api/questions/${asked.question_id}`)).json();
   steps.push({
@@ -185,15 +186,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   // repolish Task 15: the idle run is a "finished its turn" row naming its task
-  const ready = page.getByRole("region", { name: "Ready to review" });
+  const ready = page.getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */);
   const finished = ready.getByRole("listitem").filter({ hasText: "Fix the README" });
   await expect(finished.getByRole("link", { name: "Builder finished its turn" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Needs you" }).locator("li.inbox-row")).toHaveCount(0); // P2e Task 5: Home always has the section
   const inboxGroups = {
     needs_you: await group(page, "Needs you"),
-    ready_to_review: await group(page, "Ready to review"),
+    ready_to_review: await group(page, "Ready") /* P2e Task 5 */,
   };
   await finished.getByRole("link", { name: "Builder finished its turn" }).click();
   // end repolish Task 15
@@ -236,7 +237,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     });
     expect(created.status()).toBe(201);
   }
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
+  // P2e Task 5: the queue is "Up next" under Moving on Tasks (folded on a phone)
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Tasks/ }).click();
+  await page.getByRole("button", { name: /^Moving/ }).click();
   const queue = page.getByRole("list", { name: "Queue" });
   await expect(queue.getByRole("link")).toHaveText(["Bump the version", "Tag the release"]);
   // The list moves at once (optimistic); the server's answer is awaited too.
@@ -275,9 +278,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     const width = page.viewportSize()?.width ?? 0;
     return box !== null && box.x >= 0 && box.x + box.width <= width;
   };
-  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   await page
-    .getByRole("region", { name: "Ready to review" }) // repolish Task 15
+    .getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */) // repolish Task 15
     .getByRole("link", { name: "Builder finished its turn" })
     .click();
   // repolish Task 11: the run's setup lives under its Details disclosure.
@@ -298,20 +301,21 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByRole("list", { name: "Personas" }).getByRole("listitem").first()).toBeVisible();
   const personasOverflow = await overflow();
   expect(personasOverflow, "the Personas page is wider than the phone").toBeLessThanOrEqual(0);
-  const inboxOnScreen = await onScreen("Inbox");
-  expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
+  const inboxOnScreen = await onScreen(/^Home/); // P2e Task 5: the Inbox is Home
+  expect(inboxOnScreen, "Home scrolled out of the nav").toBe(true);
   await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
   await page.goto("/app/tasks/new"); // repolish Task 4
   await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
   // One control per label: a select wrapped in its label once matched
   // getByLabel("Mode") twice ("Default for this mode" is a Persona option).
-  await expect(page.getByLabel("Mode")).toHaveCount(1);
+  await expect(page.getByRole("group", { name: "Mode" })).toHaveCount(1); // P2e Task 5: a segmented choice
+  await page.getByRole("radio", { name: "Just make the change" }).check(); // P2e Task 5: one Persona select
   await expect(page.getByLabel("Persona")).toHaveCount(1);
   const newTaskOverflow = await overflow();
   expect(newTaskOverflow, "New task is wider than the phone").toBeLessThanOrEqual(0);
   // M4b Task 16: Review stack swaps in the PR-link request; long links and
   // the order preview wrap instead of widening the phone.
-  await page.getByLabel("Mode").selectOption("review_stack");
+  await page.getByRole("radio", { name: "Review a stack" }).check(); // P2e Task 5: a segmented choice
   const links = page.getByLabel("Pull request links, bottom of the stack first");
   await links.fill(
     [11, 12, 13]
@@ -453,7 +457,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(
-        ["Chat", "Inbox", "Agents", "Settings"].map(
+        ["Home", "Tasks", "Chat", "Settings"].map( // P2e Task 5
           async (name) => [name, await onScreen(new RegExp(`^${name}`))],
         ),
       ),

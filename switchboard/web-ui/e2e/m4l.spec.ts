@@ -131,8 +131,8 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
 
   // 2. Ana labels an issue assigned to the operator; a poll puts it under
   //    "Needs you" live (no reload), waiting for Start.
-  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  await expect(page.getByRole("heading", { name: "Home", level: 1 }) /* P2e Task 5 */).toBeVisible();
   const issue = await control(page.request, "/_test/linear/issue", {
     title: TITLE,
     labelled_by: "ana",
@@ -179,7 +179,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   });
   const gateState = await control(page.request, "/_test/agent/finish", {});
   await closeDetails(page); // P2e Task 4
-  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
   const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
   await expect(gateLink).toBeVisible();
   // Started: the issue left the Linear list.
@@ -275,14 +275,17 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   // 6. repolish Task 15: the inbox lists the delivery under "Ready to review"
   //    (Review opens the task page and its PR link); nothing from Linear waits.
   await closeDetails(page); // P2e Task 4
-  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Ready to review" });
-  const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  const delivered = page.getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */);
+  // P2e Task 5: a watched PR is a ready row: its task, then the PR row
+  const deliveryRow = delivered.locator("li.ready-row");
   await expect(deliveryRow).toHaveCount(1);
-  await expect(needsYou).toHaveCount(0);
+  await expect(needsYou.locator("li.inbox-row")).toHaveCount(0); // P2e Task 5
   await checkPage(page, "inbox delivered", pages);
-  const readyTitles = await delivered.locator(".inbox-title").allInnerTexts();
-  await deliveryRow.getByRole("link", { name: "Review" }).click();
+  const readyTitles = await delivered.locator(".inbox-title, .ready-row > .task-row-title").allInnerTexts(); // P2e Task 5
+  await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.click();
+  await page.waitForURL(/\/app\/tasks\/t_/); // P2e Task 5: Home's h1 must not stand in for the task page's
+  await page.getByRole("button", { name: "Details", exact: true }).or(page.getByRole("region", { name: "Details" })).first().waitFor();
   await expect((await openSteps(page)).getByRole("link", { name: "PR #1" })).toBeVisible(); // P2e Task 4
   steps.push({
     step: "6 the inbox lists the PR under Ready to review; Review opens it",

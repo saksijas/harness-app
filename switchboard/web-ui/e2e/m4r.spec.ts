@@ -155,7 +155,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   //    Needs you as one "stuck" row (failures are stuck rows there).
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
-  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   const failures = page.getByRole("region", { name: "Needs you" });
   const stuckRows = failures.locator('li[data-key^="stuck:"]');
   await expect(stuckRows).toHaveCount(1);
@@ -224,7 +224,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   // 6. The token cap: the cap card, Extend by 50%.
   const capped = await control(page.request, "/_test/cap", {});
   // repolish Task 15: the cap question is the one stuck row in Needs you
-  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   await expect(stuckRows).toHaveCount(1);
   const capLink = stuckRows.getByRole("link", { name: "Over its budget" }); // fix round 1: named again
   await expect(capLink).toBeVisible();

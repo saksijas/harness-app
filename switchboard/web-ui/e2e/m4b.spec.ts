@@ -100,7 +100,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   //    refused with the reason and the suggested order, which only rewrites
   //    the links.
   await page.goto("/app/tasks/new");
-  await page.getByLabel("Mode").selectOption("review_stack");
+  await page.getByRole("radio", { name: "Review a stack" }).check(); // P2e Task 5: a segmented choice
   const links = page.getByLabel("Pull request links, bottom of the stack first");
   await links.fill([prUrl(12), prUrl(11), prUrl(13)].join("\n"));
   const order = page.getByLabel("Order");
@@ -193,9 +193,9 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   const exportText = await exported.inputValue();
   await head.getByRole("button", { name: "Export" }).click();
   // repolish Task 15: the one Inbox list; the review is a row under "Ready to review"
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   const reviewRow = page
-    .getByRole("region", { name: "Ready to review" })
+    .getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */)
     .getByRole("listitem")
     .filter({ hasText: "octo/app #11, #12, #13" });
   const ready = reviewRow.getByRole("link", { name: "Stack review finished" });

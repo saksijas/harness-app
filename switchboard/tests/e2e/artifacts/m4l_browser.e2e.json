@@ -150,7 +150,7 @@
   },
   {
     "ready_to_review": [
-      "PR ready: Queueing a locked task\u2026"
+      "Queueing a locked task\u2026"
     ],
     "step": "6 the inbox lists the PR under Ready to review; Review opens it"
   },

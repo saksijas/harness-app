@@ -156,7 +156,8 @@ const noAgo = (text: string) =>
 // repolish Task 15: one Inbox list; an empty section is not drawn.
 /** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
-  return page.getByRole("region", { name }).locator(".inbox-title").allInnerTexts();
+  // P2e Task 5: Home's Ready lists a watched PR as a ready row (the task title)
+  return page.getByRole("region", { name }).locator(".inbox-title, .ready-row > .task-row-title").allInnerTexts();
 }
 // end repolish Task 15
 
@@ -181,7 +182,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
 
   // 1. The operator asks for the work in the dashboard chat; the scripted
   //    model calls create_delivery and answers; the plan step starts.
-  await page.goto("/app/");
+  await page.goto("/app/chat"); // P2e Task 5: Chat moved to /chat
   await expect(page.getByRole("heading", { name: "Orchestrator" })).toBeVisible();
   await page.getByLabel("Message to the orchestrator").fill(REQUEST);
   await page.getByRole("button", { name: "Send" }).click();
@@ -198,8 +199,8 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
 
   // 2. The planner hands in plan v1 (HTML in its text); the gate waits under
   //    "Needs you" live.
-  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  await expect(page.getByRole("heading", { name: "Home", level: 1 }) /* P2e Task 5 */).toBeVisible();
   await control(page.request, "/_test/agent/plan", {
     md: PLAN_MD,
     summary: `Answer 409 when a locked task is queued. ${IMG("plan-summary")}`,
@@ -480,21 +481,24 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   //    (one row; no idle runs or stack reviews here); Review opens the task
   //    page, which carries the PR link.
   await closeDetails(page); // P2e Task 4
-  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Ready to review" });
-  const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  const delivered = page.getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */);
+  // P2e Task 5: a watched PR is a ready row: its task, then the PR row
+  const deliveryRow = delivered.locator("li.ready-row");
   await expect(deliveryRow).toHaveCount(1);
   // The sections read only once the inbox has loaded (a "Loading…" line is not a fact).
   await expect(page.getByText("Loading…")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Needs you" }).locator("li.inbox-row")).toHaveCount(0); // P2e Task 5
   await checkPage(page, "inbox delivered", pages);
   // fix round 1: the row's detail carries the PR's state again
-  await expect(deliveryRow.getByText(/ready for review/)).toBeVisible();
-  const deliveryHref = await deliveryRow.getByRole("link", { name: "Review" }).getAttribute("href");
-  const readyTitles = await group(page, "Ready to review");
+  await expect(deliveryRow.getByTestId("pr-row")).toContainText("Open"); // P2e Task 5: the PR row says its state
+  const deliveryHref = await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.getAttribute("href");
+  const readyTitles = await group(page, "Ready") /* P2e Task 5 */;
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox
-  const prLine = noAgo(await deliveryRow.locator(".inbox-detail").innerText());
-  await deliveryRow.getByRole("link", { name: "Review" }).click();
+  const prLine = noAgo((await deliveryRow.getByTestId("pr-row").innerText()).replace(/\s+/g, " ").trim()) /* P2e Task 5 */;
+  await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.click();
+  await page.waitForURL(/\/app\/tasks\/t_/); // P2e Task 5: Home's h1 must not stand in for the task page's
+  await page.getByRole("button", { name: "Details", exact: true }).or(page.getByRole("region", { name: "Details" })).first().waitFor();
   await openSteps(page); // P2e Task 4
   const prLink = rail.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();
