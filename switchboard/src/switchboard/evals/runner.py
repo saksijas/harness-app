@@ -10,9 +10,10 @@ One attempt (a task, one repeat):
    `defaults.budget`, then the task's `budget`);
 2. the brief admitted (`answers.brief_for`: the brief only, R8); until the
    workflow is terminal, `EvalOperator` answers by the policy;
-3. the metrics (draft §3.3) read from the eval database's rows, never from
-   agent text; R9 contamination from its run events and the instance's
-   tool-call log;
+3. the metrics (draft §3.3, `metrics.py`) read from the eval database's
+   rows, never from agent text; R9 contamination (`contamination.py`) from
+   the instance's tool-call log (resolved paths) and its run events
+   (literal);
 4. the instance closed, then `score.score` from the capture (or the clone)
    in the offline sandbox; the row appended to `results.jsonl`.
 
@@ -24,27 +25,32 @@ never lease from one `eval_port_range` at once.
 
 Caps: the per-task budget is the eval daemon's own budget, so a task over
 it stops at the cap question, which the policy cancels:
-`not_delivered:cap`. `--max-usd` (default 20.00) is checked before each
-attempt against the spend recorded so far (the rows' `cost_usd`, which the
-eval databases' `task_budgets` recorded); once reached, every remaining
-attempt gets a `not_run` row and the run ends. A crashed attempt's recorded
-spend is kept in `run.json` and reported, but not counted toward
-`--max-usd`, so `--resume` gives the results an uninterrupted run gives (a
-crash costs at most one more per-task budget).
+`not_delivered:cap`. At plan time each task's cost cap is clamped to
+`--max-usd` (default 20.00), so one attempt alone cannot spend past it (a
+static clamp: the fingerprint's budget part does not move during a run).
+`--max-usd` is checked before each attempt against the spend recorded so
+far: the rows' `cost_usd` and what crashed attempts' databases recorded
+(both from `task_budgets` rows). Once reached, every remaining attempt gets
+a `not_run` row and the run ends; `--resume` refuses a run already there.
+
+Server mode is refused before anything is printed or written (R5), and so
+is an `eval_dir` whose state dirs `state_dir_problem` refuses. An eval
+instance that fails to start gives an `infra` row, not a crash.
 
 Contamination (R9), the choice: the eval state dir stays under `eval_dir`
-(by default inside the live state dir), and the match **excludes the
-attempt's own state dir prefix explicitly**: a reference to it is masked
-before the `eval_forbidden_paths` entries are matched. Anything else under
-the live state dir (another run's results, the live db) still matches. A
-contaminated attempt keeps its row with `counted: false`.
+(by default inside the live state dir), and the attempt's **own state dir
+is exempted explicitly**, after the forbidden test, on resolved paths (see
+`contamination.py`). Anything else under the live state dir (another run's
+results, the live db) is still forbidden. A contaminated attempt keeps its
+row with `counted: false`.
 
 `--resume RUN` finishes a run that stopped (a crash, a closed laptop): the
 attempts with a row are kept; an attempt whose state dir exists without a
 row crashed, so its dir is moved aside to `<attempt>.crashed-<n>` (kept,
-its recorded spend reported) and the attempt runs again from scratch.
-The options come from `run.json`; the fingerprint must still match (else
-it refuses).
+its recorded spend counted) and the attempt runs again from scratch; an
+attempt that crashed twice is recorded `infra` instead of a third try. The
+options come from `run.json`; the fingerprint must still match (else it
+refuses).
 
 Ways a run could lie or overspend, written down before the code:
 1. an attempt starting without `--yes`: the plan is printed and nothing is
@@ -61,7 +67,11 @@ Ways a run could lie or overspend, written down before the code:
    (review evals are Task 7's);
 7. an attempt that never ends (a question kind the policy has no answer
    for): the policy raises, and the attempt is recorded `infra` with the
-   reason instead of hanging.
+   reason instead of hanging;
+8. one attempt spending past `--max-usd` (a per-task cap above it): the cap
+   is clamped at plan time;
+9. a crash loop spending without bound: crashed spend counts, and a second
+   crash of one attempt ends it as `infra`.
 """
 
 import asyncio
@@ -69,7 +79,6 @@ import contextlib
 import fcntl
 import json
 import os
-import re
 import secrets
 import shlex
 import sqlite3
@@ -82,22 +91,40 @@ from pathlib import Path
 from typing import Any
 
 from switchboard.config import BudgetSettings, Config, ValidationConfig
-from switchboard.evals import answers, fingerprint, freeze, ledger, mirror, score
+from switchboard.evals import (
+    answers,
+    contamination,
+    fingerprint,
+    freeze,
+    ledger,
+    mirror,
+    score,
+)
 from switchboard.evals import capture as capture_mod
-from switchboard.evals.instance import EvalInstance, eval_forbidden_paths
+from switchboard.evals.instance import (
+    LAPTOP_ONLY,
+    EvalInstance,
+    eval_forbidden_paths,
+    state_dir_problem,
+)
+from switchboard.evals.metrics import (
+    metrics,
+    persona_snapshots,
+    run_cwds,
+    spend_of_db,
+)
 from switchboard.evals.taskset import EvalSet, SetError, Task, check, load_set
 
 SPLITS = ("dev", "held_out", "all")
 DEFAULT_MAX_USD = 20.0
 POLL_SECONDS = 2.0
 LOCK = "run.lock"
-OWN = "<eval-state>"
+CRASH_LIMIT = 2  # an attempt that crashed this often is recorded infra
 BUDGET_KEYS = {
     "max_usd": "max_task_cost_usd",
     "max_minutes": "max_task_minutes",
     "max_tokens": "max_task_tokens",
 }
-ROLE_MODES = {"plan": "plan", "build": "code", "review": "review"}
 
 
 class RunRefused(Exception):
@@ -203,8 +230,10 @@ class Plan:
     eval_dir: Path
     es: EvalSet
     attempts: list[Attempt]
+    left: list[Attempt]  # the attempts with no row yet
     budgets: dict[str, BudgetSettings]
     default_budget: BudgetSettings
+    task_locks: dict[str, str | None]  # R10, from the tasks themselves
     options: RunOptions
     run_id: str | None  # set when resuming
     lines: list[str]
@@ -224,6 +253,15 @@ def _budget(base: BudgetSettings, *layers: dict[str, Any] | None) -> BudgetSetti
         return BudgetSettings.model_validate(data)
     except ValueError as exc:
         raise RunRefused(f"the eval budget is not valid: {exc}") from exc
+
+
+def _clamp(b: BudgetSettings, max_usd: float) -> BudgetSettings:
+    """The task's cost cap no higher than `--max-usd` (0 is "off", so it
+    becomes `--max-usd` too)."""
+    cap = b.max_task_cost_usd
+    if cap <= 0 or cap > max_usd:
+        return b.model_copy(update={"max_task_cost_usd": max_usd})
+    return b
 
 
 def _select(es: EvalSet, opts: RunOptions) -> list[Task]:
@@ -252,9 +290,33 @@ def _median(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
-def estimate(eval_dir: Path, n: int) -> str:
-    """`n` times the last finished run's medians (cost, wall minutes)."""
-    last = ledger.last_finished_run(eval_dir)
+def _last_run(eval_dir: Path, set_path: Path | None, split: str | None) -> str | None:
+    """The last finished run on the same set and split, else the last
+    finished run."""
+    finished = [
+        r["run_id"]
+        for r in ledger.ledger_rows(eval_dir)
+        if r.get("event") == "finished"
+    ]
+    want = (str(Path(set_path).resolve()) if set_path else None, split)
+    for run_id in reversed(finished):
+        try:
+            o = ledger.read_json(ledger.run_dir(eval_dir, run_id) / ledger.RUN_JSON)[
+                "options"
+            ]
+        except (OSError, ValueError, KeyError):
+            continue
+        if (o.get("set_path"), o.get("split")) == want:
+            return run_id
+    return finished[-1] if finished else None
+
+
+def estimate(
+    eval_dir: Path, n: int, set_path: Path | None = None, split: str | None = None
+) -> str:
+    """`n` times the medians (cost, wall minutes) of the last finished run,
+    preferring one on the same set and split."""
+    last = _last_run(eval_dir, set_path, split)
     if last is None:
         return "no earlier run to estimate from"
     rows = [
@@ -280,9 +342,45 @@ def _check_set(es: EvalSet, config: Config, eval_dir: Path) -> None:
         raise RunRefused(f"the set fails eval check: {problems[0]}{more}")
 
 
+def _laptop_and_paths(config: Config, eval_dir: Path) -> None:
+    """R5 and the state-dir rule, before anything is printed or written."""
+    s = config.settings
+    if s.worker_user or s.codex_worker_user:
+        raise RunRefused(f"{LAPTOP_ONLY} (worker_user is set)")
+    probe = eval_dir / ledger.RUNS / "_" / ledger.INSTANCE / "_"
+    if problem := state_dir_problem(config, probe):
+        raise RunRefused(f"eval_dir {eval_dir}: {problem}")
+
+
+def _locks(tasks: list[Task], config: Config) -> dict[str, str | None]:
+    out = {}
+    for t in tasks:
+        try:
+            out[t.id] = score.task_lock_sha256(t, config.repo(t.spec.repo).path)
+        except Exception as exc:  # a git failure reading the start tree
+            raise RunRefused(f"{t.id}: its lockfiles cannot be read: {exc}") from exc
+    return out
+
+
+def _resume_spend(eval_dir: Path, run_id: str, done: set[str]) -> float:
+    """Rows' spend, crashed attempts' spend, and what a leftover attempt
+    dir (a crash not yet moved aside) recorded."""
+    rdir = ledger.run_dir(eval_dir, run_id)
+    rows = ledger.read_jsonl(rdir / ledger.RESULTS)
+    stored = ledger.read_json(rdir / ledger.RUN_JSON)
+    total = sum(float(r.get("cost_usd") or 0.0) for r in rows)
+    total += sum(float(c.get("spend_usd") or 0.0) for c in stored.get("crashed", []))
+    inst = rdir / ledger.INSTANCE
+    for a in stored.get("attempts", []):
+        if a not in done and (inst / a).is_dir():
+            total += spend_of_db(inst / a / "sb.db")
+    return round(total, 6)
+
+
 def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
     """What `eval run` would do, and the lines it prints first. Writes
     nothing."""
+    _laptop_and_paths(config, eval_dir)
     run_id = None
     if opts.resume is not None:
         run_id = opts.resume
@@ -310,9 +408,14 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         raise RunRefused(str(exc)) from exc
     _check_set(es, config, eval_dir)
     tasks = _select(es, opts)
-    default = _budget(config.settings.budget, es.spec.defaults.get("budget"))
+    default = _clamp(
+        _budget(config.settings.budget, es.spec.defaults.get("budget")),
+        opts.max_usd,
+    )
     budgets = {
-        t.id: _budget(default, t.spec.budget) if t.spec.budget else default
+        t.id: _clamp(_budget(default, t.spec.budget), opts.max_usd)
+        if t.spec.budget
+        else default
         for t in tasks
     }
     attempts = _attempts(tasks, opts.repeat)
@@ -325,13 +428,20 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
             )
         }
     left = [a for a in attempts if a.id not in done]
+    if run_id is not None:
+        spent = _resume_spend(eval_dir, run_id, done)
+        if spent >= opts.max_usd:
+            raise RunRefused(
+                f"--max-usd {opts.max_usd:.2f} reached (spent {spent:.2f}, crashed "
+                f"attempts included); run {run_id} cannot spend more"
+            )
     reviews = sum(1 for t in es.tasks if t.spec.kind == "review")
     lines = [
         f"eval run{' --resume ' + run_id if run_id else ''}: {len(left)} attempts "
         f"({len(tasks)} tasks x {opts.repeat}, split {opts.split}"
         + (f", {len(done)} done already" if done else "")
         + f"), --max-usd {opts.max_usd:.2f}",
-        estimate(eval_dir, len(left)),
+        estimate(eval_dir, len(left), opts.set_path, opts.split),
     ]
     if reviews:
         lines.append(f"note: {reviews} review tasks are not run by eval run")
@@ -340,7 +450,10 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
             f"note: --parallel {opts.parallel}: attempts run one at a time "
             "(one eval instance per process)"
         )
-    return Plan(eval_dir, es, attempts, budgets, default, opts, run_id, lines)
+    locks = _locks(tasks, config)
+    return Plan(
+        eval_dir, es, attempts, left, budgets, default, locks, opts, run_id, lines
+    )
 
 
 # --- the live daemon -------------------------------------------------------------
@@ -378,28 +491,7 @@ def _run_lock(eval_dir: Path) -> Iterator[None]:
         yield
 
 
-# --- contamination (R9) ----------------------------------------------------------
-
-
-def _path_pattern(path: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w.-])" + re.escape(path.rstrip("/")) + r"(?![\w.-])")
-
-
-def contamination(
-    texts: list[tuple[str, str]], forbidden: list[Path], own: list[Path]
-) -> list[dict[str, str]]:
-    """Each (where, forbidden path) a text names, once. References to the
-    attempt's own state dir (`own`) are masked first."""
-    masks = [_path_pattern(str(p)) for p in sorted(own, key=lambda p: -len(str(p)))]
-    pats = [(str(p), _path_pattern(str(p))) for p in forbidden]
-    found: dict[tuple[str, str], None] = {}
-    for where, text in texts:
-        for m in masks:
-            text = m.sub(OWN, text)
-        for path, pat in pats:
-            if pat.search(text):
-                found[(where, path)] = None
-    return [{"where": w, "path": p} for w, p in found]
+# --- the tool-call log (R9) ---------------------------------------------------
 
 
 class ToolLog:
@@ -418,123 +510,11 @@ class ToolLog:
             {"run_id": run_id, "tool": tool, "input": tool_input},
             sort_keys=True,
             default=str,
+            ensure_ascii=False,
         )
         with open(self._path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
         await self._inner.tool_use(run_id, tool, tool_input)
-
-
-# --- metrics (draft §3.3), from the eval database's rows ------------------------------
-
-
-def _iso(text: str) -> datetime:
-    return datetime.fromisoformat(text.replace("Z", "+00:00"))
-
-
-def _minutes(a: str, b: str) -> float:
-    return round((_iso(b) - _iso(a)).total_seconds() / 60, 2)
-
-
-def _rows(core: Any, sql: str, *args: Any) -> list[sqlite3.Row]:
-    return core.conn.execute(sql, args).fetchall()
-
-
-def metrics(core: Any, wf_id: str, budget: BudgetSettings) -> dict[str, Any]:
-    from switchboard.core import usage
-    from switchboard.workflow import records
-
-    wf = records.get_workflow(core, wf_id)
-    steps = records.steps_of(core, wf_id)
-    purposes = [(s.kind, s.purpose) for s in steps]
-    runs = _rows(
-        core,
-        "SELECT * FROM runs WHERE task_id = ? ORDER BY created_at, rowid",
-        wf.task_id,
-    )
-    models = set()
-    for r in runs:
-        try:
-            snap = json.loads(r["persona_json"] or "{}")
-        except ValueError:
-            snap = {}
-        models.add(snap.get("model") or "default")
-    verdicts = _rows(
-        core,
-        "SELECT v.verdict, v.status FROM verdicts v JOIN candidates c"
-        " ON c.id = v.candidate_id WHERE c.workflow_id = ?"
-        " ORDER BY v.created_at, v.rowid",
-        wf_id,
-    )
-    waits = 0.0
-    opened: dict[str, str] = {}
-    for e in _rows(
-        core,
-        "SELECT data_json, at FROM events WHERE subject_type = 'workflow'"
-        " AND subject_id = ? AND kind = 'step.state' ORDER BY id",
-        wf_id,
-    ):
-        data = json.loads(e["data_json"] or "{}")
-        sid = data.get("step_id")
-        if sid in opened:
-            waits += _minutes(opened.pop(sid), e["at"])
-        if data.get("to") == "waiting_capacity":
-            opened[sid] = e["at"]
-    stalls = _rows(core, "SELECT count(*) FROM stalls WHERE task_id = ?", wf.task_id)
-    b = usage.budget(core, wf.task_id, budget)
-    return {
-        "workflow_id": wf_id,
-        "workflow_status": wf.status,
-        "review_verdict": (
-            {"verdict": verdicts[-1]["verdict"], "status": verdicts[-1]["status"]}
-            if verdicts
-            else None
-        ),
-        "cycles_used": wf.cycles_used,
-        "fixups": sum(1 for _, p in purposes if p == "fixup"),
-        "rebuilds": wf.rebuilds_used,
-        "plan_revisions": sum(
-            1 for k, p in purposes if k == "plan" and p == "revision"
-        ),
-        "restarts": sum(1 for _, p in purposes if p == "restart"),
-        "stalls": int(stalls[0][0]),
-        "agent_minutes": round(b.minutes, 2),
-        "wall_minutes": _minutes(wf.created_at, wf.updated_at),
-        "capacity_wait_minutes": round(waits, 2),
-        "tokens": b.tokens,
-        "cost_usd": round(b.cost_usd, 6),
-        "cost_complete": b.cost_complete,
-        "models": sorted(models),
-        "runtimes": sorted({r["runtime"] for r in runs}),
-        "accounts": sorted({r["account"] for r in runs if r["account"]}),
-    }
-
-
-def _persona_snapshots(core: Any, manager: Any) -> dict[str, str]:
-    from switchboard.core import persona_resolve
-    from switchboard.workflow import intake
-
-    ids, _ = intake.resolve_personas(core, manager, intake.DeliveryPersonas())
-    return {
-        role: persona_resolve.snapshot_for_persona(core, ids[role], mode).to_json()
-        for role, mode in ROLE_MODES.items()
-    }
-
-
-def _spend_of_db(db: Path) -> float:
-    """What a crashed attempt's database recorded as spent."""
-    if not db.exists():
-        return 0.0
-    try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        try:
-            row = conn.execute(
-                "SELECT COALESCE(SUM(cost_usd), 0) FROM task_budgets"
-            ).fetchone()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return 0.0
-    return float(row[0])
 
 
 def validation_of(task: Task) -> ValidationConfig:
@@ -582,16 +562,19 @@ class EvalRun:
             },
             created_at=self._now(),
             tool_versions=dict(score._tool_versions()),
+            task_locks=self.plan.task_locks,
             versions=self.b.versions,
             package=self.b.package,
         )
 
     @staticmethod
     def _static(fp: dict[str, Any]) -> dict[str, Any]:
+        """What a resume must match: the comparison key and the checkout
+        (R20), without the parts only attempts fill."""
         key = fingerprint.comparison_key(fp)
+        key["checkout"] = fp.get("checkout")
         key["prompts_digest"] = {**key["prompts_digest"], "personas": None}
         key["runtimes"] = {**key["runtimes"], "models": {}}
-        key["warm"] = {**key["warm"], "tasks": {}}
         return key
 
     def _save(self) -> None:
@@ -635,18 +618,20 @@ class EvalRun:
         )  # fmt: skip
 
     @staticmethod
-    def spent(rows: list[dict[str, Any]]) -> float:
+    def rows_spent(rows: list[dict[str, Any]]) -> float:
         """What the attempts' rows recorded (their eval databases'
-        `task_budgets`): what `--max-usd` is checked against."""
+        `task_budgets`)."""
         return round(sum(float(r.get("cost_usd") or 0.0) for r in rows), 6)
 
     def crashed_spent(self) -> float:
-        """What crashed attempts' databases recorded: reported, never
-        counted toward `--max-usd` (a resumed run must give the results an
-        uninterrupted one gives)."""
+        """What crashed attempts' databases recorded."""
         return round(
             sum(float(c.get("spend_usd") or 0.0) for c in self.run["crashed"]), 6
         )
+
+    def spent(self, rows: list[dict[str, Any]]) -> float:
+        """What `--max-usd` is checked against: rows and crashed attempts."""
+        return round(self.rows_spent(rows) + self.crashed_spent(), 6)
 
     def execute(self) -> list[dict[str, Any]]:
         self._start()
@@ -679,7 +664,7 @@ class EvalRun:
         n = 1
         while (dest := state.with_name(f"{state.name}.crashed-{n}")).exists():
             n += 1
-        spend = _spend_of_db(state / "sb.db")
+        spend = spend_of_db(state / "sb.db")
         os.rename(state, dest)
         self.run["crashed"].append(
             {"attempt_id": attempt.id, "dir": dest.name, "spend_usd": round(spend, 6)}
@@ -690,8 +675,6 @@ class EvalRun:
         from anyio.from_thread import start_blocking_portal
 
         state = self.dir / ledger.INSTANCE / a.id
-        if state.exists():
-            self._move_aside(state, a)
         task, live = a.task, self.config.repo(a.task.spec.repo)
         budget = self.plan.budgets[task.id]
         base = {
@@ -699,6 +682,14 @@ class EvalRun:
             "repeat": a.repeat, "kind": "delivery", "task_digest": task.digest,
             "split": task.spec.split, "instance": str(state),
         }  # fmt: skip
+        if state.exists():
+            self._move_aside(state, a)
+        crashes = sum(1 for c in self.run["crashed"] if c["attempt_id"] == a.id)
+        if crashes >= CRASH_LIMIT:
+            return self._infra(
+                {**base, "instance": None},
+                f"the attempt crashed {crashes} times; not run again",
+            )
         state.mkdir(parents=True)
         try:
             repo = mirror.prepare_repo(
@@ -720,10 +711,12 @@ class EvalRun:
         )
         tool_log = state / "tool_calls.jsonl"
         facts: dict[str, Any] = {}
-        with (
-            start_blocking_portal() as portal,
-            portal.wrap_async_context_manager(inst),
-        ):
+        with contextlib.ExitStack() as stack:
+            portal = stack.enter_context(start_blocking_portal())
+            try:
+                stack.enter_context(portal.wrap_async_context_manager(inst))
+            except Exception as exc:
+                return self._infra(base, f"the eval instance did not start: {exc}")
             facts = self._deliver(Session(inst, portal, task, a.id), budget, tool_log)
         if "infra" in facts:
             return self._infra({**base, **facts.get("metrics", {})}, facts["infra"])
@@ -752,6 +745,7 @@ class EvalRun:
                 for c in sc.commands
             ],
             **m,
+            "warmed": sc.warmed,
             "budget": budget.model_dump(mode="json"),
             "score": sc.to_json(),
         }
@@ -769,7 +763,7 @@ class EvalRun:
         inst = s.instance
         for rt in s.call(lambda: list(inst.manager.runtimes.values())):
             rt.callbacks = ToolLog(rt.callbacks, tool_log)
-        snaps = s.call(_persona_snapshots, inst.core, inst.manager)
+        snaps = s.call(persona_snapshots, inst.core, inst.manager)
         policy = answers.AnswerPolicy(s.task.spec.answers)
         op = answers.EvalOperator(inst.manager, policy)
         title, brief = answers.brief_for(s.task)
@@ -802,15 +796,15 @@ class EvalRun:
         cand = s.call(records.latest_candidate, inst.core, s.wf_id)
         facts["head"] = cand.head_sha if cand is not None else None
         facts["eval_task_id"] = got.task.id
-        facts["contamination"] = contamination(
-            self._texts(s, got.task.id, tool_log),
-            eval_forbidden_paths(inst),
-            [inst.state_dir, inst.state_dir.resolve()],
-        )
+        facts["contamination"] = self._contamination(s, got.task.id, tool_log)
         return facts
 
-    @staticmethod
-    def _texts(s: Session, task_id: str, tool_log: Path) -> list[tuple[str, str]]:
+    def _contamination(
+        self, s: Session, task_id: str, tool_log: Path
+    ) -> list[dict[str, str]]:
+        """R9: the tool calls resolved against each run's cwd and HOME, then
+        the run events literally."""
+
         def read() -> list[tuple[str, str]]:
             rows = s.core.conn.execute(
                 "SELECT e.kind, e.data_json FROM events e JOIN runs r"
@@ -820,12 +814,28 @@ class EvalRun:
             ).fetchall()
             return [(f"event {r['kind']}", r["data_json"] or "") for r in rows]
 
-        texts = s.call(read)
+        inst = s.instance
+        forbidden = eval_forbidden_paths(inst)
+        own = [inst.state_dir]
+        cwds = s.call(run_cwds, s.core, task_id)
+        env = os.environ if self.b.environ is None else self.b.environ
+        home = env.get("HOME") or os.environ.get("HOME")
+        calls = []
         if tool_log.exists():
             for line in tool_log.read_text(encoding="utf-8").splitlines():
-                tool = json.loads(line).get("tool", "?")
-                texts.append((f"tool {tool}", line))
-        return texts
+                c = json.loads(line)
+                cwd = cwds.get(c.get("run_id"))
+                calls.append(
+                    (
+                        f"tool {c.get('tool', '?')}",
+                        str(c.get("tool", "")),
+                        c.get("input") or {},
+                        Path(cwd) if cwd else None,
+                    )
+                )
+        found = contamination.scan_tool_calls(calls, forbidden, own, home=home)
+        found += contamination.scan_texts(s.call(read), forbidden, own)
+        return found
 
     def _score(
         self, a: Attempt, inst: EvalInstance, repo: Any, facts: dict[str, Any]
@@ -862,8 +872,9 @@ class EvalRun:
         self, task: Task, facts: dict[str, Any], sc: score.Score
     ) -> None:
         """The parts only an attempt knows: the persona set and models (the
-        eval database's, after R9) and the task's warm facts (R10). Two
-        attempts that disagree are kept as a sorted list."""
+        eval database's, after R9). Two attempts that disagree are kept as a
+        sorted list. The warm facts are not here: the lock digests come from
+        the tasks (plan time), `warmed` is each row's."""
         fp = self.run["fingerprint"]
 
         def put(holder: dict[str, Any], key: str, value: Any) -> None:
@@ -880,8 +891,6 @@ class EvalRun:
         models = fp["runtimes"]["models"]
         for role, text in sorted(snaps.items()):
             put(models, role, json.loads(text).get("model") or "default")
-        warm = {"lock_sha256": sc.lock_sha256, "warmed": sc.warmed}
-        put(fp["warm"]["tasks"], task.id, warm)
         self._save()
 
     def _finish(self, rows: list[dict[str, Any]]) -> None:
@@ -898,7 +907,7 @@ class EvalRun:
                 "event": "finished", "run_id": self.run_id, "at": self._now(),
                 "attempts": len(rows), "outcomes": dict(sorted(outcomes.items())),
                 "counted": sum(1 for r in rows if r.get("counted")),
-                "spent_usd": self.spent(rows),
+                "spent_usd": self.rows_spent(rows),
                 "crashed_spent_usd": self.crashed_spent(),
             },
         )  # fmt: skip
@@ -946,7 +955,7 @@ def run_eval(
         if not opts.yes:
             raise RunRefused(
                 f"nothing started: eval run spends agent quota; add --yes to run "
-                f"{len([a for a in plan.attempts])} attempts"
+                f"{len(plan.left)} attempts"
             )
         active = live_active_runs(config)
         if active and plan.options.exclusive:
@@ -969,7 +978,7 @@ def run_eval(
     not_run = sum(1 for r in rows if r["outcome"] == "not_run")
     print(
         f"finished {er.run_id}: {passed}/{len(counted)} counted attempts passed, "
-        f"{not_run} not run, spent ${er.spent(rows):.2f}"
+        f"{not_run} not run, spent ${er.rows_spent(rows):.2f}"
         + (f" (+${er.crashed_spent():.2f} crashed)" if er.crashed_spent() else ""),
         file=out,
     )

@@ -1,0 +1,97 @@
+[
+  {
+    "fingerprint_warm": {
+      "a-cap": "dig1",
+      "b-pass": "dig1"
+    },
+    "rows": [
+      {
+        "accept": [],
+        "attempt_id": "a-cap.1",
+        "contaminated": false,
+        "contamination": [],
+        "cost_complete": true,
+        "cost_usd": 0.6,
+        "counted": true,
+        "cycles_used": 0,
+        "failure_kind": "budget",
+        "fixups": 0,
+        "format": 1,
+        "models": [
+          "default"
+        ],
+        "operator_questions": 0,
+        "outcome": "not_delivered:cap",
+        "plan_revisions": 0,
+        "rebuilds": 0,
+        "restarts": 0,
+        "review_verdict": null,
+        "runtimes": [
+          "claude"
+        ],
+        "score": {
+          "delivery": "cap",
+          "lock_sha256": null,
+          "outcome": "not_delivered:cap",
+          "source": null,
+          "warmed": false
+        },
+        "stalls": 0,
+        "stop": "cap",
+        "task_digest": "dig2",
+        "tokens": 1100,
+        "warmed": false,
+        "workflow_status": "cancelled"
+      },
+      {
+        "accept": [
+          {
+            "exit_code": 0,
+            "name": "accept-1",
+            "status": "passed",
+            "timed_out": false
+          }
+        ],
+        "attempt_id": "b-pass.1",
+        "contaminated": false,
+        "contamination": [],
+        "cost_complete": true,
+        "cost_usd": 0.3,
+        "counted": true,
+        "cycles_used": 0,
+        "failure_kind": null,
+        "fixups": 0,
+        "format": 1,
+        "models": [
+          "default"
+        ],
+        "operator_questions": 0,
+        "outcome": "passed",
+        "plan_revisions": 0,
+        "rebuilds": 0,
+        "restarts": 0,
+        "review_verdict": {
+          "status": "accepted",
+          "verdict": "approved"
+        },
+        "runtimes": [
+          "claude"
+        ],
+        "score": {
+          "delivery": null,
+          "lock_sha256": "dig1",
+          "outcome": "passed",
+          "source": "bundle",
+          "warmed": true
+        },
+        "stalls": 0,
+        "stop": null,
+        "task_digest": "dig3",
+        "tokens": 1100,
+        "warmed": true,
+        "workflow_status": "delivered"
+      }
+    ],
+    "step": "warm facts from the task, not the outcome"
+  }
+]

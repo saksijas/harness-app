@@ -1,0 +1,17 @@
+[
+  {
+    "clamped": [
+      [
+        "b-pass.1",
+        "not_delivered:cap"
+      ],
+      [
+        "d-late.1",
+        "not_run"
+      ]
+    ],
+    "resume_refused": "error: --max-usd 1.00 reached (spent 1.20, crashed attempts included); run <run> cannot spend more",
+    "step": "--max-usd bounds spend",
+    "task_budget_usd": 0.25
+  }
+]

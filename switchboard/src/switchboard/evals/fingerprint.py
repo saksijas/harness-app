@@ -5,7 +5,9 @@ What a run was measured with, in parts:
 
 - `switchboard_version`, `checkout` (`git_sha`, `dirty`; None outside git);
 - `code_digest`: the package's files, the prompt files excepted (so a prompt
-  change shows only as `prompts_digest`);
+  change shows only as `prompts_digest`). R4: the output schemas
+  (`workflow/schemas/`) are not prompt files, so a schema change moves
+  `code_digest`, not `prompts_digest`;
 - `prompts_digest`: `files` is `digests.prompt_files_digest()` unchanged
   (R4: the same value every agent run's `prompt_digest` carries);
   `personas` is the persona-set digest: the `PersonaSnapshot.to_json()` of
@@ -14,16 +16,23 @@ What a run was measured with, in parts:
   in every eval database, so it would make two identical runs differ);
 - `runtimes`: the runtime versions and the model id per role (None: the
   runtime's own default);
-- `settings_digest`: delivery caps, the effective default budget, egress;
+- `settings_digest`: delivery caps, the effective default budget, egress
+  (its render `staging_dir` dropped: a path, not a policy);
 - `task_budget` (and `task_budget_overrides` for tasks with their own);
 - `set`: the set's name, version, digest and held-out digest;
-- `warm` (R10): the host tool versions and, per scored task, the lock
-  digest and the `warmed` flag of its warm step.
+- `warm` (R10): the host tool versions and, per task, the lock digest of
+  the files its warm installs from (`score.task_lock_sha256`, computed from
+  the task at plan time, so it never depends on an attempt's outcome). Each
+  attempt's `warmed` flag is a fact of its result row, not of the
+  fingerprint.
 
-`personas` and `warm.tasks` are filled as the attempts run (`EvalRun`).
+`personas` and `models` are filled as the attempts run (`EvalRun`).
 
 **Comparison key.** The fingerprint minus its timestamps (`created_at`,
-`finished_at`). `changed_parts(a, b)` names the top-level parts that differ.
+`finished_at`) and minus `checkout` (ruling R20: the code SHA and dirty flag
+identify the run and are checked on `--resume`, but a prompt edit makes a
+checkout dirty, so in the key they would move with every change).
+`changed_parts(a, b)` names the top-level parts of the key that differ.
 
 Ways a fingerprint could lie, written down before the code:
 1. a prompt change hidden in the code digest, or the code digest changed by
@@ -53,6 +62,7 @@ from switchboard.evals.taskset import EvalSet
 
 FORMAT = 1
 TIMESTAMPS = ("created_at", "finished_at")
+NOT_IN_KEY = (*TIMESTAMPS, "checkout")  # R20
 PACKAGE = Path(switchboard.__file__).resolve().parent
 _SKIP_SUFFIXES = (".pyc", ".pyo")
 
@@ -144,7 +154,7 @@ def settings_digest(config: Config, budget: BudgetSettings) -> str:
         {
             "delivery": delivery,
             "budget": budget.model_dump(mode="json"),
-            "egress": s.egress.model_dump(mode="json"),
+            "egress": s.egress.model_dump(mode="json", exclude={"staging_dir"}),
         }
     )
 
@@ -168,11 +178,13 @@ def build(
     budget_overrides: Mapping[str, BudgetSettings],
     created_at: str,
     tool_versions: Mapping[str, str | None],
+    task_locks: Mapping[str, str | None],
     versions: Callable[[], dict[str, str | None]] = runtime_versions,
     package: Path = PACKAGE,
 ) -> dict[str, Any]:
-    """The fingerprint before any attempt ran (`prompts_digest.personas`,
-    `runtimes.models` and `warm.tasks` are filled as attempts run)."""
+    """The fingerprint before any attempt ran (`prompts_digest.personas`
+    and `runtimes.models` are filled as attempts run). `task_locks`: task id
+    -> `score.task_lock_sha256`."""
     workflow = package / "workflow"
     return {
         "format": FORMAT,
@@ -198,13 +210,16 @@ def build(
             "digest": es.digest(),
             "held_out_digest": es.held_out_digest(),
         },
-        "warm": {"tools": dict(tool_versions), "tasks": {}},
+        "warm": {
+            "tools": dict(tool_versions),
+            "tasks": dict(sorted(task_locks.items())),
+        },
     }
 
 
 def comparison_key(fp: Mapping[str, Any]) -> dict[str, Any]:
-    """The fingerprint minus its timestamps."""
-    return {k: copy.deepcopy(v) for k, v in fp.items() if k not in TIMESTAMPS}
+    """The fingerprint minus its timestamps and `checkout` (R20)."""
+    return {k: copy.deepcopy(v) for k, v in fp.items() if k not in NOT_IN_KEY}
 
 
 def changed_parts(a: Mapping[str, Any], b: Mapping[str, Any]) -> list[str]:

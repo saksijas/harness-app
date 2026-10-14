@@ -2,7 +2,6 @@
   {
     "agent_steps": 7,
     "fingerprint_parts": [
-      "checkout",
       "code_digest",
       "format",
       "prompts_digest",
@@ -56,6 +55,7 @@
         "stop": "cap",
         "task_digest": "dig1",
         "tokens": 1100,
+        "warmed": false,
         "workflow_status": "cancelled"
       },
       {
@@ -103,6 +103,7 @@
         "stop": null,
         "task_digest": "dig2",
         "tokens": 1100,
+        "warmed": false,
         "workflow_status": "delivered"
       },
       {
@@ -119,11 +120,11 @@
         "contamination": [
           {
             "path": "fixture",
-            "where": "event run.tool"
+            "where": "tool Read"
           },
           {
             "path": "fixture",
-            "where": "tool Read"
+            "where": "event run.tool"
           }
         ],
         "cost_complete": true,
@@ -159,6 +160,7 @@
         "stop": null,
         "task_digest": "dig3",
         "tokens": 1100,
+        "warmed": false,
         "workflow_status": "delivered"
       },
       {
@@ -173,22 +175,21 @@
       }
     ],
     "step": "eval run: per-task cap, R9, --max-usd",
+    "task_budget_usd": 0.5,
     "warm": {
-      "a-cap": {
-        "lock_sha256": null,
-        "warmed": false
-      },
-      "b-pass": {
-        "lock_sha256": null,
-        "warmed": false
-      },
-      "c-reads-live": {
-        "lock_sha256": null,
-        "warmed": false
-      }
+      "a-cap": null,
+      "b-pass": null,
+      "c-reads-live": null,
+      "d-late": null
     }
   },
   {
+    "baseline_outcomes": [
+      "not_delivered:cap",
+      "passed",
+      "passed",
+      "passed"
+    ],
     "crashed": [
       {
         "attempt_id": "b-pass.1",
@@ -197,6 +198,8 @@
       }
     ],
     "ledger": [
+      "started",
+      "finished",
       "started",
       "finished",
       "started",

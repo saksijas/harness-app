@@ -1,0 +1,23 @@
+[
+  {
+    "counted": false,
+    "findings": [
+      [
+        "tool Bash",
+        "fixture",
+        "calc.py"
+      ],
+      [
+        "tool Read",
+        "fixture",
+        "calc.py"
+      ],
+      [
+        "tool Read",
+        "state",
+        "sb.db"
+      ]
+    ],
+    "step": "three dodges, each flagged"
+  }
+]

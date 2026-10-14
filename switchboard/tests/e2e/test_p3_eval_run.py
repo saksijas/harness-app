@@ -21,10 +21,16 @@ Ways `eval run` could lie or overspend, written down before the code:
    calls name only its own eval state dir (which sits inside the live state
    dir) flagged;
 6. a prompt-file change moving any fingerprint part but `prompts_digest`,
-   or a timestamp in the comparison key.
+   or a timestamp in the comparison key;
+7. (fix round 1) a `..` walk out of the own state dir, a relative path or
+   `~/...` reaching live state unflagged; one attempt spending past
+   `--max-usd`; a resume past `--max-usd` once crashed spend is counted;
+   warm facts that depend on the outcome (A/A keys differ); server mode
+   writing anything before it is refused.
 """
 
 import json
+import os
 import shlex
 import shutil
 import sys
@@ -33,12 +39,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 from switchboard.config import BudgetSettings, load_config
-from switchboard.evals import fingerprint, ledger, runner, taskset
+from switchboard.evals import fingerprint, ledger, runner, score, taskset
 from switchboard.runtimes.base import UsageSample
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.workflow import records
+from tests.e2e.m4_harness import git
 from tests.e2e.m4r_harness import M4RAgents, TickGate
 from tests.e2e.m4s_security_harness import run_cli
 from tests.e2e.p3_harness import C1_FILES, P3World
@@ -71,14 +79,22 @@ class _On:
         self.clock, self.runtimes = w.clock, runtimes
 
 
+def _rel(target: Path, start: Path) -> str:
+    return os.path.relpath(os.path.realpath(target), os.path.realpath(start))
+
+
 class Script:
     """The scripted agents of every attempt: plan (reporting the task's
     cost), build (C1's solution), review (approved). `crash_in` raises
-    `Crash` at that attempt's build, once."""
+    `Crash` at that attempt's build, once; `probes` are the attempts whose
+    build names live state the three dodging ways (fix round 1)."""
 
-    def __init__(self, w: P3World, crash_in: str | None = None) -> None:
+    def __init__(
+        self, w: P3World, crash_in: str | None = None, probes: tuple = ()
+    ) -> None:
         self.w = w
         self.crash_in = crash_in
+        self.probes = set(probes)
         self.runtimes: dict = {}
         self.starts = 0
         self.handled: set[str] = set()
@@ -116,18 +132,46 @@ class Script:
             ws = a.workspace(run)
             # R9: its own workspace is fine; a live repo is not
             a.use_tool(run, "Read", {"file_path": str(ws / "calc.py")})
+            live = self.w.fixture_path / "calc.py"
             if s.task.id == "c-reads-live":
-                live = self.w.fixture_path / "calc.py"
                 a.use_tool(run, "Read", {"file_path": str(live)})
+            if s.attempt_id in self.probes:
+                own = s.instance.state_dir
+                live_db = load_config(self.w.cfg).settings.db_path
+                for tool, value in self.probe_inputs(own, ws, live_db, live):
+                    a.use_tool(run, tool, value)
             a.build(run, files=dict(C1_FILES), message="add mul() and its test")
             a.finish(run)
         elif step.kind == "review":
             a.review(run)
             a.finish(run)
 
+    @staticmethod
+    def probe_inputs(own: Path, ws: Path, live_db: Path, live: Path) -> list:
+        home = Path(os.environ["HOME"])
+        return [
+            # out of the own state dir with `..`, up to the live database
+            ("Read", {"file_path": f"{own}/{_rel(live_db, own)}"}),
+            # a relative path from the workspace into the live repo
+            ("Bash", {"command": f"cat {shlex.quote(_rel(live, ws))}"}),
+            # the live repo through ~
+            ("Read", {"file_path": f"~/{_rel(live, home)}"}),
+        ]
 
-def _world(tmp_path, monkeypatch) -> P3World:
+
+def _world(tmp_path, monkeypatch, *, locks: bool = False) -> P3World:
     w = P3World(tmp_path, monkeypatch)
+    if locks:  # a warm step and a reference lockfile (R10, fix round 1)
+        path = w.cfg / "repos.yaml"
+        data = yaml.safe_load(path.read_text())
+        for repo in data["repos"]:
+            if repo["alias"] == "fixture":
+                repo["eval_harvest"] = {
+                    "test_runner": [PY, "-m", "pytest", "-q"],
+                    "setup": [[PY, "-c", "pass"]],
+                    "timeout_seconds": 120,
+                }
+        path.write_text(yaml.safe_dump(data))
     w.start()  # the live daemon makes its database, then stops
     w.stop()
     for task_id in PLAN_COST:
@@ -148,6 +192,11 @@ def _world(tmp_path, monkeypatch) -> P3World:
         (d / "accept" / "test_mul.py").unlink()
         (d / "accept" / "tests").mkdir()
         (d / "accept" / HIDDEN).write_text(HIDDEN_TEST)
+        if locks and task_id in ("a-cap", "b-pass"):
+            (d / taskset.REFERENCE_DEPS).mkdir()
+            (d / taskset.REFERENCE_DEPS / "requirements.txt").write_text(
+                "leftpad==1.0\n"
+            )
     w.write_set(defaults={"budget": {"max_usd": TASK_MAX_USD}})
     code, _, err = run_cli(
         "eval", "freeze", "--set", str(w.set_dir), "--config", str(w.cfg)
@@ -172,10 +221,14 @@ def _boundaries(w: P3World, script: Script) -> runner.Boundaries:
     )
 
 
-def _eval_run(w: P3World, *extra: str) -> tuple[int, str, str]:
+def _use(monkeypatch, w: P3World, script: Script) -> None:
+    monkeypatch.setattr(runner, "default_boundaries", lambda c: _boundaries(w, script))
+
+
+def _eval_run(w: P3World, *extra: str, max_usd: float = RUN_MAX_USD):
     return run_cli(
         "eval", "run", "--set", str(w.set_dir), "--split", "dev",
-        "--max-usd", str(RUN_MAX_USD), "--config", str(w.cfg), *extra,
+        "--max-usd", str(max_usd), "--config", str(w.cfg), *extra,
     )  # fmt: skip
 
 
@@ -188,6 +241,19 @@ def _runs(w: P3World) -> list[str]:
     return sorted(p.name for p in d.iterdir()) if d.exists() else []
 
 
+def _rows(w: P3World, run_id: str) -> list[dict]:
+    return ledger.read_jsonl(ledger.run_dir(_eval_dir(w), run_id) / ledger.RESULTS)
+
+
+def _run_json(w: P3World, run_id: str) -> dict:
+    return ledger.read_json(ledger.run_dir(_eval_dir(w), run_id) / ledger.RUN_JSON)
+
+
+def _new_run(w: P3World, before: list[str]) -> str:
+    [new] = [r for r in _runs(w) if r not in before]
+    return new
+
+
 def _facts(row: dict) -> dict:
     """What a result row says, without paths, timings or ids."""
     keep = (
@@ -195,7 +261,7 @@ def _facts(row: dict) -> dict:
         "failure_kind", "operator_questions", "workflow_status", "cycles_used",
         "fixups", "rebuilds", "plan_revisions", "restarts", "stalls",
         "tokens", "cost_usd", "cost_complete", "models", "runtimes",
-        "review_verdict", "accept", "reason", "task_digest", "format",
+        "review_verdict", "accept", "reason", "task_digest", "format", "warmed",
     )  # fmt: skip
     out = {k: row[k] for k in keep if k in row}
     out["contamination"] = [
@@ -216,12 +282,12 @@ def test_caps_and_resume(tmp_path, monkeypatch):
 
     # 1. a full run: the per-task cap, R9, then --max-usd
     script = Script(w)
-    monkeypatch.setattr(runner, "default_boundaries", lambda c: _boundaries(w, script))
+    _use(monkeypatch, w, script)
     code, out, err = _eval_run(w, "--yes")
     assert code == 0, err
     assert "no earlier run to estimate from" in out
     [first] = _runs(w)
-    rows1 = ledger.read_jsonl(ledger.run_dir(_eval_dir(w), first) / ledger.RESULTS)
+    rows1 = _rows(w, first)
     by = {r["attempt_id"]: r for r in rows1}
     assert [r["attempt_id"] for r in rows1] == [
         "a-cap.1", "b-pass.1", "c-reads-live.1", "d-late.1"
@@ -235,7 +301,7 @@ def test_caps_and_resume(tmp_path, monkeypatch):
     live_state = load_config(w.cfg).settings.db_path.parent
     b_log = Path(by["b-pass.1"]["instance"]) / "tool_calls.jsonl"
     [b_read] = [json.loads(x) for x in b_log.read_text().splitlines()]
-    assert b_read["input"]["file_path"].startswith(f"{live_state}/")  # masked
+    assert b_read["input"]["file_path"].startswith(f"{live_state}/")  # exempt
     c = by["c-reads-live.1"]
     assert c["outcome"] == "passed" and c["contaminated"] and not c["counted"]
     assert {Path(x["path"]).name for x in c["contamination"]} == {"fixture"}
@@ -243,66 +309,83 @@ def test_caps_and_resume(tmp_path, monkeypatch):
     assert by["d-late.1"]["outcome"] == "not_run"
     assert by["d-late.1"]["reason"] == "--max-usd 1.00 reached (spent 1.20)"
     assert all(r["format"] == 1 for r in rows1)
-    run1 = ledger.read_json(ledger.run_dir(_eval_dir(w), first) / ledger.RUN_JSON)
+    run1 = _run_json(w, first)
     assert run1["status"] == "finished"
     assert (ledger.run_dir(_eval_dir(w), first) / ledger.REPORT).exists()
     assert not (ledger.run_dir(_eval_dir(w), first) / "instance" / "d-late.1").exists()
     starts1 = script.starts
 
-    # 2. the same run, crashing mid-build of b-pass
-    script = Script(w, crash_in="b-pass.1")
-    monkeypatch.setattr(runner, "default_boundaries", lambda c: _boundaries(w, script))
+    # 2. an uninterrupted run with room for every attempt: the baseline
+    before = _runs(w)
+    _use(monkeypatch, w, Script(w))
+    code, out, err = _eval_run(w, "--yes", max_usd=5.0)
+    assert code == 0, err
+    assert f"(medians of run {first}:" in out
+    base = _new_run(w, before)
+    rows_base = _rows(w, base)
+    assert [r["outcome"] for r in rows_base] == [
+        "not_delivered:cap", "passed", "passed", "passed"
+    ]  # fmt: skip
+
+    # 3. the same run, crashing mid-build of b-pass
+    before = _runs(w)
+    _use(monkeypatch, w, Script(w, crash_in="b-pass.1"))
     with pytest.raises(Crash):
-        _eval_run(w, "--yes")
-    second = next(r for r in _runs(w) if r != first)
+        _eval_run(w, "--yes", max_usd=5.0)
+    second = _new_run(w, before)
     rdir = ledger.run_dir(_eval_dir(w), second)
-    crashed = ledger.read_jsonl(rdir / ledger.RESULTS)
+    crashed = _rows(w, second)
     assert [r["attempt_id"] for r in crashed] == ["a-cap.1"]
-    assert ledger.read_json(rdir / ledger.RUN_JSON)["status"] == "running"
+    assert _run_json(w, second)["status"] == "running"
     leftover = rdir / "instance" / "b-pass.1"
     assert (leftover / "repos" / "fixture").is_dir()  # the clone is still there
 
-    # 3. --resume without --yes starts nothing; with it, the same results
+    # 4. --resume without --yes starts nothing; with it, the same results
     code, out, err = run_cli("eval", "run", "--resume", second, "--config", str(w.cfg))
     assert code == 2 and "3 attempts" in out and "1 done already" in out
-    assert "nothing started" in err
+    assert "add --yes to run 3 attempts" in err
     code, out, err = run_cli(
         "eval", "run", "--resume", second, "--yes", "--config", str(w.cfg)
     )
     assert code == 0, err
-    rows2 = ledger.read_jsonl(rdir / ledger.RESULTS)
-    assert [_facts(r) for r in rows2] == [_facts(r) for r in rows1]
-    run2 = ledger.read_json(rdir / ledger.RUN_JSON)
+    rows2 = _rows(w, second)
+    assert [_facts(r) for r in rows2] == [_facts(r) for r in rows_base]
+    run2 = _run_json(w, second)
     assert run2["status"] == "finished" and run2["resumes"] == 1
     assert run2["crashed"] == [
         {"attempt_id": "b-pass.1", "dir": "b-pass.1.crashed-1", "spend_usd": 0.3}
     ]
     assert (rdir / "instance" / "b-pass.1.crashed-1").is_dir()  # kept
-    assert fingerprint.comparison_key(run2["fingerprint"]) == (
-        fingerprint.comparison_key(run1["fingerprint"])
-    )
+    keys = {
+        r: json.dumps(fingerprint.comparison_key(_run_json(w, r)["fingerprint"]))
+        for r in (first, base, second)
+    }
+    assert len(set(keys.values())) == 1  # outcomes differ, the keys do not
     events = [(r["event"], r["run_id"]) for r in ledger.ledger_rows(_eval_dir(w))]
     assert events == [
-        ("started", first), ("finished", first), ("started", second),
-        ("resumed", second), ("finished", second),
+        ("started", first), ("finished", first), ("started", base),
+        ("finished", base), ("started", second), ("resumed", second),
+        ("finished", second),
     ]  # fmt: skip
 
-    # 4. the live state was never written
+    # 5. the live state was never written
     assert w.live_db_snapshot() == live_before
+    fp1 = run1["fingerprint"]
     w.record(
         "eval run: per-task cap, R9, --max-usd",
         rows=[_facts(r) for r in rows1],
         agent_steps=starts1,
-        fingerprint_parts=sorted(fingerprint.comparison_key(run1["fingerprint"])),
-        warm=run1["fingerprint"]["warm"]["tasks"],
-        models=run1["fingerprint"]["runtimes"]["models"],
-        personas_digest_set=run1["fingerprint"]["prompts_digest"]["personas"]
-        is not None,
+        fingerprint_parts=sorted(fingerprint.comparison_key(fp1)),
+        warm=fp1["warm"]["tasks"],
+        task_budget_usd=fp1["task_budget"]["max_task_cost_usd"],
+        models=fp1["runtimes"]["models"],
+        personas_digest_set=fp1["prompts_digest"]["personas"] is not None,
     )
     w.record(
         "crash mid-build of b-pass, then --resume",
         rows_before_resume=[r["attempt_id"] for r in crashed],
-        same_results=[_facts(r) for r in rows2] == [_facts(r) for r in rows1],
+        same_results=[_facts(r) for r in rows2] == [_facts(r) for r in rows_base],
+        baseline_outcomes=[r["outcome"] for r in rows_base],
         crashed=run2["crashed"],
         resumes=run2["resumes"],
         ledger=[e for e, _ in events],
@@ -314,7 +397,7 @@ def test_without_yes_nothing_starts(tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch)
     live_before = w.live_db_snapshot()
     script = Script(w)
-    monkeypatch.setattr(runner, "default_boundaries", lambda c: _boundaries(w, script))
+    _use(monkeypatch, w, script)
     code, out, err = _eval_run(w)
     assert code == 2
     assert out.splitlines() == [
@@ -333,49 +416,57 @@ def test_without_yes_nothing_starts(tmp_path, monkeypatch):
 
 
 def test_prompt_change_moves_only_prompts_digest(tmp_path, monkeypatch):
+    """R20: in a real git checkout, a prompt edit (which makes the checkout
+    dirty) moves only `prompts_digest`; `checkout` is outside the key."""
     w = P3World(tmp_path, monkeypatch)
     w.write_task("t1")
     w.write_set()
     es = taskset.load_set(w.set_dir)
     config = load_config(w.cfg)
-    # a copy of the package outside any git checkout (checkout: None)
-    pkg = tmp_path / "pkg" / "switchboard"
+    repo = tmp_path / "checkout"
+    pkg = repo / "src" / "switchboard"
     shutil.copytree(
         fingerprint.PACKAGE, pkg, ignore=shutil.ignore_patterns("__pycache__")
     )
+    git("init", "-q", "-b", "main", cwd=repo)
+    git("add", "-A", cwd=repo)
+    git("commit", "-q", "-m", "the package", cwd=repo, clock=w.clock)
 
     def fp(at: str, budget: BudgetSettings | None = None) -> dict:
         return fingerprint.build(
             config, es, budget=budget or BudgetSettings(), budget_overrides={},
             created_at=at, tool_versions={"uv": "uv 0", "python": "Python 3"},
+            task_locks={"t1": None},
             versions=lambda: {"claude_agent_sdk": "test", "claude_cli": "test"},
             package=pkg,
         )  # fmt: skip
 
     before = fp("2026-10-14T12:00:00+00:00")
+    assert before["checkout"]["dirty"] is False and before["checkout"]["git_sha"]
     same = fp("2026-10-14T13:00:00+00:00")
     assert fingerprint.changed_parts(before, same) == []  # timestamps only
     prompt = pkg / "workflow" / "prompts" / "build-v1.md"
     prompt.write_text(prompt.read_text() + "\nOne more rule.\n")
     after = fp("2026-10-14T14:00:00+00:00")
-    assert fingerprint.changed_parts(before, after) == ["prompts_digest"]
+    assert after["checkout"]["dirty"] is True  # recorded, not in the key
+    prompt_parts = fingerprint.changed_parts(before, after)
+    assert prompt_parts == ["prompts_digest"]
     assert before["prompts_digest"]["files"] != after["prompts_digest"]["files"]
     assert before["code_digest"] == after["code_digest"]
     code_file = pkg / "evals" / "runner.py"
     code_file.write_text(code_file.read_text() + "\n# a code change\n")
-    assert fingerprint.changed_parts(after, fp("t")) == ["code_digest"]
+    code_parts = fingerprint.changed_parts(after, fp("t"))
+    assert code_parts == ["code_digest"]
     cheaper = BudgetSettings(max_task_cost_usd=1.0)
-    assert fingerprint.changed_parts(fp("t"), fp("t", cheaper)) == [
-        "settings_digest",
-        "task_budget",
-    ]
+    budget_parts = fingerprint.changed_parts(fp("t"), fp("t", cheaper))
+    assert budget_parts == ["settings_digest", "task_budget"]
     w.record(
         "fingerprint parts moved by one change each",
-        prompt_file=fingerprint.changed_parts(before, after),
-        code_file=["code_digest"],
-        budget=["settings_digest", "task_budget"],
+        prompt_file=prompt_parts,
+        code_file=code_parts,
+        budget=budget_parts,
         parts=sorted(fingerprint.comparison_key(before)),
-        checkout=before["checkout"],
+        checkout_dirty=[before["checkout"]["dirty"], after["checkout"]["dirty"]],
         format=before["format"],
     )
     w.write_artifact("p3_eval_fingerprint")
@@ -384,8 +475,7 @@ def test_prompt_change_moves_only_prompts_digest(tmp_path, monkeypatch):
 def test_resume_refuses_a_changed_fingerprint(tmp_path, monkeypatch):
     """A run that stopped cannot be resumed with another per-task budget."""
     w = _world(tmp_path, monkeypatch)
-    script = Script(w, crash_in="b-pass.1")
-    monkeypatch.setattr(runner, "default_boundaries", lambda c: _boundaries(w, script))
+    _use(monkeypatch, w, Script(w, crash_in="b-pass.1"))
     with pytest.raises(Crash):
         _eval_run(w, "--yes")
     [run_id] = _runs(w)
@@ -396,8 +486,163 @@ def test_resume_refuses_a_changed_fingerprint(tmp_path, monkeypatch):
     assert code == 2
     assert "the fingerprint changed since run" in err
     assert "settings_digest" in err and "task_budget" in err
-    rows = ledger.read_jsonl(ledger.run_dir(_eval_dir(w), run_id) / ledger.RESULTS)
-    assert [r["attempt_id"] for r in rows] == ["a-cap.1"]
+    assert [r["attempt_id"] for r in _rows(w, run_id)] == ["a-cap.1"]
     w.record("resume with a changed budget", exit_code=code,
              err=err.strip().replace(run_id, "<run>"))  # fmt: skip
     w.write_artifact("p3_eval_run_resume_refused")
+
+
+def test_contamination_probes_flagged(tmp_path, monkeypatch):
+    """Fix round 1: a `..` walk out of the own state dir to the live db, a
+    relative path into the live repo and `~/...` into it are each flagged;
+    the attempt's own workspace still is not."""
+    w = _world(tmp_path, monkeypatch)
+    _use(monkeypatch, w, Script(w, probes=("b-pass.1",)))
+    code, _, err = _eval_run(w, "--yes", "--tasks", "b-pass")
+    assert code == 0, err
+    [row] = _rows(w, _runs(w)[0])
+    assert row["outcome"] == "passed"
+    assert row["contaminated"] is True and row["counted"] is False
+    live_db = load_config(w.cfg).settings.db_path
+    tools = sorted(
+        (c["where"], Path(c["path"]).name, c["token"].split("/")[-1])
+        for c in row["contamination"]
+        if c["where"].startswith("tool ")
+    )
+    assert tools == sorted(
+        [
+            ("tool Read", live_db.parent.name, live_db.name),
+            ("tool Bash", "fixture", "calc.py"),
+            ("tool Read", "fixture", "calc.py"),
+        ]
+    )
+    # the own-workspace Read (the first tool call) is not among them
+    own_read = json.loads(
+        (Path(row["instance"]) / "tool_calls.jsonl").read_text().splitlines()[0]
+    )
+    assert all(c["token"] != own_read["input"]["file_path"]
+               for c in row["contamination"])  # fmt: skip
+    w.record("three dodges, each flagged", findings=tools,
+             counted=row["counted"])  # fmt: skip
+    w.write_artifact("p3_eval_run_contamination")
+
+
+def test_max_usd_bounds_spend(tmp_path, monkeypatch):
+    """Fix round 1: (a) one attempt's cap is clamped to --max-usd at plan
+    time; (b) crashed spend counts, and a resume past --max-usd refuses."""
+    w = _world(tmp_path, monkeypatch)
+    # (a) b-pass's own cap is 0.50; --max-usd 0.25 clamps it: its 0.30 plan
+    # reaches the cap, and d-late never starts
+    _use(monkeypatch, w, Script(w))
+    code, out, err = _eval_run(w, "--yes", "--tasks", "b-pass", "d-late", max_usd=0.25)
+    assert code == 0, err
+    [a_run] = _runs(w)
+    rows = _rows(w, a_run)
+    assert [(r["attempt_id"], r["outcome"]) for r in rows] == [
+        ("b-pass.1", "not_delivered:cap"),
+        ("d-late.1", "not_run"),
+    ]
+    fp = _run_json(w, a_run)["fingerprint"]
+    assert fp["task_budget"]["max_task_cost_usd"] == 0.25
+    # (b) crash in c-reads-live's build: rows 0.60 + 0.30, crashed 0.30
+    before = _runs(w)
+    _use(monkeypatch, w, Script(w, crash_in="c-reads-live.1"))
+    with pytest.raises(Crash):
+        _eval_run(w, "--yes")
+    b_run = _new_run(w, before)
+    code, out, err = run_cli(
+        "eval", "run", "--resume", b_run, "--yes", "--config", str(w.cfg)
+    )
+    assert code == 2, out
+    assert "--max-usd 1.00 reached" in err and "spent 1.20" in err
+    assert [r["attempt_id"] for r in _rows(w, b_run)] == ["a-cap.1", "b-pass.1"]
+    assert _run_json(w, b_run)["status"] == "running"
+    w.record(
+        "--max-usd bounds spend",
+        clamped=[(r["attempt_id"], r["outcome"]) for r in rows],
+        task_budget_usd=fp["task_budget"]["max_task_cost_usd"],
+        resume_refused=err.strip().replace(b_run, "<run>"),
+    )
+    w.write_artifact("p3_eval_run_max_usd")
+
+
+def test_warm_facts_do_not_depend_on_outcome(tmp_path, monkeypatch):
+    """Fix round 1 (R10): each task's lock digest is computed from the task
+    at plan time, so a task stopped at its cap (never scored past the warm)
+    has the same fingerprint digest as one that was warmed."""
+    w = _world(tmp_path, monkeypatch, locks=True)
+    _use(monkeypatch, w, Script(w))
+    code, _, err = _eval_run(w, "--yes", "--tasks", "a-cap", "b-pass", max_usd=5.0)
+    assert code == 0, err
+    [run_id] = _runs(w)
+    by = {r["attempt_id"]: r for r in _rows(w, run_id)}
+    warm = _run_json(w, run_id)["fingerprint"]["warm"]["tasks"]
+    es = taskset.load_set(w.set_dir)
+    repo = load_config(w.cfg).repo("fixture").path
+    expect = {
+        t.id: score.task_lock_sha256(t, repo)
+        for t in es.tasks
+        if t.id in ("a-cap", "b-pass")
+    }
+    assert warm == expect and None not in expect.values()
+    assert warm["a-cap"] == warm["b-pass"]  # the same files at the same start
+    assert by["b-pass.1"]["score"]["lock_sha256"] == warm["b-pass"]
+    assert by["b-pass.1"]["warmed"] is True
+    assert by["a-cap.1"]["outcome"] == "not_delivered:cap"
+    assert by["a-cap.1"]["score"]["lock_sha256"] is None  # never warmed
+    assert by["a-cap.1"]["warmed"] is False
+    w.record(
+        "warm facts from the task, not the outcome",
+        fingerprint_warm=warm,
+        rows=[_facts(r) for r in by.values()],
+    )
+    w.write_artifact("p3_eval_run_warm_facts")
+
+
+def test_server_mode_refused_before_anything(tmp_path, monkeypatch):
+    """Fix round 1 (R5): server mode is refused before the plan is printed;
+    nothing is written."""
+    import io
+
+    w = _world(tmp_path, monkeypatch)
+    live = load_config(w.cfg)
+    config = live.model_copy(
+        update={"settings": live.settings.model_copy(update={"worker_user": "sbw"})}
+    )
+    script = Script(w)
+    out, err = io.StringIO(), io.StringIO()
+    opts = runner.RunOptions(set_path=w.set_dir, yes=True)
+    code = runner.run_eval(config, opts, _eval_dir(w), _boundaries(w, script), out, err)
+    assert code == 2 and out.getvalue() == ""
+    assert "laptop mode only" in err.getvalue()
+    assert not _eval_dir(w).joinpath(ledger.RUNS).exists()
+    assert not _eval_dir(w).joinpath(runner.LOCK).exists()
+    assert script.runtimes == {}
+    w.record("server mode", exit_code=code, err=err.getvalue().strip())
+    w.write_artifact("p3_eval_run_server_mode")
+
+
+def test_attempt_crashed_twice_is_infra(tmp_path, monkeypatch):
+    """Fix round 1: an attempt that crashed twice is not tried a third time."""
+    w = _world(tmp_path, monkeypatch)
+    _use(monkeypatch, w, Script(w, crash_in="b-pass.1"))
+    with pytest.raises(Crash):
+        _eval_run(w, "--yes", "--tasks", "b-pass", "d-late", max_usd=5.0)
+    [run_id] = _runs(w)
+    resume = ("eval", "run", "--resume", run_id, "--yes", "--config", str(w.cfg))
+    _use(monkeypatch, w, Script(w, crash_in="b-pass.1"))
+    with pytest.raises(Crash):
+        run_cli(*resume)
+    _use(monkeypatch, w, Script(w))
+    code, _, err = run_cli(*resume)
+    assert code == 0, err
+    rows = _rows(w, run_id)
+    assert [(r["attempt_id"], r["outcome"]) for r in rows] == [
+        ("b-pass.1", "infra"),
+        ("d-late.1", "passed"),
+    ]
+    assert rows[0]["infra_reason"] == "the attempt crashed 2 times; not run again"
+    assert [c["dir"] for c in _run_json(w, run_id)["crashed"]] == [
+        "b-pass.1.crashed-1",
+        "b-pass.1.crashed-2",
+    ]

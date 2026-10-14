@@ -4,16 +4,15 @@
       "settings_digest",
       "task_budget"
     ],
-    "checkout": {
-      "dirty": null,
-      "git_sha": null
-    },
+    "checkout_dirty": [
+      false,
+      true
+    ],
     "code_file": [
       "code_digest"
     ],
     "format": 1,
     "parts": [
-      "checkout",
       "code_digest",
       "format",
       "prompts_digest",
