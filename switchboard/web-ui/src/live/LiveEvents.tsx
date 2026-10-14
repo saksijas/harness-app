@@ -84,10 +84,9 @@ function baseKeysFor(event: ApiEvent): QueryKey[] {
     case "linear":
       return [linearKeys.all, keys.inbox, keys.overview, keys.tasks];
     // end M4L Task 12
-    // P2b Task 10: the issue rows' events (subject gh_issue) and the comment ops'
-    // (subject github_issue) are on the issue's node id, as Linear's.
+    // P2b Task 10: every GitHub issue event (rows and comment ops) has subject
+    // gh_issue and the issue's node id, as Linear's.
     case "gh_issue":
-    case "github_issue":
       return [ghIssueKeys.all, keys.inbox, keys.overview, keys.tasks];
     // end P2b Task 10
     // M4b Task 16: stack.created/draft_task/findings/freshness/superseded.

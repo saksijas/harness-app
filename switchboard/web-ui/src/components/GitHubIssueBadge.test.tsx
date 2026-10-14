@@ -13,7 +13,7 @@
  * 6. A Retry refusal (409) is swallowed.
  * 7. The plan page variant shows the ops list.
  */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { githubIssueLink, githubIssueOp } from "../test/fixtures";
@@ -91,6 +91,7 @@ test("one row per op; Retry only on failed, once, and a 409 shows", async () => 
   expect(ops.querySelector("img")).toBeNull();
   expect(within(ops).getAllByRole("button")).toHaveLength(1);
   await userEvent.click(within(ops).getByRole("button", { name: "Retry comment: pr opened" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Post it again" }));
   expect(await screen.findByText(/not failed/)).toBeInTheDocument();
   expect(retries).toBe(1);
 });
@@ -99,4 +100,29 @@ test("plan page variant (ops=false) shows no ops", () => {
   mockApi({});
   renderPage(<GitHubIssueBadge link={githubIssueLink({ ops: [githubIssueOp()] })} ops={false} />);
   expect(within(region()).queryByRole("list")).toBeNull();
+});
+
+test("Retry asks first; Not now sends nothing, Post it again sends once", async () => {
+  let retries = 0;
+  mockApi({
+    "POST /api/github-issues/ops/gop_2/retry": () => {
+      retries += 1;
+      return json(githubIssueOp({ id: "gop_2", state: "pending" }));
+    },
+  });
+  renderPage(
+    <GitHubIssueBadge
+      link={githubIssueLink({ ops: [githubIssueOp({ id: "gop_2", state: "failed" })] })}
+    />,
+  );
+  const retry = () => screen.getByRole("button", { name: "Retry comment: plan approved" });
+  await userEvent.click(retry());
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Post this comment again?");
+  expect(retries).toBe(0);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+  expect(retries).toBe(0);
+  await userEvent.click(retry());
+  await userEvent.click(await screen.findByRole("button", { name: "Post it again" }));
+  await waitFor(() => expect(retries).toBe(1));
 });

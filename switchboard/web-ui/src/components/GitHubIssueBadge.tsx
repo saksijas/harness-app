@@ -1,6 +1,7 @@
 import { useRetryGitHubIssueOp } from "../api/queries";
 import type { GitHubIssueLink, GitHubIssueOp } from "../api/types";
 import { describeChanges } from "./LinearBadge";
+import { useConfirm } from "./ConfirmDialog";
 import { ErrorNotice } from "./Notice";
 import { isHttpsUrl } from "./PrLink";
 
@@ -40,6 +41,7 @@ export const githubOpLabel = (op: GitHubIssueOp) => `${op.kind}: ${words(op.mile
 
 function OpRow({ op }: { op: GitHubIssueOp }) {
   const retry = useRetryGitHubIssueOp();
+  const { confirm, dialog } = useConfirm(); // P2b Task 10 fix round 1
   const facts = [
     plural(op.attempts, "attempt"),
     op.adopted ? "found already on GitHub" : null,
@@ -57,12 +59,22 @@ function OpRow({ op }: { op: GitHubIssueOp }) {
           type="button"
           aria-label={`Retry ${githubOpLabel(op)}`}
           disabled={retry.isPending}
-          onClick={() => retry.mutate(op.id)}
+          onClick={() =>
+            void confirm({
+              title: "Post this comment again?",
+              consequence: `Switchboard will check GitHub first and post "${githubOpLabel(op)}" only if it is not already there.`,
+              confirmLabel: "Post it again",
+              cancelLabel: "Not now",
+            }).then((ok) => {
+              if (ok) retry.mutate(op.id);
+            })
+          }
         >
           Retry
         </button>
       )}
       {retry.error && <ErrorNotice error={retry.error} />}
+      {dialog}
     </li>
   );
 }

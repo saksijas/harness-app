@@ -176,9 +176,9 @@ class GhIssueOutbox:
         if cur.rowcount != 1:
             return 0
         self.core._event(
-            "github_issue",
+            "gh_issue",
             node_id,
-            "github_issue.op",
+            "gh_issue.op",
             op=op_id,
             kind=spec.kind,
             milestone=spec.milestone,
@@ -493,9 +493,9 @@ class GhIssueOutbox:
         op = get_op(self.core, op_id)
         flags = {"adopted": True} if receipt and receipt.get("adopted") else {}
         self.core._event(
-            "github_issue",
+            "gh_issue",
             op["node_id"],
-            "github_issue.op",
+            "gh_issue.op",
             op=op["id"],
             kind=op["kind"],
             milestone=op["milestone"],

@@ -26,6 +26,7 @@ import {
   githubIssueOp,
   githubIssuesOff,
   githubIssuesStatus,
+  linearIssue,
   output,
   question,
   task,
@@ -44,6 +45,21 @@ test("Home: a GitHub issue waiting for Start is in Needs you", async () => {
   const gh = await within(needs).findByRole("region", { name: "From GitHub" });
   expect(within(gh).getByRole("button", { name: "Start acme/web#12" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Nothing needs you.")).toBeNull());
+});
+
+test("Home: Needs you counts the GitHub and Linear intake items waiting for the operator (R26)", async () => {
+  renderApp(<App />, {
+    route: "/",
+    routes: {
+      "GET /api/github-issues/issues": () =>
+        json([githubIssue(), githubIssue({ node_id: "I_acme_web_13", number: 13, ref: "acme/web#13" })]),
+      "GET /api/linear/issues": () => json([linearIssue()]),
+    },
+  });
+  const needs = await screen.findByRole("region", { name: "Needs you" });
+  await waitFor(() =>
+    expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 3"),
+  );
 });
 
 test("Home: GitHub off, Home is as before", async () => {
@@ -77,6 +93,7 @@ test("task page: From GitHub acme/web#12; Retry refreshes the task; the body is 
   const badge = await screen.findByRole("region", { name: "GitHub issue" });
   expect(badge).toHaveTextContent("From GitHub acme/web#12");
   await userEvent.click(within(badge).getByRole("button", { name: /^Retry/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Post it again" }));
   await waitFor(() => expect(within(badge).queryByRole("button", { name: /^Retry/ })).toBeNull());
   expect(calls.some((c) => c.path === "/api/github-issues/ops/gop_2/retry")).toBe(true);
   expect(document.querySelector(".brief-text b")).toBeNull();
@@ -170,12 +187,14 @@ test("New task: GitHub off hides From GitHub issue", async () => {
   expect(screen.queryByRole("region", { name: "From GitHub issue" })).toBeNull();
 });
 
-test.each(["gh_issue", "github_issue"])(
-  "a live %s event refreshes the GitHub views, the inbox and the tasks",
-  (subject) => {
-    const stale = keysFor(event({ subject_type: subject, subject_id: "I_1", kind: `${subject}.op` }));
+test("a live gh_issue event (a row or a comment op) refreshes the GitHub views, the inbox and the tasks", () => {
+  for (const kind of ["gh_issue.intake", "gh_issue.op"]) {
+    const stale = keysFor(event({ subject_type: "gh_issue", subject_id: "I_1", kind }));
     expect(stale).toContainEqual(ghIssueKeys.all);
     expect(stale).toContainEqual(keys.inbox);
     expect(stale).toContainEqual(keys.tasks);
-  },
-);
+  }
+  expect(keysFor(event({ subject_type: "github_issue", subject_id: "I_1" }))).not.toContainEqual(
+    ghIssueKeys.all,
+  );
+});

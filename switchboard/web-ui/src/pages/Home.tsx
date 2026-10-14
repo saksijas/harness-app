@@ -39,7 +39,8 @@ export function Home() {
   const home = useHome();
   const desktop = useIsDesktop();
   const newTask = useNewTask();
-  const linearWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length; // P2b Task 10
+  // P2b Task 10 fix round 1 (R26): the intake items waiting for the operator (Linear and GitHub) count in Needs you
+  const linearWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length;
   const [showCleared, setShowCleared] = useState(false);
   const data = home.data;
   const needs = data?.needs_you ?? [];
@@ -73,7 +74,7 @@ export function Home() {
         <div className="home-sections" aria-busy={home.isFetching || undefined}>
           <section aria-label="Needs you" className="home-section">
             <h2>
-              Needs you{count(data.counts.needs_you)}
+              Needs you{count(data.counts.needs_you + linearWaiting)}
             </h2>
             {needs.length === 0 && needsTasks.length === 0 && linearWaiting === 0 ? (
               <EmptyState

@@ -277,13 +277,16 @@ Each comment is posted **exactly once**, even if the connection drops mid-post o
 - `switchboard doctor`: the `github issues` lines, each with a fix when something is wrong.
 - API: `/api/github-issues` (status, the issues seen, Start, a manual pick, poll now, retry a comment).
 - Orchestrator tool: `deliver_github_issue`.
+
+<!-- P2b Task 10: dashboard section -->
+
 **On the dashboard.**
 - **Settings, Connections, GitHub issues:** whether the intake is on, who the operator is, the repos, how many deliveries are open, the last poll and any error, and **Poll now**. When it is off, "Set up manually" shows the one setting to change. If GitHub rejects the `gh` login, the card says polling is paused and what to run.
 - **Home, Needs you, From GitHub:** an issue someone else labelled (or whose label author can't be known) reads "acme/web#12 labelled by alice" with a **Start** button. Nothing starts until you tap it. An issue that was refused shows why and how to fix it.
 - **New task, From GitHub issue:** paste `owner/repo#12`, `alias#12` or the issue URL, and choose whether to start now.
 - **The task page:** "From GitHub acme/web#12" links to the issue. If the issue changed after the brief was captured, a banner says what changed; use Request changes to include it. Below it is one row per comment Switchboard writes ("comment: plan approved · succeeded"), with **Retry** on one that failed.
 - **Plain text only:** the issue's title and text are always shown as plain text, never as formatted text or HTML, and links go only to github.com.
-<!-- end P2b Task 10 -->
+<!-- end P2b Task 10: dashboard section -->
 
 The code is in `switchboard/src/switchboard/github_issues/`. Plan: [Phase 2b plan](docs/superpowers/plans/2026-10-14-switchboard-p2b-github-issues.md); [execution record](docs/superpowers/plans/2026-10-14-switchboard-p2b-github-issues-execution.md). The live checks are item L-P2b in the [follow-ups](docs/superpowers/followups/README.md).
 
