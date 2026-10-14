@@ -57,6 +57,7 @@
         }
       ]
     },
+    "warm_blockers_removed": [],
     "warmed": true,
     "workflow": "cancelled",
     "workspace_as_source": "infra"

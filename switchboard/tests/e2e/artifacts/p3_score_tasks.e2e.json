@@ -54,6 +54,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": true,
       "workflow": "cancelled"
     },
@@ -104,6 +105,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": true,
       "workflow": "delivered"
     },
@@ -175,6 +177,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": true,
       "workflow": "delivered"
     },

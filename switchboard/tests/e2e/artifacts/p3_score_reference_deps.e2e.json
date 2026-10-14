@@ -52,6 +52,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": true
     },
     "first": {
@@ -106,6 +107,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": true
     },
     "step": "reference deps",

@@ -1,0 +1,7 @@
+[
+  {
+    "outcome": "infra",
+    "reason": "the warm output names paths outside this checkout, so the tests could import other code: .venv/lib/python3/site-packages/x.pth: <elsewhere>",
+    "step": "foreign path"
+  }
+]

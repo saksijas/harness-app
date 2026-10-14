@@ -73,6 +73,17 @@ WARM = [
     "    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n",
 ]
 LEFTPAD = "leftpad==1.0\n"
+# R16: the warm makes a venv whose .pth names THIS checkout's src/
+VENV_WARM = [
+    PY,
+    "-c",
+    "import pathlib, subprocess, sys\n"
+    "subprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'],"
+    " check=True)\n"
+    "site = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n"
+    "(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n",
+]
+VENV_CHECK = "import calc\n\nassert calc.mul(2, 3) == 6, calc.__file__\n"
 HIDDEN_DEP_TEST = (
     "import leftpad\n"
     "from calc import mul\n\n\n"
@@ -121,7 +132,7 @@ def _norm(value):
     return value
 
 
-def _world(tmp_path, monkeypatch, *, warm=True, **kw) -> P3World:
+def _world(tmp_path, monkeypatch, *, warm=True, setup=None, **kw) -> P3World:
     w = P3World(tmp_path, monkeypatch, **kw)
     path = w.cfg / "repos.yaml"
     data = yaml.safe_load(path.read_text())
@@ -129,7 +140,7 @@ def _world(tmp_path, monkeypatch, *, warm=True, **kw) -> P3World:
         if repo["alias"] == "fixture" and warm:
             repo["eval_harvest"] = {
                 "test_runner": [PY, "-m", "pytest", "-q"],
-                "setup": [WARM],
+                "setup": [setup or WARM],
                 "timeout_seconds": 120,
             }
     path.write_text(yaml.safe_dump(data))
@@ -264,6 +275,7 @@ def _facts(got) -> dict:
             "candidate_lock_sha256": j["candidate_lock_sha256"],
             "scorer_files_reset": j["scorer_files_reset"],
             "scorer_config_changed": j["scorer_config_changed"],
+            "warm_blockers_removed": j["warm_blockers_removed"],
             "infra_reason": j["infra_reason"],
         }
     )
@@ -606,6 +618,8 @@ def test_planted_conftest_is_neutralised(tmp_path, monkeypatch):
             **BROKEN,
             "conftest.py": FORCE_PASS,
             "tests/conftest.py": FORCE_PASS,
+            ".pytest.ini": "[pytest]\naddopts = --collect-only\n",
+            "usercustomize.py": "import sys\n",
             "setup.cfg": "[tool:pytest]\naddopts = -q\n",
         }
         _build(d, files, "add mul()", set())
@@ -617,7 +631,95 @@ def test_planted_conftest_is_neutralised(tmp_path, monkeypatch):
         d.close()
     assert status == "delivered" and validation.state == "succeeded"
     assert got.outcome == "failed_acceptance"
-    assert got.scorer_files_reset == ["conftest.py", "tests/conftest.py"]
+    assert got.scorer_files_reset == [
+        ".pytest.ini",
+        "conftest.py",
+        "tests/conftest.py",
+        "usercustomize.py",
+    ]
     assert got.scorer_config_changed == ["setup.cfg"]
     w.record("planted conftest", workflow=status, **_facts(got))
     w.write_artifact("p3_score_conftest")
+
+
+def test_each_score_warms_its_own_checkout(tmp_path, monkeypatch):
+    """R16: two candidates of one task, the first right and the second
+    wrong. The warm's venv has a .pth naming its own checkout's src/; a
+    copied venv would make the second import the first's code. The second
+    must be `failed_acceptance`; only the download cache is reused. The
+    second also commits a `.venv` file in the warm's way: it is removed and
+    named, never `infra`."""
+    w = _world(tmp_path, monkeypatch, setup=VENV_WARM)
+    task = _task(
+        w,
+        "venv",
+        hidden=VENV_CHECK,
+        accept={"commands": [f".venv/bin/python {HIDDEN}"], "done": DONE},
+    )
+    right = {**w.solution_files, "src/calc.py": C1_FILES["calc.py"]}
+    wrong = {
+        **w.solution_files,
+        "src/calc.py": C1_FILES["calc.py"].replace("a * b", "a + b"),
+        ".venv": "not a venv\n",
+    }
+    scores = []
+    for n, files in enumerate((right, wrong)):
+        d = EvalDriver(w, tmp_path / f"eval-venv-{n}")
+        try:
+            op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+            d.admit(*answers.brief_for(task))
+            _plan(d, op)
+            _build(d, files, f"add mul() ({n})", set())
+            _review(d)
+            status = _terminal(d)
+            _, got = _score(d, task, op, status, tmp_path)
+        finally:
+            d.close()
+        assert status == "delivered"
+        scores.append(got)
+    first, second = scores
+    assert first.outcome == "passed", first.infra_reason
+    assert second.outcome == "failed_acceptance", second.infra_reason
+    assert not first.warm.cached and second.warm.cached
+    assert second.warm_blockers_removed == [".venv"]
+    pth = next(second.checkout.glob(".venv/lib/python*/site-packages/fixture.pth"))
+    assert pth.read_text().strip() == str(second.checkout / "src")
+    w.record("two candidates", first=_facts(first), second=_facts(second))
+    w.write_artifact("p3_score_own_warm")
+
+
+def test_warm_naming_another_checkout_is_infra(tmp_path, monkeypatch):
+    """R16 guard: a warm whose install records name a path outside this
+    checkout (here a .pth naming another directory) is `infra`."""
+    other = tmp_path / "elsewhere"
+    setup = [
+        PY,
+        "-c",
+        "import pathlib\n"
+        "pathlib.Path('.venv/lib/python3/site-packages').mkdir(parents=True)\n"
+        "pathlib.Path('.venv/pyvenv.cfg').write_text('home = /usr/bin\\n')\n"
+        "pathlib.Path('.venv/lib/python3/site-packages/x.pth')"
+        f".write_text({str(other)!r})\n",
+    ]
+    w = _world(tmp_path, monkeypatch, setup=setup)
+    task = _task(w, "foreign", hidden=HIDDEN_PLAIN_TEST)
+    d = EvalDriver(w, tmp_path / "eval-foreign")
+    try:
+        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+        d.admit(*answers.brief_for(task))
+        _plan(d, op)
+        _build(d, w.solution_files, w.solution_message, set())
+        _review(d)
+        status = _terminal(d)
+        _, got = _score(d, task, op, status, tmp_path)
+    finally:
+        d.close()
+    assert got.outcome == "infra" and got.commands == []
+    assert "outside this checkout" in got.infra_reason
+    assert str(other) in got.infra_reason
+    w.record(
+        "foreign path",
+        outcome=got.outcome,
+        reason=got.infra_reason.replace(str(other), "<elsewhere>"),
+    )
+    w.write_artifact("p3_score_foreign_path")

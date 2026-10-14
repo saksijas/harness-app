@@ -17,11 +17,15 @@ A delivery candidate:
 P3 Task 4 (R12): `merge_sha` is recorded, and the merge commit's root
 dependency files (lockfiles, `requirements*.txt`, and the `pyproject.toml`
 a lockfile needs) are stored under `reference_deps/`, outside `accept/`,
-for the scorer's warm step.
+for the scorer's warm step; with them a `pyproject.toml` or `setup.cfg` whose
+declared dependencies the PR changed. A PR whose dependency set the warm
+cannot install (no `eval_harvest.setup`, and not a uv.lock set) is rejected
+with `unsupported_deps` (R17).
 It is kept only when, in the offline validation sandbox, the tests fail at
 `start_sha` + overlay and pass at the merge commit, three runs each.
 Otherwise it is rejected with `no_tests`, `passes_at_start`,
-`fails_at_merge`, `offline_install_failed` or `flaky` (runs disagree).
+`fails_at_merge`, `offline_install_failed`, `flaky` (runs disagree) or
+`unsupported_deps`.
 
 A review candidate (a PR with at least one human review comment):
 `pr.head_sha` is the commit of the first human review; the reference is the
@@ -54,6 +58,7 @@ gh reads, and sandboxed test runs in scratch dirs under the eval dir.
 """
 
 import asyncio
+import configparser
 import io
 import json
 import re
@@ -62,6 +67,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -73,6 +79,7 @@ from switchboard.config import Config, RepoConfig
 from switchboard.core.github import Runner, github_auth, run_cmd
 from switchboard.evals import gh_allow, taskset
 from switchboard.evals.taskset import (  # P3 Task 4
+    PY_MANIFESTS,
     REFERENCE_DEPS,
     reference_dep_names,
 )
@@ -249,6 +256,10 @@ class _Git:
             if name and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
                 out.append(name)
         return out
+
+    def text_at(self, sha: str, path: str) -> str | None:
+        res = self._run("cat-file", "blob", f"{sha}:{path}")
+        return res.stdout if res.returncode == 0 else None
 
     # end P3 Task 4
 
@@ -439,6 +450,65 @@ def review_reference(
 # --- writing -----------------------------------------------------------------
 
 
+# P3 Task 4 (R12, R17)
+UV_SET = frozenset({"uv.lock", "pyproject.toml"})
+
+
+def _declared_py_deps(text: str | None, name: str) -> Any:
+    """The dependencies a pyproject.toml or setup.cfg declares (None when
+    absent or unreadable), comparable between two commits."""
+    if text is None:
+        return None
+    try:
+        if name == "pyproject.toml":
+            data = tomllib.loads(text)
+            project = data.get("project", {})
+            return {
+                "dependencies": project.get("dependencies"),
+                "optional": project.get("optional-dependencies"),
+                "groups": data.get("dependency-groups"),
+                "poetry": data.get("tool", {}).get("poetry", {}).get("dependencies"),
+            }
+        cfg = configparser.ConfigParser(interpolation=None)
+        cfg.read_string(text)
+        return {
+            "install_requires": cfg.get("options", "install_requires", fallback=None),
+            "extras": dict(cfg["options.extras_require"])
+            if cfg.has_section("options.extras_require")
+            else None,
+        }
+    except (tomllib.TOMLDecodeError, configparser.Error, AttributeError):
+        return text  # unreadable: any change counts
+
+
+def _reference_deps(
+    git: _Git, repo: RepoConfig, merge_sha: str
+) -> dict[str, bytes] | str:
+    """The merge commit's dependency files for `reference_deps/` (its
+    lockfiles and requirements files, the manifests those lockfiles need,
+    and a pyproject.toml or setup.cfg whose declared dependencies the PR
+    changed), or `unsupported_deps` when the warm cannot install them: with
+    no `eval_harvest.setup`, the warm is `uv sync --frozen`, so only a
+    uv.lock (and its pyproject.toml) is installable."""
+    names = git.root_files(merge_sha)
+    keep = set(reference_dep_names(names))
+    parents = git.parents(merge_sha)
+    for m in PY_MANIFESTS:
+        if m in names and m not in keep and parents:
+            before = _declared_py_deps(git.text_at(parents[0], m), m)
+            after = _declared_py_deps(git.text_at(merge_sha, m), m)
+            if before != after:
+                keep.add(m)
+    eh = repo.eval_harvest
+    uv_only = keep <= UV_SET and "uv.lock" in keep
+    if keep and not (eh and eh.setup) and not uv_only:
+        return "unsupported_deps"
+    return {n: git.blob(merge_sha, n) for n in sorted(keep)}
+
+
+# end P3 Task 4
+
+
 def _visible_validation(repo: RepoConfig) -> list[str]:
     if repo.validation and repo.validation.commands:
         return [shlex.join(c.run) for c in repo.validation.commands]
@@ -537,6 +607,11 @@ async def _candidate(
 ) -> tuple[dict[str, Any], dict[str, bytes]] | str:
     """(task.yaml, files) of one candidate, or a rejection reason."""
     if kind == "delivery":
+        # P3 Task 4 (R12, R17): the reference dependency set, checked first
+        deps = _reference_deps(git, repo, pr.merge_sha)
+        if isinstance(deps, str):
+            return deps
+        # end P3 Task 4
         with tempfile.TemporaryDirectory(dir=scratch_root) as tmp:
             got = await _delivery(git, repo, runner, pr, Path(tmp))
         if isinstance(got, str):
@@ -550,8 +625,7 @@ async def _candidate(
         # P3 Task 4 (R12): the reference solution and its dependency files
         task["merge_sha"] = pr.merge_sha
         files = {f"accept/{p}": b for p, b in got.overlay.items()}
-        for name in reference_dep_names(git.root_files(pr.merge_sha)):
-            files[f"{REFERENCE_DEPS}/{name}"] = git.blob(pr.merge_sha, name)
+        files.update({f"{REFERENCE_DEPS}/{n}": b for n, b in deps.items()})
         return task, files
         # end P3 Task 4
     try:

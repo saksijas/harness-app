@@ -33,6 +33,7 @@
       "source": null,
       "steps": []
     },
+    "warm_blockers_removed": [],
     "warmed": false,
     "workflow": "delivered"
   }

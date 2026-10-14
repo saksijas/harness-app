@@ -18,6 +18,7 @@
         "source": null,
         "steps": []
       },
+      "warm_blockers_removed": [],
       "warmed": false
     },
     "failed_warm": {
@@ -48,6 +49,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": false
     },
     "step": "deps",
@@ -94,6 +96,7 @@
           }
         ]
       },
+      "warm_blockers_removed": [],
       "warmed": true
     },
     "workflow": "delivered"

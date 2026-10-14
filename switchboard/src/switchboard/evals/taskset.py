@@ -44,8 +44,24 @@ LOCKFILES = (
     "go.sum",
     "Gemfile.lock",
 )
-# The manifests a lockfile needs to be installed from.
-LOCK_MANIFESTS = {"uv.lock": "pyproject.toml", "poetry.lock": "pyproject.toml"}
+# The manifests a lockfile needs to be installed from (R17).
+LOCK_MANIFESTS = {
+    "uv.lock": ("pyproject.toml",),
+    "poetry.lock": ("pyproject.toml",),
+    "Pipfile.lock": ("Pipfile",),
+    "package-lock.json": ("package.json",),
+    "yarn.lock": ("package.json",),
+    "pnpm-lock.yaml": ("package.json",),
+    "Cargo.lock": ("Cargo.toml",),
+    "Gemfile.lock": ("Gemfile",),
+    "go.sum": ("go.mod",),
+}
+# Python manifests stored when the merge changed their declared
+# dependencies, even with no lockfile (R17).
+PY_MANIFESTS = ("pyproject.toml", "setup.cfg")
+DEP_MANIFESTS = frozenset(
+    {m for ms in LOCK_MANIFESTS.values() for m in ms} | set(PY_MANIFESTS)
+)
 
 
 def is_dep_file(name: str) -> bool:
@@ -60,7 +76,7 @@ def reference_dep_names(root_files: Iterable[str]) -> list[str]:
     dependency files plus the manifests their lockfiles need."""
     names = set(root_files)
     keep = {n for n in names if is_dep_file(n)}
-    keep |= {LOCK_MANIFESTS[n] for n in keep if LOCK_MANIFESTS.get(n) in names}
+    keep |= {m for n in keep for m in LOCK_MANIFESTS.get(n, ()) if m in names}
     return sorted(keep)
 
 

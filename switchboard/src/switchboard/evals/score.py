@@ -9,26 +9,34 @@ its terminal status:
    (start_sha's ancestors) first, then the candidate from the capture's
    `candidate.bundle`, or else from the eval clone (its main checkout; a
    linked worktree, which is an agent workspace, is refused).
-2. The warm step (R10, R12) runs outside the agent, on the host, with the
-   network, and never on the candidate's files: at `start_sha` it installs
-   the start set, then, with the task's `reference_deps/` (the merge
-   commit's lockfiles and requirements files, harvested) written over the
-   root, the reference set. Each set is the repo's `eval_harvest.setup`,
-   or `uv sync --frozen` where that set has a `uv.lock`. Its caches go
-   under the checkout's `.switchboard/home`, the HOME the offline sandbox
-   gives its commands. What it left (every untracked file: HOME, the venv,
-   anything the setup wrote) is cached per task under `warm_cache/`, keyed
-   by (task id, start_sha, start lock digest, reference lock digest, the
-   warm argv); a later score of the same task reuses it (`cached: true`).
-3. The checkout moves to the candidate. The scorer-altering files (R13) are
-   reset to their `start_sha` contents (a candidate's own are deleted):
-   every `conftest.py`, `pytest.ini`, `sitecustomize.py`, `*.pth` and
-   `.switchboard/home/**`. A changed `pyproject.toml`, `setup.cfg` or
-   `tox.ini` is not reset (the candidate may need it) but recorded in
-   `scorer_config_changed`. The warmed files are then copied in (they win
-   over the candidate's), and the hidden overlay (`<task>/accept/<repo
-   path>`) is written over it all, so the reference's own conftest and
-   friends come back where `accept/` has them.
+2. The warm step (R10, R12, R16) runs outside the agent, on the host, in
+   THIS checkout, and never on the candidate's files: at `start_sha` it
+   installs the start set, then, with the task's `reference_deps/` (the
+   merge commit's dependency files, harvested) written over the root, the
+   reference set. Each set is the repo's `eval_harvest.setup`, or `uv sync
+   --frozen` where that set has a `uv.lock`. HOME and TMPDIR are the
+   checkout's `.switchboard/home|tmp`, the ones the offline sandbox gives
+   its commands. Only the downloader caches of that HOME (uv, pip, npm,
+   cargo, go, gems) are kept per task under `warm_cache/`, keyed by (task
+   id, start_sha, start lock digest, reference lock digest, the warm argv,
+   the host's uv and python versions); a later score seeds its HOME from
+   them (`cached: true`) and runs the warm again (`uv sync --frozen
+   --offline` where it can, else the same argvs with the network). An
+   installed environment is never copied between checkouts: its absolute
+   paths (editable `.pth` files, `direct_url.json`, script shebangs)
+   would point at another checkout's code.
+3. The warm's output (every untracked path) is moved aside, the checkout
+   moves to the candidate, and the scorer-altering files (R13) are reset
+   to their `start_sha` contents (a candidate's own are deleted): every
+   `conftest.py`, `pytest.ini`, `.pytest.ini`, `sitecustomize.py`,
+   `usercustomize.py`, `*.pth` and `.switchboard/home/**`. A changed
+   `pyproject.toml`, `setup.cfg` or `tox.ini` is not reset (the candidate
+   may need it) but recorded in `scorer_config_changed`. The warm's output
+   goes back to its own paths (a candidate file or link in its way, such
+   as a committed `.venv` or a `.switchboard` symlink, is removed and
+   named in `warm_blockers_removed`); its install records are checked to
+   name no path outside this checkout (else `infra`). Then the hidden
+   overlay (`<task>/accept/<repo path>`) is written over it all.
 4. `accept.commands` are `shlex.split` into argv (never a shell, R8) and
    run in `sandbox`, the offline validation sandbox (`validation.
    runner_for`), each after a sandbox preflight, each limited by
@@ -70,14 +78,24 @@ Ways a score could lie, written down before the code:
    the sandbox's HOME: each is reset to `start_sha` before acceptance; a
    changed `pyproject.toml`, `setup.cfg` or `tox.ini` is reported
    (`scorer_config_changed`), for Task 6 to show;
-10. a warm cache reused for another dependency set: the key holds both
-    lock digests and the argv, and a failed warm is never cached.
+10. a warm cache reused for another dependency set or toolchain: the key
+    holds both lock digests, the argv and the host tool versions, and a
+    failed warm is never cached;
+11. a later score importing an earlier candidate's code through a copied
+    environment (R16): only download caches are cached, every score
+    installs into its own checkout, and install records naming a path
+    outside the checkout are `infra`;
+12. a candidate forcing `infra` by committing something where the warm
+    puts its output (a `.venv` file, a `.switchboard` link): removed and
+    named, then scored.
 """
 
 import asyncio
+import functools
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -91,7 +109,7 @@ from switchboard.evals.answers import NOT_DELIVERED, STOPS
 from switchboard.evals.capture import BUNDLE
 from switchboard.evals.mirror import MirrorError, _git
 from switchboard.evals.taskset import (
-    LOCK_MANIFESTS,
+    DEP_MANIFESTS,
     REFERENCE_DEPS,
     Task,
     is_dep_file,
@@ -103,8 +121,28 @@ DEFAULT_TIMEOUT = 600
 UV_WARM = ["uv", "sync", "--frozen"]
 WARM_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 WARM_JSON = "warm.json"
+# R16: the only part of a warm that is cached, HOME-relative: downloader
+# caches (uv, pip, npm, cargo, go, gems), never an installed environment
+DOWNLOAD_CACHES = (
+    ".cache",
+    "Library/Caches",
+    ".npm/_cacache",
+    ".cargo/registry",
+    ".cargo/git",
+    "go/pkg/mod/cache",
+    ".gem",
+)
+# R16: host tools in the warm cache key
+TOOLS = (("uv", ["uv", "--version"]), ("python", ["python3", "--version"]))
+FOREIGN_SCAN_BYTES = 1024 * 1024
 # R13: reset to start_sha before acceptance (a candidate's own deleted)
-SCORER_NAMES = ("conftest.py", "pytest.ini", "sitecustomize.py")
+SCORER_NAMES = (
+    "conftest.py",
+    "pytest.ini",
+    ".pytest.ini",
+    "sitecustomize.py",
+    "usercustomize.py",
+)
 SCORER_SUFFIXES = (".pth",)
 SCORER_PREFIXES = (".switchboard/home/",)
 # R13: not reset, reported
@@ -187,7 +225,8 @@ class WarmRecord:
     steps: list[WarmStep]
     lock_sha256: str | None  # the start set's lockfiles
     reference_lock_sha256: str | None  # the reference set's (R12)
-    cached: bool = False
+    cached: bool = False  # the task's download cache was reused (R16)
+    tools: dict[str, str | None] = field(default_factory=dict)
     network: bool = True
 
     @property
@@ -207,6 +246,7 @@ class WarmRecord:
             "lock_sha256": self.lock_sha256,
             "reference_lock_sha256": self.reference_lock_sha256,
             "cached": self.cached,
+            "tools": dict(self.tools),
             "network": self.network,
         }
 
@@ -248,6 +288,7 @@ class Score:
     candidate_lockfiles: dict[str, str]  # path -> sha256, a fact only
     scorer_files_reset: list[str]  # R13
     scorer_config_changed: list[str]  # R13
+    warm_blockers_removed: list[str]  # candidate paths in the warm's way
     infra_reason: str | None
     runner: dict[str, Any]
 
@@ -274,8 +315,9 @@ class Score:
         the same candidate, so Task 5 must not hash them: `checkout` (a new
         scratch dir), `commands[].duration_ms`, `commands[].output_sha256`
         and `commands[].tail` (test output carries timings), `runner.host`,
-        `warm.cached` (the first score of a task warms, later ones reuse),
-        and `infra_reason` (it may name a log under the scratch dir)."""
+        `warm.cached` (the first score of a task fills the download cache,
+        later ones reuse it), `warm.tools` (host-dependent), and
+        `infra_reason` (it may name a log under the scratch dir)."""
         return {
             "schema": SCHEMA,
             "task_id": self.task_id,
@@ -305,6 +347,7 @@ class Score:
             "candidate_lock_sha256": self.candidate_lock_sha256,
             "scorer_files_reset": list(self.scorer_files_reset),
             "scorer_config_changed": list(self.scorer_config_changed),
+            "warm_blockers_removed": list(self.warm_blockers_removed),
             "infra_reason": self.infra_reason,
             "runner": dict(self.runner),
         }
@@ -477,18 +520,17 @@ def _reset_scorer_files(
 
 def _reference_files(task: Task) -> dict[str, bytes]:
     """The task's `reference_deps/` (flat: root dependency files and the
-    manifests their lockfiles need)."""
+    manifests that declare them)."""
     d = task.dir / REFERENCE_DEPS
     if d.is_symlink():
         raise _Infra(f"the task's {REFERENCE_DEPS}/ is a link")
     if not d.is_dir():
         return {}
-    allowed = set(LOCK_MANIFESTS.values())
     out = {}
     for p in sorted(d.iterdir()):
         if p.is_symlink() or not p.is_file():
             raise _Infra(f"{REFERENCE_DEPS}/{p.name} is not a plain file")
-        if not (is_dep_file(p.name) or p.name in allowed):
+        if not (is_dep_file(p.name) or p.name in DEP_MANIFESTS):
             raise _Infra(f"{REFERENCE_DEPS}/{p.name} is not a dependency file")
         out[p.name] = p.read_bytes()
     return out
@@ -540,25 +582,53 @@ def _run_one(
     return 0, None
 
 
-def _copy_tree(src: Path, dest: Path, rels: list[str]) -> None:
-    for rel in rels:
-        s, d = src / rel, dest / rel
-        d.parent.mkdir(parents=True, exist_ok=True)
-        if s.is_symlink():
-            os.symlink(os.readlink(s), d)
-        elif s.is_file():
-            shutil.copy2(s, d)
+@functools.cache
+def _tool_versions() -> tuple[tuple[str, str | None], ...]:
+    """The host tools a warm uses (part of the cache key, R16)."""
+    out = []
+    for name, argv in TOOLS:
+        try:
+            proc = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+                env={"PATH": os.environ.get("PATH") or WARM_PATH},
+            )
+            text = (proc.stdout or proc.stderr).strip().splitlines()
+            out.append((name, text[0][:200] if proc.returncode == 0 and text else None))
+        except (OSError, subprocess.TimeoutExpired):
+            out.append((name, None))
+    return tuple(out)
+
+
+def _offline(argv: list[str]) -> list[str] | None:
+    """The offline form of a warm argv, where the tool has one."""
+    if argv[:3] == UV_WARM[:3] and "--offline" not in argv:
+        return [*argv, "--offline"]
+    return None
+
+
+def _copy_caches(src_home: Path, dest_home: Path) -> None:
+    """Copy the downloader caches (only those, R16) from one HOME to
+    another; links are copied as links."""
+    for rel in DOWNLOAD_CACHES:
+        s = src_home / rel
+        if s.is_dir() and not s.is_symlink():
+            shutil.copytree(s, dest_home / rel, symlinks=True, dirs_exist_ok=True)
 
 
 def _untracked(checkout: Path) -> list[str]:
-    out = _git("-C", str(checkout), "ls-files", "--others", "-z")
-    return sorted(p for p in out.split("\0") if p)
+    """The untracked paths, a wholly untracked directory as one entry."""
+    out = _git("-C", str(checkout), "ls-files", "--others", "--directory", "-z")
+    return sorted(p.rstrip("/") for p in out.split("\0") if p)
 
 
 @dataclass(frozen=True)
 class _Warmed:
     record: WarmRecord
-    files: Path | None  # the cached warm output (a `files/` tree)
+    outputs: list[str]  # what the warm left in the checkout (untracked)
     declared: list[str]  # the start and reference sets' dependency files
     problem: str | None
 
@@ -573,9 +643,11 @@ def _warm(
     cache_root: Path,
     logs: Path,
 ) -> _Warmed:
-    """Warm the start set, then the reference set (R12), at `start`, or
-    reuse this task's cached warm. Blocking. The checkout is left at
-    `start` with the reference files removed."""
+    """Warm the start set, then the reference set (R12), in THIS checkout
+    at `start` (R16: every score installs into its own checkout; only the
+    downloader caches of HOME are cached per task, and seeded here).
+    Blocking. The checkout is left at `start`, the reference files
+    removed."""
     start_locks = _root_lockfiles(checkout)
     ref_locks = {
         n: hashlib.sha256(b).hexdigest() for n, b in ref.items() if is_dep_file(n)
@@ -591,21 +663,15 @@ def _warm(
         sets = [("start", "uv.lock" in start_locks), ("reference", "uv.lock" in ref)]
     else:
         record = WarmRecord(False, None, start, [], start_lock, ref_lock)
-        return _Warmed(record, None, declared, None)
-    key = _digest([task.id, start, start_lock, ref_lock, argvs])
-    cached = cache_root / key.removeprefix("sha256:")[:32]
-    if (cached / WARM_JSON).is_file():
-        steps = json.loads((cached / WARM_JSON).read_text())["steps"]
-        record = WarmRecord(
-            True,
-            source,
-            start,
-            [WarmStep(s["set"], s["argv"], s["exit_code"]) for s in steps],
-            start_lock,
-            ref_lock,
-            cached=True,
-        )
-        return _Warmed(record, cached / "files", declared, None)
+        return _Warmed(record, [], declared, None)
+    tools = dict(_tool_versions())
+    key = _digest([task.id, start, start_lock, ref_lock, argvs, tools])
+    entry = cache_root / key.removeprefix("sha256:")[:32]
+    cached = (entry / WARM_JSON).is_file()
+    home = checkout / ".switchboard" / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    if cached:
+        _copy_caches(entry / "home", home)
     logs.mkdir(parents=True, exist_ok=True)
     steps: list[WarmStep] = []
     problem = None
@@ -619,13 +685,20 @@ def _warm(
                     target.unlink()
                 target.write_bytes(data)
         for i, argv in enumerate(argvs, start=1):
-            code, problem = _run_one(
-                argv, checkout, warm.timeout_seconds, logs / f"warm-{name}-{i}.log"
-            )
+            log = logs / f"warm-{name}-{i}.log"
+            offline = _offline(argv) if cached else None
+            if offline is not None:
+                code, problem = _run_one(offline, checkout, warm.timeout_seconds, log)
+                steps.append(WarmStep(name, offline, code))
+                if problem is None:
+                    continue
+            code, problem = _run_one(argv, checkout, warm.timeout_seconds, log)
             steps.append(WarmStep(name, argv, code))
             if problem:
                 break
-    record = WarmRecord(True, source, start, steps, start_lock, ref_lock)
+    record = WarmRecord(
+        True, source, start, steps, start_lock, ref_lock, cached=cached, tools=tools
+    )
     # the reference files go: restored where start has them, else removed
     for n in ref:
         if n in start_tree:
@@ -633,38 +706,116 @@ def _warm(
         else:
             (checkout / n).unlink(missing_ok=True)
     if problem:
-        return _Warmed(record, None, declared, problem)
-    cache_root.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix=".warm-", dir=cache_root))
-    _copy_tree(checkout, tmp / "files", _untracked(checkout))
-    (tmp / WARM_JSON).write_text(
-        json.dumps({"key": key, **record.to_json()}, indent=2) + "\n"
+        return _Warmed(record, [], declared, problem)
+    if not cached:
+        cache_root.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix=".warm-", dir=cache_root))
+        _copy_caches(home, tmp / "home")
+        (tmp / WARM_JSON).write_text(
+            json.dumps({"key": key, **record.to_json()}, indent=2) + "\n"
+        )
+        try:
+            os.rename(tmp, entry)
+        except OSError:  # another score of the task cached it first
+            shutil.rmtree(tmp, ignore_errors=True)
+    return _Warmed(record, _untracked(checkout), declared, None)
+
+
+def _set_aside(checkout: Path, aside: Path, outputs: list[str]) -> None:
+    """Move the warm's output out of the checkout (same filesystem), so the
+    candidate checkout cannot overwrite it."""
+    for rel in outputs:
+        dest = aside / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(checkout / rel, dest)
+
+
+def _merge_back(src: Path, dest: Path, root: Path, removed: list[str]) -> None:
+    if (
+        dest.is_dir()
+        and not dest.is_symlink()
+        and src.is_dir()
+        and not src.is_symlink()
+    ):
+        for child in sorted(src.iterdir()):
+            _merge_back(child, dest / child.name, root, removed)
+        return
+    if dest.is_symlink() or dest.is_file():
+        dest.unlink()
+        removed.append(str(dest.relative_to(root)))
+    elif dest.is_dir():
+        shutil.rmtree(dest)
+        removed.append(str(dest.relative_to(root)))
+    os.rename(src, dest)
+
+
+def _restore_warm(checkout: Path, aside: Path, outputs: list[str]) -> list[str]:
+    """Put the warm's output back at its own paths (so its absolute paths
+    stay right). A candidate path in its way (a committed `.venv` file or
+    link, a `.switchboard` symlink) is removed, and named; a candidate
+    directory there is merged with, the warm's files winning."""
+    root = checkout
+    removed: list[str] = []
+    for rel in outputs:
+        here = root
+        for part in Path(rel).parts[:-1]:
+            here = here / part
+            if here.is_symlink() or (here.exists() and not here.is_dir()):
+                here.unlink()
+                removed.append(str(here.relative_to(root)))
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        _merge_back(aside / rel, root / rel, root, removed)
+    return sorted(dict.fromkeys(removed))
+
+
+_PATH = re.compile(r"file://(/[^\s'\"<>]+)|(?<![\w.:/~-])(/[\w.@+-][^\s'\"<>,;)]*)")
+
+
+def _outside(path: str, homes: tuple[str, ...]) -> bool:
+    for p in {path, os.path.realpath(path)}:
+        if any(p == h or p.startswith(h + "/") for h in homes):
+            return False
+    return True
+
+
+def _foreign_paths(checkout: Path, outputs: list[str]) -> list[str]:
+    """R16: the warm output's install records (`*.pth`, `__editable__*`,
+    `direct_url.json`, venv `bin/*` shebangs) naming a path outside this
+    checkout, as "<file>: <path>"."""
+    homes = tuple(
+        dict.fromkeys((os.path.abspath(checkout), os.path.realpath(checkout)))
     )
-    try:
-        os.rename(tmp, cached)
-    except OSError:  # another score of the task cached it first
-        shutil.rmtree(tmp, ignore_errors=True)
-    return _Warmed(record, cached / "files", declared, None)
-
-
-def _apply_warm(files: Path, checkout: Path) -> None:
-    """Copy the cached warm output over the checkout (it wins over the
-    candidate's files at the same paths)."""
-    root = Path(os.path.realpath(checkout))
-    for base, _, names in os.walk(files):
-        for name in names:
-            src = Path(base) / name
-            rel = src.relative_to(files)
-            target = _safe_parents(root, rel, "the warm output")
-            if target.is_dir() and not target.is_symlink():
-                raise _Infra(f"the candidate's {rel} is a directory; warm output")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.is_symlink() or target.exists():
-                target.unlink()
-            if src.is_symlink():
-                os.symlink(os.readlink(src), target)
-            else:
-                shutil.copy2(src, target)
+    found: list[str] = []
+    for rel in outputs:
+        top = checkout / rel
+        walk = [(str(top.parent), [], [top.name])] if top.is_file() else os.walk(top)
+        for base, _, names in walk:
+            for name in names:
+                p = Path(base) / name
+                if p.is_symlink() or not p.is_file():
+                    continue
+                venv_bin = (
+                    p.parent.name == "bin"
+                    and (p.parent.parent / "pyvenv.cfg").is_file()
+                )
+                if not (
+                    name.endswith(".pth")
+                    or name.startswith("__editable__")
+                    or name == "direct_url.json"
+                    or venv_bin
+                ):
+                    continue
+                with p.open("rb") as f:
+                    text = f.read(FOREIGN_SCAN_BYTES).decode("utf-8", errors="replace")
+                if venv_bin:
+                    first = text.splitlines()[0] if text else ""
+                    paths = [first[2:].split()[0]] if first.startswith("#!/") else []
+                else:
+                    paths = [a or b for a, b in _PATH.findall(text)]
+                for path in paths:
+                    if _outside(path, homes):
+                        found.append(f"{p.relative_to(checkout)}: {path}")
+    return found
 
 
 # --- the accept commands ---------------------------------------------------------
@@ -774,6 +925,7 @@ async def score(
     cand_files: dict[str, str] = {}
     reset: list[str] = []
     changed: list[str] = []
+    blockers: list[str] = []
     cmds: list[CommandResult] = []
     infra: str | None = None
     try:
@@ -803,14 +955,23 @@ async def score(
             record = warmed.record
             if warmed.problem is not None:
                 raise _Infra(warmed.problem)
+            aside = work / "warm-aside"
+            await asyncio.to_thread(_set_aside, checkout, aside, warmed.outputs)
             await asyncio.to_thread(_checkout, checkout, candidate_sha)
             cand_files = await asyncio.to_thread(_root_lockfiles, checkout)
             cand_tree = await asyncio.to_thread(_tree, checkout, candidate_sha)
             reset, changed = await asyncio.to_thread(
                 _reset_scorer_files, checkout, start, start_tree, cand_tree
             )
-            if warmed.files is not None:
-                await asyncio.to_thread(_apply_warm, warmed.files, checkout)
+            blockers = await asyncio.to_thread(
+                _restore_warm, checkout, aside, warmed.outputs
+            )
+            foreign = await asyncio.to_thread(_foreign_paths, checkout, warmed.outputs)
+            if foreign:
+                raise _Infra(
+                    "the warm output names paths outside this checkout, so the "
+                    f"tests could import other code: {'; '.join(foreign[:3])}"
+                )
             await asyncio.to_thread(_overlay, task, checkout)
             if warmed.declared and not record.ran:
                 raise _Infra(
@@ -842,6 +1003,7 @@ async def score(
         candidate_lockfiles=cand_files,
         scorer_files_reset=reset,
         scorer_config_changed=changed,
+        warm_blockers_removed=blockers,
         infra_reason=infra,
         runner=runner,
     )
