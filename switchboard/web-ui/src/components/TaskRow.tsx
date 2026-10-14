@@ -29,7 +29,7 @@ export function primaryOf(task: Task): Primary | null {
   if (action.kind === "open_pr") {
     return isHttpsUrl(action.href) ? { label: action.label, href: action.href, external: true } : null;
   }
-  return action.href.startsWith("/") ? { label: action.label, href: action.href, external: false } : null;
+  return action.href.startsWith("/") && !action.href.startsWith("//") ? { label: action.label, href: action.href, external: false } : null;
 }
 
 export function PrimaryAction({ primary, className = "button" }: { primary: Primary; className?: string }) {

@@ -24,7 +24,7 @@ import { toast } from "sonner";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { InboxItem } from "../api/types";
-import { activeRun, event, inboxItem as item, linearIssue } from "../test/fixtures";
+import { event, inboxItem as item, linearIssue } from "../test/fixtures";
 import { json, latestSource, mockMatchMedia, renderApp } from "../test/utils";
 import { ringOfKind, snoozeChoices } from "../components/InboxList";
 

@@ -16,25 +16,20 @@ import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
 import { useNewTask } from "../components/NewTaskSheet";
 import { ErrorNotice } from "../components/Notice";
-import { PrLink } from "../components/PrLink";
-import { watchSummary } from "../components/PrWatchList";
+import { PrRow } from "../components/PrRow";
 import { ListSkeleton } from "../components/Skeleton";
-import { PrimaryAction, TaskRow, primaryOf } from "../components/TaskRow";
+import { TaskRow } from "../components/TaskRow";
 
 const count = (n: number) => <span className="home-count">{` · ${n}`}</span>;
 
+/** A delivered task whose PR is watched: the task, then Task 4's PR row. */
 function ReadyRow({ row }: { row: ReadyData }) {
-  const primary = primaryOf(row.task);
   return (
     <li className="ready-row" data-task={row.task.id}>
-      <div className="ready-row-text">
-        <span className="ready-row-title">
-          <PrLink url={row.pr.url} number={row.pr.number} />{" "}
-          <Link to={`/tasks/${row.task.id}`}>{row.task.short_title || row.task.title}</Link>
-        </span>
-        <span className="muted small">{watchSummary(row.pr)}</span>
-      </div>
-      {primary && <PrimaryAction primary={primary} />}
+      <Link to={`/tasks/${row.task.id}`} className="task-row-title">
+        {row.task.short_title || row.task.title}
+      </Link>
+      <PrRow number={row.pr.number} url={row.pr.url} slug={row.pr.slug} watch={row.pr} />
     </li>
   );
 }

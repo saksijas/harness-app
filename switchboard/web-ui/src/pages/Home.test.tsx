@@ -70,9 +70,13 @@ describe("Home (P2e Task 5)", () => {
     expect(within(blocked).getByRole("link", { name: "See accounts" })).toHaveAttribute("href", "/settings/agents");
     // 3. what's ready: the PR row
     const ready = screen.getByRole("region", { name: "Ready" });
-    expect(within(ready).getByRole("link", { name: "PR #412" })).toHaveAttribute("href", "https://github.com/octo/app/pull/412");
-    expect(ready).toHaveTextContent("checks passed");
-    expect(within(ready).getByRole("link", { name: "Open on GitHub" })).toBeInTheDocument();
+    expect(within(ready).getByRole("link", { name: "Invoice CSV" })).toHaveAttribute("href", "/tasks/t_pr");
+    expect(ready).toHaveTextContent("#412");
+    expect(ready).toHaveTextContent("3 of 3 passed");
+    expect(within(ready).getByRole("link", { name: "Open octo/app#412 on GitHub" })).toHaveAttribute(
+      "href",
+      "https://github.com/octo/app/pull/412",
+    );
     // 4. capacity
     const capacity = screen.getByRole("region", { name: "Capacity" });
     expect(capacity).toHaveTextContent("claude-a");
@@ -118,8 +122,8 @@ describe("Home (P2e Task 5)", () => {
     mockMatchMedia(false);
     renderApp(<App />, { route: "/", home: { ...full, ready: [{ task: tasks.delivered, pr: prLine({ url: "javascript:alert(1)" }) }] } });
     const ready = await screen.findByRole("region", { name: "Ready" });
-    expect(within(ready).queryByRole("link", { name: "PR #412" })).toBeNull();
-    expect(ready).toHaveTextContent("PR #412");
+    expect(within(ready).queryByRole("link", { name: /on GitHub/ })).toBeNull();
+    expect(ready).toHaveTextContent("#412");
   });
 
   it("snoozes a needs-you card from its menu", async () => {

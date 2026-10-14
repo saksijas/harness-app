@@ -459,7 +459,8 @@ import type { Home, InboxItem as HomeItem, TaskRowData } from "../api/types";
 
 export function prLine(overrides: Partial<NonNullable<TaskRowData["pr"]>> = {}): NonNullable<TaskRowData["pr"]> {
   return {
-    id: "w_1", state: "watching", checks: "passed", open_comments: 0, judge_error: null,
+    id: "w_1", state: "watching", checks: "passed", checks_passed: 3, checks_failing: 0, checks_total: 3,
+    open_comments: 0, judge_error: null,
     slug: "octo/app", number: 412, url: "https://github.com/octo/app/pull/412",
     ...overrides,
   };
