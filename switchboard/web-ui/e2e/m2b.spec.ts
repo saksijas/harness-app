@@ -329,7 +329,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
   // repolish Task 21: Settings is six pages; each card is checked on its own.
-  await page.goto("/app/settings/agents");
+  await page.goto("/app/settings/accounts"); // P2e Task 9: Accounts has its own group
   // repolish Task 22: accounts are cards (health, running count, meters, Check now).
   const accountCards = page.getByRole("region", { name: "claude-a", exact: true });
   await expect(accountCards).toBeVisible();

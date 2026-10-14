@@ -340,6 +340,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await nav.getByRole("link", { name: "Settings" }).click();
   // repolish Task 21: the executor is on the Advanced page.
   await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Advanced" }).click();
+  await page.getByText("You probably don't need this").click(); // P2e Task 9: Advanced is folded
   const executorSection = page.getByRole("region", { name: "Workflow executor" });
   await expect(executorSection).toBeVisible();
   const table = executorSection.getByRole("table", { name: "Acceptance checks" });

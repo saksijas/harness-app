@@ -426,3 +426,70 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
   }
 });
 // end P2e Task 6
+
+// P2e Task 9: Settings in six groups, with the Appearance choice.
+// Ways it can fail, written first:
+// 1. the saved choice paints after the page (a flash of the wrong theme on reload);
+// 2. the radios do not apply or save the choice, or System does not clear it;
+// 3. a phone has no list, or a group has no way back; desktop has no side nav;
+// 4. a group scrolls sideways or fails axe in one theme.
+test("Settings groups: list on a phone, side nav on desktop, axe in both themes", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  const slugs = ["general", "repositories", "agents", "accounts", "connections", "advanced"];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/settings");
+    if (phone) {
+      await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(6);
+    } else {
+      await expect(page.getByRole("heading", { level: 1, name: "General" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(6);
+    }
+    await checkPage(page, `settings ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t9-settings-${scheme}-${info.project.name}.png`, fullPage: true });
+    for (const slug of slugs) {
+      await page.goto(`/app/settings/${slug}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      if (phone) await expect(page.getByRole("link", { name: "‹ Settings" })).toBeVisible();
+      await checkPage(page, `settings/${slug} ${scheme}`);
+    }
+  }
+  await page.goto("/app/settings/advanced");
+  const fold = page.locator("details.advanced-fold");
+  expect(await fold.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
+});
+
+test("the Appearance choice saves and paints before the page, with no flash", async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/app/settings/general");
+  const group = page.getByRole("radiogroup", { name: "Appearance" });
+  await group.getByRole("radio", { name: "Light" }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await page.evaluate(() => localStorage.getItem("sb.theme"))).toBe("light");
+  await checkPage(page, "general light");
+  await page.screenshot({ path: `e2e/screens/p2e-t9-appearance-light-${info.project.name}.png`, fullPage: true });
+  // reload: the attribute is already set when <body> first exists
+  await page.addInitScript(() => {
+    const seen = { theme: "unset" as string | null };
+    (window as unknown as { __firstPaint: typeof seen }).__firstPaint = seen;
+    const mo = new MutationObserver(() => {
+      if (document.body) {
+        seen.theme = document.documentElement.getAttribute("data-theme");
+        mo.disconnect();
+      }
+    });
+    mo.observe(document, { childList: true, subtree: true });
+  });
+  await page.reload();
+  expect(await page.evaluate(() => (window as unknown as { __firstPaint: { theme: string | null } }).__firstPaint.theme)).toBe("light");
+  await expect(group.getByRole("radio", { name: "Light" })).toBeChecked();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(244, 248, 251)");
+  await group.getByRole("radio", { name: "System" }).check();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  expect(await page.evaluate(() => localStorage.getItem("sb.theme"))).toBeNull();
+  await group.getByRole("radio", { name: "Dark" }).check();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+  await checkPage(page, "general dark");
+});
+// end P2e Task 9

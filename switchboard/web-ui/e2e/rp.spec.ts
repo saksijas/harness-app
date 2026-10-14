@@ -36,7 +36,7 @@ if (!existsSync(chromium.executablePath())) {
 // screenshots live outside test-results/ (other flows wipe it): kept for the operator
 const SHOTS = "screenshots/rp";
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123";
-const SETTINGS = ["agents", "access", "repositories", "permissions", "connections", "advanced"];
+const SETTINGS = ["general", "repositories", "agents", "accounts", "connections", "advanced"]; // P2e Task 9
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;
 // An item names a place, an agent or an inbox item ("Builder stopped after an
 // error" is an item's title); a command starts with its verb.
@@ -470,7 +470,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   // --- Settings: six pages behind one tab bar at every width (it scrolls sideways on a phone)
   await page.goto("/app/settings");
   const list = await page.getByRole("navigation", { name: "Settings" }).getByRole("link").allTextContents();
-  const tabsUnderlined = await page.locator(".settings-tabs a").evaluateAll((els) =>
+  const tabsUnderlined = await page.locator(".settings-side a, .settings-list a").evaluateAll((els) =>
     els.filter((e) => getComputedStyle(e).textDecorationLine !== "none").length,
   );
   await noHScroll(page);
@@ -482,12 +482,12 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText("Not found.")).toHaveCount(0);
     await noHScroll(page);
-    tabBar[slug] = await page.getByRole("navigation", { name: "Settings" }).isVisible();
+    tabBar[slug] = (await page.getByRole("navigation", { name: "Settings" }).isVisible()) || (await page.getByRole("link", { name: "‹ Settings" }).isVisible()); // P2e Task 9: side nav, or the phone back link
     settingsTaps[slug] = await tapTargets(page);
     await page.screenshot({ path: `${SHOTS}/${project}-settings-${slug}.png`, fullPage: true });
   }
   // a preset grant on the repo shows a chip with the time left; Ask me first takes it back
-  await page.goto("/app/settings/permissions");
+  await page.goto("/app/settings/repositories"); // P2e Task 9: presets live with repositories
   const picker = page.getByRole("group", { name: "app", exact: true });
   // the radios are controlled by the server's grants: click, then wait for the state
   const edit = picker.getByRole("radio", { name: /Edit freely in their own copy/ });

@@ -180,17 +180,17 @@ test("a filter hiding every run says so (repolish Task 5)", async () => {
 test("Settings links to Agents and personas", async () => {
   mockMatchMedia(false);
   renderApp(<App />, { route: "/settings" });
-  expect(await screen.findByRole("link", { name: /Agents . personas/ })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: /^Agents Personas/ })).toHaveAttribute(
     "href",
     "/settings/agents",
   );
 });
 
-test("Personas shows the Settings tab bar on phones", async () => {
+test("Personas shows the way back to Settings on phones (P2e Task 9)", async () => {
   mockMatchMedia(false);
   renderApp(<App />, { route: "/settings/agents" });
-  expect(await screen.findByRole("heading", { level: 1, name: /Agents . personas/ })).toBeInTheDocument();
-  expect(screen.getByRole("navigation", { name: "Settings" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "Agents" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "‹ Settings" })).toBeInTheDocument();
 });
 // end repolish Task 5
 

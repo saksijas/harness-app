@@ -69,7 +69,7 @@ const upTo = (seconds: number): string =>
 // M4 Task 19
 /** A repo's delivery settings from repos.yaml, read-only (they change in
  * the file, not here). Older payloads carry none of the fields. */
-export function RepoDelivery({ repo }: { repo: Repo }) {
+export function RepoDelivery({ repo, sameChecks = false }: { repo: Repo; sameChecks?: boolean }) {  // P2e Task 9
   const commands = repo.validation ?? null;
   const id = `repo-delivery-${repo.alias}`;
   return (
@@ -95,7 +95,10 @@ export function RepoDelivery({ repo }: { repo: Repo }) {
           </div>
         )}
       </dl>
-      {commands === null ? (
+      {sameChecks && commands !== null ? (
+        // P2e Task 9
+        <p className="muted small">Checks: same as all repositories.</p>
+      ) : commands === null ? (
         <p className="muted small">
           No validation commands: deliveries are refused until repos.yaml has a validation block.
         </p>
