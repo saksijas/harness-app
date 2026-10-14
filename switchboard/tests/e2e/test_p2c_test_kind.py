@@ -39,6 +39,7 @@ SEES_COMMIT = (
     "assert os.path.samefile(os.environ['SB_WORKTREE'], os.getcwd());"
     "print('ok')"
 )
+LONG = "for i in range(1, 61): print('line', i, 'x' * 40)\nraise SystemExit(3)"
 NOISY = "for i in range(1, 61): print('line', i)\nraise SystemExit(3)"
 
 
@@ -153,3 +154,117 @@ def test_test_kind_timeout(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "timeout")
+
+
+# --- fix round 1: infrastructure failure, and a restart mid-check ---
+
+
+def test_test_kind_infra_failure(tmp_path, monkeypatch):
+    """A sandbox that cannot start ends the request `failed` in plain words
+    (not `ended running`), the checkout and the logs are gone, and the event
+    with the wall time is still written."""
+    from tests.fakes.check_runner import DirectCheckRunner
+
+    w = HelperWorld(
+        tmp_path,
+        monkeypatch,
+        validation=[{"name": "unit", "run": [PY, "-c", "print('x')"]}],
+    )
+    w.check_runner = DirectCheckRunner(refuse_preflight="bwrap missing")
+    w.start()
+    try:
+        answer, _, _, row = _round(w, "Queue fix (infra)")
+        assert answer == (
+            "Helper test could not run the checks (the sandbox is not usable);"
+            " continue without it."
+        )
+        assert (row["state"], row["reason"]) == ("failed", "start_failed")
+        [ev] = w.rows(
+            "SELECT data_json FROM events WHERE kind = 'helper.test_finished'"
+        )
+        assert '"tokens": 0' in ev["data_json"]
+        assert not list((tmp_path / "state").rglob("helper-checks/*"))
+        w.record("sandbox refuses: failed, plainly", answer=answer)
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "infra")
+
+
+def test_test_kind_restart_mid_check(tmp_path, monkeypatch):
+    """The daemon dies while the checks run: on restart the row ends `failed`
+    (`interrupted`), a leftover checkout is removed, the parent is told once."""
+    w = HelperWorld(
+        tmp_path,
+        monkeypatch,
+        validation=[
+            {
+                "name": "slow",
+                "run": [PY, "-c", "import time; time.sleep(60)"],
+                "timeout_seconds": 60,
+            }
+        ],
+    )
+    w.start()
+    leftover = None
+    try:
+        run = _plain_run(w, "Queue fix (restart)")
+        rid = run["id"]
+        sha = commit_files(Path(run["worktree"]), CHANGE, "queue: 409", w.clock)
+        w.request_task(rid, "test", "run the checks")
+        row = w.wait(
+            lambda: (h := w.helpers()) and h[-1]["state"] == "running" and h[-1],
+            "the test helper running",
+        )
+        leftover = Path(run["worktree"]).parent / f"{row['id']}.test"
+        w.wait(lambda: leftover.exists(), "the checkout")
+        # A hard kill leaves the checkout behind: keep a copy registered.
+        w.stop()
+        if not leftover.exists():
+            git("worktree", "add", "--detach", str(leftover), sha, cwd=w.repo_path)
+        w.start()
+        w.wait(lambda: w.helpers()[-1]["state"] == "failed", "the swept row")
+        row = w.helpers()[-1]
+        assert (row["state"], row["reason"]) == ("failed", "interrupted")
+        assert not leftover.exists()
+        w.wait(lambda: _restates(w, rid), "the restated outcome")
+        [restated] = _restates(w, rid)
+        assert "interrupted" in restated
+        w.restart()
+        assert len(_restates(w, rid)) == 1
+        w.record(
+            "restart mid-check",
+            row={k: row[k] for k in ("kind", "state", "reason")},
+            restates=1,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "restart")
+
+
+def _restates(w: HelperWorld, rid: str) -> list[str]:
+    return [
+        p["prompt"]
+        for p in w.prompts_for(rid)
+        if p["prompt"].startswith("Before an interruption you asked for a")
+    ]
+
+
+def test_test_kind_tail_is_cut_from_the_front(tmp_path, monkeypatch):
+    """With a small result cap the tail's end survives, and an empty tail
+    has no header."""
+    cmds = [
+        {"name": "unit", "run": [PY, "-c", LONG]},
+        {"name": "quiet", "run": [PY, "-c", "raise SystemExit(1)"]},
+    ]
+    w = HelperWorld(tmp_path, monkeypatch, validation=cmds)
+    w.edit_settings(helpers={"result_cap_chars": 1000})
+    w.start()
+    try:
+        answer, _, _, _ = _round(w, "Queue fix (cap)")
+        assert "line 60 xxx" in answer and "unit: failed" in answer
+        assert len(answer) < 1400 and "Last 40 lines of quiet" not in answer
+        assert "quiet: failed (exit 1," in answer
+        w.record("cap cuts the tail's front", answer=normalise_tail(answer))
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "cap")

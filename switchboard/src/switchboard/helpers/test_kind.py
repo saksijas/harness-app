@@ -12,6 +12,8 @@ crosses the parent's fence in `decide.outcome_text` like any helper result.
 """
 
 import asyncio
+import logging
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,8 @@ from switchboard.core import worktrees
 from switchboard.core.service import Core
 from switchboard.helpers.store import HelperRow
 from switchboard.workflow import validation
+
+log = logging.getLogger(__name__)
 
 TAIL_LINES = 40
 NO_CHECKS = "this repository has no checks configured"
@@ -71,41 +75,58 @@ async def _run(
     from switchboard.core.workspace_env import identity_for
 
     runner = _runner(engine, manager)
-    log_dir = Path(manager.config.settings.db_path).parent / "helper-checks" / row.id
+    log_dir = log_dir_of(manager, row.id)
     identity = identity_for(
         core, row.parent_task_id, repo_root=repo.path, worktree=checkout
     )
     started = time.monotonic()
     lines: list[str] = []
     first_failure: tuple[str, str] | None = None
-    for seq, cfg in enumerate(repo.validation.commands, start=1):
-        cmd = validation.CommandSpec.from_config(cfg, repo.validation, identity)
-        if cmd.network:  # always offline (M4S Task 9): never launched
-            lines.append(f"{cmd.name}: failed (not run: it asks for the network)")
-            continue
-        reason = await validation._preflight(runner, checkout, cmd, log_dir, seq)
-        if reason is not None:
-            raise RuntimeError(f"the sandbox is not usable: {reason}")
-        ran = await validation.execute(
-            runner.launch(checkout, cmd), cmd.timeout, log_dir / f"{seq}.log"
-        )
-        lines.append(_line(cmd.name, ran, cmd.timeout))
-        if (ran.timed_out or ran.exit_code != 0) and first_failure is None:
-            tail = "\n".join(ran.tail.splitlines()[-TAIL_LINES:])
-            first_failure = (cmd.name, tail)
-    wall_ms = round((time.monotonic() - started) * 1000)
-    with core.tx():
-        core._event(
-            "helper",
-            row.id,
-            "helper.test_finished",
-            tokens=0,
-            agent_seconds=0,
-            wall_ms=wall_ms,
-            commands=len(lines),
-        )
+    try:
+        for seq, cfg in enumerate(repo.validation.commands, start=1):
+            cmd = validation.CommandSpec.from_config(cfg, repo.validation, identity)
+            if cmd.network:  # always offline (M4S Task 9): never launched
+                lines.append(f"{cmd.name}: failed (not run: it asks for the network)")
+                continue
+            reason = await validation.preflight(runner, checkout, cmd, log_dir, seq)
+            if reason is not None:
+                raise RuntimeError(f"the sandbox is not usable: {reason}")
+            ran = await validation.execute(
+                runner.launch(checkout, cmd), cmd.timeout, log_dir / f"{seq}.log"
+            )
+            lines.append(_line(cmd.name, ran, cmd.timeout))
+            if (ran.timed_out or ran.exit_code != 0) and first_failure is None:
+                tail = "\n".join(ran.tail.splitlines()[-TAIL_LINES:])
+                first_failure = (cmd.name, tail)
+    finally:
+        _record(core, row, started, len(lines))
+        shutil.rmtree(log_dir, ignore_errors=True)
+    cap = manager.config.settings.helpers.result_cap_chars
     text = "\n".join(lines)
-    if first_failure is not None:
+    if first_failure is not None and first_failure[1]:
         name, tail = first_failure
-        text += f"\n\nLast {TAIL_LINES} lines of {name}:\n{tail}"
-    return text
+        head = f"\n\nLast {TAIL_LINES} lines of {name}:\n"
+        room = max(cap - len(text) - len(head), 0)
+        text += head + (tail[-room:] if room else "")
+    return text[:cap]
+
+
+def _record(core: Core, row: HelperRow, started: float, commands: int) -> None:
+    """The wall time, on success, failure or cancel; never raises."""
+    try:
+        with core.tx():
+            core._event(
+                "helper",
+                row.id,
+                "helper.test_finished",
+                tokens=0,
+                agent_seconds=0,
+                wall_ms=round((time.monotonic() - started) * 1000),
+                commands=commands,
+            )
+    except Exception:
+        log.exception("recording helper test %s failed", row.id)
+
+
+def log_dir_of(manager: Any, helper_id: str) -> Path:
+    return Path(manager.config.settings.db_path).parent / "helper-checks" / helper_id

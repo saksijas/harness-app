@@ -146,7 +146,7 @@ async def _dispatch(manager: Any, helper_id: str) -> None:
 async def _run_test(manager: Any, row: HelperRow, head: str | None) -> None:
     """A `test` request runs no model and has no child task: the row is
     `running` while Core runs the repo's checks, then `done` with the
-    summary (capped), or refused `start_failed` if they cannot run."""
+    summary (capped), or `failed` (`start_failed`) if they cannot run."""
     from switchboard.helpers import test_kind
 
     core: Core = manager.core
@@ -162,9 +162,47 @@ async def _run_test(manager: Any, row: HelperRow, head: str | None) -> None:
     running = store.get(core.conn, row.id)
     assert running is not None
     engine = manager.workflow_guard or manager
-    text = await test_kind.run_test_kind(core, engine, running)
-    cap = manager.config.settings.helpers.result_cap_chars
-    await end(manager, row.id, "done", result=text[:cap])
+    try:
+        text = await test_kind.run_test_kind(core, engine, running)
+    except Exception as exc:
+        # Past `running` the only way out is `failed` (not `refused`).
+        log.warning("helper test %s could not run: %r", row.id, exc)
+        await end(manager, row.id, "failed", reason="start_failed")
+        return
+    await end(manager, row.id, "done", result=text)
+
+
+async def recover_tests(manager: Any) -> None:
+    """Restart: a `test` request still `running` lost its checks with the
+    daemon. It ends `failed` (`interrupted`) and any leftover checkout and
+    logs are removed."""
+    import shutil
+
+    from switchboard.helpers import test_kind
+
+    core: Core = manager.core
+    for (helper_id,) in core.conn.execute(
+        "SELECT id FROM helper_requests WHERE state = 'running'"
+        " AND kind = 'test' AND child_task_id IS NULL"
+    ).fetchall():
+        row = store.get(core.conn, helper_id)
+        assert row is not None
+        try:
+            repo = manager.config.repo(core.get_task(row.parent_task_id).repo)
+            path = manager.config.settings.worktree_root / repo.alias / f"{row.id}.test"
+            await asyncio.to_thread(worktrees.release_worktree, repo, path)
+            await asyncio.to_thread(shutil.rmtree, path, True)
+        except Exception:
+            log.exception("sweeping helper test %s failed", helper_id)
+        shutil.rmtree(test_kind.log_dir_of(manager, helper_id), ignore_errors=True)
+        with core.tx() as conn:
+            store.set_state_tx(
+                conn,
+                helper_id,
+                "failed",
+                now=core.clock(),
+                reason="interrupted",
+            )
 
 
 # end P2c Task 4

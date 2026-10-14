@@ -915,7 +915,7 @@ async def run_validation(
                     started_at,
                 ),
             )
-        reason = await _preflight(runner, checkout, cmd, log_dir / va_id, seq)
+        reason = await preflight(runner, checkout, cmd, log_dir / va_id, seq)
         ran: Ran | None = None
         if reason is None:
             try:
@@ -1006,7 +1006,7 @@ async def run_validation(
     return Outcome(va_id, final, digest, tuple(failed), tuple(advisory), None)
 
 
-async def _preflight(
+async def preflight(
     runner: CheckRunner, checkout: Path, cmd: CommandSpec, log_dir: Path, seq: int
 ) -> str | None:
     """None when the sandbox works for this command, else the reason."""
@@ -1022,6 +1022,9 @@ async def _preflight(
     if pre.exit_code != 0:
         return _reason(pre.tail) or f"sandbox preflight exited {pre.exit_code}"
     return None
+
+
+_preflight = preflight  # the old name, kept for parallel tasks
 
 
 def _infra(
