@@ -481,6 +481,12 @@ def build(
         runner=gh_runner or run_cmd,
     )
 
+    # P2 Task 9: the merge hook drafts builds through the delivery engine.
+    from switchboard.prwatch import merge_next as prwatch_merge_next
+
+    prwatch_merge_next.bind(core, engine)
+    # end P2 Task 9
+
     async def run_pr_watch(job_core: Any, now: Any) -> None:
         await prwatch_poller.poll_due(
             job_core,

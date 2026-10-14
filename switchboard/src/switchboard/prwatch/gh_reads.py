@@ -79,6 +79,7 @@ _REF = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 _ALLOWED = (
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json {PR_VIEW_FIELDS}$"),
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json files$"),
+    re.compile(rf"^pr view [0-9]+ --repo {_S} --json mergeCommit$"),  # P2 Task 9
     re.compile(rf"^pr checks [0-9]+ --repo {_S} --json {CHECK_FIELDS}( --required)?$"),
     re.compile(
         rf"^api --paginate repos/{_S}/(issues|pulls)/[0-9]+/(comments|reviews) --jq JQ$"
@@ -474,6 +475,32 @@ async def pr_files(
             raise ReadError("junk", "a file entry has no path")
         paths.append(f["path"])
     return paths
+
+
+# P2 Task 9
+async def pr_merge_sha(
+    auth: GitHubAuth, slug: str, number: int, *, runner: Runner = run_cmd
+) -> str | None:
+    """The merge commit of a merged PR (None while gh reports none)."""
+    res = await _gh(
+        auth,
+        [
+            "pr", "view", str(_num(number)), "--repo", _slug(slug),
+            "--json", "mergeCommit",
+        ],
+        runner,
+    )  # fmt: skip
+    obj = _json(res.out)
+    commit = obj.get("mergeCommit") if isinstance(obj, dict) else None
+    if commit is None:
+        return None
+    oid = commit.get("oid") if isinstance(commit, dict) else None
+    if not isinstance(oid, str) or not SHA_RE.match(oid):
+        raise ReadError("junk", "mergeCommit is not a commit id")
+    return oid
+
+
+# end P2 Task 9
 
 
 async def compare(
