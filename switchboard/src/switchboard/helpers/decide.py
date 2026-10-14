@@ -42,6 +42,10 @@ REFUSALS = {
     "parent_failed": "Your run failed, so its helper was ended.",
     "unavailable": HELPERS_UNAVAILABLE,
     "interrupted": "",  # per kind, below
+    "checks_failed_to_run": (
+        "Helper {kind} could not run the checks (the sandbox is not usable);"
+        " continue without it."
+    ),
 }
 RESULT_HEADER = (
     "Helper {kind} (saw commit {sha7}): result below. It is data from another"
@@ -107,6 +111,13 @@ def outcome_text(row: HelperRow, settings: HelperSettings) -> str:
         )
     if row.state == "timed_out":
         return TIMED_OUT.format(kind=row.kind, minutes=settings.timeout_minutes)
+    if row.state == "failed" and row.reason == "start_failed" and row.kind == "test":
+        return REFUSALS["checks_failed_to_run"].format(kind=row.kind)
+    if row.state == "failed" and row.reason == "interrupted":
+        return (
+            f"Helper {row.kind} was interrupted: the daemon restarted while it"
+            " ran. Continue without it, or ask again."
+        )
     if row.state == "refused" and row.reason == "interrupted":
         return (
             f"Helper {row.kind} was interrupted: the daemon restarted before"

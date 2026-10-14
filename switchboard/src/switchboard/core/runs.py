@@ -1943,6 +1943,11 @@ class RunManager:
                     now=self.core.clock(),
                     reason="interrupted",
                 )
+        # P2c Task 4: a `test` request's checks died with the daemon
+        from switchboard.helpers import start as helper_start
+
+        await helper_start.recover_tests(self)
+        # end P2c Task 4
         marks = ",".join("?" * len(helper_store.TERMINAL_STATES))
         rows = self.core.conn.execute(
             "SELECT h.id FROM helper_requests h JOIN runs r ON r.id = h.parent_run_id"
