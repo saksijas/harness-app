@@ -50,6 +50,7 @@ PERSONAS = {
 }
 CHILD_BODY = "A helper Core started for task {parent}. Its brief is in its prompt."
 CLOSED = ("done", "cancelled")
+PARENT_BUDGET = "parent budget reached"  # P2c Task 6: the reason, as the row keeps it
 
 
 def _manager(engine: Any) -> Any:

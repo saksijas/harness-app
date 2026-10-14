@@ -1,0 +1,55 @@
+{
+  "worlds": {
+    "helper_usage": [
+      {
+        "helper_state": "running",
+        "parent_budget_tokens": 8000,
+        "step": "parent 3k + helper 5k is under the 10k cap: nothing stops"
+      },
+      {
+        "answer": "Helper review ended failed (parent budget reached); continue without it.",
+        "child_own_numbers": {
+          "cost_usd": 0.08,
+          "tokens": 8000
+        },
+        "child_run": "stopped",
+        "parent_budget_tokens": 11000,
+        "parent_own_numbers": {
+          "cost_usd": 0.03,
+          "tokens": 3000
+        },
+        "row": {
+          "reason": "parent budget reached",
+          "state": "failed"
+        },
+        "step": "11k together passes the cap: helper stopped first, parent told"
+      },
+      {
+        "actions": [
+          "retry",
+          "stop"
+        ],
+        "cap": {
+          "cap": 10000,
+          "kind": "tokens",
+          "used": 11000
+        },
+        "step": "the parent's own cap question follows, once, counting the helper",
+        "top_runs_tokens": [
+          8000,
+          3000
+        ]
+      }
+    ],
+    "no_usage": [
+      {
+        "helper_state": "running",
+        "step": "a helper with no usage leaves the parent's tokens and cost as they were",
+        "tokens": [
+          9000,
+          9000
+        ]
+      }
+    ]
+  }
+}
