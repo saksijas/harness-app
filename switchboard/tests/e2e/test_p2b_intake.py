@@ -73,7 +73,7 @@ def node(n: int) -> str:
 
 
 def rows(w: IssuesWorld) -> list[list]:
-    got = w.call(grecords.issues, w.core)
+    got = w.call(grecords.issues, w.core, limit=1000)
     return [
         [r.label, r.intake, r.reason, r.task_id, r.detached, r.changes] for r in got
     ]
@@ -181,7 +181,7 @@ class LinkCrash(RuntimeError):
 
 
 def test_replay_and_race_make_one_task(tmp_path, monkeypatch):
-    w = world(tmp_path, monkeypatch)
+    w = world(tmp_path, monkeypatch, max_open=5)
     try:
         # (1) a forced replay of a labelled issue
         labelled(w, 1)
@@ -213,52 +213,74 @@ def test_replay_and_race_make_one_task(tmp_path, monkeypatch):
         assert len(tasks(w)) == 2 and row(w, 2).intake == "admitted"
         w.record("start racing a poll", rows=rows(w), start=str(started))
 
-        # (1) a crash between M4's admission and the link: the next poll
-        # adopts the task through M4's IntegrityError, never a second task
+        # (1) a crash between M4's admission and the link, then a restart:
+        # the next poll adopts the task M4 created, never a second task
+        def crash_link_once() -> None:
+            real_link = grecords.link_task_tx
+
+            def boom(*a: Any, **k: Any) -> Any:
+                monkeypatch.setattr(grecords, "link_task_tx", real_link)
+                raise LinkCrash("crashed before the link")
+
+            monkeypatch.setattr(grecords, "link_task_tx", boom)
+            with pytest.raises(LinkCrash):
+                w.issues_poll(force=True)
+            w.settle()
+            w.restart()
+
         w.advance(1)
         labelled(w, 3)
-        real_link = grecords.link_task_tx
-
-        def boom(*a: Any, **k: Any) -> Any:
-            monkeypatch.setattr(grecords, "link_task_tx", real_link)
-            raise LinkCrash("crashed before the link")
-
-        monkeypatch.setattr(grecords, "link_task_tx", boom)
-        with pytest.raises(LinkCrash):
-            w.issues_poll()
-        w.settle()
+        crash_link_once()
         assert len(tasks(w)) == 3 and row(w, 3).task_id is None
-        # the adopt-first check misses once (a race), so admission itself
-        # meets task_sources' unique key and adopts
-        real_find = grecords.task_for_issue
-        misses = iter([None])
-
-        def miss_once(core: Any, node_id: str) -> str | None:
-            return next(misses, None) or real_find(core, node_id)
-
-        monkeypatch.setattr(grecords, "task_for_issue", miss_once)
         w.issues_poll(force=True)
         w.issues_poll(force=True)
         assert len(tasks(w)) == 3
         r = row(w, 3)
+        assert r.intake == "admitted" and r.task_id == tasks(w)[-1]
+
+        # (1) the same, but both adopt checks miss (a race): admission itself
+        # meets task_sources' unique key, and that IntegrityError is adopted
+        w.advance(1)
+        labelled(w, 4)
+        crash_link_once()
+        assert len(tasks(w)) == 4 and row(w, 4).task_id is None
+        real_find, real_orphans = grecords.task_for_issue, grecords.orphans
+        missed: list[str] = []
+
+        def miss_once(core: Any, node_id: str) -> str | None:
+            if not missed:
+                missed.append(node_id)
+                return None
+            return real_find(core, node_id)
+
+        monkeypatch.setattr(grecords, "task_for_issue", miss_once)
+        monkeypatch.setattr(grecords, "orphans", lambda core: [])
+        w.issues_poll(force=True)
+        monkeypatch.setattr(grecords, "task_for_issue", real_find)
+        monkeypatch.setattr(grecords, "orphans", real_orphans)
+        assert missed == [node(4)]
+        w.issues_poll(force=True)
+        assert len(tasks(w)) == 4
+        r = row(w, 4)
         assert r.intake == "admitted" and r.task_id == tasks(w)[-1]
         sources = w.call(
             lambda: w.core.conn.execute(
                 "SELECT COUNT(*) FROM task_sources WHERE source = 'github_issue'"
             ).fetchone()[0]
         )
-        assert sources == 3
+        assert sources == 4
         adopted = w.call(
             lambda: [
-                json.loads(e[0])["evidence"]
+                [e[0], json.loads(e[1])["evidence"]]
                 for e in w.core.conn.execute(
-                    "SELECT data_json FROM events WHERE subject_type = 'gh_issue'"
-                    " AND subject_id = ? AND kind = 'gh_issue.admitted'",
-                    (node(3),),
+                    "SELECT subject_id, data_json FROM events"
+                    " WHERE subject_type = 'gh_issue' AND subject_id IN (?, ?)"
+                    " AND kind = 'gh_issue.admitted' ORDER BY id",
+                    (node(3), node(4)),
                 )
             ]
         )
-        assert adopted == [{"adopted": True}]
+        assert adopted == [[node(3), {"adopted": True}], [node(4), {"adopted": True}]]
         w.record("crash before the link", rows=rows(w), evidence=adopted)
         section(w, "replay_and_race_make_one_task")
     finally:
@@ -307,6 +329,55 @@ def test_teammate_label_needs_confirmation(tmp_path, monkeypatch):
             "by whom; it is waiting for your Start: https://box.ts.net/app/"
         ]
         w.record("events past 3 pages", rows=rows(w), notices=w.notices())
+
+        # (2) the operator labels, removes the label, a teammate labels again:
+        # the newest `labeled` event decides
+        w.advance(1)
+        w.add_label_event(SLUG, 3)
+        w.add_label_event(SLUG, 3, event="unlabeled")
+        labelled(w, 3, by="teammate")
+        # (h) a case-variant login is the operator (GitHub logins ignore case)
+        w.advance(1)
+        w.add_label_event(SLUG, 4, actor="OCTO-OP")
+        w.set_issue(SLUG, 4, labels=[LABEL], assignees=[{"login": "Octo-Op"}])
+        w.issues_poll()
+        assert (row(w, 3).intake, row(w, 3).reason) == (
+            "needs_confirmation",
+            "labelled by teammate",
+        )
+        assert row(w, 4).intake == "admitted" and row(w, 4).label_added_by_operator
+        w.record("relabel and case", rows=rows(w))
+
+        # (5) a junk answer for a waiting row is an outage: it keeps waiting
+        w.advance(1)
+        w.set_gh(fail={"endpoint": "issue", "mode": "junk"})
+        st = w.issues_poll()
+        assert st.failures == 1 and st.backoff_until is not None
+        assert (row(w, 3).intake, row(w, 2).intake) == (
+            "needs_confirmation",
+            "needs_confirmation",
+        )
+        w.set_gh(fail=None)
+
+        # (1) a closed row labelled again whose first read fails is decided
+        # again next poll (it went back to `new` with its new updated_at)
+        w.advance(5)
+        w.set_issue(SLUG, 3, labels=[])  # unlabelled: leaves the queue
+        w.issues_poll()
+        assert (row(w, 3).intake, row(w, 3).reason) == (
+            "closed",
+            "the `switchboard` label was removed",
+        )
+        w.advance(1)
+        labelled(w, 3)  # the operator's own label now
+        w.set_gh(fail={"endpoint": "issue", "mode": "error"})
+        st = w.issues_poll()
+        assert st.failures == 1 and row(w, 3).intake == "new"
+        w.set_gh(fail=None)
+        w.advance(5)
+        w.issues_poll()
+        assert row(w, 3).intake == "admitted"
+        w.record("decided again", rows=rows(w), status=status(st))
         section(w, "teammate_label_needs_confirmation")
     finally:
         w.stop()
@@ -490,6 +561,15 @@ def test_edit_and_close_banner(tmp_path, monkeypatch):
         w.set_issue(SLUG, 1, assignees=[])
         w.issues_poll()
         assert row(w, 1).detached == "unassigned on GitHub"
+        # (7) transferred (GitHub answers from the new repository): detached
+        w.advance(1)
+        w.set_issue(
+            SLUG, 1, assignees=[{"login": OPERATOR}],
+            repository_url="https://api.github.com/repos/octo/elsewhere",
+        )  # fmt: skip
+        w.issues_poll()
+        assert row(w, 1).detached == "transferred out of octo/app"
+        assert w.workflow()["status"] == "active"
         w.record("detached", rows=rows(w), workflow=w.workflow()["status"])
         section(w, "edit_and_close_banner")
     finally:
@@ -546,11 +626,22 @@ def test_rate_limit_and_outage_back_off(tmp_path, monkeypatch):
         assert st.failures == 0 and st.backoff_until is None
         assert row(w, 2).intake == "admitted" and cursor(w) != held
 
-        # (8) a 401 pauses polling until hosts.yml changes; one notice
+        # (8) one rejected request while the login still works: one interval
         w.set_gh(fail={"endpoint": "issues_list", "mode": "auth"})
         w.advance(1)
         st = w.issues_poll()
+        assert st.problem is None and st.last_error.endswith("goes on next poll")
+        gap = gi._parse(st.backoff_until) - w.clock()
+        assert gap == timedelta(seconds=60) and w.notices() == []
+        assert not w.call(w.issues_intake().paused)
+
+        # (8) a rejected login (confirmed by `api user`) pauses polling until
+        # hosts.yml changes; one notice, also on a forced poll
+        w.set_gh(fail={"endpoint": "user", "mode": "auth"})
+        w.advance(2)
+        st = w.issues_poll()
         assert st.problem == "GitHub rejected the gh login"
+        w.issues_poll(force=True)
         assert w.call(w.issues_intake().paused)
         calls = len(w.gh_state()["calls"])
         w.advance(60)
@@ -567,5 +658,115 @@ def test_rate_limit_and_outage_back_off(tmp_path, monkeypatch):
         assert len(w.notices()) == 1
         w.record("auth pause", notices=w.notices(), status=status(st))
         section(w, "rate_limit_and_outage_back_off")
+    finally:
+        w.stop()
+
+
+def test_operator_login_defaults_to_gh_login(tmp_path, monkeypatch):
+    """(h) `operator_login` unset: the gh login (`sb-bot`) is the operator."""
+    w = IssuesWorld(tmp_path, monkeypatch, operator_login=None)
+    w.start()
+    try:
+        assert w.config.settings.github_issues.operator_login is None
+        w.add_label_event(SLUG, 1, actor="sb-bot")
+        w.set_issue(SLUG, 1, labels=[LABEL], assignees=[{"login": "sb-bot"}])
+        w.add_label_event(SLUG, 2, actor=OPERATOR)  # not the operator here
+        w.set_issue(SLUG, 2, labels=[LABEL], assignees=[{"login": "sb-bot"}])
+        st = w.issues_poll()
+        assert (st.gh_login, st.operator_login) == ("sb-bot", "sb-bot")
+        assert row(w, 1).intake == "admitted"
+        assert (row(w, 2).intake, row(w, 2).reason) == (
+            "needs_confirmation",
+            f"labelled by {OPERATOR}",
+        )
+        w.record("gh login is the operator", rows=rows(w))
+        section(w, "operator_login_defaults_to_gh_login")
+    finally:
+        w.stop()
+
+
+def _second_repo(w: IssuesWorld, alias: str, slug: str) -> None:
+    """Another enabled repo (a clone of the same bare remote), before start."""
+    import yaml
+
+    from tests.e2e.m4_harness import git
+
+    path = w.tmp / "repos" / alias
+    git("clone", "-q", str(w.bare), str(path), cwd=w.tmp)
+    file = w.cfg / "repos.yaml"
+    data = yaml.safe_load(file.read_text())
+    app = data["repos"][0]
+    data["repos"].append(
+        {"alias": alias, "path": str(path), "github": slug, "github_issues": True,
+         "validation": app["validation"], "publish": app["publish"]}
+    )  # fmt: skip
+    file.write_text(yaml.safe_dump(data))
+
+
+def test_long_window_and_repo_isolation(tmp_path, monkeypatch):
+    """Ruling R14: 230 matching issues are read 200, then 30, over two
+    polls (the cursor at the 200th row, no overlap on the cut window), while
+    a repo whose list is junk fails alone."""
+    w = IssuesWorld(tmp_path, monkeypatch, github_issues={"max_open": 1})
+    _second_repo(w, "web", "octo/web")
+    w.start()
+    try:
+        base = w.clock()
+        issues: dict[str, dict] = {}
+        for n in range(1, 231):
+            at = (base + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            issues[f"{SLUG}#{n}"] = {
+                "issue": {
+                    "number": n, "node_id": node(n),
+                    "html_url": f"https://github.com/{SLUG}/issues/{n}",
+                    "title": f"Issue {n}", "body": "", "state": "open",
+                    "state_reason": None, "user": {"login": "reporter"},
+                    "labels": [{"name": LABEL}], "assignees": [{"login": OPERATOR}],
+                    "created_at": at, "updated_at": at,
+                },
+                "comments": [],
+                "events": [{"id": 9000 + n, "event": "labeled",
+                            "actor": {"login": OPERATOR}, "label": {"name": LABEL},
+                            "created_at": at}],
+            }  # fmt: skip
+        # octo/web serves an issue whose URL is outside the repo: junk
+        issues["octo/web#1"] = {
+            "issue": {
+                "number": 1, "node_id": "I_web_1",
+                "html_url": "https://github.com/evil/other/issues/1",
+                "title": "x", "body": "", "state": "open", "state_reason": None,
+                "labels": [{"name": LABEL}], "assignees": [{"login": OPERATOR}],
+                "updated_at": base.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            "comments": [],
+            "events": [],
+        }  # fmt: skip
+        w.set_gh(issues=issues)
+        w.advance(10)
+        st = w.issues_poll()
+        assert st.failures == 0 and st.backoff_until is None
+        assert list(st.repo_errors or {}) == ["web"]
+        got = rows(w)
+        assert len(got) == 200 and got[-1][0] == f"{SLUG}#200"
+        assert [r[1] for r in got[:2]] == ["admitted", "waiting_slot"]
+        cut = cursor(w)
+        assert cut == (base + timedelta(seconds=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        w.record("first 200", cursor=cut, repo_errors=st.repo_errors, rows=len(got))
+
+        w.advance(1)
+        st = w.issues_poll()
+        lists = [
+            c for c in w.gh_state()["calls"]
+            if any(a.startswith(f"repos/{SLUG}/issues?") for a in c)
+        ]  # fmt: skip
+        assert f"since={cut.replace(':', '%3A')}" in " ".join(lists[-1])  # exact
+        got = rows(w)
+        assert len(got) == 230 and got[-1][0] == f"{SLUG}#230"
+        assert cursor(w) == (base + timedelta(seconds=230)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        assert len(tasks(w)) == 1 and list(st.repo_errors or {}) == ["web"]
+        w.record("next 30", cursor=cursor(w), rows=len(got), last=st.last_error)
+        section(w, "long_window_and_repo_isolation")
     finally:
         w.stop()

@@ -259,9 +259,11 @@ class IssuesApi:
         label: str | None,
         assignee: str | None,
         since: str | None,
-    ) -> list[GhIssue]:
+    ) -> tuple[list[GhIssue], bool]:
         """Open issues (not PRs) matching label/assignee, updated since,
-        oldest update first. More than ISSUE_PAGES pages is ReadError("junk")."""
+        oldest update first, and whether the answer was cut: past
+        ISSUE_PAGES pages only the first ISSUE_PAGES * PER_PAGE rows are
+        kept (P2b Task 6, ruling R14: the caller pages on by `updated_at`)."""
         slug = _slug(slug)
         q = "state=open"
         if label:
@@ -273,19 +275,38 @@ class IssuesApi:
             ["api", "--paginate", f"repos/{slug}/issues?{q}", "--jq", ISSUES_JQ]
         )
         rows = parse_ndjson(res.out)
-        if len(rows) > ISSUE_PAGES * PER_PAGE:
-            raise ReadError("junk", "more issue pages than allowed")
+        # P2b Task 6 (ruling R14): a long window is cut, never refused
+        truncated = len(rows) > ISSUE_PAGES * PER_PAGE
+        rows = rows[: ISSUE_PAGES * PER_PAGE]
+        # end P2b Task 6
         out = []
         for obj in rows:
             if _bool(obj, "is_pr"):
                 continue  # a PR's html_url is /pull/N: dropped before any check
             out.append(_issue(obj, slug)[0])
-        return out
+        return out, truncated
 
     async def issue(self, slug: str, number: int) -> GhIssue:
         slug, n = _slug(slug), _num(number)
-        res = await self._gh(["api", f"repos/{slug}/issues/{n}", "--jq", ISSUE_JQ])
-        issue, is_pr = _issue(_one(res.out), slug)
+        # P2b Task 6 (ruling R15): gone (404, 410) is `not_found`; an issue
+        # GitHub now serves from another repository (a transfer redirects) is
+        # `transferred`; anything else malformed stays `junk` (an outage).
+        try:
+            res = await self._gh(["api", f"repos/{slug}/issues/{n}", "--jq", ISSUE_JQ])
+        except ReadError as exc:
+            if getattr(exc, "status", None) == 410:
+                raise ReadError("not_found", "gone") from None
+            raise
+        obj = _one(res.out)
+        repo_url = obj.get("repository_url")
+        if (
+            isinstance(repo_url, str)
+            and repo_url.lower().startswith("https://api.github.com/repos/")
+            and repo_url.lower() != f"https://api.github.com/repos/{slug.lower()}"
+        ):
+            raise ReadError("transferred", "the issue is in another repository")  # type: ignore[arg-type]
+        # end P2b Task 6
+        issue, is_pr = _issue(obj, slug)
         if issue.number != n:
             raise ReadError("junk", "issue number does not match")
         if is_pr:

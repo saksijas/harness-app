@@ -63,6 +63,20 @@ def notify_once_tx(
     return message_id
 
 
+# P2b Task 6
+def record_notice_tx(core: Core, text: str) -> str:
+    """Inside `core.tx()`: record one operator notice row (`core_to_user`,
+    kind `notice`, on Telegram when the daemon has a poster, else the web)
+    and return its id; the caller dedupes and `post`s it after the commit."""
+    if not core.conn.in_transaction:
+        raise AssertionError("record_notice_tx needs core.tx()")
+    channel = "telegram" if core in _POSTERS else "web"
+    return core._record_message_tx("core_to_user", channel, text, kind="notice")
+
+
+# end P2b Task 6
+
+
 def post(core: Core, message_id: str | None, buttons: Sequence[Button] = ()) -> None:
     """After the commit: hand a recorded notice to the channel. Never raises."""
     poster = _POSTERS.get(core)

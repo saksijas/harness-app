@@ -169,6 +169,11 @@ def test_label_provenance():
     assert b.label_added_by(None, "switchboard") is None
     assert b.label_added_by([ev(1, "bob", label="other")], "switchboard") is None
     assert b.label_added_by([], "switchboard") is None
+    # P2b Task 6: a tie on created_at goes to the higher numeric id (9 < 10)
+    tie = [E(10, "switchboard", "late", "labeled", "2026-10-14T00:00:05Z"),
+           E(9, "switchboard", "early", "labeled", "2026-10-14T00:00:05Z")]  # fmt: skip
+    assert b.label_added_by(tie, "switchboard") == "late"
+    assert b.newest_label_event(tie, "switchboard") is tie[0]
 
 
 def test_big_body_capped_with_note():

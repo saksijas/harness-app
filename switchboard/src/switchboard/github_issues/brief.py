@@ -167,19 +167,33 @@ def strip_hidden(text: str) -> tuple[str, int]:
 # --- provenance ----------------------------------------------------------------
 
 
-def label_added_by(events: Sequence[_LabelEvent] | None, label: str) -> str | None:
-    """The actor of the newest `labeled` event for `label` (casefolded); None
-    when GitHub could not tell (events None) or no such event exists."""
+# P2b Task 6: the newest `labeled` event itself (the poller records its id);
+# ties on `created_at` go to the higher numeric id.
+def _event_order(e: _LabelEvent) -> tuple[str, int, str]:
+    i = e.id
+    n = i if isinstance(i, int) else int(i) if str(i).isdigit() else -1
+    return (e.created_at, n, str(i))
+
+
+def newest_label_event(
+    events: Sequence[_LabelEvent] | None, label: str
+) -> _LabelEvent | None:
+    """The newest `labeled` event for `label` (casefolded); None when GitHub
+    could not tell (events None) or no such event exists."""
     if events is None:
         return None
     want = label.casefold()
-    best: _LabelEvent | None = None
-    for e in events:
-        if e.event != "labeled" or e.label.casefold() != want:
-            continue
-        if best is None or (e.created_at, str(e.id)) >= (best.created_at, str(best.id)):
-            best = e
+    found = [e for e in events if e.event == "labeled" and e.label.casefold() == want]
+    return max(found, key=_event_order) if found else None
+
+
+def label_added_by(events: Sequence[_LabelEvent] | None, label: str) -> str | None:
+    """The actor of `newest_label_event`; None when unknown."""
+    best = newest_label_event(events, label)
     return best.actor if best else None
+
+
+# end P2b Task 6
 
 
 # --- comments ------------------------------------------------------------------

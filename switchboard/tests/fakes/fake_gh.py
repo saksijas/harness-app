@@ -676,9 +676,10 @@ def p2b_list(state: dict, slug: str, q: dict) -> int:
             names(i.get("labels"), "name")
         ):
             continue
-        if q.get("assignee") and q["assignee"][0] not in names(
-            i.get("assignees"), "login"
-        ):
+        # P2b Task 6: GitHub matches logins case-insensitively
+        if q.get("assignee") and q["assignee"][0].casefold() not in {
+            a.casefold() for a in names(i.get("assignees"), "login")
+        }:
             continue
         if q.get("since") and (i.get("updated_at") or "") < q["since"][0]:
             continue
@@ -782,6 +783,11 @@ def main(argv: list[str]) -> int:
             return 1
         # end M4b Task 4
         if cmd == ["api", "user"]:
+            # P2b Task 6: fail = {"endpoint": "user", "mode": ...} (a 401 on
+            # every call is a rejected login)
+            if (code := p2_fault(state, "user", 1)) is not None:
+                return code
+            # end P2b Task 6
             if fail(state, "user") == "error":
                 return error()
             print(json.dumps({"login": state.get("login", "sb-bot")}))

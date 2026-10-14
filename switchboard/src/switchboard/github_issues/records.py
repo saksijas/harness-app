@@ -176,23 +176,44 @@ def issues(
 
 
 def reconsider_rows(core: Core, *, limit: int) -> list[GhIssueRow]:
-    """Undelivered rows the poller decides again without a GitHub update:
-    `waiting_slot` first (oldest first: a freed slot goes to the oldest), on
-    their own `limit`; then `new` (a crash before the decision) and
+    """Undelivered rows the poller decides again without a GitHub update,
+    each group oldest first on its own `limit` (so none crowds another
+    out): `waiting_slot` (a freed slot goes to the oldest), `new` (a crash
+    or a failed read before the decision, or an update seen again), then
     `refused` (M4's admission may pass now). Only rows that can auto-admit
     (assigned and labelled when last seen)."""
     can = "task_id IS NULL AND assigned_to_operator = 1 AND labelled = 1"
-    waiting = core.conn.execute(
-        f"SELECT * FROM gh_issues WHERE {can} AND intake = 'waiting_slot'"
-        " ORDER BY first_seen_at, rowid LIMIT ?",
-        (limit,),
-    ).fetchall()
-    others = core.conn.execute(
-        f"SELECT * FROM gh_issues WHERE {can} AND intake IN ('new', 'refused')"
-        " ORDER BY first_seen_at, rowid LIMIT ?",
-        (limit,),
-    ).fetchall()
-    return [GhIssueRow.from_row(r) for r in (*waiting, *others)]
+    out: list[sqlite3.Row] = []
+    for state in ("waiting_slot", "new", "refused"):
+        out += core.conn.execute(
+            f"SELECT * FROM gh_issues WHERE {can} AND intake = ?"
+            " ORDER BY first_seen_at, rowid LIMIT ?",
+            (state, limit),
+        ).fetchall()
+    return [GhIssueRow.from_row(r) for r in out]
+
+
+def drafts_to_retry(core: Core) -> list[GhIssueRow]:
+    """Admitted rows whose start failed after the task existed (a reason is
+    recorded) and whose workflow is still a draft: every one, oldest first."""
+    rows = core.conn.execute(
+        "SELECT gi.* FROM gh_issues gi JOIN workflows w ON w.task_id = gi.task_id"
+        " WHERE gi.intake = 'admitted' AND gi.task_id IS NOT NULL"
+        " AND gi.reason IS NOT NULL AND w.status = 'draft'"
+        " ORDER BY gi.first_seen_at, gi.rowid"
+    )
+    return [GhIssueRow.from_row(r) for r in rows]
+
+
+def orphans(core: Core) -> list[str]:
+    """Node ids of rows M4 admitted (a `task_sources` row) that were never
+    linked: a crash between M4's transaction and `link_task_tx`."""
+    rows = core.conn.execute(
+        "SELECT gi.node_id FROM gh_issues gi JOIN task_sources ts"
+        " ON ts.source = 'github_issue' AND ts.external_ref = gi.node_id"
+        " WHERE gi.task_id IS NULL ORDER BY gi.first_seen_at, gi.rowid"
+    )
+    return [str(r[0]) for r in rows]
 
 
 def waiting_operator_rows(core: Core, *, limit: int) -> list[GhIssueRow]:
@@ -425,6 +446,15 @@ def mark_detached_tx(core: Core, node_id: str, detached: str | None) -> None:
         (detached, core.now(), node_id),
     )
     _event(core, old, "detached", detached=detached)
+
+
+def mark_checked_tx(core: Core, node_id: str) -> None:
+    """A waiting row was re-checked and still matches: it goes to the back
+    of `waiting_operator_rows` (no event)."""
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE gh_issues SET updated_at = ? WHERE node_id = ?", (core.now(), node_id)
+    )
 
 
 def add_notified_tx(core: Core, node_id: str, key: str) -> bool:

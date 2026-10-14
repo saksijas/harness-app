@@ -46,7 +46,7 @@
           "admitted",
           null,
           "t1",
-          "unassigned on GitHub",
+          "transferred out of octo/app",
           [
             "body"
           ]
@@ -93,6 +93,45 @@
         ]
       ],
       "step": "replayed"
+    }
+  ],
+  "long_window_and_repo_isolation": [
+    {
+      "cursor": "2026-10-05T09:03:20Z",
+      "repo_errors": {
+        "web": "junk: issue fields are not as expected"
+      },
+      "rows": 200,
+      "step": "first 200"
+    },
+    {
+      "cursor": "2026-10-05T09:03:50Z",
+      "last": "web: junk: issue fields are not as expected",
+      "rows": 230,
+      "step": "next 30"
+    }
+  ],
+  "operator_login_defaults_to_gh_login": [
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "labelled by octo-op",
+          null,
+          null,
+          []
+        ]
+      ],
+      "step": "gh login is the operator"
     }
   ],
   "pr_in_list_is_ignored": [
@@ -184,9 +223,18 @@
     },
     {
       "evidence": [
-        {
-          "adopted": true
-        }
+        [
+          "I_octo_app_3",
+          {
+            "adopted": true
+          }
+        ],
+        [
+          "I_octo_app_4",
+          {
+            "adopted": true
+          }
+        ]
       ],
       "rows": [
         [
@@ -210,6 +258,14 @@
           "admitted",
           null,
           "t3",
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "admitted",
+          null,
+          "t4",
           null,
           []
         ]
@@ -374,6 +430,87 @@
         ]
       ],
       "step": "events past 3 pages"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "Switchboard could not tell who added the label",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#3",
+          "needs_confirmation",
+          "labelled by teammate",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ]
+      ],
+      "step": "relabel and case"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "Switchboard could not tell who added the label",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#3",
+          "admitted",
+          null,
+          "t3",
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ]
+      ],
+      "status": {
+        "backoff_until": "2026-10-05T09:11:00+00:00",
+        "failures": 1,
+        "fix": null,
+        "last_error": "failed: gh exited 1",
+        "problem": null
+      },
+      "step": "decided again"
     }
   ]
 }

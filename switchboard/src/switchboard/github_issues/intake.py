@@ -39,7 +39,7 @@ import logging
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -79,6 +79,8 @@ __all__ = [
 POLL_KEY = "github_issues.poll"
 CURSOR_KEY = "github_issues.cursor.{alias}"
 JOB_KEY = "jobs.github_issues.last_run"
+EXACT_KEY = "github_issues.cursor_exact.{alias}"
+AUTH_NOTICE_KEY = "github_issues.auth_notice"
 OVERLAP = timedelta(minutes=5)
 BACKOFF_SECONDS = 60
 MAX_BACKOFF_SECONDS = 1800
@@ -137,6 +139,8 @@ class PollStatus:
     auth_failed_fingerprint: str | None = None
     problem: str | None = None
     fix: str | None = None
+    # alias -> the error of a repo whose pass failed while others went on
+    repo_errors: dict[str, str] | None = None
 
     def paused_for(self, fingerprint: str) -> bool:
         return (
@@ -184,24 +188,22 @@ def _gh_time(dt: datetime) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _newest_label_event(
-    events: Sequence[GhLabelEvent] | None, label: str
-) -> GhLabelEvent | None:
-    """The event `brief.label_added_by` names the actor of."""
-    if events is None:
-        return None
-    want = label.casefold()
-    best: GhLabelEvent | None = None
-    for e in events:
-        if e.event != "labeled" or e.label.casefold() != want:
-            continue
-        if best is None or (e.created_at, str(e.id)) >= (best.created_at, str(best.id)):
-            best = e
-    return best
-
-
 def _same(a: str, b: str) -> bool:
     return a.casefold() == b.casefold()
+
+
+def _gone(exc: ReadError, slug: str) -> str | None:
+    """Why an issue read means the issue left (ruling R15), else None."""
+    if exc.kind == "not_found":
+        return "deleted on GitHub (or no longer visible to the gh login)"
+    if exc.kind == "transferred":
+        return f"transferred out of {slug}"
+    return None
+
+
+def _plain(exc: Exception) -> bool:
+    """A GitHub error that is neither a rate limit nor a rejected login."""
+    return isinstance(exc, ReadError) and exc.kind != "auth"
 
 
 def _slots(n: int) -> str:
@@ -310,49 +312,120 @@ class GitHubIssuesIntake:
             self._seen = set()
             try:
                 gh_login = await api.viewer_login()
-                ctx = _Ctx(api, gh_login, self.s.operator_login or gh_login)
-                await self._reconsider(ctx)
-                for repo in self._repos():
-                    await self._discover(ctx, repo, now)
-                await self._retry_drafts()
-                await self._refresh_tracked(ctx)
-                await self._refresh_waiting(ctx)
-            except RateLimited as exc:
-                until = max(exc.retry_at, now + timedelta(seconds=1))
-                st = replace(
-                    st, last_error="rate limited by GitHub", backoff_until=iso(until)
-                )
-            except ReadError as exc:
-                if exc.kind == "auth":
-                    st = self._paused(st, fp)
-                else:
-                    n = st.failures + 1
-                    delay = min(BACKOFF_SECONDS * 2 ** (n - 1), MAX_BACKOFF_SECONDS)
-                    st = replace(
-                        st,
-                        failures=n,
-                        last_error=str(exc)[:300],
-                        backoff_until=iso(now + timedelta(seconds=delay)),
-                    )
+            except (RateLimited, ReadError) as exc:
+                st = await self._failed(api, st, now, fp, [exc])
+                return self._save(st)
+            ctx = _Ctx(api, gh_login, self.s.operator_login or gh_login)
+            errors: list[RateLimited | ReadError] = []
+            repo_errors: dict[str, str] = {}
+            shared_failed = False
+
+            async def phase(fn: Callable[[], Awaitable[None]]) -> bool:
+                """Run one step; its GitHub error is kept, and only an auth
+                failure or a rate limit stops the rest of the poll."""
+                try:
+                    await fn()
+                except (RateLimited, ReadError) as exc:
+                    errors.append(exc)
+                    return isinstance(exc, ReadError) and exc.kind != "auth"
+                return True
+
+            self._adopt_orphans()
+            go = await phase(lambda: self._reconsider(ctx))
+            shared_failed = shared_failed or bool(errors)
+            repos = self._repos()
+            for repo in repos:
+                if not go:
+                    break
+                before = len(errors)
+                go = await phase(lambda r=repo: self._discover(ctx, r, now))  # type: ignore[misc]
+                if len(errors) > before:
+                    repo_errors[repo.alias] = str(errors[-1])[:300]
+            for step in (self._retry_drafts, self._refresh_tracked_in(ctx),
+                         self._refresh_waiting_in(ctx)):  # fmt: skip
+                if not go:
+                    break
+                before = len(errors)
+                go = await phase(step)
+                shared_failed = shared_failed or len(errors) > before
+            healthy = not shared_failed and len(repo_errors) < len(repos)
+            if errors and not (healthy and all(_plain(e) for e in errors)):
+                st = await self._failed(api, st, now, fp, errors)
             else:
                 st = replace(
                     st,
                     gh_login=ctx.gh_login,
                     operator_login=ctx.operator,
                     last_ok_at=iso(now),
-                    last_error=None,
+                    last_error=(
+                        None
+                        if not repo_errors
+                        else "; ".join(f"{a}: {e}" for a, e in repo_errors.items())
+                    ),
                     failures=0,
                     backoff_until=None,
                     auth_failed_fingerprint=None,
                     problem=None,
                     fix=None,
                 )
-            return self._save(st)
+            return self._save(replace(st, repo_errors=repo_errors or None))
+
+    def _refresh_tracked_in(self, ctx: "_Ctx") -> Callable[[], Awaitable[None]]:
+        return lambda: self._refresh_tracked(ctx)
+
+    def _refresh_waiting_in(self, ctx: "_Ctx") -> Callable[[], Awaitable[None]]:
+        return lambda: self._refresh_waiting(ctx)
+
+    async def _failed(
+        self,
+        api: IssuesApi,
+        st: PollStatus,
+        now: datetime,
+        fp: str,
+        errors: Sequence[RateLimited | ReadError],
+    ) -> PollStatus:
+        """The status after a poll GitHub failed: a rate limit waits until
+        `retry_at`; a rejected login, confirmed by one more `api user`,
+        pauses; anything else backs off x2 from 60 s to 30 min."""
+        limits = [e for e in errors if isinstance(e, RateLimited)]
+        if limits:
+            until = max(max(e.retry_at for e in limits), now + timedelta(seconds=1))
+            return replace(
+                st, last_error="rate limited by GitHub", backoff_until=iso(until)
+            )
+        if any(isinstance(e, ReadError) and e.kind == "auth" for e in errors):
+            if await self._login_rejected(api):
+                return self._paused(st, fp)
+            return replace(
+                st,
+                last_error=f"{AUTH_REJECTED} once; the login still works, so "
+                "Switchboard goes on next poll",
+                backoff_until=iso(now + timedelta(seconds=self.s.poll_seconds)),
+            )
+        n = st.failures + 1
+        delay = min(BACKOFF_SECONDS * 2 ** (n - 1), MAX_BACKOFF_SECONDS)
+        return replace(
+            st,
+            failures=n,
+            last_error=str(errors[-1])[:300],
+            backoff_until=iso(now + timedelta(seconds=delay)),
+        )
+
+    @staticmethod
+    async def _login_rejected(api: IssuesApi) -> bool:
+        """True only when `api user` is rejected as unauthenticated too."""
+        try:
+            await api.viewer_login()
+        except ReadError as exc:
+            return exc.kind == "auth"
+        except RateLimited:
+            return False
+        return False
 
     def _paused(self, st: PollStatus, fp: str) -> PollStatus:
-        """Paused for this hosts.yml; one notice per pause (a "Poll now" on a
-        login already paused posts no second one)."""
-        again = st.paused_for(fp)
+        """Paused for this hosts.yml. One notice per pause: the mark (kv
+        `github_issues.auth_notice`, the fingerprint) and the notice row
+        share a transaction."""
         st = replace(
             st,
             auth_failed_fingerprint=fp,
@@ -360,11 +433,24 @@ class GitHubIssuesIntake:
             problem=AUTH_REJECTED,
             fix=LOGIN_FIX,
         )
-        if not again:
-            self._post(
-                f"{AUTH_REJECTED}; Switchboard stopped reading GitHub issues and "
-                f"posting their comments. Fix: {LOGIN_FIX}."
-            )
+        msg: str | None = None
+        with self.core.tx():
+            r = self.core.conn.execute(
+                "SELECT value FROM kv WHERE key = ?", (AUTH_NOTICE_KEY,)
+            ).fetchone()
+            if r is None or r["value"] != fp:
+                self.core.conn.execute(
+                    "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)"
+                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                    " updated_at = excluded.updated_at",
+                    (AUTH_NOTICE_KEY, fp, self.core.now()),
+                )
+                msg = notices.record_notice_tx(
+                    self.core,
+                    f"{AUTH_REJECTED}; Switchboard stopped reading GitHub issues "
+                    f"and posting their comments. Fix: {LOGIN_FIX}.",
+                )
+        notices.post(self.core, msg)
         return st
 
     # --- discovery ----------------------------------------------------------
@@ -390,39 +476,61 @@ class GitHubIssuesIntake:
     async def _discover(self, ctx: _Ctx, repo: RepoConfig, now: datetime) -> None:
         """One repo's pass: open issues with the label, assigned to the
         operator, updated since the cursor minus the overlap (PRs are
-        dropped by the API). The cursor moves only after the whole pass."""
+        dropped by the API). The cursor moves only after the whole pass. A
+        window cut at 4 pages (ruling R14) moves it to the last row's
+        `updated_at`, and the next pass starts exactly there (no overlap)."""
         assert repo.github is not None
         key = CURSOR_KEY.format(alias=repo.alias)
+        exact_key = EXACT_KEY.format(alias=repo.alias)
         cursor = self.core.get_kv(key)
-        since = _gh_time(_parse(cursor) - OVERLAP) if cursor else None
-        found = await ctx.api.list_updated(
+        exact = self.core.get_kv(exact_key) == "1"
+        since = None
+        if cursor:
+            since = cursor if exact else _gh_time(_parse(cursor) - OVERLAP)
+        found, truncated = await ctx.api.list_updated(
             repo.github, label=self.s.label, assignee=ctx.operator, since=since
         )
-        newest: str | None = None
         for issue in found:
             await self._consider(ctx, repo, issue)
-            if newest is None or issue.updated_at > newest:
-                newest = issue.updated_at
-        if newest is None:
+        if not found:
             return
-        new = min(newest, _gh_time(now))
+        if truncated:
+            new = found[-1].updated_at  # `updated asc`: the window's end so far
+        else:
+            new = min(max(i.updated_at for i in found), _gh_time(now))
         if cursor is None or new > cursor:
             self.core.set_kv(key, new)
+        if exact != truncated:
+            self.core.set_kv(exact_key, "1" if truncated else "0")
 
     async def _consider(self, ctx: _Ctx, repo: RepoConfig, issue: GhIssue) -> None:
+        """An issue from the list. Its new `updated_at` is written together
+        with sending the row back to `new`, so a decision that fails half
+        way (a read error) is taken again next poll by `_reconsider`."""
         old = records.get_issue(self.core, issue.node_id)
         if old is not None and old.task_id is not None:
             return  # delivered: change detection reads it
         if issue.node_id in self._seen:
             return
         self._seen.add(issue.node_id)
-        row = self._upsert(issue, repo.alias, ctx.operator)
         if (
             old is not None
             and old.intake != "new"
             and old.gh_updated_at == issue.updated_at
         ):
             return  # nothing new (the overlap); waiting rows are re-considered
+        assigned, labelled = self._matches(issue, ctx.operator)
+        with self.core.tx():
+            row = records.upsert_issue_tx(
+                self.core,
+                issue,
+                repo=repo.alias,
+                assigned_to_operator=assigned,
+                labelled=labelled,
+                now=self.core.now(),
+            )
+            if row.intake != "new":
+                row = records.set_intake_tx(self.core, row.node_id, "new")
         await self._try_admit(ctx, repo, row, auto=True)
 
     async def _reconsider(self, ctx: _Ctx) -> None:
@@ -438,6 +546,12 @@ class GitHubIssuesIntake:
             await self._try_admit(ctx, repo, row, auto=True)
 
     # --- admission ----------------------------------------------------------
+
+    def _adopt_orphans(self) -> None:
+        """Rows M4 admitted but never linked (a crash between M4's
+        transaction and the link, a pick's row included): linked now."""
+        for node_id in records.orphans(self.core):
+            self._adopt(node_id)
 
     def _adopt(self, node_id: str) -> str | None:
         """Link the task an earlier admission of this issue created (a crash
@@ -537,8 +651,8 @@ class GitHubIssuesIntake:
                 self._intake(row, "closed", reason=why)
                 return None
             events = await ctx.api.label_events(issue.slug, issue.number)
-            event = _newest_label_event(events, self.s.label)
-            actor = brief.label_added_by(events, self.s.label)
+            event = brief.newest_label_event(events, self.s.label)
+            actor = None if event is None else event.actor
             mine = None if actor is None else _same(actor, ctx.operator)
             with self.core.tx():
                 records.set_provenance_tx(
@@ -553,6 +667,10 @@ class GitHubIssuesIntake:
                 self._needs_confirmation(row, mine, actor)
                 return None
         comments = await ctx.api.comments(issue.slug, issue.number)
+        if not auto:
+            # The pick's row exists before M4's transaction, so a crash
+            # between that and the link is adopted (`_adopt_orphans`).
+            self._upsert(issue, repo.alias, ctx.operator)
         captured = brief.capture(
             issue,
             comments,
@@ -585,8 +703,6 @@ class GitHubIssuesIntake:
             )
             return None
         except sqlite3.IntegrityError:  # task_sources: admitted already
-            if not auto:
-                self._upsert(issue, repo.alias, ctx.operator)
             task_id = self._adopt(issue.node_id)
             if not auto:
                 raise GhIssueConflict(
@@ -606,8 +722,6 @@ class GitHubIssuesIntake:
             "label_added_by_operator": mine,
             "label_event": None if event is None else str(event.id),
         }
-        if not auto:
-            self._upsert(issue, repo.alias, ctx.operator)
         with self.core.tx():
             records.link_task_tx(
                 self.core,
@@ -622,14 +736,14 @@ class GitHubIssuesIntake:
 
     async def _read(self, ctx: _Ctx, row: GhIssueRow) -> GhIssue | None:
         """The issue as GitHub has it now, for an automatic admission. One
-        GitHub no longer serves under its repo (deleted, transferred) leaves
-        the queue as `closed`; outages still back off the poll."""
+        that is gone (404, 410) or transferred leaves the queue as `closed`;
+        anything else (junk included) is an outage and propagates."""
         try:
             return await ctx.api.issue(row.slug, row.number)
         except ReadError as exc:
-            if exc.kind not in ("not_found", "junk"):
+            if (why := _gone(exc, row.slug)) is None:
                 raise
-        self._intake(row, "closed", reason=f"no longer readable in {row.slug}")
+        self._intake(row, "closed", reason=why)
         return None
 
     def _needs_confirmation(
@@ -654,12 +768,8 @@ class GitHubIssuesIntake:
     async def _retry_drafts(self) -> None:
         """Starts that failed after the task existed: retried each poll. A
         draft made on purpose has no reason and is left alone."""
-        for row in records.issues(self.core, intake=("admitted",)):
-            if row.task_id is None or row.reason is None:
-                continue
-            wf = wrecords.workflow_for_task(self.core, row.task_id)
-            if wf is None or wf.status != "draft":
-                continue
+        for row in records.drafts_to_retry(self.core):
+            assert row.task_id is not None
             via = records.admitted_via(self.core, row.node_id) or VIA_LABEL
             try:
                 await intake.start_delivery(
@@ -679,14 +789,10 @@ class GitHubIssuesIntake:
             try:
                 issue = await ctx.api.issue(row.slug, row.number)
             except ReadError as exc:
-                if exc.kind not in ("not_found", "junk"):
+                if (why := _gone(exc, row.slug)) is None:
                     raise
                 with self.core.tx():
-                    records.mark_detached_tx(
-                        self.core,
-                        row.node_id,
-                        f"no longer in {row.slug} (transferred or deleted)",
-                    )
+                    records.mark_detached_tx(self.core, row.node_id, why)
                 continue
             assigned, labelled = self._matches(issue, ctx.operator)
             unlabelled = f"the `{self.s.label}` label was removed"
@@ -750,9 +856,9 @@ class GitHubIssuesIntake:
             try:
                 issue = await ctx.api.issue(row.slug, row.number)
             except ReadError as exc:
-                if exc.kind not in ("not_found", "junk"):
+                if (why := _gone(exc, row.slug)) is None:
                     raise
-                self._intake(row, "closed", reason=f"no longer readable in {row.slug}")
+                self._intake(row, "closed", reason=why)
                 continue
             assigned, labelled = self._matches(issue, ctx.operator)
             if issue.state != "open":
@@ -762,6 +868,8 @@ class GitHubIssuesIntake:
             elif not assigned:
                 why = UNASSIGNED
             else:
+                with self.core.tx():  # still waiting: to the back of the queue
+                    records.mark_checked_tx(self.core, row.node_id)
                 continue
             row = self._upsert(issue, row.repo, ctx.operator)
             self._intake(row, "closed", reason=why)
@@ -837,10 +945,12 @@ class GitHubIssuesIntake:
             try:
                 issue = await api.issue(slug, number)
             except ReadError as exc:
-                if exc.kind not in ("not_found", "junk"):
+                if exc.kind not in ("not_found", "transferred"):
                     raise
                 raise GhPickRefused(
-                    f"GitHub has no issue {slug}#{number} the gh login can read",
+                    f"GitHub has no issue {slug}#{number} the gh login can read"
+                    if exc.kind == "not_found"
+                    else f"{slug}#{number} was transferred to another repository",
                     PICK_FIX,
                     code="github",
                 ) from None
@@ -889,26 +999,11 @@ class GitHubIssuesIntake:
         with self.core.tx():
             records.set_intake_tx(self.core, row.node_id, state, reason=reason, fix=fix)
 
-    def _channel(self) -> str:
-        # The PR watcher's poster (bound by the daemon when Telegram is on)
-        # sends notice rows; without one they stay in the web messages.
-        return "telegram" if self.core in notices._POSTERS else "web"
-
     def _notify_once(self, row: GhIssueRow, key: str, text: str) -> None:
         """One notice per issue and reason: the mark and the message row
         share a transaction; the row is posted after the commit."""
         msg: str | None = None
         with self.core.tx():
             if records.add_notified_tx(self.core, row.node_id, key):
-                msg = self.core._record_message_tx(
-                    "core_to_user", self._channel(), text, kind="notice"
-                )
-        notices.post(self.core, msg)
-
-    def _post(self, text: str) -> None:
-        """A notice with no issue row (the auth pause): one per pause."""
-        with self.core.tx():
-            msg = self.core._record_message_tx(
-                "core_to_user", self._channel(), text, kind="notice"
-            )
+                msg = notices.record_notice_tx(self.core, text)
         notices.post(self.core, msg)

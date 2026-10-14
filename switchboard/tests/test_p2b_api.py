@@ -118,7 +118,7 @@ ROWS = [
 CALLS = {
     "list": lambda i: i.list_updated(
         SLUG, label="switchboard", assignee=None, since=None
-    ),
+    ),  # P2b Task 6: returns (issues, truncated)
     "issue": lambda i: i.issue(SLUG, 7),
     "comments": lambda i: i.comments(SLUG, 7),
     "events": lambda i: i.label_events(SLUG, 7),
@@ -159,11 +159,12 @@ def test_user_exists_maps_404_only():
 def test_list_drops_pull_requests_and_maps_fields():
     out = nd(issue_obj(7), issue_obj(8, is_pr=True), issue_obj(9, labels=["a", "b"]))
     api, calls = api_for(CmdResult(0, out, ""))
-    got = run(
+    got, cut = run(
         api.list_updated(
             SLUG, label="my label", assignee="octo-op", since="2026-10-14T11:00:00Z"
         )
     )
+    assert cut is False
     assert [i.number for i in got] == [7, 9]
     assert isinstance(got[0], GhIssue) and got[0].slug == SLUG
     assert got[1].labels == ("a", "b") and got[0].assignees == ("octo-op",)
@@ -178,26 +179,47 @@ def test_list_drops_pull_requests_and_maps_fields():
 
 def test_list_omits_absent_filters():
     api, calls = api_for(CmdResult(0, "", ""))
-    assert run(api.list_updated(SLUG, label="x", assignee=None, since=None)) == []
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert got == ([], False)
     assert "assignee" not in calls[0][3] and "since" not in calls[0][3]
 
 
-def test_a_fifth_page_is_junk_but_four_are_fine():
+# P2b Task 6 (ruling R14): past 4 pages the first 200 rows come back, cut
+def test_a_fifth_page_is_cut_to_four():
     four = nd(*[issue_obj(n) for n in range(1, 201)])
     api, _ = api_for(CmdResult(0, four, ""))
-    assert len(run(api.list_updated(SLUG, label="x", assignee=None, since=None))) == 200
+    got, cut = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert len(got) == 200 and cut is False
     five = nd(*[issue_obj(n) for n in range(1, 202)])
     api, _ = api_for(CmdResult(0, five, ""))
-    with pytest.raises(ReadError) as e:
-        run(api.list_updated(SLUG, label="x", assignee=None, since=None))
-    assert e.value.kind == "junk"
+    got, cut = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert [i.number for i in got] == list(range(1, 201)) and cut is True
 
 
 def test_pages_of_pull_requests_still_count():
     out = nd(*[issue_obj(n, is_pr=True) for n in range(1, 202)])
     api, _ = api_for(CmdResult(0, out, ""))
-    with pytest.raises(ReadError):
-        run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    got = run(api.list_updated(SLUG, label="x", assignee=None, since=None))
+    assert got == ([], True)
+
+
+def test_issue_gone_or_transferred():
+    api, _ = api_for(CmdResult(1, "", "HTTP 410: Gone"))
+    with pytest.raises(ReadError) as e:
+        run(api.issue(SLUG, 7))
+    assert e.value.kind == "not_found"
+    moved = issue_obj(7, repository_url="https://api.github.com/repos/octo/elsewhere")
+    api, _ = api_for(CmdResult(0, json.dumps(moved), ""))
+    with pytest.raises(ReadError) as e:
+        run(api.issue(SLUG, 7))
+    assert e.value.kind == "transferred"
+    api, _ = api_for(CmdResult(0, "<html>no</html>", ""))
+    with pytest.raises(ReadError) as e:
+        run(api.issue(SLUG, 7))
+    assert e.value.kind == "junk"
+
+
+# end P2b Task 6
 
 
 @pytest.mark.parametrize(
@@ -620,20 +642,17 @@ def fake(tmp_path, monkeypatch):
 def test_fake_serves_reads_and_one_post(fake):
     api, load, _ = fake
     i = api()
-    got = run(i.list_updated(SLUG, label="switchboard", assignee=None, since=None))
+    got, _ = run(i.list_updated(SLUG, label="switchboard", assignee=None, since=None))
     assert [x.number for x in got] == [7]  # the PR is dropped
-    assert run(i.list_updated(SLUG, label="nope", assignee=None, since=None)) == []
-    assert (
-        run(
-            i.list_updated(
-                SLUG,
-                label="switchboard",
-                assignee="octo-op",
-                since="2026-10-14T13:00:00Z",
-            )
+    assert run(i.list_updated(SLUG, label="nope", assignee=None, since=None))[0] == []
+    assert run(
+        i.list_updated(
+            SLUG,
+            label="switchboard",
+            assignee="octo-op",
+            since="2026-10-14T13:00:00Z",
         )
-        == []
-    )
+    ) == ([], False)
     one = run(i.issue(SLUG, 7))
     assert (
         one.title == "T"
