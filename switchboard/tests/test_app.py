@@ -440,6 +440,10 @@ def test_build_seeds_the_persona_presets_once(config) -> None:
         "Builder",
         "Reviewer",
         "Stack Reviewer",
+        # P2c gate: the helper presets (P2c Task 3) are seeded too.
+        "Helper Reviewer",
+        "Helper Researcher",
+        # end P2c gate
     ]
 
 
