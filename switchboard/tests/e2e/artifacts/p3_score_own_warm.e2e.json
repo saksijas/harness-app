@@ -34,7 +34,8 @@
               "import pathlib, subprocess, sys\nsubprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'], check=True)\nsite = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n"
             ],
             "exit_code": 0,
-            "set": "start"
+            "set": "start",
+            "superseded": false
           }
         ]
       },
@@ -75,7 +76,8 @@
               "import pathlib, subprocess, sys\nsubprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'], check=True)\nsite = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n"
             ],
             "exit_code": 0,
-            "set": "start"
+            "set": "start",
+            "superseded": false
           }
         ]
       },

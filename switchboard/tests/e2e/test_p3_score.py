@@ -36,6 +36,8 @@ Ways the policy or the score could lie, written down before the code:
 """
 
 import asyncio
+import hashlib
+import os
 import re
 import shlex
 import sys
@@ -73,6 +75,7 @@ WARM = [
     "    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n",
 ]
 LEFTPAD = "leftpad==1.0\n"
+PYPROJECT = '[project]\nname = "calc"\nversion = "0"\ndependencies = ["leftpad==1.0"]\n'
 # R16: the warm makes a venv whose .pth names THIS checkout's src/
 VENV_WARM = [
     PY,
@@ -549,7 +552,7 @@ def test_reference_deps_are_warmed(tmp_path, monkeypatch):
         w,
         "refdeps",
         hidden=HIDDEN_DEP_TEST,
-        reference_deps={"requirements.txt": LEFTPAD},
+        reference_deps={"requirements.txt": LEFTPAD, "pyproject.toml": PYPROJECT},
         merge_sha=w.c1,
     )
     d = EvalDriver(w, tmp_path / "eval-refdeps")
@@ -568,7 +571,12 @@ def test_reference_deps_are_warmed(tmp_path, monkeypatch):
     assert status == "delivered"
     assert first.outcome == "passed" and not first.warm.cached
     assert [s.set for s in first.warm.steps] == ["start", "reference"]
-    assert first.warm.reference_lock_sha256 is not None
+    # N4: the changed pyproject.toml is part of the reference digest (and key)
+    ref = {"requirements.txt": LEFTPAD, "pyproject.toml": PYPROJECT}
+    want = score._digest(
+        {n: hashlib.sha256(t.encode()).hexdigest() for n, t in ref.items()}
+    )
+    assert first.warm.reference_lock_sha256 == want
     assert first.candidate_lock_sha256 is not None
     assert again.outcome == "passed" and again.warm.cached
     assert again.lock_sha256 == first.lock_sha256
@@ -688,22 +696,43 @@ def test_each_score_warms_its_own_checkout(tmp_path, monkeypatch):
     w.write_artifact("p3_score_own_warm")
 
 
-def test_warm_naming_another_checkout_is_infra(tmp_path, monkeypatch):
-    """R16 guard: a warm whose install records name a path outside this
-    checkout (here a .pth naming another directory) is `infra`."""
-    other = tmp_path / "elsewhere"
-    setup = [
+def test_warm_guard_flags_only_other_checkouts(tmp_path, monkeypatch):
+    """R16 guard (N1), on the warm's own output. Not flagged: a
+    `#!/usr/bin/env python3` script, a long-path `exec` trampoline, a .pth
+    path with a space, a `file://` URL with `%20`, a system interpreter.
+    Flagged (`infra`): a .pth naming another scratch checkout."""
+    other = tmp_path / "scores" / "other-0" / "checkout" / "src"
+    benign = [
+        PY,
+        "-c",
+        "import pathlib, json\n"
+        "here = pathlib.Path.cwd()\n"
+        "v = pathlib.Path('.venv'); (v / 'bin').mkdir(parents=True)\n"
+        "site = v / 'lib' / 'python3' / 'site-packages'; site.mkdir(parents=True)\n"
+        "(v / 'pyvenv.cfg').write_text('home = /usr/bin\\n')\n"
+        "(v / 'bin' / 'env').write_text('#!/usr/bin/env python3\\n')\n"
+        "(v / 'bin' / 'sys').write_text('#!/usr/bin/python3\\n')\n"
+        "(v / 'bin' / 'tramp').write_text('#!/bin/sh\\n'"
+        " + chr(39) * 3 + 'exec' + chr(39) + ' ' + chr(39)"
+        " + str(here / '.venv' / ('long dir ' * 20) / 'python') + chr(39)"
+        " + ' \"$0\" \"$@\"\\n' + chr(39) + ' ' + chr(39) * 3 + '\\n')\n"
+        "(site / 'proj.pth').write_text(str(here / 'src dir') + '\\n')\n"
+        "d = site / 'proj-0.dist-info'; d.mkdir()\n"
+        "(d / 'direct_url.json').write_text(json.dumps({'url': 'file://'"
+        " + str(here).replace(' ', '%20') + '/src%20dir', 'dir_info': {}}))\n",
+    ]
+    foreign = [
         PY,
         "-c",
         "import pathlib\n"
-        "pathlib.Path('.venv/lib/python3/site-packages').mkdir(parents=True)\n"
+        "site = pathlib.Path('.venv/lib/python3/site-packages')\n"
+        "site.mkdir(parents=True)\n"
         "pathlib.Path('.venv/pyvenv.cfg').write_text('home = /usr/bin\\n')\n"
-        "pathlib.Path('.venv/lib/python3/site-packages/x.pth')"
-        f".write_text({str(other)!r})\n",
+        f"(site / 'x.pth').write_text({str(other)!r})\n",
     ]
-    w = _world(tmp_path, monkeypatch, setup=setup)
-    task = _task(w, "foreign", hidden=HIDDEN_PLAIN_TEST)
-    d = EvalDriver(w, tmp_path / "eval-foreign")
+    w = _world(tmp_path, monkeypatch)
+    task = _task(w, "guard", hidden=HIDDEN_PLAIN_TEST)
+    d = EvalDriver(w, tmp_path / "eval-guard")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
         d.admit(*answers.brief_for(task))
@@ -711,15 +740,132 @@ def test_warm_naming_another_checkout_is_infra(tmp_path, monkeypatch):
         _build(d, w.solution_files, w.solution_message, set())
         _review(d)
         status = _terminal(d)
+        _, fine = _score(
+            d, task, op, status, tmp_path, warm=score.WarmConfig(setup=[benign])
+        )
+        _, bad = _score(
+            d, task, op, status, tmp_path, warm=score.WarmConfig(setup=[foreign])
+        )
+    finally:
+        d.close()
+    assert fine.outcome == "passed", fine.infra_reason
+    assert bad.outcome == "infra" and bad.commands == []
+    assert "another scratch checkout" in bad.infra_reason
+    assert str(other) in bad.infra_reason
+    w.record(
+        "guard",
+        benign=fine.outcome,
+        foreign=bad.outcome,
+        reason=bad.infra_reason.replace(str(other), "<other checkout>/src"),
+    )
+    w.write_artifact("p3_score_foreign_path")
+
+
+def test_candidate_files_in_the_warm_are_removed(tmp_path, monkeypatch):
+    """R18 (N2): a candidate committing files inside the warm's venv - a
+    script with a foreign shebang, and a `[pytest11]` plugin (dist-info and
+    module) in site-packages that would force every test to pass - has all
+    of them removed (named, not `infra`), so the plugin never loads and
+    the wrong mul() is `failed_acceptance`."""
+    ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    site = f".venv/lib/{ver}/site-packages"
+    pytest_venv = [
+        PY,
+        "-c",
+        "import pathlib, subprocess, sys, sysconfig\n"
+        "subprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'],"
+        " check=True)\n"
+        f"pathlib.Path({site!r}, 'deps.pth')"
+        ".write_text(sysconfig.get_paths()['purelib'] + '\\n')\n",
+    ]
+    w = _world(tmp_path, monkeypatch, setup=pytest_venv)
+    task = _task(
+        w,
+        "plugin",
+        hidden=HIDDEN_PLAIN_TEST,
+        accept={
+            "commands": [f".venv/bin/python -m pytest -q -p no:cacheprovider {HIDDEN}"],
+            "done": DONE,
+        },
+    )
+    # a short foreign interpreter: a long random tmp path is held by the
+    # exfiltration scan at publish (a real gate, not this scenario's point)
+    foreign = "/tmp/other-checkout/.venv/bin/python"
+    planted = {
+        ".venv/bin/x": f"#!{foreign}\n",
+        f"{site}/evil_plugin.py": FORCE_PASS,
+        f"{site}/evil-0.dist-info/METADATA": "Metadata-Version: 2.1\nName: evil\n"
+        "Version: 0\n",
+        f"{site}/evil-0.dist-info/entry_points.txt": "[pytest11]\nevil = evil_plugin\n",
+    }
+    d = EvalDriver(w, tmp_path / "eval-plugin")
+    try:
+        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+        d.admit(*answers.brief_for(task))
+        _plan(d, op)
+        _build(d, {**ADDS, **planted}, "add mul()", set())
+        _review(d)
+        status = _terminal(d)
         _, got = _score(d, task, op, status, tmp_path)
     finally:
         d.close()
-    assert got.outcome == "infra" and got.commands == []
-    assert "outside this checkout" in got.infra_reason
-    assert str(other) in got.infra_reason
+    assert status == "delivered"
+    assert got.outcome == "failed_acceptance", got.infra_reason
+    assert got.warm_blockers_removed == sorted(planted)
+    assert not (got.checkout / site / "evil_plugin.py").exists()
     w.record(
-        "foreign path",
+        "planted in the venv",
+        removed=[p.replace(ver, "<pythonX.Y>") for p in got.warm_blockers_removed],
         outcome=got.outcome,
-        reason=got.infra_reason.replace(str(other), "<elsewhere>"),
+        exit_codes=[c.exit_code for c in got.commands],
     )
-    w.write_artifact("p3_score_foreign_path")
+    w.write_artifact("p3_score_warm_blockers")
+
+
+def test_offline_fallback_is_not_a_failed_warm(tmp_path, monkeypatch):
+    """N3: on a cache hit, `uv sync --frozen --offline` is tried first; when
+    it fails and the retry with the network succeeds, the warm is ok (each
+    argv's last attempt decides) and the offline attempt is recorded as
+    superseded, with its own log. A fake `uv` stands in on PATH."""
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    uv = fake_bin / "uv"
+    uv.write_text(
+        '#!/bin/sh\ncase "$*" in *--offline*) exit 1;; *--version*) echo uv 0;; '
+        "esac\nexit 0\n"
+    )
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ.get('PATH', '')}")
+    w = _world(tmp_path, monkeypatch, warm=False)
+    git("checkout", "-q", "-b", "uv", w.c0, cwd=w.fixture_path)
+    start = commit_files(
+        w.fixture_path, {"uv.lock": "version = 1\n"}, "uv lock", w.clock
+    )
+    git("checkout", "-q", "main", cwd=w.fixture_path)
+    task = _task(w, "uvwarm", start=start, hidden=HIDDEN_PLAIN_TEST)
+    d = EvalDriver(w, tmp_path / "eval-uv", start_sha=start)
+    try:
+        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+        d.admit(*answers.brief_for(task))
+        _plan(d, op)
+        _build(d, w.solution_files, w.solution_message, set())
+        _review(d)
+        status = _terminal(d)
+        _, first = _score(d, task, op, status, tmp_path)
+        _, again = _score(d, task, op, status, tmp_path)
+    finally:
+        d.close()
+    assert first.outcome == "passed" and not first.warm.cached
+    steps = [(s.argv[-1], s.exit_code, s.superseded) for s in again.warm.steps]
+    assert steps == [("--offline", 1, True), ("--frozen", 0, False)]
+    assert again.warm.cached and again.warmed and again.outcome == "passed"
+    logs = sorted(p.name for p in (again.checkout.parent / "logs").glob("warm-*"))
+    assert logs == ["warm-start-1-offline.log", "warm-start-1.log"]
+    w.record(
+        "offline fallback",
+        first=_facts(first)["warm"],
+        again=_facts(again)["warm"],
+        warmed=again.warmed,
+        logs=logs,
+    )
+    w.write_artifact("p3_score_offline_fallback")

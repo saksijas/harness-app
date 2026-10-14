@@ -32,11 +32,12 @@ its terminal status:
    `usercustomize.py`, `*.pth` and `.switchboard/home/**`. A changed
    `pyproject.toml`, `setup.cfg` or `tox.ini` is not reset (the candidate
    may need it) but recorded in `scorer_config_changed`. The warm's output
-   goes back to its own paths (a candidate file or link in its way, such
-   as a committed `.venv` or a `.switchboard` symlink, is removed and
-   named in `warm_blockers_removed`); its install records are checked to
-   name no path outside this checkout (else `infra`). Then the hidden
-   overlay (`<task>/accept/<repo path>`) is written over it all.
+   goes back, untouched, to its own paths (R18: every candidate path at or
+   inside a warm output, such as a committed `.venv/...` or a `.switchboard`
+   symlink, is removed entirely and named in `warm_blockers_removed`; no
+   merge). Before the candidate checkout, the warm's own install records
+   are checked to name no other scratch checkout (else `infra`). Then the
+   hidden overlay (`<task>/accept/<repo path>`) is written over it all.
 4. `accept.commands` are `shlex.split` into argv (never a shell, R8) and
    run in `sandbox`, the offline validation sandbox (`validation.
    runner_for`), each after a sandbox preflight, each limited by
@@ -87,7 +88,15 @@ Ways a score could lie, written down before the code:
     outside the checkout are `infra`;
 12. a candidate forcing `infra` by committing something where the warm
     puts its output (a `.venv` file, a `.switchboard` link): removed and
-    named, then scored.
+    named, then scored;
+13. a candidate planting files inside the warm's environment (a script
+    with a foreign shebang, a `[pytest11]` plugin's dist-info in
+    site-packages): R18 removes every candidate path inside a warm output,
+    so none of it is loaded;
+14. the guard flagging what is fine (a `#!/usr/bin/env python3` script, a
+    long-path `exec` trampoline, a path with a space): only a path under
+    the eval scratch root or the warm cache, outside this checkout, is
+    foreign; `file://` URLs are unquoted first.
 """
 
 import asyncio
@@ -103,6 +112,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from switchboard.config import RepoConfig
 from switchboard.evals.answers import NOT_DELIVERED, STOPS
@@ -215,6 +225,9 @@ class WarmStep:
     set: str  # "start" | "reference"
     argv: list[str]
     exit_code: int | None
+    # an offline attempt that failed and was retried with the network: it
+    # does not decide `ok` (each argv's last attempt does)
+    superseded: bool = False
 
 
 @dataclass(frozen=True)
@@ -231,7 +244,9 @@ class WarmRecord:
 
     @property
     def ok(self) -> bool:
-        return self.ran and all(s.exit_code == 0 for s in self.steps)
+        return self.ran and all(
+            s.exit_code == 0 for s in self.steps if not s.superseded
+        )
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -240,7 +255,12 @@ class WarmRecord:
             "source": self.source,
             "at": self.at,
             "steps": [
-                {"set": s.set, "argv": list(s.argv), "exit_code": s.exit_code}
+                {
+                    "set": s.set,
+                    "argv": list(s.argv),
+                    "exit_code": s.exit_code,
+                    "superseded": s.superseded,
+                }
                 for s in self.steps
             ],
             "lock_sha256": self.lock_sha256,
@@ -649,9 +669,8 @@ def _warm(
     Blocking. The checkout is left at `start`, the reference files
     removed."""
     start_locks = _root_lockfiles(checkout)
-    ref_locks = {
-        n: hashlib.sha256(b).hexdigest() for n, b in ref.items() if is_dep_file(n)
-    }
+    # N4: every reference file (a changed pyproject.toml or setup.cfg too)
+    ref_locks = {n: hashlib.sha256(b).hexdigest() for n, b in ref.items()}
     start_lock = _digest(start_locks) if start_locks else None
     ref_lock = _digest(ref_locks) if ref_locks else None
     declared = sorted(set(start_locks) | set(ref_locks))
@@ -685,14 +704,21 @@ def _warm(
                     target.unlink()
                 target.write_bytes(data)
         for i, argv in enumerate(argvs, start=1):
-            log = logs / f"warm-{name}-{i}.log"
             offline = _offline(argv) if cached else None
             if offline is not None:
-                code, problem = _run_one(offline, checkout, warm.timeout_seconds, log)
-                steps.append(WarmStep(name, offline, code))
+                code, problem = _run_one(
+                    offline,
+                    checkout,
+                    warm.timeout_seconds,
+                    logs / f"warm-{name}-{i}-offline.log",
+                )
                 if problem is None:
+                    steps.append(WarmStep(name, offline, code))
                     continue
-            code, problem = _run_one(argv, checkout, warm.timeout_seconds, log)
+                steps.append(WarmStep(name, offline, code, superseded=True))
+            code, problem = _run_one(
+                argv, checkout, warm.timeout_seconds, logs / f"warm-{name}-{i}.log"
+            )
             steps.append(WarmStep(name, argv, code))
             if problem:
                 break
@@ -730,66 +756,112 @@ def _set_aside(checkout: Path, aside: Path, outputs: list[str]) -> None:
         os.rename(checkout / rel, dest)
 
 
-def _merge_back(src: Path, dest: Path, root: Path, removed: list[str]) -> None:
-    if (
-        dest.is_dir()
-        and not dest.is_symlink()
-        and src.is_dir()
-        and not src.is_symlink()
-    ):
-        for child in sorted(src.iterdir()):
-            _merge_back(child, dest / child.name, root, removed)
-        return
-    if dest.is_symlink() or dest.is_file():
-        dest.unlink()
-        removed.append(str(dest.relative_to(root)))
-    elif dest.is_dir():
-        shutil.rmtree(dest)
-        removed.append(str(dest.relative_to(root)))
-    os.rename(src, dest)
-
-
-def _restore_warm(checkout: Path, aside: Path, outputs: list[str]) -> list[str]:
-    """Put the warm's output back at its own paths (so its absolute paths
-    stay right). A candidate path in its way (a committed `.venv` file or
-    link, a `.switchboard` symlink) is removed, and named; a candidate
-    directory there is merged with, the warm's files winning."""
-    root = checkout
+def _restore_warm(
+    checkout: Path, aside: Path, outputs: list[str], cand_tree: dict[str, str]
+) -> list[str]:
+    """Put the warm's output back, untouched, at its own paths (so its
+    absolute paths stay right). R18: every candidate path at or inside a
+    warm output (a committed `.venv/...`, `.switchboard/home/...`), and a
+    candidate file or link on the way to one (a `.switchboard` symlink),
+    is removed entirely first, never merged with; the removed paths."""
     removed: list[str] = []
     for rel in outputs:
-        here = root
+        here = checkout
         for part in Path(rel).parts[:-1]:
             here = here / part
             if here.is_symlink() or (here.exists() and not here.is_dir()):
                 here.unlink()
-                removed.append(str(here.relative_to(root)))
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        _merge_back(aside / rel, root / rel, root, removed)
+                removed.append(str(here.relative_to(checkout)))
+        target = checkout / rel
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
+        removed += [p for p in cand_tree if p == rel or p.startswith(rel + "/")]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(aside / rel, target)
     return sorted(dict.fromkeys(removed))
 
 
-_PATH = re.compile(r"file://(/[^\s'\"<>]+)|(?<![\w.:/~-])(/[\w.@+-][^\s'\"<>,;)]*)")
+_QUOTED = re.compile(r"""['"](/[^'"\n]+)['"]""")
+_FILE_URL = re.compile(r"""file://(/[^\s'"<>]+)""")
+_TRAMPOLINE = re.compile(r"""'''exec' (?:'([^']*)'|"([^"]*)"|(\S+))""")
 
 
-def _outside(path: str, homes: tuple[str, ...]) -> bool:
-    for p in {path, os.path.realpath(path)}:
-        if any(p == h or p.startswith(h + "/") for h in homes):
+def _forms(path: Path) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((os.path.abspath(path), os.path.realpath(path))))
+
+
+def _under(path: str, roots: tuple[str, ...]) -> bool:
+    return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
+
+
+def _interpreters(text: str) -> list[str]:
+    """A script's interpreter: its shebang, or for the `#!/bin/sh` +
+    `'''exec'` trampoline (long or spaced paths), the exec line's."""
+    lines = text.splitlines()
+    if not lines or not lines[0].startswith("#!"):
+        return []
+    first = lines[0][2:].strip()
+    if first == "/bin/sh" and len(lines) > 1 and lines[1].startswith("'''exec'"):
+        m = _TRAMPOLINE.match(lines[1])
+        return [next(g for g in m.groups() if g)] if m else []
+    if first.startswith('"'):
+        return [first[1:].split('"', 1)[0]]
+    return [first.split()[0]] if first else []
+
+
+def _record_paths(name: str, text: str) -> list[str]:
+    """The absolute paths an install record names."""
+    found = [unquote(u) for u in _FILE_URL.findall(text)]
+    if name.endswith(".pth"):
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith("/"):
+                found.append(line)  # a path line, spaces and all
+            elif line.startswith("import"):
+                found += _QUOTED.findall(line)
+        return found
+    if name == "direct_url.json":
+        return found
+    return found + _QUOTED.findall(text)
+
+
+def _in_cache(rel: Path) -> bool:
+    home = Path(".switchboard/home")
+    return any(rel == home / c or home / c in rel.parents for c in DOWNLOAD_CACHES)
+
+
+def _foreign_paths(
+    checkout: Path, outputs: list[str], roots: tuple[Path, ...]
+) -> list[str]:
+    """R16 guard, on the warm's own output (before the candidate is checked
+    out): the install records (`*.pth`, `__editable__*`, `direct_url.json`,
+    and the interpreters of venv `bin/*` scripts) naming a path that lies
+    under the eval scratch root or the warm cache (another scratch
+    checkout) and not under this checkout, as "<file>: <path>". System and
+    tool paths (/usr, /opt/homebrew, a uv-managed python) pass. The
+    downloader caches in HOME are not walked."""
+    mine = _forms(checkout)
+    scratch = tuple(f for r in roots for f in _forms(r))
+
+    def foreign(path: str) -> bool:
+        forms = {os.path.abspath(path), os.path.realpath(path)}
+        if any(_under(p, mine) for p in forms):
             return False
-    return True
+        return any(_under(p, scratch) for p in forms)
 
-
-def _foreign_paths(checkout: Path, outputs: list[str]) -> list[str]:
-    """R16: the warm output's install records (`*.pth`, `__editable__*`,
-    `direct_url.json`, venv `bin/*` shebangs) naming a path outside this
-    checkout, as "<file>: <path>"."""
-    homes = tuple(
-        dict.fromkeys((os.path.abspath(checkout), os.path.realpath(checkout)))
-    )
     found: list[str] = []
     for rel in outputs:
         top = checkout / rel
-        walk = [(str(top.parent), [], [top.name])] if top.is_file() else os.walk(top)
-        for base, _, names in walk:
+        if top.is_file():
+            walk: Any = [(str(top.parent), [], [top.name])]
+        else:
+            walk = os.walk(top)
+        for base, dirs, names in walk:
+            dirs[:] = [
+                d for d in dirs if not _in_cache((Path(base) / d).relative_to(checkout))
+            ]
             for name in names:
                 p = Path(base) / name
                 if p.is_symlink() or not p.is_file():
@@ -798,23 +870,19 @@ def _foreign_paths(checkout: Path, outputs: list[str]) -> list[str]:
                     p.parent.name == "bin"
                     and (p.parent.parent / "pyvenv.cfg").is_file()
                 )
-                if not (
+                record = (
                     name.endswith(".pth")
                     or name.startswith("__editable__")
                     or name == "direct_url.json"
-                    or venv_bin
-                ):
+                )
+                if not (venv_bin or record):
                     continue
                 with p.open("rb") as f:
                     text = f.read(FOREIGN_SCAN_BYTES).decode("utf-8", errors="replace")
-                if venv_bin:
-                    first = text.splitlines()[0] if text else ""
-                    paths = [first[2:].split()[0]] if first.startswith("#!/") else []
-                else:
-                    paths = [a or b for a, b in _PATH.findall(text)]
-                for path in paths:
-                    if _outside(path, homes):
-                        found.append(f"{p.relative_to(checkout)}: {path}")
+                paths = _interpreters(text) if venv_bin else _record_paths(name, text)
+                found += [
+                    f"{p.relative_to(checkout)}: {x}" for x in paths if foreign(x)
+                ]
     return found
 
 
@@ -941,6 +1009,7 @@ async def score(
             src = await asyncio.to_thread(_fill, checkout, start, candidate_sha, source)
             await asyncio.to_thread(_checkout, checkout, start)
             start_tree = await asyncio.to_thread(_tree, checkout, start)
+            cache_root = warm_cache or scratch / "warm-cache"
             warmed = await asyncio.to_thread(
                 _warm,
                 task,
@@ -949,12 +1018,22 @@ async def score(
                 start,
                 start_tree,
                 ref,
-                warm_cache or scratch / "warm-cache",
+                cache_root,
                 logs,
             )
             record = warmed.record
             if warmed.problem is not None:
                 raise _Infra(warmed.problem)
+            # R16/R18: the guard reads the warm's own files, before the
+            # candidate can add any
+            foreign = await asyncio.to_thread(
+                _foreign_paths, checkout, warmed.outputs, (scratch, cache_root)
+            )
+            if foreign:
+                raise _Infra(
+                    "the warm output names another scratch checkout, so the "
+                    f"tests could import other code: {'; '.join(foreign[:3])}"
+                )
             aside = work / "warm-aside"
             await asyncio.to_thread(_set_aside, checkout, aside, warmed.outputs)
             await asyncio.to_thread(_checkout, checkout, candidate_sha)
@@ -964,14 +1043,8 @@ async def score(
                 _reset_scorer_files, checkout, start, start_tree, cand_tree
             )
             blockers = await asyncio.to_thread(
-                _restore_warm, checkout, aside, warmed.outputs
+                _restore_warm, checkout, aside, warmed.outputs, cand_tree
             )
-            foreign = await asyncio.to_thread(_foreign_paths, checkout, warmed.outputs)
-            if foreign:
-                raise _Infra(
-                    "the warm output names paths outside this checkout, so the "
-                    f"tests could import other code: {'; '.join(foreign[:3])}"
-                )
             await asyncio.to_thread(_overlay, task, checkout)
             if warmed.declared and not record.ran:
                 raise _Infra(

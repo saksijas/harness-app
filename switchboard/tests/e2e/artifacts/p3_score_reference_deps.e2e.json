@@ -1,7 +1,7 @@
 [
   {
     "again": {
-      "candidate_lock_sha256": "dig1",
+      "candidate_lock_sha256": "dig3",
       "commands": [
         {
           "argv": [
@@ -39,7 +39,8 @@
               "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
             ],
             "exit_code": 0,
-            "set": "start"
+            "set": "start",
+            "superseded": false
           },
           {
             "argv": [
@@ -48,7 +49,8 @@
               "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
             ],
             "exit_code": 0,
-            "set": "reference"
+            "set": "reference",
+            "superseded": false
           }
         ]
       },
@@ -56,7 +58,7 @@
       "warmed": true
     },
     "first": {
-      "candidate_lock_sha256": "dig1",
+      "candidate_lock_sha256": "dig3",
       "commands": [
         {
           "argv": [
@@ -94,7 +96,8 @@
               "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
             ],
             "exit_code": 0,
-            "set": "start"
+            "set": "start",
+            "superseded": false
           },
           {
             "argv": [
@@ -103,7 +106,8 @@
               "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
             ],
             "exit_code": 0,
-            "set": "reference"
+            "set": "reference",
+            "superseded": false
           }
         ]
       },
