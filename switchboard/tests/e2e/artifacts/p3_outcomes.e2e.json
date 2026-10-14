@@ -1,0 +1,52 @@
+[
+  {
+    "cli_header": [
+      "prompt",
+      "digest",
+      "posted",
+      "fixed",
+      "dismissed"
+    ],
+    "outcomes": [
+      [
+        "p1",
+        "fixed"
+      ],
+      [
+        "p2",
+        "dismissed"
+      ],
+      [
+        "p3",
+        "dismissed (operator override)"
+      ]
+    ],
+    "prompt_digest_is_prompts_digest_of_persona": true,
+    "run_labels": [
+      [
+        "account",
+        "persona_digest",
+        "prompt_digest",
+        "role",
+        "runtime",
+        "step_id",
+        "task_id"
+      ],
+      [
+        "account",
+        "persona_digest",
+        "prompt_digest",
+        "role",
+        "runtime",
+        "step_id",
+        "task_id"
+      ]
+    ],
+    "step": "labels and outcomes",
+    "table_before_override": [
+      1,
+      1,
+      1
+    ]
+  }
+]

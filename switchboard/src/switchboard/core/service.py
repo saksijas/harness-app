@@ -398,6 +398,8 @@ class Core:
         persona_json: str | None = None,
         setup_json: str | None = None,
         step_id: str | None = None,  # M4 Task 1
+        prompt_digest: str | None = None,  # P3 Task 8
+        persona_digest: str | None = None,  # P3 Task 8
     ) -> Run:
         _refuse_closed(self.get_task(task_id))  # M4 Task 11a fixes
         run_id = new_id("r")
@@ -439,6 +441,13 @@ class Core:
             # M4 Task 1: step_id only when set, so manual runs' events (and
             # the artifacts that snapshot them) stay byte-stable.
             step = {} if step_id is None else {"step_id": step_id}
+            # P3 Task 8: the prompt labels, only when given (events of runs
+            # made without them stay byte-stable).
+            if prompt_digest is not None:
+                step["prompt_digest"] = prompt_digest
+            if persona_digest is not None:
+                step["persona_digest"] = persona_digest
+            # end P3 Task 8
             self._event(
                 "run",
                 run_id,
