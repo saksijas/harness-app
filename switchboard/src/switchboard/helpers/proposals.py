@@ -165,12 +165,30 @@ def _refuse(core: Core, helper_id: str) -> None:
         )
 
 
-async def _cancel_draft(manager: Any, task_id: str) -> None:
+async def _cancel_draft(manager: Any, task_id: str) -> bool:
+    """Cancel a proposal's draft (closed already counts); False when the
+    cancel failed (logged)."""
     try:
         if manager.core.get_task(task_id).status not in ("done", "cancelled"):
             await manager.close_task(task_id, "cancelled")
     except Exception:
         log.exception("cancelling proposal draft %s failed", task_id)
+        return False
+    return True
+
+
+async def cancel_orphans(manager: Any) -> None:
+    """Restart (`RunManager._recover_helpers`): a helper draft whose request
+    was refused (the daemon died between the draft and its link, so the
+    request became `interrupted`) is cancelled; nothing will ever offer it."""
+    rows = manager.core.conn.execute(
+        "SELECT s.task_id FROM task_sources s JOIN helper_requests h"
+        " ON h.id = s.external_ref JOIN tasks t ON t.id = s.task_id"
+        " WHERE s.source = 'helper' AND h.state = 'refused'"
+        " AND t.status NOT IN ('done', 'cancelled')"
+    ).fetchall()
+    for (task_id,) in rows:
+        await _cancel_draft(manager, task_id)
 
 
 # --- the operator's tap ----------------------------------------------------------
@@ -205,7 +223,8 @@ async def handle_button(engine: Any, data: str) -> str:
         except NotFound:
             return UNKNOWN
         if verb == "dismiss":
-            await _dismiss(engine.manager, row, "operator")
+            if not await _dismiss(engine.manager, row, "operator"):
+                return "The draft could not be cancelled; try again."
             return f"Dismissed: {title}"
         try:
             await intake.start_delivery(
@@ -240,16 +259,18 @@ def _settled(core: Core, row: HelperRow) -> bool:
 
 
 async def _dismiss(manager: Any, row: HelperRow, reason: str) -> bool:
-    """Inside the proposal's lock: the row `dismissed`, then its draft
-    cancelled. False when the row was no longer waiting."""
+    """Inside the proposal's lock: the draft cancelled first, then the row
+    `dismissed`. False (the row still `proposed`, so a tap or a withdrawal
+    can retry) when the cancel failed or the row was no longer waiting."""
     core: Core = manager.core
+    if row.child_task_id is not None and not await _cancel_draft(
+        manager, row.child_task_id
+    ):
+        return False
     with core.tx() as conn:
-        moved = store.set_state_tx(
+        return store.set_state_tx(
             conn, row.id, "dismissed", now=core.clock(), reason=reason
         )
-    if moved and row.child_task_id is not None:
-        await _cancel_draft(manager, row.child_task_id)
-    return moved
 
 
 async def withdraw(manager: Any, helper_id: str, reason: str) -> None:

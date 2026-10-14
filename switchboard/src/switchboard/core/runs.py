@@ -1948,6 +1948,14 @@ class RunManager:
 
         await helper_start.recover_tests(self)
         # end P2c Task 4
+        # P2c Task 5 fix round 1: a helper draft of a refused request is
+        # cancelled (no orphan drafts).
+        from switchboard.helpers import proposals as helper_proposals
+
+        try:
+            await helper_proposals.cancel_orphans(self)
+        except Exception:
+            log.exception("cancelling orphan helper drafts failed")
         # P2c Task 5: a proposal answers its parent at once, so a parent
         # still waiting on one (the daemon died before telling it) hears it.
         told = (*helper_store.TERMINAL_STATES, helper_store.PROPOSED)

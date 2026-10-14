@@ -148,6 +148,11 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
 for _role in ("planner", "builder", "reviewer", "stack_reviewer"):
     ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "repo_instructions_untrusted")
 # end M4S Task 19
+# P2c Task 5 fix round 1: an `implement` proposal's delivery brief (a
+# worker's words) reaches every delivery role under its own label.
+for _role in ("planner", "builder", "reviewer"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "brief_helper_untrusted")
+# end P2c Task 5
 ROLE_INPUTS["validation"] = ("repo",)  # M4S final fix A: the candidate's code
 # Inputs that are not a composer's fence label.
 UNFENCED_INPUTS = frozenset(

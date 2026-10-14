@@ -224,6 +224,10 @@ BRIEF_LABELS = {
     # PR_REVIEW_LABEL fence inside it.
     "pr_watch": "brief_pr_review_untrusted",
     # end P2 Task 6
+    # P2c Task 5 fix round 1: an `implement` proposal's delivery; its
+    # request quotes a worker's brief (inside `helper_brief_untrusted`).
+    "helper": "brief_helper_untrusted",
+    # end P2c Task 5
 }
 PR_REVIEW_LABEL = "pr_review_untrusted"  # P2 Task 6
 

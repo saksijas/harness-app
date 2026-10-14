@@ -25,9 +25,11 @@ Ways it can fail, written before the code:
    repo, or is treated as a read-only helper child.
 """
 
+from switchboard.core import usage
 from switchboard.helpers import decide as helper_decide
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2c_harness import HelperWorld
+from tests.e2e.test_m4r_usage_caps import report
 from tests.telegram_fakes import CHAT
 
 ARTIFACT = "p2c_proposals"
@@ -104,6 +106,10 @@ def _buttons(message: dict) -> list[list[str]]:
 def _wf(w: HelperWorld, task_id: str) -> dict:
     [wf] = w.rows("SELECT * FROM workflows WHERE task_id = ?", task_id)
     return wf
+
+
+def _budget(w: HelperWorld, task_id: str) -> usage.Budget:
+    return w.call(usage.budget, w.core, task_id, w.config.settings.budget)
 
 
 def _task(w: HelperWorld, task_id: str) -> dict:
@@ -201,6 +207,27 @@ def test_proposals(tmp_path, monkeypatch):
         assert row2["state"] == "proposed"
         w.record("2 a second proposal while one waits is accepted", state=row2["state"])
 
+        # 2b. Fix round 1 (ruling R9): the orchestrator's start_run, even in
+        # a user-message wake, is not the operator's tap.
+        before = _writes(w)
+        result = w.call(
+            w.brain.call_in_wake,
+            "user_message",
+            "start_run",
+            {"task_id": draft1["id"]},
+        )
+        assert result.get("is_error"), result
+        refused = result["content"][0]["text"]
+        assert "tap Start on the proposal or start it on the dashboard" in refused
+        assert _wf(w, draft1["id"])["status"] == "draft"
+        assert _writes(w)[1:] == before[1:]  # its tool call is an event
+        w.record(
+            "2b the orchestrator's start_run cannot start a proposal",
+            is_error=True,
+            says_tap_start=True,
+            workflow=_wf(w, draft1["id"])["status"],
+        )
+
         # 3. Start: the draft starts through the draft start; a double tap
         # writes nothing.
         note = _tap(w, f"hp:start:{row1['id']}")
@@ -228,6 +255,31 @@ def test_proposals(tmp_path, monkeypatch):
             steps=[s["kind"] for s in steps],
             second_start=again,
             dismiss_after_start=dismiss_started,
+        )
+
+        # 3b. Fix round 1 (ruling R8): a started proposal is a delivery of
+        # its own; its usage never counts against the parent's budget.
+        parent_before = _budget(w, parent_id)
+        plan_run = w.wait(
+            lambda: w.rows("SELECT id FROM runs WHERE task_id = ?", draft1["id"]),
+            "the started delivery's plan run",
+        )[0]
+        plan_prompt = w.prompts_for(plan_run["id"])[0]["prompt"]
+        assert "<<<DATA brief_helper_untrusted:" in plan_prompt
+        report(w, plan_run["id"], 4_000, 0.04)
+        w.wait(lambda: _budget(w, draft1["id"]).tokens == 4_000, "the draft's usage")
+        parent_after = _budget(w, parent_id)
+        assert parent_after.tokens == parent_before.tokens
+        assert parent_after.cost_usd == parent_before.cost_usd
+        top = w.call(usage.top_runs, w.core, parent_id)
+        assert plan_run["id"] not in [t["run_id"] for t in top]
+        w.record(
+            "3b the started proposal's usage leaves the parent's budget alone",
+            proposal_tokens=_budget(w, draft1["id"]).tokens,
+            parent_tokens_before=parent_before.tokens,
+            parent_tokens_after=parent_after.tokens,
+            in_parent_top_runs=False,
+            planner_brief_label="brief_helper_untrusted",
         )
 
         # 4. Dismiss: the draft is cancelled; Start afterwards does nothing.
@@ -403,6 +455,8 @@ def test_proposal_restart(tmp_path, monkeypatch):
         assert row["state"] == "proposed"
         w.restart()
         assert len(_restates(w, rid)) == 1
+        # Fix round 1: the draft still waits for the tap after both restarts.
+        assert _wf(w, row["child_task_id"])["status"] == "draft"
         # The proposal still waits for the operator after both restarts.
         note = _tap(w, f"hp:dismiss:{row['id']}")
         assert note == "Dismissed: Implement for Interrupted proposal"
@@ -412,6 +466,51 @@ def test_proposal_restart(tmp_path, monkeypatch):
             parent_status="running",
             state_after_restarts=row["state"],
             dismiss=note,
+            draft_after_restarts="draft",
+        )
+
+        # Fix round 1: the daemon died after the draft was written, before
+        # it was linked; the request is refused `interrupted` at restart and
+        # its orphan draft is cancelled.
+        w.skip_dispatch()
+        w.request_task(rid, "implement", "Add a cache.")
+        w.wait(lambda: len(w.helpers()) == 2, "the second request")
+        orphan_row = w.helpers()[1]
+
+        async def admit_only() -> str:
+            from switchboard.workflow import intake
+
+            got = await intake.admit_delivery(
+                w.engine,
+                intake.Brief(
+                    source="helper",
+                    external_ref=orphan_row["id"],
+                    title="Implement for Interrupted proposal",
+                    request="x",
+                    transcript=(),
+                    repo="app",
+                    captured_at=w.clock().isoformat(),
+                ),
+                personas=intake.DeliveryPersonas(),
+                admitted_by="orchestrator",
+                via="helper",
+                start=False,
+            )
+            return got.task.id
+
+        orphan = w.call(admit_only)
+        assert _task(w, orphan)["status"] == "draft"
+        w.restart()
+        w.wait(
+            lambda: _task(w, orphan)["status"] == "cancelled", "the orphan cancelled"
+        )
+        orphan_row = w.helpers()[1]
+        assert (orphan_row["state"], orphan_row["reason"]) == ("refused", "interrupted")
+        assert _wf(w, orphan)["status"] == "cancelled"
+        w.record(
+            "an orphan draft of an interrupted request is cancelled at restart",
+            row={"state": orphan_row["state"], "reason": orphan_row["reason"]},
+            draft="cancelled",
         )
     finally:
         w.stop()

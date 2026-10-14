@@ -1287,6 +1287,15 @@ class OrchestratorTools:
                 f"delivery {task_id} is already started ({wf.status}); "
                 "Switchboard drives it, follow it in the status snapshot"
             )
+        # P2c Task 5 (ruling R9): a worker's proposal starts only on the
+        # operator's own tap or the dashboard; a chat message is not that.
+        source = records.task_source(self.core, task_id)
+        if source is not None and source.source == "helper":
+            return _error(
+                f"task {task_id} is a worker's proposal: the operator must tap "
+                "Start on the proposal or start it on the dashboard; leave it"
+            )
+        # end P2c Task 5
         if self.engine is None:
             return _error(NO_ENGINE)
         wake_msg = self._user_wake()

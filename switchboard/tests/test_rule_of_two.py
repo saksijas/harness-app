@@ -213,7 +213,8 @@ BINDING = {
     "step_id": "st_r",
 }
 PACKET = {"ref": "vd_0123456789ab/p1", "severity": "Critical", "file": "a.py"}
-SOURCES_SEEN = ("conversation", "linear", "someday_new_source")
+# P2c Task 5 fix round 1: helper (an `implement` proposal's delivery)
+SOURCES_SEEN = ("conversation", "linear", "helper", "someday_new_source")
 
 
 def _labels(*composed: Any) -> set[str]:
