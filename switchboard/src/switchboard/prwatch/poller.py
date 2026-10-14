@@ -7,7 +7,8 @@ which passes over each due watch one at a time. One pass, in order:
    once, run the merge hook (`merge_next.on_merged`) for a merge. Done.
 2. Past `deadline_at`: stop `timeout`, notify once. Done.
 3. `pr_items`, every page of all three endpoints. The first successful pass
-   records what is there as the baseline (no notice); later, new items by
+   of a manual watch records what is there as the baseline (no notice); a
+   delivery watch takes no baseline (R17). Later, new items by
    anyone but Switchboard's gh login make one `comments:<digest>` notice
    (sha1 over the sorted `kind:gh_id` keys: ids of the three endpoints may
    collide, so no max id is used).
@@ -73,7 +74,9 @@ REWATCH_LABEL = "Re-watch"
 
 def rewatch_data(watch_id: str) -> str:
     """The Re-watch button's callback data (Task 4 answers it)."""
-    return f"pw:{watch_id}:rewatch"
+    from switchboard.prwatch import actions  # P2 final: the shared callback shape
+
+    return actions.callback("rewatch", watch_id)
 
 
 @dataclass
@@ -111,9 +114,25 @@ async def poll_due(
     """One pass over every due watch, one at a time; their ids."""
     if not settings.enabled or auth is None:
         return []
+    # P2 final: a parked watch past its deadline is stopped `timeout`
+    for parked in store.parked_past_deadline(core.conn, now):
+        try:
+            _timed_out(core, parked, settings, now)
+        except Exception:
+            log.exception("timing out parked watch %s failed", parked.id)
+    # end P2 final
     polled: list[str] = []
     for watch in store.due_watches(core.conn, now):
-        await _locked(core, watch.id, settings, auth, runner, now, force=False)
+        # P2 final: one watch can never stop the others
+        try:
+            await _locked(core, watch.id, settings, auth, runner, now, force=False)
+        except Exception:
+            log.exception("polling watch %s failed", watch.id)
+            try:
+                _failed(core, watch, settings, "failed", now)
+            except Exception:
+                log.exception("recording the failure of watch %s failed", watch.id)
+        # end P2 final
         polled.append(watch.id)
     return polled
 
@@ -126,6 +145,10 @@ async def poll_one(
     b = _BINDINGS.get(core)
     if b is None or b.auth is None:
         raise LookupError("the PR watcher is not running (no GitHub login)")
+    # P2 final: "check now" honors the switch too
+    if not b.settings().enabled:
+        raise LookupError("the PR watcher is switched off (pr_watch.enabled)")
+    # end P2 final
     return await _locked(core, watch_id, b.settings(), b.auth, b.runner, now, force)
 
 
@@ -210,6 +233,7 @@ async def _login(core: Core, auth: GitHubAuth, runner: Runner) -> str:
     except GitHubError as exc:
         raise ReadError("failed", "could not read Switchboard's GitHub login") from exc
     _LOGINS[core] = login
+    core.set_kv(store.LOGIN_KV, login)  # P2 final: the open-item count reads it
     return login
 
 
@@ -233,11 +257,13 @@ def _text(w: WatchRow, line: str) -> str:
     return f"{line}\n{w.url}"
 
 
-def _live(core: Core, w: WatchRow) -> bool:
+def _live(core: Core, w: WatchRow, *, parked_ok: bool = False) -> bool:
     """Inside the pass's transaction: still watching (an operator stop or a
     concurrent pass wins)."""
     now_row = store.get_watch(core.conn, w.id)
-    return now_row is not None and now_row.state == "watching"
+    return now_row is not None and (
+        now_row.state == "watching" or (parked_ok and now_row.state == "parked")
+    )
 
 
 async def _ended(core: Core, w: WatchRow, pr: PrState, now: datetime) -> PollOutcome:
@@ -278,7 +304,7 @@ def _timed_out(
         f" within {s.deadline_days} days."
     )
     with core.tx():
-        if not _live(core, w):
+        if not _live(core, w, parked_ok=True):
             return "stopped"
         store.stop_watch_tx(core.conn, w.id, "timeout", now)
         message_id = notices.notify_once_tx(
@@ -359,7 +385,10 @@ def _record(
             return "stopped"
         current = store.get_watch(core.conn, w.id)
         assert current is not None
-        baseline = current.last_poll_at is None
+        # P2 final (R17): a delivery watch takes no baseline; everything not
+        # by Switchboard's own login is new on its first pass.
+        baseline = current.last_poll_at is None and current.origin != "delivery"
+        # end P2 final
         new = store.upsert_items_tx(
             core.conn, w.id, list(r.items), baseline=baseline, cap=s.body_cap_chars
         )

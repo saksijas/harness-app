@@ -1,0 +1,132 @@
+{
+  "worlds": {
+    "minors": [
+      {
+        "buttons": [
+          [
+            "Re-watch",
+            "pw:rewatch:pw1"
+          ]
+        ],
+        "step": "1 parked: new-shape Re-watch"
+      },
+      {
+        "notices": [
+          "Paused watching PR #9 (octo/app) after 2 failed reads in a row (last: failed). Re-watch to try again.\nhttps://github.com/octo/app/pull/9",
+          "Stopped watching PR #9 (octo/app): no merge or close within 14 days.\nhttps://github.com/octo/app/pull/9"
+        ],
+        "row": "timeout",
+        "step": "2 parked past the deadline"
+      },
+      {
+        "step": "3 check now refused while the watcher is off"
+      }
+    ],
+    "open_items": [
+      {
+        "count": 1,
+        "notices": [
+          "1 new review comment(s) on PR #1 (Queue answers 409)\nhttps://github.com/octo/app/pull/1"
+        ],
+        "step": "1 delivery watch: no baseline"
+      },
+      {
+        "count": 0,
+        "refusal": "nothing_to_fix",
+        "step": "2 all judged fixed: count 0, nothing to fix",
+        "verdicts": {
+          "301": [
+            "fixed",
+            "sha1",
+            "done"
+          ]
+        }
+      }
+    ],
+    "poisoned_watch": [
+      {
+        "slugs": [
+          "../app#1",
+          "o/..#2",
+          ".../x#4",
+          "o/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr#5",
+          "https://github.com/../app/pull/6"
+        ],
+        "step": "1 every surface refuses"
+      },
+      {
+        "bad": "2026-10-05T12:24:00+00:00",
+        "good": "2026-10-05T13:06:00+00:00",
+        "outcome": [
+          [
+            true,
+            "watching",
+            2
+          ],
+          [
+            true,
+            "watching",
+            3
+          ],
+          [
+            true,
+            "watching",
+            4
+          ],
+          [
+            true,
+            "parked",
+            5
+          ],
+          [
+            true,
+            "parked",
+            5
+          ],
+          [
+            true,
+            "parked",
+            5
+          ]
+        ],
+        "step": "2 the good watch polls on; the bad one backs off and parks"
+      }
+    ],
+    "status_fallback": [
+      {
+        "status": "Nothing running, queue empty, no pending questions.\nPR octo/app#5 watching, checks unknown, 0 open comments\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet",
+        "step": "1 one watch"
+      },
+      {
+        "lines": [
+          "Nothing running, queue empty, no pending questions.",
+          "PR octo/app#5 watching, checks unknown, 0 open comments",
+          "PR octo/app#6 watching, checks unknown, 0 open comments",
+          "PR octo/app#7 watching, checks unknown, 0 open comments",
+          "PR octo/app#8 watching, checks unknown, 0 open comments",
+          "PR octo/app#9 watching, checks unknown, 0 open comments",
+          "PR octo/app#10 watching, checks unknown, 0 open comments",
+          "PR octo/app#11 watching, checks unknown, 0 open comments",
+          "PR octo/app#12 watching, checks unknown, 0 open comments",
+          "PR octo/app#13 watching, checks unknown, 0 open comments",
+          "PR octo/app#14 watching, checks unknown, 0 open comments",
+          "PR octo/app#15 watching, checks unknown, 0 open comments",
+          "PR octo/app#16 watching, checks unknown, 0 open comments",
+          "PR octo/app#17 watching, checks unknown, 0 open comments",
+          "PR octo/app#18 watching, checks unknown, 0 open comments",
+          "PR octo/app#19 watching, checks unknown, 0 open comments",
+          "PR octo/app#20 watching, checks unknown, 0 open comments",
+          "PR octo/app#21 watching, checks unknown, 0 open comments",
+          "PR octo/app#22 watching, checks unknown, 0 open comments",
+          "PR octo/app#23 watching, checks unknown, 0 open comments",
+          "PR octo/app#24 watching, checks unknown, 0 open comments",
+          "+1 more PR watches",
+          "claude-a \u00b7 no usage yet",
+          "claude-b \u00b7 no usage yet",
+          "codex-a \u00b7 no usage yet"
+        ],
+        "step": "2 the list is capped and says so"
+      }
+    ]
+  }
+}

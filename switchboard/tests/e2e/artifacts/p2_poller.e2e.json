@@ -90,7 +90,7 @@
             "issue_comment",
             100,
             "sb-bot",
-            1
+            0
           ]
         ],
         "step": "2 first poll: baseline, no notice",
@@ -115,7 +115,7 @@
             "issue_comment",
             100,
             "sb-bot",
-            1
+            0
           ],
           [
             "issue_comment",
@@ -340,7 +340,7 @@
           [
             [
               {
-                "callback_data": "pw:pw1:rewatch",
+                "callback_data": "pw:rewatch:pw1",
                 "text": "Re-watch"
               }
             ]

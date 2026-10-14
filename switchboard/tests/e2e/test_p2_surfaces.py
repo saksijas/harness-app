@@ -309,7 +309,7 @@ def test_telegram_notice_buttons(tmp_path, monkeypatch):
 
         note = tap(w, ignore)
         assert w.call(lambda: actions.store.open_comment_count(w.core.conn, wid)) == 0
-        assert [i[2] for i in items(w, wid)] == [0, 1, 1, 1]  # not the baseline
+        assert [i[2] for i in items(w, wid)] == [0, 1, 1, 1]  # not the bot's own
         w.advance(5)
         w.poll()
         assert len(w.notices()) == 1
