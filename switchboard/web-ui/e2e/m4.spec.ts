@@ -349,7 +349,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   await checkPage(page, "inbox delivered", pages);
   await shot(page, "m4-pr");
   // fix round 1: the row's detail carries the PR's state again
-  await expect(deliveryRow.getByTestId("pr-row")).toContainText("Open"); // P2e Task 5: the PR row says its state
+  await expect(deliveryRow.getByTestId("pr-row").locator(".pr-state")).toHaveText("Open"); // P2e Task 5: the PR row says its state
   const deliveryHref = await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.getAttribute("href");
   const deliveryTitles = await group(page, "Ready") /* P2e Task 5 */;
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox

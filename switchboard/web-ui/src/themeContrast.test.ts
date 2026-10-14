@@ -106,12 +106,10 @@ describe("theme plumbing", () => {
     for (const s of ["surface-1", "surface-2"])
       expect(ratio(light("control-border"), light(s))).toBeGreaterThanOrEqual(3);
   });
-  it("--input-border aliases --control-border", () =>
-    expect(fence).toMatch(/--input-border:\s*var\(--control-border\)/));
-  it("the alias tokens survive, marked deprecated", () => {
-    expect(fence).toMatch(/DEPRECATED aliases/);
-    for (const a of ["panel", "card", "muted", "lav", "honey", "ok-soft", "notice-bg", "err-chip-bg"])
-      expect(fence).toContain(`--${a}:`);
+  it("the deprecated alias tokens are gone, and nothing uses one", () => {
+    expect(fence).not.toMatch(/DEPRECATED|--input-border|--panel:|--honey|--lav/);
+    const rest = css.slice(css.indexOf("/* end tokens */"));
+    expect(rest.match(/var\(--(panel|card|raised|muted|sub|faint|border-strong|input-border|input-bg|accent-soft|focus|ring|glow|shadow|ok|ok-soft|ok-edge|warn|notice-bg|alert-bg|mine|on-mine|lav|lav-soft|honey|honey-bg|honey-text|pill-bg|card-edge|send|on-send|send-idle|send-idle-icon|nav-active-bg|nav-active-text|nav-underline|chip-bg|chip-border|chip-name|code-bg|code-text|log-bg|err-edge|err-chip-bg|err-chip-text|r-lg)[,)]/g) ?? []).toEqual([]);
   });
   it("no colour literal outside the fence", () => {
     const rest = css.slice(css.indexOf("/* end tokens */"));

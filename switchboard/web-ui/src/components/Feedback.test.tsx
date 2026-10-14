@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { ApiError, closeTaskPath } from "../api/client";
+import { stopWatchPath } from "../lib/stopWatch";
 import { flushPendingUndo, withUndo } from "../lib/undo";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EmptyState } from "./EmptyState";
@@ -317,4 +318,9 @@ test("withUndo: a flush failure is an error toast unless the page is unloading",
 test("the hand-built keepalive close path matches the generated schema", () => {
   const schema = readFileSync(`${process.cwd()}/src/api/schema.d.ts`, "utf8");
   expect(schema).toContain(`"${closeTaskPath("{task_id}")}": {`);
+});
+
+test("the hand-built keepalive stop-watch path matches the generated schema", () => {
+  const schema = readFileSync(`${process.cwd()}/src/api/schema.d.ts`, "utf8");
+  expect(schema).toContain(`"${stopWatchPath("{watch_id}")}": {`);
 });

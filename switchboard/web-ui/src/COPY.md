@@ -55,7 +55,7 @@ The task page's stage cards say where a stage is in a few words: "not started", 
 | "Delivered PRs" | "Ready to review" | `pages/Inbox.tsx` section label | already applied (Task 15); the status label (Task 2) |
 | "Failures" | "Stuck" | the unified Inbox has no Failures group; stuck items show the "Stuck" status | not applicable (Task 15 removed the group; status label already applied, Task 2) |
 | "egress" | "Internet access" | `components/EffectiveSetup.tsx` (inside the run's Details) | applied here |
-| "usage weekly {n}%" | "{n}% of weekly limit used · resets {weekday}" | `components/UsageMeter.tsx`, Settings account cards | already applied (Task 22) |
+| "usage weekly {n}%" | "{n}% of weekly limit used · resets {weekday}" | `components/CapacityBar.tsx` (Settings account cards, Home strip) | already applied (Task 22) |
 | "health: ok" | "Healthy" / "Can't reach account — Check now" | `components/HealthDot.tsx` | already applied (Task 22) |
 | New task mode help | build: "Makes the change in its own copy of the repo and commits it"; plan: "Investigates and proposes, changes nothing"; review: "Reads a PR and comments" | `lib/modes.ts` (modes `code`, `plan`, `review`; `review_stack` and `deliver` keep their longer help) | applied here |
 | "What should the agent do?" | "Describe what you want done — the more context, the better" | `pages/NewTask.tsx` textarea placeholder | applied here as the placeholder; the label stays because unit tests and Playwright flows find the field by it |

@@ -9,7 +9,7 @@
  * 4. A palette command stops or grants something (R14).
  * 5. The keyboard map lists a key that is not bound (it reads the registry).
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -314,7 +314,11 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(0));
     const before = reads();
     vi.spyOn(toast, "success").mockReturnValue("t");
-    await user.click(await within(dialog).findByRole("option", { name: /Stop watching #412/ }));
+    const option = await within(dialog).findByRole("option", { name: /Stop watching #412/ });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(option);
+    await vi.advanceTimersByTimeAsync(5100); // the stop waits out its Undo window
+    vi.useRealTimers();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
@@ -344,7 +348,7 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     expect(success).not.toHaveBeenCalled();
   });
 
-  it("Stop watching #n is listed for live watches only, stops with an Undo toast", async () => {
+  it("Stop watching #n is listed for live watches only; Undo sends nothing, the timeout sends one stop", async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     const { calls } = renderApp(<App />, {
@@ -352,13 +356,23 @@ describe("palette finds work and does things (P2e Task 8)", () => {
       routes: { "POST /api/pr-watches/w_1/stop": () => json({}) },
     });
     await screen.findByRole("navigation", { name: "Main" });
-    const dialog = await open(user);
+    let dialog = await open(user);
     expect(within(dialog).queryByRole("option", { name: /Stop watching #7\b/ })).toBeNull();
     const success = vi.spyOn(toast, "success").mockReturnValue("t");
+    const stops = () => calls.filter((c) => c.path === "/api/pr-watches/w_1/stop").length;
+    // Stop, then Undo: nothing is sent, not even after the window
     await user.click(within(dialog).getByRole("option", { name: /Stop watching #412/ }));
-    await waitFor(() => expect(calls.some((c) => c.path === "/api/pr-watches/w_1/stop")).toBe(true));
-    expect(String(success.mock.calls[0]?.[0])).toMatch(/Stopped watching octo\/app#412/);
-    const opts = success.mock.calls[0]?.[1] as unknown as { action: { label: string } };
+    expect(String(success.mock.calls[0]?.[0])).toMatch(/octo\/app#412/);
+    const opts = success.mock.calls[0]?.[1] as unknown as { action: { label: string; onClick: () => void } };
     expect(opts.action.label).toBe("Undo");
+    opts.action.onClick();
+    expect(calls.some((c) => c.path.endsWith("/rewatch"))).toBe(false);
+    // Stop again and let the 5 s pass: one stop
+    dialog = await open(user);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(within(dialog).getByRole("option", { name: /Stop watching #412/ }));
+    await vi.advanceTimersByTimeAsync(5100);
+    vi.useRealTimers();
+    await waitFor(() => expect(stops()).toBe(1));
   });
 });

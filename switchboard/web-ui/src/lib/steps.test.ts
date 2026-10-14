@@ -109,6 +109,10 @@ describe("failures from tool results (P2e Task 8 fix round 1)", () => {
     expect(g.failed).toBe(1);
     expect(g.summary).toBe("Ran 1 command");
   });
+  it("tool results are not counted as routine events hidden", () => {
+    const { hidden } = groupSteps([withId("run", "a"), result("a", false), ev("hidden", null)], { live: false });
+    expect(hidden).toBe(1);
+  });
   it("a result for no row on the page changes nothing", () => {
     expect(only([withId("run", "a"), withId("run", "b"), result("zzz", true)]).failed).toBe(0);
   });

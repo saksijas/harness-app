@@ -341,7 +341,7 @@ test("the PR card is a PR row; the brief is plain text", async ({ page, request 
   const ids = await taskStates(request);
   await page.goto(`/app/tasks/${ids.pr_failing_checks}`);
   const row = page.getByTestId("stage-pr").getByTestId("pr-row");
-  await expect(row).toContainText("Open");
+  await expect(row.locator(".pr-state")).toHaveText("Open");
   await expect(row).toContainText("#41");
   await expect(row).toContainText("1 failing");
   await expect(row).toContainText("0 open comments");
@@ -851,3 +851,91 @@ test("Approve plan of…: pick a task, confirm on Cancel, nothing is approved by
   }
 });
 // end P2e Task 8
+
+// P2e Task 10: every route, light and dark, phone and desktop.
+// Ways it can fail, written first:
+// 1. a page has no <h1>, or two (the title in the header and another in the body);
+// 2. a page scrolls sideways, or axe finds a serious or critical problem in one theme;
+// 3. an internal word (phase, cycle, executor, run_id, sha256) shows on the first screen
+//    outside Details;
+// 4. a page shows "Not found." or a blank body;
+// 5. the docs' screenshots (HOW-IT-WORKS "The dashboard") go stale: they are taken here.
+const INTERNAL_WORDS = /\b(phase|cycle|executor|run_id|sha256)\b/i;
+// the screenshots HOW-IT-WORKS "The dashboard" shows (name-project)
+const DOC_SHOTS = new Set(["home-phone", "home-desktop", "tasks-phone", "task-plan-gate-phone", "task-pr-open-desktop"]);
+test("every route: one h1, no sideways scroll, axe clean, no internal words, light and dark", async ({ page, request }, info) => {
+  const ids = await homeWorld(request);
+  const states = await taskStates(request);
+  const task = await (await request.get(`/api/tasks/${ids.build_round_2}`)).json();
+  const runId = task.runs[0].id as string;
+  // a run question's deep link, the report page, a stack review and the New task sheet (fix round 1)
+  const items = await (await request.get("/api/inbox/items")).json();
+  const asked = items.items.find((i: { href: string }) => i.href.startsWith("/questions/"));
+  expect(asked, "the world has a pending question").toBeTruthy();
+  const { id: stackId } = await control(request, "/_test/stack_review", {});
+  const routes: [string, string][] = [
+    ["home", "/app/"],
+    ["new-task", "/app/tasks/new"],
+    ["question", `/app${asked.href}`],
+    ["report", `/app/tasks/${states.pr_failing_checks}/report`],
+    ["stack-review", `/app/stack-reviews/${stackId}`],
+    ["task-draft", `/app/tasks/${states.draft}`],
+    ["task-checks-failed", `/app/tasks/${states.checks_failed}`],
+    ["task-review-changes", `/app/tasks/${states.review_changes}`],
+    ["task-cancelled", `/app/tasks/${states.cancelled}`],
+    ["task-capacity-blocked", `/app/tasks/${states.capacity_blocked}`],
+    ["tasks", "/app/tasks"],
+    ["tasks-moving", "/app/tasks?view=moving"],
+    ["task-plan-gate", `/app/tasks/${ids.plan_gate}`],
+    ["task-building", `/app/tasks/${ids.build_round_2}`],
+    ["task-pr-open", `/app/tasks/${states.pr_failing_checks}`], // the Failed pill: the PR's checks fail
+    ["task-merged", `/app/tasks/${states.merged}`],
+    ["task-stuck", `/app/tasks/${states.stuck}`],
+    ["plan", `/app/tasks/${ids.plan_gate}/plan`],
+    ["run", `/app/runs/${runId}`],
+    ["chat", "/app/chat"],
+    ["settings", "/app/settings"],
+    ...["general", "repositories", "agents", "accounts", "connections", "advanced"].map(
+      (s): [string, string] => [`settings-${s}`, `/app/settings/${s}`],
+    ),
+  ];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [name, url] of routes) {
+      const label = `${name} ${scheme} ${info.project.name}`;
+      await page.goto(url);
+      await expect(page.locator("h1:visible").first(), label).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(await page.locator("h1:visible").count(), `${label}: h1 count`).toBe(1);
+      await expect(page.getByText("Not found."), label).toHaveCount(0);
+      const firstScreen = await page.evaluate(() => {
+        const main = document.querySelector("main") ?? document.body;
+        const copy = main.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll(".details-panel, details, pre, code").forEach((n) => n.remove());
+        return copy.innerText;
+      });
+      expect(firstScreen.match(INTERNAL_WORDS)?.[0] ?? null, `${label}: internal word`).toBeNull();
+      await checkPage(page, label);
+      if (scheme === "light" && DOC_SHOTS.has(`${name}-${info.project.name}`)) {
+        await page.screenshot({ path: `e2e/screens/p2e-t10-${name}-${info.project.name}.png` });
+      }
+    }
+  }
+});
+
+// P2e Task 10 fix round 1: the breakpoint is exact. At 1024px wide the desktop layout
+// applies (Details is a column); at 1023px the phone layout does (Details is a button).
+// Before: a `max-width: 1024px` query also matched at 1024, so both layouts' rules applied.
+test("1024px is the desktop layout and 1023px is the phone layout", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "desktop", "sets its own viewport");
+  const ids = await homeWorld(request);
+  for (const [width, desktop] of [[1024, true], [1023, false]] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/app/tasks/${ids.plan_gate}`);
+    await page.locator("main h1").waitFor();
+    await expect(page.getByRole("region", { name: "Details" }), `${width}: Details column`).toHaveCount(desktop ? 1 : 0);
+    await expect(page.getByRole("button", { name: "Details", exact: true }), `${width}: Details button`).toHaveCount(desktop ? 0 : 1);
+    await checkPage(page, `task ${width}`);
+  }
+});
+// end P2e Task 10

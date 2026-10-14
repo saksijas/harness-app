@@ -492,7 +492,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   return (
     <section className="chat" aria-labelledby="chat-heading" ref={chatRef} /* repolish Task 19 */>
       <div className="chat-head">
-        <h2 id="chat-heading">Orchestrator</h2>
+        <h1 id="chat-heading">Orchestrator</h1>
         <button
           type="button"
           className="icon-button"

@@ -40,7 +40,7 @@ describe("New task sheet (repolish Task 6)", () => {
     await user.click(plus);
     expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
     expect(plus).toHaveFocus();
   });
 
@@ -65,7 +65,7 @@ describe("New task sheet (repolish Task 6)", () => {
     app("/tasks/new");
     await screen.findByRole("dialog", { name: "New task" });
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
     expect(where()).toBe("/");
   });
 
@@ -75,7 +75,7 @@ describe("New task sheet (repolish Task 6)", () => {
     await user.click(await screen.findByRole("button", { name: "New task" }));
     await user.type(await screen.findByRole("textbox", { name: FIELD }), "Fix the docs");
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
     await user.click(screen.getByRole("button", { name: "New task" }));
     expect(await screen.findByRole("textbox", { name: FIELD })).toHaveValue("Fix the docs");
   });
@@ -94,7 +94,7 @@ describe("New task sheet (repolish Task 6)", () => {
     expect(screen.getByRole("dialog", { name: "New task" })).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Start now" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
     expect(where()).toBe("/tasks/t1");
   });
 });

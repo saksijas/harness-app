@@ -11,7 +11,8 @@ const rest = css.slice(css.indexOf("/* end tokens */")).replace(/\/\*[\s\S]*?\*\
 
 const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl)\)|inherit|1em|max\(16px, 1em\))$/;
 const RADIUS_PART_OK = /^(var\(--r-(sm|md|pill)\)|0|50%|inherit)$/;
-const MEDIA_OK = /^\((min|max)-width: (640|1024)px\)$/;
+// max queries stop a hair under the min breakpoint, so no width matches both
+const MEDIA_OK = /^\((min-width: (640|1024)px|max-width: (639\.98|1023\.98)px)\)$/;
 const FEATURE_OK = /^\((prefers-[a-z-]+: [a-z-]+|pointer: (coarse|fine)|hover: (none|hover))\)$/;
 
 /** "kind|value" of every offending declaration or query in the file. */
@@ -41,36 +42,14 @@ function tally(list: string[]): Record<string, number> {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-// Today's offenders. Shrinks as tasks move pages onto the scales.
-const ALLOWED: Record<string, number> = {
-  "font-size|0.8125rem": 5,
-  "font-size|0.85rem": 10,
-  "font-size|0.8rem": 3,
-  "font-size|0.95rem": 3,
-  "font-size|0.9em": 1,
-  "font-size|0.9rem": 1,
-  "font-size|1.1rem": 1,
-  "font-size|11px": 2,
-  "font-size|13px": 5,
-  "font-size|15px": 1,
-  "media|(max-width: 1023px)": 1,
-  "media|(max-width: 600px)": 1,
-  "media|(min-width: 700px)": 2,
-  "media|(min-width: 900px)": 2,
-  "radius|10px": 2,
-  "radius|12px": 2,
-  "radius|16px": 3,
-  "radius|16px 16px 4px 16px": 1,
-  "radius|28px": 1,
-  "radius|4px": 4,
-  "radius|6px": 1,
-};
+// P2e Task 10: every page is on the scales, so the allowlist is empty and stays so.
+const ALLOWED: Record<string, number> = {};
 
 describe("styles.css uses the scales", () => {
   it("the checker catches a raw size, a raw radius and a stray breakpoint", () => {
     expect(
-      offenders(".a{font-size:13px}.b{border-radius:6px}@media (min-width: 700px){.c{}}"),
-    ).toEqual(["font-size|13px", "radius|6px", "media|(min-width: 700px)"]);
+      offenders(".a{font-size:13px}.b{border-radius:6px}@media (min-width: 700px){.c{}}@media (max-width: 1024px){.d{}}"),
+    ).toEqual(["font-size|13px", "radius|6px", "media|(min-width: 700px)", "media|(max-width: 1024px)"]);
     expect(
       offenders(
         ".a{font-size:var(--fs-sm)}.b{border-radius:var(--r-pill) var(--r-pill) 0 0}@media (min-width: 1024px) and (pointer: fine){.c{}}",

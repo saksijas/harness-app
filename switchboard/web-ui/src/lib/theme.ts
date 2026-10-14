@@ -10,7 +10,11 @@ export type ResolvedTheme = "light" | "dark";
 export const THEME_KEY = "sb.theme";
 const CHANGED = "sb:theme";
 
+/** Kept when storage refuses a write (a private window), so the choice survives leaving the page. */
+let unsaved: ThemeChoice | null = null;
+
 export function readThemeChoice(): ThemeChoice {
+  if (unsaved) return unsaved;
   try {
     const v = localStorage.getItem(THEME_KEY);
     return v === "light" || v === "dark" ? v : "system";
@@ -35,11 +39,12 @@ export function applyTheme(choice: ThemeChoice = readThemeChoice()): void {
 }
 
 export function setThemeChoice(choice: ThemeChoice): void {
+  unsaved = null;
   try {
     if (choice === "system") localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, choice);
   } catch {
-    // private window: the choice lasts until reload
+    unsaved = choice; // private window: the choice lasts until reload
   }
   applyTheme(choice);
   window.dispatchEvent(new Event(CHANGED));

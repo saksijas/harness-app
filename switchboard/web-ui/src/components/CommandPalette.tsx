@@ -11,11 +11,11 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api, unwrap } from "../api/client";
-import { keys, useHome, useInboxItems, useOverview, usePrWatchAction, useTaskList } from "../api/queries";
+import { keys, prWatchKeys, useHome, useInboxItems, useOverview, usePrWatchAction, useTaskList } from "../api/queries";
 import type { Task } from "../api/types";
 import { registerHotkey, triggerHotkey } from "../lib/hotkeys";
 import { plainError } from "../lib/plainError";
-import { withUndo } from "../lib/undo";
+import { stopWatchWithUndo } from "../lib/stopWatch"; // P2e Task 10 fix round 2
 import { SETTINGS_PAGES } from "../pages/settings/SettingsLayout";
 import { NamedIcon } from "./icons";
 import { Kbd } from "./Kbd";
@@ -118,11 +118,16 @@ function Items({
   const stopWatching = (pr: { id: string; number: number; slug: string }) => {
     close();
     const name = `${pr.slug}#${pr.number}`;
-    withUndo(
-      `Stopped watching ${name}`,
-      () => watch.mutateAsync({ id: pr.id, verb: "stop" }),
-      () => watch.mutate({ id: pr.id, verb: "rewatch" }),
-    );
+    stopWatchWithUndo({
+      name,
+      id: pr.id,
+      send: () => watch.mutateAsync({ id: pr.id, verb: "stop" }),
+      afterKeepalive: () => {
+        for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.taskList])
+          void client.invalidateQueries({ queryKey });
+      },
+      reset: () => {},
+    });
   };
 
   if (page === "confirm" && target) {
