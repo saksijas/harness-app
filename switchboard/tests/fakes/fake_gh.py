@@ -450,6 +450,15 @@ def p2_fault(state: dict, endpoint: str, page: int) -> int | None:
         print(f"HTTP {mode[5:]}: scripted failure", file=sys.stderr)
         return 1
     # end P2b Task 7
+    # P2b Task 11: GitHub's secondary limit: no reset header, a wait text
+    if mode == "secondary_rate_limit":
+        print(
+            "HTTP 403: You have exceeded a secondary rate limit. Please wait "
+            "a few minutes before you try again. (https://api.github.com/)",
+            file=sys.stderr,
+        )
+        return 1
+    # end P2b Task 11
     if mode == "rate_limit":
         reset = state.get("rate_limit_reset") or int(time.time()) + 300
         print(

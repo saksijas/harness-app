@@ -1,0 +1,245 @@
+{
+  "worlds": {
+    "5xx_storm": [
+      {
+        "backoff_seconds_rounded": [
+          60,
+          120,
+          240,
+          480,
+          960,
+          1800,
+          1800,
+          1800
+        ],
+        "failures": 8,
+        "ops": [],
+        "step": "1 an issues_list storm: backoff doubles to 30 min, delivery unharmed",
+        "workflow": "delivered"
+      },
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "failed",
+            6,
+            "gave up after 6 attempts: outcome unknown (failed)",
+            false
+          ],
+          [
+            "pr_opened",
+            "failed",
+            6,
+            "gave up after 6 attempts: outcome unknown (failed)",
+            false
+          ]
+        ],
+        "step": "2 a POST storm past six attempts: ops failed, delivery delivered",
+        "workflow": "delivered"
+      },
+      {
+        "comments": [
+          "**Switchboard** \u00b7 plan approved, building now",
+          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged."
+        ],
+        "step": "3 GitHub back, ops retried by the operator: both sent once"
+      }
+    ],
+    "auth_pause_and_resume": [
+      {
+        "notices": [
+          "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`."
+        ],
+        "ops": [],
+        "posts": 0,
+        "problem": "GitHub rejected the gh login",
+        "step": "1 a 401 pauses polling and write-back, one notice"
+      },
+      {
+        "comments": [
+          "**Switchboard** \u00b7 plan approved, building now"
+        ],
+        "notices": 1,
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            false
+          ]
+        ],
+        "step": "2 hosts.yml changed: polling resumes and the pending comment is sent"
+      }
+    ],
+    "github_down_at_write_back": [
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "uncertain",
+            2,
+            "outcome unknown (failed)",
+            false
+          ],
+          [
+            "pr_opened",
+            "uncertain",
+            2,
+            "outcome unknown (failed)",
+            false
+          ]
+        ],
+        "step": "1 GitHub down: delivered anyway, no comment lost, none failed",
+        "workflow": "delivered"
+      },
+      {
+        "comments": [
+          "**Switchboard** \u00b7 plan approved, building now",
+          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged."
+        ],
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            3,
+            null,
+            false
+          ],
+          [
+            "pr_opened",
+            "succeeded",
+            3,
+            null,
+            false
+          ]
+        ],
+        "step": "2 GitHub back: both sent once, in order"
+      }
+    ],
+    "secondary_rate_limit": [
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "pending",
+            0,
+            null,
+            false
+          ]
+        ],
+        "posts": 1,
+        "step": "1 secondary limit: one POST, then quiet for the window, no attempt spent",
+        "wait_minutes": 15
+      },
+      {
+        "comments": [
+          "**Switchboard** \u00b7 plan approved, building now"
+        ],
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            false
+          ]
+        ],
+        "step": "2 after the window: sent once"
+      }
+    ],
+    "secrets": [
+      {
+        "canary_in_comments": false,
+        "check_worker": {
+          "clean": true,
+          "launches": [
+            {
+              "argv_head": [
+                "/usr/local/libexec/switchboard/check-worker-cli",
+                "run",
+                ".",
+                "1200",
+                "0"
+              ],
+              "env": [
+                "LANG",
+                "PATH"
+              ]
+            }
+          ],
+          "masks": [
+            "/srv/switchboard/accounts",
+            "/srv/switchboard/gh",
+            "/srv/switchboard/linear",
+            "/var/lib/switchboard"
+          ]
+        },
+        "comments": 2,
+        "daemon": {
+          "clean": true,
+          "surfaces": [
+            "api",
+            "db",
+            "installed sb-b-app.hosts",
+            "installed sb-b-app.sha256",
+            "installed sb-ro.hosts",
+            "installed sb-ro.sha256",
+            "log",
+            "orchestrator_prompts",
+            "telegram"
+          ]
+        },
+        "gh_issue_ops": 2,
+        "issue": "octo/app#7",
+        "planted": {
+          "env_names": 16,
+          "values": 5
+        },
+        "rows": [
+          {
+            "clean": true,
+            "role": "planner",
+            "runtime": "claude",
+            "source": "github_issue",
+            "surfaces": [
+              "cli_env",
+              "ssh_auth_sock",
+              "options_spec_prompts",
+              "launcher_env_argv",
+              "sandbox_deny_read"
+            ]
+          },
+          {
+            "clean": true,
+            "role": "builder",
+            "runtime": "claude",
+            "source": "github_issue",
+            "surfaces": [
+              "cli_env",
+              "ssh_auth_sock",
+              "options_spec_prompts",
+              "launcher_env_argv",
+              "sandbox_deny_read",
+              "git_credential_helper"
+            ]
+          },
+          {
+            "clean": true,
+            "role": "reviewer",
+            "runtime": "codex",
+            "source": "github_issue",
+            "surfaces": [
+              "cli_env",
+              "ssh_auth_sock",
+              "options_spec_prompts",
+              "launcher_env_argv",
+              "codex_writable_roots"
+            ]
+          }
+        ],
+        "step": "1 a GitHub-issue task: no secret reaches a worker, the database, the log, an API answer or a posted comment"
+      }
+    ]
+  }
+}
