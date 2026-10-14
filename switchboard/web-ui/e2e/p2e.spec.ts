@@ -771,3 +771,48 @@ test("the Appearance choice saves and paints before the page, with no flash", as
   await checkPage(page, "general dark");
 });
 // end P2e Task 9
+
+// P2e Task 8: the palette finds work. Ways it can fail, written first:
+// 1. a task or PR visible on Home cannot be found by its title or number;
+// 2. the palette fails axe or scrolls the page sideways, in either theme;
+// 3. on a phone it cannot be opened (no keyboard), or its list runs off the screen;
+// 4. key hints show on a touch screen, or are missing with a mouse.
+test("palette finds a task by title and a PR by number, with axe in both themes", async ({ page, request }, info) => {
+  await homeWorld(request);
+  const home = (await (await request.get("/api/home")).json()) as {
+    ready: { task: { id: string; title: string; short_title: string }; pr: { number: number } }[];
+  };
+  const ready = home.ready[0]!;
+  const title = ready.task.short_title || ready.task.title;
+  const phone = info.project.name === "phone";
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    if (phone) await page.getByRole("button", { name: "Search" }).click();
+    else await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    await expect(dialog).toBeVisible();
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    // key hints: a mouse has keys, a touch screen has none
+    const hint = dialog.getByRole("option", { name: "Tasks" }).locator("kbd").first();
+    if (phone) await expect(hint).toBeHidden();
+    else await expect(hint).toBeVisible();
+    await expect(dialog.getByRole("option", { name: /New delivery/ })).toBeVisible();
+    await checkPage(page, `palette ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t8-palette-${scheme}-${info.project.name}.png` });
+    await dialog.getByRole("combobox").fill(`#${ready.pr.number}`);
+    await expect(dialog.getByRole("option", { name: new RegExp(`PR #${ready.pr.number}`) }).first()).toBeVisible();
+    await dialog.getByRole("combobox").fill(title);
+    // a run can share the task's title: look in the Tasks group
+    const tasksGroup = dialog
+      .locator("[cmdk-group]")
+      .filter({ has: page.locator("[cmdk-group-heading]", { hasText: /^Tasks$/ }) });
+    // other tests leave tasks with the same title: pick by the id in the item's value
+    await tasksGroup.locator(`[role="option"][data-value$="${ready.task.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/app/tasks/${ready.task.id}$`));
+  }
+});
+// end P2e Task 8

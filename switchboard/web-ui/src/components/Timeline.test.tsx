@@ -24,6 +24,15 @@ describe("Timeline (repolish Task 10)", () => {
     expect(screen.getByText("Read a.py")).toBeInTheDocument();
     expect(screen.getByText("2 routine events hidden")).toBeInTheDocument();
   });
+  // P2e Task 8: failures stand apart in the danger tone, never inside a category
+  it("a group shows '1 failed' as a danger tail and does not count it as a success", () => {
+    const bad = { ...ev("tool", "run", "Ran a command"), data: { is_error: true } };
+    render(<Timeline events={[ev("tool", "edit", "Edited a.py"), bad, ev("tool", "edit", "Edited b.py")]} live={false} />);
+    const btn = screen.getByRole("button", { name: /Edited 2 files/ });
+    const tail = within(btn).getByText(/1 failed/);
+    expect(tail).toHaveClass("tone-danger");
+    expect(btn.textContent).not.toMatch(/ran/i);
+  });
   // repolish final fix (B-M3): the copy rule: no raw event kind in the plain view
   it("an event without a step reads as plain text, its kind only in the raw log", () => {
     const bare: ApiEvent = { ...ev("tool", null), kind: "run.weird_internal", step: null };
