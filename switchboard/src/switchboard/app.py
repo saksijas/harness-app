@@ -454,6 +454,7 @@ def build(
     # posted after the commit: through Telegram (with buttons) when it is
     # on, else the web messages alone. `poll_one` ("check now") uses the
     # binding; the job polls every due watch, one at a time.
+    from switchboard.prwatch import delta as prwatch_delta  # P2 Task 8
     from switchboard.prwatch import notices as prwatch_notices
     from switchboard.prwatch import poller as prwatch_poller
 
@@ -474,6 +475,7 @@ def build(
     prwatch_notices.bind_poster(
         core, post_watch_notice if telegram is not None else None
     )
+    prwatch_delta.bind(core, config)  # P2 Task 8
     prwatch_poller.bind(
         core,
         settings=lambda: config.settings.pr_watch,
