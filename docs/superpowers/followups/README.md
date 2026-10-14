@@ -17,13 +17,13 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2 | S (spends quota) | pending the operator |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2c | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
 | [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021 | S each | 016 ready; 002c, 019, 020, 021 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 027 | S each | 016 ready; 002c, 019, 020, 021 idea |
 
 ## Old file to new place
 
@@ -83,6 +83,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | L-M5 | M5 live checklist, L1 to L5 | pending the operator | S | a server, LangGraph opt-in on |
 | L-P1 | Phase 1 live checks (from the Phase 1 build) | pending the operator | S | a server with real accounts |
 | L-P2 | Phase 2a live checks (the PR watcher) | pending the operator | S | a server with real accounts and a real repo |
+| L-P2c | Phase 2c live checks (helper agents) | pending the operator | S | a server with real accounts, Telegram and a real repo |
 
 ### L-M4S: security hardening, L1 to L28
 
@@ -120,6 +121,16 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - "Send to builder" on that notice pushes a fix to the same PR branch. No new PR, no force-push.
   - The live judge call: `uv run pytest -m live tests/live/test_p2_judge_live.py` from `switchboard/`, with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set. Run it on the server too, where the CLI runs as `worker_cli`.
   - `switchboard audit pr-watchers` run once, with its report committed under [`docs/superpowers/research/reports/`](../research/reports/).
+
+### L-P2c: Phase 2c live checks (helper agents)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Helpers".
+- **Plan:** [Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md).
+- **Items:**
+  - A real builder asks for a `review` helper on a real task: the helper starts by itself, sees the builder's latest commit, and its result reaches the builder as fenced text. The task page and `switchboard helpers --task <id>` show the request.
+  - A real `implement` proposal arrives on Telegram with Start and Dismiss. Tap Start: a normal delivery begins. Tap Dismiss on another: the draft is cancelled. The orchestrator cannot start either one.
+  - A `test` helper runs the repo's own checks with no model and no tokens charged.
+  - Restart the daemon while a helper runs: the asking run is told once that it was interrupted.
 
 ### Done looks like
 
@@ -680,6 +691,7 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 | [020](#020--phase-1-leftovers) | Phase 1 leftovers (ten small fixes from the final review) | idea | S each | none |
 | [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
+| [027](#027--phase-2c-leftovers) | Phase 2c leftovers (small fixes from the final review) | idea | S each | none |
 
 ---
 
@@ -926,6 +938,15 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
   - `pr_checks` duplicates `_gh`.
   - The file and compare caps are flagged only by list length.
 
+### 027 — Phase 2c leftovers
+
+**Status:** idea (placeholder). **Size:** S each. **Added:** 2026-10-14, from the Phase 2c build. The final review fills in the list. Known so far:
+
+- A helper's state changes have no live dashboard event; the task page shows them on its next refresh.
+- The dashboard's Start on an `implement` proposal is covered by pytest only, with no browser flow.
+
+**Done looks like.** Each bullet is fixed or dropped with a reason, with an E2E scenario where it changes behaviour.
+
 ---
 
 ## Done (removed from this plan)
@@ -940,3 +961,4 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+- **Phase 2c Helper agents:** shipped in Phase 2c (Phase 2c PR #TBD). A worker tool `request_agent`; Core decides; read-only `review`, `research` and `test` helpers (the test kind runs no model) inside the parent's limits and budget; `implement` as an operator proposal with a Start tap; results fenced back; helpers on the task page, API and CLI (`switchboard helpers`). [Plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md), [HOW-IT-WORKS](../../../HOW-IT-WORKS.md).
