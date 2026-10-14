@@ -242,6 +242,27 @@ def main(argv: list[str] | None = None) -> int:
     )
     add_config_argument(cache_ttl_cmd)
     # end P1 Task 8
+    # P2 Task 10: audit pr-watchers [--days N] [--out PATH] [--root DIR ...].
+    audit_cmd = sub.add_parser("audit", help="one-off audits of local agent history")
+    audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
+    pr_audit_cmd = audit_sub.add_parser(
+        "pr-watchers", help="find hand-written PR polling loops and their flaws"
+    )
+    pr_audit_cmd.add_argument("--days", type=int, default=84)
+    pr_audit_cmd.add_argument(
+        "--out",
+        default=None,
+        help="report file, or - for stdout (default: research/reports)",
+    )
+    pr_audit_cmd.add_argument(
+        "--root",
+        action="append",
+        type=Path,
+        default=None,
+        help="a transcript dir (repeatable; default: ~/.claude/projects and "
+        "~/.codex/sessions)",
+    )
+    # end P2 Task 10
     # P1 Task 10: report <task>; digest [--since --until --format].
     report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
     report_cmd.add_argument("task")
@@ -280,6 +301,13 @@ def main(argv: list[str] | None = None) -> int:
         else:
             args.out.write_text(text)
         return 0
+
+    # P2 Task 10: the audit reads transcripts only: no config, no state dir.
+    if args.command == "audit":
+        from switchboard.tools import pr_watcher_audit
+
+        return pr_watcher_audit.run(args)
+    # end P2 Task 10
 
     # M4S Task 10: the proxy runs as sbproxy, which cannot read the config
     # and needs none: dispatched before it is loaded, like `openapi`.
