@@ -363,6 +363,8 @@ def test_caps_and_resume(tmp_path, monkeypatch):
         {"attempt_id": "b-pass.1", "dir": "b-pass.1.crashed-1", "spend_usd": 0.3}
     ]
     assert (rdir / "instance" / "b-pass.1.crashed-1").is_dir()  # kept
+    # R24: the run's report shows the crashed attempt's spend
+    assert "(and $0.30 in crashed attempts)" in (rdir / ledger.REPORT).read_text()
     keys = {
         r: json.dumps(fingerprint.comparison_key(_run_json(w, r)["fingerprint"]))
         for r in (first, base, second)

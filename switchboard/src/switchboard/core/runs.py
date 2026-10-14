@@ -139,7 +139,10 @@ class RuntimeLocked(RuntimeUnavailable):
 class StepLaunch:
     """One agent step attempt of a delivery workflow (Task 11b builds these)."""
 
-    step_id: str
+    # P3 Task 7: None for a run outside any workflow (a review eval's
+    # replayed review): the delivery engine's listeners skip it
+    step_id: str | None
+    # end P3 Task 7
     persona_id: str  # the workflow's persona for this step (no substitution)
     mode: str  # "plan" | "code" | "review": narrows capability like a task mode
     workspace: Path  # the step's checkout; never ensure_worktree

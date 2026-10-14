@@ -48,6 +48,9 @@ def _header(ctx: Context) -> list[str]:
     if ctx.comparison:
         title += f" against {ctx.comparison.b}"
     spent = sum(float(r.get("cost_usd") or 0.0) for r in ctx.rows)
+    crashed = sum(  # P3 Task 7 (R24)
+        float(c.get("spend_usd") or 0.0) for c in run.get("crashed") or []
+    )
     lines = [
         title,
         "",
@@ -57,7 +60,10 @@ def _header(ctx: Context) -> list[str]:
         f"- Prompts: {fp['prompts_digest']['files']}",
         f"- Passed: {passed}/{len(counted)} counted delivery attempts"
         f" ({len(rows)} in all)",
-        f"- Spent: ${spent:.2f} of --max-usd {run['options'].get('max_usd', 0):.2f}",
+        f"- Spent: ${spent:.2f} of --max-usd {run['options'].get('max_usd', 0):.2f}"
+        # P3 Task 7 (ruling R24): crashed attempts' spend is never hidden
+        + (f" (and ${crashed:.2f} in crashed attempts)" if crashed else ""),
+        # end P3 Task 7
     ]
     return lines
 
