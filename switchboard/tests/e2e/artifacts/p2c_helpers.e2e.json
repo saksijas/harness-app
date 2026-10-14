@@ -27,6 +27,10 @@
         "step": "D a turn that ends before running still reports"
       },
       {
+        "answer": "Helper review ended failed (start_failed); continue without it.",
+        "step": "F dispatch fails once running: failed start_failed"
+      },
+      {
         "row": {
           "kind": "review",
           "reason": "parent_failed",
@@ -82,6 +86,17 @@
         "step": "no commit beyond the branch's start: refused in plain words"
       }
     ],
+    "one_account": [
+      {
+        "child_on_parents_account": true,
+        "row": {
+          "kind": "review",
+          "reason": null,
+          "state": "done"
+        },
+        "step": "one claude account: the waiting parent lends it to its helper"
+      }
+    ],
     "read_only": [
       {
         "capability": "read_only",
@@ -103,8 +118,7 @@
           "BashOutput",
           "KillShell",
           "TodoWrite",
-          "Skill",
-          "AskUserQuestion"
+          "Skill"
         ],
         "write_product_file": "deny",
         "write_switchboard_dir": "deny"
@@ -185,7 +199,6 @@
     ],
     "slots": [
       {
-        "child_account_differs": true,
         "max_concurrent_runs": 1,
         "row": {
           "kind": "review",

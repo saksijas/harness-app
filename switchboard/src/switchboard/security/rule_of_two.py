@@ -82,6 +82,7 @@ ROLES = (*ROLES, "validation")
 ROLE_INPUTS: dict[str, tuple[str, ...]] = {
     "planner": (
         "brief",
+        "brief_pr_review_untrusted",  # P2a, found at the P2c final review (R14)
         "brief_linear_issue_untrusted",
         "brief_untrusted",
         "previous_plan",
@@ -92,6 +93,7 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "builder": (
         "brief",
+        "brief_pr_review_untrusted",
         "brief_linear_issue_untrusted",
         "brief_untrusted",
         "plan",
@@ -106,6 +108,7 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "reviewer": (
         "brief",
+        "brief_pr_review_untrusted",
         "brief_linear_issue_untrusted",
         "brief_untrusted",
         "plan",
@@ -153,6 +156,27 @@ for _role in ("planner", "builder", "reviewer", "stack_reviewer"):
 for _role in ("planner", "builder", "reviewer"):
     ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "brief_helper_untrusted")
 # end P2c Task 5
+# P2c final fix (Ruling R14): labels that reach a role nested inside another
+# fence or as a tool result. `pr_review_untrusted` (P2a PR-watch comments) and
+# `helper_brief_untrusted` (an implement proposal's quoted brief) sit inside
+# the delivery brief; `helper_result_untrusted` is a helper's answer, returned
+# to the asking planner/builder (reviewers never get request_agent, R3).
+NESTED_INPUTS: dict[str, tuple[str, ...]] = {
+    "planner": (
+        "pr_review_untrusted",
+        "helper_brief_untrusted",
+        "helper_result_untrusted",
+    ),
+    "builder": (
+        "pr_review_untrusted",
+        "helper_brief_untrusted",
+        "helper_result_untrusted",
+    ),
+    "reviewer": ("pr_review_untrusted", "helper_brief_untrusted"),
+}
+for _role, _extra in NESTED_INPUTS.items():
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], *_extra)
+# end P2c final fix
 ROLE_INPUTS["validation"] = ("repo",)  # M4S final fix A: the candidate's code
 # Inputs that are not a composer's fence label.
 UNFENCED_INPUTS = frozenset(

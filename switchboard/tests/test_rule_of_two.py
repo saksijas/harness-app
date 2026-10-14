@@ -214,7 +214,7 @@ BINDING = {
 }
 PACKET = {"ref": "vd_0123456789ab/p1", "severity": "Critical", "file": "a.py"}
 # P2c Task 5 fix round 1: helper (an `implement` proposal's delivery)
-SOURCES_SEEN = ("conversation", "linear", "helper", "someday_new_source")
+SOURCES_SEEN = ("conversation", "linear", "pr_watch", "helper", "someday_new_source")
 
 
 def _labels(*composed: Any) -> set[str]:
@@ -294,7 +294,8 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
     """Failure mode 1: a renamed, added or dropped label fails here."""
     for role, emitted in _role_labels().items():
         listed = set(ROLE_INPUTS[role]) - r2.UNFENCED_INPUTS
-        assert emitted - r2.TRUSTED_LABELS == listed, role
+        nested = set(r2.NESTED_INPUTS.get(role, ()))  # R14: not top-level fences
+        assert (emitted - r2.TRUSTED_LABELS) | nested == listed, role
         if role != "stack_reviewer":  # stack prompts carry no operator note
             assert emitted & r2.TRUSTED_LABELS  # the operator's own: trusted
     for role, inputs in ROLE_INPUTS.items():
@@ -303,6 +304,20 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
     assert not r2.TRUSTED_LABELS & {x for v in ROLE_INPUTS.values() for x in v}
     # the brief's label for an unknown source is the untrusted one
     assert "brief_untrusted" in ROLE_INPUTS["builder"]
+
+
+def test_every_brief_and_helper_label_is_a_role_input() -> None:
+    """R14: a label the composers can emit must be in some ROLE_INPUTS."""
+    from switchboard.workflow import prompting
+
+    every = {x for v in ROLE_INPUTS.values() for x in v}
+    labels = {
+        *prompting.BRIEF_LABELS.values(),
+        prompting.PR_REVIEW_LABEL,
+        prompting.HELPER_BRIEF_LABEL,
+        prompting.HELPER_RESULT_LABEL,
+    }
+    assert labels <= every, labels - every
 
 
 def test_orchestrator_inputs_cover_every_informational_wake() -> None:

@@ -16,6 +16,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -24,7 +25,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -49,6 +53,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -57,7 +62,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -81,6 +89,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -93,7 +102,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -122,6 +134,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -134,7 +147,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -154,6 +170,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -167,7 +184,9 @@
                 "task_body",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -192,6 +211,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -205,7 +225,9 @@
                 "task_body",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -349,6 +371,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -357,7 +380,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -378,6 +404,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -386,7 +413,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -410,6 +440,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -422,7 +453,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -447,6 +481,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -459,7 +494,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -479,6 +517,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -492,7 +531,9 @@
                 "task_body",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -513,6 +554,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -526,7 +568,9 @@
                 "task_body",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -826,6 +870,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -834,7 +879,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -855,6 +903,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -863,7 +912,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -887,6 +939,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -899,7 +952,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -924,6 +980,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -936,7 +993,10 @@
                 "routine_answer",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -956,6 +1016,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -969,7 +1030,9 @@
                 "task_body",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -990,6 +1053,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -1003,7 +1067,9 @@
                 "task_body",
                 "repo",
                 "repo_instructions_untrusted",
-                "brief_helper_untrusted"
+                "brief_helper_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",

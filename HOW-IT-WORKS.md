@@ -261,8 +261,8 @@ A working agent can ask for a helper. The tool is called `request_agent`, and it
 **The limits** (`helpers:` in the config; defaults shown):
 - **Per task:** at most 3 requests ever (`max_per_task`; a proposal counts) and 1 open at a time (`max_open_per_task`). A further request is refused with a plain message saying the helper limit for the task is reached, and nothing starts.
 - **Brief size:** a brief over the cap (`brief_cap_chars`, 4,000 characters) is refused, and the message tells the worker to shorten it and ask again.
-- **Timeouts:** a helper is stopped `timeout_minutes` (30 by default) after the request was made, and the asking run is told it timed out. That time includes any time spent waiting for a free run slot. A request that cannot get a free slot within `wait_minutes` (10) is answered that there is no helper capacity now. Both clocks count from the time the request was stored, so **a timeout survives a restart**.
-- A run slot is one of the limited places where an agent can run at the same time. A waiting parent lends its slot to its own helper, so it is never blocked by itself.
+- **Timeouts:** a review or research helper is stopped `timeout_minutes` (30 by default) after the request was made, and the asking run is told it timed out. A test helper's checks are not cut off at that moment: each check stops at its own per-command timeout, and the asking run is freed when the checks end. That time includes any time spent waiting for a free run slot. A request that cannot get a free slot within `wait_minutes` (10) is answered that there is no helper capacity now. Both clocks count from the time the request was stored, so **a timeout survives a restart**.
+- A run slot is one of the limited places where an agent can run at the same time. A waiting parent is idle, so it lends both its run slot and its account to its own helper: even with a single account for that runtime, a review or research helper starts and the parent gets its result. The loan is for that parent's own helper only; no other task is helped by it.
 - The whole feature can be turned off with `helpers.enabled: false`.
 
 **Budgets.**

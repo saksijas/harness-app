@@ -55,7 +55,9 @@ READ_ONLY_TOOLS = (
 )
 # P2c Task 3 fix round 1 (ruling R5): a helper agent writes nothing, not
 # even `.switchboard/` artifacts; its result is its final message.
-HELPER_TOOLS = tuple(t for t in READ_ONLY_TOOLS if t not in ("Edit", "Write"))
+HELPER_TOOLS = tuple(
+    t for t in READ_ONLY_TOOLS if t not in ("Edit", "Write", "AskUserQuestion")
+)
 # end P2c Task 3
 # The orchestrator brain's built-ins (orchestrator/claude_brain.py keeps its
 # own list; this is the name the Rule-of-Two evaluator compares it with).

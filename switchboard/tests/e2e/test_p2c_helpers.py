@@ -419,12 +419,11 @@ def test_slot_lending_and_no_capacity(tmp_path, monkeypatch):
         assert "result below" in answer
         row = _row(w)
         crun = _child_run(w, row)
-        assert crun["account"] != run["account"]
+        assert crun["status"] in ("done", "stopped")  # R13: any account may serve
         w.record(
             "max_concurrent_runs 1: the waiting parent lends its slot",
             max_concurrent_runs=1,
             row=_shape(row),
-            child_account_differs=True,
         )
 
         # Every account cooling down: waits, retried on tick, refused after
@@ -460,6 +459,36 @@ def test_slot_lending_and_no_capacity(tmp_path, monkeypatch):
     write_world_artifact(w, ARTIFACT, "slots")
 
 
+# --- 5b. one account per runtime: the parent lends it to its own helper ---
+
+
+def test_one_account_lends_to_its_helper(tmp_path, monkeypatch):
+    """R13: with ONE Claude account the waiting parent still holds it; its own
+    helper must still start (the parent is idle while it waits)."""
+    w = HelperWorld(tmp_path, monkeypatch, accounts=("claude-a", "codex-a"))
+    w.edit_settings(max_concurrent_runs=2)
+    w.start()
+    try:
+        run = _plain_run(w, "Lonely account")
+        rid = run["id"]
+        _commit(w, run)
+        w.script_helper("review", "looks fine")
+        answer = w.request(rid, "review", "read it")
+        assert "result below" in answer
+        row = _row(w)
+        assert _shape(row)["state"] == "done"
+        crun = _child_run(w, row)
+        assert crun["account"] == run["account"] == "claude-a"
+        w.record(
+            "one claude account: the waiting parent lends it to its helper",
+            row=_shape(row),
+            child_on_parents_account=True,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "one_account")
+
+
 # --- 6. read-only: tools, checkout, branch; the parent stops, the child ends ---
 
 
@@ -477,7 +506,9 @@ def test_helper_is_read_only(tmp_path, monkeypatch):
         cwd = Path(spec.cwd)
         # Fix round 1 (ruling R5): no write tool at all, every write denied.
         assert spec.tools == tuple(
-            t for t in profile_for("read_only") if t not in ("Edit", "Write")
+            t
+            for t in profile_for("read_only")
+            if t not in ("Edit", "Write", "AskUserQuestion")
         )
         assert spec.helper is True and spec.capability == "read_only"
         assert (spec.helper_tool, spec.routine_tool) == (False, False)
@@ -495,6 +526,10 @@ def test_helper_is_read_only(tmp_path, monkeypatch):
         read = decide("Bash", {"command": "git log --oneline -3"})
         assert (write, artifact, push, update_ref, remote) == ("deny",) * 5
         assert read == "allow"
+        # P2c final fix: deny by default, not ask (no tap or grant allows these)
+        assert decide("mcp__repo__query", {"sql": "select 1"}) == "deny"
+        assert decide("AskUserQuestion", {"questions": []}) == "deny"
+        assert decide("Read", {"file_path": str(cwd / "core/queue.py")}) == "allow"
         repo = w.config.repo("app")
         assert gitops.head_branch(repo, cwd) is None  # detached
         assert git("rev-parse", "HEAD", cwd=cwd) == sha
@@ -646,6 +681,25 @@ def test_helper_failures(tmp_path, monkeypatch):
         w.finish_inside_start = False
         assert "very quick" in answer_d and _row(w)["state"] == "done"
         w.record("D a turn that ends before running still reports", row=_shape(_row(w)))
+
+        # F (final fix): dispatch raises after the row is already `running`:
+        # it ends `failed` (start_failed), never an illegal running -> refused.
+        from switchboard.helpers import store as helper_store
+
+        async def late_boom(core, engine, row, head=None):
+            with core.tx() as conn:
+                helper_store.set_state_tx(conn, row.id, "running", now=core.clock())
+            raise RuntimeError("injected after running")
+
+        monkeypatch.setattr(helper_start, "start_helper", late_boom)
+        answer_f = w.request(rid, "review", "explode late")
+        monkeypatch.setattr(helper_start, "start_helper", real)
+        assert _shape(_row(w)) == {
+            "kind": "review",
+            "state": "failed",
+            "reason": "start_failed",
+        }
+        w.record("F dispatch fails once running: failed start_failed", answer=answer_f)
 
         # E: the parent fails (not stopped): its open request ends.
         call = w.request_task(rid, "review", "the parent dies")

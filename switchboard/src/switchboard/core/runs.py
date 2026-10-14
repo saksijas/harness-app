@@ -1136,6 +1136,8 @@ class RunManager:
                 preferred,
                 skip_percent=self.config.settings.usage_skip_percent,
                 exclude=excluded,
+                # P2c final fix (R13)
+                lent_runs=self._parent_run_lent_to(task_id, launch),
             )
             # end M4 Task 8
             account = selection.alias
@@ -2002,6 +2004,20 @@ class RunManager:
             (task.id,),
         ).fetchone()
         return row is not None
+
+    def _parent_run_lent_to(self, task_id: str, launch: Any) -> tuple[str, ...]:
+        """R13: the waiting run that asked for this helper child lends its
+        account to it (it is idle while it waits). Only that parent, only for
+        its own helper's launch."""
+        if launch is None or not launch.helper:
+            return ()
+        row = self.core.conn.execute(
+            "SELECT h.parent_run_id FROM helper_requests h JOIN runs r"
+            " ON r.id = h.parent_run_id WHERE h.child_task_id = ?"
+            " AND r.status = 'waiting'",
+            (task_id,),
+        ).fetchone()
+        return (row[0],) if row and row[0] else ()
 
     def _lent_slots(self) -> int:
         """Run slots lent by waiting parents: a run `waiting` on its own open
