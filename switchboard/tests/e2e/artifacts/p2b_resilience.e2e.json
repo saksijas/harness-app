@@ -117,6 +117,32 @@
         "step": "2 GitHub back: both sent once, in order"
       }
     ],
+    "lost_answer_then_restart": [
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "uncertain",
+            1,
+            "outcome unknown (timeout)",
+            false
+          ]
+        ],
+        "step": "1 landed, answer lost: uncertain"
+      },
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            true
+          ]
+        ],
+        "step": "2 restart, reconciled: adopted, one comment"
+      }
+    ],
     "secondary_rate_limit": [
       {
         "ops": [
@@ -190,6 +216,7 @@
             "telegram"
           ]
         },
+        "failure_paths_clean": true,
         "gh_issue_ops": 2,
         "issue": "octo/app#7",
         "planted": {

@@ -1,15 +1,17 @@
 """Opt-in live checklist of Phase 2b (GitHub issues intake), P2b Task 11.
 Skipped by default (`addopts = -m 'not live'`) and without a scratch repo.
 
-    SWITCHBOARD_LIVE_GH_REPO=owner/scratch \\
+    SWITCHBOARD_LIVE_GH_REPO=owner/scratch SWITCHBOARD_LIVE_GH_CONFIRM=owner/scratch \\
         uv run pytest -m live tests/live/test_p2b_live.py -s -rs
 
 `SWITCHBOARD_LIVE_GH_REPO` must name a SCRATCH repository you own and do not
 mind filling with test issues, branches and merged pull requests: these tests
 create and close issues, push branches, open and merge PRs. gh uses its own
 login (set `SWITCHBOARD_LIVE_GH_CONFIG_DIR` to use another gh config dir).
-Everything the test creates carries the label `sb-live` and is closed or
-deleted at the end.
+`SWITCHBOARD_LIVE_GH_CONFIRM` must equal the slug or every test skips.
+Issues and branches are closed or deleted at the end, but the merged
+`sb-live/*.txt` files REMAIN on the default branch.
+Everything the test creates carries the label `sb-live`.
 
 What each item checks (the plan's Task 11, Step 2):
 
@@ -50,6 +52,7 @@ pytestmark = pytest.mark.live
 
 REPO_ENV = "SWITCHBOARD_LIVE_GH_REPO"
 CONFIG_ENV = "SWITCHBOARD_LIVE_GH_CONFIG_DIR"
+CONFIRM_ENV = "SWITCHBOARD_LIVE_GH_CONFIRM"
 LABEL = "sb-live"
 
 
@@ -57,6 +60,8 @@ def _slug() -> str:
     value = os.environ.get(REPO_ENV)
     if not value:
         pytest.skip(f"{REPO_ENV} is not set (a scratch repo, owner/name)")
+    if os.environ.get(CONFIRM_ENV) != value:
+        pytest.skip(f"{CONFIRM_ENV} must equal {value} (these tests merge PRs)")
     return value
 
 
@@ -281,7 +286,7 @@ async def test_l3_events_labeled_actor(scratch):
     events = await api().label_events(scratch.slug, n)
     record("L3 events", events=[repr(e) for e in events or []], me=scratch.me)
     assert events, "no label event"
-    labeled = [e for e in events if getattr(e, "event", "labeled") == "labeled"]
+    labeled = [e for e in events if e.event == "labeled"]
     assert labeled and labeled[-1].actor == scratch.me, events
 
 

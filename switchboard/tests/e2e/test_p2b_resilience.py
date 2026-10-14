@@ -32,6 +32,7 @@ from tests.e2e.p2b_harness import OPERATOR, SLUG, IssuesWorld
 from tests.e2e.test_m4s_secrets import (
     DRIVEN,
     Planted,
+    canary,
     check_run,
     check_worker_problems,
     daemon_problems,
@@ -148,7 +149,7 @@ def test_github_down_at_write_back(tmp_path, monkeypatch):
         down = ops(w, tid)
         # The POST's outcome is unknown, so the op is `uncertain`: it is
         # reconciled against the issue's comments before any resend.
-        assert all(o[1] in ("pending", "uncertain") for o in down), down
+        assert [o[1] for o in down] == ["uncertain", "uncertain"], down
         w.record(
             "1 GitHub down: delivered anyway, no comment lost, none failed",
             workflow=w.workflow()["status"],
@@ -286,6 +287,39 @@ def test_5xx_storm_backs_off_never_fails_a_delivery(tmp_path, monkeypatch):
         w.stop()
 
 
+def test_lost_answer_then_daemon_restart_posts_once(tmp_path, monkeypatch):
+    """A comment POST lands at GitHub but the client times out; the daemon
+    stops and starts while the op is `uncertain`. The op is reconciled
+    against the issue's comments (adopted), never resent: one comment."""
+    from switchboard.github_issues import api as issues_api
+
+    monkeypatch.setattr(issues_api, "TIMEOUT_SECONDS", 1.0)
+    w = IssuesWorld(tmp_path, monkeypatch, autopoll=True)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid, _ = seed(w)
+        w.set_gh(fail={"endpoint": "post", "mode": "timeout_after_post"})
+        approve_plan(w, a, seen)
+        w.tick(seconds=30)
+        assert len(comments(w)) == 1  # it landed
+        assert [o[1] for o in ops(w, tid)] == ["uncertain"], ops(w, tid)
+        w.record("1 landed, answer lost: uncertain", ops=ops(w, tid))
+
+        w.set_gh(fail=None)
+        w.restart()
+        assert [o[1] for o in ops(w, tid)] == ["uncertain"]
+        w.tick(minutes=5)
+        assert len(comments(w)) == 1, comments(w)
+        final = ops(w, tid)
+        assert [o[1] for o in final] == ["succeeded"] and final[0][4] is True
+        check_clean(w)
+        w.record("2 restart, reconciled: adopted, one comment", ops=final)
+        write_world_artifact(w, ARTIFACT, "lost_answer_then_restart")
+    finally:
+        w.stop()
+
+
 # --- secrecy -----------------------------------------------------------------
 
 
@@ -343,7 +377,27 @@ def test_secrets_for_github_issues(tmp_path, monkeypatch, caplog):
             rows.append(check_run(w, rid, planted, "github_issue", role))
 
         secrets_deliver(w, a, begin, check)
-        w.tick(minutes=5)  # the write-back comments go out
+        # Failure paths: a rejected POST (its last_error) and a rejected
+        # login (its notice) must carry no canary either.
+        w.set_gh(fail={"endpoint": "post", "mode": "http_500"})
+        w.tick(seconds=30)
+        w.set_gh(fail={"endpoint": "user", "mode": "auth"})
+        w.tick(minutes=3)
+        errors = w.call(
+            lambda: [
+                r["error"]
+                for r in w.core.conn.execute("SELECT error FROM gh_issue_ops")
+                if r["error"]
+            ]
+        )
+        failure_text = json.dumps([errors, w.notices(), pump_state(w)])
+        assert errors and w.notices(), (errors, w.notices())
+        assert planted.leaks(failure_text) == [], failure_text
+        w.set_gh(fail=None)
+        (w.gh_dir / "hosts.yml").write_text(
+            f"oauth_token: {canary('gh-file')}\n# renewed\n"
+        )
+        w.tick(minutes=10)  # the write-back comments go out
         posted = comments(w)
         assert len(posted) == 2, posted
         n_ops = w.call(
@@ -375,6 +429,7 @@ def test_secrets_for_github_issues(tmp_path, monkeypatch, caplog):
             gh_issue_ops=n_ops,
             comments=len(posted),
             canary_in_comments=False,
+            failure_paths_clean=True,
             issue=KEY,
         )
         write_world_artifact(w, ARTIFACT, "secrets")
