@@ -153,7 +153,7 @@ test("Start refused (422): the API's reason and fix as returned", async () => {
   page();
   await userEvent.click(await screen.findByRole("button", { name: "Start ENG-1" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "no account can run the planner; fix: log in an account",
+    "no account can run the plannerFix: log in an account",
   );
   expect(screen.getByRole("button", { name: "Start ENG-1" })).toBeEnabled();
 });

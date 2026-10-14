@@ -17,6 +17,7 @@ import {
   personasForMode,
   personasForRole,
 } from "../lib/modes";
+import { ErrorNotice, plainError } from "../components/Notice";
 
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
@@ -50,10 +51,20 @@ export interface NewTaskDraft {
   title: string;
   repo: string;
   body: string;
-  mode: Mode | null; // null: the ?mode= link, else Code
+  mode: Mode | null; // null: the ?mode= link, else Deliver (P2e Task 5)
   personaId: string;
   draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
 }
+// P2e Task 5: what each mode is called in the form (UI review §3.2).
+export const MODE_CHOICES: { value: Mode; label: string }[] = [
+  { value: "deliver", label: "Plan, build and open a PR" },
+  { value: "code", label: "Just make the change" },
+  { value: "plan", label: "Investigate" },
+  { value: "review", label: "Review a PR" },
+  { value: "review_stack", label: "Review a stack" },
+];
+// end P2e Task 5
+
 export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
 // end repolish Task 6
 
@@ -84,7 +95,7 @@ export function NewTask({
   const [params] = useSearchParams();
   const mode: Mode =
     draft.mode ??
-    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code");
+    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "deliver"); // P2e Task 5: Deliver first
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
   // the form says so (`lost`) instead of falling back silently.
@@ -179,7 +190,7 @@ export function NewTask({
             keptNote.current = "The original draft was already started, so it was kept.";
           }
         } catch (error) {
-          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${error instanceof Error ? error.message : "error"}).`;
+          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${plainError(error)}).`;
         }
         void queryClient.invalidateQueries({ queryKey: keys.overview });
       }
@@ -261,27 +272,32 @@ export function NewTask({
             ))}
           </select>
         </label>
-        {repos.isError && <p role="alert">{repos.error.message}</p>}
+        {repos.isError && <ErrorNotice error={repos.error} onRetry={() => void repos.refetch()} />}
         {repos.data?.length === 0 && <p className="muted">No repositories configured.</p>}
         {/* M4b Task 16 */}
           </>
         )}
         {/* end M4b Task 16 */}
-        <label htmlFor="new-mode">Mode</label>
-        <select
-          id="new-mode"
-          value={mode}
-          onChange={(event) => {
-            setMode(event.target.value as Mode);
-            setPersonaId(""); // a persona for another mode would be refused
-          }}
-        >
-          {MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
+        {/* P2e Task 5: the modes as a segmented choice in plain words, Deliver first */}
+        <fieldset className="segmented">
+          <legend>Mode</legend>
+          {MODE_CHOICES.map((m) => (
+            <label key={m.value} className="segment">
+              <input
+                type="radio"
+                name="new-mode"
+                value={m.value}
+                checked={mode === m.value}
+                onChange={() => {
+                  setMode(m.value);
+                  setPersonaId(""); // a persona for another mode would be refused
+                }}
+              />
+              <span>{m.label}</span>
+            </label>
           ))}
-        </select>
+        </fieldset>
+        {/* end P2e Task 5 */}
         <p className="muted small">{MODES.find((m) => m.value === mode)?.help}</p>
         {/* M4b Task 16 */}
         {!stack && (
@@ -400,7 +416,7 @@ export function NewTask({
         {/* M4 Task 19: an admission refusal says why and what fixes it. */}
         {create.error && (
           <p role="alert">
-            {refusal ? refusal.reason : create.error.message}
+            {refusal ? refusal.reason : plainError(create.error)}
             {refusal?.fix && (
               <>
                 <br />
@@ -487,7 +503,7 @@ function FromLinear() {
             Deliver from Linear
           </button>
         </div>
-        {deliver.error && <p role="alert">{deliver.error.message}</p>}
+        {deliver.error && <ErrorNotice error={deliver.error} />}
         {refused?.refused && (
           <p role="alert">
             Created, but not started: {refused.refused.error}.{" "}

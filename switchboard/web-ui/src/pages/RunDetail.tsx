@@ -13,6 +13,11 @@ import { PlanChecklist } from "../components/PlanChecklist";
 import { StatusRing } from "../components/StatusRing";
 import { Timeline } from "../components/Timeline";
 import { roleName, statusOf } from "../lib/status";
+import { ErrorNotice, plainError } from "../components/Notice";
+import { CardSkeleton, ListSkeleton, Skeleton } from "../components/Skeleton";
+import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
+import { dockOf } from "../lib/decisions"; // P2e Task 6
+import { useConfirm } from "../components/ConfirmDialog";
 
 /** Typing in the composer re-renders the page, never the timeline. */
 const WorkTimeline = memo(Timeline);
@@ -83,7 +88,7 @@ interface Older {
 }
 
 function reason(error: Error): string {
-  return error instanceof ApiError ? error.message : "network error";
+  return error instanceof ApiError ? plainError(error) : "network error";
 }
 
 /** Events by id, oldest first: a page and a live event may overlap. */
@@ -151,7 +156,11 @@ function RunView({ runId }: { runId: string }) {
 
   // The pending question is never pre-selected: `a`/`d` answer it only after
   // the user clicked it, and a replacement question starts unselected.
-  const pending = inbox.data?.questions.find((q) => q.run_id === runId && q.status === "pending");
+  // P2e Task 6: the run's open questions, oldest first; the oldest docks above the steer box.
+  const open = inbox.data?.questions.filter((q) => q.run_id === runId && q.status === "pending") ?? [];
+  const dock = dockOf(open.map((q) => ({ key: q.id, at: q.created_at, open: true })));
+  const pending = open.find((q) => q.id === dock.current?.key);
+  // end P2e Task 6
   if (selectedQuestion && selectedQuestion !== pending?.id) setSelectedQuestion(null);
 
   const refresh = () => {
@@ -237,10 +246,11 @@ function RunView({ runId }: { runId: string }) {
   }, [events]);
   const now = useNow();
   const more = useRef<HTMLDetailsElement>(null);
+  const { confirm: confirmStop, dialog: stopDialog } = useConfirm();
   // end repolish Task 11
 
-  if (run.isPending) return <p className="muted">Loading…</p>;
-  if (run.isError) return <p role="alert">{run.error.message}</p>;
+  if (run.isPending) return <CardSkeleton />;
+  if (run.isError) return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const r = run.data;
   const closed = r.status === "done" || r.status === "stopped";
   const busy = send.isPending || interrupt.isPending || stop.isPending;
@@ -268,7 +278,7 @@ function RunView({ runId }: { runId: string }) {
         />
         <h1>{statusSentence(sentenceRun, latest, now)}</h1>
         <p className="run-title">
-          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : "Loading…" /* repolish final fix (B-M5) */}
+          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : <Skeleton className="skeleton-title" label="Loading the task" /> /* repolish final fix (B-M5) */}
         </p>
         <div className="run-actions">
           <button
@@ -278,14 +288,19 @@ function RunView({ runId }: { runId: string }) {
           >
             Pause
           </button>
+          {stopDialog}
           <button
             type="button"
             className="danger"
             disabled={busy || closed}
             onClick={() => {
-              if (window.confirm("Stop this run for good? The agent's session ends.")) {
-                stop.mutate();
-              }
+              void confirmStop({
+                title: "Stop this run?",
+                consequence: "The agent's session ends and cannot be resumed.",
+                confirmLabel: "Stop run",
+              }).then((ok) => {
+                if (ok) stop.mutate();
+              });
             }}
           >
             Stop
@@ -297,7 +312,7 @@ function RunView({ runId }: { runId: string }) {
             repo <code>{task.data?.repo ?? "—"}</code>
           </p>
           <p className="muted small">
-            run <code>{r.id}</code> · <span className={`badge status-${r.status}`}>{r.status}</span>
+            run <code>{r.id}</code> · <span className="badge">{r.status}</span> {/* P2e Task 3: raw, in Details */}
           </p>
           <p className="muted small" aria-label="Worker">
             {r.runtime} · {r.account} · {r.role} · branch <code>{r.branch ?? "—"}</code>
@@ -322,23 +337,7 @@ function RunView({ runId }: { runId: string }) {
           </button>
         </div>
       )}
-      {pending && (
-        <>
-          <QuestionCard
-            key={pending.id}
-            question={pending}
-            focused={selectedQuestion === pending.id}
-            showRunLink={false}
-            onSelect={() => setSelectedQuestion(pending.id)}
-            onAnswerError={onAnswerError}
-          />
-          {selectedQuestion !== pending.id && (
-            <p className="muted small hint">
-              Click the question to answer it with <kbd>a</kbd> / <kbd>d</kbd>.
-            </p>
-          )}
-        </>
-      )}
+      {pending && <DockedNote /> /* P2e Task 6: the card is in the dock below */}
 
       {r.plan?.length ? (
         <PlanChecklist items={r.plan} />
@@ -359,9 +358,9 @@ function RunView({ runId }: { runId: string }) {
             Load older
           </button>
         )}
-        {loadOlder.error && <p role="alert">Older activity: {reason(loadOlder.error)}</p>}
-        {activity.isPending && <p className="muted">Loading activity…</p>}
-        {activity.isError && <p role="alert">Activity: {reason(activity.error)}</p>}
+        {loadOlder.error && <ErrorNotice error={loadOlder.error} prefix="Older activity: " />}
+        {activity.isPending && <ListSkeleton rows={3} label="Loading activity" />}
+        {activity.isError && <ErrorNotice error={activity.error} prefix="Activity: " onRetry={() => void activity.refetch()} />}
         {/* Older and newer pages merged, so a group never splits at a page edge. */}
         {activity.data && <WorkTimeline events={events} live={status === "working"} label="Activity" />}
       </section>
@@ -378,6 +377,29 @@ function RunView({ runId }: { runId: string }) {
       {!closed && r.status !== "running" && (
         <p className="muted small">Pause works while the agent is running.</p>
       )}
+      {/* P2e Task 6 */}
+      {pending && (
+        <DecisionDock
+          total={dock.total}
+          focusKey={pending.id}
+          gone={closed ? `This run is ${r.status}, so this question can no longer be answered.` : undefined}
+        >
+          <QuestionCard
+            key={pending.id}
+            question={pending}
+            focused={selectedQuestion === pending.id}
+            showRunLink={false}
+            onSelect={() => setSelectedQuestion(pending.id)}
+            onAnswerError={onAnswerError}
+          />
+          {selectedQuestion !== pending.id && (
+            <p className="muted small hint">
+              Click the question to answer it with <kbd>a</kbd> / <kbd>d</kbd>.
+            </p>
+          )}
+        </DecisionDock>
+      )}
+      {/* end P2e Task 6 */}
       <form
         className="composer run-composer"
         onSubmit={(event) => {

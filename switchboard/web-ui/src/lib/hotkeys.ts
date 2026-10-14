@@ -10,7 +10,7 @@ type Handlers = Record<string, (event: KeyboardEvent) => void>;
 
 // repolish Task 25: one registry. The keyboard map reads it; the global
 // bindings (mod+k, ?, g then c/i/a/s) dispatch from it.
-export type HotkeyScope = "global" | "inbox" | "agents" | "chat" | "question"; // repolish final fix: question
+export type HotkeyScope = "global" | "inbox" | "tasks" | "chat" | "question"; // repolish final fix: question; P2e Task 5: tasks (was agents)
 export interface Hotkey {
   keys: string;
   label: string;

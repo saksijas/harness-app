@@ -23,7 +23,7 @@ async function finish(request: APIRequestContext, project: string, suite: string
   expect(match, rendered).toBe(true);
 }
 
-// P2 Task 4: the watched PRs in the Inbox.
+// P2 Task 4: the watched PRs (P2e Task 5: on Tasks, under the Watching PRs filter).
 // Ways it can fail, written first:
 // 1. the Inbox lists no watch, or a stopped one;
 // 2. Stop does not stop the watch on the server, or leaves the row;
@@ -31,14 +31,17 @@ async function finish(request: APIRequestContext, project: string, suite: string
 // 4. the list scrolls the page sideways at 390px.
 test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, request }, info) => {
   await control(request, "/_test/watch_world");
-  await page.goto("/app/inbox");
+  await page.goto("/app/tasks?view=watching"); // P2e Task 5: the watch list is Tasks › Watching PRs
   const rows = page.getByRole("list", { name: "Watched pull requests" }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  const seven = rows.filter({ hasText: "octo/app#7" });
-  const nine = rows.filter({ hasText: "octo/app#9" });
-  await expect(seven).toContainText("watching · checks passed · 2 open comments");
-  await expect(nine).toContainText("parked");
-  await expect(nine).toContainText("last error: failed");
+  // P2e Task 4: each watch is a PR row (state word, #n, checks, comments)
+  const seven = rows.filter({ hasText: /#7(?!\d)/ });
+  const nine = rows.filter({ hasText: /#9(?!\d)/ });
+  await expect(seven).toContainText("Open");
+  await expect(seven).toContainText("Checks passed");
+  await expect(seven).toContainText("2 open comments");
+  await expect(nine).toContainText("Watching paused");
+  await expect(nine).toContainText("Last error: failed");
   const listed = (await rows.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim());
   const sideways = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -46,11 +49,12 @@ test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, req
   expect(sideways).toBe(false);
 
   await nine.getByRole("button", { name: "Re-watch octo/app#9" }).click();
-  await expect(nine).toContainText("watching");
+  await expect(nine).not.toContainText("Watching paused"); // P2e Task 4
+  await expect(nine).toContainText("Open");
   await expect(nine.getByRole("button", { name: /Re-watch/ })).toHaveCount(0);
 
   await seven.getByRole("button", { name: "Stop watching octo/app#7" }).click();
-  await expect(rows.filter({ hasText: "octo/app#7" })).toHaveCount(0);
+  await expect(rows.filter({ hasText: /#7(?!\d)/ })).toHaveCount(0); // P2e Task 4
   await expect(rows).toHaveCount(1);
   await finish(request, info.project.name, "watches", [
     { step: "watch list", rows: listed, sideways },

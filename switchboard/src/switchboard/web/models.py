@@ -26,6 +26,45 @@ class MeOut(BaseModel):
     auth_enabled: bool  # always False: there is no sign-in
 
 
+# P2e Task 3: a task's pipeline stage and its one next action (read from
+# rows that already exist; sb/web/task_stage.py computes both).
+StageState = Literal["done", "current", "waiting", "failed", "skipped"]
+StageReason = Literal[
+    "draft", "queued", "capacity", "waiting",
+    "plan_gate", "question", "cap", "budget",
+    "stalled", "error",
+    "planning", "building", "fixing_checks", "fixing_review", "checking",
+    "reviewing", "publishing", "running",
+    "idle", "watching", "pr_open", "checks_failing", "reviewed",
+    "merged", "closed", "done", "manual", "cancelled",
+]  # fmt: skip
+
+
+class StageOut(BaseModel):
+    """`delivery`: plan, build, check, review, pr. `manual`: the one stage of
+    the task's mode, `current` None. `stack`: `pr:<number>` per PR, then
+    `stack`. `states` keeps that order. `round`/`round_cap`: a delivery's
+    correction cycles used and its cap (None otherwise). `reason`: why the
+    task is where it is, one word the dashboard turns into its status and
+    sentence (web/lib/status.ts)."""
+
+    kind: Literal["delivery", "manual", "stack"]
+    current: str | None
+    states: dict[str, StageState]
+    round: int | None = None
+    round_cap: int | None = None
+    reason: StageReason
+
+
+class NextActionOut(BaseModel):
+    kind: Literal["approve_plan", "answer", "open_run", "open_pr", "retry", "none"]
+    label: str  # "" for none
+    href: str  # a dashboard path, or the PR's GitHub URL for open_pr
+
+
+# end P2e Task 3
+
+
 class TaskOut(BaseModel):
     id: str
     title: str
@@ -43,6 +82,10 @@ class TaskOut(BaseModel):
     mode: str
     persona_id: str | None
     origin: str | None = None  # repolish Task 24
+    # P2e Task 3: always set (sb/web/task_stage.task_out builds every TaskOut)
+    stage: StageOut
+    next_action: NextActionOut
+    # end P2e Task 3
 
     # repolish Task 3
     @computed_field
@@ -830,6 +873,13 @@ class PrWatchLineOut(BaseModel):
     slug: str
     number: int
     url: str
+    # P2e Task 4: the PR row (web/prwatch_api.check_counts)
+    stop_reason: str | None = None
+    pr_state: str | None = None
+    checks_passed: int = 0
+    checks_failing: int = 0
+    checks_total: int = 0
+    # end P2e Task 4
 
 
 # end P2 Task 4

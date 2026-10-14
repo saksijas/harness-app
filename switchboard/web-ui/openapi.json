@@ -1110,6 +1110,9 @@
             "title": "Mode",
             "type": "string"
           },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
           "note": {
             "anyOf": [
               {
@@ -1188,6 +1191,9 @@
             "title": "Short Title",
             "type": "string"
           },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1224,6 +1230,8 @@
           "created_at",
           "mode",
           "persona_id",
+          "stage",
+          "next_action",
           "short_title"
         ],
         "title": "CreatedTaskOut",
@@ -2462,6 +2470,99 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HomeCountsOut": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "moving": {
+            "title": "Moving",
+            "type": "integer"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "integer"
+          },
+          "snoozed": {
+            "title": "Snoozed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you",
+          "moving",
+          "ready",
+          "snoozed",
+          "done"
+        ],
+        "title": "HomeCountsOut",
+        "type": "object"
+      },
+      "HomeOut": {
+        "properties": {
+          "capacity": {
+            "items": {
+              "$ref": "#/components/schemas/AccountCapacityOut"
+            },
+            "title": "Capacity",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/HomeCountsOut"
+          },
+          "moving": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "title": "Moving",
+            "type": "array"
+          },
+          "needs_you": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItemOut"
+            },
+            "title": "Needs You",
+            "type": "array"
+          },
+          "needs_you_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "title": "Needs You Tasks",
+            "type": "array"
+          },
+          "ready": {
+            "items": {
+              "$ref": "#/components/schemas/ReadyOut"
+            },
+            "title": "Ready",
+            "type": "array"
+          },
+          "review": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItemOut"
+            },
+            "title": "Review",
+            "type": "array"
+          }
+        },
+        "required": [
+          "needs_you",
+          "needs_you_tasks",
+          "moving",
+          "ready",
+          "review",
+          "capacity",
+          "counts"
+        ],
+        "title": "HomeOut",
+        "type": "object"
+      },
       "HookOut": {
         "properties": {
           "binary": {
@@ -3553,6 +3654,37 @@
         "title": "NewTask",
         "type": "object"
       },
+      "NextActionOut": {
+        "properties": {
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "approve_plan",
+              "answer",
+              "open_run",
+              "open_pr",
+              "retry",
+              "none"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "href"
+        ],
+        "title": "NextActionOut",
+        "type": "object"
+      },
       "NoticeOut": {
         "properties": {
           "at": {
@@ -4444,6 +4576,21 @@
             "title": "Checks",
             "type": "string"
           },
+          "checks_failing": {
+            "default": 0,
+            "title": "Checks Failing",
+            "type": "integer"
+          },
+          "checks_passed": {
+            "default": 0,
+            "title": "Checks Passed",
+            "type": "integer"
+          },
+          "checks_total": {
+            "default": 0,
+            "title": "Checks Total",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4467,6 +4614,17 @@
             "title": "Open Comments",
             "type": "integer"
           },
+          "pr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr State"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -4474,6 +4632,17 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
           },
           "url": {
             "title": "Url",
@@ -4497,6 +4666,21 @@
           "checks": {
             "title": "Checks",
             "type": "string"
+          },
+          "checks_failing": {
+            "default": 0,
+            "title": "Checks Failing",
+            "type": "integer"
+          },
+          "checks_passed": {
+            "default": 0,
+            "title": "Checks Passed",
+            "type": "integer"
+          },
+          "checks_total": {
+            "default": 0,
+            "title": "Checks Total",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -4838,6 +5022,22 @@
           "queue"
         ],
         "title": "QueueOut",
+        "type": "object"
+      },
+      "ReadyOut": {
+        "properties": {
+          "pr": {
+            "$ref": "#/components/schemas/PrWatchLineOut"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskOut"
+          }
+        },
+        "required": [
+          "task",
+          "pr"
+        ],
+        "title": "ReadyOut",
         "type": "object"
       },
       "ReceiptOut": {
@@ -6869,6 +7069,109 @@
         "title": "StackSnapshotSummaryOut",
         "type": "object"
       },
+      "StageOut": {
+        "description": "`delivery`: plan, build, check, review, pr. `manual`: the one stage of\nthe task's mode, `current` None. `stack`: `pr:<number>` per PR, then\n`stack`. `states` keeps that order. `round`/`round_cap`: a delivery's\ncorrection cycles used and its cap (None otherwise). `reason`: why the\ntask is where it is, one word the dashboard turns into its status and\nsentence (web/lib/status.ts).",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "kind": {
+            "enum": [
+              "delivery",
+              "manual",
+              "stack"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "draft",
+              "queued",
+              "capacity",
+              "waiting",
+              "plan_gate",
+              "question",
+              "cap",
+              "budget",
+              "stalled",
+              "error",
+              "planning",
+              "building",
+              "fixing_checks",
+              "fixing_review",
+              "checking",
+              "reviewing",
+              "publishing",
+              "running",
+              "idle",
+              "watching",
+              "pr_open",
+              "checks_failing",
+              "reviewed",
+              "merged",
+              "closed",
+              "done",
+              "manual",
+              "cancelled"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round"
+          },
+          "round_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Cap"
+          },
+          "states": {
+            "additionalProperties": {
+              "enum": [
+                "done",
+                "current",
+                "waiting",
+                "failed",
+                "skipped"
+              ],
+              "type": "string"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "current",
+          "states",
+          "reason"
+        ],
+        "title": "StageOut",
+        "type": "object"
+      },
       "StallOut": {
         "properties": {
           "cause": {
@@ -7249,6 +7552,9 @@
             "title": "Mode",
             "type": "string"
           },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
           "origin": {
             "anyOf": [
               {
@@ -7334,6 +7640,9 @@
             ],
             "title": "Stack Review Id"
           },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -7370,6 +7679,8 @@
           "created_at",
           "mode",
           "persona_id",
+          "stage",
+          "next_action",
           "runs",
           "events",
           "short_title"
@@ -7423,6 +7734,27 @@
         "title": "TaskHealthOut",
         "type": "object"
       },
+      "TaskListOut": {
+        "properties": {
+          "done_count": {
+            "title": "Done Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "done_count"
+        ],
+        "title": "TaskListOut",
+        "type": "object"
+      },
       "TaskOut": {
         "properties": {
           "body": {
@@ -7466,6 +7798,9 @@
           "mode": {
             "title": "Mode",
             "type": "string"
+          },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
           },
           "origin": {
             "anyOf": [
@@ -7524,6 +7859,9 @@
             "title": "Short Title",
             "type": "string"
           },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -7560,6 +7898,8 @@
           "created_at",
           "mode",
           "persona_id",
+          "stage",
+          "next_action",
           "short_title"
         ],
         "title": "TaskOut",
@@ -7696,6 +8036,57 @@
           "failed"
         ],
         "title": "TaskReportOut",
+        "type": "object"
+      },
+      "TaskRowOut": {
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "pr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrWatchLineOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "section": {
+            "enum": [
+              "needs_you",
+              "moving",
+              "snoozed",
+              "done"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskOut"
+          }
+        },
+        "required": [
+          "task",
+          "section",
+          "pinned",
+          "snoozed_until",
+          "pr"
+        ],
+        "title": "TaskRowOut",
         "type": "object"
       },
       "TopRunOut": {
@@ -9053,6 +9444,52 @@
           }
         },
         "summary": "Answer"
+      }
+    },
+    "/api/home": {
+      "get": {
+        "operationId": "home_api_home_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Home"
       }
     },
     "/api/inbox": {
@@ -11709,6 +12146,450 @@
           }
         },
         "summary": "Start Stack Review"
+      }
+    },
+    "/api/task-list": {
+      "get": {
+        "operationId": "task_list_api_task_list_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List"
+      }
+    },
+    "/api/task-list/{task_id}/done": {
+      "post": {
+        "operationId": "task_list_done_api_task_list__task_id__done_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the task is still open"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List Done"
+      }
+    },
+    "/api/task-list/{task_id}/pin": {
+      "post": {
+        "operationId": "task_list_pin_api_task_list__task_id__pin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List Pin"
+      }
+    },
+    "/api/task-list/{task_id}/snooze": {
+      "post": {
+        "operationId": "snooze_api_task_list__task_id__snooze_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnoozeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnoozedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Snooze"
+      }
+    },
+    "/api/task-list/{task_id}/top": {
+      "post": {
+        "operationId": "task_list_top_api_task_list__task_id__top_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List Top"
+      }
+    },
+    "/api/task-list/{task_id}/undone": {
+      "post": {
+        "operationId": "task_list_undone_api_task_list__task_id__undone_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List Undone"
+      }
+    },
+    "/api/task-list/{task_id}/unpin": {
+      "post": {
+        "operationId": "task_list_unpin_api_task_list__task_id__unpin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List Unpin"
+      }
+    },
+    "/api/task-list/{task_id}/wake": {
+      "post": {
+        "operationId": "task_list_wake_api_task_list__task_id__wake_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task List Wake"
       }
     },
     "/api/tasks": {

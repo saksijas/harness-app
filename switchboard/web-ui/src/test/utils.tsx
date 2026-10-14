@@ -98,6 +98,7 @@ function Where() {
     <>
       <div data-testid="location">{location.pathname}</div>
       <div data-testid="search" hidden>{location.search}</div> {/* repolish Task 4 */}
+      <div data-testid="hash" hidden>{location.hash}</div> {/* P2e Task 5 */}
     </>
   );
 }
@@ -132,6 +133,8 @@ export function renderPage(
 import { overview as overviewFixture } from "./fixtures";
 import type { Overview } from "../api/types";
 import type { InboxItem } from "../api/types"; // repolish Task 15
+import { home as homeFixture } from "./fixtures"; // P2e Task 5
+import type { Home, TaskRowData } from "../api/types"; // P2e Task 5
 
 /** Stub `window.matchMedia`: every query answers `matches`. */
 export function mockMatchMedia(matches: boolean): void {
@@ -153,11 +156,16 @@ export function renderApp(
     overview = {},
     inboxItems = [],
     routes = {},
+    home = {}, // P2e Task 5
+    taskRows = [], // P2e Task 5
   }: {
     route?: string;
     overview?: Partial<Overview>;
     inboxItems?: InboxItem[] | (() => InboxItem[]);
     routes?: Record<string, RouteHandler>;
+    /** P2e Task 5: GET /api/home; its inbox lists come from `inboxItems`. */
+    home?: Partial<Home>;
+    taskRows?: TaskRowData[];
   } = {},
 ) {
   const items = () => (typeof inboxItems === "function" ? inboxItems() : inboxItems);
@@ -166,6 +174,11 @@ export function renderApp(
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
     "GET /api/inbox/items": () =>
       json({ items: items(), needs_you: items().filter((i) => i.section === "needs_you").length }),
+    // P2e Task 5
+    "GET /api/home": () => json(homeFixture(home, items())),
+    "GET /api/task-list": () =>
+      json({ rows: taskRows, done_count: taskRows.filter((r) => r.section === "done").length }),
+    // end P2e Task 5
     ...routes,
   });
   // end repolish Task 15
@@ -175,6 +188,7 @@ export function renderApp(
       return {
         pathname: rendered.getByTestId("location").textContent ?? "",
         search: rendered.getByTestId("search").textContent ?? "",
+        hash: rendered.getByTestId("hash").textContent ?? "", // P2e Task 5
       };
     },
   };

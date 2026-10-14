@@ -4,6 +4,7 @@ import { api, unwrap } from "../api/client";
 import { personaKeys, usePersonas } from "../api/queries";
 import type { Persona } from "../api/types";
 import { PersonaForm } from "../components/PersonaForm";
+import { ErrorNotice } from "../components/Notice";
 
 function status(p: Persona): string {
   if (p.archived) return "archived";
@@ -60,13 +61,13 @@ export function Personas() {
               Show archived
             </label>
           </div>
-          {personas.isError && <p role="alert">{personas.error.message}</p>}
-          {archive.error && <p role="alert">{archive.error.message}</p>}
+          {personas.isError && <ErrorNotice error={personas.error} onRetry={() => void personas.refetch()} />}
+          {archive.error && <ErrorNotice error={archive.error} />}
           {personas.data &&
             (personas.data.length === 0 ? (
               <p className="muted">No personas.</p>
             ) : (
-              <ul className="personas" aria-label="Personas">
+              <ul className="personas" aria-label="Personas" aria-busy={personas.isPlaceholderData || undefined} data-stale={personas.isPlaceholderData || undefined}>
                 {personas.data.map((p) => (
                   <li key={p.id} className={`card${p.archived ? " archived" : ""}`}>
                     <h3>
@@ -97,13 +98,13 @@ export function Personas() {
                     </dl>
                     <p
                       className={
-                        p.archived || p.available ? "muted small" : "small status-failed"
+                        p.archived || p.available ? "muted small" : "small warn" /* P2e Task 3 */
                       }
                     >
                       {status(p)}
                     </p>
                     {p.warnings.length > 0 && (
-                      <ul className="small status-waiting">
+                      <ul className="small warn">
                         {p.warnings.map((w) => (
                           <li key={w}>{w}</li>
                         ))}

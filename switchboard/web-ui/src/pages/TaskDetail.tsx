@@ -1,26 +1,47 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { api, refusalOf, unwrap } from "../api/client";
+import { api, closeTaskPath, postKeepalive, unwrap } from "../api/client";
 import { keys, useActivity, useStackReview, useTask } from "../api/queries";
-import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
-import type { Run } from "../api/types";
-import { ActivityFeed } from "../components/ActivityFeed";
+import { pollMs } from "../lib/stack"; // M4b final fix 8
+import type { Run, Stage, TaskDetail as Task } from "../api/types";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
-import { roleName, statusLabel, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7
+import { pillOf, roleName, sentenceOfTask, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7, P2e Task 3
+import { StatusPill } from "../components/StatusPill"; // P2e Task 3
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
-import { watchSummary } from "../components/PrWatchList"; // P2 Task 4
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
+import { useConfirm } from "../components/ConfirmDialog";
+import { ErrorNotice, Notice } from "../components/Notice";
+import { flushPendingUndo, withUndo } from "../lib/undo";
+import { CardSkeleton, ListSkeleton } from "../components/Skeleton";
+// P2e Task 4: the task page (UI review U4, U10, U11; §3.6–3.7)
+import { useIsDesktop } from "../components/AppShell";
+import { DeliveryStages } from "../components/DeliveryStages";
+import { DetailsButton, DetailsPanel } from "../components/DetailsPanel";
+import { NamedIcon } from "../components/icons";
+import { NextActionButton, PageHeader } from "../components/PageHeader";
+import { ACCOUNTS_HREF } from "../components/TaskRow"; // P2e Task 5
+import { PlanGateActions, planGateOf } from "../components/PlanGateActions";
+import { QuestionCard } from "../components/QuestionCard";
+import { Fold, StageCard } from "../components/StageCard";
+import { StageStepper } from "../components/StageStepper";
+import { StickyActionBar } from "../components/StickyActionBar";
+import { Timeline } from "../components/Timeline";
 
-/** A task: its runs with the worker behind each, the newest run's activity,
- * and its phase/status history. A delivery (M4 Task 19) adds its timeline:
- * plan versions, builds, candidates with validation and review, the PR. A
- * manual task's page is unchanged. */
+/** A task: a header that says where it is and what to do next (one sentence,
+ * one action), its pipeline as a stepper and one card per stage (the current
+ * one open), its activity, and a Details panel (a right column on a desktop,
+ * a bottom sheet on a phone) holding the engineer data: ids, branch,
+ * accounts, executor, health, Linear, the report, every step and the raw log,
+ * and Done / Cancel. The brief (issue or Linear text) is plain text. */
 export function TaskDetail() {
   const { taskId = "" } = useParams();
   const client = useQueryClient();
   const task = useTask(taskId);
+  const desktop = useIsDesktop();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const refresh = () => {
     void client.invalidateQueries({ queryKey: keys.task(taskId) });
     void client.invalidateQueries({ queryKey: keys.overview });
@@ -40,6 +61,39 @@ export function TaskDetail() {
       ),
     onSettled: refresh,
   });
+  const { confirm, dialog } = useConfirm();
+  // P2e Task 2 fix round 1: while a deferred Done waits out its Undo window nothing
+  // else may close or queue the task, and leaving the screen sends it at once.
+  const [closing, setClosing] = useState(false);
+  const closingNow = useRef(false);
+  useEffect(() => () => flushPendingUndo(), []);
+  const markDone = () => {
+    if (closingNow.current) return;
+    closingNow.current = true;
+    setClosing(true);
+    setDetailsOpen(false); // P2e Task 4: the Undo toast must be reachable
+    const reset = () => {
+      closingNow.current = false;
+      setClosing(false);
+    };
+    withUndo(
+      "Marking this task done in 5 s",
+      async (flushing) => {
+        try {
+          if (flushing) {
+            await postKeepalive(closeTaskPath(taskId), { status: "done" });
+            refresh(); // the tab may still be alive (hidden, not closed)
+            reset();
+          } else await close.mutateAsync("done");
+        } catch (error) {
+          reset();
+          throw error;
+        }
+      },
+      reset,
+      { deferred: true, doneLabel: "Task marked done" },
+    );
+  };
   // M4 Task 19: a draft delivery is started (admission checks again), never
   // queued (the workflow owns it).
   const startDelivery = useMutation({
@@ -53,180 +107,132 @@ export function TaskDetail() {
   });
   // end M4 Task 19
 
-  if (task.isPending) return <p className="muted">Loading…</p>;
-  if (task.isError) return <p role="alert">{task.error.message}</p>;
+  if (task.isPending) return <CardSkeleton />;
+  if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
-  const busy = queue.isPending || close.isPending || startDelivery.isPending;
+  const busy = queue.isPending || close.isPending || startDelivery.isPending || closing;
   const error = queue.error ?? close.error;
-  const newest = t.runs[0]; // the server lists runs newest first
   const delivery = t.delivery ?? null; // M4 Task 19
-  const refusal = refusalOf(startDelivery.error);
+  const stage = t.stage ?? null;
+  const gate = planGateOf(delivery);
+  const phoneGate = !desktop && gate && delivery;
+  const pending = (delivery?.questions ?? []).filter((q) => q.status === "pending" && q !== gate);
+  const lastError = newestError(t.events);
+
+  // The one primary action: the server's next action; a draft's start; a stack's page.
+  let primary: ReactNode = <NextActionButton action={t.next_action} />;
+  if (!t.next_action || t.next_action.kind === "none") {
+    if (delivery?.status === "draft") {
+      primary = (
+        <button type="button" className="primary" disabled={busy} onClick={() => startDelivery.mutate()}>
+          Start delivery
+        </button>
+      );
+    } else if (t.stack_review_id) {
+      primary = (
+        <Link className="button primary" to={`/stack-reviews/${t.stack_review_id}`}>
+          Open stack review
+        </Link>
+      );
+    } else if (t.status === "draft" && !delivery) {
+      primary = (
+        <button type="button" className="primary" disabled={busy} onClick={() => queue.mutate()}>
+          Queue
+        </button>
+      );
+    } else if (t.stage?.reason === "capacity") {
+      // P2e Task 5 (Ruling R6): waiting for a free account points at the accounts
+      primary = (
+        <Link className="button primary" to={ACCOUNTS_HREF}>
+          See accounts
+        </Link>
+      );
+    } else primary = null;
+  }
 
   return (
-    <div className="panes two">
-      <section aria-labelledby="task-heading">
-        <h2 id="task-heading">{t.title}</h2>
-        {/* repolish Task 7 (C29): ids, phase and branch live under Details */}
-        <p className="muted">
-          {t.repo} · <span className={`badge status-${t.status}`}>{statusLabel(statusOfTask(t))}</span>
-        </p>
-        <details className="task-details">
-          <summary>Details</summary>
-          <p className="muted small">
-            task <code>{t.id}</code> · <span>phase {t.phase}</span>
-            {t.branch && (
-              <>
-                {" · branch "}
-                <code>{t.branch}</code>
-              </>
-            )}
-          </p>
-        </details>
-        {/* end repolish Task 7 */}
+    <div className={`task-page${phoneGate ? " with-bar" : ""}`}>
+      <div className="task-main">
+        <PageHeader
+          back={{ to: "/tasks", label: "Tasks" }} // P2e Task 5: the Tasks list exists now
+          title={t.title}
+          pill={statusOfTask(t)}
+          meta={t.repo}
+          sentence={sentenceOfTask(t)}
+          action={primary}
+          tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
+        />
+        {lastError && <Notice tone="error">{lastError}</Notice>}
+        {error && <ErrorNotice error={error} />}
+        {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
+        {startDelivery.error && <ErrorNotice error={startDelivery.error} />}
+        {stage && <StageStepper stage={stage} />}
+        {pending.map((q) => (
+          <QuestionCard key={q.id} question={q} showRunLink />
+        ))}
+        {delivery && stage?.kind === "delivery" && (
+          <DeliveryStages task={t} delivery={delivery} stage={stage} phone={!desktop} />
+        )}
+        {!delivery && stage?.kind === "manual" && <ManualStage task={t} stage={stage} />}
+        {t.stack_review_id && stage?.kind === "stack" && <StackStages task={t} stage={stage} />}
+        {t.body && (
+          <Fold title="Brief" open={!delivery} className="card brief">
+            {/* The issue or Linear brief is plain text: never Markdown or HTML. */}
+            <p className="brief-text">{t.body}</p>
+          </Fold>
+        )}
+        <Activity task={t} />
+      </div>
+      <DetailsPanel desktop={desktop} open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <TaskFacts task={t} />
         {/* M4L Task 12 */}
         {t.linear && <LinearBadge link={t.linear} />}
         {/* end M4L Task 12 */}
-        {/* P2 Task 4: the PR watch, one line */}
-        {t.pr_watch && (
-          <p className="pr-watch-card muted small">
-            Watching{" "}
-            <a href={t.pr_watch.url} target="_blank" rel="noreferrer">
-              {t.pr_watch.slug}#{t.pr_watch.number}
-            </a>
-            : {watchSummary(t.pr_watch)}
-          </p>
-        )}
-        {/* end P2 Task 4 */}
-        {t.body && <pre className="input">{t.body}</pre>}
-        <div className="actions">
-          {/* M4 Task 19 */}
-          {delivery?.status === "draft" && (
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={() => startDelivery.mutate()}
-            >
-              Start delivery
-            </button>
-          )}
-          {/* end M4 Task 19 */}
-          {/* M4b Task 16: a stack review's task belongs to its review page
-              (started there, never queued; it has no delivery timeline). */}
-          {t.stack_review_id && (
-            <Link className="button" to={`/stack-reviews/${t.stack_review_id}`}>
-              Open stack review
-            </Link>
-          )}
-          {/* end M4b Task 16 */}
-          {t.status === "draft" && !delivery && !t.stack_review_id && (
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={() => queue.mutate()}
-            >
-              Queue
-            </button>
-          )}
-          {open && (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (window.confirm("Close this task as done?")) close.mutate("done");
-                }}
-              >
-                Done
-              </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={busy}
-                onClick={() => {
-                  if (window.confirm("Cancel this task?")) close.mutate("cancelled");
-                }}
-              >
-                Cancel task
-              </button>
-            </>
-          )}
-        </div>
-        {error && <p role="alert">{error.message}</p>}
-        {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
-        {startDelivery.error && (
-          <p role="alert">
-            {refusal ? refusal.reason : startDelivery.error.message}
-            {refusal?.fix && (
-              <>
-                <br />
-                Fix: {refusal.fix}
-              </>
-            )}
-          </p>
-        )}
-        {/* M4R Task 13: usage against the caps, stalls, hook runs. */}
-        <TaskHealthCard taskId={t.id} />
-        {/* end M4R Task 13 */}
-        <SavedPlan taskId={t.id} /> {/* keep-plans */}
         {/* P1 Task 10 */}
         <p>
-          <Link to={`/tasks/${t.id}/report`}>Work report</Link>
+          <Link to={`/tasks/${t.id}/report`}>Work report ›</Link>
         </p>
         {/* end P1 Task 10 */}
-        {delivery && <WorkflowTimeline task={t} delivery={delivery} />}
-        {/* M4b final fix 8: a stack task's steps and its running review. */}
-        {t.stack_review_id && <StackSteps reviewId={t.stack_review_id} />}
-        {/* end M4 Task 19 */}
-        <h3 id="runs-heading">Runs</h3>
-        {t.runs.length === 0 && <p className="muted">No runs yet.</p>}
-        <ul className="runs" aria-labelledby="runs-heading">
-          {t.runs.map((run) => (
-            <li key={run.id}>
-              <div className="row">
-                <Link to={`/runs/${run.id}`}>{roleName(run.role)}</Link> {/* repolish Task 7 (C29) */}
-                <span className="muted small" title={fullStamp(run.created_at)}>
-                  {relativeTime(run.created_at)}
-                </span>
-                <span className={`badge status-${run.status}`}>{statusLabel(statusOf(run))}</span>
-              </div>
-              <details className="run-worker">
-                <summary className="small">Details</summary>
-                <p className="muted small">
-                  run <code>{run.id}</code> · {worker(run)}
-                </p>
-              </details>
-            </li>
-          ))}
-        </ul>
-        {newest && <NewestActivity run={newest} />}
-      </section>
-      <section aria-labelledby="timeline-heading">
-        <h2 id="timeline-heading">Timeline</h2>
-        {t.events.length === 0 && <p className="muted">No events yet.</p>}
-        {/* M4 final product: a long delivery's timeline keeps its newest events. */}
-        {delivery?.events_truncated && (
-          <p className="muted small">Showing the newest {t.events.length} events; older ones are not shown.</p>
+        {/* M4R Task 13: usage against the caps, stalls, hook runs. */}
+        <TaskHealthCard taskId={t.id} />
+        {delivery || t.stack_review_id ? <RunList runs={t.runs} /> : <Workers runs={t.runs} />}
+        {/* the delivery: its cycle, branch, executor and graph (folded), every step (folded) */}
+        {delivery && <WorkflowTimeline task={t} delivery={delivery} inDetails />}
+        <EventLog task={t} />
+        {open && (
+          <div className="actions details-actions">
+            {dialog}
+            <button type="button" disabled={busy} onClick={markDone}>
+              Done
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                void confirm({
+                  title: "Cancel this task?",
+                  consequence: "Its runs stop and its workspace is released. This cannot be undone.",
+                  confirmLabel: "Cancel task",
+                }).then((ok) => {
+                  if (ok) {
+                    setDetailsOpen(false);
+                    close.mutate("cancelled");
+                  }
+                });
+              }}
+            >
+              Cancel task
+            </button>
+          </div>
         )}
-        {/* repolish Task 7 (C29, fix round 1): the newest error in words; the kinds stay in Details */}
-        {newestError(t.events) && <p role="alert">{newestError(t.events)}</p>}
-        {/* repolish Task 7 (C29): event kinds are Details, not primary text */}
-        <details className="event-log">
-          <summary>Details</summary>
-          <ol className="feed">
-            {t.events.map((event, i) => (
-              // Task events have no id in this payload; the list only grows.
-              <li key={i}>
-                <time>{String(event.at).slice(0, 19).replace("T", " ")}</time>
-                <code>{describeTaskEvent(event)}</code>
-              </li>
-            ))}
-          </ol>
-        </details>
-        {/* end repolish Task 7 */}
-      </section>
+      </DetailsPanel>
+      {phoneGate && (
+        <StickyActionBar label="Plan decision">
+          <PlanGateActions taskId={t.id} delivery={delivery} />
+        </StickyActionBar>
+      )}
     </div>
   );
 }
@@ -258,58 +264,213 @@ function describeTaskEvent(event: Record<string, unknown>): string {
   return line;
 }
 
-// M4b final fix 8: the step timeline of a stack review's task (its review's
-// latest snapshot: one step per PR, then the whole stack), polled while it
-// runs and refreshed by live workflow events, plus the running run's live
-// activity.
-function StackSteps({ reviewId }: { reviewId: string }) {
-  const review = useStackReview(reviewId, undefined, pollMs);
-  const s = review.data?.snapshot;
-  if (review.isError) return <p role="alert">{review.error.message}</p>;
-  if (!s) return null;
-  const steps = [
-    ...s.prs.map((p) => ({ key: `pr${p.number}`, label: `PR #${p.number}`, state: p.step_state })),
-    ...(s.combined ? [{ key: "stack", label: "Whole stack", state: s.combined.step_state }] : []),
-  ];
+// --- Details ------------------------------------------------------------------------
+
+/** Repo, branch (with a copy button), ids, accounts, phase. */
+function TaskFacts({ task }: { task: Task }) {
+  const accounts = [...new Set(task.runs.map((r) => r.account).filter(Boolean))];
+  const branch = task.delivery?.branch ?? task.branch;
+  return (
+    <dl className="facts">
+      <div>
+        <dt>Repo</dt>
+        <dd>{task.delivery?.repo_slug ?? task.repo}</dd>
+      </div>
+      {branch && (
+        <div>
+          <dt>Branch</dt>
+          <dd className="fact-copy">
+            <code>{branch}</code>
+            <CopyButton text={branch} label="Copy branch name" />
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt>Task</dt>
+        <dd>
+          <code>{task.id}</code>
+        </dd>
+      </div>
+      {task.delivery && (
+        <div>
+          <dt>Delivery</dt>
+          <dd>
+            <code>{task.delivery.id}</code>
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt>Accounts</dt>
+        <dd>{accounts.length ? accounts.join(", ") : "none yet"}</dd>
+      </div>
+      <div>
+        <dt>Phase</dt>
+        <dd>{task.phase}</dd>
+      </div>
+      <div>
+        <dt>Created</dt>
+        <dd title={fullStamp(task.created_at)}>{relativeTime(task.created_at)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={copied ? "Copied" : label}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(
+          () => setCopied(true),
+          () => setCopied(false),
+        );
+      }}
+    >
+      <NamedIcon name={copied ? "check" : "copy"} size={16} />
+    </button>
+  );
+}
+
+function RunList({ runs }: { runs: Run[] }) {
   return (
     <>
-      <h3 id="stack-steps-heading">Stack review steps</h3>
-      <ol className="feed" aria-label="Stack review steps">
-        {steps.map((step) => (
-          <li key={step.key}>
-            <span>{step.label}</span> <span className={`badge step-${step.state ?? "none"}`}>{stepLabel(step.state)}</span>
+      <h3 id="runs-heading">Runs</h3>
+      {runs.length === 0 && <p className="muted">No runs yet.</p>}
+      <ul className="runs" aria-labelledby="runs-heading">
+        {runs.map((run) => (
+          <li key={run.id}>
+            <div className="row">
+              <Link to={`/runs/${run.id}`}>{roleName(run.role)}</Link> {/* repolish Task 7 (C29) */}
+              <span className="muted small" title={fullStamp(run.created_at)}>
+                {relativeTime(run.created_at)}
+              </span>
+              <StatusPill status={pillOf(statusOf(run))} /> {/* P2e Task 3 */}
+            </div>
+            <p className="muted small run-worker">
+              run <code>{run.id}</code> · {worker(run)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** A manual task's runs are in its stage card; who ran each is engineer data. */
+function Workers({ runs }: { runs: Run[] }) {
+  if (runs.length === 0) return null;
+  return (
+    <>
+      <h3 id="workers-heading">Who ran it</h3>
+      <ul className="workers small" aria-labelledby="workers-heading">
+        {runs.map((run) => (
+          <li key={run.id} className="muted">
+            {roleName(run.role)}: {worker(run)} · run <code>{run.id}</code>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function EventLog({ task }: { task: Task }) {
+  return (
+    <Fold title="Event log" level={3} className="event-log">
+      {task.events.length === 0 && <p className="muted">No events yet.</p>}
+      {/* M4 final product: a long delivery's timeline keeps its newest events. */}
+      {task.delivery?.events_truncated && (
+        <p className="muted small">Showing the newest {task.events.length} events; older ones are not shown.</p>
+      )}
+      <ol className="feed">
+        {task.events.map((event, i) => (
+          // Task events have no id in this payload; the list only grows.
+          <li key={i}>
+            <time>{String(event.at).slice(0, 19).replace("T", " ")}</time>
+            <code>{describeTaskEvent(event)}</code>
           </li>
         ))}
       </ol>
-      {s.run_id && <RunningReview runId={s.run_id} />}
-    </>
+    </Fold>
   );
 }
 
-function RunningReview({ runId }: { runId: string }) {
+// --- Main column ------------------------------------------------------------------
+
+/** A manual task's one stage: its runs, and the plan a plan-mode run saved. */
+function ManualStage({ task, stage }: { task: Task; stage: Stage }) {
+  const key = Object.keys(stage.states)[0] ?? "build";
+  const state = stage.states[key] ?? "waiting";
+  const newest = task.runs[0];
+  const summary = newest ? `${roleName(newest.role)} · ${pillOf(statusOf(newest)).word}` : "no runs yet";
+  return (
+    <div className="stage-cards">
+      <StageCard stage={key} state={state} summary={summary} open>
+        {task.runs.length === 0 && <p className="muted">No runs yet.</p>}
+        <ul className="runs" aria-label="Runs">
+          {task.runs.map((run) => (
+            <li key={run.id}>
+              <div className="row">
+                <Link to={`/runs/${run.id}`}>{roleName(run.role)}</Link>
+                <span className="muted small" title={fullStamp(run.created_at)}>
+                  {relativeTime(run.created_at)}
+                </span>
+                <StatusPill status={pillOf(statusOf(run))} />
+              </div>
+            </li>
+          ))}
+        </ul>
+        <SavedPlan taskId={task.id} /> {/* keep-plans */}
+      </StageCard>
+    </div>
+  );
+}
+
+/** A stack review's stages: one per PR, then the whole stack (M4b final fix 8). */
+function StackStages({ task, stage }: { task: Task; stage: Stage }) {
+  const words: Record<string, string> = { done: "reviewed", current: "reviewing", waiting: "waiting", failed: "failed", skipped: "skipped" };
+  return (
+    <div className="stage-cards">
+      {Object.entries(stage.states).map(([key, state]) => (
+        <StageCard key={`${key}-${stage.current === key}`} stage={key} state={state} summary={words[state] ?? state} open={stage.current === key}>
+          <p>
+            <Link to={`/stack-reviews/${task.stack_review_id}`}>Open stack review ›</Link>
+          </p>
+        </StageCard>
+      ))}
+    </div>
+  );
+}
+
+/** The newest run's activity, grouped (a stack task: its running review, polled). */
+function Activity({ task }: { task: Task }) {
+  const review = useStackReview(task.stack_review_id ?? "", undefined, pollMs);
+  const runId = task.stack_review_id ? review.data?.snapshot?.run_id : task.runs[0]?.id;
+  const live = task.runs.find((r) => r.id === runId);
+  return (
+    <section className="activity" aria-labelledby="activity-heading">
+      <h2 id="activity-heading">Activity</h2>
+      {runId ? (
+        <RunActivity runId={runId} live={!!live && statusOf(live) === "working"} />
+      ) : (
+        <p className="muted">Nothing has run yet.</p>
+      )}
+    </section>
+  );
+}
+
+function RunActivity({ runId, live }: { runId: string; live: boolean }) {
   const activity = useActivity(runId);
   return (
     <>
-      <h3>Running review</h3>
       <p className="small">
-        <Link to={`/runs/${runId}`}>Open run</Link>
+        <Link to={`/runs/${runId}`}>Open run ›</Link>
       </p>
-      {activity.isPending && <p className="muted">Loading…</p>}
-      {activity.isError && <p role="alert">{activity.error.message}</p>}
-      {activity.data && <ActivityFeed events={activity.data.events} />}
-    </>
-  );
-}
-// end M4b final fix 8
-
-function NewestActivity({ run }: { run: Run }) {
-  const activity = useActivity(run.id);
-  return (
-    <>
-      <h3>Latest activity</h3>
-      {activity.isPending && <p className="muted">Loading…</p>}
-      {activity.isError && <p role="alert">{activity.error.message}</p>}
-      {activity.data && <ActivityFeed events={activity.data.events} />}
+      {activity.isPending && <ListSkeleton rows={3} />}
+      {activity.isError && <ErrorNotice error={activity.error} onRetry={() => void activity.refetch()} />}
+      {activity.data && <Timeline events={activity.data.events} live={live} label="Activity" />}
     </>
   );
 }
