@@ -190,6 +190,7 @@ def _capability_hooks(
             allow_git=allow_git,
             worker_tool=spec.routine_tool,  # M4 Task 13a
             helper_tool=spec.helper_tool,  # P2c Task 2
+            helper=spec.helper,  # P2c Task 3 fix round 1
         )
         if d.kind == "allow":
             return {}
@@ -662,6 +663,7 @@ class ClaudeRuntime:
             allow_git=allow_git,
             worker_tool=spec.routine_tool,  # M4 Task 13a
             helper_tool=spec.helper_tool,  # P2c Task 2
+            helper=spec.helper,  # P2c Task 3 fix round 1
             granted=self._granted(spec),  # yolo mode
             unsandboxed=self._unsandboxed(),  # yolo mode
         )

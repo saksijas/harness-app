@@ -77,6 +77,9 @@ class RunSpec:
     # of a task with no parent, while `helpers.enabled` (RunManager._spec).
     helper_tool: bool = False
     # end P2c Task 2
+    # P2c Task 3 fix round 1 (ruling R5): the run is a helper child: the
+    # policy denies every write and every command that may write.
+    helper: bool = False
     # M4S Task 5: the Claude tool profile from the persona snapshot
     # (runtimes/tool_profiles); () = the capability's profile.
     tools: tuple[str, ...] = ()

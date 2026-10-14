@@ -88,3 +88,51 @@ class HelperWorld(M4RWorld):
     def script_helper(self, kind: str, final_text: str) -> None:
         """The runtime's final answer for the next child run of `kind`."""
         self.helper_scripts.append((kind, final_text))
+
+    # P2c Task 3
+    def _runtimes(self, config: Any) -> dict[str, Any]:
+        """Each FakeRuntime start of a helper child consumes the first
+        `script_helper` answer of its kind: the child says it and ends its
+        turn, in its own task (a real runtime never ends a turn inside
+        `start`). A child with no script stays at work."""
+        from switchboard.runtimes.fake import FakeRuntime
+
+        rts = super()._runtimes(config)
+        for rt in rts.values():
+            if isinstance(rt, FakeRuntime):
+                self._script_children(rt)
+        return rts
+
+    def _script_children(self, rt: Any) -> None:
+        real = rt.start
+
+        async def start(spec: Any, prompt: str) -> None:
+            await real(spec, prompt)
+            row = self.core.conn.execute(
+                "SELECT h.kind FROM helper_requests h JOIN runs r"
+                " ON r.task_id = h.child_task_id WHERE r.id = ?",
+                (spec.run_id,),
+            ).fetchone()
+            if row is None:
+                return
+            at = next(
+                (i for i, (k, _) in enumerate(self.helper_scripts) if k == row[0]),
+                None,
+            )
+            if at is None:
+                return
+            _, text = self.helper_scripts.pop(at)
+
+            async def finish() -> None:
+                await rt.say(spec.run_id, text)
+                await rt.callbacks.turn_finished(spec.run_id, text)
+
+            if getattr(self, "finish_inside_start", False):
+                await finish()  # Fix round 1: the turn ends inside `start`
+                return
+            task = asyncio.get_running_loop().create_task(finish())
+            self.__dict__.setdefault("finishing", set()).add(task)
+
+        rt.start = start
+
+    # end P2c Task 3

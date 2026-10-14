@@ -25,8 +25,10 @@ from switchboard.workflow.prompting import (
 )
 from switchboard.workflow.stack.types import FindingRow, SnapshotPrRow
 
-# M4's `prompting.NAME_RE` is `^[a-z]+-v[0-9]+$`, so the plan's
-# `stack-pr-review-v1` / `stack-combined-review-v1` cannot load (drift T7).
+# M4's `prompting.NAME_RE` was `^[a-z]+-v[0-9]+$`, so the plan's
+# `stack-pr-review-v1` / `stack-combined-review-v1` could not load (drift T7).
+# P2c Task 3 allows one inner hyphen (`helper-review-v1`); two still fail,
+# so these names stand.
 PR_TEMPLATE = "stackpr-v1"
 COMBINED_TEMPLATE = "stackcombined-v1"
 
