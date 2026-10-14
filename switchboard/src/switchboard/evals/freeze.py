@@ -1,11 +1,18 @@
-"""The held-out freeze, anchored outside the set (P3 Task 1, fix round 1).
+"""The held-out freeze, anchored outside the set (P3 Task 1, fix rounds 1-2).
 
 `set.yaml` declares `held_out_digest` and `split_frozen_at`, but a set can
-rewrite both. So the first `check` at or after `split_frozen_at` records
-`{set_name, held_out_digest, frozen_at}` in `<eval_dir>/freeze.json`, and
-every later check compares against that record. Moving `split_frozen_at` to
-null or later after a record exists is refused. `eval refreeze --reason`
-is the one way to accept a deliberate change; it logs to `freeze-log.jsonl`.
+rewrite both. So the freeze is recorded outside the set, in
+`<eval_dir>/freeze.json`, keyed by the set's resolved directory path (renaming
+the set changes nothing). A record is created only by an explicit
+`switchboard eval freeze`; `check` never creates one. `check` refuses:
+- a set whose `split_frozen_at` has passed but has no record;
+- a recorded set whose held-out digest changed, or whose `split_frozen_at` is
+  now null or later than the record.
+`eval refreeze --reason TEXT` accepts a deliberate change. Both commands append
+`{at, set, old, new, reason}` to `<eval_dir>/freeze-log.jsonl`.
+
+Out of scope: deliberately deleting `freeze.json` or editing the log. This is
+a single-operator tool; the log is append-only, not tamper-evident.
 """
 
 import json
@@ -43,40 +50,33 @@ def _write(eval_dir: Path, data: dict[str, dict]) -> None:
     os.replace(tmp, eval_dir / FREEZE)
 
 
+def _key(es: EvalSet) -> str:
+    return str(es.root.resolve())
+
+
 def check_freeze(
     es: EvalSet, eval_dir: Path, now: datetime | None = None
 ) -> list[Problem]:
-    """Held-out problems. Records the freeze on the first check at or after
-    `split_frozen_at` (when the declared digest matches the tasks)."""
+    """Held-out problems. Records nothing."""
     now = now or datetime.now(UTC)
-    name, frozen = es.spec.name, es.spec.split_frozen_at
-    actual = es.held_out_digest()
+    frozen = es.spec.split_frozen_at
     try:
-        records = _read(eval_dir)
+        rec = _read(eval_dir).get(_key(es))
     except FreezeError as exc:
         return [Problem("set", "held_out", str(exc))]
-    rec = records.get(name)
     if rec is None:
-        if frozen is None or now < frozen:
-            return []
-        if actual != es.declared_held_out_digest:
+        if frozen is not None and now >= frozen:
             return [
                 Problem(
                     "set",
                     "held_out",
-                    f"the held-out tasks changed after split_frozen_at "
-                    f"{frozen.isoformat()}: digest {actual} is not the declared "
-                    f"{es.declared_held_out_digest}",
+                    "held-out split is frozen but not recorded; run "
+                    "switchboard eval freeze",
                 )
             ]
-        records[name] = {
-            "set_name": name,
-            "held_out_digest": actual,
-            "frozen_at": frozen.isoformat(),
-        }
-        _write(eval_dir, records)
         return []
     problems = []
+    actual = es.held_out_digest()
     recorded_at = datetime.fromisoformat(rec["frozen_at"])
     if frozen is None or frozen > recorded_at:
         problems.append(
@@ -102,32 +102,60 @@ def check_freeze(
     return problems
 
 
-def refreeze(
-    es: EvalSet, eval_dir: Path, reason: str, now: datetime | None = None
+def _record(
+    es: EvalSet, eval_dir: Path, reason: str, now: datetime | None, first: bool
 ) -> dict:
-    """Record the current held-out digest; append the change to the log."""
     now = now or datetime.now(UTC)
     if not reason.strip():
         raise FreezeError("a reason is required")
     if es.load_problems:
         raise FreezeError("fix the set's own problems first (switchboard eval check)")
+    frozen = es.spec.split_frozen_at
+    if frozen is None:
+        raise FreezeError(
+            "set split_frozen_at in set.yaml first: a freeze needs a date"
+        )
     records = _read(eval_dir)
-    old = records.get(es.spec.name)
-    frozen = es.spec.split_frozen_at or now
+    old = records.get(_key(es))
+    if first and old is not None:
+        raise FreezeError(
+            "the split is already recorded; to accept a change run "
+            "switchboard eval refreeze --reason TEXT"
+        )
+    if not first and old is None:
+        raise FreezeError("nothing is recorded yet; run switchboard eval freeze")
+    actual = es.held_out_digest()
+    if first and actual != es.declared_held_out_digest:
+        raise FreezeError(
+            f"the held-out digest {actual} is not the declared "
+            f"{es.declared_held_out_digest}: update held_out_digest in set.yaml"
+        )
     new = {
         "set_name": es.spec.name,
-        "held_out_digest": es.held_out_digest(),
+        "held_out_digest": actual,
         "frozen_at": frozen.isoformat(),
     }
-    records[es.spec.name] = new
+    records[_key(es)] = new
     _write(eval_dir, records)
     entry = {
         "at": now.isoformat(),
-        "set_name": es.spec.name,
+        "set": _key(es),
         "old": old["held_out_digest"] if old else None,
-        "new": new["held_out_digest"],
+        "new": actual,
         "reason": reason.strip(),
     }
     with (eval_dir / LOG).open("a") as f:
         f.write(json.dumps(entry, sort_keys=True) + "\n")
     return entry
+
+
+def freeze(
+    es: EvalSet, eval_dir: Path, reason: str = "initial freeze", now=None
+) -> dict:
+    """Record the split for the first time (the declared digest must match)."""
+    return _record(es, eval_dir, reason, now, first=True)
+
+
+def refreeze(es: EvalSet, eval_dir: Path, reason: str, now=None) -> dict:
+    """Accept a deliberate change to an already recorded split."""
+    return _record(es, eval_dir, reason, now, first=False)

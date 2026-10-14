@@ -379,3 +379,21 @@ def test_m4s_default_sandbox_domains_exclude_github(tmp_path: Path) -> None:
 
 
 # end M4S Task 3
+
+
+# P3 Task 1 fix round 2
+def test_eval_dir_must_be_absolute(tmp_path):
+    from switchboard.config import Settings
+
+    base = {
+        "db_path": str(tmp_path / "sb.db"),
+        "worktree_root": str(tmp_path / "wt"),
+        "tailscale_login": "me@example.com",
+    }
+    assert Settings(**base).eval_dir is None
+    assert Settings(**base, eval_dir=tmp_path / "e").eval_dir == tmp_path / "e"
+    with pytest.raises(ValidationError, match="eval_dir must be an absolute path"):
+        Settings(**base, eval_dir="relative/evals")
+
+
+# end P3 Task 1 fix round 2

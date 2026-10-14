@@ -18,6 +18,14 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         "--set", dest="set_path", type=Path, default=DEFAULT_SET,
         help="the set directory (default: ./evals)",
     )  # fmt: skip
+    fz = cmds.add_parser(
+        "freeze", help="record the held-out split (after split_frozen_at is set)"
+    )
+    fz.add_argument("--reason", default="initial freeze")
+    fz.add_argument(
+        "--set", dest="set_path", type=Path, default=DEFAULT_SET,
+        help="the set directory (default: ./evals)",
+    )  # fmt: skip
     rf = cmds.add_parser(
         "refreeze", help="accept a deliberate change to the held-out tasks"
     )
@@ -33,7 +41,7 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
 def run(args: argparse.Namespace, config: Config) -> int:
     if args.eval_command == "check":
         return _check(args, config)
-    if args.eval_command == "refreeze":
+    if args.eval_command in ("freeze", "refreeze"):
         return _refreeze(args, config)
     return 2
 
@@ -51,10 +59,11 @@ def _refuse(text: str) -> int:
 def _refreeze(args: argparse.Namespace, config: Config) -> int:
     try:
         es = taskset.load_set(args.set_path)
-        entry = freeze.refreeze(es, eval_dir(config), args.reason)
+        act = freeze.freeze if args.eval_command == "freeze" else freeze.refreeze
+        entry = act(es, eval_dir(config), args.reason)
     except (taskset.SetError, freeze.FreezeError) as exc:
         return _refuse(str(exc))
-    print(f"refrozen: {entry['old']} -> {entry['new']}")
+    print(f"{args.eval_command}: {entry['old']} -> {entry['new']}")
     return 0
 
 

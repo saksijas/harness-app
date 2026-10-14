@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 
+import pytest
 import yaml
 
 from switchboard.evals import freeze, taskset
@@ -69,6 +70,21 @@ def test_p3_taskset(tmp_path, monkeypatch):
     w.record("0 fixture", c0=w.c0, c1=w.c1, parent_of_c1_is_c0=True)
 
     good_set(w)
+    # the split date has passed but nothing is recorded: refused, and a check
+    # never records anything
+    problems = check(w)
+    code, out, err = cli(w)
+    assert code == 2 and len(problems) == 1 and "not recorded" in problems[0]
+    assert "run switchboard eval freeze" in problems[0]
+    assert not (w.state / "evals" / "freeze.json").exists()
+    w.record("0b frozen date passed, no record: refused", problems=problems)
+    # an explicit freeze records it
+    code, out, err = run_cli("eval", "freeze", "--set", str(w.set_dir),
+                             "--config", str(w.cfg))  # fmt: skip
+    assert code == 0, err
+    code2, _, err2 = run_cli("eval", "freeze", "--set", str(w.set_dir),
+                             "--config", str(w.cfg))  # fmt: skip
+    assert code2 == 2 and "already recorded" in err2
     problems = check(w)
     code, out, err = cli(w)
     assert problems == [] and code == 0 and err == []
@@ -86,9 +102,10 @@ def test_p3_taskset(tmp_path, monkeypatch):
     w.record("2 a dev task edit is fine", set_digest_changed=True,
              held_out_digest_changed=False)  # fmt: skip
 
-    # held-out tampering. The first check above recorded the freeze outside
+    # held-out tampering. The first check above was recorded by `eval freeze` outside
     # the set, so recomputing held_out_digest does not help.
-    rec = json.loads((w.state / "evals" / "freeze.json").read_text())["fixture-set"]
+    key = str(w.set_dir.resolve())
+    rec = json.loads((w.state / "evals" / "freeze.json").read_text())[key]
     assert rec["held_out_digest"] == es.held_out_digest()
     w.record("3 the freeze was recorded outside the set", record=rec)
     overlay = w.set_dir / "tasks" / "held-1" / "accept" / "test_mul.py"
@@ -101,6 +118,16 @@ def test_p3_taskset(tmp_path, monkeypatch):
     assert "held-out tasks changed since the freeze" in problems[0]
     w.record("4 edit plus recomputed digest refused", problems=problems,
              cli=[code, err])  # fmt: skip
+    # renaming the set and recomputing everything does not escape the record
+    w.write_set(name="renamed-set")
+    problems = check(w)
+    assert len(problems) == 1 and "changed since the freeze" in problems[0]
+    w.record("4b rename plus recompute refused", problems=problems)
+    w.write_set()
+    # a copy of the set elsewhere has no record
+    shutil.copytree(w.set_dir, tmp_path / "copy-evals")
+    es_copy = taskset.load_set(tmp_path / "copy-evals")
+    assert [str(p) for p in freeze.check_freeze(es_copy, w.state / "evals")] != []
     # null or later split_frozen_at after the record
     overlay.write_text(original)
     for frozen in (None, "2999-01-01T00:00:00Z"):
@@ -132,13 +159,13 @@ def test_p3_taskset(tmp_path, monkeypatch):
     assert check(w) == []
     w.record("6 held-out added, removed or moved is refused")
 
-    # a stale declared digest at the first check: refused, nothing recorded
+    # `eval freeze` with a stale declared digest: refused, nothing recorded
     fresh = tmp_path / "fresh-evals"
     overlay.write_text(original + "# easier\n")
-    problems = check(w, fresh)
-    assert len(problems) == 1 and "declared" in problems[0]
+    with pytest.raises(freeze.FreezeError, match="declared"):
+        freeze.freeze(taskset.load_set(w.set_dir), fresh)
     assert not (fresh / "freeze.json").exists()
-    w.record("7 first check with a stale declared digest", problems=problems)
+    w.record("7 freeze with a stale declared digest refused")
     overlay.write_text(original)
 
     # refreeze: a deliberate change is accepted and logged
@@ -156,16 +183,27 @@ def test_p3_taskset(tmp_path, monkeypatch):
         json.loads(x)
         for x in (w.state / "evals" / "freeze-log.jsonl").read_text().splitlines()
     ]
-    assert len(log) == 1 and log[0]["reason"] == "fixed a typo"
-    assert log[0]["old"] == rec["held_out_digest"] and log[0]["new"] != log[0]["old"]
+    assert [e["reason"] for e in log] == ["initial freeze", "fixed a typo"]
+    assert log[0]["old"] is None and log[0]["new"] == rec["held_out_digest"]
+    assert log[1]["old"] == rec["held_out_digest"] and log[1]["new"] != log[1]["old"]
     w.record("8 refreeze accepted and logged", cli=[code, out.strip()],
-             log=[{k: v for k, v in e.items() if k != "at"} for e in log])  # fmt: skip
+             log=[{k: v for k, v in e.items() if k not in ("at", "set")}
+                  for e in log])  # fmt: skip
     overlay.write_text(original)
     w.write_set()
     assert len(check(w)) == 1
     code, *_ = run_cli("eval", "refreeze", "--set", str(w.set_dir),
                        "--reason", "back", "--config", str(w.cfg))  # fmt: skip
     assert code == 0 and check(w) == []
+
+    # refreeze with a null date: a clear refusal
+    w.write_set(frozen=None)
+    code, out, err = run_cli("eval", "refreeze", "--set", str(w.set_dir),
+                             "--reason", "x", "--config", str(w.cfg))  # fmt: skip
+    assert code == 2 and "set split_frozen_at" in err
+    w.record("8b refreeze with a null date refused", err=err.splitlines())
+    w.write_set()
+    assert check(w) == []
 
     # digest invariances
     t = w.set_dir / "tasks" / "add-mul"
@@ -257,6 +295,17 @@ def test_p3_taskset(tmp_path, monkeypatch):
     ty.unlink()
     ty.write_text(keep)
     w.record("9c task.yaml as a symlink out", problems=problems)
+
+    # a task directory that is a symlink out of the set
+    elsewhere = tmp_path / "elsewhere-task"
+    shutil.copytree(w.set_dir / "tasks" / "add-mul", elsewhere)
+    os.symlink(elsewhere, w.set_dir / "tasks" / "linked")
+    problems = check(w)
+    assert (
+        len(problems) == 1 and "linked: overlay_escape: task directory" in problems[0]
+    )
+    (w.set_dir / "tasks" / "linked").unlink()
+    w.record("9e task directory as a symlink out", problems=problems)
 
     # a short SHA or a branch name is one schema line, nothing else
     for bad in ("abc1234", "main"):

@@ -257,6 +257,11 @@ def load_tasks(root: Path) -> tuple[list[Task], list[Problem]]:
     seen: dict[str, str] = {}
     base = root / "tasks"
     for d in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []:
+        if not _inside(d.resolve(), root.resolve()):
+            problems.append(
+                Problem(d.name, "overlay_escape", "task directory escapes the set")
+            )
+            continue
         if not _inside((d / "task.yaml").resolve(), d.resolve()):
             problems.append(
                 Problem(
