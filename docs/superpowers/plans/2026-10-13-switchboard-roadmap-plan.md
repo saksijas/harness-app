@@ -91,7 +91,7 @@ Controller gate after each wave: full `uv run pytest -q`, `uv run ruff check .`,
 - **P2.2 (017 judge):** only a thread with a new reply queues a judgement; one long-lived cheap-model session, FIFO, one at a time, answering into a file bound to the head SHA (other heads refused); `fixed` is sticky; diff capped at 200 lines.
 - **P2.3 (017 audit):** the agent-history audit of re-invented watchers on this machine, and a rule that agents call Core's watcher instead.
 - **P2.4 (CC9 delta re-review):** fix-commit detection (message names a finding key, or every hunk near a posted finding); otherwise a re-review after N new lines and a quiet period; per-day cap; off by default.
-- **P2.5 (010 GitHub Issues intake):** the M4L Linear path for GitHub Issues, sharing P2.1's GitHub plumbing. Start from the [010 delivery plan](followups/2026-10-07-followup-010-delivery-plan.md). Built in Phase 2b (backend, CLI, doctor and API; the dashboard section waits for Phase 2e).
+- **P2.5 (010 GitHub Issues intake):** the M4L Linear path for GitHub Issues, sharing P2.1's GitHub plumbing. Start from the [010 delivery plan](followups/2026-10-07-followup-010-delivery-plan.md). Built in Phase 2b (backend, CLI, doctor and API; the dashboard section waits for the UI overhaul (planned)).
 - **P2.6 (002a):** PR reviewer bot, reviewer-fix and auto-merge (needs 015 from phase 4 for the checklist; may slip to after P4.1).
 
 ### Phase 3: measure
