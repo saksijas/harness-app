@@ -357,13 +357,14 @@ def test_secrets_for_github_issues(tmp_path, monkeypatch, caplog):
             for c in posted
             for v in planted.leaks(c)
         ]
+        # The issues API answers (recorded in w.api_texts, scanned below).
+        for path in ("/api/github-issues", "/api/github-issues/issues"):
+            assert w.api("GET", path).status_code == 200, path
+        issues_answer = w.api("GET", "/api/github-issues/issues").json()
+        assert [i["number"] for i in issues_answer] == [7]
         surfaces, problems = daemon_problems(w, planted, caplog)
         cw, cw_problems = check_worker_problems(w, planted)
         assert leaks + problems + cw_problems == []
-        # TODO(P2b Task 9): when the GitHub issues API routes
-        # (sb/web/github_issues_api.py) have merged, GET each of them here:
-        # `daemon_problems` reads every /api/tasks* answer already, but not
-        # the issues list, its ops or its status.
         w.record(
             "1 a GitHub-issue task: no secret reaches a worker, the database,"
             " the log, an API answer or a posted comment",
