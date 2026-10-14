@@ -254,6 +254,48 @@ sandbox:
 #   started_state: In Progress
 #   review_state: In Review
 
+# --- GitHub issues intake (Phase 2b) ------------------------------------------
+# Labelled GitHub issues become deliveries (the M4 pipeline above), like
+# Linear's. Off by default. It needs the daemon's gh login (gh_config_dir,
+# written by `switchboard github login`) and, per repo, `github_issues: true`
+# plus `github: owner/name` (repos.yaml). Switchboard only reads issues and
+# posts comments; it never closes, edits or labels one. Every key below shows
+# its default: uncomment `github_issues:` and the keys you change.
+# github_issues:
+#   enabled: false
+#   # The opt-in label (case-insensitive). An open issue that carries it and is
+#   # assigned to the operator is picked up.
+#   label: switchboard
+#   # The GitHub login that must be assigned and must have added the label.
+#   # Default: the login the daemon's gh is signed in as.
+#   operator_login: null
+#   # Seconds between polls. 15..3600. Errors back off; a rate limit waits.
+#   poll_seconds: 60
+#   # Start planning by itself (planning is read-only; the plan gate always
+#   # asks). false: every picked-up issue waits for Start.
+#   auto_start: true
+#   # Auto-start only when the operator added the label (read from the issue's
+#   # events; unclear history waits for Start). false is weaker: anyone who can
+#   # label an issue starts planning.
+#   require_own_label: true
+#   # Open GitHub deliveries at a time; further issues wait for a slot. 1..20.
+#   max_open: 3
+#   # Newest comments copied into the brief (the body always is). 0..100.
+#   max_comments: 30
+#   # Whose comments reach the brief: collaborators (owner, member,
+#   # collaborator) or all. Public repos: leave it on collaborators.
+#   comments_from: collaborators
+#   # Post a comment at plan approved, at PR opened and when a delivery stops.
+#   # false: Switchboard writes nothing to GitHub.
+#   write_back: true
+#   # The PR body says `Closes #N`, so merging closes the issue. false (or a
+#   # draft review did not approve): `Refs #N`, the issue stays open.
+#   close_via_pr: true
+#   # Caps in characters: the issue body, one comment, the whole brief.
+#   body_cap_chars: 20000
+#   comment_cap_chars: 4000
+#   brief_cap_chars: 30000
+
 # --- Stack reviews (M4b) ------------------------------------------------------
 # Read-only review of an existing stack of GitHub PRs (README, "Stack review
 # (M4b)"). Nothing to turn on: it uses the daemon's gh login and a registered

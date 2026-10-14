@@ -147,6 +147,11 @@ repos: []
 #     # its id). Use it when two repos share a team; a repo whose project
 #     # matches wins over one with linear_team only.
 #     linear_project: Switchboard
+#     # --- GitHub issues intake (Phase 2b) -----------------------------------
+#     # Poll this repo's GitHub issues (needs `github: owner/name` above, and
+#     # github_issues.enabled plus gh_config_dir in switchboard.yaml). false (the
+#     # default): this repo never gets GitHub issue work, whatever the label.
+#     github_issues: true
 #     # --- Hooks (M4R) -------------------------------------------------------
 #     # Operator hooks at fixed points of a delivery. Only this file (and
 #     # switchboard.yaml's hooks.events) can define them: a repo file, an

@@ -9,6 +9,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
+   - [4b. GitHub issues](#4b-github-issues)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
@@ -24,7 +25,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 
 ## 1. What Switchboard is
 
-Switchboard runs Claude and Codex coding agents for one operator, from a phone. You describe work in Telegram, the web dashboard or a Linear issue. Switchboard plans it, waits for your approval and builds it in an isolated git worktree. Then it runs the repo's checks in a sandbox, has a second agent review the result and opens **exactly one** pull request. You merge it.
+Switchboard runs Claude and Codex coding agents for one operator, from a phone. You describe work in Telegram, the web dashboard, a Linear issue or a GitHub issue. Switchboard plans it, waits for your approval and builds it in an isolated git worktree. Then it runs the repo's checks in a sandbox, has a second agent review the result and opens **exactly one** pull request. You merge it.
 
 Three ideas carry the whole design:
 
@@ -68,7 +69,7 @@ Three ideas carry the whole design:
 | **Runtimes** | Start and steer agents: Claude through the Claude Agent SDK, Codex through its app-server protocol. Each run gets a fixed tool profile, its own sandbox and its own account. | `runtimes/` |
 | **Orchestrator** | One agent you can talk to. It drafts tasks, answers *routine* questions and escalates everything else to you. It uses a closed list of tools and never edits code. | `orchestrator/` |
 | **Channels** | Telegram (bot with buttons) and the dashboard (an installable PWA, served only through `tailscale serve`). | `channels/`, `web/`, `web-ui/` |
-| **Intake** | Linear issues with the `switchboard` label become deliveries. Switchboard writes back to the issue: comments and state changes that only ever move forward. | `linear/` |
+| **Intake** | Linear issues with the `switchboard` label become deliveries. Switchboard writes back to the issue: comments and state changes that only ever move forward. GitHub issues with the label, assigned to you, work the same way (comments only, [section 4b](#4b-github-issues)). | `linear/`, `github_issues/` |
 | **Security** | Egress proxy and namespaces, MCP pins, tool profiles, the exfiltration scan, the git hardening and the Rule-of-Two evaluator. | `egress/`, `security/`, `deploy/` |
 | **Doctor** | `switchboard doctor` checks the whole install and prints PASS / WARN / FAIL lines, each with its fix. | `doctor.py` |
 
@@ -216,6 +217,69 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 | `merge_next_enabled` | true | merged docs PR drafts its plans |
 
 The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
+
+---
+
+## 4b. GitHub issues
+
+You can hand Switchboard work by labelling a GitHub issue. It then runs the same delivery as any other request (a plan you approve, a build, checks, a review, one pull request). This is off until you turn it on, and it works only in repos you list for it.
+
+**What is picked up.** An open issue that carries the label (`switchboard`) **and** is assigned to you, in a repo with `github_issues: true`. Pull requests are ignored. Switchboard checks GitHub every minute (`poll_seconds`).
+
+**Who labelled it matters.** Switchboard looks at the issue's history to see who added the label. If it was you, planning starts by itself (planning only reads; the plan gate still asks you before anything is built). If someone else added it, or the history is unclear, the issue waits with a notice and a Start button. This is the guard for public repos, where anyone might label an issue. You can turn the guard off (`require_own_label: false`), at the cost of letting any labeller start planning.
+
+**Naming an issue by hand.** `owner/repo#12`, a repo alias like `app#12`, or the issue link, from the dashboard's API or in chat ("deliver app#12"). In chat it works only while Switchboard is answering your own message.
+
+**What the agents see.** Everything in an issue is written by someone else, so the agents get it only inside a clearly marked "untrusted data" block, as information and never as orders.
+- Hidden HTML comments (a known trick for slipping in instructions) are removed, and the brief says so.
+- Anything that looks like the block's own edge marker is defused.
+- The body, each comment and the whole brief have size caps.
+- Only the newest 30 comments are included, and by default only from the repo's owner, members and collaborators (`comments_from`). The brief notes how many were left out.
+- The orchestrator and Telegram see only the label `GitHub issue owner/repo#12`, never the issue's own title. The dashboard and the GitHub issues API show the issue's cleaned title, and the dashboard shows the captured text as plain text, not as formatted markup.
+
+**Provenance.** The task remembers which issue it came from, who labelled it and when. An edit, a close or an unlabel after the brief was captured never changes a running delivery; it shows as a note on the task.
+
+**What Switchboard says back.** Switchboard posts comments on the issue, and nothing else: it never closes, edits or labels an issue.
+
+| When | The comment |
+| --- | --- |
+| the plan is approved | the plan summary and the acceptance criteria |
+| the PR is opened | the PR link, and whether merging will close the issue |
+| the delivery stops before a PR (after the first comment) | one line saying no PR will follow |
+
+Each comment is posted **exactly once**, even if the connection drops mid-post or the daemon restarts: the comment carries a hidden tag, and before posting again Switchboard looks for it. If GitHub stays down, a comment is tried 6 times in all (about half an hour) and then waits for you to retry it. A delivery never waits on GitHub: it finishes and opens its PR anyway, and the comments follow. A rate limit pauses polling until it lifts (15 minutes when GitHub does not say). A rejected `gh` login (`gh` is GitHub's own command-line tool, which Switchboard signs in through) pauses everything with one notice until you sign in again.
+
+**Closing the issue.** The PR description gets one line that Switchboard itself writes: `Closes #12`. Merging the PR then closes the issue (GitHub does this only for a merge into the default branch, and the "PR opened" comment tells you when it will not). A draft that review did not approve gets `Refs #12`, which links the issue but leaves it open. `close_via_pr: false` does the same for every PR.
+
+**The freeze for every delivery.** (The "freeze" is the check Switchboard runs on the finished branch just before it makes the PR.) Agents must not be able to close issues by accident or on purpose. Words like `closes`, `fixes` or `resolves` followed by an issue are broken in anything an agent writes into a PR description or comment. Before the PR is made, Switchboard also reads every commit message of the branch. If any would close **any** issue, including the delivery's own, the branch is sent back to the builder to reword (the refusal is called `github_refs`). This applies to every delivery, not only ones that began as an issue. If the branch has more than 1,000 commits, Switchboard refuses to guess and asks you to squash them first (squashing merges many commits into a few).
+
+**Settings** (`github_issues:` in the config; per repo `github_issues: true`; code in `switchboard/src/switchboard/config.py`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | false | the intake runs |
+| `label` | `switchboard` | the label that opts an issue in |
+| `operator_login` | the daemon's gh login | who must be assigned and must have added the label |
+| `poll_seconds` | 60 | how often GitHub is checked (15 to 3600) |
+| `auto_start` | true | start planning without a tap |
+| `require_own_label` | true | start by itself only when you added the label |
+| `max_open` | 3 | open GitHub deliveries at once (1 to 20) |
+| `max_comments` | 30 | newest comments in the brief (0 to 100) |
+| `comments_from` | `collaborators` | `collaborators` or `all` |
+| `write_back` | true | post the comments above |
+| `close_via_pr` | true | write `Closes #N` in the PR |
+| `body_cap_chars` | 20000 | cap on the issue body |
+| `comment_cap_chars` | 4000 | cap on one comment |
+| `brief_cap_chars` | 30000 | cap on the whole brief |
+
+**Where to find it.**
+- CLI: `switchboard github login` (once, as the daemon's user), `switchboard github issues status`.
+- `switchboard doctor`: the `github issues` lines, each with a fix when something is wrong.
+- API: `/api/github-issues` (status, the issues seen, Start, a manual pick, poll now, retry a comment).
+- Orchestrator tool: `deliver_github_issue`.
+<!-- P2b Task 10: dashboard section -->
+
+The code is in `switchboard/src/switchboard/github_issues/`. Plan: [Phase 2b plan](docs/superpowers/plans/2026-10-14-switchboard-p2b-github-issues.md); [execution record](docs/superpowers/plans/2026-10-14-switchboard-p2b-github-issues-execution.md). The live checks are item L-P2b in the [follow-ups](docs/superpowers/followups/README.md).
 
 ---
 
@@ -440,6 +504,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
+| **Phase 2b GitHub issues** | a labelled GitHub issue assigned to you becomes a delivery; the labeller is checked; the brief is fenced and cleaned; exactly-once comments back; the PR closes the issue on merge; every delivery's commit messages are refused if they close any issue | PR #TBD |
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).
@@ -458,7 +523,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
 - **Live checks are yours to run.** Each milestone ends with a live checklist that needs a real server, root and real accounts: M4S L1–L28 and M4R L1–L13, among others. Nothing in them has been run yet. The deploy README lists them.
 - **Laptop mode is best effort.** Full isolation needs server mode.
-- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, private evals, an improvement lane, GitHub Issues intake, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
+- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, private evals, an improvement lane, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
 - **Outside signals:** the [research radar](docs/superpowers/research/README.md) tracks them, for example a comparison with OpenAI's Symphony in PR #25.
 
 ---
