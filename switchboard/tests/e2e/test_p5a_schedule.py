@@ -285,12 +285,58 @@ def test_scout_start_goes_through_the_shared_gate(tmp_path, monkeypatch):
         w.stop()
 
 
-def test_default_config_registers_the_improve_jobs(tmp_path, monkeypatch):
+def test_default_config_registers_the_improve_jobs():
+    """The real default (`ImproveSettings()`), not a world's override: if the
+    default flips to disabled, no improvement job is registered."""
+    from types import SimpleNamespace
+
+    from switchboard.config import ImproveSettings
+    from switchboard.jobs.runner import JobRunner
+
+    settings = ImproveSettings()
+    assert settings.enabled is True
+    config = SimpleNamespace(settings=SimpleNamespace(improve=settings))
+    runner = JobRunner(None)
+    schedule.ImproveJobs(None, None, config).register(runner)
+    assert set(runner._jobs) == {
+        "improve_miner", "improve_scout", "improve_ux", "improve_bucket",
+    }  # fmt: skip
+
+
+def test_a_job_already_running_is_not_started_again(tmp_path, monkeypatch):
+    import asyncio
+
+    from tests.e2e.p5a_harness import FakeCapturer
+
+    class Blocking(FakeCapturer):
+        def __init__(self):
+            super().__init__()
+            self.release = asyncio.Event()
+
+        async def capture(self, routes, sizes, out_dir):
+            await self.release.wait()
+            return await super().capture(routes, sizes, out_dir)
+
     w = ImproveWorld(tmp_path, monkeypatch)
     w.start()
     try:
-        names = w.improve_job_names
-        want = {"improve_miner", "improve_scout", "improve_ux", "improve_bucket"}
-        assert want <= names
+        job = w.improve_jobs["improve_ux"]
+        w.app.state.improve_jobs.capturer = blocker = w.call(Blocking)
+
+        async def both():
+            first = asyncio.create_task(job.run(w.core, w.clock()))
+            for _ in range(5):
+                await asyncio.sleep(0)  # the first is inside capture()
+            await job.run(w.core, w.clock())  # returns at once
+            assert not first.done()
+            blocker.release.set()
+            await first
+
+        w.call(both)
+        assert len(blocker.calls) == 1
+        w.call(job.run, w.core, w.clock())  # finished: free to run again
+        w.record("8 a job in flight is not started a second time",
+                 captures=len(blocker.calls))  # fmt: skip
+        write_world_artifact(w, ARTIFACT, "overlap")
     finally:
         w.stop()

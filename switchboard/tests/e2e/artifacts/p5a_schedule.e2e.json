@@ -26,6 +26,12 @@
         "step": "6 a lost account writes nothing"
       }
     ],
+    "overlap": [
+      {
+        "captures": 1,
+        "step": "8 a job in flight is not started a second time"
+      }
+    ],
     "recovery": [
       {
         "states": {

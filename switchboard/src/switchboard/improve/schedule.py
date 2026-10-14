@@ -22,7 +22,6 @@ completion; the runner's own `last_run` stamp only paces the checks.
 `starting` goes back to `new`.
 """
 
-import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -111,6 +110,7 @@ class ImproveJobs:
 
     def __init__(self, core: Core, engine: Any, config: Any) -> None:
         self.core, self.engine, self.config = core, engine, config
+        self._running: set[str] = set()
         self.label_client: Any = ModelClient(core, config)
         self.ux_judge: Any = UnwiredUxJudge()
         self.capturer: Any = None  # ux.NodeCapturer when None
@@ -131,7 +131,23 @@ class ImproveJobs:
             ("improve_ux", CHECK_EVERY, self.run_ux),
             ("improve_bucket", BUCKET_EVERY, self.run_bucket),
         ):
-            runner.register(Job(name, every, run))
+            runner.register(Job(name, every, self._guarded(name, run)))
+
+    def _guarded(self, name: str, run: Callable[..., Any]) -> Callable[..., Any]:
+        """One run of a job at a time, however it is called (the runner's tick,
+        a direct call): a call that finds its name running returns at once."""
+
+        async def guarded(core: Core, now: datetime) -> None:
+            if name in self._running:
+                log.debug("%s is still running; skipped", name)
+                return
+            self._running.add(name)
+            try:
+                await run(core, now)
+            finally:
+                self._running.discard(name)
+
+        return guarded
 
     # --- Miner ---------------------------------------------------------------
 
@@ -140,7 +156,9 @@ class ImproveJobs:
         # Each step on its own: one failure never skips the rest.
         if due(core, "miner", s.miner_every_days, now):
             try:
-                await self._mine(core, now)
+                await miner.run_miner(
+                    core, self.config.settings, self.miner_roots(), now=now
+                )
                 _mark_done(core, "miner", now)
             except Exception:
                 log.exception("improve miner: mining failed")
@@ -154,24 +172,6 @@ class ImproveJobs:
             proposals.weekly_digest(core)
         except Exception:
             log.exception("improve miner: weekly digest failed")
-
-    async def _mine(self, core: Core, now: datetime) -> None:
-        """`miner.run_miner` with its two blocking file steps (walking the
-        transcripts, writing the report) off the event loop; the database
-        writes stay on it."""
-        settings = self.config.settings
-        since = now - timedelta(days=settings.improve.transcript_days)
-        report = await asyncio.to_thread(
-            miner.mine, self.miner_roots(), since=since, prices=miner.price
-        )
-        created = miner.store_findings(core, report, now=now)
-        path = await asyncio.to_thread(
-            miner.write_report, Path(settings.db_path).parent, report, now=now
-        )
-        core.record_event(
-            "improve", "miner", "improve.mined", sessions=report.sessions,
-            patterns=len(report.patterns), created=created, report=path.name,
-        )  # fmt: skip
 
     # --- Scout ---------------------------------------------------------------
 
@@ -188,7 +188,7 @@ class ImproveJobs:
         )
         ok, why = may_spend(core, s, account, SCOUT_EST_USD, now=now)
         if not ok:
-            log.info("scout: skipped, %s", why)
+            log.debug("scout: skipped, %s", why)
             return
         task_id = await scout.run_scout(
             core, self.engine, self.config.settings, now=now, account=account

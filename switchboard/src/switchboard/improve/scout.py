@@ -253,16 +253,16 @@ async def run_scout(
         return None
     remaining = cfg.max_usd_per_week - store.week_spend(core.conn, store.week_of(now))
     if remaining <= 0:
-        log.info("scout: skipped, weekly cap")
+        log.debug("scout: skipped, weekly cap")
         return None
     config = engine.config
     if spare_quota.delivery_waiting(core) or not config.repos:
-        log.info("scout: skipped, a delivery waits or no repo")
+        log.debug("scout: skipped, a delivery waits or no repo")
         return None
     from switchboard.core import capacity
 
     if not capacity.has_global_slot(core, settings.max_concurrent_runs):
-        log.info("scout: skipped, no run slot")
+        log.debug("scout: skipped, no run slot")
         return None
     persona = _scout_persona(core)
     if account is None:
@@ -270,7 +270,7 @@ async def run_scout(
             core, now, "claude", settings.usage_skip_percent
         )
     if persona is None or account is None:
-        log.info("scout: skipped, no scout persona or no open account")
+        log.debug("scout: skipped, no scout persona or no open account")
         return None
     task = core.create_task(
         "Scout: new tools and ideas",
