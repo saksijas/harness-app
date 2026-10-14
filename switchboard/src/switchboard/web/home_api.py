@@ -154,8 +154,13 @@ def _shelves(core: Core, task_id: str | None = None) -> dict[str, _Shelf]:
 # The children that are not top-level tasks: every read-only helper's task, and
 # an implement draft until the operator starts it (or after it was dismissed).
 HELPER_CHILD_SQL = (
-    "SELECT child_task_id FROM helper_requests WHERE child_task_id IS NOT NULL"
-    " AND (kind != 'implement' OR state IN ('proposed', 'dismissed', 'refused'))"
+    "SELECT h.child_task_id FROM helper_requests h"
+    " LEFT JOIN tasks t ON t.id = h.child_task_id"
+    " WHERE h.child_task_id IS NOT NULL"
+    " AND (h.kind != 'implement' OR h.state IN ('dismissed', 'refused')"
+    # P2c final fix: keyed on the draft task's own status, so a draft started
+    # from its own page (the request still `proposed`) is a normal task.
+    "      OR t.status IN ('draft', 'cancelled'))"
 )
 
 

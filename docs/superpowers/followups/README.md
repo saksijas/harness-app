@@ -940,10 +940,20 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ### 027 — Phase 2c leftovers
 
-**Status:** idea (placeholder). **Size:** S each. **Added:** 2026-10-14, from the Phase 2c build. The final review fills in the list. Known so far:
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2c build and its final review. Open items:
 
 - A helper's state changes have no live dashboard event; the task page shows them on its next refresh.
 - The dashboard's Start on an `implement` proposal is covered by pytest only, with no browser flow.
+- An approved `implement` delivery cannot use helpers itself (the request is refused as `nested`).
+- Lent slots also count a test helper's parent and a parent whose request is still `requested`, so a few more runs than expected may start while those wait.
+- `helper_children` runs one `helper_of` query per child, so the Home and Tasks scan grows with history; make it one joined query.
+- Closed helper children still count toward the Tasks list's `DONE_MAX`, and the done count can differ from the shown rows for orphan helper rows.
+- Task 2: the unconditional `_set_run_status_tx` in `_helper_back_tx` relies on its caller's transaction check; an outcome delivered after commit is lost if `_deliver` fails; the `RunClosed`/`CancelledError` block is duplicated in `codex.py` and `claude.py`.
+- Task 3: `_helper_early` entries leak when `try_start` returns early (harmless); Codex file-change approvals are not checked against the helper rule in `_decide`; a restarted child with no session loses its brief; lent slots can be taken by an unrelated queued task.
+- Task 4: `recover_tests` skips `rmtree` when `release_worktree` raises (a disk leak) and lacks the `_TASK_ID` guard; the tail and cap edge when the summary alone fills the cap; a tick cannot cancel running checks.
+- Task 5: the dismiss cancel-failure path is untested; the per-proposal lock map is never pruned; a closed parent with a finished run keeps its proposal.
+- Task 6: enforcement of helper budgets happens only on the daemon tick.
+- Task 7: Start is covered by pytest only; no live event for helper state.
 
 **Done looks like.** Each bullet is fixed or dropped with a reason, with an E2E scenario where it changes behaviour.
 

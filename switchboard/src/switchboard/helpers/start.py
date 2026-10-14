@@ -112,7 +112,11 @@ async def dispatch(manager: Any, helper_id: str) -> None:
         # Fix round 1: nothing may leave the parent waiting on a request.
         log.exception("dispatching helper %s failed", helper_id)
         try:
-            if not await end(manager, helper_id, "refused", reason="start_failed"):
+            # P2c final fix: past `running` the only way out is `failed`
+            cur = store.get(manager.core.conn, helper_id)
+            running = cur is not None and cur.state == "running"
+            ended = "failed" if running else "refused"
+            if not await end(manager, helper_id, ended, reason="start_failed"):
                 await _tell(manager, helper_id)  # it ended before the error
         except Exception:
             log.exception("answering helper %s failed", helper_id)

@@ -401,6 +401,18 @@ def test_helper_children_leave_top_level_lists(tmp_path, monkeypatch):
             on_home=True,
             helper_of=None,
         )
+
+        # P2c final fix: a draft started from its OWN task page (the request
+        # still `proposed`) also shows on Home's Moving list.
+        w.request(parent["id"], "implement", "do a second thing")
+        second = w.helpers()[-1]
+        assert second["state"] == "proposed"
+        assert second["child_task_id"] not in [t["id"] for t in lists()[0]["moving"]]
+        own = w.api("POST", f"/api/tasks/{second['child_task_id']}/start-delivery")
+        assert own.status_code in (200, 201, 202), own.text
+        w.settle()
+        home, rows = lists()
+        assert second["child_task_id"] in [t["id"] for t in home["moving"]]
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "lists")

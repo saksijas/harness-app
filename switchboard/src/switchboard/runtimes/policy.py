@@ -215,6 +215,9 @@ DENY_HELPER_EDIT = "this is a helper agent: it writes no files; answer in your m
 DENY_HELPER_BASH = (
     "this is a helper agent: only read-only commands run; this one may write"
 )
+DENY_HELPER_TOOL = (
+    "this is a helper agent: it may only read; this tool is not available to it"
+)
 # end P2c Task 3
 DENY_EDIT = (
     "this is a read-only role: it may only write files under "
@@ -619,6 +622,8 @@ def _decide(
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
+    if helper and tool_name == "AskUserQuestion":
+        return Decision("deny", DENY_HELPER_TOOL)  # P2c final fix: no one to ask
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
     # M4S Task 5: the web tools are off for every role (spec §4), before any
@@ -661,6 +666,12 @@ def _decide(
         ):
             return Decision("allow")
         return Decision("deny", DENY_HELPER_BASH)
+    # P2c final fix: deny by default. A helper's pinned repo MCP tools (and any
+    # other tool) are denied, so no operator tap or grant can allow them.
+    if helper:
+        if tool_name in READ_TOOLS and is_auto_allowed(tool_name, tool_input, cwd, ()):
+            return Decision("allow")
+        return Decision("deny", DENY_HELPER_TOOL)
     # end P2c Task 3
     if capability == "build":
         ok = is_auto_allowed(tool_name, tool_input, cwd, commands)
