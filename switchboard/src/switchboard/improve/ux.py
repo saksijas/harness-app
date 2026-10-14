@@ -39,10 +39,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from switchboard.config import ImproveSettings
-from switchboard.core import account_state
 from switchboard.core.service import Core
 from switchboard.improve import store
-from switchboard.jobs.spare_quota import delivery_waiting, window_open
+from switchboard.improve.spare import estimate_usd, spare_reason
 from switchboard.workflow.prompting import fence
 
 log = logging.getLogger(__name__)
@@ -255,37 +254,6 @@ def _axe_findings(core: Core, capture: Capture, now: datetime) -> int:
     return made
 
 
-def _spare_reason(
-    core: Core, settings: ImproveSettings, judge: UxJudge, now: datetime, est: float
-) -> str | None:
-    """Why the model step may not run now, or None when it may."""
-    alias = judge.account()
-    if alias is None:
-        return "no account"
-    weekly = next(
-        (w for w in account_state.get_state(core, alias).usage if w.kind == "weekly"),
-        None,
-    )
-    age = account_state.window_age(core, alias, "weekly", now)
-    if weekly is None or not window_open(
-        now, weekly.resets_at, weekly.used_percent, age
-    ):
-        return "no spare quota"
-    if delivery_waiting(core):
-        return "delivery waiting"
-    spent = store.week_spend(core.conn, store.week_of(now))
-    if spent + est > settings.max_usd_per_week:
-        return "weekly cap"
-    return None
-
-
-def _estimate_usd(prompt: str, images: int) -> float:
-    """A rough cost of one call, for the cap check and for a call that comes
-    back without usage: ~4 characters a token at $3 per million in, about
-    1,600 tokens an image, 2,000 tokens out at $15 per million."""
-    return (len(prompt) / 4 + images * 1600) * 3e-6 + 2000 * 15e-6
-
-
 def _prompt(capture: Capture) -> str:
     severe = [v for v in capture.violations if v.impact in SEVERE]
     axe = (
@@ -346,8 +314,8 @@ async def run_ux(
             return 0
         made = _axe_findings(core, capture, now)
         prompt = _prompt(capture)
-        est = _estimate_usd(prompt, len(capture.shots))
-        skip = _spare_reason(core, settings, judge, now, est)
+        est = estimate_usd(prompt, len(capture.shots))
+        skip = spare_reason(core, settings, judge.account(), now, est)
         if skip is None and not capture.shots:
             skip = "no screenshots"
         if skip is not None:

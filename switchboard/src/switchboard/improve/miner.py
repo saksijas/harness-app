@@ -26,6 +26,7 @@ the result is cut to 300 characters. Raw transcript text never leaves this
 module.
 """
 
+import asyncio
 import hashlib
 import json
 import re
@@ -761,7 +762,7 @@ class MinerRun:
     path: Path
 
 
-def run_miner(
+async def run_miner(
     core: Any,
     settings: Any,
     roots: list[Path],
@@ -770,11 +771,15 @@ def run_miner(
     prices: Prices = price,
 ) -> MinerRun:
     """One Miner pass (the weekly job): mine the last `transcript_days`, store
-    findings, write `<state_dir>/improve/miner-<date>.md`, record an event."""
+    findings, write `<state_dir>/improve/miner-<date>.md`, record an event.
+    The two blocking file steps (walking the transcripts, writing the report)
+    run in a thread; the database writes stay on the caller's loop."""
     since = now - timedelta(days=settings.improve.transcript_days)
-    report = mine(roots, since=since, prices=prices)
+    report = await asyncio.to_thread(mine, roots, since=since, prices=prices)
     created = store_findings(core, report, now=now)
-    path = write_report(Path(settings.db_path).parent, report, now=now)
+    path = await asyncio.to_thread(
+        write_report, Path(settings.db_path).parent, report, now=now
+    )
     core.record_event(
         "improve", "miner", "improve.mined", sessions=report.sessions,
         patterns=len(report.patterns), created=created, report=path.name,

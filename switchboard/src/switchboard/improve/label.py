@@ -31,10 +31,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from switchboard.config import ImproveSettings
-from switchboard.core.model_call import ModelResult
+from switchboard.core.model_call import ModelResult, NoAccount
 from switchboard.core.service import Core
 from switchboard.improve import store
-from switchboard.improve.ux import _estimate_usd, _spare_reason
+from switchboard.improve.spare import estimate_usd, spare_reason
 from switchboard.workflow.prompting import fence
 
 log = logging.getLogger(__name__)
@@ -135,10 +135,11 @@ async def label_new(
     if not rows:
         return 0
     prompt = _prompt(rows)
-    est = _estimate_usd(prompt, 0)
-    if client.account() is None:
+    est = estimate_usd(prompt, 0)
+    alias = client.account()
+    if alias is None:
         return 0  # waits, writes nothing
-    skip = _spare_reason(core, settings, client, now, est)  # type: ignore[arg-type]
+    skip = spare_reason(core, settings, alias, now, est)
     if skip is not None:
         core.set_kv(LAST_KEY, f"skipped: {skip}")
         return 0
@@ -146,6 +147,11 @@ async def label_new(
         result = await client.ask(
             prompt, system=SYSTEM, model=settings.label_model, max_tokens=MAX_TOKENS
         )
+    # P5a Task 9: the account was lost between the gate and the call: the
+    # call never started, so nothing is billed or written.
+    except NoAccount:
+        return 0
+    # end P5a Task 9
     except Exception as exc:
         log.warning("label call failed: %s", type(exc).__name__)
         with core.tx():  # the call may have been billed

@@ -520,6 +520,13 @@ def build(
     job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
     # end P2 Task 7
 
+    # P5a Task 9: the improvement jobs (miner, scout, ux, bucket list).
+    from switchboard.improve.schedule import ImproveJobs
+
+    improve_jobs = ImproveJobs(core, engine, config)
+    improve_jobs.register(job_runner)
+    # end P5a Task 9
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
@@ -593,6 +600,14 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # P5a Task 9 (ruling R10): findings a crash left `starting`.
+        try:
+            from switchboard.improve.schedule import recover_starting
+
+            recover_starting(core)
+        except Exception:
+            log.exception("resetting starting improvement findings failed")
+        # end P5a Task 9
         # P1 Task 2: closed tasks' leftover worktrees and port blocks.
         try:
             await workspace_sweep.sweep_closed_workspaces(
@@ -701,6 +716,9 @@ def build(
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner
     # end P1 Task 7
+    # P5a Task 9
+    app.state.improve_jobs = improve_jobs
+    # end P5a Task 9
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)

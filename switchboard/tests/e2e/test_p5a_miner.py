@@ -368,8 +368,8 @@ def test_miner_redacts_and_never_sends_raw(tmp_path, monkeypatch):
             for _ in range(3):
                 s.bash(cmd, error=f"Exit code 1\nbad credentials {CANARY} in {home}")
             _write(w, sid, s.events)
-        run = miner.run_miner(w.core, w.config.settings, [w.transcripts_dir],
-                              now=w.clock())  # fmt: skip
+        run = w.call(miner.run_miner, w.core, w.config.settings, [w.transcripts_dir],
+                     now=w.clock())  # fmt: skip
         types = sorted({p.type for p in run.report.patterns})
         assert types == [
             "error_class", "first_read", "repeated_sequence", "retry_loop"]  # fmt: skip
