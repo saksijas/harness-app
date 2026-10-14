@@ -645,6 +645,9 @@ export const usePrWatchAction = () => {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: prWatchKeys.all });
       void client.invalidateQueries({ queryKey: keys.tasks });
+      // P2e Task 8 fix round 1: Home's Ready and the Tasks list show the watch too
+      void client.invalidateQueries({ queryKey: keys.home });
+      void client.invalidateQueries({ queryKey: keys.taskList });
     },
   });
 };

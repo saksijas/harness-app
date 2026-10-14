@@ -118,8 +118,15 @@ class RuntimeCallbacks(Protocol):
 
     async def session_started(self, run_id: str, session_id: str) -> None: ...
     async def message(self, run_id: str, text: str) -> None: ...
+    # P2e Task 8 fix round 1: `tool_id` is the runtime's own id for the call
+    # (Claude ToolUseBlock.id, Codex item id), so a later
+    # `run.runtime.tool_result` event can name the row it belongs to.
     async def tool_use(
-        self, run_id: str, tool: str, tool_input: dict[str, Any]
+        self,
+        run_id: str,
+        tool: str,
+        tool_input: dict[str, Any],
+        tool_id: str | None = None,
     ) -> None:
         """The agent called a tool (before any permission decision)."""
         ...

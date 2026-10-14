@@ -1,7 +1,7 @@
 // repolish Task 10
 import { useState } from "react";
 import type { ApiEvent } from "../api/types";
-import { groupSteps } from "../lib/steps";
+import { failedToolIds, groupSteps, stepFailed } from "../lib/steps";
 import { NamedIcon, type IconName } from "./icons";
 
 const KEY = "sb.rawLog";
@@ -29,7 +29,7 @@ function text(e: ApiEvent): string {
   return s.text;
 }
 
-function Single({ e, live }: { e: ApiEvent; live: boolean }) {
+function Single({ e, live, failed }: { e: ApiEvent; live: boolean; failed?: boolean }) {
   if (!e.step) {
     return (
       // repolish final fix (B-M3): plain words; the kind stays in the raw log
@@ -42,9 +42,11 @@ function Single({ e, live }: { e: ApiEvent; live: boolean }) {
   }
   const k = e.step.kind;
   return (
-    <li className={`tl tl-${k}${live ? " tl-live" : ""}`}>
+    <li className={`tl tl-${k}${live ? " tl-live" : ""}${failed ? " tl-failed-step tone-danger" : ""}`}>
       <NamedIcon name={(live ? "spinner" : e.step.icon) as IconName} />
       {k === "narration" ? <strong>{text(e)}</strong> : <span>{text(e)}</span>}
+      {/* P2e Task 8 fix round 1: a lone failure says so in words, not only in colour */}
+      {failed && <span className="tl-failed"> · failed</span>}
     </li>
   );
 }
@@ -65,6 +67,7 @@ export function Timeline({
   const [raw, setRaw] = useState(() => readRaw() || !!rawDefault);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const { entries, hidden } = groupSteps(events, { live });
+  const failedIds = failedToolIds(events);
   const toggleRaw = () => {
     setRaw(!raw);
     writeRaw(!raw);
@@ -88,7 +91,7 @@ export function Timeline({
         <ol className="tl-list" aria-label={label} /* repolish Task 11 */>
           {entries.map((en, i) => {
             const isLast = i === entries.length - 1;
-            if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} />;
+            if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} failed={stepFailed(en.event, failedIds)} />;
             const key = en.events[0]!.id;
             const expanded = open.has(key);
             return (
@@ -117,7 +120,7 @@ export function Timeline({
                 {expanded && (
                   <ol>
                     {en.events.map((e) => (
-                      <Single key={e.id} e={e} live={false} />
+                      <Single key={e.id} e={e} live={false} failed={stepFailed(e, failedIds)} />
                     ))}
                   </ol>
                 )}

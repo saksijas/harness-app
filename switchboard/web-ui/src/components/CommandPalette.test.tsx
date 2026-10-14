@@ -265,12 +265,57 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     expect(options.map((o) => o.textContent)).toEqual(["Invoice export", "Back"]);
     const success = vi.spyOn(toast, "success").mockReturnValue("t");
     await user.click(options[0]!);
+    // R10: choosing the task only asks; nothing is sent until Approve
+    expect(await within(dialog).findByText("Approve plan of Invoice export?")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await user.click(within(dialog).getByRole("option", { name: "Approve" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       answer: { action: "approve", plan_output_id: "po_1" },
     }));
     expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/questions/q_g/answer");
     await waitFor(() => expect(success).toHaveBeenCalled());
     expect(String(success.mock.calls[0]?.[0])).toMatch(/Invoice export/);
+  });
+
+  it("Enter, Enter never approves: the confirm step starts on Cancel", async () => {
+    mockMatchMedia(true);
+    const user = userEvent.setup();
+    const { calls } = renderApp(<App />, {
+      ...world(),
+      routes: {
+        "GET /api/tasks/t_gate": () => json(gateDetail()),
+        "POST /api/questions/q_g/answer": () => json({}),
+      },
+    });
+    await screen.findByRole("navigation", { name: "Main" });
+    const dialog = await open(user);
+    await user.click(within(dialog).getByRole("option", { name: /Approve plan of…/ }));
+    await within(dialog).findByRole("option", { name: "Invoice export" });
+    await user.click(within(dialog).getByRole("combobox")); // keys go to the search box, as when typing
+    await user.keyboard("{Enter}"); // picks the task
+    const cancel = await within(dialog).findByRole("option", { name: "Cancel" });
+    expect(cancel).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getAllByRole("option").map((o) => o.textContent)).toEqual(["Cancel", "Approve"]);
+    await user.keyboard("{Enter}"); // the second Enter: Cancel
+    expect(await within(dialog).findByRole("option", { name: "Invoice export" })).toBeInTheDocument(); // back to the list
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it.each([
+    ["/", "/api/home"],
+    ["/tasks", "/api/task-list"],
+  ])("stopping a watch from %s refetches %s, so the watch leaves the page", async (route, path) => {
+    mockMatchMedia(true);
+    const user = userEvent.setup();
+    const { calls } = renderApp(<App />, { ...world(), route, routes: { "POST /api/pr-watches/w_1/stop": () => json({}) } });
+    await screen.findByRole("navigation", { name: "Main" });
+    const dialog = await open(user);
+    const reads = () => calls.filter((c) => c.path === path).length;
+    await waitFor(() => expect(reads()).toBeGreaterThan(0));
+    const before = reads();
+    vi.spyOn(toast, "success").mockReturnValue("t");
+    await user.click(await within(dialog).findByRole("option", { name: /Stop watching #412/ }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
   it("Approve plan of… is absent when no task waits at the gate", async () => {
@@ -294,6 +339,7 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     const success = vi.spyOn(toast, "success").mockReturnValue("t");
     const failure = vi.spyOn(toast, "error").mockReturnValue("t");
     await user.click((await within(dialog).findAllByRole("option"))[0]!);
+    await user.click(await within(dialog).findByRole("option", { name: "Approve" }));
     await waitFor(() => expect(failure).toHaveBeenCalledWith("That plan was replaced."));
     expect(success).not.toHaveBeenCalled();
   });

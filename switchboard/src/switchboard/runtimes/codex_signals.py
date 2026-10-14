@@ -53,6 +53,8 @@ REASONING_KEY = "reasoningOutputTokens"
 COUNT_KEYS = (INPUT_KEY, CACHED_KEY, OUTPUT_KEY, REASONING_KEY)
 # Another shape: one timeline note per session, naming key names only.
 USAGE_UNPARSED = "run.runtime.usage_unparsed"
+# P2e Task 8 fix round 1: one per finished tool item, {tool_id, is_error}
+TOOL_RESULT = "run.runtime.tool_result"
 MAX_UNPARSED_KEYS = 20
 MAX_KEY_CHARS = 40
 MAX_SEGMENT_CHARS = 200
@@ -77,6 +79,17 @@ def _item_id(item: Any) -> str | None:
         return None
     ident = item.get("id")
     return ident if isinstance(ident, str) and ident else None
+
+
+def item_failed(item: Any) -> bool:
+    """A finished tool item that failed: status "failed", or a command that
+    exited non-zero (a boolean is not an exit code)."""
+    if not isinstance(item, dict):
+        return False
+    code = item.get("exitCode")
+    return item.get("status") == "failed" or (
+        isinstance(code, int) and not isinstance(code, bool) and code != 0
+    )
 
 
 def _count(breakdown: dict[str, Any], key: str) -> int:
@@ -173,8 +186,16 @@ class SessionSignals:
         closes; a turn's end closes whatever it left open (nothing runs
         after it, and an open tool would read as a stall); usage."""
         if method == ITEM_COMPLETED:
-            ident = _item_id(params.get("item"))
+            item = params.get("item")
+            ident = _item_id(item)
             if ident is not None:
+                await _tell(
+                    cb,
+                    "record_runtime_event",
+                    run_id,
+                    TOOL_RESULT,
+                    {"tool_id": ident, "is_error": item_failed(item)},
+                )
                 name = self.open_tools.pop(ident, UNKNOWN_TOOL)
                 await _tell(cb, "tool_state", run_id, ident, "closed", name)
         elif method == TURN_COMPLETED:

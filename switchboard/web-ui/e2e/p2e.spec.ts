@@ -815,4 +815,39 @@ test("palette finds a task by title and a PR by number, with axe in both themes"
     await expect(page).toHaveURL(new RegExp(`/app/tasks/${ready.task.id}$`));
   }
 });
+// P2e Task 8 fix round 1 (R10): "Approve plan of…" asks before it approves.
+// Ways it can fail: Enter, Enter approves; the confirm view fails axe or
+// scrolls sideways; the list is empty although a plan waits at its gate.
+test("Approve plan of…: pick a task, confirm on Cancel, nothing is approved by Enter", async ({ page, request }, info) => {
+  await homeWorld(request);
+  const phone = info.project.name === "phone";
+  const posted: string[] = [];
+  await page.route("**/api/questions/*/answer", (route) => {
+    posted.push(route.request().url());
+    return route.abort();
+  });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    if (phone) await page.getByRole("button", { name: "Search" }).click();
+    else await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    await dialog.getByRole("option", { name: /Approve plan of…/ }).click();
+    const first = dialog.getByRole("option").first();
+    await expect(first).toHaveAttribute("aria-selected", "true");
+    await checkPage(page, `approve list ${scheme}`);
+    await first.click();
+    await expect(dialog.locator("[cmdk-group-heading]")).toContainText(/^Approve plan of .+\?$/);
+    await expect(dialog.getByRole("option", { name: "Cancel" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("option").nth(1)).toHaveText("Approve");
+    await checkPage(page, `approve confirm ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t8-approve-confirm-${scheme}-${info.project.name}.png` });
+    await dialog.getByRole("combobox").focus();
+    await page.keyboard.press("Enter"); // Cancel: back to the list, nothing sent
+    await expect(dialog.locator("[cmdk-group-heading]")).toHaveText("Approve plan of");
+    expect(posted).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+});
 // end P2e Task 8

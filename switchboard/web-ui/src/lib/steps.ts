@@ -22,9 +22,22 @@ function rank(g: string): number {
   return i < 0 ? ORDER.length : i;
 }
 
-/** A step the runtime reported as failed (`is_error`, `ok: false` or `failed: true`). */
-export function stepFailed(e: ApiEvent): boolean {
+/** The tool ids a `run.runtime.tool_result` event reported failed. A result
+ * arrives after its row (and a live row is not rewritten), so the list is read
+ * as a whole; the server also copies `is_error` onto the row of a served page. */
+export function failedToolIds(events: ApiEvent[]): Set<string> {
+  const ids = new Set<string>();
+  for (const e of events) {
+    const d = (e.data ?? {}) as Record<string, unknown>;
+    if (e.kind === "run.runtime.tool_result" && d.is_error === true && typeof d.tool_id === "string") ids.add(d.tool_id);
+  }
+  return ids;
+}
+
+/** A step the runtime reported as failed (`is_error`, `ok: false` or `failed: true`, or a failed result for its `tool_id`). */
+export function stepFailed(e: ApiEvent, failedIds?: Set<string>): boolean {
   const d = (e.data ?? {}) as Record<string, unknown>;
+  if (typeof d.tool_id === "string" && failedIds?.has(d.tool_id)) return true;
   return d.is_error === true || d.ok === false || d.failed === true;
 }
 
@@ -44,6 +57,7 @@ function summary(counts: [string, number][]): string {
 
 export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entries: Entry[]; hidden: number } {
   const entries: Entry[] = [];
+  const failedIds = failedToolIds(events);
   let hidden = 0;
   let run: ApiEvent[] = [];
   const flush = () => {
@@ -53,7 +67,7 @@ export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entri
       // a failure is never counted as a success of its category
       let failed = 0;
       for (const e of run) {
-        if (stepFailed(e)) failed += 1;
+        if (stepFailed(e, failedIds)) failed += 1;
         else tally.set(e.step!.group!, (tally.get(e.step!.group!) ?? 0) + 1);
       }
       const counts = [...tally].sort((a, b) => rank(a[0]) - rank(b[0]));

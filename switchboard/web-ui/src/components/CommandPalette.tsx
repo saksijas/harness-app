@@ -55,7 +55,19 @@ function useWork() {
 }
 
 /** The list is its own component so it mounts per open and reads fresh data. */
-function Items({ close, page, setPage }: { close: () => void; page: Page; setPage: (page: Page) => void }) {
+function Items({
+  close,
+  page,
+  setPage,
+  target,
+  setTarget,
+}: {
+  close: () => void;
+  page: Page;
+  setPage: (page: Page) => void;
+  target: Task | null;
+  setTarget: (task: Task | null) => void;
+}) {
   const navigate = useNavigate();
   const newTask = useNewTask();
   const overview = useOverview();
@@ -113,13 +125,37 @@ function Items({ close, page, setPage }: { close: () => void; page: Page; setPag
     );
   };
 
+  if (page === "confirm" && target) {
+    // Cancel comes first, so Enter on Enter cancels: an approval needs a deliberate move to Approve.
+    return (
+      <Command.List>
+        <Command.Group heading={`Approve plan of ${titleOf(target)}?`}>
+          <Command.Item value="confirm cancel" onSelect={() => setPage("approve")}>
+            Cancel
+          </Command.Item>
+          <Command.Item value="confirm approve" onSelect={() => void approve(target)}>
+            Approve
+          </Command.Item>
+        </Command.Group>
+      </Command.List>
+    );
+  }
+
   if (page === "approve") {
     return (
       <Command.List>
         <Command.Empty>No plan is waiting for you.</Command.Empty>
         <Command.Group heading="Approve plan of">
           {work.gated.map((t) => (
-            <Command.Item key={t.id} value={`approve plan ${titleOf(t)} ${t.id}`} onSelect={() => void approve(t)}>
+            <Command.Item
+              key={t.id}
+              value={`approve plan ${titleOf(t)} ${t.id}`}
+              onSelect={() => {
+                // P2e Task 8 fix round 1 (R10): choosing a task never approves; it asks
+                setTarget(t);
+                setPage("confirm");
+              }}
+            >
               {titleOf(t)}
             </Command.Item>
           ))}
@@ -249,14 +285,27 @@ function Items({ close, page, setPage }: { close: () => void; page: Page; setPag
   );
 }
 
-type Page = "root" | "approve";
+type Page = "root" | "approve" | "confirm";
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<Page>("root");
   const [search, setSearch] = useState("");
+  const [target, setTarget] = useState<Task | null>(null);
+  // cmdk selects a list's first item only when the search text changes, and an
+  // item that left selects nothing (and leaves a stale aria-activedescendant).
+  // A new sub-list nudges the text and clears it, so its first item is
+  // selected (confirm: Cancel, so Enter, Enter cannot approve).
+  const [nudge, setNudge] = useState(false);
+  useEffect(() => {
+    if (page !== "root") setNudge(true);
+  }, [page]);
+  useEffect(() => {
+    if (nudge) setNudge(false);
+  }, [nudge]);
   useEffect(() => {
     if (!open) {
+      setTarget(null);
       setPage("root");
       setSearch("");
     }
@@ -278,15 +327,15 @@ export function CommandPalette() {
         <Command.Input
           placeholder="Search tasks, PRs, places and actions"
           aria-label="Search"
-          value={search}
+          value={nudge ? " " : search}
           onValueChange={setSearch}
           onKeyDown={(e) => {
             // Backspace on an empty box leaves a sub-list
-            if (e.key === "Backspace" && search === "" && page !== "root") setPage("root");
+            if (e.key === "Backspace" && search === "" && page !== "root") setPage(page === "confirm" ? "approve" : "root");
           }}
         />
       </div>
-      {open && <Items close={() => setOpen(false)} page={page} setPage={(p) => { setPage(p); setSearch(""); }} />}
+      {open && <Items close={() => setOpen(false)} page={page} target={target} setTarget={setTarget} setPage={(p) => { setPage(p); setSearch(""); }} />}
     </Command.Dialog>
   );
 }

@@ -7,6 +7,8 @@ from switchboard.runtimes.base import (  # M4R Task 1: UsageSample
     UsageSample,
 )
 
+TOOL_RESULT_EVENT = "run.runtime.tool_result"  # P2e Task 8 fix round 1
+
 
 class FakeRuntime:
     def __init__(self) -> None:
@@ -59,12 +61,16 @@ class FakeRuntime:
         await self.callbacks.message(run_id, text)
 
     async def use_tool(
-        self, run_id: str, tool: str, tool_input: dict[str, Any]
+        self,
+        run_id: str,
+        tool: str,
+        tool_input: dict[str, Any],
+        tool_id: str | None = None,
     ) -> None:
         """The agent calls a tool (as the Claude runtime reports it)."""
         assert self.callbacks
         await self.callbacks.activity(run_id)
-        await self.callbacks.tool_use(run_id, tool, tool_input)
+        await self.callbacks.tool_use(run_id, tool, tool_input, tool_id=tool_id)
 
     # M4R Task 1: the signals Tasks 2 and 3 make the real runtimes report
     # (M4R spec §2.3), in the Claude runtime's order.
@@ -78,14 +84,21 @@ class FakeRuntime:
         assert self.callbacks
         self._open_tools.setdefault(run_id, {})[tool_id] = name
         await self.callbacks.activity(run_id)
-        await self.callbacks.tool_use(run_id, name, tool_input)
+        await self.callbacks.tool_use(run_id, name, tool_input, tool_id=tool_id)
         await self.callbacks.tool_state(run_id, tool_id, "open", name)
 
-    async def close_tool(self, run_id: str, tool_id: str) -> None:
+    async def close_tool(
+        self, run_id: str, tool_id: str, is_error: bool | None = None
+    ) -> None:
         """The tool's result arrives; an id never opened closes as "unknown"."""
         assert self.callbacks
         name = self._open_tools.get(run_id, {}).pop(tool_id, "unknown")
         await self.callbacks.activity(run_id)
+        # P2e Task 8 fix round 1: the result, as the real runtimes record it
+        if is_error is not None:  # a result the test names; none otherwise
+            await self.callbacks.record_runtime_event(
+                run_id, TOOL_RESULT_EVENT, {"tool_id": tool_id, "is_error": is_error}
+            )
         await self.callbacks.tool_state(run_id, tool_id, "closed", name)
 
     async def report_usage(self, run_id: str, sample: UsageSample) -> None:

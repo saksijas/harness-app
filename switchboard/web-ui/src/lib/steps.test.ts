@@ -92,3 +92,24 @@ describe("group summary (P2e Task 8)", () => {
     expect(only([ev("tool", "read"), ev("tool", "read")]).failed).toBe(0);
   });
 });
+
+// P2e Task 8 fix round 1 (R9)
+describe("failures from tool results (P2e Task 8 fix round 1)", () => {
+  const withId = (group: string, tool_id: string) => ev("tool", group, "tool", { tool_id });
+  const result = (tool_id: string, is_error: boolean) => ({ ...ev("hidden", null, "x", { tool_id, is_error }), kind: "run.runtime.tool_result" });
+
+  it("+N more counts only steps that did not fail", () => {
+    // edit, run, read x2 succeed; a failed web step is the tail, not a '+1 more'
+    const g = only([ev("tool", "edit"), ev("tool", "run"), ev("tool", "read"), ev("tool", "read"), fail("web")]);
+    expect(g.summary).toBe("Edited 1 file · ran 1 command · +2 more");
+    expect(g.failed).toBe(1);
+  });
+  it("a result event marks its row failed, whichever came first on the page", () => {
+    const g = only([withId("run", "a"), withId("run", "b"), result("b", true), result("a", false)]);
+    expect(g.failed).toBe(1);
+    expect(g.summary).toBe("Ran 1 command");
+  });
+  it("a result for no row on the page changes nothing", () => {
+    expect(only([withId("run", "a"), withId("run", "b"), result("zzz", true)]).failed).toBe(0);
+  });
+});

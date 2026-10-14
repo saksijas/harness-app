@@ -73,3 +73,24 @@ describe("Timeline (repolish Task 10)", () => {
     expect(within(container).getByText(/<img/)).toBeInTheDocument();
   });
 });
+
+// P2e Task 8 fix round 1 (R9): a lone failed tool is danger-toned too
+describe("a failed tool on its own (P2e Task 8 fix round 1)", () => {
+  it("shows 'failed' in the danger tone, from the row's flag", () => {
+    const bad = { ...ev("tool", "run", "Ran a command"), data: { tool_id: "t1", is_error: true } };
+    render(<Timeline events={[bad]} live={false} />);
+    const row = screen.getByText("Ran a command").closest("li")!;
+    expect(row).toHaveClass("tone-danger");
+    expect(within(row).getByText(/failed/)).toBeInTheDocument();
+  });
+  it("shows it from a live result event for the row's tool id", () => {
+    const row = { ...ev("tool", "run", "Ran a command"), data: { tool_id: "t1" } };
+    const result = { ...ev("hidden", null, "r"), kind: "run.runtime.tool_result", data: { tool_id: "t1", is_error: true } };
+    render(<Timeline events={[row, result]} live={false} />);
+    expect(screen.getByText("Ran a command").closest("li")).toHaveClass("tone-danger");
+  });
+  it("a success is not toned", () => {
+    render(<Timeline events={[{ ...ev("tool", "run", "Ran a command"), data: { tool_id: "t1" } }]} live={false} />);
+    expect(screen.getByText("Ran a command").closest("li")).not.toHaveClass("tone-danger");
+  });
+});
