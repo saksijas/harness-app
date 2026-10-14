@@ -17,13 +17,13 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2 | S (spends quota) | pending the operator |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2c | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
 | [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021 | S each | 016 ready; 002c, 019, 020, 021 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 027 | S each | 016 ready; 002c, 019, 020, 021 idea |
 
 ## Old file to new place
 

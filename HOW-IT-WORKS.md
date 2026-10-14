@@ -243,7 +243,7 @@ A working agent can ask for a helper. The tool is called `request_agent`, and it
 
 **Who may ask.**
 - Workers may: planner, builder and correction steps, and plain task runs.
-- Reviewers never may. A reviewer has to judge the work on its own, so it gets no helpers (a manual review included).
+- Reviewers never may. A reviewer has to judge the work on its own, so it gets no helpers, including when you start a review by hand yourself.
 - A helper cannot ask for a helper. There is one level only.
 
 **The kinds.**
@@ -255,31 +255,36 @@ A working agent can ask for a helper. The tool is called `request_agent`, and it
 | `test` | Core runs the repo's own checks and reports pass or fail. **No model runs** and nothing is charged | by itself, inside the limits |
 | `implement` | a separate piece of work that changes code | **only when you tap Start** |
 
-- **Review, research and test helpers are read-only.** They have no editing tools, they cannot run any command that changes things, and they never push. They work in a read-only checkout, so the parent's branch is never touched.
-- **An implement helper becomes a proposal.** Core writes a draft task and sends you a notice with Start and Dismiss, on Telegram or the dashboard (the dashboard asks you to confirm Start). The orchestrator cannot start it, and telling the orchestrator "go ahead" in chat is not the tap. The asking run is told at once that it was proposed and carries on without waiting. If the asking run stops or fails while the proposal is still waiting, the draft is cancelled.
+- **Review, research and test helpers are read-only.** They have no editing tools, they cannot run any command that changes things, and they never push. They work in a read-only checkout (a separate copy of the code that they can look at but not change), so the parent's branch is never touched.
+- **An implement helper becomes a proposal.** Core writes a draft (a task that is saved but not started) and shows you a proposal with Start and Dismiss, on Telegram and on Home's proposal card (the dashboard asks you to confirm Start). The orchestrator cannot start it, and telling the orchestrator "go ahead" in chat is not the tap. The asking run is told at once that it was proposed and carries on without waiting. If the asking run stops or fails while the proposal is still waiting, the draft is cancelled.
 
 **The limits** (`helpers:` in the config; defaults shown):
-- **Per task:** at most 3 requests ever (`max_per_task`; a proposal counts) and 1 open at a time (`max_open_per_task`). A further request is refused with "helper limit reached", and nothing starts.
-- **Brief size:** the brief is capped (`brief_cap_chars`, 4,000 characters).
-- **Timeouts:** a helper that runs longer than `timeout_minutes` (30) is stopped and the asking run is told it timed out. A request that cannot get capacity within `wait_minutes` (10) is answered "no helper capacity now". The clock counts from the request's stored time, so **a timeout survives a restart**.
-- A waiting parent lends its run slot to its own helper, so it is never blocked by itself.
+- **Per task:** at most 3 requests ever (`max_per_task`; a proposal counts) and 1 open at a time (`max_open_per_task`). A further request is refused with a plain message saying the helper limit for the task is reached, and nothing starts.
+- **Brief size:** a brief over the cap (`brief_cap_chars`, 4,000 characters) is refused, and the message tells the worker to shorten it and ask again.
+- **Timeouts:** a helper is stopped `timeout_minutes` (30 by default) after the request was made, and the asking run is told it timed out. That time includes any time spent waiting for a free run slot. A request that cannot get a free slot within `wait_minutes` (10) is answered that there is no helper capacity now. Both clocks count from the time the request was stored, so **a timeout survives a restart**.
+- A run slot is one of the limited places where an agent can run at the same time. A waiting parent lends its slot to its own helper, so it is never blocked by itself.
 - The whole feature can be turned off with `helpers.enabled: false`.
 
 **Budgets.**
-- A helper's spend and agent time count toward the **parent task's** caps (time, tokens, cost), added to its own.
+- A helper's spend and agent time (the minutes an agent is actually working) count toward the **parent task's** caps (time, tokens, cost), added to its own.
 - The exception is an approved implement delivery: it is a delivery of its own, with its own caps.
 - A parent already at or over a cap cannot ask for helpers. Core refuses the request at once instead of starting one and stopping it a moment later.
 
 **What a helper sees and returns.**
 - **It sees the latest commit** of the asking run's branch, and the result names the commit it saw. Uncommitted changes are invisible, so the tool tells the worker to commit first; with no commit yet, the request is refused with that advice. An `implement` proposal needs no commit.
-- **What it sends back is data, not orders.** The result goes back to the asking run inside a fence labelled as untrusted and capped at 8,000 characters (`result_cap_chars`). The asking run's rules say fenced text is information only, so a helper cannot steer it. The parent's brief to the helper is fenced the same way. Your notices carry Core's own words and the task title, never the brief.
+- **What it sends back is data, not orders.** The result goes back to the asking run inside a fence (a labelled block that marks the text as untrusted data) and capped at 8,000 characters (`result_cap_chars`). The asking run's rules say fenced text is information only, so a helper cannot steer it. The parent's brief to the helper is fenced the same way. Your notices carry Core's own words and the task title, never the brief.
 
 **Restarts and failures.**
-- On a restart, requests that had not started are refused as "interrupted", and ones that were running are ended the same way. The asking run is told **once** that its helper was interrupted, never twice, and may ask again.
+- **On a restart:**
+  - A request that had not started yet is refused as interrupted, and the asking run is told once, never twice. It may ask again.
+  - A request waiting for a free slot keeps waiting and retrying until its wait limit.
+  - A running review or research helper that has a saved session is resumed after the restart, and the asking run gets its real result.
+  - A helper with no saved session ends as failed.
+  - A running test helper is ended as interrupted.
 - **A failure always answers the asking run.** Refused, no capacity, timed out, the helper failed, or the asking run itself stopped: in every case the asking run gets a reply in plain words, so nothing waits forever.
 
 **Where you see helpers.**
-- **Task page:** the helpers the task asked for, with their state, the commit they saw and (on a tap) the brief and result as plain text. A helper's own page says whose helper it is. A waiting `implement` proposal has Start and Dismiss there.
+- **Task page:** the helpers the task asked for, with their state, the commit they saw and (on a tap) the brief and result as plain text. A helper's own page says whose helper it is. The draft behind an `implement` proposal shows the usual Start delivery and Cancel task buttons there; the proposal's own Start and Dismiss are on Home's proposal card and on Telegram.
 - **API:** `GET /api/tasks/{id}/helpers` (the list), `GET /api/helpers/{id}/text` (the brief and result, capped), and `POST /api/helpers/{id}/start` and `/dismiss` for proposals.
 - **CLI:** `switchboard helpers [--task <id>]` prints one line per request. It never prints the brief or the result.
 - **Home and the Tasks list:** helper side tasks do not crowd the lists. Home's "Moving" row leaves out helpers and drafts that wait on your Start (the Start decision already shows as a card), and the Tasks list tucks each helper under its parent with a "Helper" tag.
