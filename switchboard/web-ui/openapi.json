@@ -1941,6 +1941,24 @@
         "title": "FilesOut",
         "type": "object"
       },
+      "FixedOut": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "title"
+        ],
+        "title": "FixedOut",
+        "type": "object"
+      },
       "GithubRepoOut": {
         "properties": {
           "alias": {
@@ -3347,6 +3365,21 @@
         "title": "MessageOut",
         "type": "object"
       },
+      "NewPrWatchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "maxLength": 300,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "NewPrWatchIn",
+        "type": "object"
+      },
       "NewRepo": {
         "additionalProperties": false,
         "properties": {
@@ -4403,6 +4436,168 @@
           "head_sha"
         ],
         "title": "PrOut",
+        "type": "object"
+      },
+      "PrWatchLineOut": {
+        "properties": {
+          "checks": {
+            "title": "Checks",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "judge_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Error"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "open_comments": {
+            "title": "Open Comments",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "checks",
+          "open_comments",
+          "slug",
+          "number",
+          "url"
+        ],
+        "title": "PrWatchLineOut",
+        "type": "object"
+      },
+      "PrWatchOut": {
+        "properties": {
+          "checks": {
+            "title": "Checks",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "judge_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Error"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "next_poll_at": {
+            "title": "Next Poll At",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "open_comments": {
+            "title": "Open Comments",
+            "type": "integer"
+          },
+          "pr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr State"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "slug",
+          "number",
+          "task_id",
+          "state",
+          "stop_reason",
+          "pr_state",
+          "checks",
+          "open_comments",
+          "last_error",
+          "judge_error",
+          "next_poll_at"
+        ],
+        "title": "PrWatchOut",
         "type": "object"
       },
       "PublicationOpOut": {
@@ -7090,6 +7285,16 @@
           "phase": {
             "title": "Phase",
             "type": "string"
+          },
+          "pr_watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrWatchLineOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "queue_pos": {
             "anyOf": [
@@ -9837,6 +10042,338 @@
           }
         },
         "summary": "Plugins"
+      }
+    },
+    "/api/pr-watches": {
+      "get": {
+        "operationId": "list_watches_api_pr_watches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PrWatchOut"
+                  },
+                  "title": "Response List Watches Api Pr Watches Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Watches"
+      },
+      "post": {
+        "operationId": "start_api_pr_watches_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPrWatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "already watched"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "bad URL"
+          }
+        },
+        "summary": "Start"
+      }
+    },
+    "/api/pr-watches/{watch_id}/check": {
+      "post": {
+        "description": "Poll now (a parked or stopped watch is refused).",
+        "operationId": "check_api_pr_watches__watch_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check"
+      }
+    },
+    "/api/pr-watches/{watch_id}/fix": {
+      "post": {
+        "description": "Send the open comments (and failed checks) to a builder.",
+        "operationId": "fix_api_pr_watches__watch_id__fix_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fix"
+      }
+    },
+    "/api/pr-watches/{watch_id}/rewatch": {
+      "post": {
+        "operationId": "rewatch_api_pr_watches__watch_id__rewatch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rewatch"
+      }
+    },
+    "/api/pr-watches/{watch_id}/stop": {
+      "post": {
+        "operationId": "stop_api_pr_watches__watch_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop"
       }
     },
     "/api/questions/{question_id}": {

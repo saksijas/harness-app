@@ -7,9 +7,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace  # repolish Task 24
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal  # P2 Task 2
 from urllib.parse import urlsplit
 
+from switchboard.config import PrWatchSettings  # P2 Task 2
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
     MESSAGE_DIRECTIONS,
@@ -26,6 +27,8 @@ from switchboard.core.models import (
 )
 from switchboard.core.personas import MODES
 from switchboard.core.store import iso, new_id, utcnow
+from switchboard.prwatch import store as prwatch_store  # P2 Task 2
+from switchboard.prwatch.store import StopReason, WatchRow  # P2 Task 2
 
 MAX_ROWID = 2**63 - 1  # SQLite's largest INTEGER: "no cursor yet"
 MAX_PAGE = 500
@@ -1210,3 +1213,45 @@ class Core:
             )
             self._event("push", row["id"], "push.unsubscribed", reason=reason)
         return True
+
+    # P2 Task 2: one entry for the CLI, the API and the orchestrator.
+    def start_watch(
+        self,
+        *,
+        slug: str,
+        number: int,
+        url: str,
+        task_id: str | None,
+        origin: Literal["delivery", "manual"],
+        settings: PrWatchSettings,
+    ) -> tuple[WatchRow, bool]:
+        with self.tx():
+            return prwatch_store.start_watch_tx(
+                self.conn, slug=slug, number=number, url=url, task_id=task_id,
+                origin=origin, now=self.clock(), settings=settings,
+            )  # fmt: skip
+
+    def stop_watch(self, watch_id: str, reason: StopReason = "operator") -> bool:
+        with self.tx():
+            return prwatch_store.stop_watch_tx(
+                self.conn, watch_id, reason, self.clock()
+            )
+
+    # end P2 Task 2
+
+    # P2 Task 5
+    def watch_status(self, slug: str, number: int) -> dict[str, Any] | None:
+        """The PR's newest watch as the orchestrator's status tool shows it;
+        `None` when it was never watched."""
+        watch = prwatch_store.watch_for_pr(self.conn, slug, number)
+        if watch is None:
+            return None
+        return {
+            "state": watch.state,
+            "pr_state": watch.pr_state,
+            "checks": watch.checks,
+            "open_comments": prwatch_store.open_comment_count(self.conn, watch.id),
+            "last_error": watch.last_error,
+        }
+
+    # end P2 Task 5

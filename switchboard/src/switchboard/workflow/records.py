@@ -635,3 +635,28 @@ def accepted_output_ids(core: Core, wf_id: str) -> dict[str, str]:
 
 
 # end M5 Task 2
+
+
+# P2 Task 6
+# A fix delivery (prwatch/fixup) checks out the PR head, not its trusted base
+# (`workflows.start_sha`, which every guard compares with). Only the checkout
+# code reads this; kv, written in the admission transaction.
+CHECKOUT_KV = "workflow.checkout_sha."
+
+
+def set_checkout_sha_tx(core: Core, task_id: str, sha: str) -> None:
+    if not core.conn.in_transaction:
+        raise AssertionError("set_checkout_sha_tx needs core.tx()")
+    core.conn.execute(
+        "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
+        (CHECKOUT_KV + task_id, sha, core.now()),
+    )
+
+
+def checkout_sha(core: Core, wf: Workflow) -> str | None:
+    """Where the task's plan checkout and build worktree start: a fix
+    delivery's pinned PR head, else the workflow's start SHA."""
+    return core.get_kv(CHECKOUT_KV + wf.task_id) or wf.start_sha
+
+
+# end P2 Task 6

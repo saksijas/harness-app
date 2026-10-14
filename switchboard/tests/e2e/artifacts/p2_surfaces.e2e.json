@@ -1,0 +1,442 @@
+{
+  "worlds": {
+    "api_watch_bad_url_422": [
+      {
+        "bad": [
+          [
+            "https://gitlab.com/o/app/pull/7",
+            "Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12."
+          ],
+          [
+            "octo/app",
+            "Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12."
+          ],
+          [
+            "x",
+            "Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12."
+          ],
+          [
+            "",
+            "Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12."
+          ]
+        ],
+        "step": "1 bad urls: 422 and no watch"
+      },
+      {
+        "again": {
+          "checks": "unknown",
+          "id": "pw1",
+          "judge_error": null,
+          "last_error": null,
+          "next_poll_at": "2026-10-05T09:00:00+00:00",
+          "number": 7,
+          "open_comments": 0,
+          "pr_state": null,
+          "slug": "octo/app",
+          "state": "watching",
+          "stop_reason": null,
+          "task_id": null,
+          "url": "https://github.com/octo/app/pull/7"
+        },
+        "listed": 1,
+        "made": {
+          "checks": "unknown",
+          "id": "pw1",
+          "judge_error": null,
+          "last_error": null,
+          "next_poll_at": "2026-10-05T09:00:00+00:00",
+          "number": 7,
+          "open_comments": 0,
+          "pr_state": null,
+          "slug": "octo/app",
+          "state": "watching",
+          "stop_reason": null,
+          "task_id": null,
+          "url": "https://github.com/octo/app/pull/7"
+        },
+        "step": "2 start 201, again 200, list"
+      },
+      {
+        "checked": {
+          "checks": "waiting",
+          "id": "pw1",
+          "judge_error": null,
+          "last_error": null,
+          "next_poll_at": "2026-10-05T09:05:00+00:00",
+          "number": 7,
+          "open_comments": 0,
+          "pr_state": "OPEN",
+          "slug": "octo/app",
+          "state": "watching",
+          "stop_reason": null,
+          "task_id": null,
+          "url": "https://github.com/octo/app/pull/7"
+        },
+        "fix": "This PR was not opened by a Switchboard delivery, so there is no builder to send it to.",
+        "missing": [
+          404,
+          404,
+          404,
+          404
+        ],
+        "rewatch": "This watch is not paused; it is already being watched.",
+        "step": "3 check, and refusals as plain words"
+      },
+      {
+        "all": [
+          {
+            "checks": "waiting",
+            "id": "pw1",
+            "judge_error": null,
+            "last_error": null,
+            "next_poll_at": "2026-10-05T09:05:00+00:00",
+            "number": 7,
+            "open_comments": 0,
+            "pr_state": "OPEN",
+            "slug": "octo/app",
+            "state": "stopped",
+            "stop_reason": "operator",
+            "task_id": null,
+            "url": "https://github.com/octo/app/pull/7"
+          }
+        ],
+        "step": "4 stop; list hides it, ?all shows it",
+        "stopped": {
+          "checks": "waiting",
+          "id": "pw1",
+          "judge_error": null,
+          "last_error": null,
+          "next_poll_at": "2026-10-05T09:05:00+00:00",
+          "number": 7,
+          "open_comments": 0,
+          "pr_state": "OPEN",
+          "slug": "octo/app",
+          "state": "stopped",
+          "stop_reason": "operator",
+          "task_id": null,
+          "url": "https://github.com/octo/app/pull/7"
+        },
+        "twice": "This watch has stopped."
+      }
+    ],
+    "cli_watch_list_stop": [
+      {
+        "output": {
+          "1 watch by short form": "watching: pw1 octo/app#7 watching \u00b7 checks unknown \u00b7 0 open comments \u00b7 next poll 09:00",
+          "2 watch again: already watched": "already watching: pw1 octo/app#7 watching \u00b7 checks unknown \u00b7 0 open comments \u00b7 next poll 09:00",
+          "3 list": "pw1 octo/app#7 watching \u00b7 checks unknown \u00b7 0 open comments \u00b7 next poll 09:00"
+        },
+        "rows": 1,
+        "step": "1 watch and list"
+      },
+      {
+        "bad": [
+          [
+            "watch",
+            "error: Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12."
+          ],
+          [
+            "watch",
+            "error: Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12."
+          ],
+          [
+            "stop",
+            "error: That watch no longer exists."
+          ],
+          [
+            "rewatch",
+            "error: This watch is not paused; it is already being watched."
+          ],
+          [
+            "check",
+            "error: That watch no longer exists."
+          ]
+        ],
+        "step": "2 refusals are one line each, exit 2, nothing written"
+      },
+      {
+        "output": "due now; the daemon polls it within a minute: pw1",
+        "step": "3 check makes the watch due now"
+      },
+      {
+        "check_when_parked": "error: This watch is paused after errors; re-watch it first.",
+        "parked": "pw1 octo/app#7 parked \u00b7 checks unknown \u00b7 0 open comments \u00b7 last error: failed",
+        "rewatched": "watching again: pw1 octo/app#7 watching \u00b7 checks unknown \u00b7 0 open comments \u00b7 next poll 09:03",
+        "step": "4 parked line, then rewatch"
+      },
+      {
+        "api": "judge: timed out",
+        "line": "pw1 octo/app#7 watching \u00b7 checks unknown \u00b7 0 open comments \u00b7 next poll 09:03 \u00b7 judge: timed out",
+        "step": "4b judge failure note"
+      },
+      {
+        "again": "error: This watch has stopped.",
+        "all": "pw1 octo/app#7 stopped (operator) \u00b7 checks unknown \u00b7 0 open comments",
+        "list": "no PRs are being watched",
+        "step": "5 stop: gone from list, kept in list --all, stop twice refused",
+        "stopped": "stopped: pw1 octo/app#7 stopped (operator) \u00b7 checks unknown \u00b7 0 open comments"
+      }
+    ],
+    "delta_review_button": [
+      {
+        "again": "That review has already started.",
+        "buttons": [
+          [
+            "Start review",
+            "pw:delta:pw1"
+          ]
+        ],
+        "draft_cleared": true,
+        "no_kv": "That review is no longer waiting.",
+        "note": "Review started.",
+        "step": "1 start the delta draft",
+        "unknown": "That watch no longer exists."
+      }
+    ],
+    "send_to_builder_refusals": [
+      {
+        "answers": {
+          "manual watch": "This PR was not opened by a Switchboard delivery, so there is no builder to send it to.",
+          "merged and stopped": "This watch has stopped.",
+          "nothing to fix": "There is nothing open to fix: no open comment and no failed check."
+        },
+        "step": "1 refusals in plain words"
+      }
+    ],
+    "start_draft_button": [
+      {
+        "again": "That delivery has already started.",
+        "data": "pw:start:t1",
+        "note": "Started: Build the docs plan",
+        "status": "active",
+        "step": "1 start a draft delivery",
+        "unknown": "That draft no longer exists."
+      }
+    ],
+    "task_card_and_snapshot_line": [
+      {
+        "pr_watch": {
+          "checks": "pending",
+          "id": "pw1",
+          "judge_error": null,
+          "number": 1,
+          "open_comments": 2,
+          "slug": "octo/app",
+          "state": "watching",
+          "url": "https://github.com/octo/app/pull/1"
+        },
+        "snapshot": [
+          {
+            "pr": "octo/app#1",
+            "pr_watch": {
+              "checks": "pending",
+              "id": "pw1",
+              "judge_error": null,
+              "open_comments": 2,
+              "state": "watching"
+            },
+            "task_id": "t1"
+          }
+        ],
+        "status_line": [
+          "PR octo/app#1 watching, checks pending, 2 open comments"
+        ],
+        "step": "1 task card and snapshot line",
+        "total": 1
+      }
+    ],
+    "telegram_commands_and_rewatch": [
+      {
+        "replies": [
+          "Watching octo/app#7 (pw1).",
+          "Already watching octo/app#7 (pw1).",
+          "Use /watch <PR URL or owner/repo#12>.",
+          "Use a pull request URL (https://github.com/o/r/pull/12) or o/r#12.",
+          "Watching 1 PR(s):\npw1 octo/app#7 watching \u00b7 checks unknown \u00b7 0 open comments \u00b7 next poll 09:00"
+        ],
+        "rows": 1,
+        "step": "1 /watch and /watches"
+      },
+      {
+        "buttons": [
+          [
+            "Re-watch",
+            "pw:rewatch:pw1"
+          ]
+        ],
+        "step": "2 parked notice carries Re-watch",
+        "watches": "Watching 1 PR(s):\npw1 octo/app#7 parked \u00b7 checks unknown \u00b7 0 open comments \u00b7 last error: failed"
+      },
+      {
+        "first": "Watching again.",
+        "second": "This watch is not paused; it is already being watched.",
+        "state": "watching",
+        "step": "3 Re-watch: watching; a second tap writes nothing"
+      },
+      {
+        "step": "4 the watch polls again",
+        "watch": "2026-10-05T10:16:00+00:00"
+      }
+    ],
+    "telegram_notice_buttons": [
+      {
+        "buttons": [
+          [
+            "Send to builder",
+            "pw:fix:pw1"
+          ],
+          [
+            "Ignore",
+            "pw:ignore:pw1"
+          ],
+          [
+            "Stop watching",
+            "pw:stop:pw1"
+          ]
+        ],
+        "items": [
+          [
+            "issue_comment",
+            100,
+            0,
+            0
+          ],
+          [
+            "issue_comment",
+            203,
+            0,
+            0
+          ],
+          [
+            "review",
+            202,
+            0,
+            0
+          ],
+          [
+            "review_comment",
+            201,
+            0,
+            0
+          ]
+        ],
+        "step": "1 the comments notice and its three buttons",
+        "text": "3 new review comment(s) on PR #1 (Queue answers 409)\nhttps://github.com/octo/app/pull/1"
+      },
+      {
+        "first": "Ignoring 3 open comments.",
+        "items": [
+          [
+            "issue_comment",
+            100,
+            0,
+            0
+          ],
+          [
+            "issue_comment",
+            203,
+            1,
+            0
+          ],
+          [
+            "review",
+            202,
+            1,
+            0
+          ],
+          [
+            "review_comment",
+            201,
+            1,
+            0
+          ]
+        ],
+        "notices": 1,
+        "second": "Nothing left to ignore.",
+        "step": "2 Ignore marks the three open items; no new notice; a double tap writes nothing"
+      },
+      {
+        "items": [
+          [
+            "issue_comment",
+            100,
+            0,
+            0
+          ],
+          [
+            "issue_comment",
+            203,
+            1,
+            0
+          ],
+          [
+            "issue_comment",
+            204,
+            0,
+            0
+          ],
+          [
+            "review",
+            202,
+            1,
+            0
+          ],
+          [
+            "review_comment",
+            201,
+            1,
+            0
+          ]
+        ],
+        "notices": 2,
+        "step": "3 a comment after the tap is open and noticed"
+      },
+      {
+        "first": "Sent to a builder: Fix review on PR #1",
+        "second": "A fix for this PR is already running.",
+        "step": "4 Send to builder starts the fix; a second tap is refused",
+        "titles": [
+          "Queue answers 409",
+          "Fix review on PR #1"
+        ]
+      },
+      {
+        "buttons": [
+          [
+            "Send to builder",
+            "pw:fix:pw1"
+          ],
+          [
+            "Ignore",
+            "pw:ignore:pw1:checks"
+          ],
+          [
+            "Stop watching",
+            "pw:stop:pw1"
+          ]
+        ],
+        "first": "Noted: you have seen these failed checks.",
+        "second": "Noted: you have seen these failed checks.",
+        "step": "5 failed checks: Ignore only records the acknowledgement"
+      },
+      {
+        "junk": [
+          "That watch no longer exists.",
+          "That button is no longer valid.",
+          "That button is no longer valid."
+        ],
+        "stale": {
+          "fix": "This watch has stopped.",
+          "ignore": "This watch has stopped.",
+          "rewatch": "This watch has stopped.",
+          "stop": "This watch has stopped."
+        },
+        "step": "6 Stop; every later button says so and writes nothing",
+        "stopped": "Stopped watching this PR."
+      },
+      {
+        "step": "7 a callback over 64 bytes is refused when built"
+      }
+    ]
+  }
+}

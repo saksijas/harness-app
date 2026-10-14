@@ -1582,7 +1582,32 @@ class DeliveryEngine:
                 self.notify_operator(notice_id)
             except Exception:
                 log.exception("posting the delivered notice %s failed", notice_id)
+        self._watch_delivery(task, delivered)  # P2 Task 3
         await self._on_delivered(wf_id, task, delivered)
+
+    # P2 Task 3: auto-watch on delivery (017 item 1). Once per task: a task
+    # whose watch was stopped (merged, closed, operator) is not re-watched
+    # by a recover's finish_delivered.
+    def _watch_delivery(self, task: Task, delivered: dict[str, Any]) -> None:
+        settings = self.config.settings.pr_watch
+        url = delivered.get("url")
+        if not (settings.enabled and settings.auto_watch_deliveries and url):
+            return
+        from switchboard.prwatch import gh_reads
+        from switchboard.prwatch.store import watch_for_task
+
+        try:
+            slug, number = gh_reads.parse_pr_url(str(url))
+            if watch_for_task(self.core.conn, task.id) is not None:
+                return
+            self.core.start_watch(
+                slug=slug, number=number, url=str(url), task_id=task.id,
+                origin="delivery", settings=settings,
+            )  # fmt: skip
+        except Exception:
+            log.exception("watching the delivered PR of %s failed", task.id)
+
+    # end P2 Task 3
 
     async def _on_delivered(
         self, wf_id: str, task: Task, delivered: dict[str, Any]

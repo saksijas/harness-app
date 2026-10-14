@@ -81,6 +81,7 @@ from switchboard.web.models import (
     ValidationCommandOut,  # M4 Task 17
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
+from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
 from switchboard.workflow import questions as wq  # M4 Task 9
 from switchboard.workflow import records as wf_records  # M4 Task 17
@@ -471,6 +472,7 @@ def api_router(
                 events=wapi.task_events(core, t, wf),
                 delivery=wapi.delivery_out(core, engine, wf),
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
+                pr_watch=prwatch_line(core, task_id),  # P2 Task 4
             )
         # end M4 Task 17
         return TaskDetailOut(
@@ -867,6 +869,13 @@ def api_router(
 
     router.include_router(report_router(core))
     # end P1 Task 10
+    # P2 Task 4: the PR watcher's API.
+    from switchboard.web.prwatch_api import prwatch_router
+
+    router.include_router(
+        prwatch_router(core, engine, lambda: manager.config.settings.pr_watch)
+    )
+    # end P2 Task 4
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

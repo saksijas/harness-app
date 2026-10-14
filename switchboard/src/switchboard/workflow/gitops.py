@@ -886,6 +886,23 @@ def show_at(repo: RepoConfig, sha: str, path: str, cap: int) -> str | None:
     return data
 
 
+# P2 Task 9
+def list_dir_at(repo: RepoConfig, sha: str, directory: str) -> list[str]:
+    """The names of the entries directly in `directory` at `sha` (empty when
+    the directory is missing). Raises WorktreeError when `sha` is not a commit
+    of the clone."""
+    commit, _, err = _git_raw(repo, ["cat-file", "-e", f"{_sha(sha)}^{{commit}}"])
+    if commit != 0:
+        raise WorktreeError(err.strip() or f"commit {sha[:12]} is not in the clone")
+    code, out, _ = _git_raw(
+        repo, ["ls-tree", "-z", "--name-only", f"{sha}:{directory.strip('/')}"]
+    )
+    return [n for n in out.split("\0") if n] if code == 0 else []
+
+
+# end P2 Task 9
+
+
 def exists_at(repo: RepoConfig, sha: str, path: str) -> bool:
     code, _, _ = _git_raw(repo, ["cat-file", "-e", f"{_sha(sha)}:{path}"])
     return code == 0

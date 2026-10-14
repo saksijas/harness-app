@@ -56,11 +56,21 @@ class Task:
 LINEAR_IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9}$")
 LINEAR_TITLE_RE = re.compile(r"^Linear issue( [A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9})?$")
 
+# P2 Task 6
+PR_FIX_TITLE = "Fix review on PR"
+PR_FIX_TITLE_RE = re.compile(r"^Fix review on PR #[0-9]{1,9}$")
+# end P2 Task 6
+
 
 def agent_title(task: Task, source: str | None = None) -> str:
     """The title an agent or a Telegram head shows for `task`: M4's
     `task.title`, or for a Linear task (`linear_id` set, or its brief source
     is "linear") the Switchboard-made `Linear issue <IDENTIFIER>`."""
+    # P2 Task 6: a fix delivery's title is Core's own ("Fix review on PR #12");
+    # anything else under that source is never shown.
+    if source == "pr_watch":
+        return task.title if PR_FIX_TITLE_RE.fullmatch(task.title) else PR_FIX_TITLE
+    # end P2 Task 6
     if task.linear_id is None and source != "linear":
         return task.title
     ident = task.linear_id or ""

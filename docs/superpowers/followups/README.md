@@ -6,7 +6,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## How it works
 
-- **Items are sections inside phases.** A heading like `### 017 — One correct PR watcher` is the item. Grep for the ID.
+- **Items are sections inside phases.** A heading like `### 010 — GitHub Issues intake` is the item. Grep for the ID.
 - **IDs are never reused.** Old IDs 001 to 018 keep their numbers. Ideas taken from another project carry a `CC` number (CC1 to CC11, from the [control-center review](../research/reports/2026-10-13-control-center-review.md)).
 - **New ideas** get the next number (019 and up) and go into the right phase. Write the problem in the operator's words, what "done" looks like, and the open questions.
 - **Status** is one of: `idea` (written down only), `ready` (clear enough to plan), `planned (Mx)` (in a milestone's spec and plan), `in progress`. **Size** is S (a task or less), M (a few tasks), L (a milestone).
@@ -17,20 +17,20 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1 | S (spends quota) | pending the operator |
-| [2](#phase-2-the-pr-loop) | The PR loop | 017 (with CC1), CC9, 010, 002a | M to L | idea |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2 | S (spends quota) | pending the operator |
+| [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
 | [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage | S to L | 015 and 013 ready; CC4, CC8 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c | S each | 016 ready; 002c, 019, 020 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021 | S each | 016 ready; 002c, 019, 020, 021 idea |
 
 ## Old file to new place
 
 | Old file | Now |
 | --- | --- |
 | 001 work report | shipped (Phase 1); removed, see Done |
-| 002 deferred from M4 | split: [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) phase 2; [002b](#002b--per-account-os-users-within-one-runtime) phase 6; [002c](#leftovers-from-002-and-011) phase 7 |
+| 002 deferred from M4 | split: [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) phase 4; [002b](#002b--per-account-os-users-within-one-runtime) phase 6; [002c](#leftovers-from-002-and-011) phase 7 |
 | 003 self-improvement | [003](#003--self-improvement), phase 5 |
 | 004 self-maintenance | [004](#004--self-review-cleanup-and-maintenance), phase 5 |
 | 005 security hardening (M4S) | shipped (M4S, PR #20); removed, see Done |
@@ -45,7 +45,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 014 injection hardening | [014](#014--prompt-injection-hardening-beyond-m4s), phase 6 |
 | 015 port Harness prompts | [015](#015--port-the-useful-harness-prompts-and-agent-roles), phase 4 |
 | 016 Harness salvage | split: [reviews, builders, test selection](#016-salvage-items-reviews-builders-and-test-selection) phase 4; [the rest](#016--harness-salvage-the-rest) phase 7 |
-| 017 PR watcher | [017](#017--one-correct-pr-watcher-owned-by-core), phase 2 |
+| 017 PR watcher | shipped (Phase 2a PR); removed, see Done |
 | 018 worktree resource isolation | shipped (Phase 1); removed, see Done |
 
 ## Order
@@ -74,7 +74,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 **Why this phase.** v1.0.0 is green in every end-to-end world, but none of its live checklists has run on a real server with real accounts. Nothing later should be built on top of behaviour nobody has seen live. This phase is the operator's, not an agent's: run the checklists, record the result in each execution record, and file what breaks as new numbered ideas.
 
-**Status:** pending the operator (all four checklists). Size: S each, but they spend live quota.
+**Status:** pending the operator (all five checklists). Size: S each, but they spend live quota.
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
@@ -82,6 +82,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | L-M4R | M4R live checklist, L1 to L13 | pending the operator | S | a server with real accounts |
 | L-M5 | M5 live checklist, L1 to L5 | pending the operator | S | a server, LangGraph opt-in on |
 | L-P1 | Phase 1 live checks (from the Phase 1 build) | pending the operator | S | a server with real accounts |
+| L-P2 | Phase 2a live checks (the PR watcher) | pending the operator | S | a server with real accounts and a real repo |
 
 ### L-M4S: security hardening, L1 to L28
 
@@ -109,6 +110,17 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 - **Items:**
   - Claude SDK sandbox passes the run identity env (`SB_RUN_SLUG`, `SB_WORKTREE`, `SB_PORT_BASE` and the rest) to Bash commands. The E2E worlds use fakes, so only a live run shows it (from Task 1's review).
 
+### L-P2: Phase 2a live checks (the PR watcher)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "The PR watcher".
+- **Record:** [Phase 2a execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+- **Items:**
+  - One real delivery PR is watched to merge: it gets a watch on publication, the watch line follows the checks, and the watch stops by itself when you merge.
+  - A real review comment on that PR raises its notice once (Telegram and dashboard), and a restart of the daemon does not raise it again.
+  - "Send to builder" on that notice pushes a fix to the same PR branch. No new PR, no force-push.
+  - The live judge call: `uv run pytest -m live tests/live/test_p2_judge_live.py` from `switchboard/`, with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set. Run it on the server too, where the CLI runs as `worker_cli`.
+  - `switchboard audit pr-watchers` run once, with its report committed under [`docs/superpowers/research/reports/`](../research/reports/).
+
 ### Done looks like
 
 - Each checklist item has a pass or fail line in its execution record, with the date.
@@ -120,74 +132,11 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Phase 2: the PR loop
 
-**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs.
+**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010, the Phase 2b plan (to write).**
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [017](#017--one-correct-pr-watcher-owned-by-core) | One correct PR watcher owned by Core (design from CC1) | idea | M | none |
-| [CC9](#cc9--delta-re-review) | Delta re-review | idea | S | 017 |
-| [010](#010--github-issues-intake) | GitHub Issues intake | idea | M | 017 shares the GitHub event plumbing |
-| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | 017, 015 |
-
----
-
-### 017 — One correct PR watcher, owned by Core
-
-**Status:** idea. **Added:** 2026-10-07, by the operator. **Design:** CC1 (below).
-
-**Asked for.** Agents keep being asked to "watch" or "babysit" a PR until CI is green and the review comments are handled. Each session writes its own watcher loop from scratch, and almost every one has a flaw. The operator shared an audit of another machine's agent history: **227 watchers** in about 12 weeks, **223 (98%)** with at least one flaw and **166** with a serious one, costing **about $570 to $720 at API prices (about 0.6B tokens)** on empty polls and rewriting watchers.
-
-| flaw | count |
-| --- | --- |
-| hides `gh` errors (a failed call reads as "nothing new") | 203 |
-| stops before late checks start (CI that queues after the first poll) | 98 |
-| reads only the first page of comments | 50 |
-| watches checks only, ignoring review comments | 45 |
-| skips comments posted during a polling gap ("since" window) | 23 |
-| never stops after the PR merges or closes | 13 |
-| watches comments only, ignoring checks | 10 |
-| misses inline (review-thread) comments | 8 |
-
-**Audit on this machine (2026-10-07),** run from a `jo-loans` Claude Code session (the full agent reports and token-counting scripts sat in that session's temporary scratchpad; copy them somewhere permanent if needed).
-- **Nobody asked for any of it.** The operator never asked an agent to babysit a PR; agents built pollers unprompted.
-- **About 10 separate implementations** (9 built, 1 proposed), none reusing another: 7 Claude Code sessions with ad hoc pollers (31 scripts; sessions `710e8089`, `bff23b48`, `0c034b45`, `8da82f82`, `0daafbd0`, `b7fc8e29`, `1050f55a`); Harness "CI custody" (about 20k lines of code plus 32k lines of tests, 6 stacked layers: `ci_window`, `ci_settlement`, `github`, `operator_notify`, `ci_watch_followup`, `watches`); its copy in harness-app (imported 2026-09-30, deleted 2026-10-06); and this proposal.
-- **All 9 that ran had visible flaws.** The session pollers hit the 10-minute Bash cap and were killed, ended silently or expired, claimed green too early, put duplicate watchers on one PR, reported stale results, and none stops on merge or close or reads review comments. Harness gave a **false "CI green" on `jo-loans`** (configured `ci: none`, so PRs #4069, #4101, #4104, #4106, #4130 and #4133 were marked resolved without CI ever being checked); has no timeout or backoff by default and watches never expire; misses runs that finish between ticks and ignores the branch's required checks; and refused the `jo-loans` watch on 2026-10-05.
-- **Cost at API prices** (cache writes estimated): about $69 for the 7 pollers (lower bound); about $97 for all CI-status checks across 36 sessions; about $6 to $9 for the Hermes side; about $7 for writing this proposal. Most of it is **cache reads**: every poll tick re-reads a large session context. Harness's CI custody cost was not measured.
-
-**Requirements this adds:** a hard **timeout**; **stop on merge or close**; **wait for the branch's required checks**, and treat a repo with no CI as "no CI", never "green"; **run outside the main agent session**, so no model re-reads its context per poll.
-
-**Today.** Core already owns the PR: it pushes the branch, opens exactly one PR and journals both (M4). Nothing follows the PR afterwards (CI, new review comments, merge or close). The pieces exist: M4b reads PRs, checks and stack state through Core's GitHub layer; M4R has a heartbeat and tick loop; M5 has durable graph waits.
-
-**Done looks like.**
-1. **A Core PR watcher.** After publication, and on demand for any PR (`switchboard pr watch <url>` or "watch PR #n" in chat), Core polls through its own GitHub layer, with backoff and rate-limit awareness. It never uses a model for polling.
-2. **Correct by construction.** Each listed flaw has a test: a `gh` or API error is a visible watcher state, never "no news"; waiting continues until required checks have **started and finished**, including late-queued ones; all pages of comments are read (issue comments, review comments, inline review threads, review states); comments are tracked by id, not by a time window; it stops by itself on merge, close, or the operator's "stop".
-3. **Reacting.** New review comments or failed checks raise **one** Telegram and dashboard notice, deduped by condition, not by delivery (016's 2,307-duplicates lesson). For a Switchboard delivery the operator chooses: "Send the comments to the builder as a correction" (an existing M4 correction cycle, under the usual gates), "Take over", or "Ignore". An agent is woken only when there is something to act on.
-4. **Agents stop re-inventing it.** Personas and the orchestrator get a `watch_pr` tool and an instruction: never write a polling loop for PR state; ask Core to watch it.
-5. **The audit.** A one-off `switchboard audit pr-watchers` (or a radar task) reads local Claude Code and Codex history, counts from-scratch watcher loops, classifies flaws with the list above, estimates tokens and dollars wasted, and writes a report to `docs/superpowers/research/reports/`. It reads only session logs, never credentials, and output is redacted.
-6. **A merge starts the next step.** When a watched docs PR merges, Core lists the specs and plans under `docs/superpowers/` without a build (a plan counts as built once its execution record exists or a delivery references it) and creates a **draft** build delivery for each; the operator taps **Start delivery**. Deliveries still start only from the operator. Asked for 2026-10-07: brainstorm, spec, writing-plans, plan, one docs PR, and on merge queue the builds.
-
-**From control-center: the fix-watch design (CC1).** Value high, effort M. Source: control-center `app/src/server/jobs/fixwatch.ts`, `fixstate.ts`, `ghwatcher.ts`, `prompts/jobs/gh-watcher.md` ([review](../research/reports/2026-10-13-control-center-review.md)). This becomes the design for 017:
-- **Code alone polls** each posted PR every 5 minutes: `gh pr view` for state and head, all review comments, and a compare from the commented commit to the head. Backoff 5, 10, 20, 40 minutes; park the watch after 5 errors. Replies already present at restart are set aside, so a restart does not re-judge old threads.
-- **Only a thread with a new reply** queues a judgement to ONE long-lived cheap model session (Haiku), FIFO, one at a time. It rules each finding **fixed / not_fixed / unclear**, answering into a file bound to the head sha (a file for another head is refused). **Fixed is sticky.** The diff it sees is capped at 200 lines.
-- **The watch stops** when all findings are fixed or the PR is merged or closed.
-- This keeps the "no model for polling" rule above: the model is used only to judge a reply, never to poll.
-
-**Open questions.**
-- **Delivery PRs vs any PR.** Watching any PR on demand implies reading third-party repos; the M4b read-only rules apply.
-- **GitHub webhooks vs polling.** On a laptop, polling only. A server could add webhooks later.
-- **Where it lives.** A standalone milestone, or part of 010, which needs the same GitHub event plumbing.
-
-**Related:** 001 (watcher outcomes feed the report), 002a, 010, 013 (watching many PRs), 016 (dedupe lesson; the HTTP timeout that made merges look failed). Also the dashboard chat UI spec uses a merge event from this item: [spec](../specs/2026-10-07-switchboard-dashboard-chat-ui-design.md).
-
-**Plans:** [Phase 2a PR watcher plan](../plans/2026-10-13-switchboard-p2-pr-watcher.md) (017 with CC1 and CC9; 11 tasks in four waves, migration 16; not built).
-
----
-
-### CC9 — Delta re-review
-
-**Status:** idea. **Value:** medium. **Effort:** S after 017. **Source:** control-center `app/src/server/jobs/delta-rereview.ts`.
-
-After new commits land on a watched PR: a commit counts as a **fix** if its message names a finding key, or every change sits near a posted finding. Otherwise, once enough new lines have accumulated and a quiet period has passed, start a **re-review** of the new work. Capped per day. **Off by default.** Builds on 017's watcher and head tracking, and on the M4 re-review step (`rereview-v1.md`).
+| [010](#010--github-issues-intake) | GitHub Issues intake | idea | M | Phase 2a (shipped); reuses its reader |
 
 ---
 
@@ -201,19 +150,7 @@ After new commits land on a watched PR: a commit counts as a **fix** if its mess
 - **Token on the host.** The gh token stays on the host and agents never hold it, as today.
 - **Reuse.** M4L's poller, outbox and E2E patterns. Also reuse Symphony's two-read adapter contract (`fetch_issues_by_states`, `fetch_issues_by_ids`) and refresh running tasks with full snapshots, not only a state string (`SPEC.md:1186-1228`) (S, inside this item).
 
-**Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md).
-
----
-
-### 002a — PR reviewer bot, reviewer-fix and auto-merge
-
-**Status:** idea. **Source:** M4 execution record ("Open items for M4L, M4b and M5" and "Final review and fix wave"), split from old item 002. Its other parts are in [phase 6](#002b--per-account-os-users-within-one-runtime) and [phase 7](#leftovers-from-002-and-011). Each can become its own item when picked up.
-
-- **PR reviewer bot.** A separate milestone: review PRs that Switchboard did not open. It needs 017's watcher and the M4b read-only rules, and CC4's review pipeline ([phase 4](#cc4--review-pipeline-in-code)).
-- **Reviewer-fix.** The M4 spec section 6.7 deferral: the reviewer applies a small mechanical correction itself. Harness limited this to roughly 3 files, 50 changed lines and 30 minutes. Stays deferred while the reviewer is read-only forever (015 rule).
-- **Auto-merge.** Out of scope so far; revisit once there is enough live history of delivered PRs. **Required reading first:** the Harness merge incident model (a [merge with unknown outcome](../reference/harness/docs/merge-and-ci/merge-unknown-outcome.md) and [249 CI custody](../reference/harness/docs/merge-and-ci/infra-249-ci-custody.md); code at `git show f93f54b^:src/hermes_orchestrator/{github,gh_merge_transport,ci_settlement}.py`). httpx's default 5 s timeout killed three of three merge calls on the client while GitHub completed them, so the merge looked failed. Fix: record `attempted` before the call, treat an unclassifiable result as a bounded wait and reconcile from GitHub; a merged head's owner until CI is green; a cancelled workflow is not a failed merge; group CI failures by root-cause signature. Switchboard never merges today, so this is dormant. Size M.
-
-**Plans:** [summary](../plans/followups/2026-10-07-followup-002-deferred-from-m4-summary.md).
+**Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md) · Phase 2b plan (to write).
 
 ---
 
@@ -264,6 +201,7 @@ After new commits land on a watched PR: a commit counts as a **fix** if its mess
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
 
 ---
 
@@ -429,6 +367,18 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 | `f93f54b^:src/hermes_orchestrator/{plain_text,publication_narrative}.py`, `docs/infra-455-candidate-notes.md` | A pure, idempotent `hygiene()` that rewrites internal phrasing in PR bodies and comments into plain language and glosses bare ticket IDs, leaving code, URLs and `path:line` untouched | Switchboard's `workflow/body.py` is pure and the PR is read by the operator and sometimes others. One function applied to the body is a cheap upgrade | 001 | S | port idea |
 | `f93f54b^:src/hermes_orchestrator/{review_holds,aggregate_*,merger_*,codex_merger,reviews,merge,ci_window,circleci}.py`, `docs/review-ordering-holds.md`, `docs/infra-{288,445}-*.md` | The Merger: holds, stacked and aggregate PRs, CircleCI merge windows | Harness-only. M4b covers stack review read-only | none | none | skip |
 | `f93f54b^:schemas/{review-verdict,correction-packet}.json` | JSON schemas for the verdict and correction packets | Already carried into `workflow/schemas.py` | none | none | skip |
+
+---
+
+### 002a — PR reviewer bot, reviewer-fix and auto-merge
+
+**Status:** idea. **Source:** M4 execution record ("Open items for M4L, M4b and M5" and "Final review and fix wave"), split from old item 002. Its other parts are in [phase 6](#002b--per-account-os-users-within-one-runtime) and [phase 7](#leftovers-from-002-and-011). Each can become its own item when picked up.
+
+- **PR reviewer bot.** A separate milestone: review PRs that Switchboard did not open. It needs 017's watcher and the M4b read-only rules, and CC4's review pipeline ([phase 4](#cc4--review-pipeline-in-code)).
+- **Reviewer-fix.** The M4 spec section 6.7 deferral: the reviewer applies a small mechanical correction itself. Harness limited this to roughly 3 files, 50 changed lines and 30 minutes. Stays deferred while the reviewer is read-only forever (015 rule).
+- **Auto-merge.** Out of scope so far; revisit once there is enough live history of delivered PRs. **Required reading first:** the Harness merge incident model (a [merge with unknown outcome](../reference/harness/docs/merge-and-ci/merge-unknown-outcome.md) and [249 CI custody](../reference/harness/docs/merge-and-ci/infra-249-ci-custody.md); code at `git show f93f54b^:src/hermes_orchestrator/{github,gh_merge_transport,ci_settlement}.py`). httpx's default 5 s timeout killed three of three merge calls on the client while GitHub completed them, so the merge looked failed. Fix: record `attempted` before the call, treat an unclassifiable result as a bounded wait and reconcile from GitHub; a merged head's owner until CI is green; a cancelled workflow is not a failed merge; group CI failures by root-cause signature. Switchboard never merges today, so this is dormant. Size M.
+
+**Plans:** [summary](../plans/followups/2026-10-07-followup-002-deferred-from-m4-summary.md).
 
 ---
 
@@ -716,6 +666,7 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [002c](#leftovers-from-002-and-011) | Leftovers from 002 and 011 (agent-config `@path` imports, macOS sandbox, `step_id`, suite speed, Symphony gaps, cgroup per run) | idea | S each | none |
 | [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 | [020](#020--phase-1-leftovers) | Phase 1 leftovers (ten small fixes from the final review) | idea | S each | none |
+| [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
 
 ---
 
@@ -919,6 +870,51 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ---
 
+### 021 — Phase 2a leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2a final review. Details are in the [Phase 2a execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+
+- **Watcher:**
+  - A failed merge hook (017 item 6) is logged but never retried, because the watch has already stopped.
+  - A crash between creating a draft and posting its notice leaves the draft without a Start button.
+  - A resent notice (after a crash) carries no buttons.
+  - The "at most once" wording in `notices.py` overstates: a crash between Telegram accepting a send and stamping it can duplicate the notice.
+- **Counting and notices:**
+  - `OPEN_ITEM_SQL` uses `TRIM`, which strips only spaces, so a review whose body is just a newline counts as open.
+  - The comments notice still fires for an empty APPROVED review, while the open count stays 0.
+  - The judge's root query doesn't exclude Switchboard's own login. That is harmless today, because Switchboard posts no comments.
+  - A second reply at the same head, after a finished judgement of the same comments, is never judged (a no-duplicates rule in the plan).
+  - A discarded judgement still moves its markers on.
+- **Robustness:**
+  - `poll_due`'s catch-all counts a failure from the row as it was before the pass.
+  - API "check now" on a poisoned row created before the fix returns 500.
+  - "Check now" runs the GitHub reads inside the HTTP request.
+  - `exists_at` and the delta's `create_draft`/`repo_for` path do blocking work on the event loop.
+  - `_pushed_head` scans every `publication_ops` row on each poll.
+  - `reviews_page` is capped at 200.
+- **Fix delivery:**
+  - The hook question doesn't warn that `restore_hooks` reverts the PR's own committed hook files.
+  - The `hook_guard.py` docstring still says Claude loads project settings.
+  - The kv `workflow.checkout_sha.<task>` key is never dropped.
+- **Tests and fakes:**
+  - `fake_gh` keeps two stores for one PR (`pr_reads` and `prs`).
+  - No E2E covers: the head-kv rollback or the below-minimum memo (delta); hostile plan names or refused admission (merge-next); the job wiring and `judge_enabled`; the live judge on the `worker_cli` path.
+- **Audit (`audit pr-watchers`), whose heuristics are rough:**
+  - `first_page_only` also flags `/reviews` and `gh pr view --comments`.
+  - `_LOOP` treats a bare `for` or `watch` as a loop.
+  - `_STATE` is unanchored.
+  - `stops_early` looks only at the last poll.
+  - It imports private helpers from `cache_ttl`.
+  - It prints an absolute path.
+- **Smaller:**
+  - A stack refusal on Start review writes an event per tap.
+  - The snapshot runs two queries per watch.
+  - The jq constant isn't tied to its endpoint.
+  - `pr_checks` duplicates `_gh`.
+  - The file and compare caps are flagged only by list length.
+
+---
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).
@@ -929,3 +925,5 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **CC10 Prompt-cache TTL check:** shipped in Phase 1 (Phase 1 PR). `switchboard cache-ttl` and a monthly job. [Execution record](../plans/2026-10-13-switchboard-p1-execution.md).
 - **001 Work report:** shipped in Phase 1 (Phase 1 PR). Per-task report and digest on Telegram, the CLI, the API and the dashboard. [Execution record](../plans/2026-10-13-switchboard-p1-execution.md).
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
+- **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+- **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).

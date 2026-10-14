@@ -1,0 +1,70 @@
+{
+  "worlds": {
+    "capped": [
+      {
+        "notices": [
+          "PR #7 merged (octo/app); stopped watching it.\nhttps://github.com/octo/app/pull/7",
+          "PR #7 merged, but it changed 100 or more files (the most gh lists), so I did not look for plans to build.\nhttps://github.com/octo/app/pull/7"
+        ],
+        "step": "1 capped list: no draft, notice says why",
+        "tasks": []
+      }
+    ],
+    "docs_merge": [
+      {
+        "notices": [],
+        "step": "1 watched, still open",
+        "tasks": []
+      },
+      {
+        "keys": [
+          "merged",
+          "next:d43bf8d"
+        ],
+        "notices": [
+          "PR #5 merged (octo/app); stopped watching it.\nhttps://github.com/octo/app/pull/5",
+          "PR #5 merged.\nDrafted builds (not started):\n1. Build 2026-10-21-fresh-thing\nNo plan yet: 2026-10-21-fresh-thing-design.md\nhttps://github.com/octo/app/pull/5"
+        ],
+        "step": "2 merged docs PR: one draft, one notice",
+        "tasks": [
+          {
+            "body": "# Build 2026-10-21-fresh-thing\n\n## Request\n\n**You** (web, 09:05): Build the plan at docs/superpowers/plans/2026-10-21-fresh-thing.md in repo app. It was added by PR #5 (https://github.com/octo/app/pull/5), now merged. Read the plan from the repository at that path and implement it as written.\n",
+            "status": "draft",
+            "title": "Build 2026-10-21-fresh-thing"
+          }
+        ]
+      },
+      {
+        "notices": [
+          "PR #5 merged (octo/app); stopped watching it.\nhttps://github.com/octo/app/pull/5",
+          "PR #5 merged.\nDrafted builds (not started):\n1. Build 2026-10-21-fresh-thing\nNo plan yet: 2026-10-21-fresh-thing-design.md\nhttps://github.com/octo/app/pull/5",
+          "PR #6 merged (octo/app); stopped watching it.\nhttps://github.com/octo/app/pull/6"
+        ],
+        "step": "3 a merge touching code: no new draft",
+        "tasks": [
+          {
+            "body": "# Build 2026-10-21-fresh-thing\n\n## Request\n\n**You** (web, 09:05): Build the plan at docs/superpowers/plans/2026-10-21-fresh-thing.md in repo app. It was added by PR #5 (https://github.com/octo/app/pull/5), now merged. Read the plan from the repository at that path and implement it as written.\n",
+            "status": "draft",
+            "title": "Build 2026-10-21-fresh-thing"
+          }
+        ]
+      },
+      {
+        "at": "2026-10-05T09:10:00+00:00",
+        "notices": [
+          "PR #5 merged (octo/app); stopped watching it.\nhttps://github.com/octo/app/pull/5",
+          "PR #5 merged.\nDrafted builds (not started):\n1. Build 2026-10-21-fresh-thing\nNo plan yet: 2026-10-21-fresh-thing-design.md\nhttps://github.com/octo/app/pull/5",
+          "PR #6 merged (octo/app); stopped watching it.\nhttps://github.com/octo/app/pull/6"
+        ],
+        "step": "4 restart and rerun: nothing new",
+        "tasks": [
+          {
+            "body": "# Build 2026-10-21-fresh-thing\n\n## Request\n\n**You** (web, 09:05): Build the plan at docs/superpowers/plans/2026-10-21-fresh-thing.md in repo app. It was added by PR #5 (https://github.com/octo/app/pull/5), now merged. Read the plan from the repository at that path and implement it as written.\n",
+            "status": "draft",
+            "title": "Build 2026-10-21-fresh-thing"
+          }
+        ]
+      }
+    ]
+  }
+}

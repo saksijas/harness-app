@@ -542,6 +542,19 @@ def _draft_tx(
     return StackCreated(review_id, task_id, wf_id, None, False)
 
 
+# P2 Task 8
+def draft_in_tx(core: Core, adm: StackAdmission, *, by: str, via: str) -> StackCreated:
+    """Inside the caller's `core.tx()`: the draft `create_draft` makes, so a
+    caller can write more in the same transaction. `adm` is admission input
+    the caller built outside (repo lookup runs git; personas read the db)."""
+    if not core.conn.in_transaction:
+        raise AssertionError("draft_in_tx needs core.tx()")
+    return _draft_tx(core, adm, by=by, via=via, message_id=None)
+
+
+# end P2 Task 8
+
+
 # --- the entry points ---------------------------------------------------------------
 
 

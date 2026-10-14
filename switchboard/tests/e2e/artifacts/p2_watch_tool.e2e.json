@@ -1,0 +1,115 @@
+[
+  {
+    "step": "0 both tools are ungated",
+    "tools": [
+      "watch_pr",
+      "pr_watch_status"
+    ]
+  },
+  {
+    "result": "{\"state\": \"not_watched\"}",
+    "step": "1 unwatched"
+  },
+  {
+    "result": "{\"new\": true, \"state\": \"watching\", \"watch_id\": \"pw1\"}",
+    "row": {
+      "base_ref": null,
+      "checks": "unknown",
+      "checks_json": "[]",
+      "created_at": "2026-10-05T09:00:00+00:00",
+      "deadline_at": "2026-10-19T09:00:00+00:00",
+      "errors": 0,
+      "head_ref": null,
+      "head_seen_at": null,
+      "head_sha": null,
+      "id": "pw1",
+      "last_error": null,
+      "last_poll_at": null,
+      "next_poll_at": "2026-10-05T09:00:00+00:00",
+      "number": 7,
+      "origin": "manual",
+      "pr_state": null,
+      "slug": "o/app",
+      "state": "watching",
+      "stop_reason": null,
+      "task_id": null,
+      "updated_at": "2026-10-05T09:00:00+00:00",
+      "url": "https://github.com/o/app/pull/7"
+    },
+    "step": "2 first call"
+  },
+  {
+    "result": "{\"new\": false, \"state\": \"watching\", \"watch_id\": \"pw1\"}",
+    "step": "3 second call (short form): not new"
+  },
+  {
+    "result": "{\"checks\": \"unknown\", \"last_error\": null, \"open_comments\": 0, \"pr_state\": null, \"state\": \"watching\"}",
+    "step": "4 status"
+  },
+  {
+    "bad": [
+      [
+        "https://gitlab.com/o/app/pull/7",
+        "url must be https://github.com/<owner>/<"
+      ],
+      [
+        "https://github.com/o/app/issues/7",
+        "url must be https://github.com/<owner>/<"
+      ],
+      [
+        "o/app",
+        "url must be https://github.com/<owner>/<"
+      ],
+      [
+        "https://github.com/o/app/pull/0",
+        "url must be https://github.com/<owner>/<"
+      ],
+      [
+        "x",
+        "url must be https://github.com/<owner>/<"
+      ]
+    ],
+    "step": "5 bad urls are tool errors"
+  },
+  {
+    "calls": [
+      [
+        "pr_watch_status",
+        false
+      ],
+      [
+        "watch_pr",
+        false
+      ],
+      [
+        "watch_pr",
+        false
+      ],
+      [
+        "pr_watch_status",
+        false
+      ],
+      [
+        "watch_pr",
+        true
+      ],
+      [
+        "watch_pr",
+        true
+      ],
+      [
+        "watch_pr",
+        true
+      ],
+      [
+        "watch_pr",
+        true
+      ],
+      [
+        "watch_pr",
+        true
+      ]
+    ],
+    "step": "6 calls"
+  }
+]

@@ -64,6 +64,7 @@ from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
 from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
+from switchboard.prwatch import gh_reads  # P2 Task 4
 from switchboard.workflow import intake, records, routine  # M4 Task 16
 from switchboard.workflow.intake import (  # M4 Task 16
     AdmissionRefused,
@@ -172,6 +173,21 @@ STACK_REFUSAL_TEXT = {
     "snapshot's stack_reviews",
 }
 # end M4b Task 13
+
+
+# P2 Task 5; P2 Task 4: the one URL parser is prwatch.gh_reads.parse_pr_url.
+def _parse_pr(url: str) -> tuple[str, int, str]:
+    try:
+        slug, number = gh_reads.parse_pr_url(url)
+    except ValueError:
+        raise ToolInputError(
+            "url must be https://github.com/<owner>/<repo>/pull/<number> "
+            "or <owner>/<repo>#<number>"
+        ) from None
+    return slug, number, f"https://github.com/{slug}/pull/{number}"
+
+
+# end P2 Task 5
 
 
 class ToolInputError(ValueError):
@@ -511,6 +527,23 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end yolo mode
+    # P2 Task 5
+    (
+        "watch_pr",
+        "Have Core watch a pull request (https://github.com/o/r/pull/N or "
+        "o/r#N) until it merges or closes. Core polls GitHub itself and "
+        "notifies the user once per condition; never poll a PR yourself. "
+        "Returns the watch id and whether it is new.",
+        _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
+    ),
+    (
+        "pr_watch_status",
+        "The state of Core's watch of a pull request (url as for watch_pr): "
+        "state, pr_state, checks, open_comments, last_error; or "
+        "not_watched.",
+        _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
+    ),
+    # end P2 Task 5
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1333,6 +1366,24 @@ class OrchestratorTools:
         )
 
     # end yolo mode
+
+    # P2 Task 5
+    @_guarded
+    async def watch_pr(self, args: dict[str, Any]) -> ToolResult:
+        slug, number, url = _parse_pr(_str_arg(args, "url", max_length=300))
+        watch, new = self.core.start_watch(
+            slug=slug, number=number, url=url, task_id=None, origin="manual",
+            settings=self.manager.config.settings.pr_watch,
+        )  # fmt: skip
+        return _ok({"watch_id": watch.id, "new": new, "state": watch.state})
+
+    @_guarded
+    async def pr_watch_status(self, args: dict[str, Any]) -> ToolResult:
+        slug, number, _ = _parse_pr(_str_arg(args, "url", max_length=300))
+        status = self.core.watch_status(slug, number)
+        return _ok(status or {"state": "not_watched"})
+
+    # end P2 Task 5
 
     @_guarded
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:

@@ -175,7 +175,40 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         # P1 Task 5
         "accounts": capacity_dicts(core, core.clock()),
         # end P1 Task 5
+        **_pr_watches(core),  # P2 Task 4
     }
+
+
+# P2 Task 4
+def _pr_watches(core: Core) -> dict[str, Any]:
+    """One line per live PR watch (the key is left out when there is none, so
+    a snapshot without watches keeps its exact shape): the task it belongs to
+    (None: a manual watch), its state, checks and open comment count."""
+    from switchboard.prwatch import actions, store
+
+    live = store.live_watches(core.conn)
+    if not live:
+        return {}
+    return {
+        "pr_watches": [
+            {
+                "task_id": w.task_id,
+                "pr_watch": {
+                    "id": w.id,
+                    "state": w.state,
+                    "checks": w.checks,
+                    "open_comments": store.open_comment_count(core.conn, w.id),
+                    "judge_error": actions.judge_note(core.conn, w.id),
+                },
+                "pr": f"{w.slug}#{w.number}",
+            }
+            for w in live[:LIST_CAP]
+        ],
+        "pr_watches_total": len(live),
+    }
+
+
+# end P2 Task 4
 
 
 # M4L Task 10
@@ -447,6 +480,20 @@ def format_status(snapshot: dict[str, Any]) -> str:
     if pending:
         lines.append(f"Pending questions: {pending} (/inbox)")
     text = "\n".join(lines) or "Nothing running, queue empty, no pending questions."
+    # P2 final: the watch lines follow like the accounts; they do not defeat
+    # the fallback above.
+    watches = snapshot.get("pr_watches", [])
+    for w in watches:
+        p = w["pr_watch"]
+        n = p["open_comments"]
+        text += (
+            f"\nPR {w['pr']} {p['state']}, checks {p['checks']}, "
+            f"{n} open comment{'' if n == 1 else 's'}"
+            + (f" ({p['judge_error']})" if p.get("judge_error") else "")
+        )
+    if (extra := snapshot.get("pr_watches_total", len(watches)) - len(watches)) > 0:
+        text += f"\n+{extra} more PR watches"
+    # end P2 final
     # P1 Task 5: the accounts follow; they do not defeat the fallback above.
     if accounts := snapshot.get("accounts", []):
         text += "\n" + "\n".join(account_line(a) for a in accounts)
