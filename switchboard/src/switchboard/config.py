@@ -844,6 +844,7 @@ class ImproveSettings(BaseModel):
     ux_model: str = "claude-sonnet-5-5"
     transcript_days: int = Field(default=14, ge=1, le=90)
     bucket_max_line: int = Field(default=500, ge=1)
+    scout_max_minutes: int = Field(default=30, ge=1)  # P5a Task 5
     # P5a Task 6: the pages the UX reviewer screenshots, as routes; `{task}`
     # is the demo world's task. New pages are added here, not in code.
     ux_routes: list[str] = Field(

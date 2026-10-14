@@ -5,6 +5,7 @@ import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 from switchboard.config import Config, add_config_argument
 from switchboard.core.service import Core
@@ -23,6 +24,39 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         ("sync", "make the open lines backlog items"),
     ):
         add_config_argument(bc.add_parser(name, help=text))
+    # P5a Task 5
+    ing = cmds.add_parser(
+        "ingest", help="turn pasted ideas (a file, or - for stdin) into findings"
+    )
+    ing.add_argument("source")
+    add_config_argument(ing)
+    # end P5a Task 5
+
+
+# P5a Task 5: `improve ingest <file|->`
+def _ingest(config: Config, source: str) -> int:
+    from switchboard.improve import scout
+
+    text = (
+        sys.stdin.read()
+        if source == "-"
+        else Path(source).read_text("utf-8", "replace")
+    )
+    if len(text.encode()) > scout.PASTE_MAX_BYTES:
+        print(f"error: over {scout.PASTE_MAX_BYTES} bytes", file=sys.stderr)
+        return 2
+    db_path = config.settings.db_path
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    core = Core(connect(db_path))
+    try:
+        added = scout.ingest(core, text)
+    finally:
+        core.conn.close()
+    print(f"added {added} findings")
+    return 0
+
+
+# end P5a Task 5
 
 
 def _sync(config: Config) -> int:
@@ -43,6 +77,8 @@ def _sync(config: Config) -> int:
 
 
 def run(args: argparse.Namespace, config: Config) -> int:
+    if args.improve_command == "ingest":  # P5a Task 5
+        return _ingest(config, args.source)
     path = bucket.bucket_path(config)
     cmd = args.bucket_command
     if cmd == "show":
