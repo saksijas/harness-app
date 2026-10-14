@@ -465,6 +465,49 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end P1 Task 2
+    # P2 Task 2: the PR watcher's tables (sb/prwatch/store.py).
+    (
+        16,
+        (
+            "CREATE TABLE pr_watches(id TEXT PRIMARY KEY, url TEXT NOT NULL,"
+            " slug TEXT NOT NULL, number INTEGER NOT NULL,"
+            " task_id TEXT, origin TEXT NOT NULL"
+            " CHECK(origin IN ('delivery','manual')),"
+            " state TEXT NOT NULL CHECK(state IN ('watching','parked','stopped')),"
+            " stop_reason TEXT,"
+            " pr_state TEXT, head_sha TEXT, head_seen_at TEXT, base_ref TEXT,"
+            " head_ref TEXT,"
+            " checks TEXT NOT NULL DEFAULT 'unknown',"
+            " checks_json TEXT NOT NULL DEFAULT '[]',"
+            " errors INTEGER NOT NULL DEFAULT 0, last_error TEXT,"
+            " next_poll_at TEXT NOT NULL, last_poll_at TEXT,"
+            " deadline_at TEXT NOT NULL, created_at TEXT NOT NULL,"
+            " updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX pr_watches_live ON pr_watches(slug, number)"
+            " WHERE state != 'stopped'",
+            "CREATE TABLE pr_watch_items(watch_id TEXT NOT NULL,"
+            " kind TEXT NOT NULL, gh_id INTEGER NOT NULL,"
+            " author TEXT NOT NULL, association TEXT NOT NULL,"
+            " body TEXT NOT NULL, created_at TEXT NOT NULL,"
+            " path TEXT, line INTEGER, commit_id TEXT, in_reply_to INTEGER,"
+            " review_state TEXT,"
+            " baseline INTEGER NOT NULL DEFAULT 0,"
+            " ignored INTEGER NOT NULL DEFAULT 0,"
+            " verdict TEXT CHECK(verdict IN ('fixed','not_fixed','unclear')),"
+            " verdict_head TEXT, verdict_note TEXT,"
+            " PRIMARY KEY(watch_id, kind, gh_id))",
+            "CREATE TABLE pr_watch_judgements(id INTEGER PRIMARY KEY,"
+            " watch_id TEXT NOT NULL, head_sha TEXT NOT NULL,"
+            " item_keys_json TEXT NOT NULL,"
+            " state TEXT NOT NULL"
+            " CHECK(state IN ('queued','running','done','failed','discarded')),"
+            " error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE pr_watch_notices(watch_id TEXT NOT NULL,"
+            " key TEXT NOT NULL, message_id TEXT, at TEXT NOT NULL,"
+            " PRIMARY KEY(watch_id, key))",
+        ),
+    ),
+    # end P2 Task 2
 ]
 
 
