@@ -46,7 +46,7 @@
           "admitted",
           null,
           "t1",
-          "transferred out of octo/app",
+          null,
           [
             "body"
           ]
@@ -173,14 +173,16 @@
     },
     {
       "notices": [
+        "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`.",
+        "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`.",
         "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`."
       ],
       "status": {
         "backoff_until": null,
         "failures": 0,
-        "fix": null,
-        "last_error": null,
-        "problem": null
+        "fix": "run `switchboard github login`",
+        "last_error": "GitHub rejected the gh login",
+        "problem": "GitHub rejected the gh login"
       },
       "step": "auth pause"
     }
@@ -511,6 +513,26 @@
         "problem": null
       },
       "step": "decided again"
+    }
+  ],
+  "tie_and_pr_windows": [
+    {
+      "cursors": [
+        "2026-10-05T09:00:00Z",
+        "web at its 200th PR"
+      ],
+      "step": "first pass"
+    },
+    {
+      "app_cursor": "2026-10-05T09:00:01Z",
+      "step": "second pass",
+      "web": [
+        [
+          "octo/web#201",
+          "waiting_slot",
+          "1 GitHub issue delivery is open"
+        ]
+      ]
     }
   ]
 }

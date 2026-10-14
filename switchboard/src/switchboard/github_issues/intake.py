@@ -81,6 +81,7 @@ CURSOR_KEY = "github_issues.cursor.{alias}"
 JOB_KEY = "jobs.github_issues.last_run"
 EXACT_KEY = "github_issues.cursor_exact.{alias}"
 AUTH_NOTICE_KEY = "github_issues.auth_notice"
+TIE_NOTE = 1000
 OVERLAP = timedelta(minutes=5)
 BACKOFF_SECONDS = 60
 MAX_BACKOFF_SECONDS = 1800
@@ -234,6 +235,9 @@ class GitHubIssuesIntake:
         self.api_factory = api_factory
         self.poll_lock = asyncio.Lock()
         self._seen: set[str] = set()
+        # alias -> a note of this poll that did not fail it (one issue's read
+        # error, a tie group too large)
+        self._notes: dict[str, str] = {}
 
     @property
     def s(self) -> GitHubIssuesSettings:
@@ -253,14 +257,27 @@ class GitHubIssuesIntake:
     def status(self) -> PollStatus:
         return PollStatus.from_json(self.core.get_kv(POLL_KEY))
 
-    def _save(self, st: PollStatus) -> PollStatus:
+    def _save(self, st: PollStatus, *, recovered: bool = False) -> PollStatus:
+        """Store the status. `recovered` (a poll that succeeded): the
+        auth-notice mark goes in the same transaction as the cleared pause,
+        so the next pause, whatever its fingerprint, is notified again."""
         st = replace(
             st,
             on=self.s.enabled,
             max_open=self.s.max_open,
             repos=[r.alias for r in self._repos()],
         )
-        self.core.set_kv(POLL_KEY, st.to_json())
+        with self.core.tx():
+            self.core.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (POLL_KEY, st.to_json(), self.core.now()),
+            )
+            if recovered:
+                self.core.conn.execute(
+                    "DELETE FROM kv WHERE key = ?", (AUTH_NOTICE_KEY,)
+                )
         return st
 
     def _fingerprint(self) -> str:
@@ -310,6 +327,7 @@ class GitHubIssuesIntake:
                 return self._save(st)
             st = replace(st, last_poll_at=iso(now))
             self._seen = set()
+            self._notes = {}
             try:
                 gh_login = await api.viewer_login()
             except (RateLimited, ReadError) as exc:
@@ -349,26 +367,28 @@ class GitHubIssuesIntake:
                 go = await phase(step)
                 shared_failed = shared_failed or len(errors) > before
             healthy = not shared_failed and len(repo_errors) < len(repos)
+            notes = {**self._notes, **repo_errors}
             if errors and not (healthy and all(_plain(e) for e in errors)):
                 st = await self._failed(api, st, now, fp, errors)
-            else:
-                st = replace(
-                    st,
-                    gh_login=ctx.gh_login,
-                    operator_login=ctx.operator,
-                    last_ok_at=iso(now),
-                    last_error=(
-                        None
-                        if not repo_errors
-                        else "; ".join(f"{a}: {e}" for a, e in repo_errors.items())
-                    ),
-                    failures=0,
-                    backoff_until=None,
-                    auth_failed_fingerprint=None,
-                    problem=None,
-                    fix=None,
-                )
-            return self._save(replace(st, repo_errors=repo_errors or None))
+                return self._save(replace(st, repo_errors=notes or None))
+            st = replace(
+                st,
+                gh_login=ctx.gh_login,
+                operator_login=ctx.operator,
+                last_ok_at=iso(now),
+                last_error=(
+                    None
+                    if not notes
+                    else "; ".join(f"{a}: {e}" for a, e in notes.items())
+                ),
+                failures=0,
+                backoff_until=None,
+                auth_failed_fingerprint=None,
+                problem=None,
+                fix=None,
+                repo_errors=notes or None,
+            )
+            return self._save(st, recovered=True)
 
     def _refresh_tracked_in(self, ctx: "_Ctx") -> Callable[[], Awaitable[None]]:
         return lambda: self._refresh_tracked(ctx)
@@ -487,21 +507,34 @@ class GitHubIssuesIntake:
         since = None
         if cursor:
             since = cursor if exact else _gh_time(_parse(cursor) - OVERLAP)
-        found, truncated = await ctx.api.list_updated(
+        got = await ctx.api.list_updated(
             repo.github, label=self.s.label, assignee=ctx.operator, since=since
         )
-        for issue in found:
+        for issue in got.issues:
             await self._consider(ctx, repo, issue)
-        if not found:
+        if got.truncated and got.end is not None:
+            # The cut keeps every row of its last `updated_at` (PRs too), so
+            # the next pass may start exactly there; when that is no later
+            # than this pass's start (one time fills the window), one second
+            # after it: that whole run was considered.
+            new = got.end
+            if since is not None and new <= since:
+                new = _gh_time(_parse(new) + timedelta(seconds=1))
+            if got.tie > TIE_NOTE:
+                self._notes[repo.alias] = (
+                    f"{got.tie} issues share the updated time {got.end}"
+                )
+            self.core.set_kv(key, new)  # may go back: `since` still moves on
+            if not exact:
+                self.core.set_kv(exact_key, "1")
             return
-        if truncated:
-            new = found[-1].updated_at  # `updated asc`: the window's end so far
-        else:
-            new = min(max(i.updated_at for i in found), _gh_time(now))
+        if not got.issues:
+            return
+        new = min(max(i.updated_at for i in got.issues), _gh_time(now))
         if cursor is None or new > cursor:
             self.core.set_kv(key, new)
-        if exact != truncated:
-            self.core.set_kv(exact_key, "1" if truncated else "0")
+        if exact:
+            self.core.set_kv(exact_key, "0")
 
     async def _consider(self, ctx: _Ctx, repo: RepoConfig, issue: GhIssue) -> None:
         """An issue from the list. Its new `updated_at` is written together
@@ -535,7 +568,8 @@ class GitHubIssuesIntake:
 
     async def _reconsider(self, ctx: _Ctx) -> None:
         """Rows waiting for something that may have changed (a slot, M4's
-        admission, a crash before the decision), oldest first."""
+        admission, a crash or a failed read before the decision), oldest
+        first; each row on its own (`_per_row`)."""
         for row in records.reconsider_rows(self.core, limit=RECONSIDER_LIMIT):
             if row.node_id in self._seen:
                 continue
@@ -543,7 +577,20 @@ class GitHubIssuesIntake:
             repo = self._repo_for(row.slug)
             if repo is None or not repo.github_issues:
                 continue  # the repo was switched off; nothing is polled there
-            await self._try_admit(ctx, repo, row, auto=True)
+            await self._per_row(
+                row,
+                lambda rp=repo, r=row: self._try_admit(ctx, rp, r, auto=True),  # type: ignore[misc]
+            )
+
+    async def _per_row(self, row: GhIssueRow, fn: Callable[[], Awaitable[Any]]) -> None:
+        """One issue's step: its read error (not a rejected login, not a rate
+        limit) is noted under its repo instead of failing the poll."""
+        try:
+            await fn()
+        except ReadError as exc:
+            if exc.kind == "auth":
+                raise
+            self._notes[row.repo] = f"{row.label}: {exc}"[:300]
 
     # --- admission ----------------------------------------------------------
 
@@ -608,8 +655,9 @@ class GitHubIssuesIntake:
         """Check the slot, read the issue, check who labelled it, admit.
         `auto`: the poller (refusals are recorded and notified, never
         raised); otherwise the operator's own act (Start, manual pick):
-        refusals raise and store nothing, and a picked issue gets its row
-        only once it is admitted."""
+        refusals raise and store nothing: a picked issue's row is written
+        just before M4's admission (so a crash after it is adopted) and
+        removed again when that admission refuses, if this call made it."""
         assert row is not None or not auto  # the poller always has the row
         if row is not None:
             node_id, label = row.node_id, row.label
@@ -634,6 +682,7 @@ class GitHubIssuesIntake:
             issue = await self._read(ctx, row)
             if issue is None:
                 return None
+        made = False
         mine: bool | None = None
         event: GhLabelEvent | None = None
         if auto:
@@ -670,6 +719,7 @@ class GitHubIssuesIntake:
         if not auto:
             # The pick's row exists before M4's transaction, so a crash
             # between that and the link is adopted (`_adopt_orphans`).
+            made = records.get_issue(self.core, issue.node_id) is None
             self._upsert(issue, repo.alias, ctx.operator)
         captured = brief.capture(
             issue,
@@ -692,6 +742,9 @@ class GitHubIssuesIntake:
             )
         except intake.AdmissionRefused as exc:
             if not auto:
+                if made:
+                    with self.core.tx():
+                        records.forget_unlinked_tx(self.core, issue.node_id)
                 raise
             assert row is not None
             self._intake(row, "refused", reason=exc.reason, fix=exc.fix)
@@ -784,67 +837,69 @@ class GitHubIssuesIntake:
 
     async def _refresh_tracked(self, ctx: _Ctx) -> None:
         """Open deliveries: the issue re-read each poll, its comments only
-        when `updated_at` moved. Banner facts only; never acts."""
+        when `updated_at` moved. Banner facts only; never acts. One issue's
+        read error is noted under its repo and the others go on."""
         for row in records.tracked_issues(self.core, limit=REFRESH_LIMIT):
-            try:
-                issue = await ctx.api.issue(row.slug, row.number)
-            except ReadError as exc:
-                if (why := _gone(exc, row.slug)) is None:
-                    raise
-                with self.core.tx():
-                    records.mark_detached_tx(self.core, row.node_id, why)
-                continue
-            assigned, labelled = self._matches(issue, ctx.operator)
-            unlabelled = f"the `{self.s.label}` label was removed"
-            # A manual pick never had the label or the assignee: it is
-            # detached only after it gained one and lost it again.
-            if issue.state != "open":
-                detached: str | None = CLOSED
-            elif not assigned and (
-                row.assigned_to_operator or row.detached == UNASSIGNED
-            ):
-                detached = UNASSIGNED
-            elif not labelled and (row.labelled or row.detached == unlabelled):
-                detached = unlabelled
-            else:
-                detached = None
-            baseline: dict | None = None
-            if issue.updated_at != row.gh_updated_at or row.captured is None:
-                comments = await ctx.api.comments(issue.slug, issue.number)
-                kept, _ = brief.included_comments(
-                    comments,
-                    operator_login=ctx.operator,
-                    gh_login=ctx.gh_login,
-                    comments_from=self.s.comments_from,
-                    max_comments=self.s.max_comments,
-                )
-                baseline = {
-                    **brief.content_parts(issue, kept),
-                    "sha256": brief.content_sha256(issue, kept),
-                }
+            await self._per_row(row, lambda r=row: self._refresh_one(ctx, r))  # type: ignore[misc]
+
+    async def _refresh_one(self, ctx: _Ctx, row: GhIssueRow) -> None:
+        try:
+            issue = await ctx.api.issue(row.slug, row.number)
+        except ReadError as exc:
+            if (why := _gone(exc, row.slug)) is None:
+                raise
             with self.core.tx():
-                records.upsert_issue_tx(
-                    self.core,
-                    issue,
-                    repo=row.repo,
-                    assigned_to_operator=assigned,
-                    labelled=labelled,
-                    now=self.core.now(),
-                )
-                if baseline is not None:
-                    if row.captured is None:
-                        records.set_captured_tx(self.core, row.node_id, baseline)
-                    elif (
-                        baseline["sha256"] != row.captured.get("sha256")
-                        and baseline["sha256"] != row.content_sha256
-                    ):
-                        records.mark_changed_tx(
-                            self.core,
-                            row.node_id,
-                            content_sha256=baseline["sha256"],
-                            changes=brief.diff_parts(row.captured, baseline),
-                        )
-                records.mark_detached_tx(self.core, row.node_id, detached)
+                records.mark_detached_tx(self.core, row.node_id, why)
+            return
+        assigned, labelled = self._matches(issue, ctx.operator)
+        unlabelled = f"the `{self.s.label}` label was removed"
+        # A manual pick never had the label or the assignee: it is
+        # detached only after it gained one and lost it again.
+        if issue.state != "open":
+            detached: str | None = CLOSED
+        elif not assigned and (row.assigned_to_operator or row.detached == UNASSIGNED):
+            detached = UNASSIGNED
+        elif not labelled and (row.labelled or row.detached == unlabelled):
+            detached = unlabelled
+        else:
+            detached = None
+        baseline: dict | None = None
+        if issue.updated_at != row.gh_updated_at or row.captured is None:
+            comments = await ctx.api.comments(issue.slug, issue.number)
+            kept, _ = brief.included_comments(
+                comments,
+                operator_login=ctx.operator,
+                gh_login=ctx.gh_login,
+                comments_from=self.s.comments_from,
+                max_comments=self.s.max_comments,
+            )
+            baseline = {
+                **brief.content_parts(issue, kept),
+                "sha256": brief.content_sha256(issue, kept),
+            }
+        with self.core.tx():
+            records.upsert_issue_tx(
+                self.core,
+                issue,
+                repo=row.repo,
+                assigned_to_operator=assigned,
+                labelled=labelled,
+                now=self.core.now(),
+            )
+            if baseline is not None:
+                if row.captured is None:
+                    records.set_captured_tx(self.core, row.node_id, baseline)
+                elif (
+                    baseline["sha256"] != row.captured.get("sha256")
+                    and baseline["sha256"] != row.content_sha256
+                ):
+                    records.mark_changed_tx(
+                        self.core,
+                        row.node_id,
+                        content_sha256=baseline["sha256"],
+                        changes=brief.diff_parts(row.captured, baseline),
+                    )
+            records.mark_detached_tx(self.core, row.node_id, detached)
 
     async def _refresh_waiting(self, ctx: _Ctx) -> None:
         """Issues waiting for the operator's Start: one closed, unlabelled,
@@ -882,7 +937,17 @@ class GitHubIssuesIntake:
         """Start on a `needs_confirmation` row; the new task's id."""
         async with self.poll_lock:
             row = records.get_issue(self.core, node_id)
-            if row is None or row.intake != "needs_confirmation":
+            # A waiting row an update sent back to `new` (its decision then
+            # failed to read GitHub) still takes the Start it was waiting for.
+            waiting = row is not None and (
+                row.intake == "needs_confirmation"
+                or (
+                    row.intake == "new"
+                    and row.task_id is None
+                    and "needs_confirmation" in row.notified
+                )
+            )
+            if row is None or not waiting:
                 state = "unknown" if row is None else row.intake
                 name = row.label if row is not None else "that GitHub issue"
                 raise GhIssueConflict(

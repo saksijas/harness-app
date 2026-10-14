@@ -5,7 +5,9 @@ Every writer runs inside the caller's `core.tx()` (they assert it) and writes
 its event in the same transaction: subject `gh_issue`, id = the issue's node
 id. Events carry `owner/repo#N`, intake states, reasons Switchboard wrote and
 part names; never issue text (the browser stream shows every event's data).
-Rows are never deleted; `task_id`, once set, never changes.
+Rows are never deleted, except the row of a manual pick M4's admission
+refused in the same call (`forget_unlinked_tx`); `task_id`, once set, never
+changes.
 
 Readers take a `Core` or a bare `sqlite3.Connection` (the API reads with
 either).
@@ -454,6 +456,15 @@ def mark_checked_tx(core: Core, node_id: str) -> None:
     _in_tx(core)
     core.conn.execute(
         "UPDATE gh_issues SET updated_at = ? WHERE node_id = ?", (core.now(), node_id)
+    )
+
+
+def forget_unlinked_tx(core: Core, node_id: str) -> None:
+    """Remove the row a refused manual pick wrote a moment before (never a
+    linked row; the `gh_issue.seen` event stays as the record)."""
+    _in_tx(core)
+    core.conn.execute(
+        "DELETE FROM gh_issues WHERE node_id = ? AND task_id IS NULL", (node_id,)
     )
 
 

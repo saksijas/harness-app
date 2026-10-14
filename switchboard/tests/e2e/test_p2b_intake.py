@@ -288,7 +288,7 @@ def test_replay_and_race_make_one_task(tmp_path, monkeypatch):
 
 
 def test_teammate_label_needs_confirmation(tmp_path, monkeypatch):
-    w = world(tmp_path, monkeypatch)
+    w = world(tmp_path, monkeypatch, max_open=5)
     try:
         labelled(w, 1, by="teammate")
         w.issues_poll()
@@ -378,6 +378,17 @@ def test_teammate_label_needs_confirmation(tmp_path, monkeypatch):
         w.issues_poll()
         assert row(w, 3).intake == "admitted"
         w.record("decided again", rows=rows(w), status=status(st))
+
+        # (c) a waiting row an update sent back to `new`, whose read then
+        # failed, still takes its Start
+        w.advance(1)
+        w.set_issue(SLUG, 2, body="more detail")
+        w.set_gh(fail={"endpoint": "issue", "mode": "error"})
+        w.issues_poll()
+        assert row(w, 2).intake == "new" and row(w, 2).task_id is None
+        w.set_gh(fail=None)
+        tid = w.call(w.issues_intake().start_issue, node(2))
+        assert (row(w, 2).intake, row(w, 2).task_id) == ("admitted", tid)
         section(w, "teammate_label_needs_confirmation")
     finally:
         w.stop()
@@ -434,6 +445,21 @@ def test_slot_and_manual_pick(tmp_path, monkeypatch):
         w.issues_poll()
         assert row(w, 3).detached is None  # never labelled, so nothing "removed"
         assert row(w, 4).intake == "waiting_slot"
+        # (a) a pick M4's admission refuses leaves no row behind
+        from switchboard.workflow import intake as wintake
+
+        cancel(w, row(w, 3).task_id)
+        w.set_issue(SLUG, 5, title="Refused by admission")
+
+        async def refuse(*a: Any, **k: Any) -> Any:
+            raise wintake.AdmissionRefused("the repo is not ready", "fix it")
+
+        real_check = wintake.check_admission
+        monkeypatch.setattr(wintake, "check_admission", refuse)
+        with pytest.raises(wintake.AdmissionRefused):
+            w.call(it.deliver, f"{SLUG}#5", start=True)
+        monkeypatch.setattr(wintake, "check_admission", real_check)
+        assert w.call(grecords.get_issue, w.core, node(5)) is None
         w.record("manual pick", rows=rows(w), tasks=len(tasks(w)))
         section(w, "slot_and_manual_pick")
     finally:
@@ -569,6 +595,16 @@ def test_edit_and_close_banner(tmp_path, monkeypatch):
         )  # fmt: skip
         w.issues_poll()
         assert row(w, 1).detached == "transferred out of octo/app"
+        # (b) one tracked issue's read error is a note, not a failed poll
+        w.advance(1)
+        w.set_issue(SLUG, 1, repository_url=f"https://api.github.com/repos/{SLUG}")
+        w.issues_poll()
+        w.advance(1)
+        w.set_gh(fail={"endpoint": "issue", "mode": "error"})
+        st = w.issues_poll()
+        assert (st.failures, st.backoff_until) == (0, None)
+        assert st.repo_errors == {"app": f"{SLUG}#1: failed: gh exited 1"}
+        w.set_gh(fail=None)
         assert w.workflow()["status"] == "active"
         w.record("detached", rows=rows(w), workflow=w.workflow()["status"])
         section(w, "edit_and_close_banner")
@@ -656,6 +692,19 @@ def test_rate_limit_and_outage_back_off(tmp_path, monkeypatch):
         st = w.issues_poll()
         assert st.problem is None and not w.call(w.issues_intake().paused)
         assert len(w.notices()) == 1
+        # a second pause after a recovery is notified again, although
+        # hosts.yml has not changed since the recovery
+        w.set_gh(fail={"endpoint": "user", "mode": "auth"})
+        w.advance(1)
+        st = w.issues_poll()
+        assert st.problem == "GitHub rejected the gh login" and len(w.notices()) == 2
+        w.set_gh(fail=None)
+        st = w.issues_poll(force=True)  # recovered with the same hosts.yml
+        assert st.problem is None
+        w.set_gh(fail={"endpoint": "user", "mode": "auth"})
+        w.advance(1)
+        st = w.issues_poll()
+        assert st.problem == "GitHub rejected the gh login" and len(w.notices()) == 3
         w.record("auth pause", notices=w.notices(), status=status(st))
         section(w, "rate_limit_and_outage_back_off")
     finally:
@@ -768,5 +817,68 @@ def test_long_window_and_repo_isolation(tmp_path, monkeypatch):
         assert len(tasks(w)) == 1 and list(st.repo_errors or {}) == ["web"]
         w.record("next 30", cursor=cursor(w), rows=len(got), last=st.last_error)
         section(w, "long_window_and_repo_isolation")
+    finally:
+        w.stop()
+
+
+def test_tie_and_pr_windows(tmp_path, monkeypatch):
+    """Round 2: a cut window never stalls. 230 issues sharing one
+    `updated_at` are all read at once (the tie is kept whole), then the
+    cursor moves one second past it; a window of 200 PRs (dropped) moves the
+    cursor to its end, and the issue after it is admitted next poll."""
+    w = IssuesWorld(tmp_path, monkeypatch, github_issues={"max_open": 1})
+    _second_repo(w, "web", "octo/web")
+    w.start()
+    try:
+        at = w.clock().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def raw(slug: str, n: int, when: str, pr: bool = False) -> dict:
+            kind = "pull" if pr else "issues"
+            issue = {
+                "number": n, "node_id": f"I_{slug.replace('/', '_')}_{n}",
+                "html_url": f"https://github.com/{slug}/{kind}/{n}",
+                "title": f"Issue {n}", "body": "", "state": "open",
+                "state_reason": None, "labels": [{"name": LABEL}],
+                "assignees": [{"login": OPERATOR}], "updated_at": when,
+            }  # fmt: skip
+            if pr:
+                issue["pull_request"] = {"url": "x"}
+            events = [{"id": 9000 + n, "event": "labeled",
+                       "actor": {"login": OPERATOR}, "label": {"name": LABEL},
+                       "created_at": when}]  # fmt: skip
+            return {"issue": issue, "comments": [], "events": events}
+
+        base = w.clock()
+        issues = {f"{SLUG}#{n}": raw(SLUG, n, at) for n in range(1, 231)}
+        for n in range(1, 201):
+            when = (base + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            issues[f"octo/web#{n}"] = raw("octo/web", n, when, pr=True)
+        late = (base + timedelta(seconds=300)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        issues["octo/web#201"] = raw("octo/web", 201, late)
+        w.set_gh(issues=issues)
+        w.advance(10)
+
+        st = w.issues_poll()
+        assert st.failures == 0 and st.repo_errors is None
+        app_rows = [r for r in rows(w) if r[0].startswith(f"{SLUG}#")]
+        assert len(app_rows) == 230  # the whole tie, in one pass
+        assert cursor(w) == at
+        assert w.call(w.core.get_kv, "github_issues.cursor.web") == (
+            base + timedelta(seconds=200)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert not [r for r in rows(w) if r[0].startswith("octo/web#")]
+        w.record("first pass", cursors=[cursor(w), "web at its 200th PR"])
+
+        w.advance(1)
+        w.issues_poll()
+        one_after = (base + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert cursor(w) == one_after  # the tie is behind it
+        web = [r for r in rows(w) if r[0].startswith("octo/web#")]
+        assert [r[:2] for r in web] == [["octo/web#201", "waiting_slot"]]
+        w.advance(1)
+        w.issues_poll()
+        assert cursor(w) == one_after and len(rows(w)) == 231
+        w.record("second pass", app_cursor=cursor(w), web=[r[:3] for r in web])
+        section(w, "tie_and_pr_windows")
     finally:
         w.stop()
