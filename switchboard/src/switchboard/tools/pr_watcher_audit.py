@@ -97,7 +97,8 @@ def redact(text: str) -> str:
     return text.replace(home, "[redacted]") if len(home) > 1 else text
 
 
-def _commands_of(rec: dict[str, Any]) -> Iterator[tuple[str, str]]:
+# P5a Task 3: public for the Miner; `_commands_of` stays as an alias.
+def commands_of(rec: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """(call id, command) of each shell call in one record."""
     msg = rec.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
@@ -119,6 +120,10 @@ def _commands_of(rec: dict[str, Any]) -> Iterator[tuple[str, str]]:
             cmd = " ".join(str(c) for c in cmd)
         if isinstance(cmd, str):
             yield str(payload.get("call_id")), cmd
+
+
+_commands_of = commands_of
+# end P5a Task 3
 
 
 def _read_session(path: Path, since: datetime) -> _Session:
