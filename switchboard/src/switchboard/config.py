@@ -1069,6 +1069,10 @@ class Settings(BaseModel):
     # ranges must never overlap.
     eval_port_range: tuple[int, int] = (30000, 30999)
 
+    # P3 final review: one eval attempt that runs longer than this many
+    # wall-clock minutes is recorded `infra` (a hung agent cannot hold a run).
+    eval_attempt_max_minutes: float = Field(default=120.0, gt=0)
+
     @model_validator(mode="after")
     def _eval_ports_apart(self) -> Self:
         lo, hi = self.eval_port_range

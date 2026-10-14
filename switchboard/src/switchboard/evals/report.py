@@ -51,6 +51,7 @@ def _header(ctx: Context) -> list[str]:
     crashed = sum(  # P3 Task 7 (R24)
         float(c.get("spend_usd") or 0.0) for c in run.get("crashed") or []
     )
+    cal = float(run.get("review_calibration_spent_usd") or 0.0)
     lines = [
         title,
         "",
@@ -62,7 +63,8 @@ def _header(ctx: Context) -> list[str]:
         f" ({len(rows)} in all)",
         f"- Spent: ${spent:.2f} of --max-usd {run['options'].get('max_usd', 0):.2f}"
         # P3 Task 7 (ruling R24): crashed attempts' spend is never hidden
-        + (f" (and ${crashed:.2f} in crashed attempts)" if crashed else ""),
+        + (f" (and ${crashed:.2f} in crashed attempts)" if crashed else "")
+        + (f" (and ${cal:.2f} in review judge calibration)" if cal else ""),
         # end P3 Task 7
     ]
     return lines

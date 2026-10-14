@@ -245,6 +245,14 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
     assert brief.count("<<<END DATA") == 1  # the forged end marker neutralised
     inner = brief.split("\n", 1)[1].rsplit("\n", 1)[0]
     assert len(inner) <= 4000
+    # final review: the title is the PR title, not the fence header
+    from types import SimpleNamespace
+
+    from switchboard.evals.answers import brief_for
+
+    fake = SimpleNamespace(id="fixture-pr11", spec=SimpleNamespace(brief=brief))
+    title, _ = brief_for(fake)
+    assert title == "Add sub()"
     w.record(
         "2 delivery candidate",
         start_sha=task["start_sha"],
@@ -371,9 +379,15 @@ def test_harvest_outcome_limits_and_fails_at_merge(tmp_path, monkeypatch):
     # PR 21: reviewed at a1, then squash-merged (one parent)
     git("checkout", "-q", "-b", "pr21", cwd=repo)
     a1 = commit_files(repo, {"calc.py": CALC_B1}, "sub()", clock)
-    commit_files(repo, {"calc.py": CALC_B2}, "review fix", clock)
+    h21 = commit_files(repo, {"calc.py": CALC_B2}, "review fix", clock)
     git("checkout", "-q", "main", cwd=repo)
     m21 = commit_files(repo, {"calc.py": CALC_B2}, "sub() (#21)", clock)
+    # PR 24 (R26): squash-merged, reviewed at c1, and its last head is not in
+    # the local repo: outcomes stay unknown (harvest never fetches)
+    git("checkout", "-q", "-b", "pr24", cwd=repo)
+    c1 = commit_files(repo, {"notes2.md": "one\ntwo\nthree\n"}, "notes2", clock)
+    git("checkout", "-q", "main", cwd=repo)
+    m24 = commit_files(repo, {"notes2.md": "one\ntwo\nthree\n"}, "notes2 (#24)", clock)
     # PR 22: reviewed at b1; main merged into the branch, then merged --no-ff
     git("checkout", "-q", "-b", "pr22", cwd=repo)
     b1 = commit_files(repo, {"notes.md": "one\ntwo\nthree\n"}, "notes", clock)
@@ -393,8 +407,9 @@ def test_harvest_outcome_limits_and_fails_at_merge(tmp_path, monkeypatch):
     )
     now = datetime.now(UTC)
 
-    def merged(n: int, oid: str, files: list[str]) -> dict:
+    def merged(n: int, oid: str, files: list[str], head: str | None = None) -> dict:
         return {
+            **({"headRefOid": head} if head else {}),
             "number": n, "title": f"PR {n}", "body": "", "author": {"login": "carol"},
             "mergeCommit": {"oid": oid}, "baseRefName": "main",
             "files": [{"path": f} for f in files],
@@ -412,15 +427,17 @@ def test_harvest_outcome_limits_and_fails_at_merge(tmp_path, monkeypatch):
         read_only=True,
         merged_prs={
             SLUG: [
-                merged(21, m21, ["calc.py"]),
+                merged(21, m21, ["calc.py"], head=h21),
                 merged(22, m22, ["notes.md"]),
                 merged(23, m23, ["tests/test_broken.py"]),
+                merged(24, m24, ["notes2.md"], head="f" * 40),
             ]
         },
         pr_reads={
             f"{SLUG}#21": {"review_comments": [comment(30, "calc.py", 10, a1)]},
             f"{SLUG}#22": {"review_comments": [comment(31, "notes.md", 2, b1)]},
             f"{SLUG}#23": {},
+            f"{SLUG}#24": {"review_comments": [comment(32, "notes2.md", 2, c1)]},
         },
     )
     configure_repo(w)
@@ -432,11 +449,17 @@ def test_harvest_outcome_limits_and_fails_at_merge(tmp_path, monkeypatch):
     assert "23 delivery: rejected: fails_at_merge" in rows
     assert "21 review: kept" in rows and "22 review: kept" in rows
     outcomes = {}
-    for n in (21, 22):
+    for n in (21, 22, 24):
         d = cands / f"fixture-pr{n}-review"
         ref = json.loads((d / "reference.json").read_text())
         outcomes.update({c["id"]: c["outcome"] for c in ref["comments"]})
-    assert outcomes == {"review_comment-30": "unknown", "review_comment-31": "unknown"}
+    # R26: PR 21 is squash-merged but its last head is local: the outcome is read;
+    # PR 22 (main merged into the branch) and PR 24 (head not local) stay unknown
+    assert outcomes == {
+        "review_comment-30": "fixed",
+        "review_comment-31": "unknown",
+        "review_comment-32": "unknown",
+    }
     md = (cands / "harvest-report.md").read_text()
     assert "taken as it is now" in md and "dismissed" in md
     w.record("1 rows", rows=rows)

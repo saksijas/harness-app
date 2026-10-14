@@ -13,6 +13,8 @@ Worktrees isolate files only. Two deliveries on one repo can still collide on a 
 
 The port block is leased per task from `port_range` (default 20000-29999) and freed when the task closes. When the range is full the delivery waits ("waiting for a free port block"). Core removes leftovers at startup and every 10 minutes.
 
+Evals lease from their own `eval_port_range` (default 30000-30999), because an eval instance has its own database and cannot see the live daemon's leases. The two ranges must never overlap: config loading refuses an overlap, so if you move `port_range`, move `eval_port_range` clear of it.
+
 ## Rules for every recipe
 
 - **Idempotent.** The sweep can run `before_remove` again after a crash, and `after_create` may be retried. Use `--if-exists`, `|| true` on teardown and "create only if missing" on setup.

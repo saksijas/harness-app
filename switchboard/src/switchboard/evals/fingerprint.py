@@ -52,6 +52,7 @@ Ways a fingerprint could lie, written down before the code:
 import copy
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Callable, Mapping
 from importlib import metadata
@@ -105,6 +106,8 @@ def _git_out(cwd: Path, *args: str) -> str | None:
             capture_output=True,
             text=True,
             timeout=30,
+            # `git status` must not refresh (write) the checkout's index
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
     except (OSError, subprocess.SubprocessError):
         return None

@@ -90,6 +90,11 @@ def finished_runs(eval_dir: Path) -> list[str]:
     return seen
 
 
+def run_kind(run_json: dict[str, Any]) -> str:
+    """The run's kind: `options.kind`, `delivery` for runs that predate it."""
+    return (run_json.get("options") or {}).get("kind") or "delivery"
+
+
 def delivery_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in rows if r.get("kind", "delivery") == "delivery"]
 
@@ -297,6 +302,7 @@ def noise_floor(eval_dir: Path, a: Run, b: Run) -> dict[str, Any] | None:
     is not the pair being compared: its flips and paired tasks."""
     key = fingerprint.comparison_key(b.fingerprint)
     split = b.run["options"].get("split")
+    kind = run_kind(b.run)
     same: list[Run] = []
     for rid in finished_runs(eval_dir):
         try:
@@ -306,6 +312,7 @@ def noise_floor(eval_dir: Path, a: Run, b: Run) -> dict[str, Any] | None:
         if (
             fingerprint.comparison_key(other.fingerprint) == key
             and other.run["options"].get("split") == split
+            and run_kind(other.run) == kind
         ):
             same.append(other)
     if len(same) < 2:
@@ -327,16 +334,19 @@ def compare_runs(eval_dir: Path, run_id: str, against: str) -> Comparison:
 
 
 def default_against(eval_dir: Path, run: Run) -> str | None:
-    """The last finished run other than `run` on the same split and set."""
-    for rid in reversed(finished_runs(eval_dir)):
-        if rid == run.run_id:
-            continue
+    """The last finished run EARLIER than `run` on the same kind, split and
+    set."""
+    order = finished_runs(eval_dir)
+    if run.run_id in order:
+        order = order[: order.index(run.run_id)]
+    for rid in reversed(order):
         try:
             other = load_run(eval_dir, rid)
         except CompareError:
             continue
         if (
-            other.run["options"].get("split") == run.run["options"].get("split")
+            run_kind(other.run) == run_kind(run.run)
+            and other.run["options"].get("split") == run.run["options"].get("split")
             and other.fingerprint["set"]["name"] == run.fingerprint["set"]["name"]
         ):
             return rid

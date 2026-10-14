@@ -191,6 +191,7 @@ class Boundaries:
     on_poll: Callable[[Session], None] | None = None
     poll_seconds: float = POLL_SECONDS
     sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic  # the per-attempt wall limit
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     versions: Callable[[], dict[str, str | None]] = fingerprint.runtime_versions
     package: Path = fingerprint.PACKAGE
@@ -304,15 +305,21 @@ def _median(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
-def _last_run(eval_dir: Path, set_path: Path | None, split: str | None) -> str | None:
-    """The last finished run on the same set and split, else the last
-    finished run."""
+def _last_run(
+    eval_dir: Path,
+    set_path: Path | None,
+    split: str | None,
+    kind: str = "delivery",
+) -> str | None:
+    """The last finished run of this kind on the same set and split, else the
+    last finished run of this kind."""
     finished = [
         r["run_id"]
         for r in ledger.ledger_rows(eval_dir)
         if r.get("event") == "finished"
     ]
     want = (str(Path(set_path).resolve()) if set_path else None, split)
+    kinded: list[str] = []
     for run_id in reversed(finished):
         try:
             o = ledger.read_json(ledger.run_dir(eval_dir, run_id) / ledger.RUN_JSON)[
@@ -320,17 +327,24 @@ def _last_run(eval_dir: Path, set_path: Path | None, split: str | None) -> str |
             ]
         except (OSError, ValueError, KeyError):
             continue
+        if (o.get("kind") or "delivery") != kind:
+            continue
+        kinded.append(run_id)
         if (o.get("set_path"), o.get("split")) == want:
             return run_id
-    return finished[-1] if finished else None
+    return kinded[0] if kinded else None
 
 
 def estimate(
-    eval_dir: Path, n: int, set_path: Path | None = None, split: str | None = None
+    eval_dir: Path,
+    n: int,
+    set_path: Path | None = None,
+    split: str | None = None,
+    kind: str = "delivery",
 ) -> str:
     """`n` times the medians (cost, wall minutes) of the last finished run,
     preferring one on the same set and split."""
-    last = _last_run(eval_dir, set_path, split)
+    last = _last_run(eval_dir, set_path, split, kind)
     if last is None:
         return "no earlier run to estimate from"
     rows = [
@@ -459,7 +473,7 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         f"({len(tasks)} tasks x {opts.repeat}, split {opts.split}"
         + (f", {len(done)} done already" if done else "")
         + f"), --max-usd {opts.max_usd:.2f}",
-        estimate(eval_dir, len(left), opts.set_path, opts.split),
+        estimate(eval_dir, len(left), opts.set_path, opts.split, opts.kind),
     ]
     if reviews:
         lines.append(  # P3 Task 7: the other kind
@@ -651,6 +665,17 @@ class EvalRun:
             sum(float(c.get("spend_usd") or 0.0) for c in self.run["crashed"]), 6
         )
 
+    def wall_exceeded(self, started: float) -> str | None:
+        """The infra reason once an attempt has run past
+        `eval_attempt_max_minutes`, else None."""
+        limit = self.config.settings.eval_attempt_max_minutes
+        if (self.b.clock() - started) / 60 <= limit:
+            return None
+        return f"the attempt ran past the {limit:g} minute wall-clock limit"
+
+    def calibration_spent(self) -> float:
+        return float(self.run.get("review_calibration_spent_usd") or 0.0)
+
     def spent(self, rows: list[dict[str, Any]]) -> float:
         """What `--max-usd` is checked against: rows and crashed attempts
         (P3 Task 7: and the review judge's calibration)."""
@@ -753,7 +778,7 @@ class EvalRun:
             state_dir=state,
             repos=[repo],
             budget=budget,
-            accept_dirs=[task.dir / "accept"],
+            accept_dirs=[task.dir],
             runtimes=self.b.runtimes() if self.b.runtimes else None,
             check_runner=self.b.check_runner,
             monotonic=self.b.monotonic,
@@ -826,9 +851,13 @@ class EvalRun:
             return {"infra": f"the delivery was not admitted: {got.error}"}
         s.wf_id = got.workflow_id
         facts: dict[str, Any] = {"snapshots": snaps}
+        started = self.b.clock()
         while True:
             if self.b.on_poll is not None:
                 self.b.on_poll(s)
+            if (over := self.wall_exceeded(started)) is not None:
+                facts["infra"] = over
+                break
             try:
                 s.call(op.tend, s.wf_id)
             except ValueError as exc:
@@ -964,8 +993,9 @@ class EvalRun:
                 "event": "finished", "run_id": self.run_id, "at": self._now(),
                 "attempts": len(rows), "outcomes": dict(sorted(outcomes.items())),
                 "counted": sum(1 for r in rows if r.get("counted")),
-                "spent_usd": self.rows_spent(rows),
+                "spent_usd": self.rows_spent(rows) + self.calibration_spent(),
                 "crashed_spent_usd": self.crashed_spent(),
+                "review_calibration_spent_usd": self.calibration_spent(),
             },
         )  # fmt: skip
 
@@ -1018,7 +1048,14 @@ def run_eval(
         with _run_lock(eval_dir):
             er = EvalRun(config, plan, b)
             print(f"run {er.run_id}: {er.dir}", file=out)
-            rows = er.execute()
+            try:
+                rows = er.execute()
+            except KeyboardInterrupt:
+                print(
+                    f"interrupted: finish it with eval run --resume {er.run_id} --yes",
+                    file=err,
+                )
+                return 130
     except RunRefused as exc:
         print(f"error: {' '.join(str(exc).split())}", file=err)
         return 2
@@ -1028,7 +1065,12 @@ def run_eval(
     print(
         f"finished {er.run_id}: {passed}/{len(counted)} counted attempts passed, "
         f"{not_run} not run, spent ${er.rows_spent(rows):.2f}"
-        + (f" (+${er.crashed_spent():.2f} crashed)" if er.crashed_spent() else ""),
+        + (f" (+${er.crashed_spent():.2f} crashed)" if er.crashed_spent() else "")
+        + (
+            f" (+${er.calibration_spent():.2f} review judge calibration)"
+            if er.calibration_spent()
+            else ""
+        ),
         file=out,
     )
     return 0

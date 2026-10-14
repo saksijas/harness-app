@@ -351,3 +351,22 @@ def test_p3_taskset(tmp_path, monkeypatch):
     w.record("11 nothing spent", runtime_starts=w.runtime_starts(),
              live_db_unchanged=after == before)  # fmt: skip
     w.write_artifact(ARTIFACT)
+
+
+def test_check_rejects_bad_answers_and_unused_personas(tmp_path, monkeypatch):
+    """Final review: a typo in `answers` and an unused `personas` key fail at
+    `eval check`, not in the middle of a run."""
+    w = P3World(tmp_path, monkeypatch)
+    w.start()
+    w.stop()
+    w.write_task("typo", answers={"agent_config_gat": "approve"})
+    w.write_task("who", personas=["alice"])
+    w.write_set()
+    code, _, err = cli(w)
+    assert code == 2
+    assert any(line.startswith("error: typo: answers:") for line in err)
+    assert any(line.startswith("error: who: personas:") for line in err)
+    shutil.rmtree(w.set_dir / "tasks" / "typo")
+    shutil.rmtree(w.set_dir / "tasks" / "who")
+    w.write_task("fine", answers={"agent_config_gate": "approve"})
+    assert not [e for e in cli(w)[2] if "answers" in e or "personas" in e]

@@ -376,13 +376,21 @@ def _human(item: GhItem) -> bool:
     )
 
 
-def _outcome_base(git: _Git, head: str, merge_sha: str) -> str | None:
+def _outcome_base(
+    git: _Git, head: str, merge_sha: str, pr_head_oid: str = ""
+) -> str | None:
     """The PR's last head when head..final shows only the PR's own later
-    commits, else None (every outcome is then `unknown`)."""
+    commits, else None (every outcome is then `unknown`). A merge commit's
+    second parent is that head; a squash merge has one parent, so the PR's
+    `headRefOid` is used when it is already in the local repo (R26: never
+    fetched here)."""
     parents = git.parents(merge_sha)
-    if len(parents) < 2:
+    if len(parents) >= 2:
+        final = parents[1]
+    elif len(parents) == 1 and pr_head_oid and git.has_commit(pr_head_oid):
+        final = pr_head_oid
+    else:
         return None
-    final = parents[1]
     if not git.is_ancestor(head, final):
         return None
     if git.out("rev-list", "--merges", f"{head}..{final}").strip():
@@ -391,7 +399,11 @@ def _outcome_base(git: _Git, head: str, merge_sha: str) -> str | None:
 
 
 def review_reference(
-    items: list[GhItem], git: _Git, merge_sha: str, pr_author: str = ""
+    items: list[GhItem],
+    git: _Git,
+    merge_sha: str,
+    pr_author: str = "",
+    pr_head_oid: str = "",
 ) -> tuple[str, list[dict[str, Any]]] | str:
     """(head at the first human review, the normalized reference comments),
     or a rejection reason."""
@@ -419,7 +431,7 @@ def review_reference(
     )
     if not git.has_commit(head):
         return "head_not_local"
-    final = _outcome_base(git, head, merge_sha)
+    final = _outcome_base(git, head, merge_sha, pr_head_oid)
     comments = []
     for i in ordered:
         if not _human(i) or (moved is not None and i.created_at >= moved):
@@ -632,7 +644,7 @@ async def _candidate(
         items = await gh_allow.pr_items(auth, repo.github, pr.number, runner=gh_runner)
     except ReadError as exc:
         return f"gh_{exc.kind}"
-    ref = review_reference(items, git, pr.merge_sha, pr.author)
+    ref = review_reference(items, git, pr.merge_sha, pr.author, pr.head_oid)
     if isinstance(ref, str):
         return ref
     head, comments = ref

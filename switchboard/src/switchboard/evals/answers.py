@@ -72,7 +72,13 @@ TITLE_MAX = 80
 def brief_for(task: Task) -> tuple[str, str]:
     """The delivery's title and brief: `task.brief` only (R8)."""
     brief = task.spec.brief.strip()
-    first = brief.splitlines()[0].strip() if brief else task.id
+    first = task.id
+    for line in brief.splitlines():
+        line = line.strip()
+        # the fence header and footer are not the title
+        if line and not (line.startswith("<<<") and line.endswith(">>>")):
+            first = line
+            break
     title = first if len(first) <= TITLE_MAX else first[: TITLE_MAX - 1] + "…"
     return title, brief
 

@@ -18,7 +18,9 @@ from switchboard.core.github import GH_BASE_ENVS, GitHubAuth, Runner, run_cmd
 from switchboard.prwatch import gh_reads
 from switchboard.prwatch.gh_reads import ReadError, classify_gh_failure, parse_ndjson
 
-MERGED_FIELDS = "number,title,body,author,mergeCommit,baseRefName,files,mergedAt"
+MERGED_FIELDS = (
+    "number,title,body,author,mergeCommit,baseRefName,files,mergedAt,headRefOid"
+)
 LIMIT_MAX = 1000
 
 _S = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
@@ -45,6 +47,7 @@ class MergedPr:
     files: tuple[str, ...]
     merged_at: str
     author: str  # "" when GitHub reports none (a deleted account)
+    head_oid: str = ""  # the PR's last head commit ("" when not reported)
 
 
 def check_argv(args: list[str]) -> None:
@@ -113,6 +116,8 @@ def _merged(obj: Any) -> MergedPr:
         if not isinstance(v, str):
             raise ReadError("junk", f"field {key} is not text")
         text[key] = v
+    head = obj.get("headRefOid")
+    head_oid = head if isinstance(head, str) and gh_reads.SHA_RE.match(head) else ""
     return MergedPr(
         number,
         text["title"],
@@ -122,6 +127,7 @@ def _merged(obj: Any) -> MergedPr:
         tuple(f["path"] for f in files),
         text["mergedAt"],
         who["login"] if who else "",
+        head_oid,
     )
 
 
