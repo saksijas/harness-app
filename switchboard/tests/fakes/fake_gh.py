@@ -95,7 +95,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 STATE = Path(os.environ.get("GH_CONFIG_DIR", ".")) / "fake_state.json"
 LOCK = STATE.with_name("fake_state.lock")
@@ -723,6 +723,17 @@ def p2b_api(state: dict, argv: list[str]) -> int | None:
         meta.update((state.get("repo_meta") or {}).get(slug) or {})
         print(json.dumps(meta))
         return 0
+    # P2b Task 8: a repo's labels; `labels[slug]` lists the names it has
+    # (absent: every label exists)
+    if len(rest) == 2 and rest[0] == "labels":
+        have = (state.get("labels") or {}).get(slug)
+        name = unquote(rest[1])
+        if have is not None and name not in have:
+            print("HTTP 404: Not Found", file=sys.stderr)
+            return 1
+        print(json.dumps({"name": name}))
+        return 0
+    # end P2b Task 8
     if rest == ["issues"]:
         return p2b_list(state, slug, q)
     if rest[:1] != ["issues"] or len(rest) not in (2, 3) or not rest[1].isdigit():

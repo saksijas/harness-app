@@ -1,0 +1,174 @@
+{
+  "worlds": {
+    "boot": [
+      {
+        "job": 60.0,
+        "source": "github_issue",
+        "step": "1 boot"
+      }
+    ],
+    "cli": [
+      {
+        "out": "OK   github issues: on: 1 repo(s)\nOK   github issues operator: octo-op\nOK   github issues app issues: octo/app has issues on\nOK   github issues app label: label switchboard exists\nOK   github issues app push: the gh login can write to octo/app\nOK   github issues app branch: default branch main\nOK   github issues last poll: 2026-10-05T09:00:30+00:00 (last ok: 2026-10-05T09:00:30+00:00)\nOK   github issues backoff: none\nOK   github issues paused: no\nOK   github issues failed ops: 0\n",
+        "step": "1 healthy: exit 0"
+      },
+      {
+        "out": "OK   github issues: on: 1 repo(s)\nOK   github issues operator: octo-op\nFAIL github issues app issues: octo/app has Issues turned off; fix: turn on Issues in its settings\nOK   github issues app label: label switchboard exists\nOK   github issues app push: the gh login can write to octo/app\nOK   github issues app branch: default branch main\nOK   github issues last poll: 2026-10-05T09:00:30+00:00 (last ok: 2026-10-05T09:00:30+00:00)\nOK   github issues backoff: none\nOK   github issues paused: no\nOK   github issues failed ops: 0\n",
+        "step": "2 a failing line: exit 1"
+      },
+      {
+        "out": "OK   github issues: on: 1 repo(s)\nFAIL github issues operator: GitHub rejected the gh login (the operator login); fix: run `switchboard github login`\nOK   github issues app issues: octo/app has issues on\nOK   github issues app label: label switchboard exists\nOK   github issues app push: the gh login can write to octo/app\nOK   github issues app branch: default branch main\nOK   github issues last poll: 2026-10-05T09:01:30+00:00 (last ok: 2026-10-05T09:00:30+00:00)\nWARN github issues last error: GitHub rejected the gh login; fix: it clears on the next good poll\nOK   github issues backoff: none\nFAIL github issues paused: yes: GitHub rejected the gh login; fix: run `switchboard github login`\nOK   github issues failed ops: 0\n",
+        "step": "3 paused: exit 1"
+      }
+    ],
+    "doctor": [
+      {
+        "lines": [
+          [
+            "github issues",
+            "ok",
+            "on: 1 repo(s)"
+          ],
+          [
+            "github issues operator",
+            "ok",
+            "octo-op"
+          ],
+          [
+            "github issues app issues",
+            "ok",
+            "octo/app has issues on"
+          ],
+          [
+            "github issues app label",
+            "ok",
+            "label switchboard exists"
+          ],
+          [
+            "github issues app push",
+            "ok",
+            "the gh login can write to octo/app"
+          ],
+          [
+            "github issues app branch",
+            "ok",
+            "default branch main"
+          ]
+        ],
+        "step": "1 healthy"
+      },
+      {
+        "lines": [
+          [
+            "github issues",
+            "ok",
+            "on: 1 repo(s)"
+          ],
+          [
+            "github issues operator",
+            "FAIL",
+            "GitHub has no user octo-op; fix: set github_issues.operator_login to the GitHub login of the person who labels issues"
+          ],
+          [
+            "github issues app issues",
+            "FAIL",
+            "octo/app has Issues turned off; fix: turn on Issues in its settings"
+          ],
+          [
+            "github issues app label",
+            "FAIL",
+            "octo/app has no label switchboard; fix: create a label named switchboard (or set github_issues.label)"
+          ],
+          [
+            "github issues app push",
+            "WARN",
+            "GitHub does not show push permission on octo/app; fix: give the gh login write access, and a fine-grained token Issues: read and write and Pull requests: read and write"
+          ],
+          [
+            "github issues app branch",
+            "WARN",
+            "octo/app default branch is trunk, Switchboard's base is main, so a merged PR does not close the issue; fix: set default_branch: trunk for app in repos.yaml"
+          ]
+        ],
+        "step": "2 every problem names its fix"
+      }
+    ],
+    "doctor_off": [
+      {
+        "lines": [
+          [
+            "github issues",
+            "ok",
+            "off (set github_issues.enabled: true in switchboard.yaml)"
+          ]
+        ],
+        "step": "1 off"
+      }
+    ],
+    "interval": [
+      {
+        "seconds": 120.0,
+        "step": "1 interval"
+      }
+    ],
+    "off": [
+      {
+        "state": "nothing registered",
+        "step": "1 off"
+      }
+    ],
+    "one_task": [
+      {
+        "snapshot": {
+          "max_open": 3,
+          "needs_you": [],
+          "open": 1,
+          "waiting": []
+        },
+        "step": "1 a labelled issue is one task after a tick",
+        "tasks": 1
+      }
+    ],
+    "paused": [
+      {
+        "paused": true,
+        "step": "1 a rejected login pauses polling and posting"
+      }
+    ],
+    "rate_limit": [
+      {
+        "posts": 1,
+        "step": "1 limited: one POST, then quiet for the window"
+      },
+      {
+        "comments": 1,
+        "step": "2 after retry_at the comment is posted once"
+      }
+    ],
+    "tool": [
+      {
+        "step": "1 run_idle wake: refused, nothing made",
+        "text": "a GitHub issue is delivered only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
+      },
+      {
+        "step": "2 a bad reference is a tool error",
+        "text": "GitHub issue not delivered: not a GitHub issue reference. Fix: paste an issue like owner/repo#12 or its github.com issue URL"
+      },
+      {
+        "result": {
+          "started": true,
+          "status": "active",
+          "task_id": "t1",
+          "title": "GitHub issue octo/app#22",
+          "workflow_id": "wf1"
+        },
+        "step": "3 user wake: started, title is Switchboard's"
+      },
+      {
+        "again": "already created for this message; do not create it again",
+        "other": "one delivery per user message: this message already created delivery t1 (octo/app#22). Ask the user to send the other issue in a new message",
+        "step": "4 the same message: the same issue again is not new, another is refused"
+      }
+    ]
+  }
+}

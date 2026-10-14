@@ -257,6 +257,14 @@ class GitHubIssuesIntake:
     def status(self) -> PollStatus:
         return PollStatus.from_json(self.core.get_kv(POLL_KEY))
 
+    # P2b Task 8
+    def refresh_status(self) -> PollStatus:
+        """Store the status with the settings as they are now (`on`,
+        `max_open`, the repos), before any poll: the snapshot reads them."""
+        return self._save(self.status())
+
+    # end P2b Task 8
+
     def _save(self, st: PollStatus, *, recovered: bool = False) -> PollStatus:
         """Store the status. `recovered` (a poll that succeeded): the
         auth-notice mark goes in the same transaction as the cleared pause,

@@ -68,6 +68,14 @@ HELP = {
     "status": "is the daemon signed in to GitHub",
     "logout": "sign the daemon out of GitHub (--yes)",
 }
+# P2b Task 8
+ISSUES_STATUS_DESCRIPTION = (
+    "Show GitHub issues intake: the checks doctor makes for each repo (Issues\n"
+    "on, the label, the operator login, push permission, the base branch), the\n"
+    "last poll, any backoff or pause, and failed comment ops. Reads only.\n\n"
+    "exit codes: 0 nothing is failing (a WARN is not); 1 a FAIL line or a pause"
+)
+# end P2b Task 8
 
 
 def add_parsers(sub: argparse._SubParsersAction) -> None:
@@ -88,6 +96,17 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         )
         if name == "logout":
             p.add_argument("--yes", action="store_true", help="really sign out")
+    # P2b Task 8: github issues status
+    issues = cmds.add_parser("issues", help="GitHub issues intake")
+    icmds = issues.add_subparsers(dest="issues_command", required=True)
+    st = icmds.add_parser(
+        "status",
+        help="is GitHub issues intake healthy",
+        description=ISSUES_STATUS_DESCRIPTION,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    add_config_argument(st)
+    # end P2b Task 8
 
 
 def _interactive(argv: Sequence[str], env: Mapping[str, str]) -> int:
@@ -110,6 +129,8 @@ def run(
     runner: Runner = run_cmd,
 ) -> int:
     try:
+        if args.github_command == "issues":  # P2b Task 8
+            return _issues_status(config, runner)
         if args.github_command == "login":
             return _login(
                 args,
@@ -379,3 +400,40 @@ def _logout(args: argparse.Namespace, config: Config, hint: str, runner: Runner)
         return 1
     print(f"signed out of {GH_HOST} ({status.login or 'unknown'}); {path} is kept")
     return 0
+
+
+# P2b Task 8
+def _issues_status(config: Config, runner: Runner) -> int:
+    """The doctor lines for GitHub issues, then the database's: exit 0 when
+    nothing fails, 1 otherwise."""
+    from switchboard.core.github import github_auth
+    from switchboard.github_issues import status as gi_status
+    from switchboard.github_issues.api import IssuesApi
+    from switchboard.prwatch import cli as pr_cli
+
+    api = None
+    auth = github_auth(config)
+    if config.settings.github_issues.enabled and auth is not None:
+        api = IssuesApi(auth, runner)
+    lines = asyncio.run(gi_status.check_lines(config, api))
+    if config.settings.github_issues.enabled:
+        core = pr_cli._core(config)  # opens the state db like `switchboard pr`
+        if isinstance(core, str):
+            lines.append(
+                gi_status.Line(
+                    "github issues last poll",
+                    "warn",
+                    gi_status._fix(core, "start the daemon once"),
+                )
+            )
+        else:
+            try:
+                lines += gi_status.state_lines(core)
+            finally:
+                core.conn.close()
+    for line in lines:
+        print(f"{line.level.upper():<4} {line.name}: {line.detail}")
+    return 1 if any(x.level == "fail" for x in lines) else 0
+
+
+# end P2b Task 8

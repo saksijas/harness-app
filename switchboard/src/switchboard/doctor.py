@@ -1321,6 +1321,34 @@ def _linear(
 # end M4L Task 9
 
 
+# P2b Task 8: GitHub issues (the lines are github_issues/status.py's, shared
+# with `switchboard github issues status`). Reads only; doctor is synchronous,
+# so the round trips run with asyncio.run, never inside the daemon's loop.
+def github_issues_checks(
+    config: Config, api_factory: "Callable[[], Any] | None" = None
+) -> list[Check]:
+    import asyncio
+
+    from switchboard.core.github import github_auth, run_cmd
+    from switchboard.github_issues import status as gi_status
+    from switchboard.github_issues.api import IssuesApi
+
+    api = None
+    if config.settings.github_issues.enabled:
+        if api_factory is not None:
+            api = api_factory()
+        elif (auth := github_auth(config)) is not None:
+            api = IssuesApi(auth, run_cmd)
+    lines = asyncio.run(gi_status.check_lines(config, api))
+    return [
+        Check(x.name, x.level != "fail", x.detail, warn=x.level == "warn")
+        for x in lines
+    ]
+
+
+# end P2b Task 8
+
+
 # M4 Task 10: delivery checks. Nothing here runs a validation command or any
 # repo code: git version through the runner, repo reads through the pinned
 # worktrees._run_git (hooks and fsmonitor off), the sandbox through Task 5's
@@ -2918,6 +2946,9 @@ def run_checks(
     # end M4L Task 9
     # M4S Task 14: where the security lines look (None: this host's).
     security: "SecurityHost | None" = None,
+    # P2b Task 8: tests replace the GitHub round trips (never the network).
+    github_issues_api: "Callable[[], Any] | None" = None,
+    # end P2b Task 8
 ) -> list[Check]:
     """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
 
@@ -2943,6 +2974,7 @@ def run_checks(
         config, environ, daemon_user, uid_of, linear_query, linear_transport
     )
     # end M4L Task 9
+    checks += github_issues_checks(config, github_issues_api)  # P2b Task 8
     # M4 Task 10: before any early return, so laptop mode reports them too.
     gh_auth = next((c for c in checks if c.name == "github auth"), None)
     checks += delivery_checks(

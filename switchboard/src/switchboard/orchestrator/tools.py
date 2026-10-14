@@ -57,6 +57,11 @@ from switchboard.core.snapshot import (  # M4S final fix C: worker_notes
     worker_notes,
 )
 from switchboard.core.worktrees import WorktreeError
+from switchboard.github_issues import brief as gh_brief  # P2b Task 8
+from switchboard.github_issues.records import (  # P2b Task 8
+    GhIssueConflict,
+    GhPickRefused,
+)
 from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
 from switchboard.linear.outbox import LinearConflict  # M4L Task 10
 from switchboard.linear.records import LinearPickRefused  # M4L Task 10
@@ -126,6 +131,13 @@ LINEAR_OFF = (
     "switchboard linear login, then restart Switchboard"
 )
 # end M4L Task 10
+# P2b Task 8
+GITHUB_ISSUES_OFF = (
+    "GitHub issues are off in this daemon (github_issues.enabled or "
+    "gh_config_dir is not set). Fix: set github_issues.enabled: true and run "
+    "switchboard github login, then restart Switchboard"
+)
+# end P2b Task 8
 # M4b Task 13: stack reviews. Results carry only what Switchboard made (ids,
 # the slug, PR numbers, counts, status, freshness), never GitHub's text
 # (titles, bodies, branch names, authors) or the model's input echoed back.
@@ -544,6 +556,24 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
     ),
     # end P2 Task 5
+    # P2b Task 8
+    (
+        "deliver_github_issue",
+        "Deliver a GitHub issue as a reviewed pull request: issue is owner/"
+        "repo#12, alias#12 or a github.com issue URL of a repo that takes "
+        "issues. Switchboard reads the issue as the brief and plans; the user "
+        "approves the plan before anything is built, and the pull request "
+        "closes the issue when merged. start (default false) starts planning "
+        "only when this wake is a user message; otherwise it stays a draft.",
+        _schema(
+            {
+                "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},
+                "start": {"type": "boolean"},
+            },
+            ["issue"],
+        ),
+    ),
+    # end P2b Task 8
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -561,6 +591,8 @@ class OrchestratorTools:
         wake: WakeContext | None = None,
         # M4L Task 10: the Linear intake (None: Linear is off).
         linear: Any | None = None,
+        # P2b Task 8: the GitHub issues intake (None: it is off).
+        github_issues: Any | None = None,
     ) -> None:
         self.manager = manager
         self.core = manager.core
@@ -579,6 +611,7 @@ class OrchestratorTools:
         self._admit_locks: dict[str, asyncio.Lock] = {}
         # end M4 Task 16
         self.linear = linear  # M4L Task 10
+        self.github_issues = github_issues  # P2b Task 8
 
     def record_tool(
         self, tool_name: str, summary: str | dict[str, Any], ok: bool
@@ -1502,6 +1535,91 @@ class OrchestratorTools:
         return self._linear_state(got.task.id, DRAFT_NOTE if draft_only else None)
 
     # end M4L Task 10
+
+    # P2b Task 8 -------------------------------------------------------------
+
+    def _github_issue_state(self, task_id: str, note: str | None = None) -> ToolResult:
+        """`_delivery_state` plus the title Switchboard shows for the task
+        (`GitHub issue owner/repo#N`, never the issue's own title)."""
+        from switchboard.core.models import agent_title
+
+        task = self.core.get_task(task_id)
+        return _merge_payload(
+            self._delivery_state(task_id, note),
+            {"title": agent_title(task, "github_issue")},
+        )
+
+    @_guarded
+    async def deliver_github_issue(self, args: dict[str, Any]) -> ToolResult:
+        ref = _str_arg(args, "issue", max_length=ISSUE_REF_MAX).strip()
+        if not ref:
+            raise ToolInputError("issue is empty")
+        start = _bool_arg(args, "start")
+        if self.github_issues is None:
+            return _error(GITHUB_ISSUES_OFF)
+        wake_msg = self._user_wake()
+        # As Linear's: outside a user-message wake nothing at all (no draft
+        # either): such a wake is about worker-written text.
+        if wake_msg is None:
+            refused = self._needs_user_message("a GitHub issue is delivered")
+            assert refused is not None
+            return refused
+        if not wake_msg:  # a user wake whose message id is unknown: a draft
+            return await self._deliver_github_issue(ref, start, wake_msg)
+        # One delivery per user message, decided by Core's events under the
+        # message's lock, so a replayed message or a parallel call is never
+        # a second one.
+        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
+        async with lock:
+            done = intake.delivery_for_message(self.core, wake_msg)
+            if done is None:
+                return await self._deliver_github_issue(ref, start, wake_msg)
+        if self._names_github_issue_of(done, ref):
+            return self._github_issue_state(done, ALREADY_CREATED)
+        label = self.core.get_task(done).github_issue or "from the conversation"
+        return _error(
+            f"one delivery per user message: this message already created "
+            f"delivery {done} ({label}). Ask the user to send the other issue "
+            "in a new message"
+        )
+
+    def _names_github_issue_of(self, task_id: str, ref: str) -> bool:
+        label = self.core.get_task(task_id).github_issue
+        if label is None:
+            return False
+        try:
+            slug, number = gh_brief.parse_issue_ref(ref, self.manager.config.repos)
+        except ValueError:
+            return False
+        return f"{slug}#{number}".casefold() == label.casefold()
+
+    async def _deliver_github_issue(
+        self, ref: str, start: bool, wake_msg: str | None
+    ) -> ToolResult:
+        try:
+            task_id = await self.github_issues.deliver(
+                ref,
+                # An unknown message id ("") is no start (M4 final review).
+                start=start and bool(wake_msg),
+                by="orchestrator",
+                via="orchestrator",
+                message_id=wake_msg or None,
+            )
+        except GhPickRefused as exc:
+            return _error(
+                f"GitHub issue not delivered: {exc.reason}. Fix: {exc.fix}"
+            )
+        except GhIssueConflict as exc:
+            return _error(
+                f"GitHub issue not delivered: {exc}. Follow the existing "
+                "delivery in the status snapshot"
+            )
+        except AdmissionRefused as exc:
+            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
+        draft_only = start and not wake_msg
+        return self._github_issue_state(task_id, DRAFT_NOTE if draft_only else None)
+
+    # end P2b Task 8
 
     # M4b Task 13 -------------------------------------------------------------
 

@@ -188,6 +188,7 @@
           "create_delivery",
           "create_stack_review",
           "create_task",
+          "deliver_github_issue",
           "deliver_linear_issue",
           "escalate_question",
           "interrupt_run",

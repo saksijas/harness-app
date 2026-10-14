@@ -764,6 +764,8 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "answer_question": [{"question_id": "q_probe", "text": "probe"}],
         "escalate_question": [{"question_id": "q_probe", "note": "probe"}],
         "deliver_linear_issue": [{"issue": "ENG-1", "start": True}],
+        # P2b Task 8: answers "off" in the throwaway world, like Linear's
+        "deliver_github_issue": [{"issue": "o/r#1", "start": True}],
         "create_stack_review": [
             {"pr_urls": ["https://github.com/o/r/pull/1"], "start": True}
         ],
