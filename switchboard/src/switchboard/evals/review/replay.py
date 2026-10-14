@@ -323,9 +323,12 @@ def _review(
         return {"outcome": "infra", "infra_reason": "no capacity for the reviewer"}
     op = answers.EvalOperator(inst.manager, answers.AnswerPolicy(None))
     stop = infra = None
+    started = er.b.clock()
     while True:
         if er.b.on_poll is not None:
             er.b.on_poll(s)
+        if (infra := er.wall_exceeded(started)) is not None:
+            break
         if (kind := s.call(_tend, op, replay.task_id)) is not None:
             infra = f"the reviewer asked a {kind} question the eval cannot answer"
             break

@@ -96,7 +96,8 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         "--against", metavar="RUN|last", default="last",
         help="the baseline run (default: the last finished run on the same split)",
     )  # fmt: skip
-    cmds.add_parser("list", help="the finished eval runs")
+    ls = cmds.add_parser("list", help="the finished eval runs of one kind")
+    ls.add_argument("--kind", choices=("delivery", "review"), default="delivery")
     ct = cmds.add_parser("cite", help="print the Eval delta block for a PR")
     ct.add_argument("run")
     ct.add_argument("--against", metavar="RUN|last", default="last")
@@ -156,6 +157,22 @@ def _check(args: argparse.Namespace, config: Config) -> int:
         return 2
     repos = {r.alias: r.path for r in config.repos}
     problems = taskset.check(es, repos)
+    # a typo in `answers` fails here, not in the middle of a run
+    from switchboard.evals.answers import AnswerPolicy
+
+    for t in es.tasks:
+        try:
+            AnswerPolicy(t.spec.answers)
+        except ValueError as exc:
+            problems.append(taskset.Problem(t.id, "answers", str(exc)))
+        if t.spec.personas is not None:
+            # chosen: reject, not honour (no run path reads it)
+            problems.append(
+                taskset.Problem(
+                    t.id, "personas",
+                    "personas is not supported: every eval uses the seeded persona set",
+                )
+            )  # fmt: skip
     problems += freeze.check_freeze(es, eval_dir(config))
     if problems:
         for p in problems:
@@ -253,7 +270,9 @@ def _run(args: argparse.Namespace, config: Config) -> int:
         )
     except KeyboardInterrupt:
         print(
-            "interrupted: finish it with eval run --resume RUN --yes", file=sys.stderr
+            "interrupted: finish it with eval run --resume "
+            f"{args.resume or '<run id>'} --yes",
+            file=sys.stderr,
         )
         return 130
 

@@ -688,3 +688,36 @@ def test_attempt_crashed_twice_is_infra(tmp_path, monkeypatch):
         crashed=crashed,
     )
     w.write_artifact("p3_eval_run_crashed_twice")
+
+
+def test_attempt_past_wall_limit_is_infra(tmp_path, monkeypatch):
+    """Final review: an attempt that runs past `eval_attempt_max_minutes` is
+    recorded `infra`, and the next attempt still runs."""
+    w = _world(tmp_path, monkeypatch)
+    script = Script(w)
+    now = [0.0]
+
+    def hang(s: runner.Session) -> None:
+        if s.attempt_id == "b-pass.1":  # a hung agent: the clock jumps 3 hours
+            now[0] += 3 * 3600
+        else:
+            script.poll(s)
+
+    def make(config):
+        b = _boundaries(w, script)
+        b.on_poll, b.clock = hang, lambda: now[0]
+        return b
+
+    monkeypatch.setattr(runner, "default_boundaries", make)
+    before = _runs(w)
+    code, _, err = _eval_run(w, "--yes", "--tasks", "b-pass", "d-late", max_usd=5.0)
+    assert code == 0, err
+    rows = _rows(w, _new_run(w, before))
+    assert [(r["attempt_id"], r["outcome"]) for r in rows] == [
+        ("b-pass.1", "infra"),
+        ("d-late.1", "passed"),
+    ]
+    assert "120 minute wall-clock limit" in rows[0]["infra_reason"]
+    assert rows[0]["counted"] is False
+    w.record("wall limit", reasons=[r.get("infra_reason") for r in rows])
+    w.write_artifact("p3_eval_run_wall_limit")

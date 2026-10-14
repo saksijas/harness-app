@@ -48,13 +48,15 @@ def _report(args: argparse.Namespace, eval_dir: Path) -> int:
     return 0
 
 
-def _list(eval_dir: Path) -> int:
+def _list(eval_dir: Path, kind: str = "delivery") -> int:
     print(f"{'run':<24} {'split':<9} {'passed':>9} {'spent':>8}  code")
     for rid in compare.finished_runs(eval_dir):
         try:
             r = compare.load_run(eval_dir, rid)
         except compare.CompareError as exc:
             print(f"{rid:<24} unreadable: {exc}")
+            continue
+        if compare.run_kind(r.run) != kind:
             continue
         rows = compare.delivery_rows(r.rows)
         counted = [x for x in rows if x.get("counted")]
@@ -94,5 +96,5 @@ def run(args: argparse.Namespace, eval_dir: Path) -> int:
     if args.eval_command == "report":
         return _report(args, eval_dir)
     if args.eval_command == "list":
-        return _list(eval_dir)
+        return _list(eval_dir, getattr(args, "kind", None) or "delivery")
     return _cite(args, eval_dir)

@@ -6,14 +6,17 @@
       "22 delivery: rejected: no_tests",
       "22 review: kept",
       "23 delivery: rejected: fails_at_merge",
-      "23 review: rejected: no_review_comments"
+      "23 review: rejected: no_review_comments",
+      "24 delivery: rejected: no_tests",
+      "24 review: kept"
     ],
     "step": "1 rows"
   },
   {
     "outcomes": {
-      "review_comment-30": "unknown",
-      "review_comment-31": "unknown"
+      "review_comment-30": "fixed",
+      "review_comment-31": "unknown",
+      "review_comment-32": "unknown"
     },
     "step": "2 outcomes"
   }

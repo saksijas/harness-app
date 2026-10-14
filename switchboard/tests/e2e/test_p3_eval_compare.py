@@ -55,7 +55,9 @@ def _row(task, outcome="passed", *, cost=1.0, cycles=1, minutes=10.0, **kw):
     }  # fmt: skip
 
 
-def _make_run(ed: Path, run_id: str, rows, *, fp=None, split="dev", n=0):
+def _make_run(
+    ed: Path, run_id: str, rows, *, fp=None, split="dev", n=0, kind=None
+):
     fingerprint = copy.deepcopy(BASE_FP)
     # runs of one scenario share a settings digest; scenarios never pair
     fingerprint["settings_digest"] = "sha256:" + run_id[0]
@@ -67,7 +69,10 @@ def _make_run(ed: Path, run_id: str, rows, *, fp=None, split="dev", n=0):
         {
             "run_id": run_id, "status": "finished", "fingerprint": fingerprint,
             "created_at": f"2026-10-14T1{n}:00:00Z", "crashed": [],
-            "options": {"split": split, "max_usd": 20.0, "set_path": "/set"},
+            "options": {
+                "split": split, "max_usd": 20.0, "set_path": "/set",
+                **({"kind": kind} if kind else {}),
+            },
         },
     )  # fmt: skip
     for r in rows:
@@ -273,3 +278,29 @@ def test_report_sections_are_extensible(tmp_path):
         assert seen == ["x"] and text.rstrip().endswith("none")
     finally:
         report.SECTIONS.remove(section)
+
+
+def test_report_picks_same_kind_and_earlier_run(tmp_path, monkeypatch):
+    """Final review: delivery k1, review k2, delivery k3: `eval report k3`
+    compares against k1 (not the review run), and `eval report k1` does not
+    pick the later k3. `eval list` shows one kind at a time."""
+    w, ed = _world(tmp_path, monkeypatch)
+    _make_run(ed, "k1", _tasks(range(8), 12), n=1)
+    _make_run(ed, "k2", [_row("rv1", "passed", kind="review")], n=2, kind="review")
+    _make_run(ed, "k3", _tasks(range(9), 12), n=3)
+    run = compare.load_run(ed, "k3")
+    assert compare.default_against(ed, run) == "k1"
+    assert compare.default_against(ed, compare.load_run(ed, "k1")) is None
+    # the review run is never a delivery run's baseline, nor a noise-floor pair
+    assert compare.default_against(ed, compare.load_run(ed, "k2")) is None
+    code, out, err = _cli(w, "report", "k3")
+    assert code == 0, err
+    assert "against k1" in out.splitlines()[0]
+    code, out, err = _cli(w, "list")
+    assert code == 0, err
+    assert "k1" in out and "k3" in out and "k2" not in out
+    code, out, err = _cli(w, "list", "--kind", "review")
+    assert code == 0, err
+    assert "k2" in out and "k1" not in out
+    w.record("1 baseline", delivery_k3_against=compare.default_against(ed, run))
+    w.write_artifact("p3_compare_kinds")

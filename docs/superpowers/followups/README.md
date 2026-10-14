@@ -911,6 +911,10 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - `--parallel` is recorded but attempts still run one at a time.
 - A dashboard view of eval runs and comparisons (the CLI is the only view now).
 - Make the Eval delta gate blocking, after three stable A/A runs.
+- Decision E1's `evals: local` repo flag (keep a private repo's set under `<db dir>/evals/sets/<alias>/`) is not built; sets live in `evals/` only.
+- Decision E5's `--personas-from-live` (copy live persona rows, read-only) is not built; evals use the seeded personas. A task's `personas` key is rejected by `eval check` until this exists.
+- The review judge's pair loop is uncapped: the number of judge calls grows with findings times human comments, and only `--max-usd` bounds it.
+- The review replay's reviewer grant role is set by hand (a manual grant); nothing derives it from the repo's config.
 
 ---
 
