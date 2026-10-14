@@ -132,7 +132,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Phase 2: the PR loop
 
-**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010: [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built). Added 2026-10-14 by the operator: **2c, agents request helper agents** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; 8 tasks, migration 18, merges after 2b), and **2d, the self-improvement loop** (a scout for new tools and ideas, a transcript miner turning waste into scripts and rules, a UX reviewer for non-engineers, a markdown bucket list and a dashboard page; spare quota only; every change a proposal; [Phase 2d plan](../plans/2026-10-14-switchboard-p2d-self-improvement.md), 10 tasks, migration 19, merges after 2c), and **2e, the UI overhaul** ([Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) from the [UI review](../research/reports/2026-10-14-ui-review.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark, one component baseline; 10 tasks, no migration; the UI tasks of 2b, 2c and 2d wait for its Tasks 1–5).**
+**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010: [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built). Added 2026-10-14 by the operator: **2c, agents request helper agents** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; 8 tasks, migration 18, merges after 2b), and **2e, the UI overhaul** ([Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) from the [UI review](../research/reports/2026-10-14-ui-review.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark, one component baseline; 10 tasks, no migration; the UI tasks of 2b, 2c and 5a wait for its Tasks 1–5). The self-improvement loop first planned as "2d" moved into [Phase 5](#phase-5-the-learning-loop) as stage 5a.**
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
@@ -384,16 +384,29 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 
 ## Phase 5: the learning loop
 
-**Why this phase.** Once Switchboard can measure itself (phase 3) and run cheap work on spare quota (shipped in Phase 1), it can mine its own failures and maintain itself. Start narrow (instructions and skills only, never its own code), keep every change behind the operator, and check that each change moved a number.
+**Why this phase.** Switchboard spends quota that would otherwise expire on getting better. It finds what wastes tokens or confuses people, and proposes fixes; the operator decides. It runs in two stages:
+
+- **5a, no evals needed. Starts after 2b and 2c merge.** [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md) (operator, 2026-10-14):
+  - **Bucket list:** a markdown file, worked through on spare quota.
+  - **Scout:** new tools and ideas, including pasted Grok output.
+  - **Miner:** finds waste in agent transcripts and turns it into scripts or rules. This is CC3's mining part.
+  - **UX reviewer:** checks the dashboard for people who aren't engineers.
+  - **Improve page:** where findings and proposals show.
+  - **Agent friction:** CC6 `send_feedback`.
+  - **Maintenance jobs:** the 004 job catalogue.
+  - **What can ship:** scripts, docs and UI changes, because tests prove them. Prompt and instruction changes stay proposals marked "unmeasured".
+- **5b, after Phase 3 evals:** changes to how agents behave: prompt and CLAUDE.md edits judged by evals, CC7 operator memory, the 009 improvement lane, the rest of 003, and the CC10 follow-through.
+
+Start narrow, keep every change reversible, and never let it merge its own work.
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [004](#004--self-review-cleanup-and-maintenance) | Self-review, cleanup and maintenance jobs | idea | L | a job table (016), CC2 |
-| [CC3](#cc3--error-mining) | Error mining (first concrete piece of 003) | idea | M | CC2, 004 job table |
-| [CC6](#cc6--send_feedback-tool-for-agents) | `send_feedback` tool for agents | idea | S to M | none |
-| [CC7](#cc7--capped-operator-memory) | Capped operator memory | idea | M | 008 to judge it |
-| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) | idea | M | 008, CC3 |
-| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product | idea | L | 001, 004, 008, 009 |
+| [004](#004--self-review-cleanup-and-maintenance) | Self-review, cleanup and maintenance jobs (**5a**, job catalogue) | idea | L | a job table (016), CC2 |
+| [CC3](#cc3--error-mining) | Error mining (**5a** Miner; instruction edits in 5b) | planned (5a) | M | CC2, 004 job table |
+| [CC6](#cc6--send_feedback-tool-for-agents) | `send_feedback` tool for agents (**5a**) | idea | S to M | none |
+| [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 to judge it |
+| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**) | idea | M | 008, CC3 |
+| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice in **5a**, rest **5b**) | idea | L | 001, 004, 008, 009 |
 
 ---
 

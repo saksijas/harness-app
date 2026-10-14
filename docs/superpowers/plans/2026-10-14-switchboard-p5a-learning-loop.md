@@ -1,4 +1,4 @@
-# Switchboard Phase 2d (self-improvement loop) Implementation Plan
+# Switchboard Phase 5a (learning loop, stage A: self-improvement on spare quota) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -31,11 +31,26 @@ Related roadmap items: CC2 (spare quota, built), CC3 (error mining), 003 and 009
 
 Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, `web-ui/` = `switchboard/web-ui/`.
 
+## Where this sits: Phase 5, stage A
+
+Phase 5 (the learning loop) now has two stages:
+- **5a, this plan: no evals needed.** The bucket list, Scout, the Miner, cheap labelling, the UX reviewer, the Improve page and the spare-quota schedule (Tasks 1–10 below). Two more items join, planned in detail when 5a starts, so they plug into the same findings table:
+  - **Task 11, CC6 `send_feedback`:** an agent tool whose reports become `improve_findings` rows with `source='agent'`;
+  - **Task 12, the 004 job catalogue:** security self-review, dependencies, flaky tests, dead code and docs drift as spare-quota jobs that write findings.
+- **5b, after Phase 3 evals:** what changes agent behaviour:
+  - prompt and CLAUDE.md proposals lose their "unmeasured" warning once an eval can score them;
+  - CC7 operator memory;
+  - the 009 improvement lane;
+  - the rest of 003;
+  - the CC10 follow-through (P5.7).
+
+5a starts after Phase 2b and 2c merge (migration order 17, 18, 19). Its UI task (Task 8) waits for Phase 2e Tasks 1–5.
+
 ## Global Constraints
 
-- **Testing (AGENTS.md):** E2E first, in `ImproveWorld` (`tests/e2e/p2d_harness.py`, Task 1, subclassing `M4RWorld`), with scripted model answers and synthetic transcript fixtures. Artifacts are `tests/e2e/artifacts/p2d_<name>.e2e.json`. Capture the RED run in each report.
-- **Commands:** as in Phase 2b/2c. Web: `pnpm test`, `pnpm build`, `pnpm e2e:p2d`.
-- **Migration:** exactly one, **19**, owned by Task 1. Merge order: Phase 2b (17), then 2c (18), then this PR (19).
+- **Testing (AGENTS.md):** E2E first, in `ImproveWorld` (`tests/e2e/p5a_harness.py`, Task 1, subclassing `M4RWorld`), with scripted model answers and synthetic transcript fixtures. Artifacts are `tests/e2e/artifacts/p5a_<name>.e2e.json`. Capture the RED run in each report.
+- **Commands:** as in Phase 2b/2c. Web: `pnpm test`, `pnpm build`, `pnpm e2e:p5a`.
+- **Migration:** exactly one, **19**, owned by Task 1. Merge order: Phase 2b (17), then 2c (18), then this PR (19). (This was "Phase 2d" until 2026-10-14; the operator folded it into the learning loop as stage 5a.)
 - **Spare quota only:**
   - No scout, labelling or UX-judging model call runs unless `spare_quota.window_open(...)` is true for the account it would use **and** this week's improvement spend is under `improve.max_usd_per_week` (default 5.00).
   - A call that would cross the cap is skipped and recorded as `skipped: weekly cap`.
@@ -50,7 +65,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
   - **Start** creates a draft delivery through `admit_delivery` (`start=False`) and then starts it with the existing start path.
   - Kinds `prompt` and `instructions` need a second confirmation ("This change isn't measured yet (Phase 3 evals). Start anyway?").
   - There is no kind for permissions or access.
-- **Fences:** `# P2d Task <n>`. **Commit trailer:** the implementing model's own line.
+- **Fences:** `# P5a Task <n>`. **Commit trailer:** the implementing model's own line.
 
 ## Review Focus
 
@@ -58,7 +73,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 2. **Secrets or private paths leaking from transcripts** into findings, reports, model prompts or the dashboard. Expected: redaction before storage and before any model call, so a canary token from a fixture appears nowhere. Pinned in Task 3 (`test_miner_redacts_and_never_sends_raw`).
 3. **Burning money that isn't spare:** quota near the limit, a delivery waiting, the weekly cap reached. Expected: no model call. Code-only steps still run. Pinned in Task 9 (`test_spare_quota_and_weekly_cap`).
 4. **A bucket-list file the operator edits by hand with odd content** (blank lines, nested bullets, emoji, a very long line, duplicate lines, a deleted line while its task runs). Expected: idempotent sync, no duplicate backlog items, a removed line leaves a running task alone, and over-long lines are refused with a note. Pinned in Task 2 (`test_bucket_list_sync`).
-5. **The UX page for a non-engineer:** findings in plain words, no jargon in their titles, Start and Dismiss reachable at phone width, and the page itself passing axe with no serious or critical violations. Pinned in Task 8 (`p2d.spec.ts`).
+5. **The UX page for a non-engineer:** findings in plain words, no jargon in their titles, Start and Dismiss reachable at phone width, and the page itself passing axe with no serious or critical violations. Pinned in Task 8 (`p5a.spec.ts`).
 
 ---
 
@@ -81,14 +96,14 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 
 | File | Task |
 | --- | --- |
-| `sb/core/migrations.py` (19), `sb/config.py` (`ImproveSettings`), `sb/improve/{__init__,store}.py`, `tests/e2e/p2d_harness.py` | 1 |
+| `sb/core/migrations.py` (19), `sb/config.py` (`ImproveSettings`), `sb/improve/{__init__,store}.py`, `tests/e2e/p5a_harness.py` | 1 |
 | `sb/improve/bucket.py`, `sb/jobs/backlog.py` (a `source` column via kv mapping, no schema change) | 2 |
 | `sb/improve/miner.py` (reuses `tools/cache_ttl.py` and `tools/pr_watcher_audit.py` parsing) | 3 |
 | `sb/improve/label.py`, `sb/improve/prompts/label-v1.md` | 4 |
 | `sb/improve/scout.py`, `sb/improve/prompts/scout-v1.md`, `sb/personas_seed.yaml` (`scout`), `sb/runtimes/tool_profiles.py` (scout profile) | 5 |
-| `sb/improve/ux.py`, `sb/improve/prompts/ux-v1.md`, `tests/e2e/p2d_demo_server.py`, `web-ui/package.json` (`@axe-core/playwright`) | 6 |
+| `sb/improve/ux.py`, `sb/improve/prompts/ux-v1.md`, `tests/e2e/p5a_demo_server.py`, `web-ui/package.json` (`@axe-core/playwright`) | 6 |
 | `sb/improve/proposals.py` | 7 |
-| `sb/web/improve_api.py`, `web-ui/src/pages/Improve.tsx` (+ components), the nav entry, `web-ui/e2e/p2d.spec.ts` | 8 |
+| `sb/web/improve_api.py`, `web-ui/src/pages/Improve.tsx` (+ components), the nav entry, `web-ui/e2e/p5a.spec.ts` | 8 |
 | `sb/improve/schedule.py`, `sb/app.py` (jobs) | 9 |
 | docs | 10 |
 
@@ -125,7 +140,7 @@ Sizes: T1 S, T2 M, T3 L, T4 M, T5 M, T6 L, T7 M, T8 L, T9 M, T10 S, final review
   - `script_model(source, answer)` (scripted tool-less model answers);
   - `run_job(name)`.
 
-- [ ] Scenario `test_p2d_store` (dedupe, a dismissed fingerprint stays dismissed, spend per week). RED, implement, run with artifacts, then without, plus `tests/test_migrations.py`. Commit `feat(switchboard): self-improvement schema and world (P2d Task 1)`.
+- [ ] Scenario `test_p5a_store` (dedupe, a dismissed fingerprint stays dismissed, spend per week). RED, implement, run with artifacts, then without, plus `tests/test_migrations.py`. Commit `feat(switchboard): self-improvement schema and world (P5a Task 1)`.
 
 ### Task 2: The bucket list
 
@@ -181,7 +196,7 @@ Sizes: T1 S, T2 M, T3 L, T4 M, T5 M, T6 L, T7 M, T8 L, T9 M, T10 S, final review
 ### Task 6: The UX reviewer
 
 **Interfaces:**
-- `tests/e2e/p2d_demo_server.py`, reused by the product, holds a demo-world seeding function, `seed_demo(state_dir)`. It creates realistic tasks, a delivery, a watched PR, findings and a bucket list, with no real secrets. Move the seeding into `sb/improve/demo.py` so the daemon can run it.
+- `tests/e2e/p5a_demo_server.py`, reused by the product, holds a demo-world seeding function, `seed_demo(state_dir)`. It creates realistic tasks, a delivery, a watched PR, findings and a bucket list, with no real secrets. Move the seeding into `sb/improve/demo.py` so the daemon can run it.
 - `async run_ux(core, settings, *, now) -> int`:
   1. **Code:** start a throwaway daemon on the demo state at `127.0.0.1:<free port>`.
   2. Take Playwright screenshots of Inbox, Chat, TaskDetail, Settings and Improve at 390×844 and 1280×800.
@@ -220,7 +235,7 @@ Sizes: T1 S, T2 M, T3 L, T4 M, T5 M, T6 L, T7 M, T8 L, T9 M, T10 S, final review
 - **Nav:** an "Improve" entry.
 - **Copy:** every label in plain words, with no internal names (no "finding", "fingerprint", "persona").
 
-- [ ] Vitest tests first, then Playwright `p2d.spec.ts` at phone and desktop. It covers: edit the bucket list, then Save; Start an idea; Dismiss one; the confirmation for a prompt idea; no horizontal scroll; axe with no serious or critical violations on this page. Commit.
+- [ ] Vitest tests first, then Playwright `p5a.spec.ts` at phone and desktop. It covers: edit the bucket list, then Save; Start an idea; Dismiss one; the confirmation for a prompt idea; no horizontal scroll; axe with no serious or critical violations on this page. Commit.
 
 ### Task 9: Scheduling on spare quota
 
@@ -234,7 +249,7 @@ Sizes: T1 S, T2 M, T3 L, T4 M, T5 M, T6 L, T7 M, T8 L, T9 M, T10 S, final review
 
 ### Task 10: Docs
 
-- [ ] **Roadmap:** add a Done line for Phase 2d; mark CC3 "mining part built in 2d" and 003/009 "early slice in 2d"; add Phase 0 item **L-P2d** (a real Scout run, a real miner report on this machine, a UX run with a real browser); add placeholder **024 — Phase 2d leftovers**. **HOW-IT-WORKS:** an "Improve" section in plain words. Link check. Commit.
+- [ ] **Roadmap:** add a Done line for Phase 5a; mark CC3 "mining part built in 2d" and 003/009 "early slice in 2d"; add Phase 0 item **L-P5a** (a real Scout run, a real miner report on this machine, a UX run with a real browser); add placeholder **024 — Phase 5a leftovers**. **HOW-IT-WORKS:** an "Improve" section in plain words. Link check. Commit.
 
 ---
 
