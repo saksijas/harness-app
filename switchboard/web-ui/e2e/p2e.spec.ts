@@ -256,7 +256,7 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     await expect(dock.getByTestId("dock-count")).toContainText("1 of 1");
     await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(1);
     await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1); // resolved, in the thread
-    await expect(dock.getByRole("button").first()).toBeFocused(); // focus follows the dock
+    await expect(dock).toBeFocused(); // focus lands on the dock region, never a choice button
     await dock.getByRole("button", { name: "Allow" }).click(); // the second decision answers too
     await expect(page.getByTestId("dock-count")).toHaveCount(0);
     await expect(page.getByTestId("decision-dock-empty")).toBeFocused();

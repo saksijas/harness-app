@@ -314,10 +314,12 @@ test("answering BOTH docked decisions works: 2 of 2, 1 of 1, then the dock is go
   await waitFor(() => expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 1"));
   const next = screen.getByRole("region", { name: "Needs your answer" });
   expect(next.querySelector('[data-question-id="q_new"]')).not.toBeNull();
-  await waitFor(() => expect(next.querySelector("button")).toHaveFocus()); // focus moved to the next card
+  await waitFor(() => expect(next).toHaveFocus()); // focus moved to the dock region, never a choice button
   await userEvent.click(within(next).getByRole("button", { name: "Allow" })); // must not be stuck busy
   await waitFor(() => expect(screen.queryByTestId("dock-count")).toBeNull());
   expect(screen.getByTestId("decision-dock-empty")).toHaveFocus();
+  await userEvent.tab(); // focus leaves: the empty region goes away
+  await waitFor(() => expect(screen.queryByTestId("decision-dock-empty")).toBeNull());
   expect(calls.filter((c) => c.path.includes("/answer")).map((c) => c.path)).toEqual([
     "/api/questions/q_old/answer",
     "/api/questions/q_new/answer",
@@ -337,4 +339,65 @@ test("a failed answer keeps the docked card and shows the plain error", async ()
   expect(await within(dock).findByRole("alert")).toHaveTextContent("Already answered elsewhere.");
   expect(dock.querySelector('[data-question-id="q_old"]')).not.toBeNull();
   expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 2");
+});
+
+// Fix round 2: focus moves only after an answer given in this dock, and only
+// to the dock region.
+test("a decision answered elsewhere does not pull focus out of the composer", async () => {
+  const { answered, cards } = twoCards();
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json({ cards: cards(), groups: [], notices: [] }),
+  });
+  renderPage(<Chat />);
+  await screen.findByRole("region", { name: "Needs your answer" });
+  const box = screen.getByLabelText("Message to the orchestrator");
+  await userEvent.click(box);
+  expect(box).toHaveFocus();
+  answered.add("q_old"); // answered on Telegram
+  await act(async () => {
+    latestSource().emit(
+      event({ id: 41, subject_type: "question", subject_id: "q_old", kind: "question.answered", data: { by: "you", via: "telegram" } }),
+    );
+  });
+  await waitFor(() => expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 1"));
+  expect(box).toHaveFocus();
+  answered.add("q_new");
+  await act(async () => {
+    latestSource().emit(
+      event({ id: 42, subject_type: "question", subject_id: "q_new", kind: "question.answered", data: { by: "you", via: "telegram" } }),
+    );
+  });
+  await waitFor(() => expect(screen.queryByTestId("dock-count")).toBeNull());
+  expect(box).toHaveFocus();
+  expect(screen.queryByTestId("decision-dock-empty")).toBeNull();
+});
+
+test("after answering a group, focus lands on the dock region, never on Allow all", async () => {
+  const mk = (id: string, at: string) => approvalCard({ question_id: id, group: "g", created_at: at, offer: null });
+  let done = false;
+  const members = [mk("q_1", "2026-10-07T14:01:00+00:00"), mk("q_2", "2026-10-07T14:02:00+00:00")];
+  const other = approvalCard({ question_id: "q_3", group: "h", created_at: "2026-10-07T14:03:00+00:00", offer: null });
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () =>
+      json({
+        cards: done ? [...members.map((c) => ({ ...c, status: "answered", outcome: "allowed", outcome_line: "Allowed by you · 14:05" })), other] : [...members, other],
+        groups: done
+          ? []
+          : [{ key: "g", title: "2 Planner requests", question_ids: ["q_1", "q_2"], kind: "read", kind_label: "reads code", role_label: "Planner", repo: "app", offer: null, created_at: "2026-10-07T14:02:00+00:00" }],
+        notices: [],
+      }),
+    "POST /api/approvals/answer": () => {
+      done = true;
+      return json({});
+    },
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.click(within(dock).getByRole("button", { name: /Allow all 2/ }));
+  await waitFor(() => expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 1"));
+  const next = screen.getByRole("region", { name: "Needs your answer" });
+  await waitFor(() => expect(next).toHaveFocus());
+  expect(document.activeElement?.tagName).not.toBe("BUTTON");
 });
