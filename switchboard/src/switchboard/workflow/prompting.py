@@ -114,6 +114,17 @@ FIXUP_KINDS["linear_refs"] = (
     "and leave the task branch checked out with a clean tree."
 )
 # end M4L wave-1 fixes (7a)
+# P2b Task 5: a commit message closes a GitHub issue other than this
+# delivery's own (gitops.github_closes); the reason lists them.
+FIXUP_KINDS["github_refs"] = (
+    "Commit messages must not close GitHub issues: GitHub closes an issue "
+    "named after a closing word (close, fix, resolve) when the commit lands "
+    "on the default branch. Reword the task's commits so no message uses a "
+    "closing word with an issue reference (the issues are listed in the "
+    "reason; plain mentions such as 'see #7' are fine), keeping the changes "
+    "the same, and leave the task branch checked out with a clean tree."
+)
+# end P2b Task 5
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
