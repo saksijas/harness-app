@@ -17,13 +17,12 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2 | S (spends quota) | pending the operator |
-| [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b | S (spends quota) | pending the operator |
 | [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021 | S each | 016 ready; 002c, 019, 020, 021 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023 | S each | 016 ready; 002c, 019, 020, 021, 022, 023 idea |
 
 ## Old file to new place
 
@@ -38,7 +37,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 007 quota scheduler | shipped (Phase 1); removed, see Done |
 | 008 private evals | [008](#008--private-evals), phase 3 |
 | 009 improvement lane | [009](#009--improvement-lane), phase 5 |
-| 010 GitHub Issues intake | [010](#010--github-issues-intake), phase 2 |
+| 010 GitHub Issues intake | shipped (Phase 2b PR #TBD); removed, see Done |
 | 011 Symphony lifecycle | folded into M4S, M4R and 010; open gaps kept in [002c](#leftovers-from-002-and-011); removed, see Done |
 | 012 tool gateway | [012](#012--tool-gateway), phase 6 |
 | 013 parallel plan execution | [013](#013--parallel-plan-execution), phase 4 |
@@ -83,6 +82,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | L-M5 | M5 live checklist, L1 to L5 | pending the operator | S | a server, LangGraph opt-in on |
 | L-P1 | Phase 1 live checks (from the Phase 1 build) | pending the operator | S | a server with real accounts |
 | L-P2 | Phase 2a live checks (the PR watcher) | pending the operator | S | a server with real accounts and a real repo |
+| L-P2b | Phase 2b live checks (GitHub issues intake) | pending the operator | S | a scratch GitHub repo you own and the daemon's gh login |
 
 ### L-M4S: security hardening, L1 to L28
 
@@ -121,36 +121,26 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - The live judge call: `uv run pytest -m live tests/live/test_p2_judge_live.py` from `switchboard/`, with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set. Run it on the server too, where the CLI runs as `worker_cli`.
   - `switchboard audit pr-watchers` run once, with its report committed under [`docs/superpowers/research/reports/`](../research/reports/).
 
+### L-P2b: Phase 2b live checks (GitHub issues intake)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "GitHub issues"; the live test is `switchboard/tests/live/test_p2b_live.py`.
+- **Record:** the Phase 2b execution record (written by the controller when the PR is made).
+- **How to run:** from `switchboard/`, `SWITCHBOARD_LIVE_GH_REPO=owner/scratch SWITCHBOARD_LIVE_GH_CONFIRM=owner/scratch uv run pytest -m live tests/live/test_p2b_live.py -s -rs`. Use a **scratch** repo you own: the test creates and closes issues, pushes branches and merges PRs, and its `sb-live/*.txt` files stay on the default branch. Each item prints one `LIVE-RECORD {json}` line for the execution record. A result that differs from what the code assumes becomes a fix or an open item, never a quietly adjusted fake.
+- **Items:**
+  - **L1:** the real stderr of a 404 and a 401 is classified right (`classify_gh_failure`). L1c, the rate limit, cannot be provoked without spending quota: record it from a real log when it happens, and with it the secondary limit's 15-minute default wait (a real run should show whether GitHub's own wait is longer).
+  - **L2:** the `since`, `assignee` and `labels` filters of the issues list.
+  - **L3:** label events (`labeled`) carry the actor, which is what provenance rests on.
+  - **L4:** the comment POST through `--input`, then listed back.
+  - **L5:** `Closes #N` closes the issue on a merge to the default branch and does not on a merge to another base.
+  - **L6:** whether `Fixes:#N` (no space) closes an issue, so the closing-words check matches what GitHub matches.
+  - Beyond the test file, by hand: label and assign one real issue, see it picked up, approve the plan, and check the two comments (plan approved, PR opened) and that the merge closes it.
+
 ### Done looks like
 
 - Each checklist item has a pass or fail line in its execution record, with the date.
 - A failure becomes a numbered idea (019 and up) in the right phase, never a silent edit to the record.
 - The v1.0.0 release note's line "the live checklists are pending" ([release notes](../releases/v1.0.0.md)) can then be updated.
 - Item 004's "live checklist re-run" job later repeats this on a schedule ([phase 5](#004--self-review-cleanup-and-maintenance)).
-
----
-
-## Phase 2: the PR loop
-
-**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010: [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built).**
-
-| ID | Item | Status | Size | Depends on |
-| --- | --- | --- | --- | --- |
-| [010](#010--github-issues-intake) | GitHub Issues intake | idea | M | Phase 2a (shipped); reuses its reader |
-
----
-
-### 010 — GitHub Issues intake
-
-**Status:** idea. **Added:** 2026-10-05, by the operator ("same path as Linear, so Symphony doesn't own that surface").
-
-**Done looks like.**
-- **Intake.** A `GitHubIssuesSource` behind M4's `IntakeSource` seam, mirroring M4L: label plus assignee pickup, with label provenance checked from the issue timeline; needs-confirmation for issues labelled by someone else; a fenced brief and a Switchboard-made title for agents.
-- **Write-back.** A journaled outbox for comments, a "PR opened" link and closing via the PR. Magic-word breaking is applied to other issues.
-- **Token on the host.** The gh token stays on the host and agents never hold it, as today.
-- **Reuse.** M4L's poller, outbox and E2E patterns. Also reuse Symphony's two-read adapter contract (`fetch_issues_by_states`, `fetch_issues_by_ids`) and refresh running tasks with full snapshots, not only a state string (`SPEC.md:1186-1228`) (S, inside this item).
-
-**Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md) · [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built).
 
 ---
 
@@ -667,6 +657,8 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 | [020](#020--phase-1-leftovers) | Phase 1 leftovers (ten small fixes from the final review) | idea | S each | none |
 | [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
+| [022](#022--phase-2b-leftovers) | Phase 2b leftovers (small fixes from the final review) | idea | S each | none |
+| [023](#023--a-shared-tracker-base-for-linear-and-github-issues) | A shared `tracker/` base for Linear and GitHub issues | idea | M | none |
 
 ---
 
@@ -686,7 +678,7 @@ From 011 ("Next", gaps worth adopting from OpenAI Symphony, checked against its 
 1. **Tracker reconciliation of running work (S).** Every tick, re-fetch the Linear state of every running task, and again before any restart. Stop a run whose issue was cancelled or left the active states (`SPEC.md:803-811`, `831-839`). First check whether M4L already does this.
 2. **Operator-triggered config reload (S to M).** Symphony hot-reloads `WORKFLOW.md` and keeps the last good config on an error (`SPEC.md:562-578`). M4R needs a daemon restart to fix a hook. Add a reload button or command with last-known-good, keeping the rules that agents cannot change config and that an open task keeps its repo's hooks.
 3. **Park on an input request (S, check first).** Symphony parks a run whose last event was an input or approval request instead of restarting it (`orchestrator.ex:608-623`). M4R has no such cause. Worth doing only if a Switchboard runtime can raise such a request that Core does not auto-deny; not checked.
-4. GitHub Issues adapter reuse: see [010](#010--github-issues-intake).
+4. GitHub Issues adapter reuse: shipped in Phase 2b (see Done); the shared `tracker/` base is [023](#023--a-shared-tracker-base-for-linear-and-github-issues).
 
 Unverified: Symphony's star growth over time, and the OpenAI announcement page (it returned 403). The "500% more landed PRs" figure is a vendor claim.
 
@@ -913,6 +905,26 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
   - `pr_checks` duplicates `_gh`.
   - The file and compare caps are flagged only by list length.
 
+### 022 — Phase 2b leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, as a placeholder for the small fixes found in the Phase 2b final review. The controller fills this list from the [Phase 2b execution record](../plans/2026-10-14-switchboard-p2b-github-issues-execution.md) when the record is written. Already known:
+
+- A delivery with more than 1,000 commits is refused for closing words ("squash the branch") instead of being read in pieces; none is expected.
+- The dashboard part of the GitHub issues work (Task 10) waits for the Phase 2e UI overhaul and is tracked in the plan, not here.
+
+---
+
+### 023 — A shared `tracker/` base for Linear and GitHub issues
+
+**Status:** idea. **Size:** M. **Added:** 2026-10-14, decision D6 of the [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md).
+
+`sb/github_issues/` was written as a mirror of `sb/linear/` (states, journal, outbox, brief, poller) on purpose, so that neither was reshaped while the other was new. Now that both exist, the common parts can move into one `tracker/` base.
+
+**Done looks like.**
+- The parts that really match (the outbox state machine, the notice dedupe, the fenced brief and provenance checks, the cursor and backoff rules) live once, and each tracker keeps only what is its own (the API, the field names, the wording).
+- Every Linear and GitHub issues scenario passes with its artifact unchanged.
+- It removes code; it adds no behaviour. If a part differs for a real reason, it stays separate.
+
 ---
 
 ## Done (removed from this plan)
@@ -927,3 +939,4 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+- **010 GitHub Issues intake:** shipped in Phase 2b ([PR #TBD](https://github.com/saksijas/harness-app/pulls)). A labelled issue assigned to the operator, in a repo with `github_issues: true`, becomes a delivery; the label's actor is checked (an issue labelled by someone else waits for you); the brief is fenced and hidden HTML comments are removed; Switchboard posts two comments (plan approved, PR opened) through a journaled outbox, once each; the PR body's `Closes #N` closes the issue on merge (`Refs #N` for a draft that review did not approve); and every delivery's commit messages are refused if they close any issue. [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md). Live checks: L-P2b.

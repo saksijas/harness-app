@@ -11,7 +11,7 @@ proxies on a server, offline validation, CI config behind the operator's allow, 
 MCP servers, fixed tool profiles, repo instructions as data from a trusted commit, a pre-PR
 exfiltration scan; see [Security](#security)), on top of M4b's read-only review of an existing stack of GitHub PRs (see
 [Stack review](#stack-review-m4b)), M4L's Linear issues as delivery briefs,
-with journaled write-back (see [Linear intake](#linear-intake-m4l)), M4's automatic delivery (a chat
+with journaled write-back (see [Linear intake](#linear-intake-m4l)), Phase 2b's GitHub issues the same way (see [GitHub issues intake](#github-issues-intake-phase-2b)), M4's automatic delivery (a chat
 request becomes a planned, approved, built, validated, independently reviewed pull
 request; see [Deliveries](#deliveries-m4)), M3c's account login, health checks, cooldowns,
 "retry on another account", GitHub repo registration and laptop home read confinement,
@@ -608,6 +608,113 @@ identifiers only (open, waiting, needs you).
   `linear_project`
 
 With Linear off every route but `GET /api/linear` is 409 "Linear is off".
+
+## GitHub issues intake (Phase 2b)
+
+GitHub issues become deliveries: the same pipeline as above (plan, plan gate, build,
+validation, review, one PR), started from an issue instead of a chat message or a Linear
+issue. The code is `src/switchboard/github_issues/` (migration 17: `gh_issues`,
+`gh_issue_ops`, `tasks.github_issue`). It talks to GitHub only through the daemon's `gh`
+login: every call is a read through an allowlist, plus one write, **posting an issue
+comment**. Switchboard never closes, edits or labels an issue.
+
+**Setup.** It is off until you turn it on in `switchboard.yaml` and per repo:
+
+```
+switchboard github login --config DIR     # the daemon's gh login; sets gh_config_dir
+# switchboard.yaml
+github_issues:
+  enabled: true
+# repos.yaml, on each repo that takes issues (it also needs `github: owner/name`)
+github_issues: true
+switchboard github issues status --config DIR   # is the intake healthy (reads only)
+```
+
+`switchboard github issues status` prints the same lines as doctor's `github issues`
+checks (Issues turned on, the label, the operator login, push permission, the base
+branch), the last poll, any backoff or pause and failed comment ops. Exit 0 means nothing
+is failing (a WARN is not); exit 1 means a FAIL line or a pause. Every WARN or FAIL ends
+with `; fix: ...`. `github_issues.enabled` without `gh_config_dir` is refused at startup.
+
+**What is picked up.** Every `github_issues.poll_seconds` (60) Switchboard lists the open
+issues of each enabled repo that carry `github_issues.label` (`switchboard`) and are
+assigned to the operator (`operator_login`, default: the gh login). Pull requests are
+dropped. Then:
+
+- the label's actor is read from the issue's events. If the operator added it, planning
+  starts by itself (`auto_start`). If someone else did, or the history is unclear or too
+  long, the issue waits for you (`require_own_label`); press Start;
+- at most `max_open` (3) GitHub deliveries are open at once; more issues wait for a slot;
+- one issue is never delivered twice: a replayed poll or a Start racing a poll adopts the
+  existing task;
+- an issue closed, unassigned, unlabelled or edited after the brief was captured never
+  changes the running delivery. It shows as a note on the task;
+- or name an issue yourself: `owner/repo#12`, `alias#12` or an issue URL, through the
+  API (`POST /api/github-issues/deliver`) or in chat (the orchestrator's
+  `deliver_github_issue`, which works only while it handles your message; in any other
+  wake it refuses and creates nothing).
+
+**What agents read.** The issue title, body, comments, labels and logins are written by
+anyone who can touch the repo, so they reach agents only inside a
+`brief_github_issue_untrusted` fence, never as instructions. Hidden HTML comments are
+removed (with a note), the fence's own delimiters are neutralised and the caps apply
+(`body_cap_chars`, `comment_cap_chars`, `brief_cap_chars`). Only the newest
+`max_comments` (30) comments from collaborators are included (`comments_from`), with a
+note of how many were left out. The title that you, the orchestrator and Telegram see is
+Switchboard's own: `owner/repo#12` plus an agent-written title. The dashboard and task
+API show the captured brief to you as plain text, never rendered as markdown or HTML.
+
+**What Switchboard writes back.** With `write_back` on (default), one comment per
+milestone, each carrying a hidden marker so a retry or a restart never posts it twice:
+
+| Milestone | Comment |
+| --- | --- |
+| plan approved | the plan summary and up to 10 acceptance criteria, in code blocks |
+| PR opened | the PR link, and whether merging closes the issue |
+| stopped (after a plan comment was sent) | one line: no pull request will follow |
+
+A lost answer is checked against the marker before posting again. After 6 failed
+attempts (about 31 minutes of GitHub trouble) a comment is `failed` and waits for you:
+`POST /api/github-issues/ops/<id>/retry`. A delivery never waits for GitHub: it ends with
+its PR, and pending comments follow when GitHub answers. A rate limit waits (a secondary
+limit with no stated wait: 15 minutes); a rejected gh login pauses polling and comments
+with one notice until the login changes (`switchboard github login`).
+
+**Closing the issue.** The PR body carries one line written by Switchboard, `Closes #N`
+(`Refs #N` for a draft that review did not approve, or with `close_via_pr: false`), so
+merging closes the issue. GitHub closes only on a merge to the default branch; when the PR
+targets another base, the "PR opened" comment says the issue will not close
+automatically. No agent
+text can close anything: closing words, `#N` and `@login` in agent text are broken, and
+**every delivery's commit messages are refused at the freeze** (reason `github_refs`) if
+they close any issue, including the delivery's own. Above 1,000 commits the check
+refuses too ("squash the branch"). The builder is sent back to reword.
+
+**Settings** (`github_issues:` in `switchboard.yaml`; per repo `github_issues: true`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | false | the intake runs |
+| `label` | `switchboard` | the opt-in label |
+| `operator_login` | the gh login | who must be assigned and add the label |
+| `poll_seconds` | 60 | poll interval (15 to 3600) |
+| `auto_start` | true | start planning without a tap |
+| `require_own_label` | true | auto-start only when the operator added the label |
+| `max_open` | 3 | open GitHub deliveries at once (1 to 20) |
+| `max_comments` | 30 | newest comments in the brief (0 to 100) |
+| `comments_from` | `collaborators` | `collaborators` or `all` |
+| `write_back` | true | post the milestone comments |
+| `close_via_pr` | true | `Closes #N` in the PR body |
+| `body_cap_chars` | 20000 | cap on the issue body |
+| `comment_cap_chars` | 4000 | cap on one comment |
+| `brief_cap_chars` | 30000 | cap on the whole brief |
+
+**API.** `GET /api/github-issues` (on or off, with the fix, last and next poll, backoff or
+pause), `GET /api/github-issues/issues`, `POST /api/github-issues/issues/<node_id>/start`,
+`POST /api/github-issues/deliver` (`{issue, start}`), `POST /api/github-issues/poll`,
+`POST /api/github-issues/ops/<id>/retry`. With the intake off every route but the first
+is 409 "GitHub issues are off". Live checks: `tests/live/test_p2b_live.py` (L1 to L6,
+needs a scratch repo; see the roadmap's L-P2b). The dashboard section is not built yet.
 
 ## Stack review (M4b)
 
