@@ -161,7 +161,7 @@ test("answered on another surface: the card collapses live", async () => {
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
 });
 
-test("a / d answer the newest pending card, never while typing", async () => {
+test("a / d answer the docked (OLDEST) pending card, never while typing", async () => {
   const cards = [
     approvalCard({ question_id: "q_old", created_at: "2026-10-07T14:01:00+00:00", group: "a" }),
     approvalCard({ question_id: "q_new", created_at: "2026-10-07T14:03:00+00:00", group: "b" }),
@@ -187,12 +187,12 @@ test("a / d answer the newest pending card, never while typing", async () => {
   await userEvent.type(box, "{Enter}");
   await waitFor(() => expect(box).toHaveValue(""));
   expect(calls.find((c) => c.path === "/api/chat")?.body).toEqual({ text: "ad" });
-  // empty and not focused: `d` denies the newest card
+  // empty and not focused: `d` denies the docked, oldest card
   box.blur();
   await userEvent.keyboard("d");
   await waitFor(() => expect(calls.filter((c) => c.path.includes("/answer"))).toHaveLength(1));
   const answered = calls.find((c) => c.path.includes("/answer"))!;
-  expect(answered.path).toBe("/api/questions/q_new/answer");
+  expect(answered.path).toBe("/api/questions/q_old/answer"); // P2e Task 6: not the newest
   expect(answered.body).toEqual({ answer: { allow: false, message: "Denied by the operator." } });
 });
 
@@ -272,4 +272,69 @@ test("no open decision, no dock", async () => {
   renderPage(<Chat />);
   await screen.findByText("first");
   expect(screen.queryByRole("region", { name: "Needs your answer" })).toBeNull();
+});
+
+// P2e Task 6 fix round 1.
+// Failure modes written first: the second decision's buttons do nothing (the
+// first one's answer state is reused); a failed answer drops the docked card
+// or shows no plain error; focus is lost after an answer.
+function twoCards() {
+  const mk = (id: string, at: string, done: boolean) =>
+    approvalCard({
+      question_id: id,
+      task_title: id,
+      group: id,
+      created_at: at,
+      offer: null,
+      ...(done ? { status: "answered", outcome: "allowed", outcome_line: "Allowed by you · 14:05", answered_at: "2026-10-07T14:05:00+00:00" } : {}),
+    });
+  const answered = new Set<string>();
+  const cards = () => [mk("q_new", "2026-10-07T14:02:00+00:00", answered.has("q_new")), mk("q_old", "2026-10-07T14:01:00+00:00", answered.has("q_old"))];
+  return { answered, cards };
+}
+
+test("answering BOTH docked decisions works: 2 of 2, 1 of 1, then the dock is gone, with focus following", async () => {
+  const { answered, cards } = twoCards();
+  const calls = mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json({ cards: cards(), groups: [], notices: [] }),
+    "POST /api/questions/q_old/answer": () => {
+      answered.add("q_old");
+      return json({});
+    },
+    "POST /api/questions/q_new/answer": () => {
+      answered.add("q_new");
+      return json({});
+    },
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  expect(within(dock).getByRole("status")).toHaveTextContent("1 of 2");
+  await userEvent.click(within(dock).getByRole("button", { name: "Allow" }));
+  await waitFor(() => expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 1"));
+  const next = screen.getByRole("region", { name: "Needs your answer" });
+  expect(next.querySelector('[data-question-id="q_new"]')).not.toBeNull();
+  await waitFor(() => expect(next.querySelector("button")).toHaveFocus()); // focus moved to the next card
+  await userEvent.click(within(next).getByRole("button", { name: "Allow" })); // must not be stuck busy
+  await waitFor(() => expect(screen.queryByTestId("dock-count")).toBeNull());
+  expect(screen.getByTestId("decision-dock-empty")).toHaveFocus();
+  expect(calls.filter((c) => c.path.includes("/answer")).map((c) => c.path)).toEqual([
+    "/api/questions/q_old/answer",
+    "/api/questions/q_new/answer",
+  ]);
+});
+
+test("a failed answer keeps the docked card and shows the plain error", async () => {
+  const { cards } = twoCards();
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json({ cards: cards(), groups: [], notices: [] }),
+    "POST /api/questions/q_old/answer": () => json({ detail: "Already answered elsewhere." }, 409),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.click(within(dock).getByRole("button", { name: "Allow" }));
+  expect(await within(dock).findByRole("alert")).toHaveTextContent("Already answered elsewhere.");
+  expect(dock.querySelector('[data-question-id="q_old"]')).not.toBeNull();
+  expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 2");
 });

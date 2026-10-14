@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 /** The decision dock (P2e Task 6): the oldest open decision, pinned above the
  * composer (Chat) or the steer box (RunDetail), with a "1 of N" counter.
@@ -10,13 +10,35 @@ export interface DecisionDockProps {
   children?: ReactNode;
   /** The run behind the decision is gone: say so, with no buttons. */
   gone?: string;
+  /** Identifies the docked decision. When it changes (an answer moved the
+   * dock on) focus goes to the new card's first button, or to the dock
+   * itself when nothing is left. */
+  focusKey?: string | null;
 }
 
-export function DecisionDock({ total, children, gone }: DecisionDockProps) {
+export function DecisionDock({ total, children, gone, focusKey }: DecisionDockProps) {
+  const root = useRef<HTMLElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const button = root.current?.querySelector<HTMLElement>("button:not([disabled])");
+    (button ?? root.current)?.focus();
+  }, [focusKey]);
+  if (total === 0) {
+    // Everything is answered: keep a quiet, screen-reader-only landing place for focus.
+    return (
+      <section ref={root} tabIndex={-1} className="decision-dock-empty sr-only" aria-label="Needs your answer" data-testid="decision-dock-empty">
+        Nothing is waiting for you.
+      </section>
+    );
+  }
   return (
-    <section className="decision-dock" aria-label="Needs your answer" data-testid="decision-dock">
-      <p className="dock-count small" data-testid="dock-count">
-        {total > 0 ? `1 of ${total}` : ""}
+    <section ref={root} tabIndex={-1} className="decision-dock" aria-label="Needs your answer" data-testid="decision-dock">
+      <p className="dock-count small" data-testid="dock-count" role="status" aria-live="polite">
+        {`1 of ${total}`}
         <span className="muted"> {total === 1 ? "waiting for you" : "waiting for you, oldest first"}</span>
       </p>
       {gone ? (

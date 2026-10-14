@@ -381,6 +381,7 @@ function RunView({ runId }: { runId: string }) {
       {pending && (
         <DecisionDock
           total={dock.total}
+          focusKey={pending.id}
           gone={closed ? `This run is ${r.status}, so this question can no longer be answered.` : undefined}
         >
           <QuestionCard

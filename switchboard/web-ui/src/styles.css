@@ -2972,7 +2972,7 @@ label.preset-choice { display: block; padding-block: 11px; }
 
 /* P2e Task 6: the decision dock above the composer or steer box */
 .decision-dock {
-  width: calc(100% - 24px);
+  width: calc(100% - 2 * var(--s3));
   max-width: 780px;
   margin-inline: auto;
   margin-bottom: var(--s2);

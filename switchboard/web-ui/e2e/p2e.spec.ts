@@ -213,6 +213,7 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     answered_at: answered ? "2026-10-07T14:03:00+00:00" : null, offer: null, group: `g_${id}`, note: "", grant_id: null,
   });
   const answered = new Set<string>();
+  const posted: string[] = [];
   await page.route("**/api/approvals", (route) =>
     route.fulfill({
       json: {
@@ -230,11 +231,13 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     await route.fulfill({ response: real, json: { ...(await real.json()), questions: [] } });
   });
   await page.route("**/api/questions/*/answer", (route) => {
-    answered.add(route.request().url().split("/").at(-2)!);
+    posted.push(route.request().url().split("/").at(-2)!);
+    answered.add(posted.at(-1)!);
     return route.fulfill({ json: { id: "q", status: "answered" } });
   });
   for (const scheme of ["light", "dark"] as const) {
     answered.clear();
+    posted.length = 0;
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/app/");
     const dock = page.getByTestId("decision-dock");
@@ -253,6 +256,11 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     await expect(dock.getByTestId("dock-count")).toContainText("1 of 1");
     await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(1);
     await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1); // resolved, in the thread
+    await expect(dock.getByRole("button").first()).toBeFocused(); // focus follows the dock
+    await dock.getByRole("button", { name: "Allow" }).click(); // the second decision answers too
+    await expect(page.getByTestId("dock-count")).toHaveCount(0);
+    await expect(page.getByTestId("decision-dock-empty")).toBeFocused();
+    expect(posted).toEqual(["q_old", "q_new"]);
   }
 });
 // end P2e Task 6
