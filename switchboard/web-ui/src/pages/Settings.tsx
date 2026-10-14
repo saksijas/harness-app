@@ -4,6 +4,7 @@ import { useAccountChecks, useCheckAccount } from "../api/queries";
 import type { Account, Repo } from "../api/types";
 import { HealthDot } from "../components/HealthDot"; // repolish Task 22
 import { UsageMeter } from "../components/UsageMeter"; // repolish Task 22
+import { ErrorNotice, plainError } from "../components/Notice";
 
 /** M2b label, for an account payload from before M3c (no `status`).
  * Cooldowns are stored, not cleared: one that has passed means ready. */
@@ -155,7 +156,7 @@ function useChecks(restart: (alias: string) => void) {
     // for the latest one).
     check
       .mutateAsync(alias)
-      .catch((error: Error) => setErrors((e) => ({ ...e, [alias]: error.message })))
+      .catch((error: Error) => setErrors((e) => ({ ...e, [alias]: plainError(error) })))
       .finally(() =>
         setPending((p) => {
           const next = new Set(p);
@@ -181,7 +182,7 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
   return (
   <section aria-labelledby="capacity-heading">
     <h2 id="capacity-heading">Accounts</h2>
-    {accounts.isError && <p role="alert">{accounts.error.message}</p>}
+    {accounts.isError && <ErrorNotice error={accounts.error} onRetry={() => void accounts.refetch()} />}
     {accounts.data && (
       <>
         <p className="muted">

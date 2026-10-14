@@ -42,6 +42,8 @@ import { useLiveEvents } from "../live/LiveEvents";
 import { useNavigate } from "react-router";
 import { ActionCard, deliveryCards } from "../components/ActionCard";
 import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
+import { ErrorNotice, plainError } from "../components/Notice";
+import { ListSkeleton } from "../components/Skeleton";
 // end repolish Task 19
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
@@ -186,7 +188,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       await unwrap(api.POST("/api/chat", { body: { text: send.text } }));
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "the message was not sent";
+      const reason = plainError(error);
       setTurn((t) => (t?.id === send.id ? null : t)); // repolish Task 20: only its own turn
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
     } finally {
@@ -386,8 +388,8 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
     lastReply.current = id;
   }, [shown, newestReply]);
 
-  if (conversation.isPending) return <p className="muted">Loading…</p>;
-  if (conversation.isError) return <p role="alert">{conversation.error.message}</p>;
+  if (conversation.isPending) return <ListSkeleton rows={5} />;
+  if (conversation.isError) return <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />;
   const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
   const off = !page!.orchestrator_on;
 
@@ -529,7 +531,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
               Load older
             </button>
           )}
-          {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
+          {loadOlder.error && <ErrorNotice error={loadOlder.error} />}
           <ol className="messages" aria-label="Conversation">
             {rows.map((row) => [renderRow(row), indicator(row.key)] /* repolish Task 20 */)}
           </ol>
@@ -557,7 +559,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       </div>
       <div className="chat-status">
         {/* chat approvals */}
-        {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
+        {hotkey.error && <ErrorNotice error={hotkey.error} />}
         {/* end chat approvals */}
       </div>
       <Composer value={text} onChange={setText} onSend={submit} off={off} />

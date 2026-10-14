@@ -12,6 +12,8 @@ import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
 import { useSwipe } from "../lib/useSwipe";
+import { ErrorNotice, plainError } from "../components/Notice";
+import { ListSkeleton } from "../components/Skeleton";
 
 // repolish Task 25: what the keyboard map says about this page's keys
 const INBOX_KEYS: HotkeyInfo = {
@@ -125,7 +127,7 @@ export function Inbox() {
   const failed = (key: string) => (error: unknown) => {
     if (error instanceof ApiError && error.status === 404) return;
     if (error instanceof ApiError && error.status === 409) note(key, { role: "status", text: OWED });
-    else note(key, { role: "alert", text: error instanceof Error ? error.message : String(error) });
+    else note(key, { role: "alert", text: plainError(error) });
   };
 
   const undo = (key: string) => {
@@ -203,8 +205,8 @@ export function Inbox() {
         <ClearedList onRestore={undo} notes={notes} />
       ) : (
         <>
-          {items.isPending && <p className="muted">Loading…</p>}
-          {items.isError && <p role="alert">{items.error.message}</p>}
+          {items.isPending && <ListSkeleton rows={4} />}
+          {items.isError && <ErrorNotice error={items.error} onRetry={() => void items.refetch()} />}
           {orphans.map(([key, n]) => (
             <p key={key} role="alert">
               {n.text}
@@ -420,10 +422,10 @@ function ClearedList({
   return (
     <section aria-label="Cleared in the last 7 days" className="inbox-section">
       <h3>Cleared in the last 7 days</h3>
-      {cleared.isPending && <p className="muted">Loading…</p>}
-      {cleared.isError && <p role="alert">{cleared.error.message}</p>}
+      {cleared.isPending && <ListSkeleton rows={3} />}
+      {cleared.isError && <ErrorNotice error={cleared.error} onRetry={() => void cleared.refetch()} />}
       {cleared.isSuccess && rows.length === 0 && <p className="muted">Nothing cleared.</p>}
-      <ul className="inbox-list">
+      <ul className="inbox-list" aria-busy={cleared.isPlaceholderData || undefined} data-stale={cleared.isPlaceholderData || undefined}>
         {rows.map((item) => (
           <li key={item.key} data-key={item.key} className="inbox-row">
             <Avatar item={item} />

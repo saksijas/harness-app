@@ -4,6 +4,7 @@ import { ApiError } from "../api/client";
 import { LINEAR_NEEDS_YOU, useLinearIssues, useStartLinearIssue } from "../api/queries";
 import type { CreatedTask, LinearIssue } from "../api/types";
 import { LinearIssueLink } from "./LinearBadge";
+import { ErrorNotice } from "./Notice";
 
 /** What a row that cannot be started is waiting for. */
 const WAITING: Record<string, string> = {
@@ -58,7 +59,7 @@ function IssueItem({ issue }: { issue: LinearIssue }) {
         </button>
       )}
       {start.error && (
-        <p role="alert">{conflict ? `Not started: ${start.error.message}` : start.error.message}</p>
+        <ErrorNotice error={start.error} prefix={conflict ? "Not started: " : undefined} />
       )}
       {refused?.refused && (
         <p role="alert">

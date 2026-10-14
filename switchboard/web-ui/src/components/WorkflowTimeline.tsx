@@ -16,6 +16,7 @@ import { PrLink } from "./PrLink";
 import { QuestionCard } from "./QuestionCard";
 import { StatusPill } from "./StatusPill"; // P2e Task 3
 import { pillOfStep, statusOfTask } from "../lib/status"; // P2e Task 3
+import { ErrorNotice } from "./Notice";
 
 type Dict = Record<string, unknown>;
 
@@ -130,7 +131,7 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
       )}
       <GraphPanel workflowId={delivery.id} executor={delivery.executor} />
       {/* end M5 Task 11 */}
-      {candidates.isError && <p role="alert">{candidates.error.message}</p>}
+      {candidates.isError && <ErrorNotice error={candidates.error} onRetry={() => void candidates.refetch()} />}
       <ol className="rail" aria-label="Delivery phases">
         <li className="phase phase-brief">
           <h4>Brief</h4>

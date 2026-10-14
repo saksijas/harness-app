@@ -8,6 +8,8 @@ import {
   useRepoAddStatus,
 } from "../api/queries";
 import type { AddRepoStatus } from "../api/types";
+import { ErrorNotice } from "./Notice";
+import { ListSkeleton } from "./Skeleton";
 
 interface Props {
   /** How often the add status is polled while cloning (tests shorten it). */
@@ -74,8 +76,8 @@ export function AddRepo({ pollMs = 1500 }: Props) {
     <>
       {toggle}
       <div className="add-repo">
-        {picker.isError && <p role="alert">{picker.error.message}</p>}
-        {picker.isPending && <p className="muted small">Loading your GitHub repos…</p>}
+        {picker.isError && <ErrorNotice error={picker.error} onRetry={() => void picker.refetch()} />}
+        {picker.isPending && <ListSkeleton rows={3} label="Loading your GitHub repos" />}
         {picker.data && (
           <>
             <div className="row">
@@ -96,7 +98,7 @@ export function AddRepo({ pollMs = 1500 }: Props) {
                 GitHub could not be refreshed: this is an older list.
               </p>
             )}
-            {refresh.isError && <p role="alert">{refresh.error.message}</p>}
+            {refresh.isError && <ErrorNotice error={refresh.error} />}
             {shown.length === 0 ? (
               <p className="muted small">No repos match.</p>
             ) : (
@@ -141,7 +143,7 @@ export function AddRepo({ pollMs = 1500 }: Props) {
             onChange={(e) => setAlias(e.target.value)}
           />
         </label>
-        {add.isError && <p role="alert">{add.error.message}</p>}
+        {add.isError && <ErrorNotice error={add.error} />}
         <button
           type="button"
           className="primary"
@@ -165,7 +167,7 @@ function AddProgress({
   status: AddRepoStatus | undefined;
   error: Error | null;
 }) {
-  if (error) return <p role="alert">{error.message}</p>;
+  if (error) return <ErrorNotice error={error} />;
   switch (status?.state) {
     case undefined:
     case "cloning":

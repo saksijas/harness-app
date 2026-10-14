@@ -1,5 +1,7 @@
+import { withUndo } from "../lib/undo";
 import { usePrWatchAction, usePrWatches } from "../api/queries";
 import type { PrWatch } from "../api/types";
+import { ErrorNotice } from "./Notice";
 
 /** "watching · checks passed · 2 open comments" (the CLI's wording). */
 export function watchSummary(w: {
@@ -45,12 +47,18 @@ function WatchRow({ watch }: { watch: PrWatch }) {
           type="button"
           disabled={act.isPending}
           aria-label={`Stop watching ${watch.slug}#${watch.number}`}
-          onClick={() => act.mutate({ id: watch.id, verb: "stop" })}
+          onClick={() =>
+            withUndo(
+              `Stopped watching ${watch.slug}#${watch.number}`,
+              () => act.mutate({ id: watch.id, verb: "stop" }),
+              () => act.mutate({ id: watch.id, verb: "rewatch" }),
+            )
+          }
         >
           Stop
         </button>
       </div>
-      {act.error && <p role="alert">{act.error.message}</p>}
+      {act.error && <ErrorNotice error={act.error} />}
     </li>
   );
 }

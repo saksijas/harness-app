@@ -13,6 +13,9 @@ import { PlanChecklist } from "../components/PlanChecklist";
 import { StatusRing } from "../components/StatusRing";
 import { Timeline } from "../components/Timeline";
 import { roleName, statusOf } from "../lib/status";
+import { ErrorNotice, plainError } from "../components/Notice";
+import { CardSkeleton, ListSkeleton, Skeleton } from "../components/Skeleton";
+import { useConfirm } from "../components/ConfirmDialog";
 
 /** Typing in the composer re-renders the page, never the timeline. */
 const WorkTimeline = memo(Timeline);
@@ -83,7 +86,7 @@ interface Older {
 }
 
 function reason(error: Error): string {
-  return error instanceof ApiError ? error.message : "network error";
+  return error instanceof ApiError ? plainError(error) : "network error";
 }
 
 /** Events by id, oldest first: a page and a live event may overlap. */
@@ -237,10 +240,11 @@ function RunView({ runId }: { runId: string }) {
   }, [events]);
   const now = useNow();
   const more = useRef<HTMLDetailsElement>(null);
+  const { confirm: confirmStop, dialog: stopDialog } = useConfirm();
   // end repolish Task 11
 
-  if (run.isPending) return <p className="muted">Loading…</p>;
-  if (run.isError) return <p role="alert">{run.error.message}</p>;
+  if (run.isPending) return <CardSkeleton />;
+  if (run.isError) return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const r = run.data;
   const closed = r.status === "done" || r.status === "stopped";
   const busy = send.isPending || interrupt.isPending || stop.isPending;
@@ -268,7 +272,7 @@ function RunView({ runId }: { runId: string }) {
         />
         <h1>{statusSentence(sentenceRun, latest, now)}</h1>
         <p className="run-title">
-          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : "Loading…" /* repolish final fix (B-M5) */}
+          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : <Skeleton className="skeleton-title" label="Loading the task" /> /* repolish final fix (B-M5) */}
         </p>
         <div className="run-actions">
           <button
@@ -278,14 +282,19 @@ function RunView({ runId }: { runId: string }) {
           >
             Pause
           </button>
+          {stopDialog}
           <button
             type="button"
             className="danger"
             disabled={busy || closed}
             onClick={() => {
-              if (window.confirm("Stop this run for good? The agent's session ends.")) {
-                stop.mutate();
-              }
+              void confirmStop({
+                title: "Stop this run?",
+                consequence: "The agent's session ends and cannot be resumed.",
+                confirmLabel: "Stop run",
+              }).then((ok) => {
+                if (ok) stop.mutate();
+              });
             }}
           >
             Stop
@@ -359,9 +368,9 @@ function RunView({ runId }: { runId: string }) {
             Load older
           </button>
         )}
-        {loadOlder.error && <p role="alert">Older activity: {reason(loadOlder.error)}</p>}
-        {activity.isPending && <p className="muted">Loading activity…</p>}
-        {activity.isError && <p role="alert">Activity: {reason(activity.error)}</p>}
+        {loadOlder.error && <ErrorNotice error={loadOlder.error} prefix="Older activity: " />}
+        {activity.isPending && <ListSkeleton rows={3} label="Loading activity" />}
+        {activity.isError && <ErrorNotice error={activity.error} prefix="Activity: " onRetry={() => void activity.refetch()} />}
         {/* Older and newer pages merged, so a group never splits at a page edge. */}
         {activity.data && <WorkTimeline events={events} live={status === "working"} label="Activity" />}
       </section>

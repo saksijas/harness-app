@@ -2,13 +2,14 @@
 import { useRepos } from "../../api/queries";
 import { AddRepo } from "../../components/AddRepo";
 import { RepoDelivery } from "../Settings"; // M4 Task 19
+import { ErrorNotice } from "../../components/Notice";
 
 export function Repositories() {
   const repos = useRepos();
   return (
     <section>
       <h2 id="repos-heading">Configured repositories</h2>
-      {repos.isError && <p role="alert">{repos.error.message}</p>}
+      {repos.isError && <ErrorNotice error={repos.error} onRetry={() => void repos.refetch()} />}
       {repos.data &&
         (repos.data.length === 0 ? (
           <p className="muted">No repositories configured.</p>

@@ -17,6 +17,7 @@ import {
   personasForMode,
   personasForRole,
 } from "../lib/modes";
+import { ErrorNotice, plainError } from "../components/Notice";
 
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
@@ -179,7 +180,7 @@ export function NewTask({
             keptNote.current = "The original draft was already started, so it was kept.";
           }
         } catch (error) {
-          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${error instanceof Error ? error.message : "error"}).`;
+          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${plainError(error)}).`;
         }
         void queryClient.invalidateQueries({ queryKey: keys.overview });
       }
@@ -261,7 +262,7 @@ export function NewTask({
             ))}
           </select>
         </label>
-        {repos.isError && <p role="alert">{repos.error.message}</p>}
+        {repos.isError && <ErrorNotice error={repos.error} onRetry={() => void repos.refetch()} />}
         {repos.data?.length === 0 && <p className="muted">No repositories configured.</p>}
         {/* M4b Task 16 */}
           </>
@@ -400,7 +401,7 @@ export function NewTask({
         {/* M4 Task 19: an admission refusal says why and what fixes it. */}
         {create.error && (
           <p role="alert">
-            {refusal ? refusal.reason : create.error.message}
+            {refusal ? refusal.reason : plainError(create.error)}
             {refusal?.fix && (
               <>
                 <br />
@@ -487,7 +488,7 @@ function FromLinear() {
             Deliver from Linear
           </button>
         </div>
-        {deliver.error && <p role="alert">{deliver.error.message}</p>}
+        {deliver.error && <ErrorNotice error={deliver.error} />}
         {refused?.refused && (
           <p role="alert">
             Created, but not started: {refused.refused.error}.{" "}

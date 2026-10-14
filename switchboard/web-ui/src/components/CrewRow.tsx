@@ -6,6 +6,8 @@ import { useInboxItems, useOverview } from "../api/queries";
 import { isTyping, step } from "../lib/hotkeys";
 import { pillOf, roleName, statusOf, statusOfTask, type Pill, type Status } from "../lib/status";
 import { StatusPill } from "./StatusPill"; // P2e Task 3
+import { ErrorNotice } from "./Notice";
+import { ListSkeleton } from "./Skeleton";
 
 export type CrewItem = {
   id: string;
@@ -60,7 +62,7 @@ export function revealQuestion(questionId: string): boolean {
   return true;
 }
 
-function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null } {
+function useCrew(): { items: CrewItem[]; pending: boolean; error: Error | null; retry: () => void } {
   const overview = useOverview();
   const runs = overview.data?.runs ?? [];
   const queued = (overview.data?.queue ?? []).filter((t) => t.status === "queued");
@@ -91,7 +93,7 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
       at: task.created_at,
     })),
   ];
-  return { items: crewOrder(items), pending: overview.isPending, error: overview.isError ? overview.error.message : null };
+  return { items: crewOrder(items), pending: overview.isPending, error: overview.isError ? overview.error : null, retry: () => void overview.refetch() };
 }
 
 const labelOf = (item: CrewItem) => `${item.name}, ${item.pill.word}`; // P2e Task 3
@@ -148,7 +150,7 @@ export function readCollapsed(): boolean { // repolish final fix: ChatPage reads
 /** Desktop: a right-hand panel, collapsible to avatars. j/k move between
  * cards only while focus is inside the panel. */
 export function CrewPanel({ onCollapsedChange }: { onCollapsedChange?: (collapsed: boolean) => void }) {
-  const { items, pending, error } = useCrew();
+  const { items, pending, error, retry } = useCrew();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [selected, setSelected] = useState(-1);
   const root = useRef<HTMLElement>(null);
@@ -191,8 +193,8 @@ export function CrewPanel({ onCollapsedChange }: { onCollapsedChange?: (collapse
           {collapsed ? "Expand" : "Collapse"}
         </button>
       </div>
-      {pending && !collapsed && <p className="muted">Loading…</p>}
-      {error && <p role="alert">{error}</p>}
+      {pending && !collapsed && <ListSkeleton rows={3} />}
+      {error && <ErrorNotice error={error} onRetry={retry} />}
       {!pending && !error && items.length === 0 && !collapsed && <p className="muted">No agents running.</p>}
       <ul className="crew-list">
         {items.map((item, i) => (

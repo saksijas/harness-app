@@ -356,7 +356,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
   await page.getByLabel("Repository (owner/name)").fill(longSlug);
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
-  const pickerText = await pickerAlert.innerText(); // repolish Task 21
+  const pickerText = await pickerAlert.locator(".sb-notice-body").innerText(); // repolish Task 21; P2e Task 2: the text, not the "more" or Retry buttons
   expect(await overflow(), "Repositories is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
   await page.goto("/app/settings/connections"); // repolish Task 21
   // M3c github login: GitHub is not set up here, so the section shows the

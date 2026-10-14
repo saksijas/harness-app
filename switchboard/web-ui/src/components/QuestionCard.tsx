@@ -26,6 +26,8 @@ import {
   stepWord,
   tokens,
 } from "../lib/m4r";
+import { useConfirm } from "./ConfirmDialog";
+import { plainError } from "./Notice";
 // end M4R Task 13
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -63,7 +65,7 @@ function str(value: unknown): string {
 
 /** The server's message, or a plain statement when the request never arrived. */
 export function answerErrorMessage(error: Error): string {
-  return error instanceof ApiError ? error.message : "Network error — not sent";
+  return error instanceof ApiError ? plainError(error) : "Network error — not sent";
 }
 
 /** A short name for the question: its title, else its tool, else its kind. */
@@ -699,14 +701,23 @@ function WorkflowActions({
 }) {
   const [note, setNote] = useState("");
   const actions = failureActions(body);
-  const send = (action: string) => {
-    const ask = confirm[action];
-    if (ask && !window.confirm(ask)) return;
+  const ask = useConfirm();
+  const go = (action: string) => {
     const text = note.trim();
     onSend(NOTE_ACTIONS.includes(action) && text ? { action, note: text } : { action });
   };
+  const send = (action: string) => {
+    const question = confirm[action];
+    if (!question) return go(action);
+    void ask
+      .confirm({ title: "Please confirm", consequence: question, confirmLabel: actionLabel(action, kind, body) })
+      .then((ok) => {
+        if (ok) go(action);
+      });
+  };
   return (
     <>
+      {ask.dialog}
       {actions.some((a) => NOTE_ACTIONS.includes(a)) && (
         <input
           type="text"
@@ -1163,13 +1174,19 @@ export function ChatQuestionCard({ question }: { question: Question }) {
   const fits = complete && choices.length <= MAX_CHOICES;
   const shown = fits ? choices : choices.slice(0, MAX_CHOICES - 1);
   const more = fits ? [] : [{ label: shown.length ? "More…" : "Answer…", href: page }];
+  const ask = useConfirm();
   const choose = (c: ChatChoice) => {
     if (!pending || busy) return;
-    if (c.confirm && !window.confirm(c.confirm)) return;
-    answer.mutate(c.answer);
+    if (!c.confirm) return answer.mutate(c.answer);
+    void ask
+      .confirm({ title: "Please confirm", consequence: c.confirm, confirmLabel: c.label })
+      .then((ok) => {
+        if (ok) answer.mutate(c.answer);
+      });
   };
   return (
     <div className="question-wrap" data-question-id={question.id}>
+      {ask.dialog}
       <ActionCard
         kind="question"
         avatar={{ role: null, status: pending ? "needs_you" : "done" }}
