@@ -4,8 +4,13 @@
 when its row is new, in the same transaction as the row, and posted after
 the commit. A restart, a re-poll or a second caller never sends a condition
 twice. The message is a `core_to_user` row of kind `notice` (Telegram when
-the daemon has a poster, else the web messages), like `send_notice`; an
-unsent Telegram row is re-sent at the next start (`resend_undelivered`).
+the daemon has a poster, else the web messages), like `send_notice`.
+
+Delivery is at most once: the post is queued in memory after the commit, so
+a daemon that stops before Telegram takes it loses that send. The row stays
+in the web messages; `resend_undelivered` re-sends it at the next start only
+when it is newer than the newest stamped Telegram row of its direction, and
+then without its buttons.
 
 Notice text is Core's own: `agent_title`, numbers, short SHAs and check
 names. Comment and review bodies never reach a notice (M4L ruling D2).

@@ -1,5 +1,63 @@
 {
   "worlds": {
+    "checks_failure": [
+      {
+        "before": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 0,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "next_poll_at": "2026-10-05T09:05:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        },
+        "items": [],
+        "notices": [],
+        "step": "1 checks fail after new comments: nothing of the pass kept",
+        "watch": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 1,
+          "head_sha": "sha1",
+          "id": "pw1",
+          "last_error": "failed",
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "next_poll_at": "2026-10-05T09:10:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      },
+      {
+        "keys": [
+          "comments:81d3a800afc1"
+        ],
+        "notices": [
+          "2 new review comment(s) on PR #12 (octo/app)\nhttps://github.com/octo/app/pull/12"
+        ],
+        "step": "2 next good poll: the comments and the head",
+        "watch": {
+          "checks": "pending",
+          "checks_json": "[[\"unit\",\"pending\"]]",
+          "errors": 0,
+          "head_sha": "sha2",
+          "id": "pw1",
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:10:00+00:00",
+          "next_poll_at": "2026-10-05T09:15:00+00:00",
+          "origin": "manual",
+          "pr_state": "OPEN",
+          "state": "watching",
+          "stop_reason": null
+        }
+      }
+    ],
     "delivery_until_merge": [
       {
         "events": [
@@ -85,7 +143,7 @@
           ]
         ],
         "keys": [
-          "comments:203"
+          "comments:ac66a343af8e"
         ],
         "notices": [
           "3 new review comment(s) on PR #1 (Watched until merge)\nhttps://github.com/octo/app/pull/1"
@@ -126,7 +184,7 @@
         ],
         "gh_calls_after": 0,
         "keys": [
-          "comments:203",
+          "comments:ac66a343af8e",
           "merged"
         ],
         "notices": [
@@ -326,7 +384,7 @@
           }
         ],
         "keys": [
-          "parked:5@never"
+          "parked:5@2026-10-05T10:15:00+00:00"
         ],
         "notices": [
           "Paused watching PR #7 (octo/app) after 5 failed reads in a row (last: failed). Re-watch to try again.\nhttps://github.com/octo/app/pull/7"
@@ -346,6 +404,31 @@
           "state": "parked",
           "stop_reason": null
         }
+      },
+      {
+        "keys": [
+          "parked:5@2026-10-05T10:15:00+00:00",
+          "parked:5@2026-10-05T12:30:00+00:00"
+        ],
+        "notices": [
+          "Paused watching PR #7 (octo/app) after 5 failed reads in a row (last: failed). Re-watch to try again.\nhttps://github.com/octo/app/pull/7",
+          "Paused watching PR #7 (octo/app) after 5 failed reads in a row (last: failed). Re-watch to try again.\nhttps://github.com/octo/app/pull/7"
+        ],
+        "step": "3 re-watched and parked again: a second notice",
+        "watch": {
+          "checks": "unknown",
+          "checks_json": "[]",
+          "errors": 5,
+          "head_sha": null,
+          "id": "pw1",
+          "last_error": "failed",
+          "last_poll_at": null,
+          "next_poll_at": "2026-10-05T13:10:00+00:00",
+          "origin": "manual",
+          "pr_state": null,
+          "state": "parked",
+          "stop_reason": null
+        }
       }
     ],
     "polling_gap": [
@@ -359,7 +442,7 @@
           ]
         ],
         "keys": [
-          "comments:401"
+          "comments:1b57941ef49d"
         ],
         "last_poll_before": "2026-10-05T09:05:00+00:00",
         "notices": [
@@ -501,8 +584,8 @@
           ]
         ],
         "keys": [
-          "comments:303",
-          "comments:304"
+          "comments:5faee9960d9a",
+          "comments:abfcc73ff6e3"
         ],
         "notices": [
           "3 new review comment(s) on PR #1 (Restart mid-watch)\nhttps://github.com/octo/app/pull/1",

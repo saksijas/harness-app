@@ -8,7 +8,9 @@ which passes over each due watch one at a time. One pass, in order:
 2. Past `deadline_at`: stop `timeout`, notify once. Done.
 3. `pr_items`, every page of all three endpoints. The first successful pass
    records what is there as the baseline (no notice); later, new items by
-   anyone but Switchboard's gh login make one `comments:<max id>` notice.
+   anyone but Switchboard's gh login make one `comments:<digest>` notice
+   (sha1 over the sorted `kind:gh_id` keys: ids of the three endpoints may
+   collide, so no max id is used).
    Items are tracked by id, never by a time window, so a comment dated
    before the last poll is still new.
 4. A moved head is stored with `head_seen_at` and checks `unknown`.
@@ -28,6 +30,7 @@ Later tasks hook in at the marked call sites after a successful pass (Task
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -315,7 +318,7 @@ def _failed(
                 " Re-watch to try again."
             )
             message_id = notices.notify_once_tx(
-                core, w.id, f"parked:{errors}@{w.last_poll_at or 'never'}",
+                core, w.id, f"parked:{errors}@{iso(now)}",
                 _text(w, line), now=now,
             )  # fmt: skip
     if parking:
@@ -354,13 +357,13 @@ def _record(
                 if (it.kind, it.gh_id) in fresh and it.author != r.login
             ]
             if theirs:
-                top = max(it.gh_id for it in theirs)
+                digest = _items_digest(theirs)
                 line = (
                     f"{len(theirs)} new review comment(s) on PR #{w.number} ({title})"
                 )
                 pending.append(
                     notices.notify_once_tx(
-                        core, w.id, f"comments:{top}", _text(w, line), now=now
+                        core, w.id, f"comments:{digest}", _text(w, line), now=now
                     )
                 )
         moved = r.pr.head_sha != current.head_sha
@@ -422,6 +425,13 @@ def _record(
     for message_id in pending:
         notices.post(core, message_id)
     return "ok"
+
+
+def _items_digest(items: list[GhItem]) -> str:
+    """The comments notice key: the first 12 hex of sha1 over the sorted
+    `kind:gh_id` strings (ruling R8)."""
+    keys = sorted(f"{it.kind}:{it.gh_id}" for it in items)
+    return hashlib.sha1("\n".join(keys).encode()).hexdigest()[:12]
 
 
 def _when(stamp: str | None, default: datetime) -> datetime:

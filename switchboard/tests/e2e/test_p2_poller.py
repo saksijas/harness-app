@@ -28,6 +28,7 @@ Each scenario is one world of `artifacts/p2_poller.e2e.json`.
 from datetime import timedelta
 
 from switchboard.core.store import iso
+from switchboard.prwatch import store
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2_harness import P2World
 
@@ -195,7 +196,60 @@ def test_page_two_failure_is_an_error_not_silence(tmp_path, monkeypatch):
                  watch=row(w, wid), notices=w.notices(),
                  keys=notice_keys(w, wid), buttons=buttons,
                  events=w.watch_events())  # fmt: skip
+
+        # Re-watch, still failing: a second park is a second notice (R9).
+        def rewatch() -> bool:
+            with w.core.tx():
+                return store.rewatch_tx(w.core.conn, wid, w.clock())
+
+        assert w.call(rewatch) is True
+        for wait in (0, 5, 10, 20, 40):
+            w.advance(wait)
+            w.poll()
+        r = w.watch(wid)
+        assert (r["state"], r["errors"]) == ("parked", 5)
+        assert len(w.notices()) == 2
+        keys = notice_keys(w, wid)
+        assert len(keys) == 2 and keys[0] != keys[1]
+        w.record("3 re-watched and parked again: a second notice",
+                 watch=row(w, wid), notices=w.notices(), keys=keys)  # fmt: skip
         write_world_artifact(w, ARTIFACT, "page_two_failure")
+    finally:
+        w.stop()
+
+
+def test_checks_failure_drops_the_whole_pass(tmp_path, monkeypatch):
+    w = P2World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.pr_read(12, checks=PENDING)
+        wid = w.watch_manual(12)
+        w.poll()  # baseline
+        before = row(w, wid)
+        w.add_items(12, "issue_comments", comment(501), comment(502))
+        w.pr_read(12, headRefOid="d" * 40)
+        w.set_gh(fail={"endpoint": "checks", "page": 1, "mode": "error"})
+        w.advance(5)
+        w.poll()
+        r = w.watch(wid)
+        assert (r["errors"], r["last_error"]) == (1, "failed")
+        assert r["head_sha"] == before["head_sha"] == "a" * 40
+        assert r["last_poll_at"] == before["last_poll_at"]
+        assert items(w, wid) == [] and w.notices() == []
+        w.record("1 checks fail after new comments: nothing of the pass kept",
+                 before=before, watch=row(w, wid), items=items(w, wid),
+                 notices=w.notices())  # fmt: skip
+
+        w.set_gh(fail={})
+        w.advance(5)
+        w.poll()
+        assert len(w.notices()) == 1 and w.notices()[0].startswith(
+            "2 new review comment(s) on PR #12 (octo/app)"
+        )
+        assert w.watch(wid)["head_sha"] == "d" * 40
+        w.record("2 next good poll: the comments and the head", watch=row(w, wid),
+                 notices=w.notices(), keys=notice_keys(w, wid))  # fmt: skip
+        write_world_artifact(w, ARTIFACT, "checks_failure")
     finally:
         w.stop()
 
