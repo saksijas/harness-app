@@ -867,15 +867,26 @@ def ensure_worktree_at(
     start_sha: str,
     *,
     git_config: str | None = None,  # M4S Task 13: see check_git_config
+    branch: str | None = None,  # P2 Task 6
 ) -> tuple[Path, str]:
     """The task worktree on branch sb/<task_id>, which a delivery starts at the
     freshly fetched `start_sha` (spec §3.2), not the local default branch. An
-    existing path or branch is reused as is (recovery). Blocking."""
+    existing path or branch is reused as is (recovery). Blocking.
+
+    P2 Task 6: with `branch` (a fix delivery continuing a PR's branch
+    `sb/<original task>`), see `_existing_branch_at`."""
     if not _HEX40.fullmatch(start_sha):
         raise ValueError(f"start_sha must be 40 hex characters, got {start_sha!r}")
     if not _TASK_ID.fullmatch(task_id) or ".." in task_id:
         raise ValueError(f"unsafe task id for a branch name: {task_id!r}")
-    branch = f"sb/{task_id}"
+    # P2 Task 6
+    if branch is not None:
+        sb, _, owner = branch.partition("/")
+        if sb != "sb" or not _TASK_ID.fullmatch(owner) or ".." in owner:
+            raise ValueError(f"unsafe branch for a fix delivery: {branch!r}")
+    else:
+        branch = f"sb/{task_id}"
+    # end P2 Task 6
     path = root / repo.alias / task_id
     if path.exists():
         exclude_artifacts(repo)
@@ -886,6 +897,8 @@ def ensure_worktree_at(
     # A reused branch holds worker commits: check them out without the daemon
     # user's global/system config (I1). --no-track: nothing into .git/config.
     if _quiet(repo, "branch", "--list", branch):
+        if branch != f"sb/{task_id}":  # P2 Task 6
+            _existing_branch_at(repo, branch, start_sha)
         args = ["worktree", "add", str(path), branch]
     else:
         args = ["worktree", "add", "--no-track", "-b", branch, str(path), start_sha]
@@ -899,6 +912,30 @@ def ensure_worktree_at(
     )
     exclude_artifacts(repo)
     return path, branch
+
+
+# P2 Task 6
+def _existing_branch_at(repo: RepoConfig, branch: str, start_sha: str) -> None:
+    """A fix delivery's local `branch` (left by the original delivery) must be
+    at `start_sha` (the PR head Core fetched and checked) before the build
+    worktree checks it out. Behind it: fast-forwarded (compare-and-set on the
+    old value; no commit is lost). Anything else (local commits the PR head
+    lacks) is refused, never reset."""
+    ref = f"refs/heads/{branch}"
+    local = _quiet(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    if local == start_sha:
+        return
+    if _quiet(repo, "merge-base", local, start_sha) != local:
+        raise WorktreeError(
+            f"the local branch {branch} is at {local[:12]}, which the PR head "
+            f"{start_sha[:12]} does not contain: it holds commits that are not on "
+            "GitHub; remove or rename the local branch (after saving what you "
+            "need), then retry"
+        )
+    _quiet(repo, "update-ref", ref, start_sha, local)
+
+
+# end P2 Task 6
 
 
 def add_detached(

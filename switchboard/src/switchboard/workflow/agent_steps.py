@@ -351,6 +351,13 @@ class AgentSteps:
                 task.id,
                 sha,
                 git_config=git_config,  # M4S Task 13
+                # P2 Task 6: a fix delivery continues another task's branch.
+                branch=(
+                    view.workflow.branch
+                    if view.workflow.branch != f"sb/{task.id}"
+                    else None
+                ),
+                # end P2 Task 6
             )
             # Task 11b review M7: the build commits on the workflow's branch
             # only (an existing checkout is reused as is: read its HEAD).

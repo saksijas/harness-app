@@ -136,7 +136,7 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
-    source: Literal["conversation", "form", "linear"]
+    source: Literal["conversation", "form", "linear", "pr_watch"]  # P2 Task 6
     external_ref: str | None
     title: str
     request: str
@@ -215,6 +215,11 @@ class Brief:
                 "## Conversation",
                 "",
             ]
+        # P2 Task 6: a fix delivery's request is Core's text with the review
+        # comments fenced inside it; it has no transcript.
+        elif self.source == "pr_watch":
+            parts += ["## Request", "", self.request, ""]
+        # end P2 Task 6
         else:
             parts += ["## Request", ""]
         for m in self.transcript:
@@ -694,10 +699,22 @@ async def admit_delivery(
     via: str,
     start: bool,
     message_id: str | None = None,
+    # P2 Task 6: a fix delivery continues an existing branch (`sb/<original
+    # task>`) from a pinned commit (the PR head Core fetched and checked)
+    # instead of `sb/<task>` from the target branch. Both or neither.
+    branch: str | None = None,
+    start_sha: str | None = None,
+    # end P2 Task 6
 ) -> Admitted:
     """Check, then write the task, its draft workflow and its brief in one
     transaction; with `start`, start it. Raises AdmissionRefused before any
     write; a start refused afterwards returns the draft with the error."""
+    # P2 Task 6
+    if (branch is None) != (start_sha is None):
+        raise ValueError("branch and start_sha go together")
+    if start_sha is not None and not gitops.HEX40.fullmatch(start_sha):
+        raise ValueError(f"start_sha must be 40 hex characters, got {start_sha!r}")
+    # end P2 Task 6
     adm = await check_admission(engine, brief.repo, personas)
     core = engine.core
     task_id = new_id("t")
@@ -724,10 +741,16 @@ async def admit_delivery(
             task_id=task_id,
             personas=adm.personas,
             cycle_cap=adm.cycle_cap,
-            branch=f"sb/{task_id}",
+            branch=branch or f"sb/{task_id}",  # P2 Task 6: branch
             base_ref=adm.base_ref,
             repo_slug=adm.slug,
         )
+        # P2 Task 6: the draft carries its pinned start; start_delivery uses it.
+        if start_sha is not None:
+            core.conn.execute(
+                "UPDATE workflows SET start_sha = ? WHERE id = ?", (start_sha, wf_id)
+            )
+        # end P2 Task 6
         core.conn.execute(
             "INSERT INTO task_sources (task_id, source, external_ref, brief_json,"
             " created_at) VALUES (?, ?, ?, ?, ?)",
@@ -828,7 +851,8 @@ async def start_delivery(
             wf.id,
             by=by,
             via=via,
-            start_sha=fetched.target_sha,
+            # P2 Task 6: a fix delivery's draft pinned its start (the PR head).
+            start_sha=wf.start_sha or fetched.target_sha,
             message_id=message_id,
             # M5 Task 3
             executor=choice.executor,

@@ -1246,6 +1246,12 @@ class PublishStep:
             )
             return None
         key = f"pr:{wf.repo_slug}:{wf.branch}:{wf.base_ref}"
+        # P2 Task 6: a fix delivery continues another delivery's branch, whose
+        # PR op already holds this key (and the old head's receipt): its own
+        # op is keyed by its workflow too, and adopts the open PR.
+        if wf.branch != f"sb/{view.task.id}":
+            key += f":{wf.id}"
+        # end P2 Task 6
         with core.tx():
             op_id = transitions.insert_op_tx(
                 core,
