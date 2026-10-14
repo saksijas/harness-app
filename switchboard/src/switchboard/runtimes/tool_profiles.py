@@ -92,3 +92,20 @@ def profile_for(capability: str) -> tuple[str, ...]:
     """The tool profile of a capability; anything but `build` is read-only
     (fail closed, as `decide`)."""
     return BUILD_TOOLS if capability == "build" else READ_ONLY_TOOLS
+
+
+# P5a Task 5: Scout (seed key `scout`, a read-only `plan` persona) is the one
+# role with the web tools: search, fetch and Read of the checkout. No Bash,
+# Write, Edit or MCP. `decide` allows a web tool only when it is in this
+# frozen list and the capability is not `build`.
+SCOUT_SEED_KEY = "scout"
+SCOUT_TOOLS = ("WebSearch", "WebFetch", "Read")
+
+
+def profile_for_persona(capability: str, seed_key: str | None) -> tuple[str, ...]:
+    if seed_key == SCOUT_SEED_KEY and capability != "build":
+        return SCOUT_TOOLS
+    return profile_for(capability)
+
+
+# end P5a Task 5

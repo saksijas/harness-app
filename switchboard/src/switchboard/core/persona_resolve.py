@@ -14,13 +14,17 @@ from switchboard.core.personas import MODE_ROLE, MODES, READ_ONLY_MODES, Persona
 from switchboard.core.service import Core, NotFound
 
 # M4S Task 5
-from switchboard.runtimes.tool_profiles import CODEX_SETTINGS, profile_for
+from switchboard.runtimes.tool_profiles import (  # P5a Task 5: profile_for_persona
+    CODEX_SETTINGS,
+    profile_for_persona,
+)
 
 
-def _frozen_tools(capability: str) -> dict[str, Any]:
+def _frozen_tools(capability: str, seed_key: str | None = None) -> dict[str, Any]:
     """The snapshot's tool profile and Codex settings for `capability`
     (the effective one: a read-only mode narrows the profile too)."""
-    return {"tools": profile_for(capability), "codex": dict(CODEX_SETTINGS)}
+    tools = profile_for_persona(capability, seed_key)
+    return {"tools": tools, "codex": dict(CODEX_SETTINGS)}
 
 
 # end M4S Task 5
@@ -163,7 +167,9 @@ def snapshot_for(core: Core, task: Task, runtime: str | None = None) -> PersonaS
         effective_capability(task.mode, p.capability),
         tuple(p.preferred_accounts),
         task.mode,
-        **_frozen_tools(effective_capability(task.mode, p.capability)),  # M4S Task 5
+        **_frozen_tools(  # M4S Task 5 (P5a Task 5: seed_key)
+            effective_capability(task.mode, p.capability), p.seed_key
+        ),
     )
 
 
@@ -190,7 +196,9 @@ def snapshot_for_persona(core: Core, persona_id: str, mode: str) -> PersonaSnaps
         effective_capability(mode, p.capability),
         tuple(p.preferred_accounts),
         mode,
-        **_frozen_tools(effective_capability(mode, p.capability)),  # M4S Task 5
+        **_frozen_tools(  # M4S Task 5 (P5a Task 5: seed_key)
+            effective_capability(mode, p.capability), p.seed_key
+        ),
     )
 
 

@@ -553,6 +553,7 @@ def decide(
     worker_tool: bool = False,  # M4 Task 13a
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
+    allowed_tools: tuple[str, ...] = (),  # P5a Task 5: the run's frozen profile
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -570,6 +571,7 @@ def decide(
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,
         allow_git=allow_git, worker_tool=worker_tool,
+        allowed_tools=allowed_tools,
     )  # fmt: skip
     if granted is None or d.kind != "ask":
         return d
@@ -595,6 +597,7 @@ def _decide(
     *,
     allow_git: bool,
     worker_tool: bool,
+    allowed_tools: tuple[str, ...] = (),
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
@@ -602,8 +605,13 @@ def _decide(
         return Decision("allow")  # routed to the operator by the runtime itself
     # M4S Task 5: the web tools are off for every role (spec §4), before any
     # rule that could allow or ask: never the operator's per-call choice.
+    # P5a Task 5: Scout alone has them (its frozen profile lists them); never
+    # a build run, whatever the profile says.
     if tool_name in WEB_TOOLS:
+        if capability != "build" and tool_name in allowed_tools:
+            return Decision("allow")
         return Decision("deny", DENY_WEB)
+    # end P5a Task 5
     # end M4S Task 5
     # M4 Task 13a: the worker tool only raises a routine question (spec
     # §10.2); both capabilities, so asking never needs a permission. Only
