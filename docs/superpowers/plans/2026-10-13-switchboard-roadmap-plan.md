@@ -53,7 +53,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 | 0 | Operator runs live checklists | none (checklists live in the execution records) |
 | 1 | Tasks 1–10 below | **this file** |
 | 2 | 2a: P2.1–P2.4 (built, Phase 2a PR) · 2b: P2.5 (010) · P2.6 moves to phase 4 | 2a: [PR watcher plan](2026-10-13-switchboard-p2-pr-watcher.md), built (Phase 2a PR; [execution record](2026-10-13-switchboard-p2-execution.md)); 2b: [GitHub issues plan](2026-10-14-switchboard-p2b-github-issues.md), not built; 2c: [helper agents plan](2026-10-14-switchboard-p2c-helper-agents.md), not built; 2e: [UI overhaul plan](2026-10-14-switchboard-p2e-ui-overhaul.md), not built |
-| 3 | P3.1–P3.5 (008 and CC5: built, Phase 3 PR #TBD) | [evals plan](2026-10-14-switchboard-p3-evals.md), built; the first real set and baseline are Phase 0 item L-P3 |
+| 3 | P3.1–P3.5 (008 and CC5: built, Phase 3 PR #60) | [evals plan](2026-10-14-switchboard-p3-evals.md), built; the first real set and baseline are Phase 0 item L-P3 |
 | 4 | P4.1–P4.7 | written when phase 3 ships |
 | 5 | 5a: bucket list, Scout, Miner, UX reviewer, Improve page, CC6, 004 jobs · 5b: CC7, 009, 003, P5.7 | 5a: [learning loop stage A plan](2026-10-14-switchboard-p5a-learning-loop.md), starts after 2b and 2c merge; 5b: written when phase 3 ships |
 | 6 | P6.1–P6.5 (P6.1 can run any time) | written when due |
@@ -97,7 +97,7 @@ Controller gate after each wave: full `uv run pytest -q`, `uv run ruff check .`,
 
 ### Phase 3: measure
 
-Done (Phase 3 PR #TBD): 008 and CC5 are built and their sections are gone from the roadmap. Done line: *008 Private evals (with CC5): shipped in Phase 3.* See the [evals plan](2026-10-14-switchboard-p3-evals.md). The first real set and the baseline are the operator's (Phase 0, P0.5).
+Done (Phase 3 PR #60): 008 and CC5 are built and their sections are gone from the roadmap. Done line: *008 Private evals (with CC5): shipped in Phase 3.* See the [evals plan](2026-10-14-switchboard-p3-evals.md). The first real set and the baseline are the operator's (Phase 0, P0.5).
 
 ### Phase 4: better reviews and builders
 
