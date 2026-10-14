@@ -115,7 +115,13 @@ def _open_account(
 
 
 async def run(core: Core, now: datetime, *, manager: Any, config: Any) -> None:
-    if _sync_finished(core) or _delivery_waiting(core):
+    running = _sync_finished(core)
+    # P5a Task 2: tick the bucket-list line of every item that finished.
+    from switchboard.improve import bucket
+
+    bucket.tick_finished(core, config)
+    # end P5a Task 2
+    if running or _delivery_waiting(core):
         return
     if not capacity.has_global_slot(core, config.settings.max_concurrent_runs):
         return
