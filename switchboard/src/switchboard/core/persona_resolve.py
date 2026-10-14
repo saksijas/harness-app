@@ -63,7 +63,9 @@ def default_persona(
     fits = [
         p
         for p in persona_store.list_personas(core)
-        if compatible(mode, p) and (runtime is None or p.runtime == runtime)
+        if compatible(mode, p)
+        and p.seed_key != "scout"  # P5a Task 5: Scout is never a default
+        and (runtime is None or p.runtime == runtime)
     ]
     if available is not None:
         preferred = [p for p in fits if p.runtime in available]

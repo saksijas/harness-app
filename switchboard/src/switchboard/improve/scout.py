@@ -15,7 +15,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,9 +29,15 @@ from switchboard.workflow import intake, prompting
 log = logging.getLogger(__name__)
 
 PENDING_KEY = "improve.scout.task"
-KINDS = ("idea", "script", "doc", "ui", "copy", "rule", "prompt", "instructions")
+# What untrusted text may name: never prompt/instructions (they need the
+# operator's second confirmation, so only Core-made findings carry them).
+KINDS = ("idea", "script", "doc", "ui", "copy", "rule")
 MAX_FINDINGS = 50
 PASTE_MAX_BYTES = 200_000
+ANSWER_MAX = 64_000  # chars of the final message read
+BUDGET_KEY = "improve.scout.budget"  # kv: usd this Scout may spend
+STARTED_KEY = "improve.scout.started"
+DRAFT_KEY = "improve.scout.draft."  # + day
 TITLE_MAX = 80
 SUMMARY_MAX = 200
 REPORT_MAX = 8000
@@ -50,6 +56,7 @@ class Parsed:
     kind: str
     why: str
     link: str | None
+    full: str = ""  # the whole normalised title, before the cut (fingerprint)
 
 
 def _plain(text: Any, limit: int) -> str:
@@ -65,7 +72,9 @@ def _link(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     v = value.strip()
-    if not v.lower().startswith("https://") or len(v) > 300 or re.search(r"\s", v):
+    if _CTRL.search(v) or not v.lower().startswith("https://"):
+        return None
+    if len(v) > 300 or re.search(r"\s", v):
         return None
     return v
 
@@ -76,12 +85,14 @@ def _from_obj(obj: Any) -> Parsed | None:
     title = _plain(obj.get("title"), TITLE_MAX)
     if not title:
         return None
+    full = " ".join(_plain(obj.get("title"), 10_000).lower().split())
     kind = obj.get("kind")
     return Parsed(
         title,
         kind if kind in KINDS else "idea",  # an unknown kind (permission...) is an idea
         _plain(obj.get("why"), SUMMARY_MAX),
         _link(obj.get("link")),
+        full,
     )
 
 
@@ -101,19 +112,46 @@ def _json_lists(text: str) -> list[Any] | None:
     return None
 
 
-def parse(text: str) -> list[Parsed]:
-    """Findings from an answer or a paste: a JSON list (bad items skipped), or
-    one `idea` per bullet. At most MAX_FINDINGS."""
+def _salvage(text: str) -> list[Any]:
+    """Whole objects of a JSON list that was cut or broken, from the first
+    `[` of a (possibly unclosed) json fence on; anything half-written is lost."""
+    m = re.search(r"```(?:json)?[ \t]*\n\s*\[", text, re.I)
+    if m is None:
+        return []
+    dec, pos, out = json.JSONDecoder(), m.end(), []
+    while (at := text.find("{", pos)) != -1:
+        try:
+            obj, pos = dec.raw_decode(text, at)
+        except ValueError:
+            pos = at + 1
+            continue
+        out.append(obj)
+    return out
+
+
+def parse(text: str, *, bullets: bool) -> list[Parsed]:
+    """Findings from an answer or a paste: a JSON list (bad items skipped).
+    With `bullets` (a paste) text without a JSON list is one `idea` per
+    bullet; Scout's answer is never read that way, so a page cannot slip
+    bullets in behind a broken block."""
     data = _json_lists(text)
-    if data is not None:
+    if data is None:
+        data = _salvage(text)
+    if data:
         out = [p for p in map(_from_obj, data) if p is not None]
-    else:
+    elif bullets:
         out = []
         for line in text.splitlines():
             m = _BULLET.match(line)
             title = _plain(m.group(1), TITLE_MAX) if m else ""
             if title:
-                out.append(Parsed(title, "idea", "", None))
+                out.append(
+                    Parsed(
+                        title, "idea", "", None, " ".join(m.group(1).lower().split())
+                    )
+                )
+    else:
+        out = []
     return out[:MAX_FINDINGS]
 
 
@@ -123,7 +161,7 @@ def report_of(answer: str) -> str:
 
 
 def _fingerprint(p: Parsed) -> str:
-    key = " ".join(p.title.lower().split())
+    key = p.full or " ".join(p.title.lower().split())
     return "idea:" + hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
@@ -142,7 +180,7 @@ def _store(core: Core, found: list[Parsed], source: str, now: datetime) -> int:
 
 def ingest(core: Core, text: str, *, source: str = "paste") -> int:
     """Pasted text to findings; how many were new."""
-    return _store(core, parse(text), source, core.clock())
+    return _store(core, parse(text, bullets=True), source, core.clock())
 
 
 # --- the run -----------------------------------------------------------------
@@ -207,7 +245,8 @@ async def run_scout(
     cfg = settings.improve
     if not cfg.enabled or _pending(core) is not None:
         return None
-    if store.week_spend(core.conn, store.week_of(now)) >= cfg.max_usd_per_week:
+    remaining = cfg.max_usd_per_week - store.week_spend(core.conn, store.week_of(now))
+    if remaining <= 0:
         log.info("scout: skipped, weekly cap")
         return None
     config = engine.config
@@ -233,24 +272,66 @@ async def run_scout(
     )
     core.set_kv(backlog.PIN_KEY + task.id, account)  # never moves accounts
     core.set_kv(PENDING_KEY, task.id)
+    core.set_kv(BUDGET_KEY, f"{remaining:.4f}")
+    core.set_kv(STARTED_KEY, iso(now))
     try:
         await engine.manager.start_task(task.id, account=account)
     except Exception:
         log.exception("scout: starting task %s failed", task.id)
-        core.set_kv(PENDING_KEY, None)
+        _clear(core, task.id)
+        return None
     return task.id
 
 
+def _clear(core: Core, task_id: str) -> None:
+    """Forget a Scout task that did not run (or is collected): no pending
+    mark, and the task is closed."""
+    core.set_kv(PENDING_KEY, None)
+    core.set_task_status(task_id, "cancelled")
+
+
+def pending_scout_usage(core: Core) -> float:
+    """Live dollars of the pending Scout task (0 when none): the spare-quota
+    gate adds this to the week's recorded spend."""
+    task_id = _pending(core)
+    if task_id is None:
+        return 0.0
+    row = core.conn.execute(
+        "SELECT COALESCE(SUM(cost_usd), 0) FROM run_usage WHERE task_id = ?",
+        (task_id,),
+    ).fetchone()
+    return float(row[0])
+
+
 def _final_message(core: Core, run_id: str) -> str | None:
-    for event in reversed(core.events_for("run", run_id)):
+    """The agent's last message in full (Core keeps each as a `run.message`
+    event; the run's `summary` is cut at 2000 characters), capped."""
+    events = core.events_for("run", run_id)
+    for event in reversed(events):
+        if event["kind"] == "run.message" and event.get("text"):
+            return str(event["text"])[:ANSWER_MAX]
+    for event in reversed(events):
         if event["kind"] == "run.status" and event.get("summary"):
-            return str(event["summary"])
+            return str(event["summary"])[:ANSWER_MAX]
+    return None
+
+
+def _over(core: Core, settings: Any, now: datetime) -> str | None:
+    """Why the pending Scout must stop now: too old, or past its budget."""
+    started = core.get_kv(STARTED_KEY)
+    if started and now - datetime.fromisoformat(started) > timedelta(
+        minutes=settings.improve.scout_max_minutes
+    ):
+        return "time"
+    budget = float(core.get_kv(BUDGET_KEY) or 0)
+    if budget and pending_scout_usage(core) >= budget:
+        return "budget"
     return None
 
 
 async def collect(core: Core, engine: Any, *, now: datetime) -> int | None:
-    """Ingest a finished Scout run: findings, spend, the draft report. The
-    number of new findings, or None while nothing is ready."""
+    """Ingest a finished (or overdue) Scout run: findings, spend, the draft
+    report. The number of new findings, or None while nothing is ready."""
     task_id = _pending(core)
     if task_id is None:
         return None
@@ -260,24 +341,35 @@ async def collect(core: Core, engine: Any, *, now: datetime) -> int | None:
         r.status in ("failed", "stopped") for r in task_runs
     )
     if run is None and not failed:
-        return None
+        why = _over(core, engine.config.settings, now)
+        if why is None:
+            return None
+        log.warning("scout: stopped, over its %s", why)
+        for r in task_runs:
+            await engine.manager.stop(r.id)
+        run = task_runs[-1] if task_runs else None
     answer = _final_message(core, run.id) if run else None
+    cost = pending_scout_usage(core)
     core.set_kv(PENDING_KEY, None)  # before anything else: collected once
-    cost = core.conn.execute(
-        "SELECT COALESCE(SUM(cost_usd), 0) FROM run_usage WHERE task_id = ?",
-        (task_id,),
-    ).fetchone()[0]
     with core.tx():
         store.record_spend_tx(
-            core.conn, source="scout", model="scout", usd=float(cost), now=now
+            core.conn, source="scout", model="scout", usd=cost, now=now
         )
     if run is not None:
         await engine.manager.stop(run.id)  # a plan run waits for input; end it
-    core.set_task_status(task_id, "done")
+    core.set_task_status(task_id, "done" if answer else "cancelled")
     if not answer:
         return 0
-    added = _store(core, parse(answer), "scout", now)
-    await _draft_report(core, engine, report_of(answer), now)
+    cut = answer.count("```") % 2 == 1
+    if cut:
+        log.warning("scout: answer cut at %d chars", len(answer))
+    found = parse(answer, bullets=False)
+    if not found:
+        log.warning("scout: no valid findings block; nothing stored")
+        return 0
+    added = _store(core, found, "scout", now)
+    if not cut:
+        await _draft_report(core, engine, report_of(answer), now)
     return added
 
 
@@ -287,6 +379,8 @@ async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> 
     if not report:
         return
     day = now.date().isoformat()
+    if core.get_kv(DRAFT_KEY + day):  # one draft a day, however often it runs
+        return
     path = f"{REPORT_DIR}/{day}-scout.md"
     config = engine.config
     repo = next(
@@ -313,9 +407,11 @@ async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> 
             engine,
             brief,
             personas=intake.DeliveryPersonas(),
-            admitted_by="operator",
+            admitted_by="improve",
             via="scout",
             start=False,
         )
     except intake.AdmissionRefused as exc:
         log.warning("scout: no draft report: %s", exc)
+        return
+    core.set_kv(DRAFT_KEY + day, "1")

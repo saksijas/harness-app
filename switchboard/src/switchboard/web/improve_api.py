@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from switchboard.core.runs import RunManager
-from switchboard.improve import bucket, scout
+from switchboard.improve import bucket, scout  # P5a Task 5: scout
 
 MAX_BYTES = 200_000  # of UTF-8, not characters
 
@@ -56,7 +56,9 @@ def improve_router(manager: RunManager) -> APIRouter:
             raise HTTPException(422, f"the bucket list is over {MAX_BYTES} bytes")
         with bucket.locked(path):
             if bucket.etag(bucket.read(path)) != body.etag:
-                raise HTTPException(409, "the bucket list changed since you opened it")
+                raise HTTPException(
+                    409, "the bucket list changed since you opened it"
+                )
             bucket.write(path, body.text)
 
     @router.put("/bucket", response_model=BucketOut)
@@ -70,7 +72,7 @@ def improve_router(manager: RunManager) -> APIRouter:
     @router.post("/paste", response_model=PasteOut)
     async def paste(body: PasteIn) -> PasteOut:
         if len(body.text.encode("utf-8")) > scout.PASTE_MAX_BYTES:
-            raise HTTPException(422, f"the paste is over {scout.PASTE_MAX_BYTES} bytes")
+            raise HTTPException(422, f"over {scout.PASTE_MAX_BYTES} bytes")
         return PasteOut(added=scout.ingest(core, body.text))
 
     # end P5a Task 5
