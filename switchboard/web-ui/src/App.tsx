@@ -1,10 +1,10 @@
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { ChatPage } from "./pages/ChatPage"; // chat-agents
-import { Agents } from "./pages/Agents"; // repolish Task 5
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage } from "./pages/Questions";
-import { Inbox } from "./pages/Inbox"; // repolish Task 15
+import { Home } from "./pages/Home"; // P2e Task 5
+import { Tasks } from "./pages/Tasks"; // P2e Task 5
 import { RunDetail } from "./pages/RunDetail";
 // repolish Task 21
 import { Advanced } from "./pages/settings/Advanced";
@@ -29,18 +29,21 @@ export function App() {
   return (
     <AppShell>
       <Routes>
-        <Route path="/" element={<ChatPage />} />
-        <Route path="/inbox" element={<Inbox />} /> {/* repolish Task 15 */}
-        <Route path="/agents" element={<Agents />} />
-        <Route path="/questions" element={<Redirect to="/inbox" />} />
+        {/* P2e Task 5: Home · Tasks · Chat · Settings; the old places redirect */}
+        <Route path="/" element={<Home />} />
+        <Route path="/tasks" element={<Tasks />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/inbox" element={<Redirect to="/" />} />
+        <Route path="/agents" element={<Navigate replace to="/tasks?view=moving" />} />
+        <Route path="/questions" element={<Redirect to="/" />} />
+        {/* end P2e Task 5 */}
         <Route path="/questions/:questionId" element={<QuestionPage />} />
         <Route path="/runs/:runId" element={<RunDetail />} />
-        <Route path="/tasks/new" element={<ChatPage />} /> {/* repolish Task 6: the sheet opens over the chat */}
+        <Route path="/tasks/new" element={<Home />} /> {/* repolish Task 6; P2e Task 5: the sheet opens over Home */}
         <Route path="/tasks/:taskId" element={<TaskDetail />} />
         <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
 <Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
         <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
-        <Route path="/chat" element={<Redirect to="/" />} />
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
         {/* repolish Task 21 */}
         <Route path="/settings" element={<SettingsLayout />}>

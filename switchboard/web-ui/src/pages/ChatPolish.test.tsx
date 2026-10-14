@@ -154,18 +154,19 @@ test("the pill scrolls to the oldest pending card; a reply has a copy icon besid
   expect(document.querySelector(".hint")).toBeNull();
 });
 
-test("the Agents page has no chat and no Agents/Chat tabs, and a / d answer nothing", async () => {
+test("the Tasks page (once Agents) has no chat and no tabs, and a / d answer nothing", async () => {
   const calls = mockApi({
     "GET /api/overview": () => json(overview({})),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
     "GET /api/conversation": () => conversation([]),
     "GET /api/approvals": () => json({ cards: [approvalCard()], groups: [], notices: [] }),
+    "GET /api/task-list": () => json({ rows: [], done_count: 0 }), // P2e Task 5
   });
-  renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4
-  expect(await screen.findByRole("heading", { name: "Agents" })).toBeInTheDocument();
+  renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4; P2e Task 5: redirects to Tasks
+  expect(await screen.findByRole("heading", { level: 1, name: "Tasks" })).toBeInTheDocument();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();
-  expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument(); // repolish Task 5; final fix (B-M2): a button
+  expect(screen.getAllByRole("button", { name: "New task" }).length).toBeGreaterThan(0); // repolish Task 5; final fix (B-M2): a button
   await act(async () => {
     await userEvent.keyboard("ad");
   });

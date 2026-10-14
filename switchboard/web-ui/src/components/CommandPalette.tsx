@@ -12,10 +12,11 @@ import { SETTINGS_PAGES } from "../pages/settings/SettingsLayout";
 import { NamedIcon } from "./icons";
 import { useNewTask } from "./NewTaskSheet";
 
+// P2e Task 5: Home · Tasks · Chat (Settings pages follow)
 const PLACES = [
-  { to: "/", label: "Chat" },
-  { to: "/inbox", label: "Inbox" },
-  { to: "/agents", label: "Agents" },
+  { to: "/", label: "Home" },
+  { to: "/tasks", label: "Tasks" },
+  { to: "/chat", label: "Chat" },
 ];
 
 /** The list is its own component so it mounts per open and reads fresh data. */

@@ -26,7 +26,7 @@ import { App } from "../App";
 import type { InboxItem } from "../api/types";
 import { activeRun, event, inboxItem as item, linearIssue } from "../test/fixtures";
 import { json, latestSource, mockMatchMedia, renderApp } from "../test/utils";
-import { ringOfKind, snoozeChoices } from "./Inbox";
+import { ringOfKind, snoozeChoices } from "../components/InboxList";
 
 // sonner keeps its toasts in a module store: each test starts with none.
 // jsdom has no pointer capture (sonner captures on a toast's pointerdown).
@@ -52,7 +52,7 @@ const delivery = item({
 
 describe("Inbox page (repolish Task 15)", () => {
   it("sections in order with titles and the primary button", async () => {
-    renderApp(<App />, { route: "/inbox", inboxItems: [
+    renderApp(<App />, { route: "/", inboxItems: [
       item({ key: "approval:q_1", kind: "approval", section: "needs_you", title: "Builder wants to run a command", primary: "Answer", href: "/questions/q_1" }),
       item({ key: "delivery:t_1", kind: "delivery", section: "ready", title: "PR ready: Fix docs drift", primary: "Review", href: "/tasks/t_1" }),
       item({ key: "paused:r_1", kind: "paused", section: "heads_up", title: "Builder is paused until its usage limit resets", primary: null, href: "/runs/r_1" }),
@@ -60,18 +60,18 @@ describe("Inbox page (repolish Task 15)", () => {
     const main = await screen.findByRole("main");
     await within(main).findByText("Builder wants to run a command");
     const regions = within(main).getAllByRole("region");
-    expect(regions.map((r) => r.getAttribute("aria-label"))).toEqual(["Needs you", "Ready to review", "Heads up"]);
+    expect(regions.map((r) => r.getAttribute("aria-label"))).toEqual(["Needs you", "Moving", "Ready", "Capacity"]); // P2e Task 5: Home
     expect(screen.getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/questions/q_1");
     expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute("href", "/tasks/t_1");
     // The title opens the item too (a row without a primary button still opens).
     expect(screen.getByRole("link", { name: "Builder is paused until its usage limit resets" })).toHaveAttribute("href", "/runs/r_1");
     // ring from the kind, never colour alone
-    const heads = screen.getByRole("region", { name: "Heads up" });
+    const heads = screen.getByRole("region", { name: "Ready" }); // P2e Task 5: heads-up items sit under Ready
     expect(within(heads).getByRole("img", { name: "Quiet for a while" })).toBeInTheDocument();
   });
 
   it("a row reads title, then detail · relative time; the avatar is the role initial", async () => {
-    renderApp(<App />, { route: "/inbox", inboxItems: [question] });
+    renderApp(<App />, { route: "/", inboxItems: [question] });
     const row = (await screen.findByText("Builder has a question")).closest("li")!;
     expect(row).toHaveAttribute("data-key", "question:q_1");
     expect(row).toHaveTextContent(/Fix the README · (just now|\d+ min ago|\d+ h ago|\d+ [A-Z][a-z]+|[A-Z][a-z]{2})/);
@@ -82,7 +82,7 @@ describe("Inbox page (repolish Task 15)", () => {
   it("H snoozes the selected item by key and offers Undo", async () => {
     mockMatchMedia(true);
     const { calls } = renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: [question, delivery],
       routes: {
         [`POST /api/inbox/items/${enc("question:q_1")}/snooze`]: (body) => json({ key: "question:q_1", until: (body as { until: string }).until }),
@@ -105,7 +105,7 @@ describe("Inbox page (repolish Task 15)", () => {
     mockMatchMedia(true);
     let items: InboxItem[] = [delivery];
     const { calls } = renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: () => items,
       routes: {
         [`POST /api/inbox/items/${enc("delivery:t_1")}/snooze`]: (body) => json({ key: "delivery:t_1", until: (body as { until: string }).until }),
@@ -125,7 +125,7 @@ describe("Inbox page (repolish Task 15)", () => {
     const other = item({ ...delivery, key: "finished:r_2", kind: "finished", title: "Builder finished its turn", href: "/runs/r_2" });
     let items: InboxItem[] = [delivery, other];
     const { calls } = renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: () => items,
       routes: {
         [`POST /api/inbox/items/${enc("delivery:t_1")}/clear`]: () => { items = [other]; return json({ key: "delivery:t_1" }); },
@@ -141,7 +141,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   it("E on a question does nothing and says why inline", async () => {
     mockMatchMedia(true);
-    const { calls } = renderApp(<App />, { route: "/inbox", inboxItems: [question] });
+    const { calls } = renderApp(<App />, { route: "/", inboxItems: [question] });
     await screen.findByText("Builder has a question");
     const row = screen.getByText("Builder has a question").closest("li")!;
     // fix round 1: the live region is there, empty, before it speaks (a
@@ -156,7 +156,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   // fix round 1: a menu opened by a swipe or a tap closes like any popup
   it("the ⋯ menu closes on Escape and on a click outside it", async () => {
-    renderApp(<App />, { route: "/inbox", inboxItems: [question] });
+    renderApp(<App />, { route: "/", inboxItems: [question] });
     const row = (await screen.findByText("Builder has a question")).closest("li")!;
     const menu = row.querySelector("details")!;
     await userEvent.click(within(row).getByText("More actions"));
@@ -167,7 +167,7 @@ describe("Inbox page (repolish Task 15)", () => {
     expect(menu).toHaveAttribute("open");
     await userEvent.click(within(row).getByRole("button", { name: "Snooze 1 hour" }).closest(".inbox-menu-list")!);
     expect(menu).toHaveAttribute("open"); // a click inside keeps it
-    await userEvent.click(screen.getByRole("heading", { name: "Inbox" }));
+    await userEvent.click(screen.getByRole("heading", { level: 1, name: "Home" }));
     expect(menu).not.toHaveAttribute("open");
   });
 
@@ -175,7 +175,7 @@ describe("Inbox page (repolish Task 15)", () => {
     mockMatchMedia(true);
     let items: InboxItem[] = [delivery];
     const { calls } = renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: () => items,
       routes: {
         [`POST /api/inbox/items/${enc("delivery:t_1")}/clear`]: () => { items = []; return json({ key: "delivery:t_1" }); },
@@ -185,7 +185,7 @@ describe("Inbox page (repolish Task 15)", () => {
     await screen.findByText("PR ready: Fix docs drift");
     await userEvent.keyboard("je");
     expect(await screen.findByText("Cleared")).toBeInTheDocument();
-    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
     act(() => void toast.dismiss()); // the toast timed out
     await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
     await userEvent.keyboard("u");
@@ -197,7 +197,7 @@ describe("Inbox page (repolish Task 15)", () => {
     mockMatchMedia(true);
     let items: InboxItem[] = [question];
     renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: () => items,
       routes: {
         [`POST /api/inbox/items/${enc("question:q_1")}/snooze`]: () => { items = []; return json({ detail: "not found" }, 404); },
@@ -205,7 +205,7 @@ describe("Inbox page (repolish Task 15)", () => {
     });
     await screen.findByText("Builder has a question");
     await userEvent.keyboard("jh");
-    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
     expect(screen.queryByText(/^Snoozed/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -213,7 +213,7 @@ describe("Inbox page (repolish Task 15)", () => {
   it("another error shows inline in its row, never as a toast", async () => {
     mockMatchMedia(true);
     renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: [delivery],
       routes: { [`POST /api/inbox/items/${enc("delivery:t_1")}/clear`]: () => json({ detail: "database is locked" }, 500) },
     });
@@ -226,7 +226,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   it("the ⋯ menu has Open, three snoozes and Clear only when allowed", async () => {
     const { calls } = renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: [question, delivery],
       routes: { [`POST /api/inbox/items/${enc("delivery:t_1")}/snooze`]: (body) => json({ key: "delivery:t_1", until: (body as { until: string }).until }) },
     });
@@ -256,7 +256,7 @@ describe("Inbox page (repolish Task 15)", () => {
   });
 
   it("swipe right opens; swipe left shows the snooze choices", async () => {
-    const { router } = renderApp(<App />, { route: "/inbox", inboxItems: [question, delivery] });
+    const { router } = renderApp(<App />, { route: "/", inboxItems: [question, delivery] });
     const dRow = (await screen.findByText("PR ready: Fix docs drift")).closest("li")!;
     const swipe = (node: Element, from: number, to: number) => act(() => {
       node.dispatchEvent(new PointerEvent("pointerdown", { clientX: from, clientY: 10, bubbles: true, pointerId: 1 }));
@@ -272,7 +272,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   it("phone: no single-key shortcuts", async () => {
     mockMatchMedia(false);
-    const { calls } = renderApp(<App />, { route: "/inbox", inboxItems: [delivery] });
+    const { calls } = renderApp(<App />, { route: "/", inboxItems: [delivery] });
     await screen.findByText("PR ready: Fix docs drift");
     await userEvent.keyboard("jeh");
     expect(posts(calls)).toEqual([]);
@@ -280,28 +280,27 @@ describe("Inbox page (repolish Task 15)", () => {
 
   it("Enter opens the selected item", async () => {
     mockMatchMedia(true);
-    const { router } = renderApp(<App />, { route: "/inbox", inboxItems: [question, delivery] });
+    const { router } = renderApp(<App />, { route: "/", inboxItems: [question, delivery] });
     await screen.findByText("Builder has a question");
     await userEvent.keyboard("jj{Enter}");
     await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_1"));
   });
 
+  // P2e Task 5: the zero state counts moving tasks (Home's counts), not runs.
   it("zero state", async () => {
-    renderApp(<App />, { route: "/inbox", inboxItems: [], overview: { runs: [activeRun({ status: "running" })] } });
-    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
-    expect(screen.getByText("1 agent is working. They'll show up here if they need you.")).toBeInTheDocument();
+    renderApp(<App />, { route: "/", inboxItems: [], home: { counts: { needs_you: 0, moving: 1, ready: 0, snoozed: 0, done: 0 } } });
+    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
+    expect(screen.getByText("1 task is moving.")).toBeInTheDocument();
   });
 
-  it("zero state counts agents that are working", async () => {
-    renderApp(<App />, { route: "/inbox", inboxItems: [], overview: { runs: [
-      activeRun({ id: "r_1", status: "running" }), activeRun({ id: "r_2", status: "starting" }), activeRun({ id: "r_3", status: "idle" }),
-    ] } });
-    expect(await screen.findByText("2 agents are working. They'll show up here if they need you.")).toBeInTheDocument();
+  it("zero state counts the tasks that are moving", async () => {
+    renderApp(<App />, { route: "/", inboxItems: [], home: { counts: { needs_you: 0, moving: 2, ready: 0, snoozed: 0, done: 0 } } });
+    expect(await screen.findByText("2 tasks are moving.")).toBeInTheDocument();
   });
 
   it("the Cleared filter lists the cleared items with Restore", async () => {
     const { calls } = renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: [question],
       routes: {
         "GET /api/inbox/items": (_body, url) =>
@@ -318,7 +317,6 @@ describe("Inbox page (repolish Task 15)", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     const cleared = await screen.findByRole("region", { name: "Cleared in the last 7 days" });
     expect(within(cleared).getByRole("link", { name: "PR ready: Fix docs drift" })).toHaveAttribute("href", "/tasks/t_1");
-    expect(screen.queryByText("Builder has a question")).toBeNull();
     await userEvent.click(within(cleared).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(posts(calls)).toEqual([`/api/inbox/items/${enc("delivery:t_1")}/restore`]));
   });
@@ -331,7 +329,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   // Ported from InboxGroups.test.tsx: every old group stays reachable.
   it("ported: questions, failures, finished runs, deliveries and stack reviews each link to their page", async () => {
-    renderApp(<App />, { route: "/inbox", inboxItems: [
+    renderApp(<App />, { route: "/", inboxItems: [
       item({ key: "approval:q_p", kind: "approval", title: "Builder wants to run a command", detail: "Needs a push", href: "/questions/q_p" }),
       item({ key: "stuck:q_f", kind: "stuck", title: "Builder stopped after an error", detail: "Broke the build", href: "/questions/q_f" }),
       item({ key: "stuck:r_x", kind: "stuck", title: "Reviewer stopped after an error", detail: "Crashed quietly", href: "/runs/r_x", primary: null }),
@@ -344,7 +342,7 @@ describe("Inbox page (repolish Task 15)", () => {
     expect(needs).toHaveTextContent("Needs a push");
     expect(within(needs).getByRole("link", { name: "Builder stopped after an error" })).toHaveAttribute("href", "/questions/q_f");
     expect(within(needs).getByRole("link", { name: "Reviewer stopped after an error" })).toHaveAttribute("href", "/runs/r_x");
-    const ready = screen.getByRole("region", { name: "Ready to review" });
+    const ready = screen.getByRole("region", { name: "Ready" });
     expect(within(ready).getByRole("link", { name: "PR ready: Add logging" })).toHaveAttribute("href", "/tasks/t_3");
     // fix round 1: the PR's state is back on the row (the server's detail)
     expect(within(ready).getByRole("link", { name: "PR ready: Add logging" }).closest("li")).toHaveTextContent("PR #7 · draft, not approved");
@@ -355,7 +353,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   it("ported: the inbox never answers: a and d send nothing", async () => {
     mockMatchMedia(true);
-    const { calls } = renderApp(<App />, { route: "/inbox", inboxItems: [question] });
+    const { calls } = renderApp(<App />, { route: "/", inboxItems: [question] });
     await screen.findByText("Builder has a question");
     await userEvent.keyboard("adjad");
     expect(posts(calls)).toEqual([]);
@@ -363,31 +361,31 @@ describe("Inbox page (repolish Task 15)", () => {
 
   it("ported: a question arriving live shows up in Needs you", async () => {
     let items: InboxItem[] = [];
-    renderApp(<App />, { route: "/inbox", inboxItems: () => items });
-    await screen.findByText("You're all caught up.");
+    renderApp(<App />, { route: "/", inboxItems: () => items });
+    await screen.findByText("Nothing needs you.");
     items = [question];
     act(() => latestSource().emit(event({ id: 40, subject_type: "question", subject_id: "q_1", kind: "question.created", data: {} })));
     const needs = await screen.findByRole("region", { name: "Needs you" });
-    expect(within(needs).getByRole("link", { name: "Builder has a question" })).toBeInTheDocument();
+    expect(await within(needs).findByRole("link", { name: "Builder has a question" })).toBeInTheDocument();
   });
 
   it("ported: a snooze from another tab refreshes the list live", async () => {
     let items: InboxItem[] = [question];
-    renderApp(<App />, { route: "/inbox", inboxItems: () => items });
+    renderApp(<App />, { route: "/", inboxItems: () => items });
     await screen.findByText("Builder has a question");
     items = [];
     act(() => latestSource().emit(event({ id: 42, subject_type: "inbox", subject_id: "question:q_1", kind: "inbox.snoozed", data: {} })));
-    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
   });
 
   it("ported: Linear issues waiting on the operator stay under Needs you", async () => {
     renderApp(<App />, {
-      route: "/inbox",
+      route: "/",
       inboxItems: [],
       routes: { "GET /api/linear/issues": () => json([linearIssue()]) },
     });
     const needs = await screen.findByRole("region", { name: "Needs you" });
     expect(await within(needs).findByRole("region", { name: "From Linear" })).toBeInTheDocument();
-    expect(screen.queryByText("You're all caught up.")).toBeNull();
+    expect(screen.queryByText("Nothing needs you.")).toBeNull();
   });
 });

@@ -453,3 +453,60 @@ export function inboxItem(overrides: Partial<InboxItem> = {}): InboxItem {
   };
 }
 // end repolish Task 15
+
+// P2e Task 5: Home and the Tasks list
+import type { Home, InboxItem as HomeItem, TaskRowData } from "../api/types";
+
+export function prLine(overrides: Partial<NonNullable<TaskRowData["pr"]>> = {}): NonNullable<TaskRowData["pr"]> {
+  return {
+    id: "w_1", state: "watching", checks: "passed", open_comments: 0, judge_error: null,
+    slug: "octo/app", number: 412, url: "https://github.com/octo/app/pull/412",
+    ...overrides,
+  };
+}
+
+/** Tasks in each state of the Tasks list. */
+export const tasks = {
+  gate: task({
+    id: "t_gate", title: "Invoice export", short_title: "Invoice export", status: "active", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "plan", states: { plan: "current", build: "waiting", check: "waiting", review: "waiting", pr: "waiting" }, round: 0, round_cap: 3, reason: "plan_gate" },
+    next_action: { kind: "approve_plan", label: "Review plan", href: "/tasks/t_gate/plan" },
+  }),
+  building: task({
+    id: "t_build", title: "Search filters", short_title: "Search filters", status: "active", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "build", states: { plan: "done", build: "current", check: "waiting", review: "waiting", pr: "waiting" }, round: 1, round_cap: 3, reason: "building" },
+    next_action: { kind: "open_run", label: "Open run", href: "/runs/r_9" },
+  }),
+  capacity: task({
+    id: "t_cap", title: "Login bug", short_title: "Login bug", status: "active", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "plan", states: { plan: "current", build: "waiting", check: "waiting", review: "waiting", pr: "waiting" }, round: 0, round_cap: 3, reason: "capacity" },
+    next_action: { kind: "none", label: "", href: "/tasks/t_cap" },
+  }),
+  delivered: task({
+    id: "t_pr", title: "Invoice CSV", short_title: "Invoice CSV", status: "done", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "pr", states: { plan: "done", build: "done", check: "done", review: "done", pr: "current" }, round: 1, round_cap: 3, reason: "watching" },
+    next_action: { kind: "open_pr", label: "Open on GitHub", href: "https://github.com/octo/app/pull/412" },
+  }),
+  merged: task({
+    id: "t_done", title: "Docs drift", short_title: "Docs drift", status: "done", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "pr", states: { plan: "done", build: "done", check: "done", review: "done", pr: "done" }, round: 1, round_cap: 3, reason: "merged" },
+    next_action: { kind: "open_pr", label: "Open on GitHub", href: "https://github.com/octo/app/pull/7" },
+  }),
+};
+
+export function taskRow(overrides: Partial<TaskRowData> = {}): TaskRowData {
+  return { task: tasks.building, section: "moving", pinned: false, snoozed_until: null, pr: null, ...overrides };
+}
+
+export function home(overrides: Partial<Home> = {}, items: HomeItem[] = []): Home {
+  return {
+    needs_you: items.filter((i) => i.section === "needs_you"),
+    moving: [],
+    ready: [],
+    review: items.filter((i) => i.section !== "needs_you"),
+    capacity: [],
+    counts: { needs_you: items.filter((i) => i.section === "needs_you").length, moving: 0, ready: 0, snoozed: 0, done: 0 },
+    ...overrides,
+  };
+}
+// end P2e Task 5

@@ -2,18 +2,15 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ApiError } from "../api/client";
-import { useInboxAction, useInboxItems, useOverview } from "../api/queries";
+import { useInboxAction, useInboxItems } from "../api/queries";
 import type { InboxItem } from "../api/types";
-import { useIsDesktop } from "../components/AppShell";
-import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
-import { PrWatchList } from "../components/PrWatchList"; // P2 Task 4
-import { StatusRing } from "../components/StatusRing";
+import { StatusRing } from "./StatusRing";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
 import { useSwipe } from "../lib/useSwipe";
-import { ErrorNotice, plainError } from "../components/Notice";
-import { ListSkeleton } from "../components/Skeleton";
+import { ErrorNotice, plainError } from "./Notice";
+import { ListSkeleton } from "./Skeleton";
 
 // repolish Task 25: what the keyboard map says about this page's keys
 const INBOX_KEYS: HotkeyInfo = {
@@ -30,16 +27,8 @@ const INBOX_KEYS: HotkeyInfo = {
 // end repolish Task 25
 
 // repolish Task 15: the one Inbox (spec §12.1, §12.3; R5, R6, R17).
-//
-// The server builds, orders and hides the items (sb/inbox.py); this page
-// groups them by section and acts on one item at a time, always by key. It
-// links and never answers: a question is answered on its own page.
-
-const SECTIONS: { id: InboxItem["section"]; label: string }[] = [
-  { id: "needs_you", label: "Needs you" },
-  { id: "ready", label: "Ready to review" },
-  { id: "heads_up", label: "Heads up" },
-];
+// P2e Task 5: the Inbox page became Home; its rows, snooze, clear and keys
+// live here. The server builds, orders and hides the items (sb/inbox.py).
 
 /** Kinds the operator may clear; the rest are owed an answer (409 on the server). */
 const CLEARABLE = new Set(["delivery", "stack_review", "finished", "paused"]);
@@ -68,6 +57,7 @@ type Choice = "hour" | "evening" | "tomorrow";
 
 /** The three snooze times, local: in an hour; this evening at 20:00
  * (tomorrow 20:00 once that is past); tomorrow at 08:00. */
+export type { Choice };
 export function snoozeChoices(now: Date = new Date()): Record<Choice, Date> {
   const at = (days: number, hour: number) =>
     new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour, 0, 0, 0);
@@ -80,7 +70,7 @@ export function snoozeChoices(now: Date = new Date()): Record<Choice, Date> {
 }
 
 /** "8:00 PM", "tomorrow 8:00 AM" or "Sat 8:00 AM". */
-function until(when: Date, now: Date = new Date()): string {
+export function until(when: Date, now: Date = new Date()): string {
   const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const days = Math.round(
     (new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime() -
@@ -92,15 +82,35 @@ function until(when: Date, now: Date = new Date()): string {
   return `${when.toLocaleDateString([], { weekday: "short" })} ${time}`;
 }
 
-type Note = { role: "status" | "alert"; text: string };
+export type Note = { role: "status" | "alert"; text: string };
 
-export function Inbox() {
-  const [showCleared, setShowCleared] = useState(false);
-  const items = useInboxItems();
-  const overview = useOverview();
-  const linearWaiting = useLinearNeedsYou().length;
+export interface InboxRows {
+  /** The props of one row (selection, its menu, its note and actions). */
+  rowProps: (item: InboxItem) => RowProps;
+  /** Errors for items no longer listed (an Undo that failed). */
+  orphans: [string, Note][];
+  notes: Record<string, Note>;
+  undo: (key: string) => void;
+}
+
+type RowProps = {
+  item: InboxItem;
+  selected: boolean;
+  menuOpen: boolean;
+  onMenu: (open: boolean) => void;
+  note: Note | undefined;
+  onSnooze: (choice: Choice) => void;
+  onClear: () => void;
+};
+
+/**
+ * P2e Task 5: the Inbox's row logic, now Home's. Acts on one item at a time,
+ * always by key: snooze (with Undo), clear (clearable kinds only) and the
+ * desktop keys j/k/Enter/e/h/u over `list` in order. It links and never
+ * answers: a question is answered on its own page.
+ */
+export function useInboxRows(list: InboxItem[], keysOn: boolean): InboxRows {
   const actions = useInboxAction();
-  const desktop = useIsDesktop();
   const navigate = useNavigate();
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -108,7 +118,6 @@ export function Inbox() {
   // The last snooze or clear, for U and the toast's Undo (outlives the toast).
   const [last, setLast] = useState<string | null>(null);
 
-  const list = items.data?.items ?? [];
   // The selection is a key: when its item leaves, nothing is selected (the
   // row that slid into its place is never acted on by the next key).
   if (selected !== null && !list.some((i) => i.key === selected)) setSelected(null);
@@ -175,95 +184,28 @@ export function Inbox() {
       h: () => current && snooze(current, "hour"),
       u: () => last && undo(last),
     },
-    desktop && !showCleared,
+    keysOn,
     INBOX_KEYS, // repolish Task 25
   );
 
-  const working = (overview.data?.runs ?? []).filter(
-    (r) => r.status === "starting" || r.status === "running",
-  ).length;
-  const empty = items.isSuccess && list.length === 0 && linearWaiting === 0;
-  // An error for an item no longer listed (an Undo that failed) shows on top.
   const orphans = Object.entries(notes).filter(
     ([key, n]) => n.role === "alert" && !list.some((i) => i.key === key),
   );
 
-  return (
-    <div className="inbox-page">
-      <div className="inbox-head">
-        <h2>Inbox</h2>
-        <button
-          type="button"
-          className="inbox-filter"
-          aria-pressed={showCleared}
-          onClick={() => setShowCleared((on) => !on)}
-        >
-          Cleared items
-        </button>
-      </div>
-      {showCleared ? (
-        <ClearedList onRestore={undo} notes={notes} />
-      ) : (
-        <>
-          {items.isPending && <ListSkeleton rows={4} />}
-          {items.isError && <ErrorNotice error={items.error} onRetry={() => void items.refetch()} />}
-          {orphans.map(([key, n]) => (
-            <p key={key} role="alert">
-              {n.text}
-            </p>
-          ))}
-          {empty && (
-            <div className="inbox-empty">
-              <p>You're all caught up.</p>
-              {working > 0 && (
-                <p className="muted">
-                  {`${working === 1 ? "1 agent is" : `${working} agents are`} working. They'll show up here if they need you.`}
-                </p>
-              )}
-            </div>
-          )}
-          {SECTIONS.map(({ id, label }) => {
-            const rows = list.filter((i) => i.section === id);
-            const linear = id === "needs_you" && linearWaiting > 0;
-            if (rows.length === 0 && !linear) return null;
-            return (
-              <section key={id} aria-label={label} className="inbox-section">
-                <h3>{label}</h3>
-                {rows.length > 0 && (
-                  <ul className="inbox-list">
-                    {rows.map((item) => (
-                      <InboxRow
-                        key={item.key}
-                        item={item}
-                        selected={item.key === selected}
-                        menuOpen={menu === item.key}
-                        onMenu={(open) =>
-                          setMenu((m) => (open ? item.key : m === item.key ? null : m))
-                        }
-                        note={notes[item.key]}
-                        onSnooze={(choice) => snooze(item, choice)}
-                        onClear={() => clear(item)}
-                      />
-                    ))}
-                  </ul>
-                )}
-                {id === "needs_you" && <LinearIssues filter="needs_you" />}
-              </section>
-            );
-          })}
-          {/* P2 Task 4 */}
-          <PrWatchList />
-          {/* end P2 Task 4 */}
-          {desktop && (
-            <p className="muted small hint">
-              <kbd>j</kbd>/<kbd>k</kbd> select · <kbd>Enter</kbd> open · <kbd>e</kbd> clear ·{" "}
-              <kbd>h</kbd> snooze 1 hour · <kbd>u</kbd> undo
-            </p>
-          )}
-        </>
-      )}
-    </div>
-  );
+  return {
+    rowProps: (item) => ({
+      item,
+      selected: item.key === selected,
+      menuOpen: menu === item.key,
+      onMenu: (open) => setMenu((m) => (open ? item.key : m === item.key ? null : m)),
+      note: notes[item.key],
+      onSnooze: (choice) => snooze(item, choice),
+      onClear: () => clear(item),
+    }),
+    orphans,
+    notes,
+    undo,
+  };
 }
 
 function Avatar({ item }: { item: InboxItem }) {
@@ -288,7 +230,7 @@ function Second({ item }: { item: InboxItem }) {
   );
 }
 
-function InboxRow({
+export function InboxRow({
   item,
   selected,
   menuOpen,
@@ -410,7 +352,7 @@ function InboxRow({
 }
 
 /** §12.1: the operator's cleared items of the last 7 days, each with Restore. */
-function ClearedList({
+export function ClearedList({
   onRestore,
   notes,
 }: {
