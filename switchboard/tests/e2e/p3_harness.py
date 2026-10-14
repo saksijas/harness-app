@@ -162,7 +162,12 @@ class EvalDriver:
        called from the test's `finally`."""
 
     def __init__(
-        self, world: "P3World", state_dir: Path, *, start_sha: str | None = None
+        self,
+        world: "P3World",
+        state_dir: Path,
+        *,
+        start_sha: str | None = None,
+        accept_dirs: tuple[Path, ...] = (),
     ) -> None:
         import sys
 
@@ -205,6 +210,7 @@ class EvalDriver:
             self.live_config,
             state_dir=state_dir,
             repos=[self.repo],
+            accept_dirs=accept_dirs,
             runtimes=self.runtimes,
             check_runner=DirectCheckRunner(),
             monotonic=world.monotonic,

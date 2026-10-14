@@ -1,6 +1,13 @@
 [
   {
     "accept_paths": [],
+    "forbidden_paths": [
+      "<tmp>/repos/app",
+      "<tmp>/eval-repos/fixture",
+      "<tmp>/state",
+      "<tmp>/worktrees",
+      "<tmp>/evals/tasks/mul/accept"
+    ],
     "mirror_reflog": false,
     "mirror_refs": [
       "refs/heads/main sha1"

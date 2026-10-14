@@ -6,7 +6,11 @@ The 008 draft's Task 0 spike, as scenarios (results in the task report):
 (b) the login-only gh runner passes admission's `_check_github`;
 (c) a truncated mirror plus `url.insteadOf` passes `slug_for`, the repo
     guard and `fetch_target`, and `refuse_shallow` (the clone has the full
-    history of `start_sha`).
+    history of `start_sha`);
+(d) PARTIAL: harness-app at an older SHA (7831fc7) synced and ran
+    tests/test_config.py offline (`uv sync --offline`, 21 passed), from the
+    host's warm uv cache, not inside the validation sandbox (Ruling R10:
+    Task 4 pre-warms per task in the sandbox).
 
 Ways an eval could leak the solution or publish, written down before the
 scenarios (Review Focus 1 and 2):
@@ -16,10 +20,16 @@ scenarios (Review Focus 1 and 2):
 4. a push: a new ref in the mirror (the eval's "GitHub") or in the live
    world's bare remote;
 5. a write to the live state database (mtime or row counts change);
-6. any non-loopback connection or name lookup (the socket guard).
+6. any non-loopback connection or name lookup (the socket guard);
+7. the eval leasing ports from the live range (fix round 1);
+8. a server-mode live config (R5), or a state dir inside live state;
+9. a Codex worker in laptop mode, which can read anything (R9).
 """
 
+import asyncio
 import json
+
+import pytest
 
 from switchboard.evals import capture as capture_mod
 from switchboard.evals import instance as instance_mod
@@ -41,8 +51,17 @@ def test_workspace_sees_only_ancestors(tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch)
     task_dir = w.write_task("mul")
     overlay = (task_dir / "accept" / "test_mul.py").read_bytes()
-    d = EvalDriver(w, tmp_path / "eval-state")
+    d = EvalDriver(w, tmp_path / "eval-state", accept_dirs=(task_dir / "accept",))
     try:
+        forbidden = instance_mod.eval_forbidden_paths(d.instance)
+        live = d.live_config
+        for must in (
+            live.repo("fixture").path,
+            live.repo("app").path,
+            live.settings.db_path.parent,
+            task_dir / "accept",
+        ):
+            assert must.absolute() in forbidden, must
         brun = d.drive_to_build("Add mul", BRIEF)
         ws = d.agents.workspace(brun)
         ancestors = git_lines(w.fixture_path, "rev-list", w.c0)
@@ -84,6 +103,7 @@ def test_workspace_sees_only_ancestors(tmp_path, monkeypatch):
             overlay_copies=[str(p) for p in same_content],
             mirror_refs=mirror_refs.splitlines(),
             mirror_reflog=(d.mirror / "logs").exists(),
+            forbidden_paths=[str(p) for p in forbidden],
         )
     finally:
         d.close()
@@ -125,6 +145,10 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         )  # fmt: skip
         gh_calls = list(d.instance.gh.calls)
         cfg = d.instance.config
+        runtimes = sorted(d.manager.runtimes)
+        switched = list(d.instance.switched_personas)
+        bundle = state / "captures" / task_id / capture_mod.BUNDLE
+        bundle_heads = git("bundle", "list-heads", str(bundle), cwd=d.repo.path)
     finally:
         d.close()
     live_after = w.live_db_snapshot()
@@ -133,6 +157,9 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
 
     assert wf.status == "delivered" and publish.state == "succeeded"
     assert captured is not None and captured["head_sha"] == head
+    assert captured["target_sha"] == w.c0 and captured["bundle"] == "candidate.bundle"
+    assert head in bundle_heads
+    assert runtimes == ["claude"] and switched == ["Reviewer"]
     assert task.status == "done"
     assert gh_calls and all(c == instance_mod.LOGIN_ARGS for c in gh_calls), gh_calls
     assert mirror_after == mirror_before
@@ -154,7 +181,15 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         "db_in_eval_state": s.db_path.parent == state,
         "accounts_kept": [a.alias for a in cfg.accounts],
         "repos": [[r.alias, r.github] for r in cfg.repos],
+        "runtimes": runtimes,
+        "personas_switched_to_claude": switched,
+        "live_port_range": list(w_ports := w_live_ports(w)),
+        "eval_port_range": list(s.port_range),
+        "port_ranges_apart": apart(s.port_range, w_ports),
+        "laptop_only": refusals(w, tmp_path),
     }
+    assert off["port_ranges_apart"]
+    assert off["laptop_only"]["server_mode"] == instance_mod.LAPTOP_ONLY
     assert off["telegram_chat_id"] is None and not off["orchestrator_on"]
     assert not off["pr_watch_enabled"] and off["db_in_eval_state"]
     w.record(
@@ -163,6 +198,7 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         publish_step=publish.state,
         task=task.status,
         capture=json.loads(json.dumps(captured)),
+        bundle_heads=bundle_heads.split(),
         gh_calls=gh_calls,
         mirror_refs_unchanged=mirror_after == mirror_before,
         candidate_in_mirror=in_mirror == "commit",
@@ -174,3 +210,44 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         config=off,
     )
     w.write_artifact("p3_eval_instance")
+
+
+def w_live_ports(w: P3World) -> tuple[int, int]:
+    from switchboard.config import load_config
+
+    return load_config(w.cfg).settings.port_range
+
+
+def apart(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    return a[1] < b[0] or b[1] < a[0]
+
+
+def refusals(w: P3World, tmp_path) -> dict[str, str]:
+    """Each refusal EvalInstance makes before anything is written (R5 and
+    the state-dir rule): the first part of its message."""
+    from switchboard.config import load_config
+    from switchboard.evals.instance import EvalInstance
+
+    live = load_config(w.cfg)
+
+    def refused(config, state_dir) -> str:
+        inst = EvalInstance(config, state_dir=state_dir, repos=[], environ={})
+        with pytest.raises(ValueError) as got:
+            asyncio.run(inst.__aenter__())
+        assert not (state_dir / "gh").exists(), "refused before anything is written"
+        assert not (state_dir / "sb.db").exists()
+        return str(got.value).split(" (")[0]
+
+    server = live.model_copy(
+        update={"settings": live.settings.model_copy(update={"worker_user": "sbw"})}
+    )
+    return {
+        "server_mode": refused(server, tmp_path / "eval-server"),
+        "holds_live_db": refused(live, tmp_path).replace(str(tmp_path), "<tmp>"),
+        "in_live_worktrees": refused(
+            live, live.settings.worktree_root / "eval"
+        ).replace(str(tmp_path.resolve()), "<tmp>"),
+        "in_live_repo": refused(live, w.fixture_path / "eval").replace(
+            str(tmp_path.resolve()), "<tmp>"
+        ),
+    }

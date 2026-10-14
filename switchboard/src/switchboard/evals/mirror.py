@@ -28,7 +28,9 @@ Ways this could leak the solution, written down before the code:
 """
 
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from switchboard.config import RepoConfig, ValidationConfig
@@ -97,16 +99,25 @@ def build_mirror(
     if dest.exists():
         raise MirrorError(f"{dest} already exists")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    _git("init", "--quiet", "--bare", "-b", branch, str(dest))
-    _git("--git-dir", str(dest), "config", "core.logAllRefUpdates", "false")
-    _git(
-        "--git-dir", str(dest), "-c", "core.logAllRefUpdates=false",
-        "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
-        "--no-recurse-submodules", str(repo.absolute()), f"+{sha}:refs/heads/{branch}",
-    )  # fmt: skip
-    _only_ref(dest, branch, sha)
-    if (dest / "logs").exists():
-        raise MirrorError(f"{dest} has a reflog")
+    # Built in a temp sibling and renamed into place: a half-built mirror
+    # (an interrupted fetch) never sits at `dest`.
+    tmp = Path(tempfile.mkdtemp(prefix=f".{dest.name}.", dir=dest.parent))
+    try:
+        _git("init", "--quiet", "--bare", "-b", branch, str(tmp))
+        _git("--git-dir", str(tmp), "config", "core.logAllRefUpdates", "false")
+        _git(
+            "--git-dir", str(tmp), "-c", "core.logAllRefUpdates=false",
+            "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+            "--no-recurse-submodules", str(repo.absolute()),
+            f"+{sha}:refs/heads/{branch}",
+        )  # fmt: skip
+        _only_ref(tmp, branch, sha)
+        if (tmp / "logs").exists():
+            raise MirrorError(f"{tmp} has a reflog")
+        os.rename(tmp, dest)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     return dest
 
 

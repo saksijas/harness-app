@@ -17,7 +17,19 @@ The config is built from the live one: accounts, runtimes, budget (or the
 eval's) and egress are kept. Its state dir, worktree root and gh dir are
 the instance's; Telegram, Linear, the orchestrator, operator event hooks,
 the PR watcher (and its judge, delta and merge hook), web auth and push
-are off. The only intake source it adds is `EvalSource`.
+are off. The only intake source it adds is `EvalSource`. Its ports come
+from `eval_port_range`, which never overlaps the live `port_range` (each
+database sees only its own leases).
+
+Ruling R5: evals run in laptop mode only for now (a live config with
+`worker_user` or `codex_worker_user` is refused). Ruling R9: in laptop mode
+Codex's sandbox has no read restriction, so the instance runs Claude
+workers only: no `codex` runtime is registered (the Codex accounts stay in
+the config, so their dirs stay in Claude's deny list) and the eval
+database's Codex personas are switched to Claude. Laptop-mode Claude can
+still read files outside the workspace that home confinement allows (a
+live repo outside $HOME, the set itself); `eval_forbidden_paths` lists
+what an eval must never touch, for the runner to flag a contaminated run.
 
 Ways this could publish or touch live state, written down before the code:
 1. a path left pointing at live state (db, worktrees, validation logs,
@@ -28,7 +40,12 @@ Ways this could publish or touch live state, written down before the code:
 4. a git remote call reaching github.com: the URL is rewritten to a local
    mirror before git resolves any host;
 5. the instance left running after an error: `__aexit__` always runs the
-   lifespan's teardown and closes the database.
+   lifespan's teardown and closes the database (and a failing `build()`
+   closes the database it opened);
+6. a state dir that is, holds or sits inside live state (the live db's
+   dir, the live worktree root, a live repo): refused before anything is
+   written;
+7. the eval leasing a port the live daemon leased: separate ranges.
 """
 
 import json
@@ -49,6 +66,7 @@ from switchboard.workflow import intake
 
 log = logging.getLogger(__name__)
 
+LAPTOP_ONLY = "evals run in laptop mode only for now"
 LOGIN = "switchboard-eval"
 LOGIN_ARGS = ["api", "user"]
 REFUSED = "the eval instance never calls GitHub (only the login check)"
@@ -141,6 +159,10 @@ def eval_config(
     data = s.model_dump()
     data.update(
         db_path=state_dir / "sb.db",
+        # the eval leases from eval_port_range; the live range becomes its
+        # "other" range, so the two stay apart in the eval's own validation
+        port_range=s.eval_port_range,
+        eval_port_range=s.port_range,
         worktree_root=state_dir / "worktrees",
         repos_file=None,
         gh_config_dir=gh_dir,
@@ -168,12 +190,56 @@ def eval_config(
     return Config(settings=settings, accounts=list(live.accounts), repos=list(repos))
 
 
+def _inside(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def state_dir_problem(live: Config, state_dir: Path) -> str | None:
+    """Why `state_dir` may not hold an eval instance (None: it may)."""
+    state_dir = state_dir.resolve()
+    s = live.settings
+    live_state = s.db_path.resolve().parent
+    if _inside(live_state, state_dir):
+        return f"the eval state dir {state_dir} holds the live database"
+    worktree_root = s.worktree_root.resolve()
+    if _inside(state_dir, worktree_root):
+        return f"the eval state dir {state_dir} is inside the live worktree root"
+    for repo in live.repos:
+        path = repo.path.resolve()
+        if _inside(state_dir, path) or _inside(path, state_dir):
+            return (
+                f"the eval state dir {state_dir} is inside or holds the live repo "
+                f"{repo.alias} ({path})"
+            )
+    return None
+
+
+def claude_only_personas(core: Any) -> list[str]:
+    """Ruling R9: every Codex persona of the eval database switched to Claude
+    (runtime default model, no preferred accounts); the names switched."""
+    from switchboard.core import persona_store
+
+    switched = []
+    for p in persona_store.list_personas(core):
+        if p.runtime == "codex":
+            persona_store.patch_persona(
+                core,
+                p.id,
+                {"runtime": "claude", "model": None, "effort": None,
+                 "preferred_accounts": []},
+            )  # fmt: skip
+            switched.append(p.name)
+    return switched
+
+
 class EvalInstance:
     """`async with EvalInstance(live, state_dir=..., repos=[...]) as inst:`
     the daemon runs headless until the block ends. `repos` come from
-    `mirror.prepare_repo(..., state_dir)` (same state dir). The keyword
-    boundaries after `budget` are `app.build`'s (tests inject fakes; None:
-    the real ones)."""
+    `mirror.prepare_repo(..., state_dir)` (same state dir); `accept_dirs`
+    are the hidden overlays of the tasks it runs (for
+    `eval_forbidden_paths`). The keyword boundaries after `accept_dirs` are
+    `app.build`'s (tests inject fakes; None: the real ones). An injected
+    `codex` runtime is dropped (R9)."""
 
     def __init__(
         self,
@@ -182,6 +248,7 @@ class EvalInstance:
         state_dir: Path,
         repos: list[RepoConfig],
         budget: BudgetSettings | None = None,
+        accept_dirs: Sequence[Path] = (),
         runtimes: dict[str, Any] | None = None,
         check_runner: Any | None = None,
         monotonic: Any | None = None,
@@ -192,8 +259,9 @@ class EvalInstance:
         self.state_dir = state_dir.absolute()
         self.repos = repos
         self.budget = budget
+        self.accept_dirs = [Path(d).absolute() for d in accept_dirs]
+        self._runtimes = runtimes
         self._build = {
-            "runtimes": runtimes,
             "check_runner": check_runner,
             "monotonic": monotonic,
             "process_probe": process_probe,
@@ -207,24 +275,53 @@ class EvalInstance:
         self.manager: Any = None
         self.core: Any = None
         self.engine: Any = None
+        self.switched_personas: list[str] = []
         self._lifespan: Any = None
+
+    def _claude_runtimes(self, config: Config) -> dict[str, Any]:
+        """R9: Claude only. Production builds the Claude runtime here (and
+        the health prober build() would have made), never Codex's."""
+        if self._runtimes is not None:
+            return {k: v for k, v in self._runtimes.items() if k != "codex"}
+        from switchboard.core.account_health import AccountProber
+        from switchboard.runtimes.claude import ClaudeRuntime
+
+        self._build["prober"] = AccountProber(config)
+        return {"claude": ClaudeRuntime.for_config(config)}
 
     async def __aenter__(self) -> "EvalInstance":
         from switchboard.app import build
 
-        live_db = self.live.settings.db_path.absolute()
-        if self.state_dir in (live_db.parent, *live_db.parents):
-            raise ValueError(
-                f"the eval state dir {self.state_dir} holds the live database"
-            )
+        s = self.live.settings
+        if s.worker_user or s.codex_worker_user:
+            raise ValueError(f"{LAPTOP_ONLY} (worker_user is set)")
+        if problem := state_dir_problem(self.live, self.state_dir):
+            raise ValueError(problem)
         self.config = eval_config(
             self.live, state_dir=self.state_dir, repos=self.repos, budget=self.budget
         )
         mirror.write_remote_gitconfig(self.state_dir)
-        self.app, self.manager = build(self.config, gh_runner=self.gh, **self._build)
+        opened: list[Any] = []
+        try:
+            self.app, self.manager = build(
+                self.config,
+                self._claude_runtimes(self.config),
+                gh_runner=self.gh,
+                on_core=opened.append,
+                **self._build,
+            )
+        except BaseException:
+            for core in opened:
+                core.conn.close()
+            raise
         self.core = self.manager.core
         self.engine = self.app.state.engine
         self.engine.runners["publish"] = EvalCapture(self.engine, self.capture_dir)
+        try:
+            self.switched_personas = claude_only_personas(self.core)
+        except BaseException:
+            self.core.conn.close()
+            raise
         intake.register_source(self.source)
         self._lifespan = self.app.router.lifespan_context(self.app)
         try:
@@ -267,3 +364,22 @@ class EvalInstance:
             via="eval",
             start=True,
         )
+
+
+def eval_forbidden_paths(instance: EvalInstance) -> list[Path]:
+    """What an eval run must never reference (R9): the live repos, the live
+    state dir and worktree root, and the tasks' hidden `accept/` dirs, each
+    with its resolved form when that differs. The runner (Task 5) flags a
+    run whose events or tool calls name one of them as contaminated."""
+    s = instance.live.settings
+    paths = [
+        *(r.path for r in instance.live.repos),
+        s.db_path.parent,
+        s.worktree_root,
+        *instance.accept_dirs,
+    ]
+    out: list[Path] = []
+    for p in paths:
+        a = Path(p).absolute()
+        out += [a] if a.resolve() == a else [a, a.resolve()]
+    return list(dict.fromkeys(out))

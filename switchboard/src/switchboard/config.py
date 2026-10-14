@@ -1024,6 +1024,27 @@ class Settings(BaseModel):
 
     # end P3 Task 1
 
+    # P3 Task 3: the ports an eval instance leases (its port_range). It has
+    # its own database, so it cannot see the live daemon's leases: the two
+    # ranges must never overlap.
+    eval_port_range: tuple[int, int] = (30000, 30999)
+
+    @model_validator(mode="after")
+    def _eval_ports_apart(self) -> Self:
+        lo, hi = self.eval_port_range
+        if lo < 1024 or hi > 65535 or hi - lo + 1 < self.port_block:
+            raise ValueError(
+                "eval_port_range must lie within 1024-65535 and hold one port_block"
+            )
+        live_lo, live_hi = self.port_range
+        if lo <= live_hi and live_lo <= hi:
+            raise ValueError(
+                f"eval_port_range {lo}-{hi} overlaps port_range {live_lo}-{live_hi}"
+            )
+        return self
+
+    # end P3 Task 3
+
     @field_validator("plugin_dir")
     @classmethod
     def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:
