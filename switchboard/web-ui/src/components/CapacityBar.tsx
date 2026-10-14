@@ -57,14 +57,18 @@ export function paceOf(w: Pick<Win, "kind" | "used_percent" | "resets_at">, now:
   return { word, passed };
 }
 
-/** "resets 11:00 PM" for a session, "resets Wed 11:00 PM" for a longer window, in local time. */
-export function formatReset(kind: string, iso: string | null | undefined, now: Date): string | null {
+/** "resets 11:00 PM" today, "resets tomorrow 11:00 PM" the next day, "resets Wed 11:00 PM"
+ * later, and "has reset" once the time has passed (the reading predates it), in local time. */
+export function formatReset(_kind: string, iso: string | null | undefined, now: Date): string | null {
   const t = time(iso);
   if (t === null) return null;
+  if (t <= now.getTime()) return "has reset";
   const d = new Date(t);
   const clock = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const sameDay = d.toDateString() === now.toDateString();
-  if (kind === "session" || sameDay) return `resets ${clock}`;
+  if (d.toDateString() === now.toDateString()) return `resets ${clock}`;
+  const next = new Date(now);
+  next.setDate(next.getDate() + 1);
+  if (d.toDateString() === next.toDateString()) return `resets tomorrow ${clock}`;
   return `resets ${d.toLocaleDateString([], { weekday: "short" })} ${clock}`;
 }
 
@@ -93,7 +97,9 @@ function WindowRow({ account, w, stale, now }: { account: string; w: Win; stale:
   const pace = stale ? null : paceOf(w, now);
   const reset = formatReset(w.kind, w.resets_at, now);
   const passed = pace ? Math.round(pace.passed * 100) : null;
-  const text = [`${share}% left`, pace?.word, reset].filter(Boolean).join(", ");
+  const text = [`${share}% left`, pace?.word, reset, stale && w.age_s != null ? `updated ${ageText(w.age_s)}` : null]
+    .filter(Boolean)
+    .join(", ");
   return (
     <div className="capacity-window" data-kind={w.kind} data-level={share <= LOW_LEFT ? "low" : "ok"}>
       <div className="capacity-line">

@@ -102,7 +102,7 @@ const CARDS: Record<string, string[]> = {
   repositories: ["Configured repositories", "Permission presets", "Permission grants"],
   agents: ["Personas"],
   accounts: ["Accounts"],
-  advanced: ["Workflow executor"],
+  advanced: ["Workflow engine"],
 };
 
 test.each(SETTINGS_PAGES)("$label holds exactly its cards", async (p) => {

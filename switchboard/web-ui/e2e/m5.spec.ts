@@ -342,7 +342,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   // repolish Task 21: the executor is on the Advanced page.
   await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Advanced" }).click();
   await page.getByText("You probably don't need this").click(); // P2e Task 9: Advanced is folded
-  const executorSection = page.getByRole("region", { name: "Workflow executor" });
+  const executorSection = page.getByRole("region", { name: "Workflow engine" });
   await expect(executorSection).toBeVisible();
   const table = executorSection.getByRole("table", { name: "Acceptance checks" });
   await expect(table).toBeVisible();
@@ -492,7 +492,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await expect(page.getByRole("region", { name: "Needs you" }).locator("li.inbox-row")).toHaveCount(0); // P2e Task 5
   await checkPage(page, "inbox delivered", pages);
   // fix round 1: the row's detail carries the PR's state again
-  await expect(deliveryRow.getByTestId("pr-row")).toContainText("Open"); // P2e Task 5: the PR row says its state
+  await expect(deliveryRow.getByTestId("pr-row").locator(".pr-state")).toHaveText("Open"); // P2e Task 5: the PR row says its state
   const deliveryHref = await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.getAttribute("href");
   const readyTitles = await group(page, "Ready") /* P2e Task 5 */;
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox

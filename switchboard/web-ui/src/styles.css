@@ -32,60 +32,11 @@
   --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 28px; --lh: 1.5;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --r-sm: 8px; --r-md: 14px; --r-pill: 999px;
-  --r-lg: var(--r-md); /* deprecated: use --r-md (Task 10 deletes it) */
   --content-max: 46rem; --page-max: 72rem; --panel-w: 20rem; --rail-w: 88px; --tabbar-h: 56px;
   --z-tabbar: 20; --z-sheet: 40; --z-toast: 50; --z-palette: 60;
   --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
   --tap: 44px;
   --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
-  /* DEPRECATED aliases for names the components already use. Each points at a
-     new name; later P2e tasks delete them as they touch components, Task 10
-     deletes what is left. */
-  --panel: var(--surface-1);
-  --card: var(--surface-2);
-  --raised: var(--surface-2);
-  --muted: var(--text-2);
-  --sub: var(--text-2);
-  --faint: var(--text-3);
-  --border-strong: color-mix(in srgb, var(--text) 24%, transparent);
-  --input-border: var(--control-border);
-  --input-bg: var(--surface-2);
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
-  --focus: var(--accent);
-  --ring: color-mix(in srgb, var(--accent) 30%, transparent);
-  --glow: transparent;
-  --shadow: 0 2px 10px var(--scrim);
-  --ok: var(--success);
-  --ok-soft: var(--success-surface);
-  --ok-edge: var(--success-edge);
-  --warn: var(--attention);
-  --notice-bg: var(--attention-surface);
-  --alert-bg: var(--danger-surface);
-  --mine: var(--accent-bubble);
-  --on-mine: var(--text);
-  --lav: var(--accent);
-  --lav-soft: var(--accent-bubble);
-  --honey: var(--attention);
-  --honey-bg: var(--attention-surface);
-  --honey-text: var(--attention);
-  --pill-bg: var(--attention-surface);
-  --card-edge: var(--attention-edge);
-  --send: var(--accent);
-  --on-send: var(--on-accent);
-  --send-idle: var(--surface-3);
-  --send-idle-icon: var(--text-3);
-  --nav-active-bg: var(--surface-3);
-  --nav-active-text: var(--text);
-  --nav-underline: var(--accent);
-  --chip-bg: var(--surface-2);
-  --chip-border: var(--border);
-  --chip-name: var(--text);
-  --code-bg: var(--surface-2);
-  --code-text: var(--accent);
-  --log-bg: var(--bg);
-  --err-edge: var(--danger-edge);
-  --err-chip-bg: var(--danger-surface);
-  --err-chip-text: var(--danger);
 }
 /* Light. The same block twice (CSS cannot share it between a media query and
    an attribute selector); themeContrast.test.ts fails if the copies differ. */
@@ -139,7 +90,7 @@ input, textarea, select { font-size: max(16px, 1em); }
 /* end repolish Task 1 */
 
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -168,7 +119,7 @@ main {
   gap: 12px;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .panes {
     /* Overview: inbox, agents, queue and drafts. */
     grid-template-columns: 1.2fr 2fr 1.2fr;
@@ -181,7 +132,7 @@ main {
 section { min-width: 0; }
 
 .card {
-  background: var(--panel);
+  background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   padding: 14px;
@@ -194,8 +145,8 @@ section { min-width: 0; }
 
 /* Run failed: an error-styled card (chat polish 2). */
 .card.question.failure {
-  border: 1px solid var(--err-edge);
-  background: var(--card);
+  border: 1px solid var(--danger-edge);
+  background: var(--surface-2);
 }
 
 .card.failure > header.row {
@@ -210,25 +161,25 @@ section { min-width: 0; }
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--err-chip-bg);
-  color: var(--err-chip-text);
+  background: var(--danger-surface);
+  color: var(--danger);
 }
 
 .card.failure .question-title {
-  font-size: 15px;
+  font-size: var(--fs-md);
   font-weight: 500;
 }
 
 .pill.err {
-  background: var(--err-chip-bg);
-  color: var(--err-chip-text);
+  background: var(--danger-surface);
+  color: var(--danger);
 }
 
 .card.failure header.row a {
   margin-left: auto;
   font-family: var(--mono);
   font-size: var(--fs-xs);
-  color: var(--faint);
+  color: var(--text-3);
   text-decoration: none;
 }
 
@@ -240,9 +191,9 @@ pre.log {
   margin: 8px 0;
   padding: 10px 12px;
   border-radius: var(--r-sm);
-  background: var(--log-bg);
+  background: var(--bg);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -260,14 +211,14 @@ button.log-toggle {
   margin-bottom: 8px;
   border: 0;
   background: transparent;
-  font-size: 13px;
-  color: var(--muted);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
 }
 
 .card.failure .actions button {
   min-height: 32px;
   padding: 4px 12px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   background: transparent;
 }
 
@@ -284,7 +235,7 @@ button.log-toggle {
 }
 
 h2 {
-  font-size: 1.1rem;
+  font-size: var(--fs-md);
   margin: 0 0 8px;
 }
 
@@ -304,11 +255,11 @@ h3 {
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .small {
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .error,
@@ -346,7 +297,7 @@ ol {
 
 .latest {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -358,7 +309,7 @@ ol {
   gap: 8px;
   border: 1px solid var(--border);
   margin-bottom: 6px;
-  background: var(--panel);
+  background: var(--surface-1);
 }
 
 .queue li.dragging {
@@ -367,7 +318,7 @@ ol {
 
 .handle {
   cursor: grab;
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .badge {
@@ -386,15 +337,15 @@ ol {
 }
 
 .feed time {
-  color: var(--muted);
+  color: var(--text-2);
   font-family: var(--mono);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 
 .feed code,
 pre.input {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -415,7 +366,7 @@ pre.input {
 /* Chat UI: a full-height column (header, scrolling thread, docked composer).
    Only the thread scrolls; the page does not. */
 .chat {
-  background: radial-gradient(ellipse 60% 220px at 50% 0, var(--glow), transparent 100%), var(--panel);
+  background: radial-gradient(ellipse 60% 220px at 50% 0, transparent, transparent 100%), var(--surface-1);
   display: flex;
   flex-direction: column;
   height: calc(100dvh - 120px);
@@ -450,12 +401,12 @@ pre.input {
   justify-content: center;
   border-color: transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .chat-head button.icon-button:hover,
 .chat-head button.icon-button[aria-expanded="true"] {
-  background: var(--chip-bg);
+  background: var(--surface-2);
   color: var(--text);
 }
 
@@ -478,8 +429,8 @@ pre.input {
   gap: 6px;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--pill-bg);
-  color: var(--honey-text);
+  background: var(--attention-surface);
+  color: var(--attention);
   font-size: var(--fs-xs);
   font-weight: 500;
 }
@@ -538,7 +489,7 @@ pre.input {
   gap: 12px;
   margin: 12px 0 4px;
   padding: 6px 0;
-  background: var(--panel);
+  background: var(--surface-1);
 }
 
 .messages li.day::before,
@@ -554,7 +505,7 @@ pre.input {
   border: 0;
   background: transparent;
   font-size: var(--fs-xs);
-  color: var(--faint);
+  color: var(--text-3);
 }
 
 @media (pointer: coarse) {
@@ -568,8 +519,8 @@ pre.input {
   align-items: center;
   gap: 8px;
   margin: 12px 0;
-  color: var(--ok);
-  font-size: 0.8125rem;
+  color: var(--success);
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -577,12 +528,12 @@ pre.input {
 .messages li.unread-divider::after {
   content: "";
   flex: 1;
-  border-top: 1px solid var(--ok);
+  border-top: 1px solid var(--success);
 }
 
 .messages li.msg {
   padding: 8px 12px;
-  border-radius: 16px;
+  border-radius: var(--r-md);
   border: 1px solid transparent;
 }
 
@@ -609,16 +560,16 @@ pre.input {
 }
 
 .messages li.mine .msg-text {
-  background: var(--mine);
-  color: var(--on-mine);
+  background: var(--accent-bubble);
+  color: var(--text);
   padding: 8px 14px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--r-md) var(--r-md) var(--r-sm) var(--r-md);
 }
 
 .msg-when {
   margin-top: 2px;
-  font-size: 11px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
   text-align: right;
 }
 
@@ -644,8 +595,8 @@ pre.input {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--lav-soft);
-  color: var(--lav);
+  background: var(--accent-bubble);
+  color: var(--accent);
 }
 
 .msg-body {
@@ -685,34 +636,34 @@ button.ghost {
   justify-content: center;
   border-color: transparent;
   background: transparent;
-  color: var(--faint);
+  color: var(--text-3);
 }
 
 button.ghost:hover {
   color: var(--text);
-  background: var(--chip-bg);
+  background: var(--surface-2);
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .messages li.mine {
     max-width: min(70%, 42rem);
   }
 }
 
 .messages li.mine.failed .msg-text {
-  background: var(--alert-bg);
+  background: var(--danger-surface);
   color: var(--text);
   border: 1px solid var(--danger);
 }
 
 .messages li.hit {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .msg-meta {
-  font-size: 0.8125rem;
-  color: var(--muted);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
   margin: 0;
 }
 
@@ -730,11 +681,11 @@ button.ghost:hover {
 .msg-meta.who .when-inline {
   font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--faint);
+  color: var(--text-3);
 }
 
 .messages li.mine .msg-meta.who .when-inline {
-  color: var(--on-mine);
+  color: var(--text);
   opacity: 0.85;
 }
 
@@ -779,11 +730,11 @@ button.ghost:hover {
 
 .msg-text .markdown :not(pre) > code {
   padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--code-bg);
-  color: var(--code-text);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--accent);
   font-family: var(--mono);
-  font-size: 0.9em;
+  font-size: var(--fs-sm);
 }
 
 .msg-text.folded {
@@ -796,13 +747,13 @@ button.ghost:hover {
 .msg-fold {
   min-height: 44px;
   margin-top: 4px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
 }
 
 .msg-state {
   margin: 4px 0 0;
-  font-size: 0.8125rem;
-  color: var(--muted);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
 }
 
 .messages li.failed .msg-state {
@@ -818,9 +769,9 @@ button.ghost:hover {
 }
 
 mark {
-  background: var(--notice-bg);
+  background: var(--attention-surface);
   color: var(--text);
-  outline: 1px solid var(--warn);
+  outline: 1px solid var(--attention);
 }
 
 .jump-wrap {
@@ -843,9 +794,9 @@ mark {
   padding: 0;
   justify-content: center;
   border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  background: var(--raised);
-  box-shadow: var(--shadow);
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+  background: var(--surface-2);
+  box-shadow: 0 2px 10px var(--scrim);
   pointer-events: auto;
 }
 
@@ -856,8 +807,8 @@ mark {
   min-width: 20px;
   padding: 0 5px;
   border-radius: var(--r-pill);
-  background: var(--mine);
-  color: var(--on-mine);
+  background: var(--accent-bubble);
+  color: var(--text);
   font-size: var(--fs-xs);
   line-height: 20px;
   text-align: center;
@@ -909,14 +860,14 @@ mark {
   margin: 8px auto;
   margin-bottom: max(8px, env(safe-area-inset-bottom));
   padding: 6px 6px 6px 18px;
-  border: 1px solid var(--input-border);
-  border-radius: 28px;
-  background: var(--input-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .composer:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 2px var(--ring);
+  border-color: color-mix(in srgb, var(--text) 24%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .composer textarea {
@@ -936,7 +887,7 @@ mark {
 }
 
 .composer textarea::placeholder {
-  color: var(--muted);
+  color: var(--text-2);
   opacity: 1;
 }
 
@@ -950,8 +901,8 @@ mark {
   justify-content: center;
   border: 0;
   border-radius: 50%;
-  background: var(--send);
-  color: var(--on-send);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* Idle (no text, or the chat is off): a neutral grey disc with a muted
@@ -959,8 +910,8 @@ mark {
 .composer button.send:disabled,
 .composer button.send[data-state="idle"] {
   opacity: 1;
-  background: var(--send-idle);
-  color: var(--send-idle-icon);
+  background: var(--surface-3);
+  color: var(--text-3);
 }
 
 .sr-only {
@@ -982,10 +933,10 @@ mark {
 }
 
 .approval-item .approval {
-  border: 1px solid var(--card-edge);
+  border: 1px solid var(--attention-edge);
   border-radius: var(--r-md);
   padding: 14px 16px;
-  background: var(--panel);
+  background: var(--surface-1);
 }
 
 .approval-head {
@@ -1003,8 +954,8 @@ mark {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--honey-bg);
-  color: var(--honey-text);
+  background: var(--attention-surface);
+  color: var(--attention);
 }
 
 .approval-title {
@@ -1017,7 +968,7 @@ mark {
 .approval-sub {
   margin: 2px 0 0;
   font-size: var(--fs-xs);
-  color: var(--sub);
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 
@@ -1031,8 +982,8 @@ mark {
 }
 
 .pill.honey {
-  background: var(--honey-bg);
-  color: var(--honey-text);
+  background: var(--attention-surface);
+  color: var(--attention);
 }
 
 .approval-heading {
@@ -1046,11 +997,11 @@ mark {
 /* The path chip: filename first, the parent path cut in the middle. */
 .path-chip {
   margin-bottom: 10px;
-  border: 0.5px solid var(--chip-border);
+  border: 0.5px solid var(--border);
   border-radius: var(--r-sm);
-  background: var(--chip-bg);
+  background: var(--surface-2);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .path-row {
@@ -1063,7 +1014,7 @@ mark {
 .path-file {
   flex: none;
   display: inline-flex;
-  color: var(--faint);
+  color: var(--text-3);
 }
 
 .path-text {
@@ -1080,14 +1031,14 @@ mark {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--chip-name);
+  color: var(--text);
 }
 
 .path-parent {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--faint);
+  color: var(--text-3);
 }
 
 .path-toggle svg {
@@ -1103,14 +1054,14 @@ mark {
   align-items: flex-start;
   gap: 8px;
   padding: 6px 4px 6px 10px;
-  border-top: 0.5px solid var(--chip-border);
+  border-top: 0.5px solid var(--border);
 }
 
 .path-full code {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  color: var(--chip-name);
+  color: var(--text);
 }
 
 .keycap {
@@ -1133,9 +1084,9 @@ mark {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
-  background: var(--notice-bg);
-  color: var(--warn);
+  border-radius: var(--r-sm);
+  background: var(--attention-surface);
+  color: var(--attention);
 }
 
 .tile.round {
@@ -1149,21 +1100,21 @@ mark {
   flex: none;
   padding: 2px 12px;
   border-radius: var(--r-pill);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
 }
 
 .chip.done {
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: var(--success-surface);
+  color: var(--success);
 }
 
 .chip.waiting {
-  background: var(--notice-bg);
-  color: var(--warn);
+  background: var(--attention-surface);
+  color: var(--attention);
 }
 
 .chip.failed {
-  background: var(--alert-bg);
+  background: var(--danger-surface);
   color: var(--danger);
 }
 
@@ -1173,8 +1124,8 @@ mark {
   gap: 10px;
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--panel);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
 }
 
 .approval-item .actions {
@@ -1191,7 +1142,7 @@ mark {
   min-height: 48px;
   flex: 0 1 auto;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: var(--r-md);
 }
 
 /* "Always allow ..." stays Core's offer, a quiet button at the left. */
@@ -1200,7 +1151,7 @@ mark {
   margin-right: auto;
   border-color: transparent;
   background: transparent;
-  color: var(--sub);
+  color: var(--text-2);
   text-align: left;
 }
 
@@ -1212,15 +1163,15 @@ mark {
 }
 
 .approval-item .actions button.primary {
-  background: var(--mine);
-  border-color: var(--mine);
-  color: var(--on-mine);
+  background: var(--accent-bubble);
+  border-color: var(--accent-bubble);
+  color: var(--text);
 }
 
 .approval-item.notice {
   padding: 8px 12px;
-  border-radius: 16px;
-  background: var(--notice-bg);
+  border-radius: var(--r-md);
+  background: var(--attention-surface);
 }
 
 .approval-item.notice p {
@@ -1241,9 +1192,9 @@ button,
 .button {
   min-height: 32px;
   padding: 6px 14px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--control-border);
-  background: var(--panel);
+  background: var(--surface-1);
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;
@@ -1312,7 +1263,7 @@ kbd {
   font-size: var(--fs-xs);
   padding: 0 5px;
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   color: var(--text-2); /* P2e Task 1: was opacity .8, which failed AA in light */
 }
 
@@ -1348,7 +1299,7 @@ td {
   gap: 8px;
 }
 
-@media (min-width: 700px) {
+@media (min-width: 640px) {
   .personas {
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   }
@@ -1376,13 +1327,13 @@ td {
 
 .facts dt {
   font-size: var(--fs-xs);
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .facts dd {
   margin: 0;
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .form-grid {
@@ -1390,7 +1341,7 @@ td {
   gap: 0 12px;
 }
 
-@media (min-width: 700px) {
+@media (min-width: 640px) {
   .form-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -1408,7 +1359,7 @@ td {
 
 .field-error {
   color: var(--danger);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 [aria-invalid="true"] {
@@ -1429,7 +1380,7 @@ td {
 
 .setup pre {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -1447,7 +1398,7 @@ td {
 }
 
 .warn {
-  color: var(--warn);
+  color: var(--attention);
 }
 
 /* Fix commands (with --config <dir>), health details and gh messages have
@@ -1464,7 +1415,7 @@ table.accounts td button {
 }
 
 /* On a phone each account is a card: label and value per line. */
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   /* Visually hidden, not display: none: screen readers keep the column
      headers (the table roles are explicit in Settings.tsx). */
   table.accounts thead {
@@ -1490,7 +1441,7 @@ table.accounts td button {
 
   table.accounts td::before {
     content: attr(data-label) ": ";
-    color: var(--muted);
+    color: var(--text-2);
   }
 
   table.accounts td:first-child {
@@ -1549,7 +1500,7 @@ table.accounts td button {
 /* M3c github login: the login command wraps at phone width. */
 .github-login pre.command {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -1583,7 +1534,7 @@ table.accounts td button {
 .markdown pre,
 .plan-page pre {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -1597,7 +1548,7 @@ table.accounts td button {
 }
 
 .timeline .waiting {
-  color: var(--warn);
+  color: var(--attention);
 }
 
 .rail {
@@ -1619,14 +1570,14 @@ table.accounts td button {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--panel);
+  background: var(--surface-1);
   border: 2px solid var(--border);
 }
 
 .rail > .state-succeeded::before,
 .rail > .phase-pr::before {
-  border-color: var(--ok);
-  background: var(--ok);
+  border-color: var(--success);
+  background: var(--success);
 }
 
 .rail > .state-failed::before {
@@ -1642,7 +1593,7 @@ table.accounts td button {
 
 .rail h4 {
   margin: 0 0 2px;
-  font-size: 0.95rem;
+  font-size: var(--fs-md);
 }
 
 .rail p {
@@ -1667,7 +1618,7 @@ table.accounts td button {
 
 .packets dt {
   font-size: var(--fs-xs);
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .packets dd {
@@ -1675,7 +1626,7 @@ table.accounts td button {
 }
 
 .ok {
-  color: var(--ok);
+  color: var(--success);
 }
 
 .badge.danger {
@@ -1684,8 +1635,8 @@ table.accounts td button {
 }
 
 button.warn {
-  border-color: var(--warn);
-  color: var(--warn);
+  border-color: var(--attention);
+  color: var(--attention);
 }
 
 .markdown h3,
@@ -1709,8 +1660,8 @@ button.warn {
 }
 
 .banner {
-  border: 1px solid var(--warn);
-  color: var(--warn);
+  border: 1px solid var(--attention);
+  color: var(--attention);
   border-radius: var(--r-sm);
   padding: 8px;
   margin: 8px 0;
@@ -1736,7 +1687,7 @@ button.warn {
   gap: 8px;
   padding: 8px 12px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
-  background: var(--panel);
+  background: var(--surface-1);
   border-top: 1px solid var(--border);
 }
 
@@ -1764,7 +1715,7 @@ button.warn {
 .editor textarea.mono {
   flex: 1;
   font-family: var(--mono);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   resize: none;
 }
 
@@ -1774,7 +1725,7 @@ button.warn {
 
 .repo-delivery h3 {
   margin: 0 0 4px;
-  font-size: 0.95rem;
+  font-size: var(--fs-md);
 }
 /* end M4 Task 19 */
 
@@ -1783,7 +1734,7 @@ button.warn {
    instead of widening the page (phone first). */
 .linear-card pre.command {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -1815,7 +1766,7 @@ button.warn {
 }
 
 .linear-error {
-  color: var(--warn);
+  color: var(--attention);
 }
 /* end M4L Task 12 */
 
@@ -1869,8 +1820,8 @@ button.warn {
 }
 
 .freshness-current {
-  border-color: var(--ok);
-  color: var(--ok);
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .freshness-stale {
@@ -1880,7 +1831,7 @@ button.warn {
 
 .stack-export textarea.mono {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .stack-history ul {
@@ -1891,7 +1842,7 @@ button.warn {
 /* M4R Task 13: the Health card, stall / cap / hook facts on question cards. */
 .health h4 {
   margin: 12px 0 4px;
-  font-size: 0.95rem;
+  font-size: var(--fs-md);
 }
 
 .bar-row p {
@@ -1900,7 +1851,7 @@ button.warn {
 
 .bar {
   height: 8px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--bg);
   border: 1px solid var(--border);
   overflow: hidden;
@@ -1932,7 +1883,7 @@ button.warn {
 
 pre.tail {
   font-family: var(--mono);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -1941,7 +1892,7 @@ pre.tail {
   overflow: auto;
   background: var(--bg);
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .m4r-facts p {
@@ -1984,13 +1935,13 @@ ul.hooks code {
 .executor-diverged {
   min-width: 0;
   max-width: 100%;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   overflow-wrap: anywhere;
 }
 
 .executor-diverged {
-  border-color: var(--warn);
-  color: var(--warn);
+  border-color: var(--attention);
+  color: var(--attention);
 }
 
 .graph-panel {
@@ -2040,8 +1991,8 @@ ul.hooks code {
 /* M5 final fix C: a Python delivery that fell back from LangGraph reads amber,
    like a divergence (something the operator may want to look at, not an error). */
 .executor-fallback {
-  border-color: var(--warn);
-  color: var(--warn);
+  border-color: var(--attention);
+  color: var(--attention);
 }
 /* end M5 final fix C */
 
@@ -2090,7 +2041,7 @@ table.accounts .nowrap,
   overflow-wrap: anywhere;
   background: var(--bg);
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 
 /* end Fix: Settings cards fit */
@@ -2237,9 +2188,9 @@ table.accounts .nowrap,
 .tabbar a.active, .nav-rail a.active { color: var(--text); }
 .nav-rail { width: var(--rail-w); border-right: 1px solid var(--border); padding-top: calc(var(--safe-t) + var(--s4)); }
 .nav-rail nav { display: flex; flex-direction: column; gap: var(--s2); position: sticky; top: var(--s4); }
-.count { margin-left: 6px; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: 0.8rem; }
+.count { margin-left: 6px; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
 .tabbar .count, .nav-rail .count { margin: 0; position: absolute; top: 4px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: var(--r-pill); background: var(--danger); color: var(--on-danger); font-size: 11px; line-height: 18px; }
+  border-radius: var(--r-pill); background: var(--danger); color: var(--on-danger); font-size: var(--fs-xs); line-height: 18px; }
 .pulse-dot { position: absolute; top: 8px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%;
   background: var(--working); animation: pulse calc(var(--dur) * 6) var(--ease) infinite; }
 .conn-dot { position: fixed; top: calc(var(--safe-t) + 10px); right: 12px; width: 8px; height: 8px; border-radius: 50%; z-index: 30; }
@@ -2268,7 +2219,7 @@ table.accounts .nowrap,
 .new-sheet {
   position: fixed; z-index: 41; display: flex; flex-direction: column;
   background: var(--surface-1); color: var(--text); border: 1px solid var(--border);
-  box-shadow: var(--shadow); outline: none;
+  box-shadow: 0 2px 10px var(--scrim); outline: none;
 }
 .sheet-bottom {
   left: 0; right: 0; bottom: 0; max-height: 96dvh;
@@ -2325,7 +2276,7 @@ table.accounts .nowrap,
 .row-menu { position: relative; }
 .row-menu-button { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); padding: 0; }
 .row-menu-list { position: absolute; right: 0; top: 100%; z-index: 10; list-style: none; margin: var(--s1) 0 0; padding: var(--s1);
-  display: flex; flex-direction: column; min-width: 14rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); box-shadow: var(--shadow); }
+  display: flex; flex-direction: column; min-width: 14rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); box-shadow: 0 2px 10px var(--scrim); }
 .row-menu-list button { width: 100%; justify-content: flex-start; min-height: var(--tap); padding: 0 var(--s3); border: 0; background: transparent; text-align: left; }
 .row-menu-list button:hover, .row-menu-list button:focus-visible { background: var(--surface-3); }
 .tasks-filters { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
@@ -2335,15 +2286,15 @@ table.accounts .nowrap,
   color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; }
 .tasks-fold .fold-mark { margin-left: var(--s2); }
 .new-task-fab { position: fixed; right: var(--s4); bottom: calc(var(--tabbar-h) + var(--safe-b) + var(--s4)); z-index: var(--z-tabbar);
-  min-height: var(--tap); border-radius: var(--r-pill); box-shadow: var(--shadow); }
+  min-height: var(--tap); border-radius: var(--r-pill); box-shadow: 0 2px 10px var(--scrim); }
 .shell-phone .home-page, .shell-phone .tasks-page { padding-bottom: calc(var(--tap) + var(--s5)); }
 .segmented { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s2); padding: 0; border: 0; min-width: 0; }
 .segmented legend { padding: 0; margin-bottom: var(--s2); font-weight: 600; }
 .segment { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3);
   border: 1px solid var(--control-border); border-radius: var(--r-pill); cursor: pointer; }
-.segment:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.segment:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent); }
 .segment input { margin: 0; }
-.segment:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.segment:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* end P2e Task 5 */
 
 /* repolish Task 5: the Settings link row and the phone back link */
@@ -2487,7 +2438,7 @@ table.accounts .nowrap,
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .notice-pill .notice-text {
@@ -2506,10 +2457,10 @@ table.accounts .nowrap,
 /* end repolish Task 18 */
 /* repolish Task 19: the one action-card frame (spec §13.3) */
 .action-card {
-  border: 1px solid var(--card-edge);
+  border: 1px solid var(--attention-edge);
   border-radius: var(--r-md);
   padding: var(--s3) var(--s4);
-  background: var(--panel);
+  background: var(--surface-1);
   min-width: 0;
 }
 .action-head {
@@ -2563,9 +2514,9 @@ table.accounts .nowrap,
   color: var(--text);
 }
 .action-choices button.primary {
-  background: var(--mine);
-  border-color: var(--mine);
-  color: var(--on-mine);
+  background: var(--accent-bubble);
+  border-color: var(--accent-bubble);
+  color: var(--text);
 }
 .action-more {
   display: flex;
@@ -2632,7 +2583,7 @@ table.accounts .nowrap,
 .run-more summary { list-style: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r-pill); cursor: pointer; color: var(--text-2); }
 .run-more summary::-webkit-details-marker { display: none; }
 .run-more summary:hover { background: var(--surface-3); color: var(--text); }
-.run-more-menu { position: absolute; right: 0; bottom: calc(100% + var(--s2)); z-index: 10; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--shadow); }
+.run-more-menu { position: absolute; right: 0; bottom: calc(100% + var(--s2)); z-index: 10; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); box-shadow: 0 2px 10px var(--scrim); }
 .run-more-menu button { white-space: nowrap; min-height: var(--tap); }
 .run-hint { margin: calc(-1 * var(--s3)) 0 0; text-align: center; }
 /* end repolish Task 11 */
@@ -2702,10 +2653,10 @@ details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
   padding: var(--s1);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--panel);
+  background: var(--surface-1);
 }
 .queue .row-menu-list button { min-height: 44px; text-align: left; }
-@media (max-width: 1023px) {
+@media (max-width: 1024px) {
   .queue .move-btn { display: none; }
 }
 .done-today > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
@@ -2812,7 +2763,7 @@ textarea { min-height: 32px; }
 }
 .need-pill::before {
   content: ""; position: absolute; inset: 8px 0; z-index: -1;
-  border-radius: var(--r-pill); background: var(--pill-bg);
+  border-radius: var(--r-pill); background: var(--attention-surface);
 }
 .messages li.day { padding: 0; }
 .messages li.day button { min-height: var(--tap); }
@@ -2947,7 +2898,7 @@ label.preset-choice { display: block; padding-block: 11px; }
   position: fixed; z-index: calc(var(--z-sheet) + 1); top: 50%; left: 50%; transform: translate(-50%, -50%);
   width: min(26rem, calc(100vw - var(--s5))); padding: var(--s4);
   background: var(--surface-1); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md);
-  box-shadow: var(--shadow); display: grid; gap: var(--s3);
+  box-shadow: 0 2px 10px var(--scrim); display: grid; gap: var(--s3);
 }
 .confirm-dialog h2 { margin: 0; font-size: var(--fs-lg); }
 .confirm-dialog p { margin: 0; color: var(--text-2); }
@@ -3071,9 +3022,9 @@ label.preset-choice { display: block; padding-block: 11px; }
   margin-inline: auto;
   margin-bottom: var(--s2);
   padding: var(--s2);
-  border: 1px solid var(--card-edge);
+  border: 1px solid var(--attention-edge);
   border-radius: var(--r-md);
-  background: var(--panel);
+  background: var(--surface-1);
   max-height: 45vh;
   overflow-y: auto;
   position: sticky;

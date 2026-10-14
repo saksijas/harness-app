@@ -27,7 +27,7 @@ export function ExecutorSettings() {
   const checks = s.acceptance ?? [];
   return (
     <section className="executor-settings" aria-labelledby="executor-heading">
-      <h2 id="executor-heading">Workflow executor</h2>
+      <h2 id="executor-heading">Workflow engine</h2>
       <dl className="facts">
         <div>
           <dt>Setting</dt>

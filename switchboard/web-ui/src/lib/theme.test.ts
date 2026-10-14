@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyTheme, readThemeChoice, resolveTheme, setThemeChoice } from "./theme";
 
 afterEach(() => {
@@ -23,6 +23,16 @@ describe("theme choice", () => {
     setThemeChoice("system");
     expect(localStorage.getItem("sb.theme")).toBeNull();
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+  it("a choice storage refuses is still read back (private window)", () => {
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    setThemeChoice("light");
+    expect(readThemeChoice()).toBe("light");
+    spy.mockRestore();
+    setThemeChoice("system");
+    expect(readThemeChoice()).toBe("system");
   });
   it("system resolves through prefers-color-scheme (dark when unknown)", () => {
     applyTheme("system");

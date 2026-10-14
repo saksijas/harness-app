@@ -1494,6 +1494,10 @@ class RunManager:
         try:
             if not event_kind.startswith("run.runtime.") or len(event_kind) > 100:
                 raise ValueError(f"bad runtime event kind {event_kind!r}")
+            # P2e Task 10: bound the runtime's tool id like `run.tool` does
+            tool_id = data.get("tool_id")
+            if event_kind == "run.runtime.tool_result" and isinstance(tool_id, str):
+                data = {**data, "tool_id": tool_id[:200]}
             self.core.record_event("run", run_id, event_kind, **data)
         except Exception:
             log.exception("could not record %s for %s", event_kind, run_id)

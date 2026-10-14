@@ -37,7 +37,7 @@ test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, req
   // P2e Task 4: each watch is a PR row (state word, #n, checks, comments)
   const seven = rows.filter({ hasText: /#7(?!\d)/ });
   const nine = rows.filter({ hasText: /#9(?!\d)/ });
-  await expect(seven).toContainText("Open");
+  await expect(seven.locator(".pr-state")).toHaveText("Open");
   await expect(seven).toContainText("Checks passed");
   await expect(seven).toContainText("2 open comments");
   await expect(nine).toContainText("Watching paused");
@@ -50,7 +50,7 @@ test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, req
 
   await nine.getByRole("button", { name: "Re-watch octo/app#9" }).click();
   await expect(nine).not.toContainText("Watching paused"); // P2e Task 4
-  await expect(nine).toContainText("Open");
+  await expect(nine.locator(".pr-state")).toHaveText("Open");
   await expect(nine.getByRole("button", { name: /Re-watch/ })).toHaveCount(0);
 
   await seven.getByRole("button", { name: "Stop watching octo/app#7" }).click();

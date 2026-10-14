@@ -266,7 +266,7 @@ function describeTaskEvent(event: Record<string, unknown>): string {
 
 // --- Details ------------------------------------------------------------------------
 
-/** Repo, branch (with a copy button), ids, accounts, phase. */
+/** Repo, branch (with a copy button), ids, accounts. */
 function TaskFacts({ task }: { task: Task }) {
   const accounts = [...new Set(task.runs.map((r) => r.account).filter(Boolean))];
   const branch = task.delivery?.branch ?? task.branch;
@@ -302,10 +302,6 @@ function TaskFacts({ task }: { task: Task }) {
       <div>
         <dt>Accounts</dt>
         <dd>{accounts.length ? accounts.join(", ") : "none yet"}</dd>
-      </div>
-      <div>
-        <dt>Phase</dt>
-        <dd>{task.phase}</dd>
       </div>
       <div>
         <dt>Created</dt>

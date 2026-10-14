@@ -341,7 +341,7 @@ test("the PR card is a PR row; the brief is plain text", async ({ page, request 
   const ids = await taskStates(request);
   await page.goto(`/app/tasks/${ids.pr_failing_checks}`);
   const row = page.getByTestId("stage-pr").getByTestId("pr-row");
-  await expect(row).toContainText("Open");
+  await expect(row.locator(".pr-state")).toHaveText("Open");
   await expect(row).toContainText("#41");
   await expect(row).toContainText("1 failing");
   await expect(row).toContainText("0 open comments");

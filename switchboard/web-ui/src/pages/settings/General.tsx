@@ -52,7 +52,7 @@ export function General() {
       <section aria-labelledby="notifications-heading">
         <h2 id="notifications-heading">Notifications</h2>
         <p className="muted">
-          Questions and approvals can also reach you in Telegram. It is set up in the config file, not here.
+          If Telegram is set up in the config file, questions and approvals can also reach you there.
         </p>
       </section>
     </>

@@ -77,7 +77,8 @@ export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entri
   };
   const visible = events.filter((e) => {
     if (e.step?.kind === "hidden") {
-      hidden += 1;
+      // a tool result only marks its row failed; it is not a routine event the reader missed
+      if (e.kind !== "run.runtime.tool_result") hidden += 1;
       return false;
     }
     return true;

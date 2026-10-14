@@ -478,7 +478,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText("Not found.")).toHaveCount(0);
     await noHScroll(page);
-    tabBar[slug] = (await page.getByRole("navigation", { name: "Settings" }).isVisible()) || (await page.getByRole("link", { name: "‹ Settings" }).isVisible()); // P2e Task 9: side nav, or the phone back link
+    // P2e Task 10: a phone shows the back link and no side nav; a desktop the reverse
+    const sideNav = await page.getByRole("navigation", { name: "Settings" }).isVisible();
+    const backLink = await page.getByRole("link", { name: "‹ Settings" }).isVisible();
+    tabBar[slug] = phone ? backLink && !sideNav : sideNav && !backLink;
     settingsTaps[slug] = await tapTargets(page);
     await page.screenshot({ path: `${SHOTS}/${project}-settings-${slug}.png`, fullPage: true });
   }

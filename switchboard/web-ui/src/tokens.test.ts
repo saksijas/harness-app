@@ -41,30 +41,8 @@ function tally(list: string[]): Record<string, number> {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-// Today's offenders. Shrinks as tasks move pages onto the scales.
-const ALLOWED: Record<string, number> = {
-  "font-size|0.8125rem": 5,
-  "font-size|0.85rem": 10,
-  "font-size|0.8rem": 3,
-  "font-size|0.95rem": 3,
-  "font-size|0.9em": 1,
-  "font-size|0.9rem": 1,
-  "font-size|1.1rem": 1,
-  "font-size|11px": 2,
-  "font-size|13px": 5,
-  "font-size|15px": 1,
-  "media|(max-width: 1023px)": 1,
-  "media|(max-width: 600px)": 1,
-  "media|(min-width: 700px)": 2,
-  "media|(min-width: 900px)": 2,
-  "radius|10px": 2,
-  "radius|12px": 2,
-  "radius|16px": 3,
-  "radius|16px 16px 4px 16px": 1,
-  "radius|28px": 1,
-  "radius|4px": 4,
-  "radius|6px": 1,
-};
+// P2e Task 10: every page is on the scales, so the allowlist is empty and stays so.
+const ALLOWED: Record<string, number> = {};
 
 describe("styles.css uses the scales", () => {
   it("the checker catches a raw size, a raw radius and a stray breakpoint", () => {
