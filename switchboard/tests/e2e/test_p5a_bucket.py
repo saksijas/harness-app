@@ -164,7 +164,8 @@ def test_bucket_list_sync(tmp_path, monkeypatch):
         assert big.status_code == 422
         w.record("5 API get/put writes the file then syncs; stale etag is 409; "
                  "size is in bytes", added=len(body["added"]),
-                 refused=body["refused"], stale_status=409, oversize_status=422)  # fmt: skip
+                 refused=body["refused"], stale_status=409,
+                 oversize_status=422)  # fmt: skip
 
         # a finished item is spent: a re-opened identical line is not re-run
         before_ids = [i["id"] for i in items(w)]
