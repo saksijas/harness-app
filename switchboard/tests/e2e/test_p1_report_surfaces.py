@@ -142,13 +142,13 @@ def test_digest_after_silence(tmp_path, monkeypatch):
     assert nine[0].startswith("Digest ")
     assert "Delivered: Second while away" in nine[0]
     assert "First while away" not in nine[0]  # before the last message
-    # P2 Task 4: the status also lists watched PRs, and a delivery between the
-    # two replies adds one; compare the rest (the normal reply, not a digest).
+    # P2 final: the watch lines follow the fallback; the rest is the same
+    # normal reply (a delivery between the two adds a watch line).
     def without_watches(text: str) -> list[str]:
         return [x for x in text.splitlines() if not x.startswith("PR ")]
 
     assert without_watches(nine[1]) == without_watches(seven[0])  # normal reply
-    # end P2 Task 4
+    # end P2 final
     assert not again[0].startswith("Digest")
     assert on_demand.startswith("Digest ")
     assert len(nine[0].splitlines()) <= 20

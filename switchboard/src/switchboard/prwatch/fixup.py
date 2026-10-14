@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Literal
 
 from switchboard.core import worktrees
 from switchboard.core.store import iso
+from switchboard.prwatch import store
 from switchboard.prwatch.store import WatchRow, get_watch
 from switchboard.workflow import gitops, intake, prompting, records
 
@@ -86,12 +87,14 @@ def _items(core_conn, watch_id: str, keys: list[tuple[str, int]] | None) -> list
         " in_reply_to, review_state"
     )
     if keys is None:
+        # P2 final: the one definition of an open item
         rows = core_conn.execute(
-            f"SELECT {cols} FROM pr_watch_items WHERE watch_id = ? AND ignored = 0"
-            " AND baseline = 0 AND (verdict IS NULL OR verdict != 'fixed')"
-            " ORDER BY created_at, gh_id",
-            (watch_id,),
+            f"SELECT {cols} FROM pr_watch_items i WHERE i.watch_id = ? AND "
+            + store.OPEN_ITEM_SQL
+            + " ORDER BY i.created_at, i.gh_id",
+            (watch_id, store.own_login(core_conn)),
         ).fetchall()
+        # end P2 final
     else:
         want = {(str(k), int(g)) for k, g in keys}
         rows = [

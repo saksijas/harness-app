@@ -477,19 +477,23 @@ def format_status(snapshot: dict[str, Any]) -> str:
         )
     if drafts_total:
         lines.append(f"Drafts: {drafts_total}")
-    # P2 Task 4: a line per PR watch
-    for w in snapshot.get("pr_watches", []):
-        p = w["pr_watch"]
-        n = p["open_comments"]
-        lines.append(
-            f"PR {w['pr']} {p['state']}, checks {p['checks']}, "
-            f"{n} open comment{'' if n == 1 else 's'}"
-            + (f" ({p['judge_error']})" if p.get("judge_error") else "")
-        )
-    # end P2 Task 4
     if pending:
         lines.append(f"Pending questions: {pending} (/inbox)")
     text = "\n".join(lines) or "Nothing running, queue empty, no pending questions."
+    # P2 final: the watch lines follow like the accounts; they do not defeat
+    # the fallback above.
+    watches = snapshot.get("pr_watches", [])
+    for w in watches:
+        p = w["pr_watch"]
+        n = p["open_comments"]
+        text += (
+            f"\nPR {w['pr']} {p['state']}, checks {p['checks']}, "
+            f"{n} open comment{'' if n == 1 else 's'}"
+            + (f" ({p['judge_error']})" if p.get("judge_error") else "")
+        )
+    if (extra := snapshot.get("pr_watches_total", len(watches)) - len(watches)) > 0:
+        text += f"\n+{extra} more PR watches"
+    # end P2 final
     # P1 Task 5: the accounts follow; they do not defeat the fallback above.
     if accounts := snapshot.get("accounts", []):
         text += "\n" + "\n".join(account_line(a) for a in accounts)

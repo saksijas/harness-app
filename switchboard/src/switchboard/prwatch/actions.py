@@ -248,9 +248,13 @@ def ignore(core: Core, watch_id: str, *, checks: bool = False) -> int:
             )  # fmt: skip
             return 0
         cur = core.conn.execute(
-            "UPDATE pr_watch_items SET ignored = 1 WHERE watch_id = ? AND baseline = 0"
-            " AND ignored = 0 AND COALESCE(verdict, '') != 'fixed'",
-            (watch_id,),
+            # P2 final: exactly the items the count calls open
+            "UPDATE pr_watch_items SET ignored = 1 WHERE rowid IN (SELECT i.rowid"
+            " FROM pr_watch_items i WHERE i.watch_id = ? AND "
+            + store.OPEN_ITEM_SQL
+            + ")",
+            (watch_id, store.own_login(core.conn)),
+            # end P2 final
         )
         if cur.rowcount:
             store._event(

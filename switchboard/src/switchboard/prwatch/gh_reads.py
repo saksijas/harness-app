@@ -184,7 +184,9 @@ def parse_pr_url(text: str) -> tuple[str, int]:
     m = _URL_RE.match(s) or _SHORT_RE.match(s)
     if not m or int(m.group(2)) < 1:
         raise ValueError("not a GitHub pull request reference")
-    return m.group(1), int(m.group(2))
+    # P2 final: one validator for every surface (the same rules as `_slug`)
+    return _slug(m.group(1)), int(m.group(2))
+    # end P2 final
 
 
 def parse_ndjson(text: str) -> list[dict[str, Any]]:

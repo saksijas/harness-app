@@ -261,7 +261,7 @@
         "buttons": [
           [
             "Re-watch",
-            "pw:pw1:rewatch"
+            "pw:rewatch:pw1"
           ]
         ],
         "step": "2 parked notice carries Re-watch",
@@ -299,7 +299,7 @@
             "issue_comment",
             100,
             0,
-            1
+            0
           ],
           [
             "issue_comment",
@@ -330,7 +330,7 @@
             "issue_comment",
             100,
             0,
-            1
+            0
           ],
           [
             "issue_comment",
@@ -361,7 +361,7 @@
             "issue_comment",
             100,
             0,
-            1
+            0
           ],
           [
             "issue_comment",

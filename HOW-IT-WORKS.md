@@ -442,7 +442,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
 
 **By the numbers**, at M5's latest gate:
-- **Tests:** about 6,900 Python tests and about 760 dashboard tests pass (after the repolish).
+- **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).
 - **End-to-end scenarios:** each one writes a deterministic artifact, and the browser flows run at phone width.
 - **Final security reviews:**
   - M4S found two Critical issues: a Codex token that could be published, and a DNS bypass.

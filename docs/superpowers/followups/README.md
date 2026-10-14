@@ -112,7 +112,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ### L-P2: Phase 2a live checks (the PR watcher)
 
-- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "The PR watcher" and the deploy README.
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "The PR watcher".
 - **Record:** [Phase 2a execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **Items:**
   - One real delivery PR is watched to merge: it gets a watch on publication, the watch line follows the checks, and the watch stops by itself when you merge.
