@@ -151,7 +151,11 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         key = home["needs_you"][0]["key"]
         r = w.api("POST", f"/api/inbox/items/{key}/snooze", json={"until": until})
         assert r.status_code == 200, r.text
-        assert _home(w)["needs_you"] == []
+        snoozed_home = _home(w)
+        assert snoozed_home["needs_you"] == []
+        # fix round 2: the snoozed item does not come back as a task row
+        assert snoozed_home["needs_you_tasks"] == []
+        assert snoozed_home["counts"]["needs_you"] == 0
         assert _sections(w)["needs_you"] == ["Plan the export"]
         r = w.api("POST", f"/api/inbox/items/{key}/restore")
         assert r.status_code == 200, r.text

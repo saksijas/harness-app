@@ -158,6 +158,7 @@ class _Board:
         self._key: dict[str, tuple[int, str, str, int]] = {}
         shelves = _shelves(core)
         open_ids = inbox.open_task_ids(core, now=now)
+        self.open_ids = open_ids  # fix round 2: Home leaves these to the Inbox
         rows = core.conn.execute(
             "SELECT t.*, t.rowid AS _rowid, EXISTS (SELECT 1 FROM pr_watches w"
             " WHERE w.task_id = t.id AND w.state != 'stopped') AS _watched"
@@ -174,7 +175,9 @@ class _Board:
                     continue
             picked.append((Task(**data), r["_rowid"]))
         origins = core.task_origins([t.id for t, _ in picked])
-        reads = PreloadedReads(core)  # fix round 1: one query per table, not per task
+        # fix round 1: one query per table, not per task; fix round 2: only
+        # the rows of the picked tasks
+        reads = PreloadedReads(core, [t.id for t, _ in picked])
         self.rows: list[TaskRowOut] = []
         for t, rowid in picked:
             t = replace(t, origin=origins.get(t.id))
@@ -287,7 +290,9 @@ def home_router(core: Core) -> APIRouter:
         needs = [i for i in items if i.section == "needs_you"]
         # fix round 1: a task that needs you with no Inbox item of its own
         # (a PR whose checks fail) is on Home too, and counted.
-        asked = {i.task_id for i in needs if i.task_id}
+        # fix round 2: a task with an open Inbox item (shown, snoozed or
+        # cleared) is the Inbox's to show; never a second row for it here.
+        asked = {i.task_id for i in needs if i.task_id} | board.open_ids
         needs_tasks = [
             r.task for r in board.section("needs_you") if r.task.id not in asked
         ]
@@ -320,10 +325,11 @@ def home_router(core: Core) -> APIRouter:
             ),
         )
 
-    # fix round 1: the reads are synchronous SQLite; a plain `def` runs them in
-    # the threadpool instead of on the event loop.
+    # fix round 2 (Ruling R8): SQLite stays on the event-loop thread (the
+    # connection is shared, unlocked, and the loop holds BEGIN IMMEDIATE
+    # transactions), so these are `async def`; the board is query-flat.
     @router.get("/home")
-    def home() -> HomeOut:
+    async def home() -> HomeOut:
         event = core.last_event_id()
         fresh = time.monotonic() - cache["at"] < CACHE_S
         if cache["out"] is not None and cache["event"] == event and fresh:
@@ -333,7 +339,7 @@ def home_router(core: Core) -> APIRouter:
         return out
 
     @router.get("/task-list")
-    def task_list() -> TaskListOut:
+    async def task_list() -> TaskListOut:
         board = _Board(core, core.clock())
         return TaskListOut(rows=board.rows, done_count=_done_count(core, board))
 

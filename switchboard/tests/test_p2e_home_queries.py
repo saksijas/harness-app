@@ -7,9 +7,13 @@ Ways this could fail, written down first:
    page uses (a different pick of "newest" or "first").
 """
 
+import inspect
 from datetime import UTC, datetime
 
-from switchboard.web.home_api import _Board
+from fastapi.routing import APIRoute
+
+from switchboard.web.home_api import _Board, home_router
+from switchboard.web.stage_reads import PreloadedReads
 from switchboard.web.task_stage import task_out
 from tests.e2e.p2e_tasks import _Seed
 
@@ -69,3 +73,26 @@ def test_preloaded_reads_answer_as_the_task_page_does(core):
         alone = task_out(core, task)
         assert row.task.stage.model_dump() == alone["stage"].model_dump(), task.title
         assert row.task.next_action == alone["next_action"], task.title
+
+
+# fix round 2 (Ruling R8): SQLite stays on the event-loop thread. A plain
+# `def` handler runs in the threadpool on the shared connection and races
+# the loop's transactions (reads of uncommitted rows, IndexError).
+def test_every_home_route_runs_on_the_event_loop(core):
+    routes = [r for r in home_router(core).routes if isinstance(r, APIRoute)]
+    assert len(routes) >= 8
+    plain = [r.path for r in routes if not inspect.iscoroutinefunction(r.endpoint)]
+    assert plain == []
+
+
+# fix round 2: the preload reads the picked tasks' rows, not the history
+def test_the_preload_reads_only_the_picked_tasks(core):
+    _seed(core, 30, 0)
+    ids = [
+        r["id"]
+        for r in core.conn.execute("SELECT id FROM tasks WHERE title = 'Task 0'")
+    ]
+    reads = PreloadedReads(core, ids)
+    assert list(reads._workflows) == ids
+    assert len(reads._steps) <= 1 and len(reads._watches) <= 1
+    assert sum(len(v) for v in reads._ops.values()) <= 2
