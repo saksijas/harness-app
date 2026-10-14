@@ -3090,3 +3090,19 @@ label.preset-choice { display: block; padding-block: 11px; }
 .decision-row:not(.swiping) { transition: transform 150ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .decision-row:not(.swiping) { transition: none; } }
 /* end P2e Task 5 fix round 1 */
+
+/* P2c Task 7: helper agents on the task page */
+.helper-of { margin: 0; font-size: var(--fs-sm); }
+.helper-list { display: flex; flex-direction: column; gap: var(--s3); padding: 0; margin: 0; list-style: none; }
+.helper-item { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.helper-item p { margin: 0; }
+.helper-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.helper-toggle { align-self: flex-start; }
+.helper-texts h4 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-sm); }
+.helper-text { margin: 0; padding: var(--s2); max-height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+/* end P2c Task 7 */
+
+/* P2c Task 7 fix round 1 (R11): helper tasks nested under their parent */
+.task-row-helpers { align-self: flex-start; }
+.task-row-nested { margin: var(--s2) 0 0; padding-left: var(--s3); border-left: 1px solid var(--border); }
+/* end P2c Task 7 fix round 1 */

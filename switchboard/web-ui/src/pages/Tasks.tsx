@@ -138,7 +138,17 @@ export function Tasks() {
   const rows = list.data?.rows ?? [];
   const repos = [...new Set(rows.map((r) => r.task.repo))].sort();
   const needle = filter.trim().toLowerCase();
-  const shown = rows.filter((r) => matches(r, needle, repo, watching));
+  // P2c Task 7 fix round 1 (R11): a helper's task is nested under its parent's
+  // row when the parent is listed; otherwise it is a row of its own, tagged.
+  const listed = new Set(rows.map((r) => r.task.id));
+  const nestedUnder = (r: TaskRowData) => r.helper_of != null && listed.has(r.helper_of.parent_id);
+  const helpersOf = new Map<string, Task[]>();
+  for (const r of rows) {
+    if (r.helper_of && nestedUnder(r)) {
+      helpersOf.set(r.helper_of.parent_id, [...(helpersOf.get(r.helper_of.parent_id) ?? []), r.task]);
+    }
+  }
+  const shown = rows.filter((r) => !nestedUnder(r) && matches(r, needle, repo, watching));
   const filtered = needle !== "" || repo !== "" || watching;
   const foldable = !desktop;
 
@@ -150,6 +160,8 @@ export function Tasks() {
       note={row.snoozed_until ? `Snoozed until ${until(new Date(row.snoozed_until))}.` : undefined}
       menu={menuOf(row)}
       onSnooze={() => snooze(row.task, "hour")}
+      tag={row.helper_of ? "Helper" : undefined}
+      helpers={helpersOf.get(row.task.id)}
     />
   );
 
