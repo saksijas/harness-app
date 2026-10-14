@@ -739,6 +739,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "interrupt_run": {"run_id": run_id},
         "stop_run": {"run_id": run_id},
         "close_task": {"task_id": task_id, "status": "cancelled"},
+        # P2 Task 5, a deliberate change: the watch tools are refused too.
+        "watch_pr": {"url": "o/app#7"},
+        "pr_watch_status": {"url": "o/app#7"},
+        # end P2 Task 5
         # M4L Task 10, a deliberate change: the new tool is refused too.
         "deliver_linear_issue": {"issue": "ENG-1", "start": True},
         # M4b Task 13, a deliberate change: the stack tools are refused too.

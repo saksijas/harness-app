@@ -56,6 +56,8 @@ TOOL_NAMES = [
     "create_stack_review", "rerun_stack_review",
     # yolo mode, a deliberate change: proposes a grant; never grants one.
     "propose_grant",
+    # P2 Task 5, a deliberate change: Core's PR watch.
+    "watch_pr", "pr_watch_status",
 ]  # fmt: skip
 
 

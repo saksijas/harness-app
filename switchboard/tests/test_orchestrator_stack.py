@@ -443,7 +443,8 @@ def test_tool_list_policy_and_prompt_agree():
     names = tuple(name for name, _, _ in TOOL_SPECS)
     assert names == TOOL_NAMES
     # yolo mode, a deliberate change: propose_grant follows them.
-    assert names[-3:-1] == ("create_stack_review", "rerun_stack_review")
+    # P2 Task 5, a deliberate change: + watch_pr, pr_watch_status.
+    assert names[-5:-3] == ("create_stack_review", "rerun_stack_review")
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):
         assert orchestrator_allows(f"{MCP_PREFIX}{name}", {}, [])

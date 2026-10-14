@@ -328,7 +328,7 @@ def test_tool_list_policy_and_prompt_agree():
     names = tuple(name for name, _, _ in TOOL_SPECS)
     # M4b Task 13, a deliberate change: the two stack tools follow it.
     # yolo mode, a deliberate change: propose_grant follows them.
-    assert names == TOOL_NAMES and names[-4] == "deliver_linear_issue"
+    assert names == TOOL_NAMES and names[-6] == "deliver_linear_issue"
     assert orchestrator_allows(f"{MCP_PREFIX}deliver_linear_issue", {}, [])
     text = " ".join(system_prompt([]).split())
     assert "deliver_linear_issue" in text

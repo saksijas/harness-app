@@ -36,6 +36,10 @@ TOOL_NAMES = (
     # creates it (core/grants.py). It never decides a request itself.
     "propose_grant",
     # end yolo mode
+    # P2 Task 5: PR watching through Core (never a loop of the agent's own).
+    "watch_pr",
+    "pr_watch_status",
+    # end P2 Task 5
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -79,6 +83,11 @@ UNGATED_TOOLS: dict[str, str] = {
     "escalate_question": "escalation: hands a routine question to the user, "
     "from that question's own session or a user wake",
     # end M4S final fix C
+    # P2 Task 5
+    "watch_pr": "starts Core's own read-only watch of a PR; it posts nothing "
+    "to GitHub and starts, steers or stops no run",
+    "pr_watch_status": "read-only: the stored state of one PR watch",
+    # end P2 Task 5
 }
 # end M4S Task 2
 
