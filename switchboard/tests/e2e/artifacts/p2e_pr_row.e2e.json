@@ -1,0 +1,36 @@
+{
+  "worlds": {
+    "pr_row_counts_and_states": [
+      {
+        "checks": "failed",
+        "checks_failing": 1,
+        "checks_passed": 2,
+        "checks_total": 3,
+        "pr_state": "OPEN",
+        "state": "watching",
+        "step": "1 two passed, one failed, one skipped",
+        "stop_reason": null
+      },
+      {
+        "checks": "passed",
+        "checks_failing": 0,
+        "checks_passed": 3,
+        "checks_total": 3,
+        "pr_state": "OPEN",
+        "state": "watching",
+        "step": "2 three of three passed",
+        "stop_reason": null
+      },
+      {
+        "checks": "passed",
+        "checks_failing": 0,
+        "checks_passed": 3,
+        "checks_total": 3,
+        "pr_state": "MERGED",
+        "state": "stopped",
+        "step": "3 merged",
+        "stop_reason": "merged"
+      }
+    ]
+  }
+}

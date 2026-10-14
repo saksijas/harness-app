@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
+import { openSteps } from "./taskPage"; // P2e Task 4
 
 // M2b end to end against the real daemon (tests/e2e/m2b_server.py) serving the
 // built dashboard: open the inbox, start a task from the form, watch the agent
@@ -391,7 +392,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // phone; the plan's bottom bar is on screen. Nothing is answered.
   const seeded = await control(page.request, "/_test/deliveries", {});
   await page.goto(`/app/tasks/${seeded.delivered}`);
-  const rail = page.getByRole("list", { name: "Delivery phases" });
+  const rail = await openSteps(page); // P2e Task 4: every step is in Details
   await expect(rail.getByRole("link", { name: "PR #1" })).toBeVisible();
   await expect(rail.getByRole("heading", { name: "Review r2" })).toBeVisible();
   await expect(rail.getByText(/^AssertionError:/)).toBeVisible();

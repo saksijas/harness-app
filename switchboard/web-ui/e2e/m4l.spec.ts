@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
+import { closeDetails, details, openSteps } from "./taskPage"; // P2e Task 4
 
 // M4L Task 15: an issue a teammate (Ana) labelled `switchboard` in Linear ->
 // the inbox's "From Linear" item -> Start -> plan gate -> approve -> build,
@@ -161,12 +162,14 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   await start.click();
   await expect(page).toHaveURL(/\/app\/tasks\/[^/]+$/);
   const taskUrl = new URL(page.url()).pathname;
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLE); // P2e Task 4: the page's one h1
+  const heading = await page.getByRole("heading", { level: 1 }).innerText();
+  await details(page); // P2e Task 4: the Linear block is in Details (a modal sheet on the phone)
   const badge = page.getByRole("region", { name: "Linear", exact: true });
   await expect(badge.getByText(`From Linear ${issue.identifier}`)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText(TITLE);
   await checkPage(page, "task page after Start", pages);
   const started = {
-    heading: await page.getByRole("heading", { level: 2 }).first().innerText(),
+    heading,
     badge: await badge.locator("> p").first().innerText(),
   };
   await control(page.request, "/_test/agent/plan", {
@@ -175,6 +178,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     criteria: ["POST /queue answers 409 for a locked task"],
   });
   const gateState = await control(page.request, "/_test/agent/finish", {});
+  await closeDetails(page); // P2e Task 4
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
   await expect(gateLink).toBeVisible();
@@ -212,6 +216,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
   await expect(page.locator("#plan-heading + p")).toContainText("Approved");
   await page.goto(taskUrl);
+  await details(page); // P2e Task 4
   await expect(badge.getByText(`From Linear ${issue.identifier}`)).toBeVisible();
   // Nothing is sent before the pump (the daemon's Linear loop is off here).
   const ops = page.getByRole("list", { name: "Linear write-back" });
@@ -230,7 +235,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
 
   // 5. Build -> validation ✓ -> review approved -> PR; a pump sends the PR
   //    write-backs (attachment, comment, In Review).
-  const rail = page.getByRole("list", { name: "Delivery phases" });
+  const rail = await openSteps(page); // P2e Task 4
   await expect(rail).toBeVisible();
   const build = await control(page.request, "/_test/agent/build", {
     files: { "core/queue.py": QUEUE_PY, "tests/test_queue.py": QUEUE_TEST },
@@ -269,6 +274,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
 
   // 6. repolish Task 15: the inbox lists the delivery under "Ready to review"
   //    (Review opens the task page and its PR link); nothing from Linear waits.
+  await closeDetails(page); // P2e Task 4
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const delivered = page.getByRole("region", { name: "Ready to review" });
   const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
@@ -277,7 +283,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   await checkPage(page, "inbox delivered", pages);
   const readyTitles = await delivered.locator(".inbox-title").allInnerTexts();
   await deliveryRow.getByRole("link", { name: "Review" }).click();
-  await expect(page.getByRole("list", { name: "Delivery phases" }).getByRole("link", { name: "PR #1" })).toBeVisible();
+  await expect((await openSteps(page)).getByRole("link", { name: "PR #1" })).toBeVisible(); // P2e Task 4
   steps.push({
     step: "6 the inbox lists the PR under Ready to review; Review opens it",
     ready_to_review: readyTitles,

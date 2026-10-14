@@ -34,11 +34,14 @@ test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, req
   await page.goto("/app/inbox");
   const rows = page.getByRole("list", { name: "Watched pull requests" }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  const seven = rows.filter({ hasText: "octo/app#7" });
-  const nine = rows.filter({ hasText: "octo/app#9" });
-  await expect(seven).toContainText("watching · checks passed · 2 open comments");
-  await expect(nine).toContainText("parked");
-  await expect(nine).toContainText("last error: failed");
+  // P2e Task 4: each watch is a PR row (state word, #n, checks, comments)
+  const seven = rows.filter({ hasText: /#7(?!\d)/ });
+  const nine = rows.filter({ hasText: /#9(?!\d)/ });
+  await expect(seven).toContainText("Open");
+  await expect(seven).toContainText("Checks passed");
+  await expect(seven).toContainText("2 open comments");
+  await expect(nine).toContainText("Watching paused");
+  await expect(nine).toContainText("Last error: failed");
   const listed = (await rows.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim());
   const sideways = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -46,11 +49,12 @@ test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, req
   expect(sideways).toBe(false);
 
   await nine.getByRole("button", { name: "Re-watch octo/app#9" }).click();
-  await expect(nine).toContainText("watching");
+  await expect(nine).not.toContainText("Watching paused"); // P2e Task 4
+  await expect(nine).toContainText("Open");
   await expect(nine.getByRole("button", { name: /Re-watch/ })).toHaveCount(0);
 
   await seven.getByRole("button", { name: "Stop watching octo/app#7" }).click();
-  await expect(rows.filter({ hasText: "octo/app#7" })).toHaveCount(0);
+  await expect(rows.filter({ hasText: /#7(?!\d)/ })).toHaveCount(0); // P2e Task 4
   await expect(rows).toHaveCount(1);
   await finish(request, info.project.name, "watches", [
     { step: "watch list", rows: listed, sideways },

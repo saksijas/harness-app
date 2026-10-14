@@ -18,9 +18,9 @@ process.env.SWITCHBOARD_E2E_P2E_PORT ??= String(await freePort());
 const PORT = Number(process.env.SWITCHBOARD_E2E_P2E_PORT);
 
 // The Phase 2e UI checks (web-ui/e2e/p2e.spec.ts) at phone (390x844) and
-// desktop (1280x800) width. They need only a seeded delivery and the built
-// dashboard, so they run against the M2b world (tests.e2e.m2b_server) rather
-// than a world of their own. `pnpm run e2e:p2e` builds first. UTC and en-US.
+// desktop (1280x800) width. They run against the M2b world (a seeded delivery
+// and the built dashboard) plus P2e Task 4's task states: tests.e2e.p2e_server.
+// `pnpm run e2e:p2e` builds first. UTC and en-US.
 // Screenshots go to e2e/screens/p2e-*.png (committed, never compared).
 export default defineConfig({
   testDir: "e2e",
@@ -55,7 +55,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `uv run python -m tests.e2e.m2b_server --port ${PORT}`,
+    command: `uv run python -m tests.e2e.p2e_server --port ${PORT}`, // P2e Task 4: the M2b world plus the task states
     cwd: "..",
     url: `http://localhost:${PORT}/_test/health`,
     reuseExistingServer: false,

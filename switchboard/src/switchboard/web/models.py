@@ -873,6 +873,13 @@ class PrWatchLineOut(BaseModel):
     slug: str
     number: int
     url: str
+    # P2e Task 4: the PR row (web/prwatch_api.check_counts)
+    stop_reason: str | None = None
+    pr_state: str | None = None
+    checks_passed: int = 0
+    checks_failing: int = 0
+    checks_total: int = 0
+    # end P2e Task 4
 
 
 # end P2 Task 4
