@@ -62,6 +62,10 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
 async function tapTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const bad: string[] = [];
+    // P2e Task 1: 44px is a touch rule. With a mouse the floor is WCAG 2.2's 24px
+    // for controls (inline links in text are exempt).
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const floor = coarse ? 44 : 24;
     const selector = [
       "a", "button", "input", "select", "textarea", "summary",
       "label:has(input, select, textarea)",
@@ -83,7 +87,8 @@ async function tapTargets(page: Page): Promise<string[]> {
         if (name || el.matches("input, select, textarea")) bad.push(`zero-size ${el.tagName.toLowerCase()}:${name.slice(0, 30)}`);
         continue;
       }
-      if (r.width < 44 || r.height < 44) {
+      if (!coarse && el.matches("a, [role=link]")) continue;
+      if (r.width < floor || r.height < floor) {
         bad.push(`${el.tagName.toLowerCase()}:${name.slice(0, 30)} ${Math.round(r.width)}x${Math.round(r.height)}`);
       }
     }
