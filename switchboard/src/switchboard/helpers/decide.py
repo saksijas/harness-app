@@ -46,6 +46,12 @@ REFUSALS = {
     "parent_stopped": "Your run was stopped, so its helper was ended.",
     "parent_failed": "Your run failed, so its helper was ended.",
     "unavailable": HELPERS_UNAVAILABLE,
+    # P2c Task 5: the draft could not be written (no delivery engine, or
+    # admission refused it).
+    "not_proposed": (
+        "The task could not be proposed to the operator; continue without it."
+    ),
+    # end P2c Task 5
     "interrupted": "",  # per kind, below
     "checks_failed_to_run": (
         "Helper {kind} could not run the checks (the sandbox is not usable);"
@@ -126,6 +132,13 @@ def outcome_text(row: HelperRow, settings: HelperSettings) -> str:
             + "\n"
             + fence(HELPER_RESULT_LABEL, row.result or NO_RESULT)
         )
+    # P2c Task 5: a proposal's parent was told once, at once, whatever the
+    # operator does with it later.
+    if row.state in (store.PROPOSED, "started", "dismissed"):
+        from switchboard.helpers.proposals import PROPOSED
+
+        return PROPOSED
+    # end P2c Task 5
     if row.state == "timed_out":
         return TIMED_OUT.format(kind=row.kind, minutes=settings.timeout_minutes)
     if row.state == "failed" and row.reason == "start_failed" and row.kind == "test":

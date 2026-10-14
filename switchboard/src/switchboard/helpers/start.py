@@ -138,8 +138,17 @@ async def _dispatch(manager: Any, helper_id: str) -> None:
         await _run_test(manager, row, head)
         return
     # end P2c Task 4
+    # P2c Task 5: `implement` becomes an operator proposal; the parent is
+    # told at once and does not wait for the operator.
+    if verdict == "propose":
+        from switchboard.helpers import proposals
+
+        text = await proposals.propose(core, manager.workflow_guard, row)
+        await manager.resolve_helper(helper_id, text)
+        return
+    # end P2c Task 5
     if verdict != "refuse":
-        # `implement` proposals (Task 5) are not built yet.
+        # A verdict with no route here (a kind without a start).
         with core.tx() as conn:
             store.set_state_tx(
                 conn, helper_id, "refused", now=core.clock(), reason="unavailable"
@@ -478,12 +487,15 @@ async def after_stop(manager: Any, run_id: str) -> None:
 
 
 def open_requests_of(core: Core, run_id: str) -> list[tuple[str, str]]:
-    """(id, state) of the open requests this run made, oldest first."""
-    marks = ",".join("?" * len(store.OPEN_STATES))
+    """(id, state) of the open requests this run made, oldest first. P2c
+    Task 5: its proposals still waiting for the operator too (`proposed`),
+    so a parent that ends withdraws them."""
+    waiting = (*store.OPEN_STATES, store.PROPOSED)  # P2c Task 5
+    marks = ",".join("?" * len(waiting))
     rows = core.conn.execute(
         f"SELECT id, state FROM helper_requests WHERE parent_run_id = ?"
         f" AND state IN ({marks}) ORDER BY created_at, rowid",
-        (run_id, *store.OPEN_STATES),
+        (run_id, *waiting),
     ).fetchall()
     return [(r[0], r[1]) for r in rows]
 
@@ -493,6 +505,13 @@ async def end_parent_requests(manager: Any, run_id: str, reason: str) -> None:
     (`failed` when its helper ran, else `refused`) with `reason`, its child
     task closed."""
     for helper_id, state in open_requests_of(manager.core, run_id):
+        # P2c Task 5: a waiting proposal is withdrawn (its draft cancelled).
+        if state == store.PROPOSED:
+            from switchboard.helpers import proposals
+
+            await proposals.withdraw(manager, helper_id, reason)
+            continue
+        # end P2c Task 5
         ended = "failed" if state == "running" else "refused"
         await end(manager, helper_id, ended, reason=reason)
 

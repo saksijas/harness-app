@@ -136,7 +136,9 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
-    source: Literal["conversation", "form", "linear", "pr_watch"]  # P2 Task 6
+    # P2 Task 6: pr_watch. P2c Task 5: helper (an `implement` proposal,
+    # helpers/proposals.py; its request is Core's text, the brief fenced).
+    source: Literal["conversation", "form", "linear", "pr_watch", "helper"]
     external_ref: str | None
     title: str
     request: str
@@ -217,7 +219,8 @@ class Brief:
             ]
         # P2 Task 6: a fix delivery's request is Core's text with the review
         # comments fenced inside it; it has no transcript.
-        elif self.source == "pr_watch":
+        # P2c Task 5: a proposal's (`helper`) likewise.
+        elif self.source in ("pr_watch", "helper"):  # P2c Task 5: helper
             parts += ["## Request", "", self.request, ""]
         # end P2 Task 6
         else:

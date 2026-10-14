@@ -439,6 +439,15 @@ def budget(core: Core, task_id: str, settings: BudgetSettings) -> Budget:
 
 
 # P2c Task 6: helper usage counts against the parent's caps (one level down).
+# P2c Task 5 fix round 1 (ruling R8): only read-only helper children (a
+# review, research or test request's), as `RunManager._is_helper_child`; an
+# `implement` proposal the operator started is a delivery of its own.
+HELPER_CHILDREN = (
+    "SELECT t.id FROM tasks t JOIN helper_requests h ON h.child_task_id = t.id"
+    " AND h.kind IN ('review', 'research', 'test') WHERE t.parent_id = ?"
+)
+
+
 def _with_helpers(
     core: Core, task_id: str, own: Mapping[str, Any] | None
 ) -> Mapping[str, Any] | None:
@@ -450,8 +459,7 @@ def _with_helpers(
     kids = core.conn.execute(
         "SELECT SUM(b.agent_seconds) AS agent_seconds, SUM(b.tokens) AS tokens,"
         " SUM(b.cost_usd) AS cost_usd, MIN(b.cost_complete) AS cost_complete"
-        " FROM task_budgets b JOIN tasks t ON t.id = b.task_id"
-        " WHERE t.parent_id = ?",
+        f" FROM task_budgets b WHERE b.task_id IN ({HELPER_CHILDREN})",  # R8
         (task_id,),
     ).fetchone()
     if kids["tokens"] is None:
@@ -499,7 +507,7 @@ def top_runs(core: Core, task_id: str, n: int = 3) -> list[dict[str, Any]]:
         " LEFT JOIN workflow_steps s ON s.id = r.step_id"
         " LEFT JOIN helper_requests hr ON hr.child_task_id = r.task_id"
         " WHERE (u.task_id = ? OR u.task_id IN"  # P2c Task 6: and its helpers
-        " (SELECT id FROM tasks WHERE parent_id = ?))"
+        f" ({HELPER_CHILDREN}))"  # P2c Task 5 fix round 1 (R8)
         " GROUP BY u.run_id"
         " ORDER BY tokens DESC, r.created_at, r.rowid LIMIT ?",
         (task_id, task_id, max(n, 0)),

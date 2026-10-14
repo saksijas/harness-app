@@ -23,7 +23,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -55,7 +56,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -90,7 +92,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -130,7 +133,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -162,7 +166,8 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -199,7 +204,8 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -350,7 +356,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -378,7 +385,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -413,7 +421,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -449,7 +458,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -481,7 +491,8 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -514,7 +525,8 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -821,7 +833,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -849,7 +862,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -884,7 +898,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -920,7 +935,8 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -952,7 +968,8 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",
@@ -985,7 +1002,8 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted"
               ]
             },
             "repo": "platform",

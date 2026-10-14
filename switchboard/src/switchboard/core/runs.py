@@ -1948,13 +1948,25 @@ class RunManager:
 
         await helper_start.recover_tests(self)
         # end P2c Task 4
-        marks = ",".join("?" * len(helper_store.TERMINAL_STATES))
+        # P2c Task 5 fix round 1: a helper draft of a refused request is
+        # cancelled (no orphan drafts).
+        from switchboard.helpers import proposals as helper_proposals
+
+        try:
+            await helper_proposals.cancel_orphans(self)
+        except Exception:
+            log.exception("cancelling orphan helper drafts failed")
+        # P2c Task 5: a proposal answers its parent at once, so a parent
+        # still waiting on one (the daemon died before telling it) hears it.
+        told = (*helper_store.TERMINAL_STATES, helper_store.PROPOSED)
+        marks = ",".join("?" * len(told))
         rows = self.core.conn.execute(
             "SELECT h.id FROM helper_requests h JOIN runs r ON r.id = h.parent_run_id"
             f" WHERE r.status = 'waiting' AND h.state IN ({marks})"
             " ORDER BY h.created_at, h.rowid",
-            helper_store.TERMINAL_STATES,
+            told,
         ).fetchall()
+        # end P2c Task 5
         for (helper_id,) in rows:
             row = helper_store.get(self.core.conn, helper_id)
             assert row is not None
