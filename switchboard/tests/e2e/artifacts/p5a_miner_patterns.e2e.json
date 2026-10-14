@@ -9,10 +9,10 @@
           "a3333333"
         ],
         "sessions": 3,
-        "shape": "cd <path> && git status --short \u2192 uv run pytest -q <path> -k <n> \u2192 git commit -m <str>",
-        "tokens": 11700,
+        "shape": "cd <path> && git status --short \u2192 uv run pytest -q <path> -k <n> \u2192 git commit -m <str> \u2192 git push origin main",
+        "tokens": 15600,
         "type": "repeated_sequence",
-        "usd": 0.0102
+        "usd": 0.0136
       },
       {
         "occurrences": 3,
@@ -33,22 +33,22 @@
           "c1111111"
         ],
         "sessions": 1,
-        "shape": "Bash: uv run pytest -q <path> -x --count <n>",
+        "shape": "Bash: uv run pytest -q <path> -x",
         "tokens": 3900,
         "type": "retry_loop",
         "usd": 0.0027
       },
       {
-        "occurrences": 3,
+        "occurrences": 4,
         "session_ids": [
           "d1111111",
           "d2222222"
         ],
         "sessions": 2,
         "shape": "Edit: edit_no_match",
-        "tokens": 3900,
+        "tokens": 5200,
         "type": "error_class",
-        "usd": 0.0027
+        "usd": 0.0036
       },
       {
         "occurrences": 16,
@@ -69,17 +69,40 @@
     "step": "2 shapes are normalized; near misses and old records stay out"
   },
   {
+    "step": "5 redirects and writing arguments are not read-only",
+    "verdicts": {
+      "cat <<'EOF' > f.py\nx = 1\nEOF": false,
+      "cat a.py 2>/dev/null": true,
+      "echo x | tee f": false,
+      "find . -exec rm {} +": false,
+      "find . -name '*.py'": true,
+      "find . -name '*.pyc' -delete": false,
+      "git branch -D old": false,
+      "git branch -a": true,
+      "git log --oneline -n 5": true,
+      "git log >> log.txt": false,
+      "git remote -v": true,
+      "git remote add up url": false,
+      "grep -rn x src 2>&1": true,
+      "ls -la src": true,
+      "ls > out.txt": false,
+      "sed -i s/a/b/ f.py": false,
+      "sed -n 1,20p a.py": true,
+      "sort -o out.txt in.txt": false
+    }
+  },
+  {
     "again": 0,
     "created": 5,
     "findings": [
       {
-        "est_usd_saved": 0.0102,
-        "evidence_json": "{\"occurrences\": 3, \"pattern\": \"repeated_sequence\", \"session_ids\": [\"a1111111\", \"a2222222\", \"a3333333\"], \"sessions\": 3, \"shape\": \"cd <path> && git status --short \\u2192 uv run pytest -q <path> -k <n> \\u2192 git commit -m <str>\", \"tokens\": 11700, \"usd\": 0.0102}",
+        "est_usd_saved": 0.0136,
+        "evidence_json": "{\"occurrences\": 3, \"pattern\": \"repeated_sequence\", \"session_ids\": [\"a1111111\", \"a2222222\", \"a3333333\"], \"sessions\": 3, \"shape\": \"cd <path> && git status --short \\u2192 uv run pytest -q <path> -k <n> \\u2192 git commit -m <str> \\u2192 git push origin main\", \"tokens\": 15600, \"usd\": 0.0136}",
         "kind": "idea",
         "source": "miner",
         "state": "new",
-        "summary": "cd <path> && git status --short \u2192 uv run pytest -q <path> -k <n> \u2192 git commit -m <str>",
-        "title": "The same 3 commands in a row in 3 sessions"
+        "summary": "cd <path> && git status --short \u2192 uv run pytest -q <path> -k <n> \u2192 git commit -m <str> \u2192 git push origin main",
+        "title": "The same 4 commands in a row in 3 sessions"
       },
       {
         "est_usd_saved": 0.0027,
@@ -92,21 +115,21 @@
       },
       {
         "est_usd_saved": 0.0027,
-        "evidence_json": "{\"occurrences\": 3, \"pattern\": \"retry_loop\", \"session_ids\": [\"c1111111\"], \"sessions\": 1, \"shape\": \"Bash: uv run pytest -q <path> -x --count <n>\", \"tokens\": 3900, \"usd\": 0.0027}",
+        "evidence_json": "{\"occurrences\": 3, \"pattern\": \"retry_loop\", \"session_ids\": [\"c1111111\"], \"sessions\": 1, \"shape\": \"Bash: uv run pytest -q <path> -x\", \"tokens\": 3900, \"usd\": 0.0027}",
         "kind": "idea",
         "source": "miner",
         "state": "new",
-        "summary": "Bash: uv run pytest -q <path> -x --count <n>",
+        "summary": "Bash: uv run pytest -q <path> -x",
         "title": "A failing step retried 3 times"
       },
       {
-        "est_usd_saved": 0.0027,
-        "evidence_json": "{\"occurrences\": 3, \"pattern\": \"error_class\", \"session_ids\": [\"d1111111\", \"d2222222\"], \"sessions\": 2, \"shape\": \"Edit: edit_no_match\", \"tokens\": 3900, \"usd\": 0.0027}",
+        "est_usd_saved": 0.0036,
+        "evidence_json": "{\"occurrences\": 4, \"pattern\": \"error_class\", \"session_ids\": [\"d1111111\", \"d2222222\"], \"sessions\": 2, \"shape\": \"Edit: edit_no_match\", \"tokens\": 5200, \"usd\": 0.0036}",
         "kind": "idea",
         "source": "miner",
         "state": "new",
         "summary": "Edit: edit_no_match",
-        "title": "3 failed steps of one kind in 2 sessions"
+        "title": "4 failed steps of one kind in 2 sessions"
       },
       {
         "est_usd_saved": 0.0135,
@@ -125,14 +148,14 @@
     "report": [
       "# Miner report 2026-10-05",
       "",
-      "Sessions read: 11. Tool calls: 68. Patterns: 5.",
+      "Sessions read: 11. Tool calls: 75. Patterns: 5.",
       "",
       "| pattern | sessions | occurrences | tokens | cost | shape |",
       "| --- | --- | --- | --- | --- | --- |",
-      "| repeated_sequence | 3 (a1111111, a2222222, a3333333) | 3 | 11700 | $0.0102 | `cd <path> && git status --short \u2192 uv run pytest -q <path> -k <n> \u2192 git commit -m <str>` |",
+      "| repeated_sequence | 3 (a1111111, a2222222, a3333333) | 3 | 15600 | $0.0136 | `cd <path> && git status --short \u2192 uv run pytest -q <path> -k <n> \u2192 git commit -m <str> \u2192 git push origin main` |",
       "| first_read | 3 (b1111111, b2222222, b3333333) | 3 | 3900 | $0.0027 | `~/Repos/app/.claude/worktrees/<worktree>/AGENTS.md` |",
-      "| retry_loop | 1 (c1111111) | 3 | 3900 | $0.0027 | `Bash: uv run pytest -q <path> -x --count <n>` |",
-      "| error_class | 2 (d1111111, d2222222) | 3 | 3900 | $0.0027 | `Edit: edit_no_match` |",
+      "| retry_loop | 1 (c1111111) | 3 | 3900 | $0.0027 | `Bash: uv run pytest -q <path> -x` |",
+      "| error_class | 2 (d1111111, d2222222) | 4 | 5200 | $0.0036 | `Edit: edit_no_match` |",
       "| readonly_run | 1 (e1111111) | 16 | 19500 | $0.0135 | `read-only: Grep, Read, git log` |"
     ],
     "step": "4 weekly report"

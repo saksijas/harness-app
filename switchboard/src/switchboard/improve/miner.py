@@ -63,22 +63,39 @@ _SECRET = re.compile(
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
     r"|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}|\bAKIA[0-9A-Z]{16}\b"
     r"|\bxox[abprs]-[A-Za-z0-9-]{10,}"
+    r"|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"  # a JWT
+    r"|\b(?:Bearer|Basic)\s+[^\s'\"]+"
 )
-# An unquoted argument this long, of letters and digits, is taken as a key.
-_LONG = re.compile(r"(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_+=-]{32,}")
+_EMAIL = re.compile(r"[\w.+-]+@[A-Za-z][\w-]*(?:\.[\w-]+)*")  # also user@host
+_OTHER_HOME = re.compile(r"/(?:Users|home)/[^/\s'\"]+")
+# An argument this long (letters and digits, or mixed with `_`/`-`) is a key.
+_LONG = re.compile(r"[A-Za-z0-9+=]{32,}|(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_+=-]{32,}")
+# The value after such a flag is a secret: `--token X`, `-p X`, `-u user:pw`.
+_SECRET_FLAG = re.compile(r"(?i)token|secret|pass|key|auth|cred|^-[pu]$")
+_ATTACHED = re.compile(r"^-([pu])(.+)$")  # `-pS3cr3t`
+# Files whose name alone is private: never a first_read candidate.
+_SENSITIVE = re.compile(
+    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws)/|(?:^|/)\.env[^/]*$|\.pem$|\.key$"
+    r"|(?:^|/)id_[^/]*$|(?:^|/)\.netrc$|(?:^|/)credentials[^/]*$",
+    re.I,
+)
 # Placeholders are private-use characters while normalizing, so `<`/`>` in
 # them never look like shell redirects.
-_P_STR, _P_PATH, _P_N, _P_SECRET = "", "", "", ""
+_P_STR, _P_PATH, _P_N, _P_SECRET = "\ue000", "\ue001", "\ue002", "\ue003"
+_P_EMAIL, _P_HOME = "\ue004", "\ue005"
 _PLACEHOLDERS = {_P_STR: "<str>", _P_PATH: "<path>", _P_N: "<n>",
-                 _P_SECRET: "<secret>"}  # fmt: skip
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?\n\2(?=\s|$)", re.S)
+                 _P_SECRET: "<secret>", _P_EMAIL: "<email>",
+                 _P_HOME: "<home>"}  # fmt: skip
+# A heredoc's body goes; the rest of its first line (a `> file`) stays.
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(?:.*?\n)?\2(?=\s|$)", re.S)
 _QUOTED = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'[^']*'")
 _OPS = re.compile(r"(\|\||&&|[|;])")
 _WRAPPER = re.compile(r"^(?:/bin/|/usr/bin/)?(?:ba|z)?sh\s+-l?c\s+")
 _ASSIGN = re.compile(r"^([A-Za-z_][\w.-]*)=(.+)$")
 _REDIRECT = re.compile(r"^(\d*[<>]+&?)(.+)$")
 _NUMBER = re.compile(r"(?<![A-Za-z])\d+(?![A-Za-z])")
-_HEX = re.compile(r"^(?=.*\d)[0-9a-f]{7,40}$")
+_HEX = re.compile(r"^(?=.*\d)[0-9a-f]{7,31}$")  # 32+ is a key (`_LONG`)
+_WRITE = re.compile(r"^\d*>>?(?!&)(.*)$")
 _FILE = re.compile(r"^[\w.-]*\.[A-Za-z][A-Za-z0-9]{0,4}$")
 _WORKTREE = re.compile(r"/\.claude/worktrees/[^/]+/")
 _EXIT = re.compile(r"\bexit code:?\s*(\d+)", re.I)
@@ -91,6 +108,14 @@ READ_COMMANDS = {
 }  # fmt: skip
 READ_GIT = {"status", "log", "diff", "show", "branch", "rev-parse", "ls-files",
             "blame", "remote", "describe", "shortlog"}  # fmt: skip
+GIT_LIST_FLAGS = {"-a", "-r", "-v", "-vv", "--list", "--show-current", "--all",
+                  "--remotes", "--verbose", "--no-color"}  # fmt: skip
+WRITE_ARGS = {  # arguments that make a read command write
+    "find": ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint",
+             "-fprintf", "-fls"),
+    "fd": ("-x", "--exec", "-X", "--exec-batch"),
+    "sort": ("-o", "--output"),
+}  # fmt: skip
 _TWO_WORD = {"git", "gh", "uv", "npm", "pnpm", "cargo", "docker", "go", "make",
              "npx", "yarn", "poetry", "kubectl", "brew", "pip"}  # fmt: skip
 
@@ -120,22 +145,32 @@ def _home_re() -> re.Pattern[str] | None:
 
 
 def scrub(text: str) -> str:
-    """Tokens out, `$HOME` to `~`: the first step of every shape."""
-    text = _SECRET.sub(_P_SECRET, text)
+    """The first step of every shape: tokens and emails out, `$HOME` to `~`,
+    any other user's home to `<home>`."""
+    text = _EMAIL.sub(_P_EMAIL, _SECRET.sub(_P_SECRET, text))
     home = _home_re()
-    return home.sub("~", text) if home else text
+    text = home.sub("~", text) if home else text
+    return _OTHER_HOME.sub(_P_HOME, text)
 
 
 def _finish(text: str) -> str:
+    text = scrub(text)  # again: a belt over every shape
     for p, name in _PLACEHOLDERS.items():
         text = text.replace(p, name)
-    text = redact(_SECRET.sub("<secret>", text))
+    text = redact(text)
     return text if len(text) <= SHAPE_MAX else text[: SHAPE_MAX - 1] + "…"
 
 
+def is_sensitive_path(path: str) -> bool:
+    return bool(_SENSITIVE.search(path))
+
+
 def path_shape(path: str) -> str:
-    """A file path as shown: tokens out, `~` for $HOME, one worktree name."""
-    return _finish(_WORKTREE.sub("/.claude/worktrees/<worktree>/", scrub(path)))
+    """A file path as shown: tokens out, `~` for $HOME, `<home>` for anyone
+    else's, one worktree name, key-like parts `<secret>`."""
+    text = _WORKTREE.sub("/.claude/worktrees/<worktree>/", scrub(path))
+    parts = [_P_SECRET if _LONG.fullmatch(x) else x for x in text.split("/")]
+    return _finish("/".join(parts))
 
 
 def _arg(token: str) -> str:
@@ -144,7 +179,10 @@ def _arg(token: str) -> str:
     if token.startswith("-"):
         name, eq, value = token.partition("=")
         if eq:
-            return f"{_NUMBER.sub(_P_N, name)}={_arg(value) if value else ''}"
+            return f"{_NUMBER.sub(_P_N, name)}={_P_STR if value else ''}"
+        m = _ATTACHED.match(token)
+        if m:
+            return f"-{m[1]}{_P_SECRET}"
         return _NUMBER.sub(_P_N, token)
     m = _REDIRECT.match(token)
     if m and not token.startswith(tuple(_PLACEHOLDERS)):
@@ -152,6 +190,8 @@ def _arg(token: str) -> str:
     m = _ASSIGN.match(token)
     if m:
         return f"{m[1]}={_P_STR}"
+    if token == "/dev/null":
+        return token
     if "/" in token or token.startswith("~") or token in (".", ".."):
         return _P_PATH
     if _HEX.match(token):
@@ -167,7 +207,7 @@ def _tokens(cmd: str) -> list[list[str]]:
     """The normalized segments of one shell command (operators kept as their
     own one-token segments)."""
     text = _WRAPPER.sub("", scrub(cmd).strip())
-    text = _HEREDOC.sub(f"<<{_P_STR}", text)
+    text = _HEREDOC.sub(lambda m: f"<<{_P_STR}{m[3]}", text)
     text = _QUOTED.sub(_P_STR, text)
     text = _OPS.sub(r" \1 ", text)
     segments: list[list[str]] = []
@@ -185,6 +225,15 @@ def _tokens(cmd: str) -> list[list[str]]:
             if "/" in tok and not tok.startswith(tuple(_PLACEHOLDERS)):
                 tok = tok.rstrip("/").rsplit("/", 1)[-1] or tok
             current.append(tok)
+            continue
+        prev = current[-1]
+        if (
+            prev.startswith("-")
+            and "=" not in prev
+            and _SECRET_FLAG.search(prev)
+            and not tok.startswith("-")
+        ):
+            current.append(_P_SECRET)
             continue
         current.append(_arg(tok))
     if current:
@@ -216,19 +265,42 @@ def _command_head(cmd: str) -> str:
     return ""
 
 
-def _read_only_command(cmd: str) -> bool:
+def _writes(seg: list[str]) -> bool:
+    """A redirect into anything but /dev/null."""
+    for i, t in enumerate(seg):
+        m = _WRITE.match(t)
+        if m:
+            target = m[1] or (seg[i + 1] if i + 1 < len(seg) else "")
+            if target != "/dev/null":
+                return True
+    return False
+
+
+def _write_args(name: str, seg: list[str]) -> bool:
+    """`find -delete`, `sort -o FILE` and the like."""
+    flags = WRITE_ARGS.get(name, ())
+    return any(t.startswith(flags) for t in seg[1:]) if flags else False
+
+
+def is_read_only_command(cmd: str) -> bool:
     segs = [s for s in _tokens(cmd) if s and s[0] not in ("&&", "||", "|", ";")]
     if not segs:
         return False
     for seg in segs:
         name, first = _command_name(seg)
+        if _writes(seg):
+            return False
         if name == "git":
             if first not in READ_GIT:
                 return False
+            if first in ("branch", "remote"):
+                extra = seg[seg.index(first) + 1 :]
+                if any(t not in GIT_LIST_FLAGS for t in extra):
+                    return False
         elif name == "sed":
             if "-i" in seg or not any(t == "-n" for t in seg):
                 return False
-        elif name not in READ_COMMANDS:
+        elif name not in READ_COMMANDS or _write_args(name, seg):
             return False
     return True
 
@@ -271,6 +343,7 @@ class _Call:
     cmd: str | None  # the raw shell command (never leaves this module)
     key: str  # redacted shape of the call: tool and normalized input
     turn: str
+    same: str = ""  # hash of tool and scrubbed, un-normalized input (retries)
     read: str | None = None  # the raw path it reads (never leaves this module)
     error: str | None = None  # error class when it failed
 
@@ -295,9 +368,11 @@ def _call_key(name: str, inp: dict[str, Any], cmd: str | None) -> str:
 
 def _new_call(name: str, inp: dict[str, Any], cmd: str | None, turn: str) -> _Call:
     if cmd is not None and cmd.strip().startswith("apply_patch"):
-        return _Call("apply_patch", None, "apply_patch", turn)
+        return _Call("apply_patch", None, "apply_patch", turn, same="apply_patch")
     shown = "Bash" if cmd is not None else name
-    return _Call(shown, cmd, _call_key(name, inp, cmd), turn,
+    raw = cmd if cmd is not None else json.dumps(inp, sort_keys=True, default=str)
+    same = hashlib.sha1(f"{shown}\0{scrub(raw)}".encode()).hexdigest()
+    return _Call(shown, cmd, _call_key(name, inp, cmd), turn, same=same,
                  read=_read_path(name, inp, cmd))  # fmt: skip
 
 
@@ -424,7 +499,7 @@ class Pattern:
     type: str
     shape: str  # redacted, at most 300 characters
     sessions: int = 0
-    session_ids: list[str] = field(default_factory=list)  # 8-character prefixes
+    session_ids: list[str] = field(default_factory=list)  # `sid_prefix` each
     occurrences: int = 0
     tokens: int = 0
     usd: float = 0.0
@@ -441,6 +516,11 @@ class MineReport:
     patterns: list[Pattern] = field(default_factory=list)
 
 
+def sid_prefix(sid: str) -> str:
+    """8 characters of a session id; a subagent's after its `agent-`."""
+    return sid.removeprefix("agent-")[:8]
+
+
 class _Acc:
     """Per (type, shape): the sessions, occurrences and turns seen."""
 
@@ -452,7 +532,7 @@ class _Acc:
     ) -> None:
         e = self.by.setdefault((ptype, shape), {"sessions": {}, "n": 0})
         e["n"] += n
-        turns = e["sessions"].setdefault(s.sid[:8], set())
+        turns = e["sessions"].setdefault(s.sid, set())  # the full id
         for c in calls:
             if c.turn in s.turns:
                 turns.add((s.sid, c.turn, s.turns[c.turn]))
@@ -464,25 +544,46 @@ class _Acc:
                 continue
             turns = set().union(*e["sessions"].values())
             out.append(Pattern(
-                ptype, shape, len(e["sessions"]), sorted(e["sessions"]), e["n"],
+                ptype, shape, len(e["sessions"]),
+                sorted(sid_prefix(sid) for sid in e["sessions"]), e["n"],
                 sum(t[2][0] for t in turns), sum(t[2][1] for t in turns),
             ))  # fmt: skip
         return out
 
 
-def _sequences(s: _Session, acc: _Acc) -> None:
-    bash = [c for c in s.calls if c.cmd is not None]
-    for i in range(len(bash) - SEQ_LEN + 1):
-        window = bash[i : i + SEQ_LEN]
-        keys = [c.key.removeprefix("Bash: ") for c in window]
-        if len(set(keys)) > 1:  # three identical commands are a retry
-            acc.add(s, "repeated_sequence", _finish(" → ".join(keys)), window)
+def _sequences(sessions: list[_Session], acc: _Acc) -> None:
+    """Windows of 3 Bash commands seen in 3+ sessions (3 identical commands
+    are a retry, not a sequence). Overlapping frequent windows with the same
+    sessions merge into one longer sequence."""
+    per = []
+    seen: dict[tuple[str, ...], set[str]] = {}
+    for s in sessions:
+        bash = [c for c in s.calls if c.cmd is not None]
+        keys = [c.key.removeprefix("Bash: ") for c in bash]
+        grams = [tuple(keys[i : i + SEQ_LEN]) for i in range(len(keys) - SEQ_LEN + 1)]
+        per.append((s, bash, keys, grams))
+        for g in grams:
+            if len(set(g)) > 1:
+                seen.setdefault(g, set()).add(s.sid)
+    frequent = {g: ss for g, ss in seen.items() if len(ss) >= MIN_SESSIONS}
+    for s, bash, keys, grams in per:
+        i = 0
+        while i < len(grams):
+            if grams[i] not in frequent:
+                i += 1
+                continue
+            j, sids = i, frequent[grams[i]]
+            while j + 1 < len(grams) and frequent.get(grams[j + 1]) == sids:
+                j += 1
+            shape = _finish(" → ".join(keys[i : j + SEQ_LEN]))
+            acc.add(s, "repeated_sequence", shape, bash[i : j + SEQ_LEN])
+            i = j + 1
 
 
 def _first_reads(s: _Session, acc: _Acc) -> None:
     seen: set[str] = set()
     for c in s.calls[:START_CALLS]:
-        if c.read:
+        if c.read and not is_sensitive_path(c.read):
             shape = path_shape(c.read)
             if shape not in seen:
                 seen.add(shape)
@@ -490,17 +591,17 @@ def _first_reads(s: _Session, acc: _Acc) -> None:
 
 
 def _failures(s: _Session, retries: _Acc, errors: _Acc) -> None:
-    failed: dict[str, list[_Call]] = {}
+    failed: dict[str, list[_Call]] = {}  # by the exact (scrubbed) call
     for c in s.calls:
         if c.error is None or c.error in NOT_WASTE:
             continue
-        failed.setdefault(c.key, []).append(c)
+        failed.setdefault(c.same, []).append(c)
         head = _command_head(c.cmd) if c.cmd is not None else ""
         tool = f"{c.name} {head}" if head else c.name
         errors.add(s, "error_class", _finish(f"{tool}: {c.error}"), [c])
-    for key, calls in failed.items():
+    for calls in failed.values():
         if len(calls) >= RETRIES:  # one occurrence per failed call
-            retries.add(s, "retry_loop", key, calls, n=len(calls))
+            retries.add(s, "retry_loop", calls[0].key, calls, n=len(calls))
 
 
 def _label(c: _Call) -> str:
@@ -522,7 +623,7 @@ def _readonly_runs(s: _Session, acc: _Acc) -> None:
         run.clear()
 
     for c in s.calls:
-        ro = c.name in READ_TOOLS or (c.cmd is not None and _read_only_command(c.cmd))
+        ro = c.name in READ_TOOLS or (c.cmd is not None and is_read_only_command(c.cmd))
         if ro:
             run.append(c)
         else:
@@ -543,6 +644,7 @@ def mine(roots: list[Path], *, since: datetime, prices: Prices) -> MineReport:
     type (in `PATTERN_TYPES` order), then cost."""
     report = MineReport()
     acc = _Acc()
+    read: list[_Session] = []
     for root in sorted(roots):
         for path in sorted(root.rglob("*.jsonl")):
             try:
@@ -555,10 +657,11 @@ def mine(roots: list[Path], *, since: datetime, prices: Prices) -> MineReport:
                 continue
             report.sessions += 1
             report.calls += len(s.calls)
-            _sequences(s, acc)
+            read.append(s)
             _first_reads(s, acc)
             _failures(s, acc, acc)
             _readonly_runs(s, acc)
+    _sequences(read, acc)
     by_type: dict[str, list[Pattern]] = {t: [] for t in PATTERN_TYPES}
     for p in acc.patterns(_keep):
         by_type[p.type].append(p)
@@ -580,7 +683,8 @@ TITLES = {
 
 
 def title_of(p: Pattern) -> str:
-    return TITLES[p.type].format(k=SEQ_LEN, s=p.sessions, o=p.occurrences)
+    k = p.shape.count(" → ") + 1
+    return TITLES[p.type].format(k=k, s=p.sessions, o=p.occurrences)
 
 
 def evidence_of(p: Pattern) -> dict[str, Any]:
