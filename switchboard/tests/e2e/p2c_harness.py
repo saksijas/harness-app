@@ -127,6 +127,9 @@ class HelperWorld(M4RWorld):
                 await rt.say(spec.run_id, text)
                 await rt.callbacks.turn_finished(spec.run_id, text)
 
+            if getattr(self, "finish_inside_start", False):
+                await finish()  # Fix round 1: the turn ends inside `start`
+                return
             task = asyncio.get_running_loop().create_task(finish())
             self.__dict__.setdefault("finishing", set()).add(task)
 

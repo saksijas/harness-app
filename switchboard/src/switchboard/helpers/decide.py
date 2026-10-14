@@ -27,6 +27,7 @@ HELPERS_UNAVAILABLE = "helpers are not available yet"
 REFUSALS = {
     "disabled": "Helpers are turned off; continue without one.",
     "nested": "A helper cannot request helpers; continue without one.",
+    "no_parent": "Core cannot find the task that asked; continue without a helper.",
     "limit": (
         "Helper limit reached for this task (a few helpers in all, one at a"
         " time); continue without one."
@@ -38,6 +39,7 @@ REFUSALS = {
     "no_capacity": "No helper capacity now; continue without it.",
     "start_failed": "The helper could not be started; continue without it.",
     "parent_stopped": "Your run was stopped, so its helper was ended.",
+    "parent_failed": "Your run failed, so its helper was ended.",
     "unavailable": HELPERS_UNAVAILABLE,
     "interrupted": "",  # per kind, below
 }
@@ -57,7 +59,9 @@ def _refusal(
     parent = core.conn.execute(
         "SELECT parent_id FROM tasks WHERE id = ?", (row.parent_task_id,)
     ).fetchone()
-    if parent is None or parent["parent_id"] is not None:
+    if parent is None:
+        return "no_parent"
+    if parent["parent_id"] is not None:
         return "nested"
     # The row itself is already written: count the others.
     others = store.total_count(core.conn, row.parent_task_id) - 1
@@ -110,7 +114,7 @@ def outcome_text(row: HelperRow, settings: HelperSettings) -> str:
         )
     if row.state == "refused" and row.reason in REFUSALS:
         return REFUSALS[row.reason]
-    if row.reason == "parent_stopped":
-        return REFUSALS["parent_stopped"]
+    if row.reason in ("parent_stopped", "parent_failed"):
+        return REFUSALS[row.reason]
     reason = f" ({row.reason})" if row.reason else ""
     return f"Helper {row.kind} ended {row.state}{reason}; continue without it."

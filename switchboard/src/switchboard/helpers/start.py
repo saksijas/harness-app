@@ -105,15 +105,28 @@ def _branch_commits(
 
 async def dispatch(manager: Any, helper_id: str) -> None:
     """A new request: Core decides, then starts it or answers the parent."""
+    try:
+        await _dispatch(manager, helper_id)
+    except Exception:
+        # Fix round 1: nothing may leave the parent waiting on a request.
+        log.exception("dispatching helper %s failed", helper_id)
+        try:
+            if not await end(manager, helper_id, "refused", reason="start_failed"):
+                await _tell(manager, helper_id)  # it ended before the error
+        except Exception:
+            log.exception("answering helper %s failed", helper_id)
+
+
+async def _dispatch(manager: Any, helper_id: str) -> None:
     core: Core = manager.core
     row = store.get(core.conn, helper_id)
     assert row is not None
-    _, has_commit = await parent_head(manager, row)
+    head, has_commit = await parent_head(manager, row)
     verdict = helper_decide.decide(
         core, row, manager.config.settings.helpers, has_commit=has_commit
     )
     if verdict == "start" and row.kind in PERSONAS:
-        await start_helper(core, manager.workflow_guard or manager, row)
+        await start_helper(core, manager.workflow_guard or manager, row, head=head)
         return
     if verdict != "refuse":
         # `test` (Task 4) and `implement` proposals (Task 5) are not built yet.
@@ -124,12 +137,16 @@ async def dispatch(manager: Any, helper_id: str) -> None:
     await _tell(manager, helper_id)
 
 
-async def start_helper(core: Core, engine: Any, row: HelperRow) -> None:
+async def start_helper(
+    core: Core, engine: Any, row: HelperRow, *, head: str | None = None
+) -> None:
     """Create the child task and start its run (see the module docstring).
     The row must be `requested`; a row that ended meanwhile (its parent
-    stopped) starts nothing."""
+    stopped) starts nothing. `head`: the commit `dispatch` already read
+    (None: read it now)."""
     manager = _manager(engine)
-    head, _ = await parent_head(manager, row)
+    if head is None:
+        head, _ = await parent_head(manager, row)
     persona = _persona(core, row.kind)
     if head is None or persona is None:
         reason = "no_commit" if head is None else "unavailable"
@@ -194,14 +211,7 @@ async def try_start(manager: Any, helper_id: str) -> None:
     """Start the child run of a `waiting_capacity` request: `running` when it
     started; still `waiting_capacity` with no capacity; refused
     `start_failed` when it cannot start at all."""
-    from switchboard.core import persona_resolve
-    from switchboard.core.runs import (
-        RuntimeUnavailable,
-        StartWaiting,
-        StepLaunch,
-        WorkspaceBusy,
-    )
-    from switchboard.core.service import TaskClosedError
+    from switchboard.core.runs import StartWaiting, StepLaunch
 
     core: Core = manager.core
     row = store.get(core.conn, helper_id)
@@ -222,16 +232,8 @@ async def try_start(manager: Any, helper_id: str) -> None:
             helper=True,
         )
         out = await manager._start(child.id, launch=launch)
-    except (
-        worktrees.WorktreeError,
-        persona_resolve.PersonaMismatch,
-        RuntimeUnavailable,
-        WorkspaceBusy,
-        TaskClosedError,
-        KeyError,
-        ValueError,
-    ) as exc:
-        log.warning("helper %s could not start: %s", helper_id, exc)
+    except Exception as exc:  # fix round 1: whatever it is, the parent hears
+        log.warning("helper %s could not start: %r", helper_id, exc)
         await end(manager, helper_id, "refused", reason="start_failed")
         return
     finally:
@@ -244,7 +246,13 @@ async def try_start(manager: Any, helper_id: str) -> None:
     with core.tx() as conn:
         moved = store.set_state_tx(conn, helper_id, "running", now=core.clock())
     if not moved:  # ended while the run started (its parent stopped)
+        if core.get_run(out.id).status not in ("done", "stopped"):
+            await manager.stop(out.id)
         await _close_child(manager, child.id, "cancelled")
+        return
+    # Fix round 1: the child's turn ended before the move (its result kept).
+    if (early := manager._helper_early.pop(out.id, None)) is not None:
+        await child_finished(manager, out.id, early)
 
 
 async def _checkout(manager: Any, row: HelperRow, child: Task) -> Path:
@@ -361,6 +369,10 @@ def child_row(core: Core, run_id: str) -> HelperRow | None:
 async def child_finished(manager: Any, run_id: str, summary: str) -> None:
     """The child's turn ended: its final message is the result."""
     row = child_row(manager.core, run_id)
+    if row is not None and row.state == "waiting_capacity":
+        # Fix round 1: still starting; `try_start` finishes it after the move.
+        manager._helper_early[run_id] = summary
+        return
     if row is None or row.state != "running":
         return
     cap = manager.config.settings.helpers.result_cap_chars
@@ -380,21 +392,33 @@ async def after_stop(manager: Any, run_id: str) -> None:
     """A run stopped: as a parent, its open requests end (`parent_stopped`);
     as a helper child stopped by someone else, its request fails."""
     core: Core = manager.core
-    marks = ",".join("?" * len(store.OPEN_STATES))
-    mine = core.conn.execute(
-        f"SELECT id, state FROM helper_requests WHERE parent_run_id = ?"
-        f" AND state IN ({marks}) ORDER BY created_at, rowid",
-        (run_id, *store.OPEN_STATES),
-    ).fetchall()
-    for helper_id, state in mine:
-        ended = "failed" if state == "running" else "refused"
-        await end(manager, helper_id, ended, reason="parent_stopped")
+    await end_parent_requests(manager, run_id, "parent_stopped")
     row = child_row(core, run_id)
     if row is not None and row.state == "running":
         await end(manager, row.id, "failed", reason="stopped")
 
 
 # --- the tick ----------------------------------------------------------------------
+
+
+def open_requests_of(core: Core, run_id: str) -> list[tuple[str, str]]:
+    """(id, state) of the open requests this run made, oldest first."""
+    marks = ",".join("?" * len(store.OPEN_STATES))
+    rows = core.conn.execute(
+        f"SELECT id, state FROM helper_requests WHERE parent_run_id = ?"
+        f" AND state IN ({marks}) ORDER BY created_at, rowid",
+        (run_id, *store.OPEN_STATES),
+    ).fetchall()
+    return [(r[0], r[1]) for r in rows]
+
+
+async def end_parent_requests(manager: Any, run_id: str, reason: str) -> None:
+    """The parent run stopped or failed: each open request it made ends
+    (`failed` when its helper ran, else `refused`) with `reason`, its child
+    task closed."""
+    for helper_id, state in open_requests_of(manager.core, run_id):
+        ended = "failed" if state == "running" else "refused"
+        await end(manager, helper_id, ended, reason=reason)
 
 
 def _age(core: Core, row: HelperRow) -> timedelta:

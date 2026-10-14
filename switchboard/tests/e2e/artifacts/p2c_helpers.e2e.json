@@ -1,5 +1,40 @@
 {
   "worlds": {
+    "failures": [
+      {
+        "answer": "The helper could not be started; continue without it.",
+        "step": "A dispatch fails: refused start_failed"
+      },
+      {
+        "answer": "Helper research ended failed (crash); continue without it.",
+        "questions": 0,
+        "step": "B the child fails: the request fails, no question"
+      },
+      {
+        "row": {
+          "kind": "review",
+          "reason": null,
+          "state": "done"
+        },
+        "step": "C a tick retry starts the child"
+      },
+      {
+        "row": {
+          "kind": "research",
+          "reason": null,
+          "state": "done"
+        },
+        "step": "D a turn that ends before running still reports"
+      },
+      {
+        "row": {
+          "kind": "review",
+          "reason": "parent_failed",
+          "state": "failed"
+        },
+        "step": "E the parent fails: its helper ends"
+      }
+    ],
     "fenced": [
       {
         "end_markers": 1,
@@ -52,7 +87,10 @@
         "capability": "read_only",
         "checkout_at_parent_head": true,
         "detached": true,
-        "git_push": "ask",
+        "git_log": "allow",
+        "git_push": "deny",
+        "git_remote_add": "deny",
+        "git_update_ref": "deny",
         "helper_tool": false,
         "routine_tool": false,
         "step": "the child: read-only profile, no worker tools, a detached checkout",
@@ -66,11 +104,10 @@
           "KillShell",
           "TodoWrite",
           "Skill",
-          "AskUserQuestion",
-          "Edit",
-          "Write"
+          "AskUserQuestion"
         ],
-        "write_product_file": "deny"
+        "write_product_file": "deny",
+        "write_switchboard_dir": "deny"
       },
       {
         "checkout_removed": true,

@@ -59,6 +59,7 @@ from switchboard.runtimes.base import (
     WorkerRuntime,
 )
 from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
+from switchboard.runtimes.tool_profiles import HELPER_TOOLS  # P2c Task 3
 from switchboard.steps import plan_items  # repolish Task 9
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
@@ -373,6 +374,9 @@ class RunManager:
         # background helper work when no delivery engine runs it.
         self._helper_starting: set[str] = set()
         self._helper_tasks: set[asyncio.Task[Any]] = set()
+        # Fix round 1: a child turn that ended before its request was
+        # `running` (its final text, by run id), finished after the move.
+        self._helper_early: dict[str, str] = {}
         # end P2c Task 3
         # M3c Task 4: probes a rate-limited account (auth vs limit, and for
         # Codex the exhausted window's reset time); None: text only.
@@ -565,6 +569,7 @@ class RunManager:
 
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
+        helper = self._is_helper_child(task)  # P2c Task 3 fix round 1
         snap = self._snapshot(run)
         account = next(
             (a for a in self.config.accounts if a.alias == run.account), None
@@ -601,7 +606,10 @@ class RunManager:
                 )
             ),
             # end P1 Task 1
-            tools=snap.tools,  # M4S Task 5
+            # M4S Task 5; P2c Task 3 fix round 1 (ruling R5): a helper child
+            # gets no write tool at all.
+            tools=HELPER_TOOLS if helper else snap.tools,
+            helper=helper,  # P2c Task 3 fix round 1
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies
             # to the next start or resume); none while MCP is off.
@@ -1953,6 +1961,19 @@ class RunManager:
     # end P2c Task 2
 
     # P2c Task 3: slot lending (H6), background work, the tick.
+    def _is_helper_child(self, task: Any) -> bool:
+        """The task is a read-only helper's child task (a `review`,
+        `research` or `test` request's); an `implement` proposal's child is
+        an ordinary task (Task 5)."""
+        if task.parent_id is None:
+            return False
+        row = self.core.conn.execute(
+            "SELECT 1 FROM helper_requests WHERE child_task_id = ?"
+            " AND kind IN ('review', 'research', 'test')",
+            (task.id,),
+        ).fetchone()
+        return row is not None
+
     def _lent_slots(self) -> int:
         """Run slots lent by waiting parents: a run `waiting` on its own open
         helper request does not count toward max_concurrent_runs."""
@@ -2070,6 +2091,11 @@ class RunManager:
         if helper_start.child_row(self.core, run_id) is not None:
             self._spawn_helper(helper_start.child_failed(self, run_id, error_kind))
             return
+        # Fix round 1: a failed parent ends its open requests too.
+        if helper_start.open_requests_of(self.core, run_id):
+            self._spawn_helper(
+                helper_start.end_parent_requests(self, run_id, "parent_failed")
+            )
         # end P2c Task 3
         body: dict[str, Any] = {
             "error_kind": error_kind,

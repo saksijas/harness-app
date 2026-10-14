@@ -1225,6 +1225,12 @@ class CodexRuntime:
 
     async def _decide(self, session: _Session, auto: bool, body: dict[str, Any]) -> str:
         """accept / decline / cancel for a command or file-change approval."""
+        # P2c Task 3 fix round 1 (ruling R5): a helper writes nothing (not
+        # even an artifact file Codex would auto-accept), and its approvals
+        # are never the operator's to give.
+        if session.spec.helper:
+            return "decline"
+        # end P2c Task 3
         if auto:
             return "accept"
         answer = await self._ask(session, "permission", body)

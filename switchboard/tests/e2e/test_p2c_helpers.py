@@ -475,17 +475,26 @@ def test_helper_is_read_only(tmp_path, monkeypatch):
         row = _row(w)
         spec = _child_spec(w, row)
         cwd = Path(spec.cwd)
-        assert spec.tools == profile_for("read_only")
-        assert spec.capability == "read_only"
-        assert (spec.helper_tool, spec.routine_tool) == (False, False)
-        write = policy.decide(
-            "Write", {"file_path": str(cwd / "core/queue.py"), "content": "x"},
-            cwd, (), spec.capability,
-        )  # fmt: skip
-        push = policy.decide(
-            "Bash", {"command": "git push origin HEAD"}, cwd, (), spec.capability
+        # Fix round 1 (ruling R5): no write tool at all, every write denied.
+        assert spec.tools == tuple(
+            t for t in profile_for("read_only") if t not in ("Edit", "Write")
         )
-        assert write.kind == "deny" and push.kind != "allow"
+        assert spec.helper is True and spec.capability == "read_only"
+        assert (spec.helper_tool, spec.routine_tool) == (False, False)
+
+        def decide(tool: str, body: dict) -> str:
+            return policy.decide(
+                tool, body, cwd, (), spec.capability, helper=spec.helper
+            ).kind
+
+        write = decide("Write", {"file_path": str(cwd / "core/queue.py")})
+        artifact = decide("Write", {"file_path": str(cwd / ".switchboard/x.md")})
+        push = decide("Bash", {"command": "git push origin HEAD"})
+        update_ref = decide("Bash", {"command": "git update-ref refs/heads/x HEAD"})
+        remote = decide("Bash", {"command": "git remote add x https://e.com/x"})
+        read = decide("Bash", {"command": "git log --oneline -3"})
+        assert (write, artifact, push, update_ref, remote) == ("deny",) * 5
+        assert read == "allow"
         repo = w.config.repo("app")
         assert gitops.head_branch(repo, cwd) is None  # detached
         assert git("rev-parse", "HEAD", cwd=cwd) == sha
@@ -496,8 +505,12 @@ def test_helper_is_read_only(tmp_path, monkeypatch):
             capability=spec.capability,
             helper_tool=spec.helper_tool,
             routine_tool=spec.routine_tool,
-            write_product_file=write.kind,
-            git_push=push.kind,
+            write_product_file=write,
+            write_switchboard_dir=artifact,
+            git_push=push,
+            git_update_ref=update_ref,
+            git_remote_add=remote,
+            git_log=read,
             detached=True,
             checkout_at_parent_head=True,
         )
@@ -560,3 +573,90 @@ def test_result_is_fenced(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "fenced")
+
+
+# --- 8. failures: dispatch, the child, the parent; a retry that starts ---
+
+
+def test_helper_failures(tmp_path, monkeypatch):
+    from switchboard.helpers import start as helper_start
+
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.edit_settings(helpers={"max_per_task": 10})  # five requests below
+    w.start()
+    try:
+        run = _plain_run(w, "Unlucky parent")
+        rid = run["id"]
+        _commit(w, run)
+
+        # A: dispatch raises after the decision: the parent is answered.
+        real = helper_start.start_helper
+
+        async def boom(*a, **k):
+            raise RuntimeError("injected")
+
+        monkeypatch.setattr(helper_start, "start_helper", boom)
+        answer = w.request(rid, "review", "explode")
+        monkeypatch.setattr(helper_start, "start_helper", real)
+        assert answer == helper_decide.REFUSALS["start_failed"]
+        assert _shape(_row(w)) == {
+            "kind": "review",
+            "state": "refused",
+            "reason": "start_failed",
+        }
+        assert w.call(w.core.get_run, rid).status == "running"
+        w.record("A dispatch fails: refused start_failed", answer=answer)
+
+        # B: the child's run fails: its request fails, no operator question.
+        call = w.request_task(rid, "research", "fail please")
+        w.wait(lambda: _row(w)["state"] == "running", "the helper at work")
+        child = _child_run(w, _row(w))
+        w.call(w.manager.failed, child["id"], "crash", "the CLI died")
+        w.wait(lambda: w.call(call.done), "the failure answer")
+        answer_b = w.call(call.result)
+        assert answer_b == "Helper research ended failed (crash); continue without it."
+        assert w.questions_for(child["task_id"]) == []
+        assert _task(w, child["task_id"])["status"] == "cancelled"
+        assert w.call(w.core.get_run, rid).status == "running"
+        w.record(
+            "B the child fails: the request fails, no question",
+            answer=answer_b,
+            questions=0,
+        )
+
+        # C: a retry on tick starts the child once capacity is back.
+        until = w.clock() + timedelta(minutes=3)
+        for alias in ("claude-a", "claude-b"):
+            w.call(st.set_typed_cooldown, w.core, alias, until, "session", "hit")
+        w.script_helper("review", "after the wait")
+        call = w.request_task(rid, "review", "when you can")
+        w.wait(lambda: _row(w)["state"] == "waiting_capacity", "the wait")
+        w.tick(minutes=1)
+        assert _row(w)["state"] == "waiting_capacity"
+        w.tick(minutes=3)
+        w.wait(lambda: w.call(call.done), "the result after the wait")
+        assert "after the wait" in w.call(call.result)
+        assert _row(w)["state"] == "done"
+        w.record("C a tick retry starts the child", row=_shape(_row(w)))
+
+        # D: the turn ends inside the start (before the row is running).
+        w.finish_inside_start = True
+        w.script_helper("research", "very quick")
+        answer_d = w.request(rid, "research", "be quick")
+        w.finish_inside_start = False
+        assert "very quick" in answer_d and _row(w)["state"] == "done"
+        w.record("D a turn that ends before running still reports", row=_shape(_row(w)))
+
+        # E: the parent fails (not stopped): its open request ends.
+        call = w.request_task(rid, "review", "the parent dies")
+        w.wait(lambda: _row(w)["state"] == "running", "the last helper")
+        w.call(w.manager.failed, rid, "crash", "the parent died")
+        w.wait(lambda: _row(w)["state"] == "failed", "the request ended")
+        row = _row(w)
+        assert row["reason"] == "parent_failed"
+        w.wait(lambda: _child_run(w, row)["status"] == "stopped", "the child stopped")
+        assert _task(w, row["child_task_id"])["status"] == "cancelled"
+        w.record("E the parent fails: its helper ends", row=_shape(row))
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "failures")

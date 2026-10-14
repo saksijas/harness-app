@@ -210,6 +210,12 @@ _GLOB = set("*?[{")  # unquoted, these can expand to `..` (`cat .*/x`)
 _PLAIN = set(string.ascii_letters + string.digits + "._/:@%+,=- ")
 _UNSAFE_QUOTED = set("$`()!\\")
 DENY_WEB = "web tools are off for Switchboard workers (M4S)"  # M4S Task 5
+# P2c Task 3 fix round 1 (ruling R5)
+DENY_HELPER_EDIT = "this is a helper agent: it writes no files; answer in your message"
+DENY_HELPER_BASH = (
+    "this is a helper agent: only read-only commands run; this one may write"
+)
+# end P2c Task 3
 DENY_EDIT = (
     "this is a read-only role: it may only write files under "
     f"{ARTIFACTS_DIR}/ in the worktree"
@@ -557,6 +563,7 @@ def decide(
     allow_git: bool = True,
     worker_tool: bool = False,  # M4 Task 13a
     helper_tool: bool = False,  # P2c Task 2
+    helper: bool = False,  # P2c Task 3 fix round 1 (ruling R5)
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
 ) -> Decision:
@@ -568,7 +575,9 @@ def decide(
     command is auto-allowed. `worker_tool=True`: the run was given
     Switchboard's own `ask_orchestrator` server (RunSpec.routine_tool).
     `helper_tool=True` (P2c Task 2): it was given `request_agent` on that
-    server (RunSpec.helper_tool).
+    server (RunSpec.helper_tool). `helper=True` (P2c Task 3, ruling R5):
+    the run is a helper child (RunSpec.helper): every edit and every command
+    `_readonly_bash` does not allow is denied, never asked.
     `granted` (yolo mode): the run's permission grants, asked with the
     request kind of an `ask` (`request_kind`); a grant id turns it into an
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
@@ -579,6 +588,7 @@ def decide(
         tool_name, tool_input, cwd, commands, capability,
         allow_git=allow_git, worker_tool=worker_tool,
         helper_tool=helper_tool,  # P2c Task 2
+        helper=helper,  # P2c Task 3 fix round 1
     )  # fmt: skip
     if granted is None or d.kind != "ask":
         return d
@@ -605,6 +615,7 @@ def _decide(
     allow_git: bool,
     worker_tool: bool,
     helper_tool: bool = False,  # P2c Task 2
+    helper: bool = False,  # P2c Task 3 fix round 1
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
@@ -639,6 +650,18 @@ def _decide(
         return Decision("allow") if ok else Decision("ask")
     if not isinstance(tool_input, dict):
         tool_input = {}
+    # P2c Task 3 fix round 1 (ruling R5): a helper never writes. A deny, not
+    # an ask: no operator tap and no grant can turn it into a write.
+    if helper and tool_name in EDIT_TOOLS:
+        return Decision("deny", DENY_HELPER_EDIT)
+    if helper and tool_name == "Bash":
+        command = tool_input.get("command")
+        if isinstance(command, str) and _readonly_bash(
+            command.strip(), cwd, allow_git=allow_git
+        ):
+            return Decision("allow")
+        return Decision("deny", DENY_HELPER_BASH)
+    # end P2c Task 3
     if capability == "build":
         ok = is_auto_allowed(tool_name, tool_input, cwd, commands)
         return Decision("allow") if ok else Decision("ask")
