@@ -3045,3 +3045,27 @@ label.preset-choice { display: block; padding-block: 11px; }
   padding-bottom: var(--s2); z-index: var(--z-tabbar); }
 .task-page.with-bar { padding-bottom: 72px; }
 /* end P2e Task 4 */
+
+/* P2e Task 6: the decision dock above the composer or steer box */
+.decision-dock {
+  width: calc(100% - 2 * var(--s3));
+  max-width: 780px;
+  margin-inline: auto;
+  margin-bottom: var(--s2);
+  padding: var(--s2);
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  max-height: 45vh;
+  overflow-y: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  min-width: 0;
+}
+.dock-count { margin: 0 0 var(--s2); font-weight: 600; }
+.dock-gone { margin: 0; color: var(--text-2); }
+.dock-note { margin: 0; }
+.decision-dock .action-card { border: 0; padding: 0; background: transparent; }
+.run .decision-dock { width: 100%; }
+/* end P2e Task 6 */

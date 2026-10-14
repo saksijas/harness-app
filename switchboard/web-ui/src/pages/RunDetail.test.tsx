@@ -689,3 +689,37 @@ test("the task id is never shown as the title while the task loads", async () =>
   expect(document.querySelector(".run-title")?.textContent).not.toContain("t_1");
 });
 // end repolish final fix
+
+// P2e Task 6: the run's oldest open question docks above the steer box.
+// Failure modes written first: the newest question docks; the counter is
+// missing or wrong; a gone run still shows dead Allow buttons.
+test("the oldest open question docks above the steer box with a counter", async () => {
+  api({
+    "GET /api/inbox": () =>
+      json({
+        questions: [
+          question({ id: "q_new", run_id: "r_1", created_at: "2026-10-07T14:09:00+00:00" }),
+          question({ id: "q_old", run_id: "r_1", created_at: "2026-10-07T14:01:00+00:00" }),
+        ],
+        runs: [],
+      }),
+  });
+  open();
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  expect(within(dock).getByTestId("dock-count")).toHaveTextContent("1 of 2");
+  expect(dock.querySelector('[data-question-id="q_old"]')).not.toBeNull();
+  expect(dock.querySelector('[data-question-id="q_new"]')).toBeNull();
+  const box = screen.getByLabelText("Message to the agent");
+  expect(dock.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("a question of a run that is gone says so, with no buttons", async () => {
+  api({
+    "GET /api/runs/r_1": () => json({ ...run({ status: "stopped" }), events: [] }),
+    "GET /api/inbox": () => json({ questions: [question({ run_id: "r_1" })], runs: [] }),
+  });
+  open();
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  expect(dock).toHaveTextContent(/no longer be answered/);
+  expect(within(dock).queryByRole("button")).toBeNull();
+});

@@ -10,7 +10,7 @@ import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
 // repolish final fix
 const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
 // end repolish final fix
-import { ActionCard, MAX_CHOICES, resolvedText } from "./ActionCard"; // repolish Task 19
+import { DecisionCard, MAX_CHOICES, resolvedText } from "./DecisionCard"; // repolish Task 19
 // M4R Task 13
 import {
   CAP_KINDS,
@@ -127,6 +127,7 @@ export function useAnswer(questionId: string, onError?: (error: Error) => void) 
     // Success or a 409 (answered elsewhere): refetch, so the card shows who answered.
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.inbox });
+      void client.invalidateQueries({ queryKey: keys.approvals }); // P2e Task 6: the dock moves on at once
       void client.invalidateQueries({ queryKey: keys.overview });
       void client.invalidateQueries({ queryKey: keys.question(questionId) });
     },
@@ -1164,6 +1165,12 @@ function ChatQuestionBody({ question }: { question: Question }) {
   );
 }
 
+/** A workflow's plan gate (an approval question whose gate is "plan"). */
+function isPlanGate(q: Question): boolean {
+  const body = (q.body ?? {}) as Record<string, unknown>;
+  return !q.run_id && Boolean(q.workflow_id) && q.kind === "approval" && body.gate === "plan";
+}
+
 export function ChatQuestionCard({ question }: { question: Question }) {
   const answer = useAnswer(question.id);
   const pending = question.status === "pending";
@@ -1187,8 +1194,8 @@ export function ChatQuestionCard({ question }: { question: Question }) {
   return (
     <div className="question-wrap" data-question-id={question.id}>
       {ask.dialog}
-      <ActionCard
-        kind="question"
+      <DecisionCard
+        kind={isPlanGate(question) ? "plan_gate" : "question"} // P2e Task 6
         avatar={{ role: null, status: pending ? "needs_you" : "done" }}
         title={title}
         body={<ChatQuestionBody question={question} />}
