@@ -52,7 +52,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 | --- | --- | --- |
 | 0 | Operator runs live checklists | none (checklists live in the execution records) |
 | 1 | Tasks 1–10 below | **this file** |
-| 2 | 2a: P2.1–P2.4 · 2b: P2.5 (010) · P2.6 moves to phase 4 | 2a: [PR watcher plan](2026-10-13-switchboard-p2-pr-watcher.md); 2b: to write |
+| 2 | 2a: P2.1–P2.4 (built, Phase 2a PR) · 2b: P2.5 (010) · P2.6 moves to phase 4 | 2a: [PR watcher plan](2026-10-13-switchboard-p2-pr-watcher.md), built (Phase 2a PR; [execution record](2026-10-13-switchboard-p2-execution.md)); 2b: to write |
 | 3 | P3.1–P3.5 | written when phase 2 ships |
 | 4 | P4.1–P4.7 | written when phase 3 ships |
 | 5 | P5.1–P5.7 | written when phase 4 ships |
