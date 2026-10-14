@@ -186,6 +186,12 @@ function healthAccounts() {
   return {
     max_concurrent_runs: 3,
     active_runs: 0,
+    // P2e Task 7: the one capacity view, one row per account
+    capacity: [
+      { alias: "claude-a", runtime: "claude", state: "ready", cooldown_until: null, usage_age_s: 0,
+        windows: [{ kind: "weekly", used_percent: 41, resets_at: null, age_s: 0 },
+                  { kind: "session", used_percent: 12, resets_at: null, age_s: 0 }] },
+    ],
     accounts: [
       { alias: "claude-a", provider: "claude", max_runs: 1, cooldown_until: null, usable: true,
         active_runs: 0, status: "ready", fix: null, health: "ok", health_detail: "logged in",
@@ -227,8 +233,8 @@ test("shows health status, usage and a fix line with Check now, and keeps old pa
   });
   const { container } = renderPage(<Settings />, { path: "/settings", route: "/settings" });
   await screen.findByRole("region", { name: "claude-a" });
-  expect(within(row("claude-a")).getByText("41% of weekly limit used")).toBeInTheDocument();
-  expect(within(row("claude-a")).getByText("12% of session limit used")).toBeInTheDocument();
+  expect(within(row("claude-a")).getByText("59% left")).toBeInTheDocument();
+  expect(within(row("claude-a")).getByText("88% left")).toBeInTheDocument();
   expect(within(row("claude-a")).getByText(/· ready$/)).toBeInTheDocument();
   expect(within(row("claude-a")).getByText("logged in")).toBeInTheDocument();
   expect(within(row("claude-b")).getByText(/· needs login$/)).toBeInTheDocument();

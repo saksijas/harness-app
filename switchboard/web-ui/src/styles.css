@@ -2648,10 +2648,6 @@ table.accounts .nowrap,
 .health-dot[data-state="ok"] .health-dot-mark { background: var(--success); }
 .health-dot[data-state="bad"] .health-dot-mark { background: var(--danger); }
 .health-dot[data-state="checking"] .health-dot-mark { background: var(--attention); }
-.usage-meter { display: flex; flex-direction: column; gap: var(--s1); width: 100%; }
-.usage-track { height: 6px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
-.usage-fill { height: 100%; border-radius: var(--r-pill); background: var(--accent); }
-.usage-meter[data-level="high"] .usage-fill { background: var(--attention); }
 .account-card .fix-row { width: 100%; }
 details.manual { margin-top: var(--s2); }
 details.manual > summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
@@ -2871,16 +2867,6 @@ label.preset-choice { display: block; padding-block: 11px; }
 }
 /* end repolish final fix: toast buttons */
 
-/* P1 Task 5 */
-.accounts-capacity {
-  list-style: none;
-  margin: 0 0 var(--space-3, 12px);
-  padding: 0;
-}
-.accounts-capacity li[data-stale="true"] .muted {
-  color: var(--warn, inherit);
-}
-/* end P1 Task 5 */
 
 /* P2 Task 4: the watched PRs. Slugs and errors have no break opportunity of
    their own: they wrap instead of widening the page (phone first). */
@@ -2961,3 +2947,25 @@ label.preset-choice { display: block; padding-block: 11px; }
 .confirm-dialog p { margin: 0; color: var(--text-2); }
 .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
 /* end P2e Task 2 */
+
+/* P2e Task 7: capacity bars. The fill is the share left; the hairline is the share of the window gone. */
+.capacity-bar { display: flex; flex-direction: column; gap: var(--s2); width: 100%; }
+.capacity-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); }
+.capacity-age { margin-left: auto; color: var(--attention); }
+.capacity-windows { display: flex; flex-direction: column; gap: var(--s3); }
+.capacity-window { display: flex; flex-direction: column; gap: var(--s1); }
+.capacity-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); font-size: var(--fs-sm); }
+.capacity-kind { color: var(--text-2); font-size: var(--fs-sm); }
+.capacity-track { position: relative; height: 8px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.capacity-fill { height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.capacity-window[data-level="low"] .capacity-fill { background: var(--attention); }
+.capacity-passed { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); }
+.capacity-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); }
+.capacity-pace { color: var(--text); }
+/* dim the bar, not the words: faded text fails contrast */
+.capacity-bar[data-stale="true"] .capacity-track { opacity: .4; }
+.capacity-bar[data-stale="true"] .capacity-left { color: var(--text-2); }
+.capacity-strip { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--fs-sm); }
+.capacity-strip li[data-stale="true"] strong { color: var(--text-2); }
+.capacity-strip li[data-level="low"] strong + span { color: var(--attention); }
+/* end P2e Task 7 */

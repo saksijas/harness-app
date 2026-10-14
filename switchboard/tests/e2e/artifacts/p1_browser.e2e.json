@@ -2,12 +2,21 @@
   "capacity desktop": [
     {
       "rows": [
-        "claude-a \u00b7 claude \u00b7 session 42% (resets 14:00) \u00b7 weekly 61% (Tue) \u00b7 0m old",
-        "claude-b \u00b7 claude \u00b7 session stale 7h \u00b7 weekly stale 7h",
-        "codex-a \u00b7 codex \u00b7 weekly 61% (Tue) \u00b7 0m old"
+        "Session 58% left Ahead of pace resets 02:00 PM Weekly 39% left Ahead of pace resets Tue 02:00 PM",
+        "updated 7 h ago Session 58% left resets 02:00 PM Weekly 39% left resets Tue 02:00 PM",
+        "Weekly 39% left Ahead of pace resets Tue 02:00 PM"
       ],
       "sideways": false,
-      "step": "capacity rows"
+      "step": "capacity light"
+    },
+    {
+      "rows": [
+        "Session 58% left Ahead of pace resets 02:00 PM Weekly 39% left Ahead of pace resets Tue 02:00 PM",
+        "updated 7 h ago Session 58% left resets 02:00 PM Weekly 39% left resets Tue 02:00 PM",
+        "Weekly 39% left Ahead of pace resets Tue 02:00 PM"
+      ],
+      "sideways": false,
+      "step": "capacity dark"
     },
     {
       "capacity": [
@@ -36,12 +45,21 @@
   "capacity phone": [
     {
       "rows": [
-        "claude-a \u00b7 claude \u00b7 session 42% (resets 14:00) \u00b7 weekly 61% (Tue) \u00b7 0m old",
-        "claude-b \u00b7 claude \u00b7 session stale 7h \u00b7 weekly stale 7h",
-        "codex-a \u00b7 codex \u00b7 weekly 61% (Tue) \u00b7 0m old"
+        "Session 58% left Ahead of pace resets 02:00 PM Weekly 39% left Ahead of pace resets Tue 02:00 PM",
+        "updated 7 h ago Session 58% left resets 02:00 PM Weekly 39% left resets Tue 02:00 PM",
+        "Weekly 39% left Ahead of pace resets Tue 02:00 PM"
       ],
       "sideways": false,
-      "step": "capacity rows"
+      "step": "capacity light"
+    },
+    {
+      "rows": [
+        "Session 58% left Ahead of pace resets 02:00 PM Weekly 39% left Ahead of pace resets Tue 02:00 PM",
+        "updated 7 h ago Session 58% left resets 02:00 PM Weekly 39% left resets Tue 02:00 PM",
+        "Weekly 39% left Ahead of pace resets Tue 02:00 PM"
+      ],
+      "sideways": false,
+      "step": "capacity dark"
     },
     {
       "capacity": [

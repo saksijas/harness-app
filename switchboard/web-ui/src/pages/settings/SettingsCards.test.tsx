@@ -63,6 +63,10 @@ test("Repositories: checks by name; raw commands only inside a closed Advanced d
 const ACCOUNTS = {
   max_concurrent_runs: 3,
   active_runs: 1,
+  capacity: [
+    { alias: "claude-a", runtime: "claude", state: "ready", cooldown_until: null, usage_age_s: 0,
+      windows: [{ kind: "weekly", used_percent: 72, resets_at: "2026-10-12T12:00:00Z", age_s: 0 }] },
+  ],
   accounts: [
     {
       alias: "claude-a", provider: "claude", max_runs: 2, cooldown_until: null, usable: true,
@@ -90,8 +94,8 @@ test("Agents: each account card has health, running count, meter and Check now",
   const a = await screen.findByRole("region", { name: "claude-a" });
   expect(within(a).getByText("Healthy")).toBeInTheDocument();
   expect(within(a).getByText("1 of 2 running")).toBeInTheDocument();
-  expect(within(a).getByRole("meter")).toHaveAttribute("aria-valuenow", "72");
-  expect(within(a).getByText("72% of weekly limit used · resets Mon")).toBeInTheDocument();
+  expect(within(a).getByRole("meter")).toHaveAttribute("aria-valuenow", "28");
+  expect(within(a).getByText("28% left")).toBeInTheDocument();
   expect(within(a).getByRole("button", { name: "Check claude-a now" })).toHaveTextContent("Check now");
   const b = screen.getByRole("region", { name: "claude-b" });
   expect(within(b).getByText("Can't reach account")).toBeInTheDocument();
