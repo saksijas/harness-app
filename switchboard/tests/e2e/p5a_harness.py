@@ -176,11 +176,49 @@ class ImproveWorld(M4RWorld):
 
     # end P5a Task 9
 
+    # P5a gate: the test thread must never touch the daemon's SQLite
+    # connection itself. A transaction opened here interleaves statement by
+    # statement with the loop thread's own (a stray COMMIT or ROLLBACK, a lost
+    # write), which made scenarios flake under load. Everything goes through
+    # `call`, so it runs on the daemon's loop like the product's own writes.
     def findings(self, state: str | None = None) -> list[dict[str, Any]]:
         from switchboard.improve import store
 
-        return [dict(r) for r in store.findings(self.core.conn, state=state)]
+        return self.call(
+            lambda: [dict(r) for r in store.findings(self.core.conn, state=state)]
+        )
 
     def spend_rows(self) -> list[dict[str, Any]]:
-        rows = self.core.conn.execute("SELECT * FROM improve_spend ORDER BY id")
-        return [dict(r) for r in rows]
+        sql = "SELECT * FROM improve_spend ORDER BY id"
+        return self.call(lambda: [dict(r) for r in self.core.conn.execute(sql)])
+
+    def add_spend(self, source: str, usd: float, model: str = "m") -> None:
+        from switchboard.improve import store
+
+        def write() -> None:
+            with self.core.tx():
+                store.record_spend_tx(
+                    self.core.conn,
+                    source=source,
+                    model=model,
+                    usd=usd,
+                    now=self.clock(),
+                )
+
+        self.call(write)
+
+    def clear_spend(self) -> None:
+        def write() -> None:
+            with self.core.tx():
+                self.core.conn.execute("DELETE FROM improve_spend")
+
+        self.call(write)
+
+    def in_tx(self, fn: Any) -> Any:
+        """`fn(conn)` inside one transaction, on the daemon's loop."""
+
+        def write() -> Any:
+            with self.core.tx():
+                return fn(self.core.conn)
+
+        return self.call(write)

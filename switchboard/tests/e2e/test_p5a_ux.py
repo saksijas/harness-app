@@ -20,7 +20,7 @@ from pathlib import Path
 
 from switchboard.core import account_state
 from switchboard.core.account_state import UsageWindow
-from switchboard.improve import store, ux
+from switchboard.improve import ux
 from switchboard.improve.ux import Capture, Shot, Unavailable, Violation
 from tests.e2e.p5a_harness import ImproveWorld
 
@@ -60,7 +60,7 @@ def run(w: ImproveWorld) -> int:
 
 
 def last(w: ImproveWorld) -> str | None:
-    return w.core.get_kv(ux.LAST_KEY)
+    return w.call(w.core.get_kv, ux.LAST_KEY)
 
 
 ANSWER = json.dumps(
@@ -213,17 +213,13 @@ def test_axe_without_model(tmp_path, monkeypatch):
 
         # the weekly cap blocks the model, never the code-made findings
         open_window(w)
-        with w.core.tx():
-            store.record_spend_tx(
-                w.core.conn, source="scout", model="m", usd=5.0, now=w.clock()
-            )
+        w.add_spend("scout", 5.0)
         assert run(w) == 0 and w.model_calls == []
         assert "weekly cap" in (last(w) or "")
         w.record("2 cap blocks the model", result=last(w))
 
         # an unknown account is not spare
-        with w.core.tx():
-            w.core.conn.execute("DELETE FROM improve_spend")
+        w.clear_spend()
         w.ux_judge.alias = None
         assert run(w) == 0 and w.model_calls == []
         w.record("3 no account: no model", result=last(w))

@@ -33,7 +33,7 @@ H = timedelta(hours=1)
 
 
 def unlabelled(w):
-    return [r["fingerprint"] for r in store.unlabelled_miner(w.core.conn, 50)]
+    return [r["fingerprint"] for r in w.call(store.unlabelled_miner, w.core.conn, 50)]
 
 
 def last(w):
@@ -61,13 +61,10 @@ def test_spare_quota_and_weekly_cap(tmp_path, monkeypatch):
         w.record("2 a delivery waits: no model call", last="skipped: delivery waiting")
 
         # the cap: recorded spend, then only a running Scout's live cost
-        with w.core.tx():
-            store.record_spend_tx(w.core.conn, source="ux", model="m", usd=4.99,
-                                  now=w.clock())  # fmt: skip
+        w.add_spend("ux", 4.99)
         w.run_job("improve_miner")
         assert w.model_calls == [] and last(w) == "skipped: weekly cap"
-        with w.core.tx():
-            w.core.conn.execute("DELETE FROM improve_spend")
+        w.clear_spend()
         task_id = start_scout(w)
         [run] = w.call(w.core.list_runs, task_id=task_id)
         from switchboard.runtimes.base import UsageSample
@@ -76,7 +73,7 @@ def test_spare_quota_and_weekly_cap(tmp_path, monkeypatch):
             "s1", 1, "delta", input_tokens=1, output_tokens=1, cost_usd=4.99
         )
         w.agents.report_usage(run, sample)
-        assert scout.pending_scout_usage(w.core) == 4.99
+        assert w.call(scout.pending_scout_usage, w.core) == 4.99
         ok, why = schedule.may_spend(w.core, w.config.settings.improve, "claude-a",
                                      0.05, now=w.clock())  # fmt: skip
         assert (ok, why) == (False, "weekly cap")  # unrecorded Scout spend counts
@@ -198,15 +195,18 @@ def test_startup_resets_starting_findings(tmp_path, monkeypatch):
     w.start()
     try:
         ids = {}
-        with w.core.tx():
+
+        def seed_states(conn):
             for state in ("starting", "dismissed", "started", "new"):
                 ids[state], _ = store.upsert_finding_tx(
-                    w.core.conn, source="miner", kind="script",
+                    conn, source="miner", kind="script",
                     fingerprint=f"f:{state}", title=state, summary="",
                     detail_md="", evidence={}, now=w.clock(),
                 )  # fmt: skip
                 if state != "new":
-                    store.set_state_tx(w.core.conn, ids[state], state, now=w.clock())
+                    store.set_state_tx(conn, ids[state], state, now=w.clock())
+
+        w.in_tx(seed_states)
         w.restart()  # the crash and the next boot
         now = {r["title"]: r["state"] for r in w.findings()}
         assert now == {"starting": "new", "dismissed": "dismissed",
@@ -268,15 +268,11 @@ def test_scout_start_goes_through_the_shared_gate(tmp_path, monkeypatch):
     w.start()
     try:
         weekly(w, "claude-a", 10, 12 * H)
-        with w.core.tx():  # 4.50 of 5.00 spent: Scout alone would still fit
-            store.record_spend_tx(
-                w.core.conn, source="ux", model="m", usd=4.5, now=w.clock()
-            )
+        w.add_spend("ux", 4.5)
         w.run_job("improve_scout")
         assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
         assert w.runtimes["claude"].started == []
-        with w.core.tx():
-            w.core.conn.execute("DELETE FROM improve_spend")
+        w.clear_spend()
         w.run_job("improve_scout")  # retried on the next tick, and now fits
         assert w.call(w.core.get_kv, scout.PENDING_KEY)
         w.record("7 a Scout start that crosses the cap with its estimate waits")
