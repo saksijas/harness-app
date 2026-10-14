@@ -52,6 +52,9 @@ switchboard = [
     # M4 final product: the action-label table shared with the dashboard.
     "channels/action_labels.json",
     # end M4 Task 1
+    # P2 Task 7: the judge's prompt template.
+    "prwatch/prompts/*.md",
+    # end P2 Task 7
 ]
 
 [tool.pytest.ini_options]

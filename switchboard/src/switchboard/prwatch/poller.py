@@ -45,7 +45,13 @@ from switchboard.core.github import GitHubAuth, GitHubError, Runner, run_cmd
 from switchboard.core.models import agent_title
 from switchboard.core.service import Core
 from switchboard.core.store import iso
-from switchboard.prwatch import gh_reads, merge_next, notices, store
+from switchboard.prwatch import (
+    delta,  # P2 Task 8
+    gh_reads,
+    merge_next,
+    notices,
+    store,
+)
 from switchboard.prwatch.gh_reads import (
     ChecksRead,
     GhItem,
@@ -178,9 +184,17 @@ async def _poll(
         return _failed(core, w, s, exc.kind, now)
     outcome = _record(core, w, s, _Reads(pr, items, login, checks), now)
     if outcome == "ok":
-        # P2 Task 7: queue judgements here (one call, after a successful pass).
-        # P2 Task 8: the delta re-review decision here (one call).
-        pass
+        # P2 Task 7
+        from switchboard.prwatch import judge
+
+        try:
+            await judge.queue_after_pass(core, w.id, s, auth, now=now, runner=runner)
+        except Exception:
+            log.exception("queueing a judgement for watch %s failed", w.id)
+        # end P2 Task 7
+        # P2 Task 8
+        await delta.maybe_delta(core, w, now=now, settings=s, auth=auth, runner=runner)
+        # end P2 Task 8
     return outcome
 
 

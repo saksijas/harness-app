@@ -128,6 +128,10 @@ def build(
     # None: AsyncSqliteSaver.
     saver_factory: Any | None = None,
     # end M5 Task 8
+    # P2 Task 7: the PR judge's model boundary (tests: a FakeJudge); None:
+    # the real tool-less Claude call.
+    judge_client: Any | None = None,
+    # end P2 Task 7
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -454,6 +458,7 @@ def build(
     # posted after the commit: through Telegram (with buttons) when it is
     # on, else the web messages alone. `poll_one` ("check now") uses the
     # binding; the job polls every due watch, one at a time.
+    from switchboard.prwatch import delta as prwatch_delta  # P2 Task 8
     from switchboard.prwatch import notices as prwatch_notices
     from switchboard.prwatch import poller as prwatch_poller
 
@@ -474,12 +479,19 @@ def build(
     prwatch_notices.bind_poster(
         core, post_watch_notice if telegram is not None else None
     )
+    prwatch_delta.bind(core, config)  # P2 Task 8
     prwatch_poller.bind(
         core,
         settings=lambda: config.settings.pr_watch,
         auth=github_auth(config),
         runner=gh_runner or run_cmd,
     )
+
+    # P2 Task 9: the merge hook drafts builds through the delivery engine.
+    from switchboard.prwatch import merge_next as prwatch_merge_next
+
+    prwatch_merge_next.bind(core, engine)
+    # end P2 Task 9
 
     async def run_pr_watch(job_core: Any, now: Any) -> None:
         await prwatch_poller.poll_due(
@@ -492,6 +504,21 @@ def build(
 
     job_runner.register(Job("pr_watch", prwatch_poller.EVERY, run_pr_watch))
     # end P2 Task 3
+    # P2 Task 7: the judge, one queued judgement per run (FIFO); a judgement
+    # left running by a stopped daemon is queued again first.
+    from switchboard.prwatch import judge as prwatch_judge
+
+    prwatch_judge.requeue_running(core)
+    judge = judge_client or prwatch_judge.ClaudeSdkJudge(core, config)
+
+    async def run_pr_judge(job_core: Any, now: Any) -> None:
+        if config.settings.pr_watch.judge_enabled:
+            await prwatch_judge.run_next(
+                job_core, judge, config.settings.pr_watch, now=now
+            )
+
+    job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
+    # end P2 Task 7
 
     async def tick_forever() -> None:
         while True:
