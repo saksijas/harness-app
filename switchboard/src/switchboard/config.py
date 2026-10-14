@@ -663,6 +663,18 @@ class RepoConfig(BaseModel):
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
     concurrency: Literal["parallel", "serial"] = "parallel"
     # end P1 Task 3
+    # P2b Task 1: poll this repo's GitHub issues (needs `github`).
+    github_issues: bool = False
+    # end P2b Task 1
+
+    # P2b Task 1
+    @model_validator(mode="after")
+    def _github_issues_needs_slug(self) -> Self:
+        if self.github_issues and self.github is None:
+            raise ValueError("github_issues: true needs github (owner/name)")
+        return self
+
+    # end P2b Task 1
 
     @field_validator("github")
     @classmethod
@@ -831,6 +843,29 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# P2b Task 1: GitHub issues intake (sb/github_issues).
+class GitHubIssuesSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    label: str = "switchboard"
+    operator_login: str | None = None
+    poll_seconds: int = Field(default=60, ge=15, le=3600)
+    auto_start: bool = True
+    require_own_label: bool = True
+    max_open: int = Field(default=3, ge=1, le=20)
+    max_comments: int = Field(default=30, ge=0, le=100)
+    comments_from: Literal["collaborators", "all"] = "collaborators"
+    write_back: bool = True
+    close_via_pr: bool = True
+    body_cap_chars: int = 20000
+    comment_cap_chars: int = 4000
+    brief_cap_chars: int = 30000
+
+
+# end P2b Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -841,6 +876,9 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    # P2b Task 1
+    github_issues: GitHubIssuesSettings = Field(default_factory=GitHubIssuesSettings)
+    # end P2b Task 1
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1023,6 +1061,18 @@ class Settings(BaseModel):
         if self.worker_user and self.worker_cli is None:
             raise ValueError("worker_cli is required when worker_user is set")
         return self
+
+    # P2b Task 1
+    @model_validator(mode="after")
+    def _github_issues_needs_gh(self) -> Self:
+        if self.github_issues.enabled and self.gh_config_dir is None:
+            raise ValueError(
+                "github_issues.enabled needs gh_config_dir "
+                "(set gh_config_dir (switchboard github login))"
+            )
+        return self
+
+    # end P2b Task 1
 
     # M5 Task 2 (spec S5): the graph saves file lives in the state dir (0700,
     # denied to sandboxed commands), never where an agent could write it.

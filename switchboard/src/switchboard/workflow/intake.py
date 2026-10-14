@@ -136,7 +136,9 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
-    source: Literal["conversation", "form", "linear", "pr_watch"]  # P2 Task 6
+    # P2b Task 1: "github_issue" joins the sources.
+    source: Literal["conversation", "form", "linear", "pr_watch", "github_issue"]
+    # end P2b Task 1
     external_ref: str | None
     title: str
     request: str
@@ -733,6 +735,11 @@ async def admit_delivery(
             # M4L Task 1: a Linear delivery records its issue's identifier.
             linear_id=brief.external_label if brief.source == "linear" else None,
             # end M4L Task 1
+            # P2b Task 1
+            github_issue=(
+                brief.external_label if brief.source == "github_issue" else None
+            ),
+            # end P2b Task 1
             runtime=adm.runtimes["build"],
             queued=False,
             mode="deliver",

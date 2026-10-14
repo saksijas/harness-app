@@ -223,6 +223,7 @@ BRIEF_LABELS = {
     # PR_REVIEW_LABEL fence inside it.
     "pr_watch": "brief_pr_review_untrusted",
     # end P2 Task 6
+    "github_issue": "brief_github_issue_untrusted",  # P2b Task 1
 }
 PR_REVIEW_LABEL = "pr_review_untrusted"  # P2 Task 6
 

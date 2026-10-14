@@ -184,6 +184,7 @@ class Core:
         persona_id: str | None,
         workflow: str,
         origin: str | None = None,  # repolish Task 24
+        github_issue: str | None = None,  # P2b Task 1
     ) -> None:
         """Inside a transaction (intake writes the task, its workflow and its
         brief in one). Same row and event as create_task always wrote."""
@@ -201,8 +202,9 @@ class Core:
         self.conn.execute(
             "INSERT INTO tasks "
             "(id, title, body, repo, linear_id, status, queue_pos, "
-            "phase, default_runtime, created_at, mode, persona_id, workflow) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "phase, default_runtime, created_at, mode, persona_id, workflow, "
+            "github_issue) "  # P2b Task 1
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 task_id,
                 title,
@@ -217,6 +219,7 @@ class Core:
                 mode,
                 persona_id,
                 workflow,
+                github_issue,  # P2b Task 1
             ),
         )
         self._event(

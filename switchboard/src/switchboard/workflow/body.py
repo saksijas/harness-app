@@ -25,6 +25,7 @@ Only text Switchboard writes renders as Markdown.
 import html
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 MAX_BODY = 60_000
 FIELD_CAPS = {"summary": 4000, "subject": 200, "note": 1000, "packet": 1000}
@@ -230,6 +231,15 @@ def _fenced(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     longest = max((len(m) for m in _BACKTICKS.findall(body)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}text\n{body}\n{fence}"
+
+
+# P2b Task 1
+def fenced(text: str, cap: int, **kw: Any) -> str:
+    """Public wrapper of `_fenced` (GitHub issue write-back comments)."""
+    return _fenced(text, cap, **kw)
+
+
+# end P2b Task 1
 
 
 def _cell(text: str) -> str:
