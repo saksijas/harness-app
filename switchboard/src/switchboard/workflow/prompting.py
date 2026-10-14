@@ -218,7 +218,13 @@ BRIEF_LABELS = {
     "conversation": "brief",
     "form": "brief",
     "linear": "brief_linear_issue_untrusted",
+    # P2 Task 6: a fix delivery's brief quotes PR review comments (anyone who
+    # can comment on the PR wrote them); they sit in their own
+    # PR_REVIEW_LABEL fence inside it.
+    "pr_watch": "brief_pr_review_untrusted",
+    # end P2 Task 6
 }
+PR_REVIEW_LABEL = "pr_review_untrusted"  # P2 Task 6
 
 
 def brief_fence(brief_md: str, brief_source: str) -> tuple[str, str]:
