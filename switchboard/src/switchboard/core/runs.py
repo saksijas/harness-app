@@ -1443,14 +1443,18 @@ class RunManager:
         self.heartbeat.observe_message(run_id, self.core.clock())  # M4R Task 5
 
     async def tool_use(
-        self, run_id: str, tool: str, tool_input: dict[str, Any]
+        self,
+        run_id: str,
+        tool: str,
+        tool_input: dict[str, Any],
+        tool_id: str | None = None,  # P2e Task 8 fix round 1
     ) -> None:
         if self._closed(run_id):
             return
         # M4R Task 5: one summary for the timeline and the heartbeat's loop
         # window (the same (tool, summary) pairs).
         summary = summarize_tool(tool, tool_input)
-        self.core.record_run_tool(run_id, tool[:100], summary)
+        self.core.record_run_tool(run_id, tool[:100], summary, tool_id)
         self.heartbeat.observe_tool_call(run_id, tool[:100], summary, self.core.clock())
         # end M4R Task 5
         # repolish Task 9: TodoWrite's list is the run's plan; best effort.

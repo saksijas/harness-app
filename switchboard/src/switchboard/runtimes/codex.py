@@ -1142,7 +1142,13 @@ class CodexRuntime:
         else:
             return
         try:  # activity reporting must never break the stream
-            await self.callbacks.tool_use(run_id, name, tool_input)
+            ident = started.get("id")
+            await self.callbacks.tool_use(
+                run_id,
+                name,
+                tool_input,
+                tool_id=ident if isinstance(ident, str) and ident else None,
+            )
         except Exception:
             log.exception("could not record a tool call for %s", run_id)
 

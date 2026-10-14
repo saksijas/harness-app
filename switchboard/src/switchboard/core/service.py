@@ -594,7 +594,9 @@ class Core:
             )
             self._event("run", run_id, "run.message", text=text)
 
-    def record_run_tool(self, run_id: str, tool: str, summary: str) -> None:
+    def record_run_tool(
+        self, run_id: str, tool: str, summary: str, tool_id: str | None = None
+    ) -> None:
         """A tool call by the run's agent; `summary` is already bounded and
         redacted (switchboard.activity.summarize_tool)."""
         with self.tx():
@@ -602,7 +604,9 @@ class Core:
                 "UPDATE runs SET last_activity_at = ? WHERE id = ?",
                 (self.now(), run_id),
             )
-            self._event("run", run_id, "run.tool", tool=tool, summary=summary)
+            # P2e Task 8 fix round 1: the runtime's id, when it has one
+            extra = {"tool_id": tool_id[:200]} if tool_id else {}
+            self._event("run", run_id, "run.tool", tool=tool, summary=summary, **extra)
 
     # repolish Task 9
     def record_run_plan(self, run_id: str, items: list[dict[str, str]]) -> None:

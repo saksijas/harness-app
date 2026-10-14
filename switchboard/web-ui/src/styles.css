@@ -2775,6 +2775,11 @@ details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
 .keymap dl { margin: 0; }
 .keymap dl > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; }
 .keymap dd { margin: 0; display: flex; gap: var(--s1); }
+/* P2e Task 8: key hints inside menu items */
+.kbd-hint { display: inline-flex; gap: var(--s1); margin-left: auto; padding-left: var(--s3); }
+.palette-hint + .kbd-hint { margin-left: var(--s2); }
+.tl-failed { font-weight: 600; }
+/* end P2e Task 8 */
 .palette-search-btn { background: transparent; border: 0; color: var(--text-2); min-width: var(--tap); min-height: var(--tap); }
 /* end repolish Task 25 */
 
