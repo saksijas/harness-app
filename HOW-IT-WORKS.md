@@ -235,7 +235,7 @@ You can hand Switchboard work by labelling a GitHub issue. It then runs the same
 - Anything that looks like the block's own edge marker is defused.
 - The body, each comment and the whole brief have size caps.
 - Only the newest 30 comments are included, and by default only from the repo's owner, members and collaborators (`comments_from`). The brief notes how many were left out.
-- You, the orchestrator and Telegram see only `owner/repo#12` and a title Switchboard wrote itself, never the issue's own title. The captured text is shown to you on the dashboard as plain text, not as formatted markup.
+- The orchestrator and Telegram see only the label `GitHub issue owner/repo#12`, never the issue's own title. The dashboard and the GitHub issues API show the issue's cleaned title, and the dashboard shows the captured text as plain text, not as formatted markup.
 
 **Provenance.** The task remembers which issue it came from, who labelled it and when. An edit, a close or an unlabel after the brief was captured never changes a running delivery; it shows as a note on the task.
 
@@ -247,11 +247,11 @@ You can hand Switchboard work by labelling a GitHub issue. It then runs the same
 | the PR is opened | the PR link, and whether merging will close the issue |
 | the delivery stops before a PR (after the first comment) | one line saying no PR will follow |
 
-Each comment is posted **exactly once**, even if the connection drops mid-post or the daemon restarts: the comment carries a hidden tag, and before posting again Switchboard looks for it. If GitHub stays down, a comment is retried 6 times (about half an hour) and then waits for you to retry it. A delivery never waits on GitHub: it finishes and opens its PR anyway, and the comments follow. A rate limit pauses polling until it lifts (15 minutes when GitHub does not say). A rejected login pauses everything with one notice until you sign in again.
+Each comment is posted **exactly once**, even if the connection drops mid-post or the daemon restarts: the comment carries a hidden tag, and before posting again Switchboard looks for it. If GitHub stays down, a comment is tried 6 times in all (about half an hour) and then waits for you to retry it. A delivery never waits on GitHub: it finishes and opens its PR anyway, and the comments follow. A rate limit pauses polling until it lifts (15 minutes when GitHub does not say). A rejected `gh` login (`gh` is GitHub's own command-line tool, which Switchboard signs in through) pauses everything with one notice until you sign in again.
 
 **Closing the issue.** The PR description gets one line that Switchboard itself writes: `Closes #12`. Merging the PR then closes the issue (GitHub does this only for a merge into the default branch, and the "PR opened" comment tells you when it will not). A draft that review did not approve gets `Refs #12`, which links the issue but leaves it open. `close_via_pr: false` does the same for every PR.
 
-**The freeze for every delivery.** Agents must not be able to close issues by accident or on purpose. Words like `closes`, `fixes` or `resolves` followed by an issue are broken in anything an agent writes into a PR description or comment. Before the PR is made, Switchboard also reads every commit message of the branch. If any would close **any** issue, including the delivery's own, the branch is sent back to the builder to reword (the refusal is called `github_refs`). This applies to every delivery, not only ones that began as an issue. If the branch has more than 1,000 commits, Switchboard refuses to guess and asks you to squash them first.
+**The freeze for every delivery.** (The "freeze" is the check Switchboard runs on the finished branch just before it makes the PR.) Agents must not be able to close issues by accident or on purpose. Words like `closes`, `fixes` or `resolves` followed by an issue are broken in anything an agent writes into a PR description or comment. Before the PR is made, Switchboard also reads every commit message of the branch. If any would close **any** issue, including the delivery's own, the branch is sent back to the builder to reword (the refusal is called `github_refs`). This applies to every delivery, not only ones that began as an issue. If the branch has more than 1,000 commits, Switchboard refuses to guess and asks you to squash them first (squashing merges many commits into a few).
 
 **Settings** (`github_issues:` in the config; per repo `github_issues: true`; code in `switchboard/src/switchboard/config.py`):
 

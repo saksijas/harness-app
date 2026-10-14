@@ -6,7 +6,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## How it works
 
-- **Items are sections inside phases.** A heading like `### 010 — GitHub Issues intake` is the item. Grep for the ID.
+- **Items are sections inside phases.** A heading like `### 023 — A shared tracker base for Linear and GitHub issues` is the item. Grep for the ID.
 - **IDs are never reused.** Old IDs 001 to 018 keep their numbers. Ideas taken from another project carry a `CC` number (CC1 to CC11, from the [control-center review](../research/reports/2026-10-13-control-center-review.md)).
 - **New ideas** get the next number (019 and up) and go into the right phase. Write the problem in the operator's words, what "done" looks like, and the open questions.
 - **Status** is one of: `idea` (written down only), `ready` (clear enough to plan), `planned (Mx)` (in a milestone's spec and plan), `in progress`. **Size** is S (a task or less), M (a few tasks), L (a milestone).
@@ -50,8 +50,8 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 ## Order
 
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
-2. **Phase 1** has shipped (isolation, capacity, cost check and the work report). Start at **phase 2**.
-3. **Phase 2** then **phase 3**: one correct PR watcher, then the measuring stick. Phases 4 and 5 change prompts and models, and 008 judges them.
+2. **Phases 1 and 2** have shipped (isolation, capacity, cost check and the work report; the PR watcher and GitHub issues intake). Start at **phase 3**.
+3. **Phase 3**: the measuring stick. Phases 4 and 5 change prompts and models, and 008 judges them.
 4. **Phase 4**, then **phase 5** (learning loop on spare quota and measured evals).
 5. **Phase 6** whenever security work is due; run CC11 (a small audit) early. **Phase 7** is pulled from as needed.
 
@@ -910,7 +910,7 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 **Status:** idea. **Size:** S each. **Added:** 2026-10-14, as a placeholder for the small fixes found in the Phase 2b final review. The controller fills this list from the [Phase 2b execution record](../plans/2026-10-14-switchboard-p2b-github-issues-execution.md) when the record is written. Already known:
 
 - A delivery with more than 1,000 commits is refused for closing words ("squash the branch") instead of being read in pieces; none is expected.
-- The dashboard part of the GitHub issues work (Task 10) waits for the Phase 2e UI overhaul and is tracked in the plan, not here.
+- The dashboard part of the GitHub issues work (Task 10) waits for the UI overhaul (planned) and is tracked in the plan, not here.
 
 ---
 
@@ -939,4 +939,4 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
-- **010 GitHub Issues intake:** shipped in Phase 2b ([PR #TBD](https://github.com/saksijas/harness-app/pulls)). A labelled issue assigned to the operator, in a repo with `github_issues: true`, becomes a delivery; the label's actor is checked (an issue labelled by someone else waits for you); the brief is fenced and hidden HTML comments are removed; Switchboard posts two comments (plan approved, PR opened) through a journaled outbox, once each; the PR body's `Closes #N` closes the issue on merge (`Refs #N` for a draft that review did not approve); and every delivery's commit messages are refused if they close any issue. [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md). Live checks: L-P2b.
+- **010 GitHub Issues intake:** shipped in Phase 2b ([PR #TBD](https://github.com/saksijas/harness-app/pulls)). A labelled issue assigned to the operator, in a repo with `github_issues: true`, becomes a delivery; the label's actor is checked (an issue labelled by someone else waits for you); the brief is fenced and hidden HTML comments are removed; Switchboard posts up to three comments (plan approved, PR opened, stopped), each exactly once; the PR body's `Closes #N` closes the issue on merge (`Refs #N` for a draft that review did not approve); and every delivery's commit messages are refused if they close any issue. [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md). Live checks: L-P2b.

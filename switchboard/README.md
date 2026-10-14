@@ -660,9 +660,9 @@ anyone who can touch the repo, so they reach agents only inside a
 removed (with a note), the fence's own delimiters are neutralised and the caps apply
 (`body_cap_chars`, `comment_cap_chars`, `brief_cap_chars`). Only the newest
 `max_comments` (30) comments from collaborators are included (`comments_from`), with a
-note of how many were left out. The title that you, the orchestrator and Telegram see is
-Switchboard's own: `owner/repo#12` plus an agent-written title. The dashboard and task
-API show the captured brief to you as plain text, never rendered as markdown or HTML.
+note of how many were left out. The orchestrator and Telegram see only the fixed label
+`GitHub issue owner/repo#12` (the task's `agent_title`), never the issue's own title. The
+dashboard shows the captured brief to you as plain text, never rendered as markdown or HTML.
 
 **What Switchboard writes back.** With `write_back` on (default), one comment per
 milestone, each carrying a hidden marker so a retry or a restart never posts it twice:
