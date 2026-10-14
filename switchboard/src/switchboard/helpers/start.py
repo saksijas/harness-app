@@ -50,6 +50,7 @@ PERSONAS = {
 }
 CHILD_BODY = "A helper Core started for task {parent}. Its brief is in its prompt."
 CLOSED = ("done", "cancelled")
+PARENT_BUDGET = "parent budget reached"  # P2c Task 6: the reason, as the row keeps it
 
 
 def _manager(engine: Any) -> Any:
@@ -123,7 +124,11 @@ async def _dispatch(manager: Any, helper_id: str) -> None:
     assert row is not None
     head, has_commit = await parent_head(manager, row)
     verdict = helper_decide.decide(
-        core, row, manager.config.settings.helpers, has_commit=has_commit
+        core,
+        row,
+        manager.config.settings.helpers,
+        has_commit=has_commit,
+        budget=manager.config.settings.budget,  # P2c Task 6
     )
     if verdict == "start" and row.kind in PERSONAS:
         await start_helper(core, manager.workflow_guard or manager, row, head=head)

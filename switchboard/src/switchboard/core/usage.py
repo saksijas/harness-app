@@ -41,6 +41,7 @@ import json
 import logging
 import math
 import weakref
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -405,6 +406,9 @@ def budget(core: Core, task_id: str, settings: BudgetSettings) -> Budget:
         " FROM task_budgets WHERE task_id = ?",
         (task_id,),
     ).fetchone()
+    # P2c Task 6: the helper children's usage counts against the parent
+    row = _with_helpers(core, task_id, row)
+    # end P2c Task 6
     extended = dict.fromkeys(CAP_KINDS, 0.0)
     for ext in core.conn.execute(
         "SELECT kind, SUM(amount) AS amount FROM budget_extensions"
@@ -434,6 +438,39 @@ def budget(core: Core, task_id: str, settings: BudgetSettings) -> Budget:
     )
 
 
+# P2c Task 6: helper usage counts against the parent's caps (one level down).
+def _with_helpers(
+    core: Core, task_id: str, own: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    """The task's `task_budgets` row with its helper children's agent time,
+    tokens and cost added (`tasks.parent_id = task_id`); the question id and
+    the extensions stay the parent's. The child's own row is not changed: its
+    report and digest keep showing its own numbers. A task with no children
+    gets `own` back."""
+    kids = core.conn.execute(
+        "SELECT SUM(b.agent_seconds) AS agent_seconds, SUM(b.tokens) AS tokens,"
+        " SUM(b.cost_usd) AS cost_usd, MIN(b.cost_complete) AS cost_complete"
+        " FROM task_budgets b JOIN tasks t ON t.id = b.task_id"
+        " WHERE t.parent_id = ?",
+        (task_id,),
+    ).fetchone()
+    if kids["tokens"] is None:
+        return own
+    return {
+        "agent_seconds": (0 if own is None else own["agent_seconds"])
+        + kids["agent_seconds"],
+        "tokens": (0 if own is None else own["tokens"]) + kids["tokens"],
+        "cost_usd": (0 if own is None else own["cost_usd"]) + kids["cost_usd"],
+        "cost_complete": min(
+            1 if own is None else own["cost_complete"], kids["cost_complete"]
+        ),
+        "cap_question_id": None if own is None else own["cap_question_id"],
+    }
+
+
+# end P2c Task 6
+
+
 def cap_reached(b: Budget) -> CapHit | None:
     """The first cap `b` has reached (used >= cap), in the order minutes,
     tokens, cost; None when every cap is under or off. An incomplete cost is
@@ -453,14 +490,19 @@ def top_runs(core: Core, task_id: str, n: int = 3) -> list[dict[str, Any]]:
     question's body: run id, step kind (None for a manual run), runtime,
     account, tokens and cost (None when none of it was priced)."""
     rows = core.conn.execute(
-        "SELECT u.run_id, s.kind AS step_kind, r.runtime, r.account,"
+        "SELECT u.run_id,"
+        " COALESCE(s.kind, 'helper:' || hr.kind) AS step_kind,"  # P2c Task 6
+        " r.runtime, r.account,"
         " SUM(u.input_tokens + u.output_tokens + u.cache_write_tokens) AS tokens,"
         " SUM(u.cost_usd) AS cost_usd"
         " FROM run_usage u JOIN runs r ON r.id = u.run_id"
         " LEFT JOIN workflow_steps s ON s.id = r.step_id"
-        " WHERE u.task_id = ? GROUP BY u.run_id"
+        " LEFT JOIN helper_requests hr ON hr.child_task_id = r.task_id"
+        " WHERE (u.task_id = ? OR u.task_id IN"  # P2c Task 6: and its helpers
+        " (SELECT id FROM tasks WHERE parent_id = ?))"
+        " GROUP BY u.run_id"
         " ORDER BY tokens DESC, r.created_at, r.rowid LIMIT ?",
-        (task_id, max(n, 0)),
+        (task_id, task_id, max(n, 0)),
     )
     return [
         {
