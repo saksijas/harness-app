@@ -445,6 +445,11 @@ def p2_fault(state: dict, endpoint: str, page: int) -> int | None:
     if mode == "auth":
         print("HTTP 401: Bad credentials (https://api.github.com/)", file=sys.stderr)
         return 1
+    # P2b Task 7: `http_<status>` answers a bare HTTP error (403, 404, 500 ...)
+    if isinstance(mode, str) and mode.startswith("http_"):
+        print(f"HTTP {mode[5:]}: scripted failure", file=sys.stderr)
+        return 1
+    # end P2b Task 7
     if mode == "rate_limit":
         reset = state.get("rate_limit_reset") or int(time.time()) + 300
         print(

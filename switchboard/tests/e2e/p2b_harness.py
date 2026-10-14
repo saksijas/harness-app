@@ -25,6 +25,9 @@ Ways this harness could make a scenario lie, written down before the code:
 from pathlib import Path
 from typing import Any
 
+from switchboard.core.github import github_auth, run_cmd  # P2b Task 7
+from switchboard.github_issues.api import IssuesApi  # P2b Task 7
+from switchboard.github_issues.outbox import GhIssueOutbox  # P2b Task 7
 from tests.e2e.p2_harness import P2World
 
 SLUG = "octo/app"
@@ -186,6 +189,14 @@ class IssuesWorld(P2World):
 
     # end P2b Task 6
 
-    def issues_pump(self) -> Any:
-        """One outbox pass at the world's time (Task 7)."""
-        raise NotImplementedError("wired in P2b Task 7")
+    # P2b Task 7
+    def issues_pump(self) -> int:
+        """One outbox pass at the world's time, through the daemon's own gh
+        login and the fake gh; the number of ops that reached a final state.
+        The fake stamps new comments with the world's time. A fresh outbox
+        each pass: its state is the database's."""
+        self.set_gh(now=self._now())
+        api = IssuesApi(github_auth(self.config), run_cmd)
+        return self.call(GhIssueOutbox(self.core, self.config).pump, api)
+
+    # end P2b Task 7

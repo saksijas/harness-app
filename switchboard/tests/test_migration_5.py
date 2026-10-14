@@ -80,6 +80,11 @@ def test_version_4_database_with_m4_rows_migrates_to_5_intact(tmp_path):
     got = {t: _dump(again, t) for t in before}
     assert all(r[-1] is None for r in got["workflows"])
     got["workflows"] = [r[:-1] for r in got["workflows"]]
+    # P2b Task 1 (deliberate): migration 17 appends tasks.github_issue (NULL on
+    # an older row); every older column must read exactly as before.
+    assert all(r[-1] is None for r in got["tasks"])
+    got["tasks"] = [r[:-1] for r in got["tasks"]]
+    # end P2b Task 1
     assert got == before
     # end M5 Task 2
 
