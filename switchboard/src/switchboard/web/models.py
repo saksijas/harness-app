@@ -191,6 +191,12 @@ class TaskDetailOut(TaskOut):
         default=None, exclude_if=lambda v: v is None
     )
     # end P2 Task 4
+    # P2b Task 9: the GitHub issue of a GitHub delivery. Left out of the JSON
+    # when None, like `linear`. (Not the task's own `github_issue` label.)
+    github_issue: "GitHubIssueLinkOut | None" = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    # end P2b Task 9
 
 
 class RunDetailOut(RunOut):
@@ -843,6 +849,34 @@ class LinearLinkOut(BaseModel):
     changes: list[str]
     detached: str | None
     ops: list[LinearOpOut]
+
+
+# P2b Task 9
+class GitHubIssueOpOut(BaseModel):
+    """A comment op; never its request or receipt."""
+
+    id: str
+    kind: str
+    milestone: str
+    state: str
+    attempts: int
+    next_attempt_at: str | None
+    error: str | None
+    adopted: bool
+    updated_at: str
+
+
+class GitHubIssueLinkOut(BaseModel):
+    ref: str  # owner/repo#N
+    intake: str
+    url: str
+    changed_at: str | None
+    changes: list[str]
+    detached: str | None
+    ops: list[GitHubIssueOpOut]
+
+
+# end P2b Task 9
 
 
 class LinearDeliverIn(BaseModel):
