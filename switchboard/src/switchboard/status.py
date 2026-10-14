@@ -17,6 +17,10 @@ _LABELS = {
     "ready": "Ready to review",
     "done": "Done",
 }
+# P2e Task 3: the task-level words (web/lib/status.ts statusOfTask)
+STATUSES = (*STATUSES, "failed", "draft", "cancelled")
+_LABELS |= {"failed": "Failed", "draft": "Draft", "cancelled": "Cancelled"}
+# end P2e Task 3
 
 
 def status_label(status: str, quiet_minutes: int | None = None) -> str:

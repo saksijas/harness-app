@@ -119,3 +119,8 @@ export type InboxItems = Schemas["InboxItemsOut"];
 export type PrWatch = Schemas["PrWatchOut"];
 export type PrWatchLine = Schemas["PrWatchLineOut"];
 // end P2 Task 4
+
+// P2e Task 3: a task's pipeline stage and its one next action
+export type Stage = Schemas["StageOut"];
+export type NextAction = Schemas["NextActionOut"];
+// end P2e Task 3

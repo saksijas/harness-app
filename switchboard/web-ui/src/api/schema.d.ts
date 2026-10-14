@@ -1588,6 +1588,7 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            next_action: components["schemas"]["NextActionOut"];
             /** Note */
             note?: string | null;
             /** Origin */
@@ -1605,6 +1606,7 @@ export interface components {
             repo: string;
             /** Short Title */
             readonly short_title: string;
+            stage: components["schemas"]["StageOut"];
             /** Status */
             status: string;
             /** Title */
@@ -2302,6 +2304,18 @@ export interface components {
             start: boolean;
             /** Title */
             title: string;
+        };
+        /** NextActionOut */
+        NextActionOut: {
+            /** Href */
+            href: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "approve_plan" | "answer" | "open_run" | "open_pr" | "retry" | "none";
+            /** Label */
+            label: string;
         };
         /** NoticeOut */
         NoticeOut: {
@@ -3303,6 +3317,37 @@ export interface components {
             /** Workflow Status */
             workflow_status: string;
         };
+        /**
+         * StageOut
+         * @description `delivery`: plan, build, check, review, pr. `manual`: the one stage of
+         *     the task's mode, `current` None. `stack`: `pr:<number>` per PR, then
+         *     `stack`. `states` keeps that order. `round`/`round_cap`: a delivery's
+         *     correction cycles used and its cap (None otherwise). `reason`: why the
+         *     task is where it is, one word the dashboard turns into its status and
+         *     sentence (web/lib/status.ts).
+         */
+        StageOut: {
+            /** Current */
+            current: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "delivery" | "manual" | "stack";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "draft" | "queued" | "capacity" | "waiting" | "plan_gate" | "question" | "cap" | "budget" | "stalled" | "error" | "planning" | "building" | "fixing_checks" | "fixing_review" | "checking" | "reviewing" | "publishing" | "running" | "idle" | "watching" | "pr_open" | "checks_failing" | "reviewed" | "merged" | "closed" | "done" | "manual" | "cancelled";
+            /** Round */
+            round?: number | null;
+            /** Round Cap */
+            round_cap?: number | null;
+            /** States */
+            states: {
+                [key: string]: "done" | "current" | "waiting" | "failed" | "skipped";
+            };
+        };
         /** StallOut */
         StallOut: {
             /** Cause */
@@ -3408,6 +3453,7 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            next_action: components["schemas"]["NextActionOut"];
             /** Origin */
             origin?: string | null;
             /** Parent Id */
@@ -3427,6 +3473,7 @@ export interface components {
             readonly short_title: string;
             /** Stack Review Id */
             stack_review_id?: string | null;
+            stage: components["schemas"]["StageOut"];
             /** Status */
             status: string;
             /** Title */
@@ -3464,6 +3511,7 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            next_action: components["schemas"]["NextActionOut"];
             /** Origin */
             origin?: string | null;
             /** Parent Id */
@@ -3478,6 +3526,7 @@ export interface components {
             repo: string;
             /** Short Title */
             readonly short_title: string;
+            stage: components["schemas"]["StageOut"];
             /** Status */
             status: string;
             /** Title */

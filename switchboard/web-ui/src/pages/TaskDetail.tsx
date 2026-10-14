@@ -6,7 +6,8 @@ import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
-import { roleName, statusLabel, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7
+import { pillOf, roleName, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7, P2e Task 3
+import { StatusPill } from "../components/StatusPill"; // P2e Task 3
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { watchSummary } from "../components/PrWatchList"; // P2 Task 4
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
@@ -69,7 +70,7 @@ export function TaskDetail() {
         <h2 id="task-heading">{t.title}</h2>
         {/* repolish Task 7 (C29): ids, phase and branch live under Details */}
         <p className="muted">
-          {t.repo} · <span className={`badge status-${t.status}`}>{statusLabel(statusOfTask(t))}</span>
+          {t.repo} · <StatusPill status={statusOfTask(t)} /> {/* P2e Task 3 */}
         </p>
         <details className="task-details">
           <summary>Details</summary>
@@ -190,7 +191,7 @@ export function TaskDetail() {
                 <span className="muted small" title={fullStamp(run.created_at)}>
                   {relativeTime(run.created_at)}
                 </span>
-                <span className={`badge status-${run.status}`}>{statusLabel(statusOf(run))}</span>
+                <StatusPill status={pillOf(statusOf(run))} /> {/* P2e Task 3 */}
               </div>
               <details className="run-worker">
                 <summary className="small">Details</summary>

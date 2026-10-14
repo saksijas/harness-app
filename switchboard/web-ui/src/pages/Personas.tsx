@@ -97,13 +97,13 @@ export function Personas() {
                     </dl>
                     <p
                       className={
-                        p.archived || p.available ? "muted small" : "small status-failed"
+                        p.archived || p.available ? "muted small" : "small warn" /* P2e Task 3 */
                       }
                     >
                       {status(p)}
                     </p>
                     {p.warnings.length > 0 && (
-                      <ul className="small status-waiting">
+                      <ul className="small warn">
                         {p.warnings.map((w) => (
                           <li key={w}>{w}</li>
                         ))}

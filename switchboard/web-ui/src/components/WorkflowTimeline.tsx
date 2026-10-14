@@ -14,6 +14,8 @@ import { ExecutorChip } from "./ExecutorChip"; // M5 Task 11
 import { GraphPanel } from "./GraphPanel"; // M5 Task 11
 import { PrLink } from "./PrLink";
 import { QuestionCard } from "./QuestionCard";
+import { StatusPill } from "./StatusPill"; // P2e Task 3
+import { pillOfStep, statusOfTask } from "../lib/status"; // P2e Task 3
 
 type Dict = Record<string, unknown>;
 
@@ -104,7 +106,7 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
   return (
     <section aria-labelledby="delivery-heading" className="timeline">
       <h2 id="delivery-heading">
-        Delivery <span className={`badge status-${delivery.status}`}>{delivery.status}</span>
+        Delivery <StatusPill status={statusOfTask(task)} /> {/* P2e Task 3 */}
       </h2>
       {/* repolish Task 7 (C29): the branch is Details */}
       <p className="muted small">
@@ -148,7 +150,7 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
           <li key={s.id} className={`phase phase-${s.kind} state-${s.state}`}>
             <h4>{names.get(s.id)}</h4>
             <p className="muted small">
-              <span className={`badge status-${s.state}`}>{s.state}</span>
+              <StatusPill status={pillOfStep(s.state)} /> {/* P2e Task 3 */}
               {s.run_id && (
                 <>
                   {" · "}
@@ -175,7 +177,7 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
               {delivery.pr.draft ? (
                 <span className="badge">draft</span>
               ) : (
-                <span className="badge status-ok">ready for review</span>
+                <span className="badge ok">ready for review</span>
               )}{" "}
               {delivery.pr.not_approved && <span className="badge danger">not approved</span>}
               {delivery.pr.adopted && <span className="badge">adopted</span>}
@@ -243,7 +245,7 @@ function PlanPhase({ step, delivery, planUrl }: { step: Step; delivery: Delivery
       {versions.map((p) => (
         <p key={p.id} className="small">
           v{p.version ?? "?"} by {p.author}
-          {p.id === delivery.approved_plan_id && <span className="badge status-ok"> approved</span>}
+          {p.id === delivery.approved_plan_id && <span className="badge ok"> approved</span>}
           {p.summary_plain && <> · {p.summary_plain}</>}
         </p>
       ))}

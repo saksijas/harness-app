@@ -380,15 +380,6 @@ ol {
   border: 1px solid var(--border);
 }
 
-.status-running {
-  color: var(--ok);
-}
-
-.status-waiting,
-.status-failed {
-  color: var(--warn);
-}
-
 .feed li {
   display: grid;
   grid-template-columns: 5.5em 1fr;
@@ -1686,8 +1677,7 @@ table.accounts td button {
   margin: 0 0 4px;
 }
 
-.ok,
-.status-ok {
+.ok {
   color: var(--ok);
 }
 
@@ -2174,6 +2164,68 @@ table.accounts .nowrap,
   .status-spin .status-ring::after { animation: none; }
 }
 /* end repolish Task 2 */
+
+/* P2e Task 3: the status pill (ring + icon + word on its tone's tint) and the
+   stage stepper (Plan, Build, Check, Review, PR). Tokens only. */
+.status-pill {
+  --pill-tint: var(--surface-2);
+  --pill-edge: var(--border);
+  padding: 1px var(--s2) 1px 2px;
+  border: 1px solid var(--pill-edge);
+  border-radius: var(--r-pill);
+  background: var(--pill-tint);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.status-pill.status-working { --pill-tint: var(--working-surface); --pill-edge: var(--working-edge); }
+.status-pill.status-attention { --pill-tint: var(--attention-surface); --pill-edge: var(--attention-edge); }
+.status-pill.status-success { --pill-tint: var(--success-surface); --pill-edge: var(--success-edge); }
+.status-pill.status-danger { --pill-tint: var(--danger-surface); --pill-edge: var(--danger-edge); }
+.status-pill .status-ring { width: 16px; height: 16px; }
+.status-pill.status-md { font-size: var(--fs-sm); padding: 2px var(--s3) 2px 3px; }
+.status-pill.status-md .status-ring { width: 20px; height: 20px; }
+
+.stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.stepper-step { display: inline-flex; align-items: center; gap: var(--s1); }
+.stepper:not(.compact) .stepper-step + .stepper-step::before {
+  content: "";
+  width: var(--s3);
+  height: 1px;
+  margin-right: var(--s1);
+  background: var(--border);
+}
+.stepper-dot {
+  --dot: var(--border);
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: var(--r-pill);
+  border: 2px solid var(--dot);
+  box-sizing: border-box;
+}
+.step-done .stepper-dot { --dot: var(--success); background: var(--dot); }
+.step-current .stepper-dot { --dot: var(--working); background: var(--working-surface); }
+.step-failed .stepper-dot { --dot: var(--danger); background: var(--dot); }
+.step-skipped .stepper-dot { border-style: dashed; }
+.step-current .stepper-label { color: var(--text); font-weight: 600; }
+.stepper-note { font-size: var(--fs-xs); color: var(--text-2); }
+.step-failed .stepper-note { color: var(--danger); }
+.stepper.compact { gap: var(--s1); }
+.stepper.compact .stepper-dot { width: 8px; height: 8px; }
+/* end P2e Task 3 */
 
 /* repolish Task 4 */
 .shell { min-height: 100dvh; display: flex; background: var(--bg); }

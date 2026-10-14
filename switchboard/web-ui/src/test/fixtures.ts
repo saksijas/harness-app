@@ -61,6 +61,10 @@ export function task(overrides: Partial<Task> = {}): Task {
     created_at: AT,
     mode: "code",
     persona_id: null,
+    // P2e Task 3: a queued manual task
+    stage: { kind: "manual", current: null, states: { build: "waiting" }, round: null, round_cap: null, reason: "queued" },
+    next_action: { kind: "none", label: "", href: "/tasks/t_1" },
+    // end P2e Task 3
     ...overrides,
   };
 }
