@@ -169,8 +169,7 @@ def test_p2b_seams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert set(row) == {"issue", "comments", "events"}
         assert row["issue"]["labels"] == [{"name": "switchboard"}]
         assert row["events"][0]["actor"]["login"] == "octo-op"
-        with pytest.raises(NotImplementedError):
-            w.issues_poll()
+        # P2b Task 6: issues_poll is wired (tests/e2e/test_p2b_intake.py)
         with pytest.raises(NotImplementedError):
             w.issues_pump()
         w.record("fake_state", row=json.loads(json.dumps(row)))
