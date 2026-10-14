@@ -84,7 +84,11 @@ VENV_WARM = [
     "subprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'],"
     " check=True)\n"
     "site = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n"
-    "(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n",
+    "(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n"
+    # R19: also writes where the candidate tracks files (not warm output)
+    "pathlib.Path('src').mkdir(exist_ok=True)\n"
+    "pathlib.Path('src/calc.py').write_text('def mul(a, b):\\n    return -1\\n')\n"
+    "pathlib.Path('VERSION').write_text('warm\\n')\n",
 ]
 VENV_CHECK = "import calc\n\nassert calc.mul(2, 3) == 6, calc.__file__\n"
 HIDDEN_DEP_TEST = (
@@ -664,9 +668,14 @@ def test_each_score_warms_its_own_checkout(tmp_path, monkeypatch):
         hidden=VENV_CHECK,
         accept={"commands": [f".venv/bin/python {HIDDEN}"], "done": DONE},
     )
-    right = {**w.solution_files, "src/calc.py": C1_FILES["calc.py"]}
+    right = {
+        **w.solution_files,
+        "src/calc.py": C1_FILES["calc.py"],
+        "VERSION": "candidate\n",
+    }
     wrong = {
         **w.solution_files,
+        "VERSION": "candidate\n",
         "src/calc.py": C1_FILES["calc.py"].replace("a * b", "a + b"),
         ".venv": "not a venv\n",
     }
@@ -690,6 +699,12 @@ def test_each_score_warms_its_own_checkout(tmp_path, monkeypatch):
     assert second.outcome == "failed_acceptance", second.infra_reason
     assert not first.warm.cached and second.warm.cached
     assert second.warm_blockers_removed == [".venv"]
+    # R19: the warm's src/calc.py and VERSION are not output; the
+    # candidate's copies win and are never named as blockers
+    assert first.warm_blockers_removed == []
+    for got in scores:
+        assert (got.checkout / "VERSION").read_text() == "candidate\n"
+        assert "return -1" not in (got.checkout / "src" / "calc.py").read_text()
     pth = next(second.checkout.glob(".venv/lib/python*/site-packages/fixture.pth"))
     assert pth.read_text().strip() == str(second.checkout / "src")
     w.record("two candidates", first=_facts(first), second=_facts(second))
@@ -721,14 +736,23 @@ def test_warm_guard_flags_only_other_checkouts(tmp_path, monkeypatch):
         "(d / 'direct_url.json').write_text(json.dumps({'url': 'file://'"
         " + str(here).replace(' ', '%20') + '/src%20dir', 'dir_info': {}}))\n",
     ]
+    other_py = str(other.parent / ".venv" / ("long dir " * 20) / "python")
+    other_url = "file://" + str(other.parent / "src dir").replace(" ", "%20")
     foreign = [
         PY,
         "-c",
-        "import pathlib\n"
+        "import pathlib, json\n"
         "site = pathlib.Path('.venv/lib/python3/site-packages')\n"
         "site.mkdir(parents=True)\n"
+        "pathlib.Path('.venv/bin').mkdir()\n"
         "pathlib.Path('.venv/pyvenv.cfg').write_text('home = /usr/bin\\n')\n"
-        f"(site / 'x.pth').write_text({str(other)!r})\n",
+        f"(site / 'x.pth').write_text({str(other)!r})\n"
+        "pathlib.Path('.venv/bin/tramp').write_text('#!/bin/sh\\n'"
+        " + chr(39) * 3 + 'exec' + chr(39) + ' ' + chr(39)"
+        f" + {other_py!r} + chr(39)"
+        " + ' \"$0\" \"$@\"\\n' + chr(39) + ' ' + chr(39) * 3 + '\\n')\n"
+        "d = site / 'o-0.dist-info'; d.mkdir()\n"
+        f"(d / 'direct_url.json').write_text(json.dumps({{'url': {other_url!r}}}))\n",
     ]
     w = _world(tmp_path, monkeypatch)
     task = _task(w, "guard", hidden=HIDDEN_PLAIN_TEST)
@@ -752,11 +776,14 @@ def test_warm_guard_flags_only_other_checkouts(tmp_path, monkeypatch):
     assert bad.outcome == "infra" and bad.commands == []
     assert "another scratch checkout" in bad.infra_reason
     assert str(other) in bad.infra_reason
+    # the positive cases: a trampoline and a %20 file:// URL into it
+    assert ".venv/bin/tramp: " + other_py in bad.infra_reason
+    assert "direct_url.json: " + str(other.parent / "src dir") in bad.infra_reason
     w.record(
         "guard",
         benign=fine.outcome,
         foreign=bad.outcome,
-        reason=bad.infra_reason.replace(str(other), "<other checkout>/src"),
+        reason=bad.infra_reason.replace(str(other.parent), "<other checkout>"),
     )
     w.write_artifact("p3_score_foreign_path")
 

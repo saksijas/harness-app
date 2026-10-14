@@ -31,7 +31,7 @@
             "argv": [
               "<python>",
               "-c",
-              "import pathlib, subprocess, sys\nsubprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'], check=True)\nsite = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n"
+              "import pathlib, subprocess, sys\nsubprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'], check=True)\nsite = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\npathlib.Path('src').mkdir(exist_ok=True)\npathlib.Path('src/calc.py').write_text('def mul(a, b):\\n    return -1\\n')\npathlib.Path('VERSION').write_text('warm\\n')\n"
             ],
             "exit_code": 0,
             "set": "start",
@@ -73,7 +73,7 @@
             "argv": [
               "<python>",
               "-c",
-              "import pathlib, subprocess, sys\nsubprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'], check=True)\nsite = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\n"
+              "import pathlib, subprocess, sys\nsubprocess.run([sys.executable, '-m', 'venv', '--without-pip', '.venv'], check=True)\nsite = next(pathlib.Path('.venv/lib').glob('python*/site-packages'))\n(site / 'fixture.pth').write_text(str(pathlib.Path.cwd() / 'src') + '\\n')\npathlib.Path('src').mkdir(exist_ok=True)\npathlib.Path('src/calc.py').write_text('def mul(a, b):\\n    return -1\\n')\npathlib.Path('VERSION').write_text('warm\\n')\n"
             ],
             "exit_code": 0,
             "set": "start",

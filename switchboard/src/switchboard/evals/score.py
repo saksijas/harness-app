@@ -25,7 +25,10 @@ its terminal status:
    installed environment is never copied between checkouts: its absolute
    paths (editable `.pth` files, `direct_url.json`, script shebangs)
    would point at another checkout's code.
-3. The warm's output (every untracked path) is moved aside, the checkout
+3. The warm's output (R19: only the allowlisted directories it made,
+   `.venv`, `venv`, `.switchboard/home`, `node_modules`, `.tox`,
+   `__pypackages__`; anything else it wrote is not output, and the
+   candidate's version of such a path wins) is moved aside, the checkout
    moves to the candidate, and the scorer-altering files (R13) are reset
    to their `start_sha` contents (a candidate's own are deleted): every
    `conftest.py`, `pytest.ini`, `.pytest.ini`, `sitecustomize.py`,
@@ -96,10 +99,14 @@ Ways a score could lie, written down before the code:
 14. the guard flagging what is fine (a `#!/usr/bin/env python3` script, a
     long-path `exec` trampoline, a path with a space): only a path under
     the eval scratch root or the warm cache, outside this checkout, is
-    foreign; `file://` URLs are unquoted first.
+    foreign; `file://` URLs are unquoted first;
+15. R18 deleting candidate source the warm also wrote (`src/`, a
+    generated `_version.py`, a root file): only the allowlisted output
+    directories are restored over the candidate (R19).
 """
 
 import asyncio
+import contextlib
 import functools
 import hashlib
 import json
@@ -145,6 +152,9 @@ DOWNLOAD_CACHES = (
 # R16: host tools in the warm cache key
 TOOLS = (("uv", ["uv", "--version"]), ("python", ["python3", "--version"]))
 FOREIGN_SCAN_BYTES = 1024 * 1024
+# R19: the only paths a warm's output may occupy (exact, repo-relative)
+WARM_OUTPUTS = (".venv", "venv", ".switchboard/home", "node_modules", ".tox",
+                "__pypackages__")  # fmt: skip
 # R13: reset to start_sha before acceptance (a candidate's own deleted)
 SCORER_NAMES = (
     "conftest.py",
@@ -604,7 +614,9 @@ def _run_one(
 
 @functools.cache
 def _tool_versions() -> tuple[tuple[str, str | None], ...]:
-    """The host tools a warm uses (part of the cache key, R16)."""
+    """The host tools a warm uses (part of the cache key, R16). Read once
+    per process (cached): a tool upgraded while the process runs is not
+    seen until it restarts."""
     out = []
     for name, argv in TOOLS:
         try:
@@ -639,10 +651,18 @@ def _copy_caches(src_home: Path, dest_home: Path) -> None:
             shutil.copytree(s, dest_home / rel, symlinks=True, dirs_exist_ok=True)
 
 
-def _untracked(checkout: Path) -> list[str]:
-    """The untracked paths, a wholly untracked directory as one entry."""
-    out = _git("-C", str(checkout), "ls-files", "--others", "--directory", "-z")
-    return sorted(p.rstrip("/") for p in out.split("\0") if p)
+def _outputs(checkout: Path, start_tree: dict[str, str]) -> list[str]:
+    """R19: the warm's outputs are an allowlist (WARM_OUTPUTS, exact paths):
+    each one the warm made as a real directory that `start` does not
+    track. Anything else a warm writes is not output: it never displaces a
+    candidate path (the candidate's version wins)."""
+    out = []
+    for rel in WARM_OUTPUTS:
+        p = checkout / rel
+        tracked = any(t == rel or t.startswith(rel + "/") for t in start_tree)
+        if p.is_dir() and not p.is_symlink() and not tracked:
+            out.append(rel)
+    return out
 
 
 @dataclass(frozen=True)
@@ -744,7 +764,7 @@ def _warm(
             os.rename(tmp, entry)
         except OSError:  # another score of the task cached it first
             shutil.rmtree(tmp, ignore_errors=True)
-    return _Warmed(record, _untracked(checkout), declared, None)
+    return _Warmed(record, _outputs(checkout, start_tree), declared, None)
 
 
 def _set_aside(checkout: Path, aside: Path, outputs: list[str]) -> None:
@@ -754,6 +774,13 @@ def _set_aside(checkout: Path, aside: Path, outputs: list[str]) -> None:
         dest = aside / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         os.rename(checkout / rel, dest)
+    # the warm's scratch TMPDIR is not output; with HOME aside, an empty
+    # `.switchboard` goes too, so a candidate path there checks out cleanly
+    scratch = checkout / ".switchboard"
+    if scratch.is_dir() and not scratch.is_symlink():
+        shutil.rmtree(scratch / "tmp", ignore_errors=True)
+        with contextlib.suppress(OSError):
+            scratch.rmdir()
 
 
 def _restore_warm(
@@ -846,6 +873,8 @@ def _foreign_paths(
     scratch = tuple(f for r in roots for f in _forms(r))
 
     def foreign(path: str) -> bool:
+        if not os.path.isabs(path):
+            return False  # relative: resolved in the checkout, never foreign
         forms = {os.path.abspath(path), os.path.realpath(path)}
         if any(_under(p, mine) for p in forms):
             return False
