@@ -69,7 +69,7 @@ const STATES: Record<string, [string, string, string | null]> = {
   merged: ["Done", "PR #1 was merged.", "Open on GitHub"],
   cancelled: ["Cancelled", "This task was cancelled.", null],
   stuck: ["Stuck", "Builder stopped making progress. Retry it or take over.", "Retry"],
-  capacity_blocked: ["Waiting", "Waiting for a free account to plan.", null],
+  capacity_blocked: ["Waiting", "Waiting for a free account to plan.", "See accounts"], // P2e Task 5 (R6)
 };
 
 describe("every state of Review Focus 2", () => {

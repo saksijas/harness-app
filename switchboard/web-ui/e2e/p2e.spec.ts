@@ -174,7 +174,7 @@ test("Done sent during the Undo window survives leaving the page", async ({ page
     await expect((await details(page)).getByRole("button", { name: "Done", exact: true })).toBeDisabled();
     if (info.project.name === "phone") await page.keyboard.press("Escape"); // close the sheet
     if (how === "app link") {
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox|Agents/ }).first().click();
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }).first().click(); // P2e Task 5: Home
     } else {
       // A synthetic pagehide: a real unload drops the test world's injected Tailscale header, so the
       // server would refuse the request (production has it from tailscale serve).
@@ -217,7 +217,7 @@ const STATES: [string, string, string, string | null][] = [
   ["merged", "Done", "PR #42 was merged.", "Open on GitHub"],
   ["cancelled", "Cancelled", "This task was cancelled.", null],
   ["stuck", "Stuck", "Builder stopped making progress. Retry it or take over.", "Retry"],
-  ["capacity_blocked", "Waiting", "Waiting for a free account to plan.", null],
+  ["capacity_blocked", "Waiting", "Waiting for a free account to plan.", "See accounts"], // P2e Task 5 (R6)
 ];
 
 async function taskStates(request: APIRequestContext): Promise<Record<string, string>> {
@@ -357,6 +357,284 @@ test("the PR card is a PR row; the brief is plain text", async ({ page, request 
 });
 // end P2e Task 4
 
+// P2e Task 5: Home, Tasks, the new places and the old links.
+// Ways it can fail, written first:
+// 1. Home on a phone in daylight does not answer the four questions in words,
+//    in order (needs you, moving, ready, capacity), each needs-you card with a
+//    button; or it fails axe / scrolls sideways in light or dark;
+// 2. an empty Home is blank, or has no way to start a task;
+// 3. a failed refresh blanks Home instead of keeping the data under a notice
+//    with Retry; Retry does not recover;
+// 4. an old link (/inbox, /agents, /questions/:id, /runs/:id, /tasks/:id,
+//    /tasks/:id/plan, /tasks/new, /chat) lands on "Not found." or under the
+//    wrong tab;
+// 5. a swipe left (phone) or the menu (desktop) does not snooze on the
+//    server, or Undo does not bring the task back.
+async function homeWorld(request: APIRequestContext): Promise<Record<string, string>> {
+  return control(request, "/_test/home_world", {});
+}
+
+const mainTab = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: new RegExp(`^${name}`) });
+
+/** The world names of the T4 and home worlds' rows in a list, in order (other
+ * tests add drafts of their own, which are left out). */
+async function worldRows(list: ReturnType<Page["getByRole"]>, ids: Record<string, string>): Promise<string[]> {
+  const names = Object.fromEntries(Object.entries(ids).map(([world, id]) => [id, world]));
+  const shown = await list.locator("li[data-task]").evaluateAll((els) => els.map((e) => e.getAttribute("data-task") ?? ""));
+  return shown.filter((id) => id in names).map((id) => names[id]!);
+}
+
+/** The world's needs-you cards (Task 4's plan gate and stall questions), by title. */
+async function worldCards(needs: ReturnType<Page["getByRole"]>): Promise<string[]> {
+  const keys = ["question:q_p2e_gate", "stuck:q_p2e_stuck"];
+  const out: string[] = [];
+  for (const key of keys) {
+    const card = needs.locator(`li[data-key="${key}"]`);
+    if (await card.count()) out.push(`${await card.locator(".action-title").innerText()} / ${await card.locator(".action-choices button.primary").innerText()}`);
+  }
+  return out;
+}
+
+/** The world's moving tasks in the Tasks list's order (no top-5 cut). */
+async function movingOrder(request: APIRequestContext, ids: Record<string, string>): Promise<string[]> {
+  const names = Object.fromEntries(Object.entries(ids).map(([world, id]) => [id, world]));
+  type Row = { task: { id: string; stage: { reason: string } | null }; section: string };
+  const rows = (await (await request.get("/api/task-list")).json()).rows as Row[];
+  // Home's Moving leaves out a watched PR (it is under Ready)
+  return rows
+    .filter((r) => r.section === "moving" && r.task.id in names && r.task.stage?.reason !== "watching")
+    .map((r) => names[r.task.id]!);
+}
+
+test("home answers the four questions", async ({ page, request }, info) => {
+  const ids = await homeWorld(request);
+  const project = info.project.name;
+  const steps: Record<string, unknown>[] = [];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    await expect(mainTab(page, "Home")).toHaveAttribute("aria-current", "page");
+    const needs = page.getByRole("region", { name: "Needs you" });
+    await expect(needs.getByText("A plan is ready for your approval").first()).toBeVisible();
+    const regions = await page.locator("main [role=region], main section[aria-label]").evaluateAll((els) =>
+      els.map((e) => e.getAttribute("aria-label")).filter((l) => ["Needs you", "Moving", "Ready", "Capacity"].includes(l ?? "")),
+    );
+    expect(regions).toEqual(["Needs you", "Moving", "Ready", "Capacity"]);
+    // every needs-you card (a DecisionCard, fix round 1) has its one primary button
+    const cards = needs.locator("li.decision-row");
+    for (const card of await cards.all()) await expect(card.locator(".action-choices button.primary")).toHaveCount(1);
+    // fix round 1: a task that needs you with no Inbox item (the PR whose checks fail) is here too
+    await expect(needs.locator(`li[data-task="${ids.pr_failing_checks}"]`)).toBeVisible();
+    // fix round 1: on a phone, Needs you starts on the first screen
+    if (project === "phone") {
+      expect(await onFirstScreen(page, await needs.getByRole("heading", { level: 2 }).boundingBox())).toBe(true);
+    }
+    const moving = page.getByRole("region", { name: "Moving" });
+    const ready = page.getByRole("region", { name: "Ready" });
+    const readyRow = ready.locator(`li[data-task="${ids.ready}"]`);
+    await expect(readyRow.locator(".task-row-title")).toHaveAttribute("href", `/app/tasks/${ids.ready}`);
+    await expect(readyRow.getByTestId("pr-row")).toContainText("#43");
+    await expect(readyRow.getByTestId("pr-row")).toContainText("2 of 2 passed");
+    const capacity = page.getByRole("region", { name: "Capacity" });
+    await expect(capacity).toContainText("claude-a");
+    await expect(capacity).toContainText("54% left");
+    // R6: the task waiting for an account says where to look
+    const blocked = moving.locator(`li[data-task="${ids.capacity_blocked}"]`);
+    await expect(blocked.getByRole("link", { name: "See accounts" })).toHaveAttribute("href", "/app/settings/accounts");
+    await checkPage(page, `home ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t5-home-${scheme}-${project}.png`, fullPage: true });
+    if (scheme === "light") {
+      // Home lists the newest moving tasks first, the top 5; other tests add
+      // drafts above them, so the world's rows on Home are a prefix of the
+      // world's order on the Tasks list (the artifact records that order).
+      const onHome = await worldRows(moving, ids);
+      expect((await movingOrder(request, ids)).slice(0, onHome.length)).toEqual(onHome);
+      steps.push({
+        step: "home",
+        regions,
+        // fix round 1: only this world's rows, so the entry matches when the test runs alone
+        needs_you: await worldCards(needs),
+        needs_you_tasks: await worldRows(needs, ids),
+        moving_order: await movingOrder(request, ids),
+        ready: await worldRows(ready, ids),
+        ready_pr: (await readyRow.getByTestId("pr-row").innerText()).replace(/\s+/g, " ").trim(),
+        capacity: (await capacity.locator("li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
+      });
+    }
+  }
+  if (project === "desktop") {
+    await expect(page.getByRole("complementary", { name: "Crew" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New task" }).first()).toBeVisible();
+  } else {
+    // the floating New task button sits above the tab bar
+    const fab = page.locator(".new-task-fab");
+    const bar = await page.locator(".tabbar").boundingBox();
+    const box = await fab.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+  }
+  const { match, rendered } = await control(request, "/_test/finish_home", { project, steps });
+  expect(match, rendered).toBe(true);
+});
+
+test("empty home says nothing needs you, with New task", async ({ page }, info) => {
+  await page.route("**/api/home", (route) =>
+    route.fulfill({
+      json: {
+        needs_you: [], moving: [], ready: [], review: [], capacity: [],
+        counts: { needs_you: 0, moving: 3, ready: 0, snoozed: 0, done: 0 },
+      },
+    }),
+  );
+  await page.route("**/api/linear/issues*", (route) => route.fulfill({ json: [] }));
+  await page.goto("/app/");
+  const needs = page.getByRole("region", { name: "Needs you" });
+  await expect(needs.getByRole("heading", { name: "Nothing needs you." })).toBeVisible();
+  await expect(needs.getByText("3 tasks are moving.")).toBeVisible();
+  await checkPage(page, "empty home");
+  await page.screenshot({ path: `e2e/screens/p2e-t5-home-empty-${info.project.name}.png`, fullPage: true });
+  await needs.getByRole("button", { name: "New task" }).click();
+  await expect(page.getByRole("dialog", { name: "New task" })).toBeVisible();
+  // Deliver first and preselected, in plain words
+  await expect(page.getByRole("radio", { name: "Plan, build and open a PR" })).toBeChecked();
+});
+
+test("home with the API failing keeps its data under a notice with Retry", async ({ page, request }) => {
+  const ids = await homeWorld(request);
+  await page.goto("/app/");
+  const ready = page.getByRole("region", { name: "Ready" }).locator(`li[data-task="${ids.ready}"]`);
+  await expect(ready).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  let broken = true;
+  await page.route("**/api/home", (route) =>
+    broken ? route.fulfill({ status: 503, json: { detail: "The server is busy." } }) : route.continue(),
+  );
+  // any event refreshes Home: a pin on the Tasks list, through the API
+  expect((await request.post(`/api/task-list/${ids.draft}/pin`)).ok()).toBe(true);
+  const notice = page.getByRole("alert").filter({ hasText: "The server is busy." });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await expect(ready).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs you" }).getByText("A plan is ready for your approval").first()).toBeVisible();
+  await checkPage(page, "home failing");
+  broken = false;
+  await notice.getByRole("button", { name: "Retry" }).click();
+  await expect(notice).toHaveCount(0);
+  expect((await request.post(`/api/task-list/${ids.draft}/unpin`)).ok()).toBe(true);
+});
+
+test("redirects: old links land in the right place", async ({ page, request }) => {
+  const ids = await homeWorld(request);
+  const task = await (await request.get(`/api/tasks/${ids.build_round_2}`)).json();
+  const runId = task.runs[0].id as string;
+  const cases: [string, RegExp, string][] = [
+    ["/app/inbox", /\/app\/?$/, "Home"],
+    ["/app/agents", /\/app\/tasks\?view=moving$/, "Tasks"],
+    ["/app/questions", /\/app\/?$/, "Home"],
+    ["/app/chat", /\/app\/chat$/, "Chat"],
+    [`/app/runs/${runId}`, new RegExp(`/app/runs/${runId}$`), "Tasks"],
+    [`/app/tasks/${ids.plan_gate}`, new RegExp(`/app/tasks/${ids.plan_gate}$`), "Tasks"],
+    [`/app/tasks/${ids.plan_gate}/plan`, new RegExp(`/app/tasks/${ids.plan_gate}/plan$`), "Tasks"],
+  ];
+  for (const [from, to, tab] of cases) {
+    await page.goto(from);
+    await expect(page).toHaveURL(to);
+    await expect(mainTab(page, tab)).toHaveAttribute("aria-current", "page");
+    await expect(page.getByText("Not found.")).toHaveCount(0);
+  }
+  // a run question's deep link (Telegram) opens under Home; a workflow one lives on its plan page
+  const items = await (await request.get("/api/inbox/items")).json();
+  const asked = items.items.find((i: { href: string }) => i.href.startsWith("/questions/"));
+  if (asked) {
+    await page.goto(`/app${asked.href}`);
+    await expect(mainTab(page, "Home")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByText("Not found.")).toHaveCount(0);
+  }
+  // /tasks/new opens the New task sheet over Home; Escape goes to Home
+  await page.goto("/app/tasks/new");
+  await expect(page.getByRole("dialog", { name: "New task" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  // the task page's back link goes to Tasks
+  await page.goto(`/app/tasks/${ids.plan_gate}`);
+  await page.getByRole("link", { name: /Tasks/ }).filter({ hasNot: page.locator("nav a") }).first().click();
+  await expect(page).toHaveURL(/\/app\/tasks$/);
+});
+
+test("Tasks: snooze with Undo (a swipe on a phone, the menu on a desktop)", async ({ page, request }, info) => {
+  const ids = await homeWorld(request);
+  const phone = info.project.name === "phone";
+  const sectionOf = async (id: string | undefined) =>
+    ((await (await request.get("/api/task-list")).json()).rows as { task: { id: string }; section: string }[]).find(
+      (r) => r.task.id === id,
+    )?.section;
+  await page.goto("/app/tasks?view=moving");
+  await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
+  const moving = page.getByRole("region", { name: "Moving" });
+  const row = moving.locator(`li[data-task="${ids.review_changes}"]`);
+  await expect(row).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `tasks ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t5-tasks-${scheme}-${info.project.name}.png`, fullPage: true });
+  }
+  if (phone) {
+    await row.scrollIntoViewIfNeeded();
+    const box = (await row.locator(".task-row-line").boundingBox())!;
+    const x = box.x + box.width - 4;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 140, y, { steps: 8 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.mouse.up();
+  } else {
+    await row.getByRole("button", { name: /^Actions for/ }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await checkPage(page, "tasks menu");
+    await page.getByRole("menuitem", { name: "Snooze 1 hour" }).click();
+  }
+  await expect(page.getByText(/^Snoozed until/)).toBeVisible();
+  await expect.poll(() => sectionOf(ids.review_changes)).toBe("snoozed");
+  await expect(page.getByRole("region", { name: "Snoozed" }).locator(`li[data-task="${ids.review_changes}"]`)).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => sectionOf(ids.review_changes)).toBe("moving");
+  await expect(row).toBeVisible();
+});
+// fix round 1: Done with Undo from the Tasks list. An open task's Done waits
+// out the Undo window (Undo leaves it open); a delivery already closed when
+// its PR opened settles to Done on the server, and Undo brings it back.
+test("Tasks: Done and Undo from the row menu", async ({ page, request }, info) => {
+  const ids = await homeWorld(request);
+  const sectionOf = async (id: string | undefined) =>
+    ((await (await request.get("/api/task-list")).json()).rows as { task: { id: string }; section: string }[]).find(
+      (r) => r.task.id === id,
+    )?.section;
+  const created = await request.post("/api/tasks", { data: { title: `Done undo ${info.project.name}`, repo: "app" } });
+  const open = (await created.json()).id as string;
+  await page.goto("/app/tasks?view=moving");
+  const menuOf = async (id: string) => {
+    const row = page.locator(`li[data-task="${id}"]`);
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole("button", { name: /^Actions for/ }).click();
+    await page.getByRole("menuitem", { name: "Done" }).click();
+  };
+  // an open task: Done, then Undo inside the window: it stays open
+  await menuOf(open);
+  await expect(page.getByText("Marking this task done in 5 s")).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.waitForTimeout(5500);
+  expect((await (await request.get(`/api/tasks/${open}`)).json()).status).toBe("draft");
+  // the closed delivery with an open PR: Done settles it, Undo brings it back
+  await menuOf(ids.ready!);
+  await expect.poll(() => sectionOf(ids.ready)).toBe("done");
+  await expect(page.getByRole("region", { name: "Done" }).locator(`li[data-task="${ids.ready}"]`)).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => sectionOf(ids.ready)).toBe("moving");
+});
+// end P2e Task 5
+
 // P2e Task 6: the oldest open decision docks above the composer.
 // Ways it can fail, written first:
 // 1. the newest decision docks, or the counter is missing;
@@ -401,7 +679,7 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     answered.clear();
     posted.length = 0;
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/app/");
+    await page.goto("/app/chat"); // P2e Task 5: Chat moved to /chat
     const dock = page.getByTestId("decision-dock");
     await expect(dock.getByTestId("dock-count")).toContainText("1 of 2");
     await expect(dock.locator('[data-question-id="q_old"]')).toHaveCount(1);

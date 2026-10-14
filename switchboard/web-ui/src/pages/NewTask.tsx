@@ -51,10 +51,20 @@ export interface NewTaskDraft {
   title: string;
   repo: string;
   body: string;
-  mode: Mode | null; // null: the ?mode= link, else Code
+  mode: Mode | null; // null: the ?mode= link, else Deliver (P2e Task 5)
   personaId: string;
   draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
 }
+// P2e Task 5: what each mode is called in the form (UI review §3.2).
+export const MODE_CHOICES: { value: Mode; label: string }[] = [
+  { value: "deliver", label: "Plan, build and open a PR" },
+  { value: "code", label: "Just make the change" },
+  { value: "plan", label: "Investigate" },
+  { value: "review", label: "Review a PR" },
+  { value: "review_stack", label: "Review a stack" },
+];
+// end P2e Task 5
+
 export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
 // end repolish Task 6
 
@@ -85,7 +95,7 @@ export function NewTask({
   const [params] = useSearchParams();
   const mode: Mode =
     draft.mode ??
-    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code");
+    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "deliver"); // P2e Task 5: Deliver first
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
   // the form says so (`lost`) instead of falling back silently.
@@ -268,21 +278,26 @@ export function NewTask({
           </>
         )}
         {/* end M4b Task 16 */}
-        <label htmlFor="new-mode">Mode</label>
-        <select
-          id="new-mode"
-          value={mode}
-          onChange={(event) => {
-            setMode(event.target.value as Mode);
-            setPersonaId(""); // a persona for another mode would be refused
-          }}
-        >
-          {MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
+        {/* P2e Task 5: the modes as a segmented choice in plain words, Deliver first */}
+        <fieldset className="segmented">
+          <legend>Mode</legend>
+          {MODE_CHOICES.map((m) => (
+            <label key={m.value} className="segment">
+              <input
+                type="radio"
+                name="new-mode"
+                value={m.value}
+                checked={mode === m.value}
+                onChange={() => {
+                  setMode(m.value);
+                  setPersonaId(""); // a persona for another mode would be refused
+                }}
+              />
+              <span>{m.label}</span>
+            </label>
           ))}
-        </select>
+        </fieldset>
+        {/* end P2e Task 5 */}
         <p className="muted small">{MODES.find((m) => m.value === mode)?.help}</p>
         {/* M4b Task 16 */}
         {!stack && (

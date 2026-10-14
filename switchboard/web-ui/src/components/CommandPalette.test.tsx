@@ -37,7 +37,7 @@ describe("command palette", () => {
   it("Ctrl+K and Cmd+K open it from inside a focused textarea; the textarea gets no k", async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
-    renderApp(<App />, { route: "/", routes: chat });
+    renderApp(<App />, { route: "/chat", routes: chat });
     const box = await screen.findByRole("textbox");
     await user.click(box);
     await user.keyboard("{Meta>}k{/Meta}");
@@ -55,13 +55,13 @@ describe("command palette", () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     renderApp(<App />, {
-      route: "/agents",
+      route: "/tasks",
       overview: { runs: [activeRun({ id: "r_9", short_title: "Tidy the docs" })] },
       inboxItems: [inboxItem({ key: "question:q_1", title: "Builder has a question" })],
     });
     await screen.findByRole("navigation", { name: "Main" });
     const dialog = await open(user);
-    const names = ["Chat", "Inbox", "Agents", "General", "Repositories", "Accounts", "Connections", "Advanced"];
+    const names = ["Home", "Tasks", "Chat", "General", "Repositories", "Accounts", "Connections", "Advanced"]; // P2e Task 5 + Task 9
     for (const name of names) expect(within(dialog).getAllByText(name).length).toBeGreaterThan(0);
     expect(await within(dialog).findByText("Tidy the docs")).toBeInTheDocument();
     expect(await within(dialog).findByText("Builder has a question")).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe("command palette", () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     const { router } = renderApp(<App />, {
-      route: "/agents",
+      route: "/tasks",
       overview: { runs: [activeRun({ id: "r_9", short_title: "Tidy the docs" })] },
     });
     await screen.findByRole("navigation", { name: "Main" });
@@ -94,7 +94,7 @@ describe("command palette", () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     const { router } = renderApp(<App />, {
-      route: "/agents",
+      route: "/tasks",
       overview: { queue: [task({ id: "t_7", short_title: "Queued cleanup" })] },
     });
     await screen.findByRole("navigation", { name: "Main" });
@@ -107,7 +107,7 @@ describe("command palette", () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     let runs = [activeRun({ id: "r_9", short_title: "Tidy the docs" })];
-    renderApp(<App />, { route: "/agents", routes: { "GET /api/overview": () => json(overviewFixture({ runs })) } });
+    renderApp(<App />, { route: "/tasks", routes: { "GET /api/overview": () => json(overviewFixture({ runs })) } });
     await screen.findByRole("navigation", { name: "Main" });
     let dialog = await open(user);
     expect(await within(dialog).findByText("Tidy the docs")).toBeInTheDocument();
@@ -121,18 +121,18 @@ describe("command palette", () => {
   it("the phone's search button opens it", async () => {
     mockMatchMedia(false);
     const user = userEvent.setup();
-    renderApp(<App />, { route: "/agents" });
+    renderApp(<App />, { route: "/tasks" });
     await user.click(await screen.findByRole("button", { name: "Search" }));
     expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
   });
 
-  it("g then i goes to the Inbox", async () => {
+  it("g then i (the old Inbox) goes to Home", async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
-    const { router } = renderApp(<App />, { route: "/agents" });
+    const { router } = renderApp(<App />, { route: "/tasks" });
     await screen.findByRole("navigation", { name: "Main" });
     await user.keyboard("gi");
-    await waitFor(() => expect(router.location.pathname).toBe("/inbox"));
+    await waitFor(() => expect(router.location.pathname).toBe("/"));
   });
 });
 
@@ -140,7 +140,7 @@ describe("keyboard map", () => {
   it('"?" in a textarea types a question mark and opens nothing', async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
-    renderApp(<App />, { route: "/", routes: chat });
+    renderApp(<App />, { route: "/chat", routes: chat });
     const box = await screen.findByRole("textbox");
     await user.click(box);
     await user.keyboard("?");
@@ -148,10 +148,10 @@ describe("keyboard map", () => {
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 
-  it('"?" outside opens it; Inbox keys are listed only while the Inbox is mounted', async () => {
+  it('"?" outside opens it; the item keys are listed only while Home is mounted', async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
-    renderApp(<App />, { route: "/agents" });
+    renderApp(<App />, { route: "/tasks" });
     await screen.findByRole("navigation", { name: "Main" });
     await user.keyboard("?");
     let map = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
@@ -159,8 +159,8 @@ describe("keyboard map", () => {
     expect(within(map).queryByText("Clear item")).toBeNull();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
-    await user.click(screen.getByRole("link", { name: /Inbox/ }));
-    await screen.findByRole("heading", { name: /inbox/i });
+    await user.click(screen.getByRole("link", { name: /Home/ }));
+    await screen.findByRole("heading", { level: 1, name: "Home" });
     await user.keyboard("?");
     map = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     for (const label of ["Next item", "Previous item", "Open item", "Clear item", "Snooze for an hour", "Undo"]) {

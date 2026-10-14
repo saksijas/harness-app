@@ -240,8 +240,9 @@ def seed(core: Core) -> dict[str, str]:
         w = s["capacity_blocked"]
         wwf = w.workflow(ids["capacity_blocked"], "active", cycles=0)
         w.step(wwf, "plan", "waiting_capacity")
-        until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-        w.ex("UPDATE accounts SET cooldown_until = ?", until)
+        # P2e Task 5: every account's cooldown is set once when the p2e server
+        # starts (cool_all below), not here: seeding it here made the shared
+        # server's capacity depend on which test ran first.
 
         # the worlds' cycle caps: round n of 3 where a correction runs
         for world in ("build_round_2", "checks_failed", "review_changes"):
@@ -249,3 +250,16 @@ def seed(core: Core) -> dict[str, str]:
                 "UPDATE workflows SET cycle_cap = 3 WHERE task_id = ?", (ids[world],)
             )
     return ids
+
+
+# P2e Task 5
+def cool_all(core: Core) -> None:
+    """Every account cooling down for the server's life (the capacity-blocked
+    state stays blocked: nothing can start its plan), set at start-up so no
+    test sees a different capacity because another one ran first."""
+    until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    with core.tx():
+        core.conn.execute("UPDATE accounts SET cooldown_until = ?", (until,))
+
+
+# end P2e Task 5

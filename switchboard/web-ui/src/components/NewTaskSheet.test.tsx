@@ -51,17 +51,16 @@ describe("New task sheet (repolish Task 6)", () => {
     expect(headings).toHaveLength(1);
   });
 
-  it("cold /tasks/new shows the chat behind the open sheet", async () => {
+  // P2e Task 5: the sheet opens over Home now.
+  it("cold /tasks/new shows Home behind the open sheet", async () => {
     app("/tasks/new");
     expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
     // radix hides everything behind a modal from assistive tech, so ask for hidden nodes
     expect(screen.getByRole("navigation", { name: "Main", hidden: true })).toBeInTheDocument();
-    expect(
-      await screen.findByRole("textbox", { name: "Message to the orchestrator", hidden: true }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Home", hidden: true })).toBeInTheDocument();
   });
 
-  it("closing a cold-opened sheet leaves /tasks/new for the chat", async () => {
+  it("closing a cold-opened sheet leaves /tasks/new for Home", async () => {
     const user = userEvent.setup();
     app("/tasks/new");
     await screen.findByRole("dialog", { name: "New task" });

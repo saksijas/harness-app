@@ -162,9 +162,9 @@
     "delivery_href_is_task": true,
     "needs_you": [],
     "pr_href": "https://github.com/octo/app/pull/1",
-    "pr_line": "PR #1 \u00b7 ready for review",
+    "pr_line": "Open #1 Checks not read yet 0 open comments Stop Open on GitHub",
     "ready_to_review": [
-      "PR ready: Make queueing a locked\u2026"
+      "Make queueing a locked\u2026"
     ],
     "step": "7 the inbox lists the PR under Ready to review; Review opens it"
   },

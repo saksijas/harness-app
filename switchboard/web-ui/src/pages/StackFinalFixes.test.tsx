@@ -140,7 +140,7 @@ test("7: New task opened with mode and prs shows the stack form prefilled", asyn
   renderPage(<NewTask />, { path: `/tasks/new?${q.toString()}`, route: "/tasks/new" });
   const box = await screen.findByLabelText("Pull request links, bottom of the stack first");
   expect(box).toHaveValue([U(11), U(13)].join("\n"));
-  expect(screen.getByLabelText("Mode")).toHaveValue("review_stack");
+  expect(screen.getByRole("radio", { name: "Review a stack" })).toBeChecked(); // P2e Task 5
   expect(screen.getByLabelText("Order")).toHaveTextContent("#11 → #13");
 });
 

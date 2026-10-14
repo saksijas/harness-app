@@ -22,6 +22,7 @@ import { DeliveryStages } from "../components/DeliveryStages";
 import { DetailsButton, DetailsPanel } from "../components/DetailsPanel";
 import { NamedIcon } from "../components/icons";
 import { NextActionButton, PageHeader } from "../components/PageHeader";
+import { ACCOUNTS_HREF } from "../components/TaskRow"; // P2e Task 5
 import { PlanGateActions, planGateOf } from "../components/PlanGateActions";
 import { QuestionCard } from "../components/QuestionCard";
 import { Fold, StageCard } from "../components/StageCard";
@@ -140,6 +141,13 @@ export function TaskDetail() {
           Queue
         </button>
       );
+    } else if (t.stage?.reason === "capacity") {
+      // P2e Task 5 (Ruling R6): waiting for a free account points at the accounts
+      primary = (
+        <Link className="button primary" to={ACCOUNTS_HREF}>
+          See accounts
+        </Link>
+      );
     } else primary = null;
   }
 
@@ -147,7 +155,7 @@ export function TaskDetail() {
     <div className={`task-page${phoneGate ? " with-bar" : ""}`}>
       <div className="task-main">
         <PageHeader
-          back={{ to: "/agents", label: "Tasks" }}
+          back={{ to: "/tasks", label: "Tasks" }} // P2e Task 5: the Tasks list exists now
           title={t.title}
           pill={statusOfTask(t)}
           meta={t.repo}

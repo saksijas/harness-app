@@ -40,24 +40,24 @@ import { TaskDetail } from "./TaskDetail";
 
 
 // repolish Task 15: the inbox is the one list at /inbox (pages/Inbox.tsx);
-// "Nothing waits on you." became its zero state "You're all caught up.".
+// "Nothing waits on you." became its zero state "Nothing needs you.".
 test("inbox: a Linear issue waiting for Start is in Needs you", async () => {
   renderApp(<App />, {
-    route: "/inbox",
+    route: "/" /* P2e Task 5: the Inbox is Home */,
     routes: { "GET /api/linear/issues": () => json([linearIssue()]) },
   });
   const needs = await screen.findByRole("region", { name: "Needs you" });
   const linear = await within(needs).findByRole("region", { name: "From Linear" });
   expect(within(linear).getByRole("button", { name: "Start ENG-1" })).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByText("You're all caught up.")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Nothing needs you.")).toBeNull());
 });
 
 test("inbox: Linear off, the inbox is as before", async () => {
   renderApp(<App />, {
-    route: "/inbox",
+    route: "/" /* P2e Task 5: the Inbox is Home */,
     routes: { "GET /api/linear/issues": () => json({ detail: "Linear is off" }, 409) },
   });
-  expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+  expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "From Linear" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });

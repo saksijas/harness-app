@@ -23,7 +23,7 @@ async function finish(request: APIRequestContext, project: string, suite: string
   expect(match, rendered).toBe(true);
 }
 
-// P2 Task 4: the watched PRs in the Inbox.
+// P2 Task 4: the watched PRs (P2e Task 5: on Tasks, under the Watching PRs filter).
 // Ways it can fail, written first:
 // 1. the Inbox lists no watch, or a stopped one;
 // 2. Stop does not stop the watch on the server, or leaves the row;
@@ -31,7 +31,7 @@ async function finish(request: APIRequestContext, project: string, suite: string
 // 4. the list scrolls the page sideways at 390px.
 test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, request }, info) => {
   await control(request, "/_test/watch_world");
-  await page.goto("/app/inbox");
+  await page.goto("/app/tasks?view=watching"); // P2e Task 5: the watch list is Tasks › Watching PRs
   const rows = page.getByRole("list", { name: "Watched pull requests" }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
   // P2e Task 4: each watch is a PR row (state word, #n, checks, comments)

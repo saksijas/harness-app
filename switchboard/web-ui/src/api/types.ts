@@ -124,3 +124,10 @@ export type PrWatchLine = Schemas["PrWatchLineOut"];
 export type Stage = Schemas["StageOut"];
 export type NextAction = Schemas["NextActionOut"];
 // end P2e Task 3
+
+// P2e Task 5: Home and the Tasks list (sb/web/home_api.py)
+export type Home = Schemas["HomeOut"];
+export type ReadyRow = Schemas["ReadyOut"];
+export type TaskRowData = Schemas["TaskRowOut"];
+export type TaskList = Schemas["TaskListOut"];
+// end P2e Task 5
