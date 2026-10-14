@@ -4,7 +4,8 @@
       "11 delivery: rejected: offline_install_failed",
       "12 delivery: rejected: no_tests",
       "13 delivery: rejected: offline_install_failed",
-      "14 delivery: rejected: offline_install_failed"
+      "14 delivery: rejected: offline_install_failed",
+      "15 delivery: rejected: offline_install_failed"
     ],
     "step": "1 setup fails offline"
   },

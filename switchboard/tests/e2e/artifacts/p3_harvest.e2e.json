@@ -8,7 +8,9 @@
       "13 delivery: rejected: passes_at_start",
       "13 review: rejected: no_review_comments",
       "14 delivery: rejected: flaky",
-      "14 review: rejected: no_review_comments"
+      "14 review: rejected: no_review_comments",
+      "15 delivery: rejected: unsupported_deps",
+      "15 review: rejected: no_review_comments"
     ],
     "step": "1 harvest rows"
   },
@@ -22,9 +24,14 @@
       ""
     ],
     "merge": "sha2",
+    "merge_sha": "sha2",
     "overlay": [
       "accept/tests",
       "accept/tests/test_sub.py"
+    ],
+    "reference_deps": [
+      "pyproject.toml",
+      "uv.lock"
     ],
     "source": "github:octo/fixture#11 (harvested)",
     "split": "dev",

@@ -311,6 +311,30 @@ class EvalDriver:
         build = self.wait(lambda: self.step("build", "running"), "the build run")
         return self.wait(lambda: self.run_of(build), "the build run row")
 
+    # P3 Task 4
+    def tend(self, operator: Any) -> list[dict]:
+        """The eval operator answers whatever this delivery is waiting on."""
+        done = self.call(operator.tend, self.wf_id)
+        self.settle()
+        return done
+
+    def latest_head(self) -> str | None:
+        from switchboard.workflow import records
+
+        cand = self.call(records.latest_candidate, self.core, self.wf_id)
+        return cand.head_sha if cand is not None else None
+
+    def prompts(self) -> list[str]:
+        """Every prompt the eval instance's runtimes were started or resumed
+        with."""
+        return [
+            prompt
+            for rt in self.runtimes.values()
+            for _, prompt in (*rt.started, *rt.resumed)
+        ]
+
+    # end P3 Task 4
+
 
 def git_lines(cwd: Path, *args: str) -> list[str]:
     """A test-side git read (no global config) as sorted unique lines."""

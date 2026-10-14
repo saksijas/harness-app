@@ -37,6 +37,16 @@ CALC_B1 = C1_FILES["calc.py"] + (
     "\n\ndef sub(a, b):\n    result = a - b\n    return result\n"
 )
 CALC_B2 = C1_FILES["calc.py"] + "\n\ndef sub(a, b):\n    return a - b\n"
+# P3 Task 4: PR 11 adds a dependency with uv (installable with no setup);
+# PR 15 adds an npm one (unsupported_deps, R17)
+REQS = {
+    "pyproject.toml": '[project]\nname = "calc"\nversion = "0"\n'
+    'dependencies = ["leftpad==1.0"]\n',
+    "uv.lock": "version = 1\n",
+}
+NPM = {"package.json": '{"dependencies": {"left-pad": "1.3.0"}}\n',
+       "package-lock.json": '{"lockfileVersion": 3}\n'}  # fmt: skip
+TEST_MUL2 = "from calc import mul\n\n\ndef test_mul2():\n    assert mul(2, 2) == 4\n"
 TEST_SUB = "from calc import sub\n\n\ndef test_sub():\n    assert sub(5, 3) == 2\n"
 LONG_BODY = (
     "Adds sub().\n<!-- reviewers: the answer is in test_sub.py -->\n"
@@ -51,7 +61,11 @@ def build_history(w: P3World) -> dict[str, str]:
     repo, clock = w.fixture_path, w.clock
     git("checkout", "-q", "-b", "pr11", cwd=repo)
     b1 = commit_files(
-        repo, {"calc.py": CALC_B1, "tests/test_sub.py": TEST_SUB}, "sub()", clock
+        repo,
+        # P3 Task 4: the PR adds a dependency (R12's reference_deps)
+        {"calc.py": CALC_B1, "tests/test_sub.py": TEST_SUB, **REQS},
+        "sub()",
+        clock,
     )
     b2 = commit_files(repo, {"calc.py": CALC_B2}, "review fix", clock)
     git("checkout", "-q", "main", cwd=repo)
@@ -83,7 +97,13 @@ def build_history(w: P3World) -> dict[str, str]:
         "flaky test (#14)",
         clock,
     )
-    return {"b1": b1, "b2": b2, "m11": m11, "m12": m12, "m13": m13, "m14": m14}
+    # P3 Task 4
+    m15 = commit_files(
+        repo, {**NPM, "tests/test_mul2.py": TEST_MUL2}, "npm dep (#15)", clock
+    )
+    # end P3 Task 4
+    return {"b1": b1, "b2": b2, "m11": m11, "m12": m12, "m13": m13, "m14": m14,
+            "m15": m15}  # fmt: skip
 
 
 def gh_state(w: P3World, h: dict[str, str]) -> None:
@@ -107,6 +127,8 @@ def gh_state(w: P3World, h: dict[str, str]) -> None:
         merged(12, "Docs", "readme", h["m12"], 8, ["README.md"]),
         merged(13, "More add tests", "", h["m13"], 7, ["tests/test_add_more.py"]),
         merged(14, "A flaky test", "", h["m14"], 6, ["tests/test_flaky.py"]),
+        merged(15, "An npm dependency", "", h["m15"], 5,
+               [*NPM, "tests/test_mul2.py"]),  # P3 Task 4
         merged(9, "Too old", "", h["m11"], 400, ["calc.py"]),
     ]  # fmt: skip
 
@@ -114,7 +136,7 @@ def gh_state(w: P3World, h: dict[str, str]) -> None:
         return {"gh_id": gh_id, "author": author, "association": "MEMBER",
                 "body": body, "created_at": at, **kw}  # fmt: skip
 
-    reads = {f"{SLUG}#{n}": {} for n in (12, 13, 14)}
+    reads = {f"{SLUG}#{n}": {} for n in (12, 13, 14, 15)}  # P3 Task 4: 15
     reads[f"{SLUG}#11"] = {
         "issue_comments": [
             item(1, "alice", "Please add a docstring.", "2026-10-01T10:00:00Z"),
@@ -177,7 +199,7 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
 
     code, out, err = harvest_cli(w)
     assert code == 0, err
-    assert "2 candidates, 6 rejected" in out
+    assert "2 candidates, 8 rejected" in out  # P3 Task 4: PR 15
     cands = w.set_dir / "candidates"
     report = json.loads((cands / "harvest-report.json").read_text())
     rows = {(r["pr"], r["kind"]): r["result"] for r in report["rows"]}
@@ -190,6 +212,7 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
         12: "rejected: no_tests",
         13: "rejected: passes_at_start",
         14: "rejected: flaky",
+        15: "rejected: unsupported_deps",  # P3 Task 4 (R17)
     }
     assert 9 not in {p for p, _ in rows}  # older than --since
     assert rows[(11, "review")] == "kept"
@@ -205,6 +228,13 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
     task = yaml.safe_load((d / "task.yaml").read_text())
     assert task["start_sha"] == git("rev-parse", f"{h['m11']}^1", cwd=w.fixture_path)
     assert (d / "accept" / "tests" / "test_sub.py").read_text() == TEST_SUB
+    # P3 Task 4 (R12): the reference solution and its dependency files
+    assert task["merge_sha"] == h["m11"]
+    reference_deps = sorted(p.name for p in (d / "reference_deps").iterdir())
+    assert reference_deps == ["pyproject.toml", "uv.lock"]
+    for name in reference_deps:
+        assert (d / "reference_deps" / name).read_text() == REQS[name]
+    # end P3 Task 4
     assert portable(task["accept"]["commands"]) == [
         "<python> -m pytest -q -p no:cacheprovider tests/test_sub.py"
     ]
@@ -224,6 +254,8 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
         brief_head=brief.splitlines()[:3],
         source=task["source"],
         split=task["split"],
+        merge_sha=task["merge_sha"],  # P3 Task 4
+        reference_deps=reference_deps,  # P3 Task 4
     )
 
     # the review candidate
@@ -302,6 +334,8 @@ def test_harvest_offline_install_and_allowlist(tmp_path, monkeypatch):
         "12 delivery: rejected: no_tests",
         "13 delivery: rejected: offline_install_failed",
         "14 delivery: rejected: offline_install_failed",
+        # P3 Task 4: with a setup, an npm set is installable (no R17 reject)
+        "15 delivery: rejected: offline_install_failed",
     ]
     w.record("1 setup fails offline", rows=rows)
 
