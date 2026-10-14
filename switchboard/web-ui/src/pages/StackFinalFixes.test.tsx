@@ -150,7 +150,21 @@ test("8: a stack task shows its step timeline and the running run's activity", a
   mockApi({
     "GET /api/tasks/t_stack": () =>
       json({
-        ...task({ id: "t_stack", status: "running", mode: "review_stack", title: "Stack review: octo/app #11, #12" }),
+        ...task({
+          id: "t_stack",
+          status: "running",
+          mode: "review_stack",
+          title: "Stack review: octo/app #11, #12",
+          // P2e Task 4: the stack's stages come from the server's stage (Task 3)
+          stage: {
+            kind: "stack",
+            current: "pr:12",
+            states: { "pr:11": "done", "pr:12": "current", stack: "waiting" },
+            round: null,
+            round_cap: null,
+            reason: "reviewing",
+          },
+        }),
         runs: [],
         events: [],
         delivery: null,
@@ -168,17 +182,28 @@ test("8: a stack task shows its step timeline and the running run's activity", a
         }),
       ),
     "GET /api/runs/r_9/activity": () =>
-      json({ events: [event({ id: 5, subject_id: "r_9", data: { text: "Reading core/lock.py" } })], next_before: null }),
+      json({
+        events: [
+          event({
+            id: 5,
+            subject_id: "r_9",
+            data: { text: "Reading core/lock.py" },
+            step: { kind: "narration", icon: "say", text: "Reading core/lock.py", group: null, resets_at: null },
+          }),
+        ],
+        next_before: null,
+      }),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_stack", route: "/tasks/:taskId" });
-  const steps = await screen.findByRole("list", { name: "Stack review steps" });
-  expect(within(steps).getByText("PR #11")).toBeInTheDocument();
+  const steps = await screen.findByRole("list", { name: "Stages" });
   expect(within(steps).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "PR #11 reviewed",
-    "PR #12 reviewing",
-    "Whole stack waiting",
+    "PR #11: done",
+    "PR #12: in progress",
+    "Whole stack: not started",
   ]);
-  expect(screen.getByRole("link", { name: "Open run" })).toHaveAttribute("href", "/runs/r_9");
+  const cards = [...document.querySelectorAll(".stage-card")].map((c) => c.querySelector("button")?.textContent);
+  expect(cards).toEqual(["PR #11reviewed", "PR #12reviewing", "Whole stackwaiting"]);
+  expect(await screen.findByRole("link", { name: "Open run ›" })).toHaveAttribute("href", "/runs/r_9");
   expect(await screen.findByText("Reading core/lock.py")).toBeInTheDocument();
 });
 

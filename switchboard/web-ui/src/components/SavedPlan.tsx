@@ -14,7 +14,7 @@ export function SavedPlan({ taskId }: { taskId: string }) {
   const text = useTaskPlan(taskId, name);
   if (list.length === 0) return null; // loading, an older server, or nothing saved
   return (
-    <section className="card" aria-labelledby="saved-plan-heading">
+    <section className="saved-plan" aria-labelledby="saved-plan-heading"> {/* P2e Task 4: inside the stage card, not a card in a card */}
       <h3 id="saved-plan-heading">Saved plan</h3>
       {list.length > 1 && (
         <select

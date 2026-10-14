@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
+import { closeDetails, openSteps } from "./taskPage"; // P2e Task 4
 
 // M4 Task 24: conversation -> approved plan -> reviewed PR, in the browser at
 // phone width (390 px), against the real daemon and delivery engine
@@ -235,7 +236,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   // 4. Build #1 -> Candidate c1 -> Validation ✓ -> Review r1 starts; the
   //    task page fills live.
   await page.getByRole("link", { name: TITLE }).first().click();
-  const rail = page.getByRole("list", { name: "Delivery phases" });
+  const rail = await openSteps(page); // P2e Task 4: every step is in Details
   await expect(rail).toBeVisible();
   const build1 = await control(page.request, "/_test/agent/build", {
     files: { "core/queue.py": QUEUE_PY, "tests/test_queue.py": QUEUE_TEST },
@@ -337,6 +338,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
 
   // 7. repolish Task 15: the inbox lists the delivery under "Ready to review";
   //    its Review button opens the task page, which carries the PR link.
+  await closeDetails(page); // P2e Task 4: the phone's Details sheet is modal
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const delivered = page.getByRole("region", { name: "Ready to review" });
   const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
@@ -351,6 +353,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox
   const prLine = noAgo(await deliveryRow.locator(".inbox-detail").innerText());
   await deliveryRow.getByRole("link", { name: "Review" }).click();
+  await openSteps(page); // P2e Task 4
   const prLink = rail.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();
   steps.push({

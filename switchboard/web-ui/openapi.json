@@ -4483,6 +4483,21 @@
             "title": "Checks",
             "type": "string"
           },
+          "checks_failing": {
+            "default": 0,
+            "title": "Checks Failing",
+            "type": "integer"
+          },
+          "checks_passed": {
+            "default": 0,
+            "title": "Checks Passed",
+            "type": "integer"
+          },
+          "checks_total": {
+            "default": 0,
+            "title": "Checks Total",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4506,6 +4521,17 @@
             "title": "Open Comments",
             "type": "integer"
           },
+          "pr_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr State"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -4513,6 +4539,17 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
           },
           "url": {
             "title": "Url",
@@ -4536,6 +4573,21 @@
           "checks": {
             "title": "Checks",
             "type": "string"
+          },
+          "checks_failing": {
+            "default": 0,
+            "title": "Checks Failing",
+            "type": "integer"
+          },
+          "checks_passed": {
+            "default": 0,
+            "title": "Checks Passed",
+            "type": "integer"
+          },
+          "checks_total": {
+            "default": 0,
+            "title": "Checks Total",
+            "type": "integer"
           },
           "id": {
             "title": "Id",

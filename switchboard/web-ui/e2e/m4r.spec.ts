@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Locator, type Page, chromium, expect, test } from "@playwright/test";
+import { details } from "./taskPage"; // P2e Task 4
 
 // M4R Task 13, scenario 10 (M4R spec §15): the operator on a phone (390 px)
 // meets a build that stalled twice, against the real daemon, delivery
@@ -200,6 +201,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   // 4. The task's Health card: bars against the caps, the stalls, the hook
   //    runs (the failing hook's output, HTML, stays text).
   await stallCard.getByRole("link", { name: "Queue answers 409" }).click();
+  await details(page); // P2e Task 4: Health and the runs are in Details
   const region = page.getByRole("region", { name: "Health" });
   await expect(region.getByRole("list", { name: "Stalls" }).getByRole("listitem")).toHaveCount(2);
   for (const summary of await region.locator("details > summary").all()) await summary.click();
@@ -246,6 +248,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
 
   // 7. The Health card after Extend: the extended token cap.
   await capCard.getByRole("link", { name: "Queue answers 409" }).click();
+  await details(page); // P2e Task 4
   await expect(region.getByText(/extended by 1\.0M/)).toBeVisible();
   const final = await health(page);
   await checkPage(page, "task page after Extend", pages);

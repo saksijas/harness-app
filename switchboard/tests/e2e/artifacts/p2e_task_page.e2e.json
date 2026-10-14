@@ -1,0 +1,362 @@
+{
+  "desktop": {
+    "build_round_2": {
+      "action": "Open run",
+      "first_screen": null,
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Working",
+      "sentence": "Builder is fixing review notes (round 2 of 3).",
+      "steps": [
+        "plan:done",
+        "build:current",
+        "check:done",
+        "review:failed",
+        "pr:waiting"
+      ]
+    },
+    "cancelled": {
+      "action": null,
+      "first_screen": null,
+      "open_cards": [],
+      "pill": "Cancelled",
+      "sentence": "This task was cancelled.",
+      "steps": [
+        "plan:skipped",
+        "build:skipped",
+        "check:skipped",
+        "review:skipped",
+        "pr:skipped"
+      ]
+    },
+    "capacity_blocked": {
+      "action": null,
+      "first_screen": null,
+      "open_cards": [
+        "plan"
+      ],
+      "pill": "Waiting",
+      "sentence": "Waiting for a free account to plan.",
+      "steps": [
+        "plan:current",
+        "build:waiting",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "checks_failed": {
+      "action": "Open run",
+      "first_screen": null,
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Working",
+      "sentence": "Builder is fixing failed checks (round 1 of 3).",
+      "steps": [
+        "plan:done",
+        "build:current",
+        "check:failed",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "draft": {
+      "action": "Start delivery",
+      "first_screen": null,
+      "open_cards": [
+        "plan"
+      ],
+      "pill": "Draft",
+      "sentence": "Not started yet.",
+      "steps": [
+        "plan:waiting",
+        "build:waiting",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "merged": {
+      "action": "Open on GitHub",
+      "first_screen": null,
+      "open_cards": [
+        "pr"
+      ],
+      "pill": "Done",
+      "sentence": "PR #42 was merged.",
+      "steps": [
+        "plan:done",
+        "build:done",
+        "check:done",
+        "review:done",
+        "pr:done"
+      ]
+    },
+    "plan_gate": {
+      "action": "Review plan",
+      "first_screen": null,
+      "open_cards": [
+        "plan"
+      ],
+      "pill": "Needs you",
+      "sentence": "Waiting for you to approve the plan.",
+      "steps": [
+        "plan:current",
+        "build:waiting",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "pr_failing_checks": {
+      "action": "Open on GitHub",
+      "first_screen": null,
+      "open_cards": [
+        "pr"
+      ],
+      "pill": "Failed",
+      "sentence": "PR #41 is open, but its checks are failing.",
+      "steps": [
+        "plan:done",
+        "build:done",
+        "check:done",
+        "review:done",
+        "pr:failed"
+      ]
+    },
+    "review_changes": {
+      "action": "Open run",
+      "first_screen": null,
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Working",
+      "sentence": "Builder is fixing review notes (round 1 of 3).",
+      "steps": [
+        "plan:done",
+        "build:current",
+        "check:done",
+        "review:failed",
+        "pr:waiting"
+      ]
+    },
+    "stuck": {
+      "action": "Retry",
+      "first_screen": null,
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Stuck",
+      "sentence": "Builder stopped making progress. Retry it or take over.",
+      "steps": [
+        "plan:done",
+        "build:failed",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    }
+  },
+  "phone": {
+    "build_round_2": {
+      "action": "Open run",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Working",
+      "sentence": "Builder is fixing review notes (round 2 of 3).",
+      "steps": [
+        "plan:done",
+        "build:current",
+        "check:done",
+        "review:failed",
+        "pr:waiting"
+      ]
+    },
+    "cancelled": {
+      "action": null,
+      "first_screen": {
+        "action": null,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [],
+      "pill": "Cancelled",
+      "sentence": "This task was cancelled.",
+      "steps": [
+        "plan:skipped",
+        "build:skipped",
+        "check:skipped",
+        "review:skipped",
+        "pr:skipped"
+      ]
+    },
+    "capacity_blocked": {
+      "action": null,
+      "first_screen": {
+        "action": null,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "plan"
+      ],
+      "pill": "Waiting",
+      "sentence": "Waiting for a free account to plan.",
+      "steps": [
+        "plan:current",
+        "build:waiting",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "checks_failed": {
+      "action": "Open run",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Working",
+      "sentence": "Builder is fixing failed checks (round 1 of 3).",
+      "steps": [
+        "plan:done",
+        "build:current",
+        "check:failed",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "draft": {
+      "action": "Start delivery",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "plan"
+      ],
+      "pill": "Draft",
+      "sentence": "Not started yet.",
+      "steps": [
+        "plan:waiting",
+        "build:waiting",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "merged": {
+      "action": "Open on GitHub",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "pr"
+      ],
+      "pill": "Done",
+      "sentence": "PR #42 was merged.",
+      "steps": [
+        "plan:done",
+        "build:done",
+        "check:done",
+        "review:done",
+        "pr:done"
+      ]
+    },
+    "plan_gate": {
+      "action": "Review plan",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "plan"
+      ],
+      "pill": "Needs you",
+      "sentence": "Waiting for you to approve the plan.",
+      "steps": [
+        "plan:current",
+        "build:waiting",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    },
+    "pr_failing_checks": {
+      "action": "Open on GitHub",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "pr"
+      ],
+      "pill": "Failed",
+      "sentence": "PR #41 is open, but its checks are failing.",
+      "steps": [
+        "plan:done",
+        "build:done",
+        "check:done",
+        "review:done",
+        "pr:failed"
+      ]
+    },
+    "review_changes": {
+      "action": "Open run",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Working",
+      "sentence": "Builder is fixing review notes (round 1 of 3).",
+      "steps": [
+        "plan:done",
+        "build:current",
+        "check:done",
+        "review:failed",
+        "pr:waiting"
+      ]
+    },
+    "stuck": {
+      "action": "Retry",
+      "first_screen": {
+        "action": true,
+        "done_hidden": true,
+        "sentence": true
+      },
+      "open_cards": [
+        "build"
+      ],
+      "pill": "Stuck",
+      "sentence": "Builder stopped making progress. Retry it or take over.",
+      "steps": [
+        "plan:done",
+        "build:failed",
+        "check:waiting",
+        "review:waiting",
+        "pr:waiting"
+      ]
+    }
+  }
+}

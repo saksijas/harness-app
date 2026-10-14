@@ -17,6 +17,7 @@ import { QuestionCard } from "./QuestionCard";
 import { StatusPill } from "./StatusPill"; // P2e Task 3
 import { pillOfStep, statusOfTask } from "../lib/status"; // P2e Task 3
 import { ErrorNotice } from "./Notice";
+import { Fold } from "./StageCard"; // P2e Task 4
 
 type Dict = Record<string, unknown>;
 
@@ -95,32 +96,52 @@ function validationsByStep(delivery: Delivery, byId: Map<string, Candidate>) {
 
 /** One delivery, oldest phase first. The open step says why it waits (its
  * live activity is the task page's "Latest activity"). Agent text is React
- * text only. */
-export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; delivery: Delivery }) {
+ * text only. P2e Task 4: on the task page it is the Details panel's engineer
+ * record: `inDetails` makes its heading an h3, folds the steps ("Every
+ * step") and leaves the pending questions to the page's main column. */
+export function WorkflowTimeline({
+  task,
+  delivery,
+  inDetails = false,
+}: {
+  task: TaskDetail;
+  delivery: Delivery;
+  inDetails?: boolean;
+}) {
   const candidates = useCandidates(delivery.id);
   const byId = new Map((candidates.data ?? []).map((c) => [c.id, c]));
   const names = titles(delivery, byId);
   const validations = validationsByStep(delivery, byId);
   const planUrl = `/tasks/${task.id}/plan`;
-  const others = delivery.questions;
+  // P2e Task 4: on the task page a pending question is answered in the main column
+  const others = inDetails ? delivery.questions.filter((q) => q.status !== "pending") : delivery.questions;
+  const Heading = inDetails ? "h3" : "h2"; // P2e Task 4
 
   return (
     <section aria-labelledby="delivery-heading" className="timeline">
-      <h2 id="delivery-heading">
+      <Heading id="delivery-heading">
         Delivery <StatusPill status={statusOfTask(task)} /> {/* P2e Task 3 */}
-      </h2>
+      </Heading>
       {/* repolish Task 7 (C29): the branch is Details */}
       <p className="muted small">
         cycle {delivery.cycles_used} of {delivery.cycle_cap}
       </p>
-      <details className="delivery-details">
-        <summary className="small">Details</summary>
+      {inDetails ? (
+        // P2e Task 4: already in Details; no disclosure inside it
         <p className="muted small">
           <code>{delivery.branch}</code> → <code>{delivery.repo_slug}</code> {delivery.base_ref}
         </p>
-      </details>
+      ) : (
+        <details className="delivery-details">
+          <summary className="small">Details</summary>
+          <p className="muted small">
+            <code>{delivery.branch}</code> → <code>{delivery.repo_slug}</code> {delivery.base_ref}
+          </p>
+        </details>
+      )}
       {/* end repolish Task 7 */}
-      {delivery.open_step && delivery.waiting_reason && (
+      {/* P2e Task 4: on the task page the current stage's card says it (written once) */}
+      {!inDetails && delivery.open_step && delivery.waiting_reason && (
         <p className="waiting">Waiting: {delivery.waiting_reason}</p>
       )}
       {/* M5 Task 11: the executor, and its graph (collapsed, LangGraph only) */}
@@ -132,6 +153,39 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
       <GraphPanel workflowId={delivery.id} executor={delivery.executor} />
       {/* end M5 Task 11 */}
       {candidates.isError && <ErrorNotice error={candidates.error} onRetry={() => void candidates.refetch()} />}
+      {inDetails ? (
+        <Fold title="Every step" level={4} memory="every-step" className="every-step">
+          <Steps {...{ task, delivery, names, validations, byId, planUrl, others }} />
+        </Fold>
+      ) : (
+        <Steps {...{ task, delivery, names, validations, byId, planUrl, others }} />
+      )}
+    </section>
+  );
+}
+
+
+/** The rail of phases and the questions under it (P2e Task 4: split out so the
+ * task page can fold it). */
+function Steps({
+  task,
+  delivery,
+  names,
+  validations,
+  byId,
+  planUrl,
+  others,
+}: {
+  task: TaskDetail;
+  delivery: Delivery;
+  names: Map<string, string>;
+  validations: Map<string, Validation>;
+  byId: Map<string, Candidate>;
+  planUrl: string;
+  others: Delivery["questions"];
+}) {
+  return (
+    <>
       <ol className="rail" aria-label="Delivery phases">
         <li className="phase phase-brief">
           <h4>Brief</h4>
@@ -197,7 +251,7 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
           ))}
         </>
       )}
-    </section>
+    </>
   );
 }
 
@@ -365,7 +419,7 @@ function ValidationResult({ validation }: { validation: Validation }) {
   );
 }
 
-function FailedCommand({ receipt }: { receipt: Receipt }) {
+export function FailedCommand({ receipt }: { receipt: Receipt }) {
   const how = receipt.timed_out
     ? "timed out"
     : `failed${receipt.exit_code != null ? ` (exit ${receipt.exit_code})` : ""}`;
@@ -380,7 +434,7 @@ function FailedCommand({ receipt }: { receipt: Receipt }) {
   );
 }
 
-function location(p: Dict): string {
+export function location(p: Dict): string {
   const file = str(p.file);
   if (!file) return "";
   const start = num(p.line_start);

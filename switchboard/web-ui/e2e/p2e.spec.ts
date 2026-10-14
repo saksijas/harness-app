@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, test, type Page } from "@playwright/test";
+import { details, openSteps } from "./taskPage"; // P2e Task 4
 
 // Phase 2e browser checks, against the M2b world (a seeded delivery).
 // Each Phase 2e task adds its tests here, fenced `// P2e Task <n>`.
@@ -53,7 +54,7 @@ test("delivery timeline is wider than the nav rail, in light and dark", async ({
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(`/app/tasks/${seeded.delivered}`);
-    const timeline = page.getByRole("list", { name: "Delivery phases" });
+    const timeline = await openSteps(page); // P2e Task 4: every step is in Details
     await expect(timeline.getByRole("link", { name: "PR #1" })).toBeVisible();
     const width = (await timeline.boundingBox())?.width ?? 0;
     if (desktop) {
@@ -132,7 +133,7 @@ test("a failed read shows a Notice with Retry, and Retry recovers", async ({ pag
   broken = false;
   await notice.getByRole("button", { name: "Retry" }).click();
   await expect(notice).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Delivery phases" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Ship the health endpoint" })).toBeVisible(); // P2e Task 4
   await checkPage(page, "task after retry");
 });
 
@@ -140,9 +141,8 @@ test("ConfirmDialog: focus stays inside, Escape closes without acting", async ({
   const seeded = await seedDelivery(request);
   await page.goto(`/app/tasks/${seeded.gate}/plan`);
   const open = page.getByRole("button", { name: "Cancel delivery" });
-  // by keyboard: on the phone the tab bar covers this bar today (the Task 4 page rewrite moves it)
-  await open.focus();
-  await page.keyboard.press("Enter");
+  await open.click(); // P2e Task 4: the bar sits above the phone's tab bar now
+
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("nothing is built");
@@ -169,9 +169,10 @@ test("Done sent during the Undo window survives leaving the page", async ({ page
     expect(created.status()).toBe(201);
     const id = (await created.json()).id as string;
     await page.goto(`/app/tasks/${id}`);
-    await page.getByRole("button", { name: "Done" }).click();
+    await (await details(page)).getByRole("button", { name: "Done", exact: true }).click(); // P2e Task 4
     await expect(page.getByText("Marking this task done in 5 s")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Done" })).toBeDisabled();
+    await expect((await details(page)).getByRole("button", { name: "Done", exact: true })).toBeDisabled();
+    if (info.project.name === "phone") await page.keyboard.press("Escape"); // close the sheet
     if (how === "app link") {
       await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox|Agents/ }).first().click();
     } else {
@@ -187,10 +188,171 @@ test("Undo on Done leaves the task open", async ({ page, request }, info) => {
   const created = await request.post("/api/tasks", { data: { title: `Undo keeps open ${info.project.name}`, repo: "app" } });
   const id = (await created.json()).id as string;
   await page.goto(`/app/tasks/${id}`);
-  await page.getByRole("button", { name: "Done" }).click();
+  await (await details(page)).getByRole("button", { name: "Done", exact: true }).click(); // P2e Task 4
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByRole("button", { name: "Done" })).toBeEnabled();
+  await expect((await details(page)).getByRole("button", { name: "Done", exact: true })).toBeEnabled();
   await page.waitForTimeout(5500);
   expect((await (await request.get(`/api/tasks/${id}`)).json()).status).not.toBe("done");
 });
 // end P2e Task 2
+
+// P2e Task 4: the task page (UI review U4, U10, U11), one page per state of the
+// plan's Review Focus 2 (tests/e2e/p2e_tasks.py seeds them through the real API).
+// Ways it can fail, written first:
+// 1. a state shows the wrong pill, stepper, sentence, or not exactly one action;
+// 2. on a phone the sentence or the action is below the first screen, or engineer
+//    data (Done, ids) is on it;
+// 3. a page scrolls sideways or fails axe, in light or dark, with Details open or not;
+// 4. Details is not a column on a desktop, or the phone's sheet does not open;
+// 5. the plan gate's bar is under the tab bar on a phone (the T2 note), on the task
+//    page or the plan page;
+// 6. the PR card reads a CLI line instead of the PR row, or the brief renders as HTML.
+const STATES: [string, string, string, string | null][] = [
+  ["draft", "Draft", "Not started yet.", "Start delivery"],
+  ["plan_gate", "Needs you", "Waiting for you to approve the plan.", "Review plan"],
+  ["build_round_2", "Working", "Builder is fixing review notes (round 2 of 3).", "Open run"],
+  ["checks_failed", "Working", "Builder is fixing failed checks (round 1 of 3).", "Open run"],
+  ["review_changes", "Working", "Builder is fixing review notes (round 1 of 3).", "Open run"],
+  ["pr_failing_checks", "Failed", "PR #41 is open, but its checks are failing.", "Open on GitHub"],
+  ["merged", "Done", "PR #42 was merged.", "Open on GitHub"],
+  ["cancelled", "Cancelled", "This task was cancelled.", null],
+  ["stuck", "Stuck", "Builder stopped making progress. Retry it or take over.", "Retry"],
+  ["capacity_blocked", "Waiting", "Waiting for a free account to plan.", null],
+];
+
+async function taskStates(request: APIRequestContext): Promise<Record<string, string>> {
+  return control(request, "/_test/task_states", {});
+}
+
+/** Is the whole box inside the first screen (above the tab bar on a phone)? */
+async function onFirstScreen(page: Page, box: { y: number; height: number } | null): Promise<boolean> {
+  const bottom = await page.evaluate(() => {
+    const bar = document.querySelector(".tabbar");
+    return bar ? bar.getBoundingClientRect().top : window.innerHeight;
+  });
+  return box !== null && box.y >= 0 && box.y + box.height <= bottom;
+}
+
+test("the task page in every state: pill, stepper, sentence and one action", async ({ page, request }, info) => {
+  const ids = await taskStates(request);
+  const phone = info.project.name === "phone";
+  const pages: Record<string, unknown> = {};
+  for (const [world, word, sentence, action] of STATES) {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`/app/tasks/${ids[world]}`);
+    const header = page.locator("header.page-header");
+    await expect(header.getByTestId("task-status")).toContainText(word);
+    const said = header.getByText(sentence, { exact: true });
+    await expect(said).toBeVisible();
+    const actions = header.locator(".page-action a, .page-action button");
+    await expect(actions).toHaveCount(action ? 1 : 0);
+    if (action) await expect(actions.first()).toHaveText(action);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    const stepper = page.getByRole("list", { name: "Stages" });
+    const steps = await stepper.locator("li").evaluateAll((lis) =>
+      lis.map((li) => `${li.getAttribute("data-stage")}:${li.getAttribute("data-state")}`),
+    );
+    const openCards = await page.locator(".stage-card[data-open=true]").evaluateAll((cs) =>
+      cs.map((c) => c.getAttribute("data-stage")),
+    );
+    const firstScreen = phone
+      ? {
+          sentence: await onFirstScreen(page, await said.boundingBox()),
+          action: action ? await onFirstScreen(page, await actions.first().boundingBox()) : null,
+          done_hidden: (await page.getByRole("button", { name: "Done", exact: true }).count()) === 0,
+        }
+      : null;
+    if (firstScreen) {
+      expect(firstScreen.sentence, `${world}: the sentence is below the first screen`).toBe(true);
+      if (action) expect(firstScreen.action, `${world}: the action is below the first screen`).toBe(true);
+      expect(firstScreen.done_hidden, `${world}: Done is on the phone's first screen`).toBe(true);
+    } else {
+      await expect(page.getByRole("region", { name: "Details" })).toBeVisible();
+    }
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await checkPage(page, `task ${world} ${scheme}`);
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.screenshot({ path: `e2e/screens/p2e-t4-${world}-${info.project.name}.png`, fullPage: true });
+    pages[world] = { pill: word, sentence, action, steps, open_cards: openCards, first_screen: firstScreen };
+  }
+  const { match, rendered } = await control(request, "/_test/finish_states", { project: info.project.name, pages });
+  expect(match, `artifact differs; rerun with SWITCHBOARD_UPDATE_ARTIFACTS=1:\n${rendered}`).toBe(true);
+});
+
+test("Details: a column on a desktop, a sheet from the header on a phone", async ({ page, request }, info) => {
+  const ids = await taskStates(request);
+  await page.goto(`/app/tasks/${ids.build_round_2}`);
+  let details;
+  if (info.project.name === "phone") {
+    await page.getByRole("button", { name: "Details" }).click();
+    details = page.getByRole("dialog", { name: "Details" });
+  } else {
+    details = page.getByRole("region", { name: "Details" });
+  }
+  await expect(details.getByRole("button", { name: "Done", exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: "Copy branch name" })).toBeVisible();
+  await details.getByRole("button", { name: /^Every step/ }).click();
+  await expect(details.getByRole("list", { name: "Delivery phases" })).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `details ${scheme}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.screenshot({ path: `e2e/screens/p2e-t4-details-${info.project.name}.png` });
+  if (info.project.name === "phone") {
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+  }
+});
+
+test("the plan gate: buttons in the card on a desktop, a bar above the tab bar on a phone", async ({ page, request }, info) => {
+  const ids = await taskStates(request);
+  const seeded = await seedDelivery(request);
+  await page.goto(`/app/tasks/${ids.plan_gate}`);
+  const plan = page.getByTestId("stage-plan");
+  await expect(plan.getByText("A CSV per invoice")).toBeVisible();
+  if (info.project.name === "phone") {
+    const bar = page.getByRole("toolbar", { name: "Plan decision" });
+    await expect(bar.getByRole("button", { name: "Approve plan" })).toBeVisible();
+    await expect(plan.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
+    for (const path of [`/app/tasks/${ids.plan_gate}`, `/app/tasks/${seeded.gate}/plan`]) {
+      await page.goto(path);
+      const toolbar = page.getByRole("toolbar", { name: "Plan decision" });
+      await expect(toolbar).toBeVisible();
+      expect(await onFirstScreen(page, await toolbar.boundingBox()), `${path}: the bar is under the tab bar`).toBe(true);
+      // the button is what a tap there hits (nothing covers it)
+      const hit = await toolbar.getByRole("button").first().evaluate((b) => {
+        const r = b.getBoundingClientRect();
+        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      expect(hit, `${path}: something covers the bar`).toBe(true);
+    }
+  } else {
+    await expect(plan.getByRole("button", { name: "Approve plan" })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+  }
+  await page.goto(`/app/tasks/${ids.plan_gate}`);
+  await checkPage(page, "plan gate");
+});
+
+test("the PR card is a PR row; the brief is plain text", async ({ page, request }) => {
+  const ids = await taskStates(request);
+  await page.goto(`/app/tasks/${ids.pr_failing_checks}`);
+  const row = page.getByTestId("stage-pr").getByTestId("pr-row");
+  await expect(row).toContainText("Open");
+  await expect(row).toContainText("#41");
+  await expect(row).toContainText("1 failing");
+  await expect(row).toContainText("0 open comments");
+  await expect(row.getByRole("link", { name: /^Open .*#41 on GitHub$/ })).toHaveAttribute(
+    "href",
+    "https://github.com/octo/app/pull/41",
+  );
+  await page.goto(`/app/tasks/${ids.draft}`);
+  await page.getByRole("button", { name: /^Brief/ }).click();
+  const brief = page.locator(".brief-text");
+  await expect(brief).toContainText("**Bold** <img src=x onerror=alert(1)> stays text.");
+  expect(await brief.locator("img, strong, a").count()).toBe(0);
+});
+// end P2e Task 4

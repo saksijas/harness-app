@@ -2606,6 +2606,21 @@ export interface components {
         PrWatchLineOut: {
             /** Checks */
             checks: string;
+            /**
+             * Checks Failing
+             * @default 0
+             */
+            checks_failing: number;
+            /**
+             * Checks Passed
+             * @default 0
+             */
+            checks_passed: number;
+            /**
+             * Checks Total
+             * @default 0
+             */
+            checks_total: number;
             /** Id */
             id: string;
             /** Judge Error */
@@ -2614,10 +2629,14 @@ export interface components {
             number: number;
             /** Open Comments */
             open_comments: number;
+            /** Pr State */
+            pr_state?: string | null;
             /** Slug */
             slug: string;
             /** State */
             state: string;
+            /** Stop Reason */
+            stop_reason?: string | null;
             /** Url */
             url: string;
         };
@@ -2625,6 +2644,21 @@ export interface components {
         PrWatchOut: {
             /** Checks */
             checks: string;
+            /**
+             * Checks Failing
+             * @default 0
+             */
+            checks_failing: number;
+            /**
+             * Checks Passed
+             * @default 0
+             */
+            checks_passed: number;
+            /**
+             * Checks Total
+             * @default 0
+             */
+            checks_total: number;
             /** Id */
             id: string;
             /** Judge Error */

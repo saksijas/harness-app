@@ -41,6 +41,12 @@ A colour never carries a status alone: every ring has an icon, and the label is 
 - `relativeTime(iso, now)` (`lib/chatTime.ts`): "just now", "4 min ago", "2 h ago", "Mon", "28 Sep". Put `fullStamp(iso)` in the `title`.
 - `short_title` (`sb/core/models.py`, `TaskOut.short_title`): the card title; the detail page keeps the full text.
 
+## The PR row (P2e Task 4)
+
+`components/PrRow.tsx` says a pull request's state in one word with a glyph: "Open", "Draft", "Merged", "Closed", "Watching paused". Its checks are counts: "3 of 3 passed", "1 failing", "1 of 3 passed, the rest running"; with nothing counted, "Checks passed", "Checks failing", "Checks running", "No checks", "Checks not read yet". Comments read "2 open comments". The actions are "Re-watch", "Stop" (with Undo) and "Open on GitHub".
+
+The task page's stage cards say where a stage is in a few words: "not started", "approved v2", "v2 waiting for you", "fixing review notes", "2 of 2 passed", "changes requested (1)", "not opened yet". The header's sentence comes from `sentenceOfTask` and its one button from `next_action`.
+
 ## Applied in Phase 0
 
 | Before | After | Where | State |
