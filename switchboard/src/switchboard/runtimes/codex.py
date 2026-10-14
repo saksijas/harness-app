@@ -156,6 +156,14 @@ ROUTINE_OFF_AGENT = (
     "ask.\n\n"
 )
 # end M4 Task 13b
+# P2c Task 2: `request_agent` (worker_tools.codex_helper_tool), registered
+# with the routine tool on the same experimental opt-in and thread/start.
+HELPER_EVENT = "run.runtime.helper_tool"  # {registered, thread}, new threads
+HELPER_OFF_NOTE = (
+    "[switchboard] helper requests are off for this run: the Codex app-server "
+    "refused {what}"
+)
+# end P2c Task 2
 
 
 class CodexSetupRefused(Exception):
@@ -413,6 +421,7 @@ class _Session:
     routine: bool = False
     routine_notice: str = ""
     # end M4 Task 13b
+    helper: bool = False  # P2c Task 2: `request_agent` is served
     # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
     signals: SessionSignals = field(default_factory=SessionSignals)
     # end M4R Task 3
@@ -919,8 +928,9 @@ class CodexRuntime:
         # review I7); a refusal of the experimental opt-in or of the tool
         # falls back to none, never fails the run.
         routine, refused = spec.routine_tool, None
+        helper = spec.helper_tool  # P2c Task 2
         session.conn = self._connection(
-            spec, env, session, EXPERIMENTAL if routine else None
+            spec, env, session, EXPERIMENTAL if routine or helper else None
         )
         # end M4 Task 13b
         try:
@@ -928,10 +938,11 @@ class CodexRuntime:
             try:
                 await session.conn.start()
             except CodexRpcError:
-                if not routine:
+                if not (routine or helper):  # P2c Task 2
                     raise
                 # start() closed the refused connection: a plain one instead
                 routine, refused = False, "the experimental API"
+                helper = False  # P2c Task 2
                 session.conn = self._connection(spec, env, session, None)
                 await session.conn.start()
             # end M4 Task 13b
@@ -948,14 +959,17 @@ class CodexRuntime:
             else:
                 params = {**self._new_thread_params(spec), **config}
                 # M4 Task 13b
-                if routine:
-                    tools = [worker_tools.codex_dynamic_tool()]
+                if routine or helper:  # P2c Task 2
+                    tools = [worker_tools.codex_dynamic_tool()] if routine else []
+                    if helper:  # P2c Task 2
+                        tools.append(worker_tools.codex_helper_tool())
                     try:
                         result = await session.conn.request(
                             "thread/start", {**params, "dynamicTools": tools}
                         )
                     except CodexRpcError:
                         routine, refused = False, "the dynamic tool"
+                        helper = False  # P2c Task 2
                         result = await session.conn.request("thread/start", params)
                 else:
                     result = await session.conn.request("thread/start", params)
@@ -967,6 +981,7 @@ class CodexRuntime:
             await session.conn.close()
             raise
         session.routine = routine  # M4 Task 13b
+        session.helper = helper  # P2c Task 2
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
         # only now: the thread accepted the overrides (M4S Task 12: two notes)
@@ -974,7 +989,7 @@ class CodexRuntime:
             await self.callbacks.message(spec.run_id, note)
         # M4 Task 13b: what the thread got, for the run's timeline and for
         # the next prompt of a step that resumes this thread (AgentSteps).
-        if refused is not None:
+        if refused is not None and spec.routine_tool:  # P2c Task 2: and asked
             session.routine_notice = ROUTINE_OFF_AGENT
             await self.callbacks.message(
                 spec.run_id, ROUTINE_OFF_NOTE.format(what=refused)
@@ -986,6 +1001,18 @@ class CodexRuntime:
                 {"registered": routine, "thread": session.thread_id},
             )
         # end M4 Task 13b
+        # P2c Task 2
+        if refused is not None and spec.helper_tool:
+            await self.callbacks.message(
+                spec.run_id, HELPER_OFF_NOTE.format(what=refused)
+            )
+        if spec.helper_tool and resume is None:
+            await self.callbacks.record_runtime_event(
+                spec.run_id,
+                HELPER_EVENT,
+                {"registered": helper, "thread": session.thread_id},
+            )
+        # end P2c Task 2
         # M4S Task 19: the probe of what Codex loaded (_probe_project_trust,
         # now UNUSED) is gone: _verify_untrusted above fails the run instead.
         return session
@@ -1317,6 +1344,15 @@ class CodexRuntime:
         ):
             return await self._routine_call(session, params)
         # end M4 Task 13b
+        # P2c Task 2: exactly `request_agent`, the same way.
+        if (
+            method == "item/tool/call"
+            and session.helper
+            and params.get("tool") == worker_tools.HELPER_TOOL
+            and params.get("namespace") is None
+        ):
+            return await self._helper_call(session, params)
+        # end P2c Task 2
         raise CodexRpcError(METHOD_NOT_FOUND, f"{method} is not supported")
 
     # M4 Task 13b
@@ -1342,6 +1378,37 @@ class CodexRuntime:
         return result(str(answer.get("text", "")), True)
 
     # end M4 Task 13b
+
+    # P2c Task 2
+    async def _helper_call(
+        self, session: _Session, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """`request_agent`: Core decides; a malformed argument object is
+        refused back to the worker and starts nothing."""
+
+        def result(text: str, success: bool) -> dict[str, Any]:
+            return {
+                "contentItems": [{"type": "inputText", "text": text}],
+                "success": success,
+            }
+
+        try:
+            kind, brief = worker_tools.helper_body(params.get("arguments"))
+        except ValueError as exc:
+            return result(f"invalid request: {exc}", False)
+        assert self.callbacks
+        try:
+            text = await self.callbacks.request_agent(session.spec.run_id, kind, brief)
+        except RunClosed:
+            return result(worker_tools.STOPPED, False)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return result(worker_tools.STOPPED, False)
+        return result(text, True)
+
+    # end P2c Task 2
 
     async def _user_input(
         self, session: _Session, params: dict[str, Any]

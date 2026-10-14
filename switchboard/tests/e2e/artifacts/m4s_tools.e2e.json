@@ -121,7 +121,9 @@
             },
             "options": {
               "allowed_tools": [],
-              "mcp_servers": [],
+              "mcp_servers": [
+                "switchboard_worker"
+              ],
               "pre_tool_use_hook": "every tool",
               "setting_sources": [],
               "strict_mcp_config": true,
@@ -310,7 +312,9 @@
             },
             "options": {
               "allowed_tools": [],
-              "mcp_servers": [],
+              "mcp_servers": [
+                "switchboard_worker"
+              ],
               "pre_tool_use_hook": "every tool",
               "setting_sources": [],
               "strict_mcp_config": true,

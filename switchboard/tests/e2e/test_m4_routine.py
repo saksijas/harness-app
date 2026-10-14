@@ -632,7 +632,11 @@ def _codex_tool_on(tmp_path, monkeypatch) -> list[dict]:
         assert {"experimentalApi": True} in [p.get("capabilities") for p in inits]
         starts = codex_received(log, "thread/start")
         assert len(starts) == 1
-        assert starts[0]["dynamicTools"] == [worker_tools.codex_dynamic_tool()]
+        # P2c Task 2: request_agent rides on the same switch
+        assert starts[0]["dynamicTools"] == [
+            worker_tools.codex_dynamic_tool(),
+            worker_tools.codex_helper_tool(),
+        ]
         text = _turn_text(log)
         assert ROUTINE_ON in text and worker_tools.TOOL in text
         c1 = codex_reply(log, "c1")

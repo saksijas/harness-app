@@ -201,6 +201,10 @@ ROLE_CHANNELS: dict[str, tuple[str, ...]] = {
 OWN_SERVERS = {"orchestrator": "switchboard"}
 WORKER_SERVER = "switchboard_worker"  # runtimes/worker_tools.SERVER
 ROUTINE_TOOL = "ask_orchestrator"  # runtimes/worker_tools.TOOL (Codex dynamic)
+# P2c Task 2: runtimes/worker_tools.HELPER_TOOL, the other Codex dynamic tool.
+HELPER_TOOL = "request_agent"
+WORKER_DYNAMIC_TOOLS = frozenset({ROUTINE_TOOL, HELPER_TOOL})
+# end P2c Task 2
 CODEX_SANDBOXES = frozenset({"read-only", "workspace-write"})
 CODEX_POLICIES = frozenset({"readOnly", "workspaceWrite"})
 CREDENTIAL_RESET = ("credential.helper", "")  # core/worktrees.BUILD_GIT_CONFIG
@@ -667,7 +671,7 @@ def effective_codex(
         widen.append("mcp:skill_install")
     for tool in thread_params.get("dynamicTools") or ():
         name = tool.get("name") if isinstance(tool, dict) else tool
-        if name != ROUTINE_TOOL:
+        if name not in WORKER_DYNAMIC_TOOLS:  # P2c Task 2
             widen.append(f"dynamic_tool:{name}")
     writable = [str(r) for r in (policy.get("writableRoots") or ())] if kind else []
     surface = secrets or SecretSurface((), ())

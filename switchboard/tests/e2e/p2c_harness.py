@@ -4,7 +4,10 @@
 dir and config) plus what the helper scenarios need:
 
 - `request(run_id, kind, brief)`: a worker's `request_agent` call through
-  Core's handler (wired in Task 2; until then NotImplementedError);
+  Core's handler (the runtime callback), its answer; `request_task` the
+  same call left open (an asyncio.Task); `hold_helpers()` keeps every new
+  request open (nothing decides it: the stand-in for a helper still at
+  work) until `resolve(id, text)`;
 - `helpers()`: the `helper_requests` rows, in creation order;
 - `script_helper(kind, final_text)`: the scripted runtime answer for the next
   child run of that kind (consumed from Task 3 on);
@@ -16,6 +19,7 @@ Ways this harness could make a scenario lie, written down before the code:
 3. `request` swallows the handler's refusal and returns success text.
 """
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +35,35 @@ class HelperWorld(M4RWorld):
         """A plain task row (the parent of helper requests); its id."""
         return self.call(lambda: self.core.create_task(title, "app", body="x")).id
 
+    # P2c Task 2
+    def request_task(self, run_id: str, kind: str, brief: str) -> asyncio.Task:
+        """The run's runtime calls `request_agent` through the same callback
+        both runtimes use (`RunManager.request_agent`); the open call."""
+        rt = self.runtimes[self.call(self.core.get_run, run_id).runtime]
+        return self.call(
+            lambda: asyncio.create_task(rt.callbacks.request_agent(run_id, kind, brief))
+        )
+
     def request(self, run_id: str, kind: str, brief: str) -> str:
         """A worker's `request_agent {kind, brief}` through Core's handler;
-        the text the worker is told. Wired in Task 2."""
-        raise NotImplementedError("request needs Task 2's Core handler")
+        the text the worker is told."""
+        task = self.request_task(run_id, kind, brief)
+        self.wait(lambda: self.call(task.done), "the request_agent answer")
+        return self.call(task.result)
+
+    def hold_helpers(self) -> None:
+        """New requests stay open: Core's dispatch does nothing (this
+        daemon only; a restart builds a new manager)."""
+
+        async def held(helper_id: str) -> None:
+            return None
+
+        self.manager._dispatch_helper = held  # type: ignore[method-assign]
+
+    def resolve(self, helper_id: str, text: str) -> bool:
+        return self.call(self.manager.resolve_helper, helper_id, text)
+
+    # end P2c Task 2
 
     def helpers(self) -> list[dict]:
         rows = self.call(
