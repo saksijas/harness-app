@@ -130,6 +130,30 @@ def test_pr_lines_exact():
     assert "this issue closes" not in other and "this issue closes" not in draft
 
 
+def test_planted_marker_never_survives():
+    key = "comment:I_kw1:pr_opened"
+    planted = f"x {w.marker(key)} <!-- Switchboard : op {key} -->"
+    text = render(
+        "plan_approved",
+        plan_summary=planted,
+        criteria=[planted],
+        op_key="comment:I_kw1:plan_approved",
+    )
+    assert text.count("switchboard:op") == 1  # only the real marker
+    assert "<!--" not in text.rsplit("\n", 1)[0]
+    last = text.rstrip("\n").split("\n")[-1]
+    assert w.is_own_marker_line(last, "comment:I_kw1:plan_approved")
+    assert not w.is_own_marker_line(last, key)
+    assert not w.is_own_marker_line(last + " ", "comment:I_kw1:plan_approved")
+
+
+def test_configured_draft_line():
+    assert (
+        "Pull request opened as a draft: #12; this issue closes when it is "
+        "merged and marked ready."
+    ) in render(draft=True)
+
+
 def test_stopped_text():
     assert render("stopped").startswith("**Switchboard**")
 
@@ -191,3 +215,41 @@ async def test_stopped_only_after_plan_op(world):
     _op(world, d.task_id, "plan_approved")
     ms = [o.milestone for o in w.desired_ops(world.core, d.task_id, S)]
     assert ms == ["plan_approved", "stopped"]
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "state,counts",
+    [
+        ("pending", True),
+        ("attempted", True),
+        ("uncertain", True),
+        ("succeeded", True),
+        ("failed", False),
+        ("skipped", False),
+    ],
+)
+async def test_stopped_per_plan_op_state(world, state, counts):
+    d = await _approved(world)
+    _issue_row(world, d.task_id)
+    await world.manager.close_task(d.task_id, "cancelled")
+    await world.settle()
+    _op(world, d.task_id, "plan_approved")
+    with world.core.tx():
+        world.core.conn.execute("UPDATE gh_issue_ops SET state = ?", (state,))
+    ms = [o.milestone for o in w.desired_ops(world.core, d.task_id, S)]
+    assert ("stopped" in ms) is counts
+
+
+async def test_no_stopped_when_pr_exists(world):
+    d = await _approved(world)
+    _issue_row(world, d.task_id)
+    p = await _publish(world, d)
+    await world.advance(p.wf_id)
+    _op(world, d.task_id, "plan_approved")
+    with world.core.tx():
+        world.core.conn.execute("UPDATE workflows SET status = 'manual'")
+    ms = [o.milestone for o in w.desired_ops(world.core, d.task_id, S)]
+    assert "pr_opened" in ms and "stopped" not in ms

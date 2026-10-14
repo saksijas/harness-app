@@ -49,6 +49,25 @@ def marker(key: str) -> str:
     return f"<!-- switchboard:op {key} -->"
 
 
+def is_own_marker_line(line: str, key: str) -> bool:
+    """True only when `line` is exactly the op's marker. The outbox passes a
+    comment body's last line (no stripping): `render_comment` puts the marker
+    there and breaks any marker agent text carries."""
+    return line == marker(key)
+
+
+_ZWJ = "\u200d"
+_COMMENT_OPEN = re.compile(r"<!")
+_MARKER_WORD = re.compile(r"(?i)switchboard(\s*):(\s*)op")
+
+
+def _unmarked(text: str) -> str:
+    """Agent text that can never contain a valid marker: `<!` and
+    `switchboard:op` are each broken with a zero-width joiner."""
+    text = _COMMENT_OPEN.sub("<!" + _ZWJ, text)
+    return _MARKER_WORD.sub(lambda m: f"switchboard{_ZWJ}{m[1]}:{m[2]}op", text)
+
+
 # --- deriving --------------------------------------------------------------------
 
 
@@ -125,12 +144,15 @@ def desired_ops(
     if pr is not None:
         add("pr_opened", {**pr, "task_id": task_id})
     if wf.status in ("cancelled", "manual"):
+        # Only a plan comment that was or will be sent counts (not failed or
+        # skipped), and a PR comment contradicts "stopped".
         told = core.conn.execute(
             "SELECT 1 FROM gh_issue_ops WHERE task_id = ? AND milestone ="
-            " 'plan_approved'",
+            " 'plan_approved' AND state IN"
+            " ('pending', 'attempted', 'uncertain', 'succeeded')",
             (task_id,),
         ).fetchone()
-        if told is not None:
+        if told is not None and pr is None:
             add("stopped", {"task_id": task_id})
     return ops
 
@@ -148,7 +170,7 @@ def _branch(name: Any) -> str:
 def _pr_line(
     *, pr_number: int, draft: bool, not_approved: bool, base: str | None, default: str
 ) -> str:
-    if not_approved or draft:
+    if not_approved:
         return (
             f"Pull request opened as a draft: #{pr_number} (not approved by review); "
             "this issue will not close automatically."
@@ -158,6 +180,11 @@ def _pr_line(
             f"Pull request opened: #{pr_number}; it targets `{_branch(base)}`, "
             f"not the default branch `{_branch(default)}`, so this issue will "
             "not close automatically."
+        )
+    if draft:
+        return (
+            f"Pull request opened as a draft: #{pr_number}; "
+            "this issue closes when it is merged and marked ready."
         )
     return f"Pull request opened: #{pr_number}; this issue closes when it is merged."
 
@@ -182,7 +209,7 @@ def render_comment(
     if milestone == "plan_approved":
         text = "**Switchboard** · plan approved, building now"
         summary = (
-            body.fenced(plan_summary or "", SUMMARY_CAP)
+            body.fenced(_unmarked(plan_summary), SUMMARY_CAP)
             if plan_summary
             else ("(no summary recorded)")
         )
@@ -190,7 +217,8 @@ def render_comment(
         crit = criteria or []
         if crit:
             lines = [
-                "- " + " ".join(c.split())[:CRITERION_CAP] for c in crit[:MAX_CRITERIA]
+                "- " + _unmarked(" ".join(c.split())[:CRITERION_CAP])
+                for c in crit[:MAX_CRITERIA]
             ]
             if len(crit) > MAX_CRITERIA:
                 lines.append(f"- {ELLIPSIS} and {len(crit) - MAX_CRITERIA} more")
