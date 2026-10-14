@@ -55,6 +55,9 @@ switchboard = [
     # P2 Task 7: the judge's prompt template.
     "prwatch/prompts/*.md",
     # end P2 Task 7
+    # P5a Task 6: the UX reviewer's rubric.
+    "improve/prompts/*.md",
+    # end P5a Task 6
 ]
 
 [tool.pytest.ini_options]

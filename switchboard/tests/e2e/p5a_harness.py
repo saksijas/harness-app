@@ -20,9 +20,11 @@ Ways this harness could make a scenario lie, written down before the code:
 """
 
 import json
+from collections.abc import Sequence  # P5a Task 6
 from pathlib import Path
 from typing import Any
 
+from switchboard.improve.ux import Capture, UxAnswer  # P5a Task 6
 from tests.e2e.m4r_harness import M4RWorld
 
 
@@ -51,12 +53,59 @@ class FakeImproveModel:
         return answer
 
 
+# P5a Task 6
+class FakeUxJudge:
+    """The UX reviewer's model boundary: answers come from the world's
+    `ux` queue; `image_calls` keeps the screenshot names each call got."""
+
+    def __init__(self, model: FakeImproveModel, alias: str | None = "claude-a") -> None:
+        self.model = model
+        self.alias = alias
+        self.image_calls: list[list[str]] = []
+
+    def account(self) -> str | None:
+        return self.alias
+
+    async def judge(
+        self, prompt: str, *, images: Sequence[Path], model: str
+    ) -> UxAnswer:
+        self.image_calls.append([p.name for p in images])
+        return UxAnswer(await self.model.ask("ux", prompt, model=model), 0.12)
+
+
+class FakeCapturer:
+    """The browser boundary: a scripted `Capture` (or `Unavailable`), with
+    tiny stand-in files for the screenshots it reports."""
+
+    def __init__(self) -> None:
+        self.result: Capture | BaseException = Capture(shots=[], violations=[])
+        self.calls: list[tuple[list[str], list[str]]] = []
+
+    async def capture(
+        self, routes: list[str], sizes: list[str], out_dir: Path
+    ) -> Capture:
+        self.calls.append((routes, sizes))
+        if isinstance(self.result, BaseException):
+            raise self.result
+        for shot in self.result.shots:
+            shot.path = out_dir / shot.path.name
+            shot.path.write_bytes(b"\x89PNG fake")
+        return self.result
+
+
+# end P5a Task 6
+
+
 class ImproveWorld(M4RWorld):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         self.transcripts_dir = tmp_path / "transcripts"
         self.transcripts_dir.mkdir()
         self.model = FakeImproveModel()
+        # P5a Task 6
+        self.ux_judge = FakeUxJudge(self.model)
+        self.ux_capturer = FakeCapturer()
+        # end P5a Task 6
 
     def script_model(self, source: str, answer: str | BaseException) -> None:
         self.model.script(source, answer)

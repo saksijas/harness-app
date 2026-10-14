@@ -844,6 +844,19 @@ class ImproveSettings(BaseModel):
     ux_model: str = "claude-sonnet-5-5"
     transcript_days: int = Field(default=14, ge=1, le=90)
     bucket_max_line: int = Field(default=500, ge=1)
+    # P5a Task 6: the pages the UX reviewer screenshots, as routes; `{task}`
+    # is the demo world's task. New pages are added here, not in code.
+    ux_routes: list[str] = Field(
+        default_factory=lambda: [
+            "/inbox",
+            "/",
+            "/tasks/{task}",
+            "/settings",
+            "/improve",
+        ],
+        min_length=1,
+    )
+    # end P5a Task 6
 
 
 # end P5a Task 1

@@ -1,0 +1,28 @@
+[
+  {
+    "evidence": {
+      "impact": "serious",
+      "nodes": 4,
+      "route": "/inbox",
+      "rule": "color-contrast",
+      "sizes": [
+        "phone",
+        "desktop"
+      ]
+    },
+    "result": "ok: 2 findings; model skipped: no spare quota",
+    "step": "1 axe findings without a model",
+    "titles": [
+      "color-contrast help (/inbox)",
+      "button-name help (/)"
+    ]
+  },
+  {
+    "result": "ok: 0 findings; model skipped: weekly cap",
+    "step": "2 cap blocks the model"
+  },
+  {
+    "result": "ok: 0 findings; model skipped: no account",
+    "step": "3 no account: no model"
+  }
+]
