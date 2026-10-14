@@ -15,10 +15,14 @@ TERMINAL_STATES = (
     "done", "failed", "timed_out", "refused", "dismissed", "started",
 )  # fmt: skip
 
-# Forward-only order: a state never moves to a lower rank.
-_RANK = {"requested": 0, "waiting_capacity": 1, "running": 2, PROPOSED: 2} | {
-    s: 3 for s in TERMINAL_STATES
-}
+# The only moves a request makes. A proposal reaches `running` never: the
+# operator's tap makes it `started`. Terminal states move nowhere.
+ALLOWED: dict[str, frozenset[str]] = {
+    "requested": frozenset({"waiting_capacity", "running", "proposed", "refused"}),
+    "waiting_capacity": frozenset({"running", "refused", "timed_out"}),
+    "running": frozenset({"done", "failed", "timed_out"}),
+    "proposed": frozenset({"started", "dismissed"}),
+} | {state: frozenset() for state in TERMINAL_STATES}
 
 
 @dataclass(frozen=True)
@@ -117,18 +121,15 @@ def set_state_tx(
     seen_sha: str | None = None,
     result: str | None = None,
 ) -> bool:
-    """Move a request forward. False when it is missing, already terminal, or
-    `state` would move it back. Given fields overwrite; omitted ones stay, and
-    a child task already attached stays (one child per request)."""
+    """Move a request along `ALLOWED`. False when it is missing or the move is
+    not allowed (terminal states never change). Given fields overwrite; omitted
+    ones stay, and a child task already attached stays (one child per
+    request)."""
     _in_tx(conn, "set_state_tx")
-    if state not in _RANK:
+    if state not in ALLOWED:
         raise ValueError(f"unknown helper state {state!r}")
     current = get(conn, helper_id)
-    if (
-        current is None
-        or current.state in TERMINAL_STATES
-        or _RANK[state] < _RANK[current.state]
-    ):
+    if current is None or state not in ALLOWED[current.state]:
         return False
     conn.execute(
         "UPDATE helper_requests SET state = ?, reason = COALESCE(?, reason),"

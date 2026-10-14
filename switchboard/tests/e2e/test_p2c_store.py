@@ -25,7 +25,7 @@ from tests.e2e.p2c_harness import HelperWorld
 ARTIFACT = "p2c_store"
 
 
-def test_helper_store(tmp_path, monkeypatch):
+def test_p2c_store(tmp_path, monkeypatch):
     w = HelperWorld(tmp_path, monkeypatch)
     w.start()
     try:
@@ -77,12 +77,13 @@ def test_helper_store(tmp_path, monkeypatch):
         r3 = new("test")
         with pytest.raises(sqlite3.IntegrityError):
             move(r3.id, "running", child_task_id=child2)
-        # a second child on one request: the first sticks
-        assert move(r2.id, "running", child_task_id=child1) is True
+        # a running request cannot be moved to running again with another child
+        assert move(r2.id, "running", child_task_id=child1) is False
         assert get(r2.id).child_task_id == child2
         w.record(
             "3 one child per request, one request per child",
             r2_keeps_first_child=True,
+            second_attach_refused=True,
             r3_state=get(r3.id).state,
         )
 
@@ -91,6 +92,16 @@ def test_helper_store(tmp_path, monkeypatch):
         move(r4.id, "proposed", reason="tap")
         r5 = new()
         move(r5.id, "refused", reason="cap")
+        # a proposal never runs without the tap; a running helper never turns
+        # into a proposal
+        assert move(r4.id, "running") is False
+        assert move(r2.id, "proposed") is False
+        assert get(r4.id).state == "proposed" and get(r2.id).state == "running"
+        w.record(
+            "4a proposed and running never cross",
+            r4=get(r4.id).state,
+            r2=get(r2.id).state,
+        )
         opened = w.call(store.open_count, w.core.conn, parent)
         total = w.call(store.total_count, w.core.conn, parent)
         assert (opened, total) == (2, 5)
@@ -113,7 +124,16 @@ def test_helper_store(tmp_path, monkeypatch):
                     (parent,),
                 )
             )
-        w.record("5 a bad kind is refused by the table")
+        with pytest.raises(sqlite3.IntegrityError):
+            w.call(
+                lambda: w.core.conn.execute(
+                    "INSERT INTO helper_requests(id, parent_task_id, parent_run_id,"
+                    " kind, brief, state, created_at, updated_at)"
+                    " VALUES ('h_bad2', ?, 'r', 'review', 'b', 'bogus', 'x', 'x')",
+                    (parent,),
+                )
+            )
+        w.record("5 a bad kind and a bad state are refused by the table")
 
         before = w.helpers()
         w.restart()
@@ -138,4 +158,9 @@ def test_helper_store(tmp_path, monkeypatch):
         load_config(w.cfg)
     assert "max_per_task" in str(err.value)
     w.record("8 bad config names the field", field="max_per_task")
+    w.edit_settings(helpers={"max_per_tsk": 3})
+    with pytest.raises(ValidationError) as err:
+        load_config(w.cfg)
+    assert "max_per_tsk" in str(err.value)
+    w.record("9 a misspelled helpers key is rejected", field="max_per_tsk")
     w.write_artifact(ARTIFACT)

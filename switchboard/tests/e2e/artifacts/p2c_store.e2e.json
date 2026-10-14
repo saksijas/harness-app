@@ -26,7 +26,13 @@
   {
     "r2_keeps_first_child": true,
     "r3_state": "requested",
+    "second_attach_refused": true,
     "step": "3 one child per request, one request per child"
+  },
+  {
+    "r2": "running",
+    "r4": "proposed",
+    "step": "4a proposed and running never cross"
   },
   {
     "open": 2,
@@ -41,7 +47,7 @@
     "total": 5
   },
   {
-    "step": "5 a bad kind is refused by the table"
+    "step": "5 a bad kind and a bad state are refused by the table"
   },
   {
     "rows": 5,
@@ -62,5 +68,9 @@
   {
     "field": "max_per_task",
     "step": "8 bad config names the field"
+  },
+  {
+    "field": "max_per_tsk",
+    "step": "9 a misspelled helpers key is rejected"
   }
 ]
