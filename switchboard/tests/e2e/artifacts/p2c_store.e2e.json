@@ -1,0 +1,66 @@
+[
+  {
+    "row": [
+      {
+        "brief": "look",
+        "child_task_id": null,
+        "created_at": "2026-10-05T09:00:00+00:00",
+        "id": "h1",
+        "kind": "review",
+        "parent_run_id": "run_x",
+        "parent_task_id": "t1",
+        "reason": null,
+        "result": null,
+        "seen_sha": null,
+        "state": "requested",
+        "updated_at": "2026-10-05T09:00:00+00:00"
+      }
+    ],
+    "step": "1 new request"
+  },
+  {
+    "result": "ok",
+    "row": "done",
+    "step": "2 a terminal state never changes"
+  },
+  {
+    "r2_keeps_first_child": true,
+    "r3_state": "requested",
+    "step": "3 one child per request, one request per child"
+  },
+  {
+    "open": 2,
+    "states": [
+      "done",
+      "running",
+      "waiting_capacity",
+      "proposed",
+      "refused"
+    ],
+    "step": "4 counts",
+    "total": 5
+  },
+  {
+    "step": "5 a bad kind is refused by the table"
+  },
+  {
+    "rows": 5,
+    "step": "6 rows survive a restart"
+  },
+  {
+    "defaults": {
+      "brief_cap_chars": 4000,
+      "enabled": true,
+      "max_open_per_task": 1,
+      "max_per_task": 3,
+      "result_cap_chars": 8000,
+      "timeout_minutes": 30,
+      "wait_minutes": 10
+    },
+    "step": "7 defaults"
+  },
+  {
+    "field": "max_per_task",
+    "step": "8 bad config names the field"
+  }
+]
