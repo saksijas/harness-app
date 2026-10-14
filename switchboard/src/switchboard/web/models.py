@@ -186,6 +186,11 @@ class TaskDetailOut(TaskOut):
     # task's detail keeps its exact shape.
     stack_review_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     # end M4b Task 12
+    # P2 Task 4: the PR watch of a delivery's PR (one line on the task card).
+    pr_watch: "PrWatchLineOut | None" = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    # end P2 Task 4
 
 
 class RunDetailOut(RunOut):
@@ -813,6 +818,21 @@ class LinearIssueOut(BaseModel):
     changes: list[str]
     detached: str | None
     first_seen_at: str
+
+
+# P2 Task 4
+class PrWatchLineOut(BaseModel):
+    id: str
+    state: str
+    checks: str
+    open_comments: int
+    judge_error: str | None = None
+    slug: str
+    number: int
+    url: str
+
+
+# end P2 Task 4
 
 
 class LinearLinkOut(BaseModel):

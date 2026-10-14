@@ -69,6 +69,11 @@ def post(core: Core, message_id: str | None, buttons: Sequence[Button] = ()) -> 
     if message_id is None or poster is None:
         return
     try:
+        # P2 Task 4: a notice posted without buttons gets its condition's own
+        # (comments, checks_failed); the others pass theirs.
+        if not buttons:
+            buttons = _default_buttons(core, message_id)
+        # end P2 Task 4
         poster(message_id, list(buttons))
     except Exception:
         log.exception("posting the PR watch notice %s failed", message_id)
@@ -88,3 +93,19 @@ def notify_once(
         message_id = notify_once_tx(core, watch_id, key, text, now=core.clock())
     post(core, message_id, buttons)
     return message_id is not None
+
+
+# P2 Task 4
+def _default_buttons(core: Core, message_id: str) -> list[Button]:
+    row = core.conn.execute(
+        "SELECT watch_id, key FROM pr_watch_notices WHERE message_id = ?",
+        (message_id,),
+    ).fetchone()
+    if row is None:
+        return []
+    from switchboard.prwatch import actions
+
+    return actions.notice_buttons(core, row["watch_id"], row["key"])
+
+
+# end P2 Task 4

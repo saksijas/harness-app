@@ -1,0 +1,59 @@
+import { existsSync } from "node:fs";
+import { type APIRequestContext, chromium, expect, test } from "@playwright/test";
+
+// Phase 2 browser flow against the real daemon (tests/e2e/p2_server.py).
+// Each Phase 2 task adds its test here, fenced `// P2 Task <n>`.
+
+const NO_CHROMIUM = "Chromium is not installed: run `pnpm exec playwright install chromium`";
+if (!existsSync(chromium.executablePath())) {
+  if (process.env.CI) throw new Error(`${NO_CHROMIUM} (required when CI is set)`);
+  test.skip(true, NO_CHROMIUM);
+}
+
+type Steps = Record<string, unknown>[];
+
+async function control(request: APIRequestContext, path: string, data?: unknown) {
+  const response = data === undefined ? await request.post(path) : await request.post(path, { data });
+  expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
+  return response.json();
+}
+
+async function finish(request: APIRequestContext, project: string, suite: string, steps: Steps) {
+  const { match, rendered } = await control(request, "/_test/finish", { project, suite, steps });
+  expect(match, rendered).toBe(true);
+}
+
+// P2 Task 4: the watched PRs in the Inbox.
+// Ways it can fail, written first:
+// 1. the Inbox lists no watch, or a stopped one;
+// 2. Stop does not stop the watch on the server, or leaves the row;
+// 3. a parked watch has no Re-watch, or Re-watch leaves it parked;
+// 4. the list scrolls the page sideways at 390px.
+test("watched PRs: list, Re-watch, Stop, no sideways scroll", async ({ page, request }, info) => {
+  await control(request, "/_test/watch_world");
+  await page.goto("/app/inbox");
+  const rows = page.getByRole("list", { name: "Watched pull requests" }).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  const seven = rows.filter({ hasText: "octo/app#7" });
+  const nine = rows.filter({ hasText: "octo/app#9" });
+  await expect(seven).toContainText("watching · checks passed · 2 open comments");
+  await expect(nine).toContainText("parked");
+  await expect(nine).toContainText("last error: failed");
+  const listed = (await rows.allTextContents()).map((t) => t.replace(/\s+/g, " ").trim());
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(sideways).toBe(false);
+
+  await nine.getByRole("button", { name: "Re-watch octo/app#9" }).click();
+  await expect(nine).toContainText("watching");
+  await expect(nine.getByRole("button", { name: /Re-watch/ })).toHaveCount(0);
+
+  await seven.getByRole("button", { name: "Stop watching octo/app#7" }).click();
+  await expect(rows.filter({ hasText: "octo/app#7" })).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+  await finish(request, info.project.name, "watches", [
+    { step: "watch list", rows: listed, sideways },
+  ]);
+});
+// end P2 Task 4

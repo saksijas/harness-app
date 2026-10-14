@@ -6,6 +6,7 @@ import { useInboxAction, useInboxItems, useOverview } from "../api/queries";
 import type { InboxItem } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
+import { PrWatchList } from "../components/PrWatchList"; // P2 Task 4
 import { StatusRing } from "../components/StatusRing";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
@@ -248,6 +249,9 @@ export function Inbox() {
               </section>
             );
           })}
+          {/* P2 Task 4 */}
+          <PrWatchList />
+          {/* end P2 Task 4 */}
           {desktop && (
             <p className="muted small hint">
               <kbd>j</kbd>/<kbd>k</kbd> select · <kbd>Enter</kbd> open · <kbd>e</kbd> clear ·{" "}

@@ -263,6 +263,11 @@ def main(argv: list[str] | None = None) -> int:
         "~/.codex/sessions)",
     )
     # end P2 Task 10
+    # P2 Task 4: pr watch|list|stop|rewatch|check (prwatch/cli.py).
+    from switchboard.prwatch import cli as pr_cli
+
+    pr_cli.add_parsers(sub)
+    # end P2 Task 4
     # P1 Task 10: report <task>; digest [--since --until --format].
     report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
     report_cmd.add_argument("task")
@@ -507,6 +512,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "grants":
         return grants_cli.run(args, config)
     # end yolo mode
+    # P2 Task 4
+    if args.command == "pr":
+        return pr_cli.run(args, config)
+    # end P2 Task 4
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.

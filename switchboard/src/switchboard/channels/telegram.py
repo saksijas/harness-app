@@ -65,8 +65,8 @@ DIGEST_WINDOW = timedelta(hours=24)
 # yolo mode: both name /grants (channels/grants_telegram.py).
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
-    "/stop <run_id>, /grants. Answer a question with its buttons or by replying "
-    "to it."
+    "/stop <run_id>, /grants, /watch <PR>, /watches. Answer a question with its "
+    "buttons or by replying to it."
 )
 ORCHESTRATOR_OFF = (
     "The orchestrator is off. Use /status, /inbox, /stop <run_id>, /grants or the "
@@ -596,6 +596,10 @@ class TelegramChannel:
     async def _callback_note(self, callback: dict[str, Any]) -> str:
         # yolo mode: grant buttons (`g:`), never a question's
         data = str(callback.get("data", ""))
+        # P2 Task 4: PR watch buttons (`pw:`)
+        if data.startswith("pw:"):
+            return await self._watch_button(data)
+        # end P2 Task 4
         if grants_telegram.is_grant_button(data):
             return await grants_telegram.handle_button(self.manager, data)
         # end yolo mode
@@ -766,6 +770,12 @@ class TelegramChannel:
             self.post(truncate(text, f"{self.base_url}/"), buttons=buttons or None)
             return
         # end yolo mode
+        # P2 Task 4
+        elif name == "/watch":
+            reply = self._watch(arg)
+        elif name == "/watches":
+            reply = self._watches()
+        # end P2 Task 4
         # P1 Task 7
         elif name == "/backlog":
             reply = self._backlog(arg)
@@ -780,6 +790,40 @@ class TelegramChannel:
             reply = HELP
         self.post(truncate(reply, f"{self.base_url}/"))
 
+    # P2 Task 4: /watch <url|o/r#n>, /watches and the notices' `pw:` buttons.
+    def _watch(self, arg: str) -> str:
+        from switchboard.prwatch import actions
+
+        if not arg:
+            return "Use /watch <PR URL or owner/repo#12>."
+        try:
+            w, new = actions.watch(
+                self.core, self.manager.config.settings.pr_watch, arg.split()[0]
+            )
+        except actions.ActionError as exc:
+            return str(exc)
+        verb = "Watching" if new else "Already watching"
+        return f"{verb} {w.slug}#{w.number} ({w.id})."
+
+    def _watches(self) -> str:
+        from switchboard.prwatch import actions, store
+
+        rows = store.live_watches(self.core.conn)
+        if not rows:
+            return "No PRs are being watched. /watch <PR> starts one."
+        shown = rows[:20]
+        text = "\n".join(actions.line(self.core, w) for w in shown)
+        more = f"\n+{len(rows) - len(shown)} more" if len(rows) > len(shown) else ""
+        return f"Watching {len(rows)} PR(s):\n{text}{more}"
+
+    async def _watch_button(self, data: str) -> str:
+        from switchboard.prwatch import actions
+
+        return await actions.handle_button(
+            self.core, self.manager.workflow_guard, data
+        )
+
+    # end P2 Task 4
     # P1 Task 10: /report <task>, /digest, and the digest when the operator
     # comes back after `digest_after_silence_hours` of silence (roadmap 001b).
     def _now(self) -> datetime:

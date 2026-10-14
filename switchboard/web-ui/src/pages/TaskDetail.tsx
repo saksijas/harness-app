@@ -8,6 +8,7 @@ import { ActivityFeed } from "../components/ActivityFeed";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { roleName, statusLabel, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
+import { watchSummary } from "../components/PrWatchList"; // P2 Task 4
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
@@ -86,6 +87,17 @@ export function TaskDetail() {
         {/* M4L Task 12 */}
         {t.linear && <LinearBadge link={t.linear} />}
         {/* end M4L Task 12 */}
+        {/* P2 Task 4: the PR watch, one line */}
+        {t.pr_watch && (
+          <p className="pr-watch-card muted small">
+            Watching{" "}
+            <a href={t.pr_watch.url} target="_blank" rel="noreferrer">
+              {t.pr_watch.slug}#{t.pr_watch.number}
+            </a>
+            : {watchSummary(t.pr_watch)}
+          </p>
+        )}
+        {/* end P2 Task 4 */}
         {t.body && <pre className="input">{t.body}</pre>}
         <div className="actions">
           {/* M4 Task 19 */}

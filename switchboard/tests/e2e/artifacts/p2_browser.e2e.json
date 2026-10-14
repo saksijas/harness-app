@@ -1,0 +1,56 @@
+{
+  "watches desktop": [
+    {
+      "rows": [
+        "octo/app#7 watching \u00b7 checks passed \u00b7 2 open commentsStop",
+        "octo/app#9 parked \u00b7 checks unknown \u00b7 0 open comments \u00b7 last error: failedRe-watchStop"
+      ],
+      "sideways": false,
+      "step": "watch list"
+    },
+    {
+      "step": "server facts",
+      "watches": [
+        [
+          7,
+          "stopped",
+          "operator",
+          0
+        ],
+        [
+          9,
+          "watching",
+          null,
+          0
+        ]
+      ]
+    }
+  ],
+  "watches phone": [
+    {
+      "rows": [
+        "octo/app#7 watching \u00b7 checks passed \u00b7 2 open commentsStop",
+        "octo/app#9 parked \u00b7 checks unknown \u00b7 0 open comments \u00b7 last error: failedRe-watchStop"
+      ],
+      "sideways": false,
+      "step": "watch list"
+    },
+    {
+      "step": "server facts",
+      "watches": [
+        [
+          7,
+          "stopped",
+          "operator",
+          0
+        ],
+        [
+          9,
+          "watching",
+          null,
+          0
+        ]
+      ]
+    }
+  ]
+}

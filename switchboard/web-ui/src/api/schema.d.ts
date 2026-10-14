@@ -556,6 +556,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pr-watches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Watches */
+        get: operations["list_watches_api_pr_watches_get"];
+        put?: never;
+        /** Start */
+        post: operations["start_api_pr_watches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check
+         * @description Poll now (a parked or stopped watch is refused).
+         */
+        post: operations["check_api_pr_watches__watch_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix
+         * @description Send the open comments (and failed checks) to a builder.
+         */
+        post: operations["fix_api_pr_watches__watch_id__fix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/rewatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rewatch */
+        post: operations["rewatch_api_pr_watches__watch_id__rewatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop */
+        post: operations["stop_api_pr_watches__watch_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -1738,6 +1830,13 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** FixedOut */
+        FixedOut: {
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
         /** GithubRepoOut */
         GithubRepoOut: {
             /** Alias */
@@ -2144,6 +2243,11 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** NewPrWatchIn */
+        NewPrWatchIn: {
+            /** Url */
+            url: string;
+        };
         /** NewRepo */
         NewRepo: {
             /** Alias */
@@ -2481,6 +2585,54 @@ export interface components {
             not_approved: boolean;
             /** Number */
             number: number;
+            /** Url */
+            url: string;
+        };
+        /** PrWatchLineOut */
+        PrWatchLineOut: {
+            /** Checks */
+            checks: string;
+            /** Id */
+            id: string;
+            /** Judge Error */
+            judge_error?: string | null;
+            /** Number */
+            number: number;
+            /** Open Comments */
+            open_comments: number;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /** Url */
+            url: string;
+        };
+        /** PrWatchOut */
+        PrWatchOut: {
+            /** Checks */
+            checks: string;
+            /** Id */
+            id: string;
+            /** Judge Error */
+            judge_error: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Next Poll At */
+            next_poll_at: string;
+            /** Number */
+            number: number;
+            /** Open Comments */
+            open_comments: number;
+            /** Pr State */
+            pr_state: string | null;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /** Stop Reason */
+            stop_reason: string | null;
+            /** Task Id */
+            task_id: string | null;
             /** Url */
             url: string;
         };
@@ -3264,6 +3416,7 @@ export interface components {
             persona_id: string | null;
             /** Phase */
             phase: string;
+            pr_watch?: components["schemas"]["PrWatchLineOut"] | null;
             /** Queue Pos */
             queue_pos: number | null;
             /** Repo */
@@ -4733,6 +4886,211 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_watches_api_pr_watches_get: {
+        parameters: {
+            query?: {
+                all?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_pr_watches_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPrWatchIn"];
+            };
+        };
+        responses: {
+            /** @description already watched */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description bad URL */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    check_api_pr_watches__watch_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fix_api_pr_watches__watch_id__fix_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rewatch_api_pr_watches__watch_id__rewatch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_api_pr_watches__watch_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"];
                 };
             };
             /** @description Validation Error */
