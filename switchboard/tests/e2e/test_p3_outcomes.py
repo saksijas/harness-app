@@ -45,23 +45,56 @@ def _suffixes(rows: list[dict]) -> list[list[str]]:
     return [[r["finding"].split("/")[-1], r["outcome"]] for r in rows]
 
 
-def test_digest_changes_with_prompts(tmp_path):
-    """Scenario: the digest follows prompt files, prompting.py and persona rows."""
+def test_digest_changes_with_prompt_files(tmp_path):
+    """Scenario: the digest follows prompt files and prompting.py only."""
     wf = tmp_path / "workflow"
     (wf / "prompts").mkdir(parents=True)
     shutil.copy(digests._WORKFLOW / "prompts" / "build-v1.md", wf / "prompts")
     (wf / "prompting.py").write_text("X = 1\n")
-    base = digests.prompts_digest(["persona-a"], workflow_dir=wf)
-    assert base == digests.prompts_digest(["persona-a"], workflow_dir=wf)
-    assert base != digests.prompts_digest(["persona-b"], workflow_dir=wf)
-    assert base != digests.prompts_digest([], workflow_dir=wf)
+    base = digests.prompt_files_digest(workflow_dir=wf)
+    assert base == digests.prompt_files_digest(workflow_dir=wf)
     (wf / "prompts" / "build-v1.md").write_text("changed\n")
-    edited = digests.prompts_digest(["persona-a"], workflow_dir=wf)
+    edited = digests.prompt_files_digest(workflow_dir=wf)
     assert edited != base
     (wf / "prompting.py").write_text("X = 2\n")
-    assert digests.prompts_digest(["persona-a"], workflow_dir=wf) != edited
-    # the packaged digest is the one runs carry
-    assert digests.prompts_digest(["p"]).startswith("sha256:")
+    assert digests.prompt_files_digest(workflow_dir=wf) != edited
+    assert digests.prompt_files_digest().startswith("sha256:")
+    # a persona never enters the prompt digest, only its own digest
+    assert digests.persona_digest("a") != digests.persona_digest("b")
+
+
+def test_since_bounds_the_read(tmp_path, monkeypatch):
+    """Scenario: an old verdict outside the window is not read; a naive
+    timestamp row does not raise."""
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a = Agents(w)
+        seen: set[str] = set()
+        _, brun = to_build(w, a, seen)
+        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
+        a.finish(brun)
+        _, rrun = open_run(w, "review", seen)
+        a.review(rrun, verdict="corrections_required", packets=[P1])
+        a.finish(rrun)
+        open_run(w, "build", seen)
+        conn = w.core.conn
+        vid = conn.execute("SELECT id FROM verdicts").fetchone()["id"]
+        assert len(w.call(outcomes.review_outcomes, w.core, since=None)) == 1
+        # naive stored timestamp, inside the window: still read, no TypeError
+        conn.execute("UPDATE verdicts SET created_at = '2026-10-10T10:00:00'")
+        since = datetime(2026, 10, 1, tzinfo=UTC)
+        assert len(w.call(outcomes.review_outcomes, w.core, since=since)) == 1
+        naive = datetime(2026, 10, 1)
+        assert len(w.call(outcomes.review_outcomes, w.core, since=naive)) == 1
+        # an old verdict outside the window is dropped
+        conn.execute("UPDATE verdicts SET created_at = '2026-01-01T10:00:00+00:00'")
+        assert w.call(outcomes.review_outcomes, w.core, since=since) == []
+        assert vid
+        w.record("since bounds the read", old_dropped=True, naive_row_read=True)
+    finally:
+        w.stop()
+    w.write_artifact("p3_outcomes_since")
 
 
 def test_outcomes_and_labels(tmp_path, monkeypatch):
@@ -90,9 +123,11 @@ def test_outcomes_and_labels(tmp_path, monkeypatch):
             assert d["prompt_digest"].startswith("sha256:")
             assert d["persona_digest"].startswith("sha256:")
         persona = w.core.get_run(rrun["id"]).persona_json
-        assert labels[1]["prompt_digest"] == digests.prompts_digest([persona])
+        assert labels[1]["prompt_digest"] == digests.prompt_files_digest()
         assert labels[1]["persona_digest"] == digests.persona_digest(persona)
         assert labels[0]["persona_digest"] != labels[1]["persona_digest"]
+        # R4: different personas, one prompt digest
+        assert labels[0]["prompt_digest"] == labels[1]["prompt_digest"]
 
         # 2. nothing is posted until the verdict went into a correction (it
         # has: the correction build is open)
@@ -136,7 +171,8 @@ def test_outcomes_and_labels(tmp_path, monkeypatch):
             ["p3", "posted"],  # still open: it went to a second correction
         ]
         table = outcomes.by_prompt(rows)
-        assert [(t["posted"], t["fixed"], t["dismissed"]) for t in table] == [(1, 1, 1)]
+        counts = [(t["posted"], t["fixed"], t["dismissed"], t["total"]) for t in table]
+        assert counts == [(1, 1, 1, 3)]
 
         # 4. `since` in the future drops every finding
         later = datetime(2030, 1, 1, tzinfo=UTC)
@@ -149,8 +185,10 @@ def test_outcomes_and_labels(tmp_path, monkeypatch):
         )
         assert (code, err) == (0, ""), (out, err)
         lines = out.splitlines()
-        assert lines[0].split() == ["prompt", "digest", "posted", "fixed", "dismissed"]
-        assert lines[1].split()[1:] == ["1", "1", "1"]
+        assert lines[0].split() == [
+            *["prompt", "digest", "posted", "fixed", "dismissed", "total"]
+        ]
+        assert lines[1].split()[1:] == ["1", "1", "1", "3"]
         assert lines[1].startswith(labels[1]["prompt_digest"][:23])
         assert w.core.conn.execute("PRAGMA data_version").fetchone()[0] == before
         code, _, err = run_cli(
@@ -190,9 +228,9 @@ def test_outcomes_and_labels(tmp_path, monkeypatch):
         w.record(
             "labels and outcomes",
             run_labels=[sorted(d) for d in labels],
-            prompt_digest_is_prompts_digest_of_persona=True,
+            prompt_digest_is_prompt_files_digest=True,
             outcomes=[*_suffixes(rows[:2]), ["p3", "dismissed (operator override)"]],
-            table_before_override=[1, 1, 1],
+            table_before_override=[1, 1, 1, 3],
             cli_header=lines[0].split(),
         )
     finally:

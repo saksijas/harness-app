@@ -5,7 +5,8 @@
       "digest",
       "posted",
       "fixed",
-      "dismissed"
+      "dismissed",
+      "total"
     ],
     "outcomes": [
       [
@@ -21,7 +22,7 @@
         "dismissed (operator override)"
       ]
     ],
-    "prompt_digest_is_prompts_digest_of_persona": true,
+    "prompt_digest_is_prompt_files_digest": true,
     "run_labels": [
       [
         "account",
@@ -46,7 +47,8 @@
     "table_before_override": [
       1,
       1,
-      1
+      1,
+      3
     ]
   }
 ]

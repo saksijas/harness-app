@@ -122,9 +122,10 @@ def _outcomes(args: argparse.Namespace, config: Config) -> int:
     if not table:
         print(f"no review findings in the last {args.since}")
         return 0
-    print(f"{'prompt digest':<24} {'posted':>6} {'fixed':>6} {'dismissed':>9}")
+    print(f"{'prompt digest':<24} {'posted':>6} {'fixed':>6} "
+          f"{'dismissed':>9} {'total':>6}")  # fmt: skip
     for r in table:
         print(f"{r['prompt_digest'][:23]:<24} {r['posted']:>6} {r['fixed']:>6} "
-              f"{r['dismissed']:>9}")  # fmt: skip
+              f"{r['dismissed']:>9} {r['total']:>6}")  # fmt: skip
     return 0
 # end P3 Task 8

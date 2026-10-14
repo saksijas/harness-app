@@ -1089,7 +1089,7 @@ class RunManager:
                 setup_json=eff.to_json(),
                 step_id=launch.step_id if launch is not None else None,  # M4 Task 8
                 # P3 Task 8: the prompt labels on the run's first event.
-                prompt_digest=evals_digests.prompts_digest([snap.to_json()]),
+                prompt_digest=evals_digests.prompt_files_digest(),
                 persona_digest=evals_digests.persona_digest(snap.to_json()),
                 # end P3 Task 8
             )

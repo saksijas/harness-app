@@ -1,15 +1,20 @@
-"""Prompt digests (P3 Task 8): the label every agent run carries, and the
-`prompts_digest` the eval fingerprint (Task 5) reports.
+"""Prompt digests (P3 Task 8, Ruling R4): the labels every agent run carries.
 
-`prompts_digest(personas)` is a sha256 over the packaged `workflow/prompts/**`
-files, `workflow/prompting.py`, and the persona rows given (their JSON text, in
-sorted order). A run label passes its own persona snapshot; a fingerprint
-passes every persona row in use. Paths are hashed with their contents, so a
-rename changes the digest as an edit does.
+`prompt_files_digest()` is a sha256 over the packaged `workflow/prompts/**`
+files and `workflow/prompting.py` only; no personas. Paths are hashed with
+their contents, so a rename changes the digest as an edit does. A run's
+`prompt_digest` is this value, so two runs with different personas share it.
+The eval fingerprint (Task 5) calls the same function and records its own
+persona-set digest beside it.
+
+`persona_digest(persona_json)` hashes one run's `PersonaSnapshot.to_json()`;
+a run carries it as `persona_digest`.
+
+`prwatch/prompts/judge-v1.md` is deliberately outside the digest: it is the
+PR-watcher's judge prompt, not an agent-run prompt.
 """
 
 import hashlib
-from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 
@@ -27,33 +32,28 @@ def _files(workflow_dir: Path) -> list[Path]:
     return sorted(found, key=lambda p: p.relative_to(workflow_dir).as_posix())
 
 
-def _hash(workflow_dir: Path, personas: tuple[str, ...]) -> str:
+def _hash(workflow_dir: Path) -> str:
     h = hashlib.sha256()
     for p in _files(workflow_dir):
         rel = p.relative_to(workflow_dir).as_posix()
         h.update(f"file {rel}\n".encode())
         h.update(hashlib.sha256(p.read_bytes()).digest() + b"\n")
-    for text in sorted(personas):
-        h.update(b"persona\n" + hashlib.sha256(text.encode()).digest() + b"\n")
     return DIGEST_PREFIX + h.hexdigest()
 
 
 @cache
-def _packaged(personas: tuple[str, ...]) -> str:
-    return _hash(_WORKFLOW, personas)
+def _packaged() -> str:
+    return _hash(_WORKFLOW)
 
 
-def prompts_digest(
-    personas: Iterable[str] = (), *, workflow_dir: Path | None = None
-) -> str:
-    """The digest over the prompt files and the given persona rows (JSON
-    texts). `workflow_dir` is for tests; the packaged one is cached."""
-    rows = tuple(personas)
+def prompt_files_digest(*, workflow_dir: Path | None = None) -> str:
+    """The digest over the prompt files alone (no personas). `workflow_dir`
+    is for tests; the packaged one is cached."""
     if workflow_dir is not None:
-        return _hash(workflow_dir, rows)
-    return _packaged(rows)
+        return _hash(workflow_dir)
+    return _packaged()
 
 
 def persona_digest(persona_json: str) -> str:
-    """The digest of one run's own persona row."""
+    """The digest of one run's persona snapshot JSON."""
     return DIGEST_PREFIX + hashlib.sha256(persona_json.encode()).hexdigest()
