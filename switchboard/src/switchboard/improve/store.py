@@ -116,3 +116,41 @@ def week_spend(conn: sqlite3.Connection, week: str) -> float:
         "SELECT COALESCE(SUM(usd), 0) FROM improve_spend WHERE week = ?", (week,)
     ).fetchone()
     return float(row[0])
+
+
+# P5a Task 4
+def unlabelled_miner(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
+    """`new` miner findings the labeller has not labelled yet, oldest first."""
+    return conn.execute(
+        "SELECT * FROM improve_findings WHERE source = 'miner' AND state = 'new'"
+        " AND json_extract(evidence_json, '$.labelled') IS NULL"
+        " ORDER BY created_at, rowid LIMIT ?",
+        (limit,),
+    ).fetchall()
+
+
+def apply_label_tx(
+    conn: sqlite3.Connection,
+    finding_id: str,
+    *,
+    title: str,
+    kind: str,
+    summary: str,
+    est_minutes_saved: float | None,
+    now: datetime,
+) -> bool:
+    """Set a `new` finding's title, kind, summary and minutes estimate and
+    mark it labelled (`evidence.labelled`), so it is not sent again. Nothing
+    else changes; False when the finding is gone or no longer `new`."""
+    _in_tx(conn, "apply_label_tx")
+    cur = conn.execute(
+        "UPDATE improve_findings SET title = ?, kind = ?, summary = ?,"
+        " est_minutes_saved = ?,"
+        " evidence_json = json_set(evidence_json, '$.labelled', json('true')),"
+        " updated_at = ? WHERE id = ? AND state = 'new'",
+        (title, kind, summary, est_minutes_saved, iso(now), finding_id),
+    )
+    return cur.rowcount == 1
+
+
+# end P5a Task 4

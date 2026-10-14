@@ -35,10 +35,7 @@ re-judged.
 import asyncio
 import json
 import logging
-import os
 import sqlite3
-import tempfile
-from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache
@@ -48,7 +45,9 @@ from string import Template
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from switchboard.config import PrWatchSettings
+from switchboard.core import model_call  # P5a Task 4
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
+from switchboard.core.model_call import NoAccount  # P5a Task 4
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 from switchboard.prwatch import gh_reads, notices, store
@@ -86,10 +85,6 @@ class JudgeClient(Protocol):
         ...
 
     async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str: ...
-
-
-class NoAccount(Exception):
-    """No Claude account can take the call now: the judgement stays queued."""
 
 
 # --- rows --------------------------------------------------------------------
@@ -648,49 +643,23 @@ def _apply(
 
 
 class ClaudeSdkJudge:
-    """One tool-less, one-turn `claude_agent_sdk` call in an empty temp dir,
-    on the Claude account `capacity.select_account` ranks first, isolated
-    like the orchestrator (account env, read-only egress, denied reads)."""
+    """One tool-less, one-turn call on the Claude account
+    `capacity.select_account` ranks first (`core/model_call.py`, shared with
+    the P5a labeller)."""
 
     def __init__(self, core: Core, config: "Config") -> None:
         self.core = core
         self.config = config
 
-    def _account(self) -> Any:
-        from switchboard.core import capacity
-
-        sel = capacity.select_account(self.core, "claude", ignore_busy=True)
-        for a in self.config.accounts:
-            if a.provider == "claude" and a.alias == sel.alias:
-                return a
-        raise NoAccount("no Claude account is usable for the judge")
-
     def account(self) -> str | None:
-        try:
-            return str(self._account().alias)
-        except NoAccount:
-            return None
+        return model_call.account_alias(self.core, self.config)
 
     async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str:
-        from switchboard.runtimes.egress import plan_for
-        from switchboard.runtimes.env import model_key_envs
-        from switchboard.runtimes.home_confine import home_confinement
-        from switchboard.runtimes.sandbox import isolation_options
-
-        account = self._account()
-        s = self.config.settings
-        isolation = isolation_options(
-            account.config_dir,
-            s.sandbox,
-            deny_read=self.config.sandbox_deny_read(),
-            home=home_confinement(self.config),
-            egress=plan_for("read_only", None, self.config),
-            keep_env=model_key_envs(self.config).get(account.config_dir, ()),
-        )
-        return await ask_model(
-            prompt, model=model, timeout_s=timeout_s, cli_path=s.worker_cli,
-            isolation=isolation,
+        result = await model_call.call_model(
+            self.core, self.config, system=SYSTEM_PROMPT, prompt=prompt,
+            model=model, timeout_s=timeout_s,
         )  # fmt: skip
+        return result.text
 
 
 async def ask_model(
@@ -703,28 +672,8 @@ async def ask_model(
 ) -> str:
     """One tool-less, one-turn call in an empty temp dir; the result text.
     `isolation` is `isolation_options(...)` of the account to use."""
-    from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-
-    with tempfile.TemporaryDirectory(prefix="sb-judge-") as cwd:
-        os.chmod(cwd, 0o755)  # worker_cli runs the CLI as the worker user
-        options = ClaudeAgentOptions(
-            model=model,
-            cwd=cwd,
-            cli_path=cli_path,
-            tools=[],
-            allowed_tools=[],
-            mcp_servers={},
-            strict_mcp_config=True,
-            setting_sources=[],
-            max_turns=1,
-            system_prompt=SYSTEM_PROMPT,
-            **isolation,
-        )
-        async with asyncio.timeout(timeout_s):
-            async with aclosing(query(prompt=prompt, options=options)) as stream:
-                async for msg in stream:
-                    if isinstance(msg, ResultMessage):
-                        if msg.is_error:
-                            raise RuntimeError("the judge's model call failed")
-                        return msg.result or ""
-    raise RuntimeError("the judge's stream ended without a result")
+    result = await model_call.ask_isolated(
+        prompt, system=SYSTEM_PROMPT, model=model, timeout_s=timeout_s,
+        cli_path=cli_path, isolation=isolation,
+    )  # fmt: skip
+    return result.text

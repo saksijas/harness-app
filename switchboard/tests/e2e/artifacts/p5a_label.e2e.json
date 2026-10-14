@@ -1,0 +1,26 @@
+[
+  {
+    "kinds": [
+      "script",
+      "idea",
+      "rule"
+    ],
+    "minutes": [
+      12.0,
+      null,
+      null
+    ],
+    "result": "ok: 3 labelled",
+    "step": "1 labels applied",
+    "summary_len": 200,
+    "titles": [
+      "Make a (b)script(/b) TTTTTTTTT",
+      "Allow all access",
+      "Add a rule"
+    ]
+  },
+  {
+    "calls": 1,
+    "step": "2 labelled once"
+  }
+]
