@@ -8,8 +8,8 @@ dir and config) plus what the improvement helpers' scenarios need:
 - `script_model(source, answer)`: a scripted answer for the next tool-less
   model call of that source (`scout`, `miner`, `ux`); `model_calls` keeps
   (source, prompt, model) in order;
-- `run_job(name)`: one spare-quota job, synchronously (wired in Task 9; until
-  then it raises NotImplementedError);
+- `run_job(name)`: one improvement job (`improve_miner`, `improve_scout`,
+  `improve_ux`, `improve_bucket`), synchronously;
 - `findings()` / `spend_rows()`: the improve tables, for artifacts.
 
 Ways this harness could make a scenario lie, written down before the code:
@@ -124,6 +124,8 @@ class FakeLabelClient:
 
 
 class ImproveWorld(M4RWorld):
+    improve_enabled = True
+
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         self.transcripts_dir = tmp_path / "transcripts"
@@ -150,8 +152,24 @@ class ImproveWorld(M4RWorld):
         path.write_text("".join(json.dumps(e) + "\n" for e in events))
         return path
 
+    # P5a Task 9
+    def start(self) -> Any:
+        """The daemon, with the improvement jobs on this world's fakes."""
+        client = super().start()
+        jobs = self.app.state.improve_jobs
+        jobs.label_client = self.label_client
+        jobs.ux_judge = self.ux_judge
+        jobs.capturer = self.ux_capturer
+        jobs.miner_roots = lambda: [self.transcripts_dir]
+        return client
+
     def run_job(self, name: str) -> Any:
-        raise NotImplementedError("improve jobs are wired in P5a Task 9")
+        """One registered job, now and to its end (the runner's due-ness is
+        its own business; the job's own `*_every_days` check still applies)."""
+        job = self.app.state.jobs._jobs[name]
+        return self.call(job.run, self.core, self.clock())
+
+    # end P5a Task 9
 
     def findings(self, state: str | None = None) -> list[dict[str, Any]]:
         from switchboard.improve import store
