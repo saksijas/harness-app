@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useOutput, useTask } from "../api/queries";
 import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
@@ -10,6 +10,7 @@ import { Markdown } from "../lib/markdown";
 import { ErrorNotice, plainError } from "../components/Notice";
 import { CardSkeleton } from "../components/Skeleton";
 import { useConfirm } from "../components/ConfirmDialog";
+import { StickyActionBar } from "../components/StickyActionBar"; // P2e Task 4
 
 const MAX_FEEDBACK = 8000;
 
@@ -68,7 +69,11 @@ function Plan({
   const { confirm, dialog } = useConfirm();
   // The version on screen stays put when a newer one arrives: the banner says so.
   const [shownId, setShownId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "changes" | "edit">("none");
+  // P2e Task 4: the task page's "Request changes" opens here with ?changes=1
+  const [search] = useSearchParams();
+  const [sheet, setSheet] = useState<"none" | "changes" | "edit">(() =>
+    search.get("changes") === "1" ? "changes" : "none",
+  );
   const [feedback, setFeedback] = useState("");
   const [draft, setDraft] = useState("");
   const shown = shownId ?? delivery.latest_plan_id;
@@ -208,7 +213,7 @@ function Plan({
       )}
 
       {gate && sheet === "none" && plan.data && (
-        <div className="sticky-bar" role="toolbar" aria-label="Plan decision">
+        <StickyActionBar label="Plan decision"> {/* P2e Task 4 */}
           {dialog}
           <button
             type="button"
@@ -248,7 +253,7 @@ function Plan({
           >
             Cancel delivery
           </button>
-        </div>
+        </StickyActionBar>
       )}
     </div>
   );

@@ -222,6 +222,7 @@ def make_app(port: int, state: Path) -> FastAPI:
         return {"match": rendered == expected, "rendered": rendered}
 
     app.include_router(control)
+    app.state.core = core  # P2e Task 4: tests/e2e/p2e_server.py seeds through it
     return app
 
 

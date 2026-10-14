@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
+import { closeDetails, details, openSteps } from "./taskPage"; // P2e Task 4
 
 // M5 Task 16: the LangGraph position on the task page, in the browser, against
 // the real daemon, delivery engine and LangGraph executor
@@ -258,7 +259,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   // 4. Build #1 -> Candidate c1 -> Validation ✓ -> Review r1 starts: the
   //    task page fills live.
   await page.getByRole("link", { name: TITLE }).first().click();
-  const rail = page.getByRole("list", { name: "Delivery phases" });
+  const rail = await openSteps(page); // P2e Task 4: every step, the chip and the graph are in Details
   await expect(rail).toBeVisible();
   const taskUrl = page.url();
   const build1 = await control(page.request, "/_test/agent/build", {
@@ -381,6 +382,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await expect(page.locator(".shell-phone")).toBeVisible();
   await checkPage(page, "settings phone", pages);
   await page.goto(taskUrl);
+  await details(page); // P2e Task 4
   const phonePanel = page.getByRole("region", { name: "Graph" });
   await phonePanel.getByRole("button", { name: "Show graph" }).click();
   await expect(phonePanel.getByRole("list", { name: "Graph nodes" })).toBeVisible();
@@ -414,6 +416,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
     await route.fulfill({ status: real.status(), contentType: "application/json", json: body });
   });
   await page.goto(taskUrl);
+  await details(page); // P2e Task 4
   const longChip = page.locator(".executor-line .executor-chip");
   await expect(longChip).toContainText(LONG_VERSION);
   const longPanel = page.getByRole("region", { name: "Graph" });
@@ -442,6 +445,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   //    the panel open: the chip reads "finished", no node stays live, the PR
   //    lands in the timeline.
   await page.goto(taskUrl);
+  await openSteps(page); // P2e Task 4
   await page.getByRole("region", { name: "Graph" }).getByRole("button", { name: "Show graph" }).click();
   await expect(page.getByRole("region", { name: "Graph" }).locator("li[aria-current='step']")).toHaveCount(1);
   await control(page.request, "/_test/agent/review", {
@@ -475,6 +479,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   // 9. repolish Task 15: the inbox lists the delivery under "Ready to review"
   //    (one row; no idle runs or stack reviews here); Review opens the task
   //    page, which carries the PR link.
+  await closeDetails(page); // P2e Task 4
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const delivered = page.getByRole("region", { name: "Ready to review" });
   const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
@@ -490,6 +495,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox
   const prLine = noAgo(await deliveryRow.locator(".inbox-detail").innerText());
   await deliveryRow.getByRole("link", { name: "Review" }).click();
+  await openSteps(page); // P2e Task 4
   const prLink = rail.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();
   steps.push({

@@ -33,7 +33,7 @@ import {
   question,
   task,
 } from "../test/fixtures";
-import { json, mockApi, renderApp, renderPage } from "../test/utils"; // repolish Task 15: renderApp
+import { json, mockApi, renderApp, renderPage, mockMatchMedia } from "../test/utils"; // repolish Task 15: renderApp
 import { NewTask } from "./NewTask";
 import { PlanPage } from "./PlanPage";
 import { TaskDetail } from "./TaskDetail";
@@ -67,6 +67,7 @@ const detail = (over: Record<string, unknown> = {}) =>
   json({ ...task({ id: "t_1", linear_id: "uuid-1" }), runs: [], events: [], ...over });
 
 test("task page: From Linear ENG-1; Retry refreshes the task", async () => {
+  mockMatchMedia(true); // P2e Task 4: the Linear block is in Details (a column on a desktop)
   let reads = 0;
   const calls = mockApi({
     "GET /api/tasks/t_1": () => {

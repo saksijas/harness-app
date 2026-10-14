@@ -1,10 +1,19 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { delivery, event, run, task } from "../test/fixtures";
-import { json, latestSource, mockApi, renderPage } from "../test/utils";
+import { json, latestSource, mockApi, mockMatchMedia, renderPage } from "../test/utils";
 import { TaskDetail } from "./TaskDetail";
+
+// P2e Task 4: Done, Cancel task and the event log live in the Details panel,
+// a column on a desktop (these tests) and a sheet on a phone (TaskPage.test.tsx).
+beforeEach(() => mockMatchMedia(true));
+
+/** Open a folded part of the page ("Event log", "Every step"). */
+async function unfold(name: string) {
+  await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+}
 
 test("runs, timeline and closing with confirmation", async () => {
   const calls = mockApi({
@@ -19,6 +28,7 @@ test("runs, timeline and closing with confirmation", async () => {
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   const links = await screen.findAllByRole("link");
   expect(links.some((a) => a.getAttribute("href") === "/runs/r_1")).toBe(true);
+  await unfold("Event log"); // P2e Task 4: the raw log is folded in Details
   expect(screen.getByText("task.status → active")).toBeInTheDocument();
   // P2e Task 2: Done waits out a 5 s Undo toast, then closes.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -51,10 +61,11 @@ test("Undo on Done closes nothing", async () => {
   expect(calls.some((c) => c.method === "POST")).toBe(false);
 });
 
-/** The text a person sees without opening a Details disclosure. */
+/** The text a person sees without opening a Details disclosure (P2e Task 4: or
+ * the Details panel, where ids and raw kinds belong). */
 function visibleText(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement;
-  for (const x of copy.querySelectorAll("[data-testid]")) x.remove(); // the test router's location probe
+  for (const x of copy.querySelectorAll("[data-testid=location], [data-testid=search], .details-panel")) x.remove(); // the test router's location probe
   for (const d of copy.querySelectorAll("details")) {
     for (const child of Array.from(d.children)) if (child.tagName !== "SUMMARY") child.remove();
   }
@@ -77,15 +88,28 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   mockApi({
     "GET /api/tasks/t_1": () => json(detail),
     "GET /api/runs/r_2/activity": () =>
-      json({ events: [event({ id: 3, subject_id: "r_2", data: { text: "Reviewing" } })], next_before: null }),
+      json({
+        events: [
+          event({
+            id: 3,
+            subject_id: "r_2",
+            data: { text: "Reviewing" },
+            step: { kind: "narration", icon: "say", text: "Reviewing", group: null, resets_at: null },
+          }),
+        ],
+        next_before: null,
+      }),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   const runs = await screen.findByRole("list", { name: "Runs" });
   const review = within(runs).getByRole("link", { name: "Reviewer" }).closest("li") as HTMLElement;
-  for (const part of ["Reviewer", "claude", "claude-b", "sb/t_1-review", "Working"]) {
-    expect(within(review).getByText(part, { exact: false })).toBeInTheDocument();
-  }
-  expect(screen.getByText("phase build")).toBeInTheDocument();
+  expect(within(review).getByText("Working")).toBeInTheDocument();
+  // P2e Task 4: who ran it (runtime, account, branch) is Details
+  const workers = screen.getByRole("list", { name: "Who ran it" });
+  const reviewer = within(workers).getByText(/^Reviewer:/);
+  for (const part of ["claude", "claude-b", "sb/t_1-review"]) expect(reviewer).toHaveTextContent(part);
+  expect(within(screen.getByRole("region", { name: "Details" })).getByText("build")).toBeInTheDocument(); // the phase
+  await unfold("Event log");
   expect(screen.getByText("task.phase (phase build)")).toBeInTheDocument();
   expect(await screen.findByText("Reviewing")).toBeInTheDocument();
   // repolish Task 7 (C29): no raw id or event kind outside a Details disclosure.
@@ -139,6 +163,15 @@ test("closed tasks offer no actions", async () => {
   }
 });
 
+const DRAFT_STAGE = {
+  kind: "delivery" as const,
+  current: "plan",
+  states: { plan: "waiting", build: "waiting", check: "waiting", review: "waiting", pr: "waiting" } as const,
+  round: 0,
+  round_cap: 5,
+  reason: "draft" as const,
+};
+
 // M4 Task 19. Failure modes: (a) a delivery's page lacks its timeline, or a
 // manual task's page gains one; (b) a draft delivery offers Queue (always a
 // 409: the workflow owns it) instead of Start delivery; (c) a refused start
@@ -147,7 +180,12 @@ test("a delivery shows its timeline; a draft starts with Start delivery", async 
   let status = "draft";
   const calls = mockApi({
     "GET /api/tasks/t_1": () =>
-      json({ ...task({ status: "draft", mode: "deliver" }), runs: [], events: [], delivery: delivery({ status }) }),
+      json({
+        ...task({ status: "draft", mode: "deliver", stage: DRAFT_STAGE }), // P2e Task 4: a delivery's stage
+        runs: [],
+        events: [],
+        delivery: delivery({ status }),
+      }),
     "GET /api/workflows/wf_1/candidates": () => json([]),
     "POST /api/tasks/t_1/start-delivery": () => {
       status = "active";
@@ -165,6 +203,7 @@ test("a delivery shows its timeline; a draft starts with Start delivery", async 
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   expect(await screen.findByRole("region", { name: /Delivery/ })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: /^Plan/ })).toBeInTheDocument(); // P2e Task 4: the stage cards
   expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Start delivery" }));
   const alert = await screen.findByRole("alert");
@@ -206,6 +245,7 @@ test.each([true, false])("a delivery timeline truncated=%s", async (truncated) =
       json({ ...task({ mode: "deliver" }), runs: [], events, delivery: delivery({ events_truncated: truncated }) }),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await unfold("Event log"); // P2e Task 4
   await screen.findByText("task.status → active");
   const note = screen.queryByText("Showing the newest 1 events; older ones are not shown.");
   expect(note !== null).toBe(truncated);

@@ -25,6 +25,9 @@
       {
         "again": {
           "checks": "unknown",
+          "checks_failing": 0,
+          "checks_passed": 0,
+          "checks_total": 0,
           "id": "pw1",
           "judge_error": null,
           "last_error": null,
@@ -41,6 +44,9 @@
         "listed": 1,
         "made": {
           "checks": "unknown",
+          "checks_failing": 0,
+          "checks_passed": 0,
+          "checks_total": 0,
           "id": "pw1",
           "judge_error": null,
           "last_error": null,
@@ -59,6 +65,9 @@
       {
         "checked": {
           "checks": "waiting",
+          "checks_failing": 0,
+          "checks_passed": 0,
+          "checks_total": 0,
           "id": "pw1",
           "judge_error": null,
           "last_error": null,
@@ -86,6 +95,9 @@
         "all": [
           {
             "checks": "waiting",
+            "checks_failing": 0,
+            "checks_passed": 0,
+            "checks_total": 0,
             "id": "pw1",
             "judge_error": null,
             "last_error": null,
@@ -103,6 +115,9 @@
         "step": "4 stop; list hides it, ?all shows it",
         "stopped": {
           "checks": "waiting",
+          "checks_failing": 0,
+          "checks_passed": 0,
+          "checks_total": 0,
           "id": "pw1",
           "judge_error": null,
           "last_error": null,
@@ -217,12 +232,17 @@
       {
         "pr_watch": {
           "checks": "pending",
+          "checks_failing": 0,
+          "checks_passed": 0,
+          "checks_total": 1,
           "id": "pw1",
           "judge_error": null,
           "number": 1,
           "open_comments": 2,
+          "pr_state": "OPEN",
           "slug": "octo/app",
           "state": "watching",
+          "stop_reason": null,
           "url": "https://github.com/octo/app/pull/1"
         },
         "snapshot": [
