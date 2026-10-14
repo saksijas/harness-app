@@ -143,10 +143,10 @@
       {
         "nine": [
           "Digest 2026-10-05 16:00 to 2026-10-06 01:00 UTC: 1 delivered, 0 blocked, 0 failed, 0 in progress\nDelivered: Second while away https://github.com/octo/app/pull/2",
-          "Nothing running, queue empty, no pending questions.\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet"
+          "PR octo/app#1 watching, checks unknown, 0 open comments\nPR octo/app#2 watching, checks unknown, 0 open comments\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet"
         ],
         "seven": [
-          "Nothing running, queue empty, no pending questions.\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet"
+          "PR octo/app#1 watching, checks unknown, 0 open comments\nclaude-a \u00b7 no usage yet\nclaude-b \u00b7 no usage yet\ncodex-a \u00b7 no usage yet"
         ],
         "step": "silence"
       }
