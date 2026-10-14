@@ -458,3 +458,17 @@ def restore(core: Core, key: str, *, now: datetime) -> None:
     if (_state(core).get(key) or {}).get("kind") in (None, "inbox.restored"):
         return
     core.record_event("inbox", key, "inbox.restored")
+
+
+# P2e Task 5
+def open_task_ids(core: Core, *, now: datetime) -> set[str]:
+    """Tasks with an open Needs-you item (an approval, a question or a stuck
+    run), snoozed in the Inbox or not: such a task never settles or sleeps."""
+    return {
+        i.task_id
+        for i in _all(core, now, needs_only=True)
+        if i.section == "needs_you" and i.task_id
+    }
+
+
+# end P2e Task 5

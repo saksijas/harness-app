@@ -1,0 +1,130 @@
+{
+  "worlds": {
+    "home": [
+      {
+        "sections": {
+          "done": [
+            "Fix the typo"
+          ],
+          "moving": [
+            "Search filters",
+            "Queue answers 409"
+          ],
+          "needs_you": [
+            "Plan the export"
+          ],
+          "snoozed": [
+            "Login bug"
+          ]
+        },
+        "step": "sections"
+      },
+      {
+        "capacity": [
+          "claude-a",
+          "claude-b",
+          "codex-a"
+        ],
+        "counts": {
+          "done": 1,
+          "moving": 1,
+          "needs_you": 1,
+          "ready": 1,
+          "snoozed": 1
+        },
+        "moving": [
+          [
+            "Search filters",
+            "draft"
+          ]
+        ],
+        "moving_count": 1,
+        "needs_you": [
+          [
+            "question",
+            "A plan is ready for your approval",
+            "Answer"
+          ]
+        ],
+        "ready": [
+          [
+            "Queue answers 409",
+            1,
+            "watching",
+            "waiting"
+          ]
+        ],
+        "review": [],
+        "step": "home"
+      },
+      {
+        "after_unpin": [
+          "Search filters",
+          "Login bug",
+          "Queue answers 409"
+        ],
+        "pinned_then_top": [
+          "Queue answers 409",
+          "Search filters",
+          "Login bug"
+        ],
+        "step": "order"
+      },
+      {
+        "home": {
+          "capacity": [
+            "claude-a",
+            "claude-b",
+            "codex-a"
+          ],
+          "counts": {
+            "done": 2,
+            "moving": 2,
+            "needs_you": 1,
+            "ready": 1,
+            "snoozed": 0
+          },
+          "moving": [
+            [
+              "Search filters",
+              "draft"
+            ],
+            [
+              "Login bug",
+              "draft"
+            ]
+          ],
+          "moving_count": 2,
+          "needs_you": [
+            [
+              "question",
+              "A plan is ready for your approval",
+              "Answer"
+            ]
+          ],
+          "ready": [],
+          "review": [
+            [
+              "delivery",
+              "PR ready: Queue answers 409"
+            ]
+          ]
+        },
+        "sections": {
+          "done": [
+            "Fix the typo",
+            "Queue answers 409"
+          ],
+          "moving": [
+            "Search filters",
+            "Login bug"
+          ],
+          "needs_you": [
+            "Plan the export"
+          ]
+        },
+        "step": "after merge"
+      }
+    ]
+  }
+}

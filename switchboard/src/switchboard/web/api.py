@@ -869,6 +869,11 @@ def api_router(
 
     router.include_router(inbox_router(core))
     # end repolish Task 14
+    # P2e Task 5: Home and the Tasks list.
+    from switchboard.web.home_api import home_router
+
+    router.include_router(home_router(core))
+    # end P2e Task 5
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 

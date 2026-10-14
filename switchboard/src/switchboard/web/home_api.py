@@ -1,0 +1,344 @@
+"""P2e Task 5: Home (`GET /api/home`) and the Tasks list (`GET /api/task-list`).
+
+Home answers four questions (UI review §1.2, §3.4): what needs me (the
+Inbox's Needs-you items, `sb/inbox.py` stays the source, with its snooze and
+clear), what is moving (open tasks with their stage, the top 5 and a count),
+what is ready (delivered tasks whose PR watch is open, with the PR row's
+data) and whether anything is out of quota (one capacity row per account).
+
+The Tasks list puts every task in one section: Needs you, Moving, Snoozed or
+Done. A task settles to Done only by a manual Done (or Cancel), or when its
+PR merges or closes; never while it has an open decision. Snooze, pin and
+"move to top" are events on subject type "tasklist" whose subject id is the
+task id (no table, no migration), like the Inbox's own snoozes.
+
+Mounted inside `api_router`, so every route has its login and same-origin
+guards. Home is cached for 5 seconds, and only while no new event was
+written: a snooze, an answer or a run step ends the cache at once.
+"""
+
+import json
+import time
+from dataclasses import asdict, replace
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from switchboard import inbox
+from switchboard.core.capacity_view import capacity_dicts
+from switchboard.core.models import Task
+from switchboard.core.service import Core
+from switchboard.web.models import (
+    AccountCapacityOut,
+    InboxItemOut,
+    InboxOkOut,
+    PrWatchLineOut,
+    SnoozedOut,
+    SnoozeIn,
+    TaskOut,
+)
+from switchboard.web.prwatch_api import watch_line
+from switchboard.web.task_stage import task_out
+
+CACHE_S = 5.0
+MOVING_TOP = 5
+DONE_MAX = 50
+SNOOZE_MAX = timedelta(days=7)
+SUBJECT = "tasklist"
+
+Section = Literal["needs_you", "moving", "snoozed", "done"]
+# The stage reasons (web/task_stage.py) that wait on the operator, and the
+# ones that are settled. Everything else is moving.
+NEEDS = frozenset(
+    {"plan_gate", "question", "cap", "budget", "stalled", "error", "checks_failing"}
+)
+SETTLED = frozenset({"merged", "closed", "done", "manual", "cancelled"})
+READY = frozenset({"watching"})
+CLOSED_STATUSES = ("done", "cancelled")
+
+
+class ReadyOut(BaseModel):
+    task: TaskOut
+    pr: PrWatchLineOut
+
+
+class HomeCountsOut(BaseModel):
+    needs_you: int
+    moving: int
+    ready: int
+    snoozed: int
+    done: int
+
+
+class HomeOut(BaseModel):
+    needs_you: list[InboxItemOut]
+    moving: list[TaskOut]
+    ready: list[ReadyOut]
+    # The Inbox's other items (a finished turn, a stack review, a delivery
+    # with no open watch, a paused run): shown under Ready, clearable.
+    review: list[InboxItemOut]
+    capacity: list[AccountCapacityOut]
+    counts: HomeCountsOut
+
+
+class TaskRowOut(BaseModel):
+    task: TaskOut
+    section: Section
+    pinned: bool
+    snoozed_until: str | None
+    pr: PrWatchLineOut | None
+
+
+class TaskListOut(BaseModel):
+    rows: list[TaskRowOut]
+    # Done is capped at DONE_MAX rows; this is how many there are.
+    done_count: int
+
+
+# --- the shelf: snooze, pin and top, folded from events ------------------------------
+
+
+class _Shelf:
+    def __init__(self) -> None:
+        self.snoozed_until: datetime | None = None
+        self.snoozed_at: datetime | None = None
+        self.pinned_at: str | None = None
+        self.top_at: str | None = None
+        # A manual Done of a task already closed (a delivery whose PR is
+        # still open): settled until an Undo.
+        self.settled = False
+
+
+def _when(text: str) -> datetime:
+    return inbox._when(text)
+
+
+def _shelves(core: Core) -> dict[str, _Shelf]:
+    out: dict[str, _Shelf] = {}
+    rows = core.conn.execute(
+        "SELECT subject_id, kind, at, data_json FROM events"
+        " WHERE subject_type = ? ORDER BY id",
+        (SUBJECT,),
+    )
+    for row in rows:
+        s = out.setdefault(row["subject_id"], _Shelf())
+        kind = row["kind"]
+        if kind == "tasklist.snoozed":
+            data = json.loads(row["data_json"] or "{}")
+            s.snoozed_until, s.snoozed_at = _when(data["until"]), _when(row["at"])
+        elif kind == "tasklist.woken":
+            s.snoozed_until = s.snoozed_at = None
+        elif kind == "tasklist.pinned":
+            s.pinned_at = row["at"]
+        elif kind == "tasklist.unpinned":
+            s.pinned_at = None
+        elif kind == "tasklist.top":
+            s.top_at = row["at"]
+        elif kind in ("tasklist.settled", "tasklist.unsettled"):
+            s.settled = kind == "tasklist.settled"
+    return out
+
+
+# --- sections ------------------------------------------------------------------------
+
+
+class _Board:
+    """Every task's row, read once (one batch of queries). Open tasks are all
+    read; a closed task only when its PR watch is still live (a delivery
+    closes its task `done` when the PR opens, but it is not settled until
+    the PR merges or closes) or when it is among the newest DONE_MAX."""
+
+    def __init__(self, core: Core, now: datetime) -> None:
+        self.now = now
+        self._key: dict[str, tuple[int, str, str, int]] = {}
+        shelves = _shelves(core)
+        open_ids = inbox.open_task_ids(core, now=now)
+        rows = core.conn.execute(
+            "SELECT t.*, t.rowid AS _rowid, EXISTS (SELECT 1 FROM pr_watches w"
+            " WHERE w.task_id = t.id AND w.state != 'stopped') AS _watched"
+            " FROM tasks t ORDER BY t.created_at DESC, t.rowid DESC"
+        ).fetchall()
+        closed_total = 0
+        picked: list[tuple[Task, int]] = []
+        for r in rows:
+            data = {k: r[k] for k in r.keys() if not k.startswith("_")}  # noqa: SIM118
+            closed = data["status"] in CLOSED_STATUSES
+            if closed:
+                closed_total += 1
+                if not r["_watched"] and closed_total > DONE_MAX:
+                    continue
+            picked.append((Task(**data), r["_rowid"]))
+        origins = core.task_origins([t.id for t, _ in picked])
+        self.rows: list[TaskRowOut] = []
+        done_shown_closed = 0
+        done_open = 0
+        for t, rowid in picked:
+            t = replace(t, origin=origins.get(t.id))
+            out = TaskOut(**task_out(core, t))
+            shelf = shelves.get(t.id) or _Shelf()
+            reason = out.stage.reason if out.stage else None
+            pr = watch_line(core, t.id)
+            live_watch = pr is not None and pr.state != "stopped"
+            section = self._section(t, reason, t.id in open_ids, shelf, live_watch)
+            closed = t.status in CLOSED_STATUSES
+            if section == "done":
+                if closed:
+                    done_shown_closed += 1
+                else:
+                    done_open += 1
+            self.rows.append(
+                TaskRowOut(
+                    task=out,
+                    section=section,
+                    pinned=shelf.pinned_at is not None,
+                    snoozed_until=(
+                        shelf.snoozed_until.isoformat()
+                        if section == "snoozed" and shelf.snoozed_until
+                        else None
+                    ),
+                    pr=pr,
+                )
+            )
+            self._key[t.id] = (
+                1 if shelf.pinned_at else 0,
+                shelf.pinned_at or "",
+                max(shelf.top_at or "", t.created_at),
+                rowid,
+            )
+        closed_not_done = sum(
+            1
+            for r in self.rows
+            if r.task.status in CLOSED_STATUSES and r.section != "done"
+        )
+        self.done_total = closed_total - closed_not_done + done_open
+        self.rows.sort(key=lambda r: self._key[r.task.id], reverse=True)
+        done = [r for r in self.rows if r.section == "done"][:DONE_MAX]
+        keep = {id(r) for r in done}
+        self.rows = [r for r in self.rows if r.section != "done" or id(r) in keep]
+
+    def _section(
+        self,
+        task: Task,
+        reason: str | None,
+        open_decision: bool,
+        shelf: _Shelf,
+        live_watch: bool,
+    ) -> Section:
+        if open_decision or reason in NEEDS:
+            base: Section = "needs_you"
+        elif (
+            reason in SETTLED
+            or shelf.settled
+            or (task.status in CLOSED_STATUSES and not live_watch)
+        ):
+            return "done"
+        else:
+            base = "moving"
+        if shelf.snoozed_until is not None and shelf.snoozed_until > self.now:
+            return "snoozed"
+        return base
+
+    def section(self, name: Section) -> list[TaskRowOut]:
+        return [r for r in self.rows if r.section == name]
+
+
+def _task_or_404(core: Core, task_id: str) -> None:
+    row = core.conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "That task is gone.")
+
+
+# --- the router ----------------------------------------------------------------------
+
+
+def home_router(core: Core) -> APIRouter:
+    router = APIRouter()
+    cache: dict[str, Any] = {"event": None, "at": 0.0, "out": None}
+
+    def build_home() -> HomeOut:
+        now = core.clock()
+        items = inbox.inbox_items(core, now=now)
+        board = _Board(core, now)
+        ready = [
+            ReadyOut(task=r.task, pr=r.pr)
+            for r in board.section("moving")
+            if r.pr is not None
+            and r.task.stage is not None
+            and r.task.stage.reason in READY
+        ]
+        ready_ids = {r.task.id for r in ready}
+        moving = [r.task for r in board.section("moving") if r.task.id not in ready_ids]
+        needs = [i for i in items if i.section == "needs_you"]
+        review = [
+            i
+            for i in items
+            if i.section != "needs_you"
+            and not (i.kind == "delivery" and i.task_id in ready_ids)
+        ]
+        return HomeOut(
+            needs_you=[InboxItemOut(**asdict(i)) for i in needs],
+            moving=moving[:MOVING_TOP],
+            ready=ready,
+            review=[InboxItemOut(**asdict(i)) for i in review],
+            capacity=capacity_dicts(core, now),  # type: ignore[arg-type]
+            counts=HomeCountsOut(
+                needs_you=len(needs),
+                moving=len(moving),
+                ready=len(ready) + len(review),
+                snoozed=len(board.section("snoozed")),
+                done=board.done_total,
+            ),
+        )
+
+    @router.get("/home")
+    async def home() -> HomeOut:
+        event = core.last_event_id()
+        fresh = time.monotonic() - cache["at"] < CACHE_S
+        if cache["out"] is not None and cache["event"] == event and fresh:
+            return cache["out"]
+        out = build_home()
+        cache.update(event=event, at=time.monotonic(), out=out)
+        return out
+
+    @router.get("/task-list")
+    async def task_list() -> TaskListOut:
+        board = _Board(core, core.clock())
+        return TaskListOut(rows=board.rows, done_count=board.done_total)
+
+    @router.post("/task-list/{task_id}/snooze")
+    async def snooze(task_id: str, body: SnoozeIn) -> SnoozedOut:
+        _task_or_404(core, task_id)
+        now = core.clock()
+        if body.until <= now:
+            raise HTTPException(422, "until is in the past")
+        until = min(body.until, now + SNOOZE_MAX)
+        core.record_event(SUBJECT, task_id, "tasklist.snoozed", until=until.isoformat())
+        return SnoozedOut(until=until.isoformat())
+
+    def mark(kind: str):
+        async def act(task_id: str) -> InboxOkOut:
+            _task_or_404(core, task_id)
+            core.record_event(SUBJECT, task_id, f"tasklist.{kind}")
+            return InboxOkOut(ok=True)
+
+        return act
+
+    for verb, kind in (
+        ("wake", "woken"),
+        ("pin", "pinned"),
+        ("unpin", "unpinned"),
+        ("top", "top"),
+        ("done", "settled"),
+        ("undone", "unsettled"),
+    ):
+        router.add_api_route(
+            f"/task-list/{{task_id}}/{verb}",
+            mark(kind),
+            methods=["POST"],
+            name=f"task_list_{verb}",
+            response_model=InboxOkOut,
+        )
+
+    return router
