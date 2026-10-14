@@ -145,6 +145,24 @@
         "step": "2 after retry_at the comment is posted once"
       }
     ],
+    "server_mode": [
+      {
+        "calls": 2,
+        "first": [
+          "/usr/bin/sudo",
+          "-n",
+          "-u",
+          "sbd",
+          "--",
+          "env"
+        ],
+        "step": "1 doctor: every gh call starts with the sudo hop"
+      },
+      {
+        "err": "github issues status must run as the daemon user sbd, not mallory: the gh config dir and its token are the daemon's own.\nfix: sudo -u sbd switchboard github issues status --config <cfg>\n",
+        "step": "2 CLI as another user: refused, exit 2, no gh call"
+      }
+    ],
     "tool": [
       {
         "step": "1 run_idle wake: refused, nothing made",

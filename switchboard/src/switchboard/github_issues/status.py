@@ -27,8 +27,11 @@ class Line:
     detail: str
 
 
-def _fix(what: str, fix: str) -> str:
+def fix_line(what: str, fix: str) -> str:
     return f"{what}; fix: {fix}"
+
+
+_fix = fix_line  # kept for earlier callers
 
 
 def _trouble(name: str, what: str, exc: Exception) -> Line:
@@ -36,17 +39,17 @@ def _trouble(name: str, what: str, exc: Exception) -> Line:
         return Line(
             name,
             "warn",
-            _fix(f"GitHub is rate limiting ({what})", "run it again later"),
+            fix_line(f"GitHub is rate limiting ({what})", "run it again later"),
         )
     kind = exc.kind if isinstance(exc, ReadError) else type(exc).__name__
     if kind == "auth":
         return Line(
-            name, "fail", _fix(f"GitHub rejected the gh login ({what})", LOGIN_FIX)
+            name, "fail", fix_line(f"GitHub rejected the gh login ({what})", LOGIN_FIX)
         )
     return Line(
         name,
         "fail",
-        _fix(f"GitHub did not answer ({what}: {kind})", "check the network and gh"),
+        fix_line(f"GitHub did not answer ({what}: {kind})", "check the network and gh"),
     )
 
 
@@ -61,13 +64,15 @@ async def check_lines(config: Config, api: IssuesApi | None) -> list[Line]:
         ]
     repos = [r for r in config.repos if r.github_issues and r.github]
     if api is None:
-        return [Line(NAME, "fail", _fix("on, but gh_config_dir is not set", LOGIN_FIX))]
+        return [
+            Line(NAME, "fail", fix_line("on, but gh_config_dir is not set", LOGIN_FIX))
+        ]
     if not repos:
         return [
             Line(
                 NAME,
                 "warn",
-                _fix(
+                fix_line(
                     "on, but no repo takes issues",
                     "set `github_issues: true` on a repo in repos.yaml",
                 ),
@@ -94,7 +99,7 @@ async def _operator(config: Config, api: IssuesApi) -> Line:
     return Line(
         name,
         "fail",
-        _fix(
+        fix_line(
             f"GitHub has no user {s.operator_login}",
             "set github_issues.operator_login to the GitHub login of the person "
             "who labels issues",
@@ -114,7 +119,7 @@ async def _repo(config: Config, api: IssuesApi, repo: RepoConfig) -> list[Line]:
                 Line(
                     base,
                     "fail",
-                    _fix(
+                    fix_line(
                         f"GitHub has no repository {slug} the gh login can read",
                         f"check `github:` of {repo.alias} in repos.yaml and the "
                         "login's access",
@@ -128,7 +133,7 @@ async def _repo(config: Config, api: IssuesApi, repo: RepoConfig) -> list[Line]:
         else Line(
             f"{base} issues",
             "fail",
-            _fix(f"{slug} has Issues turned off", "turn on Issues in its settings"),
+            fix_line(f"{slug} has Issues turned off", "turn on Issues in its settings"),
         )
     ]
     try:
@@ -142,7 +147,7 @@ async def _repo(config: Config, api: IssuesApi, repo: RepoConfig) -> list[Line]:
             else Line(
                 f"{base} label",
                 "fail",
-                _fix(
+                fix_line(
                     f"{slug} has no label {label}",
                     f"create a label named {label} (or set github_issues.label)",
                 ),
@@ -154,7 +159,7 @@ async def _repo(config: Config, api: IssuesApi, repo: RepoConfig) -> list[Line]:
         else Line(
             f"{base} push",
             "warn",
-            _fix(
+            fix_line(
                 f"GitHub does not show push permission on {slug}",
                 "give the gh login write access, and a fine-grained token "
                 "Issues: read and write and Pull requests: read and write",
@@ -167,7 +172,7 @@ async def _repo(config: Config, api: IssuesApi, repo: RepoConfig) -> list[Line]:
         else Line(
             f"{base} branch",
             "warn",
-            _fix(
+            fix_line(
                 f"{slug} default branch is {meta.default_branch}, Switchboard's "
                 f"base is {repo.default_branch}, so a merged PR does not close "
                 "the issue",
@@ -197,7 +202,7 @@ def state_lines(core: Core) -> list[Line]:
             Line(
                 f"{NAME} last error",
                 "warn",
-                _fix(st.last_error, "it clears on the next good poll"),
+                fix_line(st.last_error, "it clears on the next good poll"),
             )
         )
     backoff = st.backoff_until or "none"
@@ -209,7 +214,7 @@ def state_lines(core: Core) -> list[Line]:
             Line(
                 f"{NAME} paused",
                 "fail",
-                _fix("yes: GitHub rejected the gh login", LOGIN_FIX),
+                fix_line("yes: GitHub rejected the gh login", LOGIN_FIX),
             )
         )
     else:
@@ -227,7 +232,7 @@ def state_lines(core: Core) -> list[Line]:
             Line(
                 f"{NAME} failed ops",
                 "warn",
-                _fix(
+                fix_line(
                     f"{total} ({what})", "retry each comment from its delivery's page"
                 ),
             )

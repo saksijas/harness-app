@@ -106,6 +106,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add_config_argument(st)
+    st.add_argument(
+        "--daemon-user",
+        default="switchboard",
+        help="server mode: the user the daemon runs as (default: switchboard)",
+    )
     # end P2b Task 8
 
 
@@ -130,7 +135,7 @@ def run(
 ) -> int:
     try:
         if args.github_command == "issues":  # P2b Task 8
-            return _issues_status(config, runner)
+            return _issues_status(args, config, config_hint, runner)
         if args.github_command == "login":
             return _login(
                 args,
@@ -403,9 +408,17 @@ def _logout(args: argparse.Namespace, config: Config, hint: str, runner: Runner)
 
 
 # P2b Task 8
-def _issues_status(config: Config, runner: Runner) -> int:
+def _issues_status(
+    args: argparse.Namespace, config: Config, hint: str, runner: Runner
+) -> int:
     """The doctor lines for GitHub issues, then the database's: exit 0 when
-    nothing fails, 1 otherwise."""
+    nothing fails, 1 otherwise. Server mode: only the daemon user (exit 2,
+    before any gh call), as `github status`."""
+    path, _ = gs.gh_dir(config)
+    if (
+        refused := _wrong_user(config, args.daemon_user, hint, "issues status", path)
+    ) is not None:
+        return refused
     from switchboard.core.github import github_auth
     from switchboard.github_issues import status as gi_status
     from switchboard.github_issues.api import IssuesApi
@@ -417,13 +430,13 @@ def _issues_status(config: Config, runner: Runner) -> int:
         api = IssuesApi(auth, runner)
     lines = asyncio.run(gi_status.check_lines(config, api))
     if config.settings.github_issues.enabled:
-        core = pr_cli._core(config)  # opens the state db like `switchboard pr`
+        core = pr_cli.open_core(config)  # the state db, as `switchboard pr`
         if isinstance(core, str):
             lines.append(
                 gi_status.Line(
                     "github issues last poll",
                     "warn",
-                    gi_status._fix(core, "start the daemon once"),
+                    gi_status.fix_line(core, "start the daemon once"),
                 )
             )
         else:

@@ -347,3 +347,53 @@ def test_job_interval_follows_settings(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "interval")
+
+
+def test_server_mode_runs_gh_as_the_daemon_user(tmp_path, monkeypatch):
+    """With `worker_user` set, doctor's gh calls go through the sudo hop and
+    the CLI refuses any user but the daemon user before it runs gh."""
+    from switchboard.config import load_config
+    from switchboard.core import github_setup as gs
+    from switchboard.core.github import SUDO, CmdResult
+
+    w = IssuesWorld(tmp_path, monkeypatch)
+    w.start()
+    w.stop()
+    config = load_config(w.cfg)
+    # the validated server-mode wiring is not under test; only the setting is
+    config.settings.worker_user = "sbworker"
+    monkeypatch.setattr("switchboard.cli.load_config", lambda _dir: config)
+    seen: list[list[str]] = []
+
+    async def recording(argv, env, timeout):
+        seen.append(list(argv))
+        return CmdResult(1, "", "HTTP 500: down")
+
+    checks = doctor.github_issues_checks(config, daemon_user="sbd", runner=recording)
+    assert seen and all(a[:5] == [SUDO, "-n", "-u", "sbd", "--"] for a in seen)
+    assert all(a[5] == "env" and "GH_TOKEN" in a for a in seen)
+    assert any(not c.ok for c in checks)
+    w.record(
+        "1 doctor: every gh call starts with the sudo hop",
+        first=seen[0][:6],
+        calls=len(seen),
+    )
+
+    monkeypatch.setattr(gs, "current_user", lambda: ("mallory", 1001))
+    monkeypatch.setattr(
+        "switchboard.github_cli.asyncio.run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh would run")),
+    )
+    calls_before = len(w.gh_state()["calls"])
+    code, out, err = run_cli(
+        "github", "issues", "status", "--config", str(w.cfg), "--daemon-user", "sbd"
+    )
+    assert code == 2 and out == "", (code, out, err)
+    assert "must run as the daemon user sbd" in err
+    assert "sudo -u sbd" in err and "github issues status" in err
+    assert len(w.gh_state()["calls"]) == calls_before
+    w.record(
+        "2 CLI as another user: refused, exit 2, no gh call",
+        err=err.replace(str(w.cfg), "<cfg>").replace(str(w.tmp), "<tmp>"),
+    )
+    write_world_artifact(w, ARTIFACT, "server_mode")

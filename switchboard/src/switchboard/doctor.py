@@ -1325,11 +1325,15 @@ def _linear(
 # with `switchboard github issues status`). Reads only; doctor is synchronous,
 # so the round trips run with asyncio.run, never inside the daemon's loop.
 def github_issues_checks(
-    config: Config, api_factory: "Callable[[], Any] | None" = None
+    config: Config,
+    api_factory: "Callable[[], Any] | None" = None,
+    *,
+    daemon_user: str = "switchboard",
+    runner: Any = None,
 ) -> list[Check]:
     import asyncio
 
-    from switchboard.core.github import github_auth, run_cmd
+    from switchboard.core.github import daemon_hop, github_auth, run_cmd
     from switchboard.github_issues import status as gi_status
     from switchboard.github_issues.api import IssuesApi
 
@@ -1338,7 +1342,10 @@ def github_issues_checks(
         if api_factory is not None:
             api = api_factory()
         elif (auth := github_auth(config)) is not None:
-            api = IssuesApi(auth, run_cmd)
+            gh_run = runner or run_cmd
+            if config.settings.worker_user:  # gh runs as the daemon user
+                gh_run = daemon_hop(gh_run, daemon_user)
+            api = IssuesApi(auth, gh_run)
     lines = asyncio.run(gi_status.check_lines(config, api))
     return [
         Check(x.name, x.level != "fail", x.detail, warn=x.level == "warn")
@@ -2974,7 +2981,9 @@ def run_checks(
         config, environ, daemon_user, uid_of, linear_query, linear_transport
     )
     # end M4L Task 9
-    checks += github_issues_checks(config, github_issues_api)  # P2b Task 8
+    checks += github_issues_checks(
+        config, github_issues_api, daemon_user=daemon_user
+    )  # P2b Task 8
     # M4 Task 10: before any early return, so laptop mode reports them too.
     gh_auth = next((c for c in checks if c.name == "github auth"), None)
     checks += delivery_checks(

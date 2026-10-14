@@ -16,6 +16,9 @@ const LINES: Record<string, string> = {
   create_stack_review: "Started a stack review",
   rerun_stack_review: "Reran a stack review",
   propose_grant: "Proposed a permission grant",
+  watch_pr: "Started watching a pull request",
+  pr_watch_status: "Checked a pull request watch",
+  deliver_github_issue: "Picked up a GitHub issue",
 };
 
 export function toolLine(tool: unknown): string {

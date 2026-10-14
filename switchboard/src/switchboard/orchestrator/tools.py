@@ -563,8 +563,9 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "repo#12, alias#12 or a github.com issue URL of a repo that takes "
         "issues. Switchboard reads the issue as the brief and plans; the user "
         "approves the plan before anything is built, and the pull request "
-        "closes the issue when merged. start (default false) starts planning "
-        "only when this wake is a user message; otherwise it stays a draft.",
+        "closes the issue when merged. start (default false) starts planning. "
+        "Works only while you handle a user message: in any other wake it "
+        "refuses and creates nothing.",
         _schema(
             {
                 "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},
