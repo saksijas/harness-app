@@ -1,0 +1,42 @@
+[
+  {
+    "clamped": [
+      [
+        "b-pass.1",
+        "not_delivered:cap"
+      ],
+      [
+        "d-late.1",
+        "not_run"
+      ]
+    ],
+    "finished_rows": [
+      [
+        "a-cap.1",
+        "not_delivered:cap"
+      ],
+      [
+        "b-pass.1",
+        "passed"
+      ],
+      [
+        "c-reads-live.1",
+        "not_run"
+      ],
+      [
+        "d-late.1",
+        "not_run"
+      ]
+    ],
+    "ledger": [
+      "started",
+      "finished"
+    ],
+    "not_run_reasons": [
+      "--max-usd 1.00 reached (spent 1.20)"
+    ],
+    "resume_refused": "error: --max-usd 1.00 reached (spent 1.20, crashed attempts included): run <run> cannot spend more; its 2 remaining attempts are recorded not_run and the run is finished",
+    "step": "--max-usd bounds spend",
+    "task_budget_usd": 0.25
+  }
+]

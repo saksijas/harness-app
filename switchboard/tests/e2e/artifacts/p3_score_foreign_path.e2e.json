@@ -1,0 +1,8 @@
+[
+  {
+    "benign": "passed",
+    "foreign": "infra",
+    "reason": "the warm output names another scratch checkout, so the tests could import other code: .venv/bin/tramp: <other checkout>/.venv/long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir long dir /python; .venv/lib/python3/site-packages/x.pth: <other checkout>/src; .venv/lib/python3/site-packages/o-0.dist-info/direct_url.json: <other checkout>/src dir",
+    "step": "guard"
+  }
+]

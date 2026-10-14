@@ -132,6 +132,10 @@ def build(
     # the real tool-less Claude call.
     judge_client: Any | None = None,
     # end P2 Task 7
+    # P3 Task 3: told the Core as soon as it exists, so a caller can close
+    # its database when the rest of build() raises (the eval instance).
+    on_core: Callable[[Core], None] | None = None,
+    # end P3 Task 3
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -164,6 +168,10 @@ def build(
     home_confinement(config)
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(settings.db_path))
+    # P3 Task 3
+    if on_core is not None:
+        on_core(core)
+    # end P3 Task 3
     capacity.sync_accounts(core, config.accounts)
     persona_seed.seed_personas(core)
     # M4S Task 13: laptop mode: a .git/config guard (`upgrade`) for every

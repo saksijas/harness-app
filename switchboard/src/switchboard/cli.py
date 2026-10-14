@@ -268,6 +268,11 @@ def main(argv: list[str] | None = None) -> int:
 
     pr_cli.add_parsers(sub)
     # end P2 Task 4
+    # P3 Task 1: eval check [--set PATH] (evals/cli.py).
+    from switchboard.evals import cli as eval_cli
+
+    eval_cli.add_parsers(sub)
+    # end P3 Task 1
     # P1 Task 10: report <task>; digest [--since --until --format].
     report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
     report_cmd.add_argument("task")
@@ -516,6 +521,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pr":
         return pr_cli.run(args, config)
     # end P2 Task 4
+    # P3 Task 1
+    if args.command == "eval":
+        return eval_cli.run(args, config)
+    # end P3 Task 1
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.

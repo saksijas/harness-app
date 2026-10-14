@@ -1,0 +1,49 @@
+[
+  {
+    "pairs": {
+      "+6/-0 of 12": [
+        "better",
+        6,
+        0,
+        12
+      ],
+      "1 of 3": [
+        "insufficient evidence",
+        1,
+        0,
+        3
+      ],
+      "20% infra": [
+        "insufficient evidence",
+        8,
+        0,
+        8
+      ],
+      "A/A": [
+        "no clear change",
+        1,
+        1,
+        12
+      ],
+      "cheaper, 2 lost": [
+        "no clear change",
+        0,
+        2,
+        12
+      ],
+      "cheaper, 6 lost": [
+        "worse",
+        0,
+        6,
+        12
+      ],
+      "infra and drops": [
+        "better",
+        6,
+        0,
+        10
+      ]
+    },
+    "step": "labels"
+  }
+]

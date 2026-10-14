@@ -53,7 +53,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 | 0 | Operator runs live checklists | none (checklists live in the execution records) |
 | 1 | Tasks 1–10 below | **this file** |
 | 2 | 2a: P2.1–P2.4 (built, Phase 2a PR) · 2b: P2.5 (010) · P2.6 moves to phase 4 | 2a: [PR watcher plan](2026-10-13-switchboard-p2-pr-watcher.md), built (Phase 2a PR; [execution record](2026-10-13-switchboard-p2-execution.md)); 2b: [GitHub issues plan](2026-10-14-switchboard-p2b-github-issues.md), not built; 2c: [helper agents plan](2026-10-14-switchboard-p2c-helper-agents.md), not built; 2e: [UI overhaul plan](2026-10-14-switchboard-p2e-ui-overhaul.md), not built |
-| 3 | P3.1–P3.5 | [evals plan](2026-10-14-switchboard-p3-evals.md), building beside 2b and 2e (first set harvested from git history) |
+| 3 | P3.1–P3.5 (008 and CC5: built, Phase 3 PR #60) | [evals plan](2026-10-14-switchboard-p3-evals.md), built; the first real set and baseline are Phase 0 item L-P3 |
 | 4 | P4.1–P4.7 | written when phase 3 ships |
 | 5 | 5a: bucket list, Scout, Miner, UX reviewer, Improve page, CC6, 004 jobs · 5b: CC7, 009, 003, P5.7 | 5a: [learning loop stage A plan](2026-10-14-switchboard-p5a-learning-loop.md), starts after 2b and 2c merge; 5b: written when phase 3 ships |
 | 6 | P6.1–P6.5 (P6.1 can run any time) | written when due |
@@ -66,6 +66,7 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 - [ ] **P0.1** M4S live checklist L1–L28 on the server; record pass/fail with dates in the M4S execution record.
 - [ ] **P0.2** M4R live checklist L1–L13; same.
 - [ ] **P0.3** M5 live checklist L1–L5; same.
+- [ ] **P0.5** L-P3: harvest harness-app, approve the shortlist (`eval accept`), freeze the split, run one dev baseline and an A/A rerun; done when a baseline exists and A/A reads "no clear change".
 - [ ] **P0.4** Each failure becomes a numbered roadmap item (019+) in the right phase; update the v1.0.0 release note line.
 
 ### Phase 1: capacity, cost and isolation (detailed below)
@@ -96,11 +97,7 @@ Controller gate after each wave: full `uv run pytest -q`, `uv run ruff check .`,
 
 ### Phase 3: measure
 
-- **P3.1 (008 task set):** 20–50 real Switchboard deliveries frozen as replay cases (repo SHA, brief, expected outcome).
-- **P3.2 (CC5 blind replay):** re-run on the old commit with no access to the PR's later comments; a transcript scan flags contaminated runs.
-- **P3.3 (CC5 judge):** code proposes finding pairs; a model judges each; calibrated against a reference on 60 pairs before use.
-- **P3.4 (outcomes + labels):** outcome table (posted / dismissed / fixed); every run labelled with a hash of its prompts; posted comments carry a release marker.
-- **P3.5 (report):** one CLI and dashboard view comparing two prompt hashes. Start from the [007/008 delivery plan](followups/2026-10-07-followup-007-008-delivery-plan.md).
+Done (Phase 3 PR #60): 008 and CC5 are built and their sections are gone from the roadmap. Done line: *008 Private evals (with CC5): shipped in Phase 3.* See the [evals plan](2026-10-14-switchboard-p3-evals.md). The first real set and the baseline are the operator's (Phase 0, P0.5).
 
 ### Phase 4: better reviews and builders
 

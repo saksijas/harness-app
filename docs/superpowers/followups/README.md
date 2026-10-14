@@ -17,13 +17,12 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2 | S (spends quota) | pending the operator |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P3 | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
-| [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021 | S each | 016 ready; 002c, 019, 020, 021 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 026 | S each | 016 ready; 002c, 019, 020, 021, 026 idea |
 
 ## Old file to new place
 
@@ -36,7 +35,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 005 security hardening (M4S) | shipped (M4S, PR #20); removed, see Done |
 | 006 stall recovery (M4R) | shipped (M4R, PR #21); removed, see Done |
 | 007 quota scheduler | shipped (Phase 1); removed, see Done |
-| 008 private evals | [008](#008--private-evals), phase 3 |
+| 008 private evals | shipped (Phase 3); removed, see Done |
 | 009 improvement lane | [009](#009--improvement-lane), phase 5 |
 | 010 GitHub Issues intake | [010](#010--github-issues-intake), phase 2 |
 | 011 Symphony lifecycle | folded into M4S, M4R and 010; open gaps kept in [002c](#leftovers-from-002-and-011); removed, see Done |
@@ -52,7 +51,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phase 1** has shipped (isolation, capacity, cost check and the work report). Start at **phase 2**.
-3. **Phase 2** then **phase 3**: one correct PR watcher, then the measuring stick. Phases 4 and 5 change prompts and models, and 008 judges them.
+3. **Phase 2** then **phase 3**: one correct PR watcher, then the measuring stick. Phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
 4. **Phase 4**, then **phase 5** (learning loop on spare quota and measured evals).
 5. **Phase 6** whenever security work is due; run CC11 (a small audit) early. **Phase 7** is pulled from as needed.
 
@@ -121,6 +120,16 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - The live judge call: `uv run pytest -m live tests/live/test_p2_judge_live.py` from `switchboard/`, with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set. Run it on the server too, where the CLI runs as `worker_cli`.
   - `switchboard audit pr-watchers` run once, with its report committed under [`docs/superpowers/research/reports/`](../research/reports/).
 
+### L-P3: Phase 3 live checks (the first eval set)
+
+- **Where:** [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Evals".
+- **Record:** the Phase 3 execution record (added with the baseline).
+- **Items:**
+  - Harvest harness-app (`switchboard eval harvest --repo harness-app`), aiming at 16 to 30 delivery tasks and 6 to 10 review tasks. A reviewer checks each brief for leaks, then you approve the shortlist with `eval accept` and record the split with `eval freeze`.
+  - Label at least 60 pairs for `review/calibration.jsonl` so the review judge can pass its gate.
+  - One dev run on `main` (`eval run --yes`), then an A/A rerun. Both spend real quota.
+  - Done when a baseline exists and `eval report` on the A/A pair reads "no clear change". Write the baseline and its noise floor into the execution record.
+
 ### Done looks like
 
 - Each checklist item has a pass or fail line in its execution record, with the date.
@@ -154,50 +163,14 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ---
 
-## Phase 3: measure
-
-**Why this phase.** Phases 4 and 5 change prompts, models and review rules. Without a way to re-run real work and compare, every such change is a guess (control-center's own wiki experiment showed no gain and leaked earlier reviews). Build the measuring stick before the changes it judges.
-
-| ID | Item | Status | Size | Depends on |
-| --- | --- | --- | --- | --- |
-| [008](#008--private-evals) | Private evals (with the CC5 method) | idea | L | 001 (cost and time data), 007 helps |
-
----
-
-### 008 — Private evals
-
-**Status:** idea. **Added:** 2026-10-05, by the operator: "drop SWE-bench Verified".
-
-**Done looks like.**
-- **Task set.** 20 to 50 real Switchboard tasks from our own repos and history, each with an acceptance check. Each task records its brief, its repo SHA, and what counts as done.
-- **One command** re-runs the set after any change to prompts, the harness, personas or runtimes. It records pass/fail, correction cycles, time and cost per task in the ledger style, and compares against the last run.
-- **Results are local.** Nothing is uploaded, and live quota is spent only when the operator starts a run.
-- **Gate.** Prompt and harness PRs (including 009's) cite the eval delta.
-
-**From control-center: the eval method (CC5).** Value high, effort M to L. Source: control-center `app/src/server/eval/` and `docs/research/review-upgrade/README-eval.md` ([review](../research/reports/2026-10-13-control-center-review.md)).
-- **Blind re-runs.** Re-run real review jobs on an old commit, blind to the outcome.
-- **Contamination check.** Scan transcripts and flag runs that read the existing PR comments as "contaminated"; they do not count.
-- **Matching.** Code only proposes match pairs (a new finding against a known one); a model judges each pair, calibrated against an Opus reference on 60 pairs.
-- **Outcome table.** Each finding ends as posted / dismissed / fixed.
-- **Provenance.** Each run is labelled with a hash of its prompts, and posted comments carry a release marker, so a result ties to the exact prompt set.
-- **Lesson (measure before adding context).** Their wiki ablation found that injecting a wiki gave no gain and leaked earlier reviews. Any "add context to the reviewer" idea (015 W1, CC7 memory) should be measured with this method first.
-
-**Salvage rows that target 008** (in [016](#016--harness-salvage-the-rest)): the controlled-comparison design from Harness (matched arms, held-out split with a digest, config fingerprints, "insufficient evidence" under 20 deliveries), the child-mix replay harness for cheaper subagent models, and the experiment rules (one variable per trial, a 90-minute trial).
-
-**Ties.** 013 uses this to check that parallel plans are faster without more corrections; 015 W5 (model tiers) must be measured here before defaults change.
-
-**Plans:** [Phase 3 plan](../plans/2026-10-14-switchboard-p3-evals.md) (delivery evals from git history + CC5 review evals; 9 tasks, no migration; builds now, beside 2b and 2e, because the operator starts the harness after evals) · [draft](../plans/followups/2026-10-07-followup-008-private-evals-draft.md) · [delivery plan, with 007](../plans/followups/2026-10-07-followup-007-008-delivery-plan.md).
-
----
-
 ## Phase 4: better reviews and builders
 
 **Why this phase.** Corrections and weak reviews are where deliveries lose the most time. Show the Builder what the reviewer will hold it to, move review mechanics into code, and then let whole plans run in parallel. Measure each step with phase 3.
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 for W5 |
-| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 to judge it |
+| [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 (shipped) for W5 |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 (shipped) to judge it |
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
@@ -269,10 +242,10 @@ The five `config/*.yaml` reference copies were first saved empty by mistake and 
 | **W2** | **A starter review checklist from Harness's recurring classes.** A rename is applied everywhere, grep the old spelling; new durable state only when nothing existing derives the signal; reuse the existing typed helper; a refusal names the command that really clears it; one shared check, not two (launch vs retry); sibling writes in one transaction; tests change in the same candidate; update the lifecycle doc when a state, refusal or command changes; a rollback reuses the forward path; a gate on one path is on every equivalent path; invalidate a cache on every mutation; an accepted gap gets a named follow-up. Add three or four of contract-doc section 3's defects as worked examples (identity by timestamp, delete keyed on the pair only, authorizing row checked outside the compare-and-set, insert-or-ignore reporting success). At most about 40 lines | `docs/review-checklist.md` for this repo (`review.checklist`), and a commented example beside `config.example/repos.yaml` | S | None. Read at `base_sha`, so a candidate cannot weaken it. The reviewer proposes lines in `notes`, the operator merges; 009's allowlist can later include the file |
 | **W3** | **Builder turn discipline.** Never end a turn with a command still running; run installs, builds and tests in the foreground with a timeout; if you must stop early, commit what exists and write what is unfinished and the command that resumes it. Root cause, smallest correct fix, match surrounding code, report trade-offs. Formatters on explicit files only. The resume note also feeds `restart-v1.md` after an M4R stall | `build-v2.md`, `correction-v2.md`, `fixup-v2.md`. Exclude "commit and push" | S | None. Does not touch fences, validation or the no-push rule |
 | **W4** | **A sharper plan.** `plan.md` states the root cause (defect) or the requirement; the exact files and changes; slices, each the smallest independent change, with the files it owns and what it depends on (coupled shared-file changes in one slice); the tests that prove each, E2E first; the risks. Add "work only the issue in the brief; never broaden into related issues it names" | `plan-v2.md`, `revision-v2.md`. `switchboard.plan/1` is unchanged; slices live in `plan.md` until 013 gives them a schema | S | None. Plan output stays Core-validated; the scope line also helps injection hardening (014) |
-| **W5** | **Model tiers as persona defaults.** Plan on the strongest model, build on the default, bounded corrections and fix-ups on a cheaper one, routine-question sessions on the cheapest (haiku mechanical, sonnet bounded multi-file, opus implementation, fable plans, ambiguity and security). Today all personas and `orchestrator_model` use `claude-opus-5-5` | a `fix` persona slot beside plan, build and review (`engine.PERSONA_SLOT`, the Deliver pickers); `model:` in the Planner seed; an `orchestrator.routine_model` setting. Seeds only reach new databases, so existing ones edit in the dashboard and `doctor` hints | M | Capability and fences are enforced in code, so none weakens. A cheaper model may need more cycles, so measure with 008 before changing defaults. No fallback to another model when one is missing (the step waits) |
+| **W5** | **Model tiers as persona defaults.** Plan on the strongest model, build on the default, bounded corrections and fix-ups on a cheaper one, routine-question sessions on the cheapest (haiku mechanical, sonnet bounded multi-file, opus implementation, fable plans, ambiguity and security). Today all personas and `orchestrator_model` use `claude-opus-5-5` | a `fix` persona slot beside plan, build and review (`engine.PERSONA_SLOT`, the Deliver pickers); `model:` in the Planner seed; an `orchestrator.routine_model` setting. Seeds only reach new databases, so existing ones edit in the dashboard and `doctor` hints | M | Capability and fences are enforced in code, so none weakens. A cheaper model may need more cycles, so measure with 008 (shipped) before changing defaults. No fallback to another model when one is missing (the step waits) |
 | **W6** | **Review against target documents, and two prompt lines.** A repo lists `review.target_documents`, read at `base_sha` like the checklist and fenced. Rule: "check the candidate's actual behaviour against the target document itself, not only against the issue text". Also "do not invent adversarial identities or hypothetical callers", and "a candidate that names the skipped cases and why is reviewed on that basis" | `review-v2.md`, `rereview-v2.md`, the two stack templates; `RepoConfig.review`; a `doctor` check | S to M | None. Same trust as the checklist. Existing contract-phrase tests must move with the templates |
 | **W7** | **Orchestrator: sequencing and structured escalation.** "Urgent hotfixes first, then operator-stated priority, then oldest; say which rule you applied". Escalation shape: question, why it is the operator's call, facts, options with trade-offs, a recommendation, what waits. The note field is free text (at most 1000 characters), read on a phone | `orchestrator/prompt.py`: the queue bullet in `_PROMPT`, the escalate bullet in `_QUESTION_PROMPT` | S | None. The orchestrator still cannot answer decision, permission or approval questions, worker text stays fenced, and the prompt stays short and stable for caching |
-| **W8** | **An optional pre-submit critic.** For risky changes only (shared lifecycle state, a migration, a multi-step external effect), a read-only critique step between build and freeze: its own persona slot and a Core-validated `switchboard.critique/1`; findings go back to the Builder as a pass that is not a review. Not a second reviewer for trivial changes, not a recursive chain, not a standing worker. It is a Core step, since sessions have no `Task` tool | a new step kind and persona role in `workflow/engine.py` and `core/personas.py`; `critique-v1.md` | L | Medium. It must never approve and never replace the independent review on another account; Core classifies "risky", not the Builder. Do it only if 001 or 008 show correction cycles are the main cost |
+| **W8** | **An optional pre-submit critic.** For risky changes only (shared lifecycle state, a migration, a multi-step external effect), a read-only critique step between build and freeze: its own persona slot and a Core-validated `switchboard.critique/1`; findings go back to the Builder as a pass that is not a review. Not a second reviewer for trivial changes, not a recursive chain, not a standing worker. It is a Core step, since sessions have no `Task` tool | a new step kind and persona role in `workflow/engine.py` and `core/personas.py`; `critique-v1.md` | L | Medium. It must never approve and never replace the independent review on another account; Core classifies "risky", not the Builder. Do it only if 001 or 008 (shipped) show correction cycles are the main cost |
 
 If only one slice is picked up, take **W1 and W3 together**: they change only the Builder's prompts and are the cheapest cut in correction cycles.
 
@@ -305,7 +278,7 @@ Move the mechanics of a review out of the prompt and into Core:
 - **Forced third pass:** zero findings while checklist items remain unchecked forces a third pass.
 - **Finding format:** a plain-terms summary for product readers first, with the technical details folded below it (fits `summary_plain`).
 
-Fits on top of 015 W2 (the starter checklist) and the verdict schema in `workflow/schemas.py`. Judge it with 008's blind re-runs before making it the default.
+Fits on top of 015 W2 (the starter checklist) and the verdict schema in `workflow/schemas.py`. Judge it with 008 (shipped)'s blind re-runs before making it the default.
 
 ---
 
@@ -343,7 +316,7 @@ If an agent's turn ends with "shall I...?" or a recommendation it did not carry 
 8. **One PR at the end:** the integration branch, reviewed as a whole, published as exactly one PR (M4's rule). Stacked PRs per milestone are an option.
 9. **Work report (001):** waves, timings, merges, gates and stalls on the phone.
 
-**Ties.** M4R stall handling applies per task unchanged; M4S role isolation and egress per task; 007 decides how wide a wave can go; 008 measures whether parallel plans are faster without more corrections; 018 (shipped) isolates ports and databases for parallel builders on one repo.
+**Ties.** M4R stall handling applies per task unchanged; M4S role isolation and egress per task; 007 decides how wide a wave can go; 008 (shipped) measures whether parallel plans are faster without more corrections; 018 (shipped) isolates ports and databases for parallel builders on one repo.
 
 **Open questions.**
 - Should the plan schema for tasks (dependencies, owned files) be a new structured section of the plan output, or a separate "task graph" output?
@@ -404,9 +377,9 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | [004](#004--self-review-cleanup-and-maintenance) | Self-review, cleanup and maintenance jobs (**5a**, job catalogue) | idea | L | a job table (016), CC2 |
 | [CC3](#cc3--error-mining) | Error mining (**5a** Miner; instruction edits in 5b) | planned (5a) | M | CC2, 004 job table |
 | [CC6](#cc6--send_feedback-tool-for-agents) | `send_feedback` tool for agents (**5a**) | idea | S to M | none |
-| [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 to judge it |
-| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**) | idea | M | 008, CC3 |
-| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice in **5a**, rest **5b**) | idea | L | 001, 004, 008, 009 |
+| [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 (shipped) to judge it |
+| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**) | idea | M | 008 (shipped), CC3 |
+| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
 
 ---
 
@@ -480,7 +453,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 - Dismissing a finding with "remember this" (or a chat line marked remember) **appends to the Inbox**.
 - An **idle session folds the Inbox** into the other sections later.
 - **Committed on every write.**
-- **Measure before shipping:** CC5's lesson is that extra context can give no gain and leak earlier reviews. Judge it with 008.
+- **Measure before shipping:** CC5's lesson is that extra context can give no gain and leak earlier reviews. Judge it with 008 (shipped).
 
 ---
 
@@ -491,7 +464,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 **Done looks like.**
 - **Scope.** An agent may open a PR that edits **only** skills, `CLAUDE.md` and `AGENTS.md`, and the operator approves it. The orchestrator never rewrites its own code.
 - **Enforcement.** The path allowlist is enforced by Core at freeze. Any other path refuses the candidate, and the agent-config gate always asks.
-- **Evidence.** Proposals come from 003's signals (repeated corrections, operator edits, recurring review findings), from CC3's error mining, and cite 008's eval delta when one exists.
+- **Evidence.** Proposals come from 003's signals (repeated corrections, operator edits, recurring review findings), from CC3's error mining, and cite 008 (shipped)'s eval delta when one exists.
 
 **Salvage:** the Harness capped operator memory (CC7) is the substrate this lane edits.
 
@@ -680,6 +653,7 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 | [020](#020--phase-1-leftovers) | Phase 1 leftovers (ten small fixes from the final review) | idea | S each | none |
 | [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
+| [026](#026--phase-3-leftovers) | Phase 3 leftovers (placeholder) | idea | S each | none |
 
 ---
 
@@ -712,7 +686,7 @@ Unverified: Symphony's star growth over time, and the OpenAI announcement page (
 **The problem.** The cleanup removed about 1,400 Harness files: the `hermes_orchestrator` Python package (279 modules and 140 SQL migrations), 494 test files and fixtures, the TypeScript control channel, the `config/` examples, the operator tools and about 320 docs. Most was Harness-only machinery. Some holds things Switchboard lacks: how to read Claude usage, how to renew logins, a job table, notifications that survive a dead daemon, reboot and drain runbooks, host-pressure admission, test selection, an eval design, and a long list of incidents with the lesson learned. Nothing was lost (it is all in git), but nobody will search 1,400 deleted files. This is the map.
 
 **What done looks like.**
-- The operator reads the **Top items** and picks. A picked item becomes its own numbered idea in the right phase (or joins 004, 007, 008, 012, 013 or 014) and then goes through the usual spec and plan.
+- The operator reads the **Top items** and picks. A picked item becomes its own numbered idea in the right phase (or joins 004, 007, 008 (shipped), 012, 013 or 014) and then goes through the usual spec and plan.
 - Each **restored doc** is read from `../reference/harness/docs/` when its item is planned, so the plan starts from the incident and measurement, not from memory.
 - Nothing is ported as code. The Harness code stays in git (`f93f54b^`) as a read-only reference. Agents write the code, and tests are E2E first.
 
@@ -738,7 +712,7 @@ Unverified: Symphony's star growth over time, and the OpenAI announcement page (
 | Harness path(s) | What it was | Worth reusing in Switchboard | Target | Size | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | [436 context diagnosis](../reference/harness/docs/token-cost/infra-436-diagnosis.md), [438 model tiers](../reference/harness/docs/token-cost/infra-438-candidate-notes.md), [555 per-task census](../reference/harness/docs/token-cost/infra-555-candidate-notes.md); `f93f54b^:src/hermes_orchestrator/{token_census,token_cost}.py`, `operator-tools/token-census.py` | A transcript analyser. Exact per-block cost (size times the API calls in its subtree), de-duplication by `(message id, request id)` because Claude writes one line per content block with the same usage, cache-write causes (TTL rewrite, prefix invalidation, compaction), cost weights (output 5x, cache read 0.1x) | Switchboard records cost per run from SDK totals (M4R) but cannot say *why* a run was expensive. This is the method for the "why was it slow or costly" half of 001, and for 003's evidence | 001 / 003 | M | restored doc, port idea |
-| [557 child mix](../reference/harness/docs/token-cost/infra-557-child-mix-baseline.md); `f93f54b^:src/hermes_orchestrator/{child_mix,child_replay}.py`, `operator-tools/child-{mix,replay}.py` | Classify subagent tasks, measure the baseline, replay 15-20 real briefs per class on a cheaper model, then roll out per class | The only measured route to cheaper subagent models. Fits the persona and model choices Switchboard already has. The replay harness is also the shape of 008 | 008 | L | restored doc, port idea |
+| [557 child mix](../reference/harness/docs/token-cost/infra-557-child-mix-baseline.md); `f93f54b^:src/hermes_orchestrator/{child_mix,child_replay}.py`, `operator-tools/child-{mix,replay}.py` | Classify subagent tasks, measure the baseline, replay 15-20 real briefs per class on a cheaper model, then roll out per class | The only measured route to cheaper subagent models. Fits the persona and model choices Switchboard already has. The replay harness is also the shape of 008 (shipped) | 008 (shipped) | L | restored doc, port idea |
 | `f93f54b^:docs/infra-{435,553,554}-candidate-notes.md` | Context ceiling through `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (200k default), and a guidance line "never keep a child open across a wait longer than 5 minutes" | Switchboard sets no context ceiling. A persona-level ceiling and the long-wait line are small and cheap | 001 / personas | S | port idea (git only) |
 | `f93f54b^:src/hermes_orchestrator/operator_memory.py` | The operator's standing memory: one capped markdown file per role, four fixed sections, versioned in the config repo (atomic write plus a one-path commit), composed into every prompt | Persona text today lives in the database. A capped, committed, per-role memory file is the substrate 009's improvement lane edits | 009 / 003 | S | port idea |
 
@@ -804,8 +778,8 @@ Unverified: Symphony's star growth over time, and the OpenAI announcement page (
 
 | Harness path(s) | What it was | Worth reusing in Switchboard | Target | Size | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| [305 baseline](../reference/harness/docs/evals-and-baselines/infra-305-baseline.md); `f93f54b^:src/hermes_orchestrator/{baseline,baseline_scorecard}.py`, `config/baseline.example.yaml` | A controlled comparison design: tasks with fixed start commits, matched arms (native agent versus Harness) under the same model, tools, acceptance and budget, development versus held-out split with a digest that proves the held-out set did not move, config fingerprints so trials only match when identical, and an honest "insufficient evidence" under 20 deliveries | The design 008 needs, already argued through. Take the matched-arms, held-out digest and fingerprint rules; skip the Harness fixtures | 008 | L | restored doc, port idea |
-| `f93f54b^:docs/archive/plans/2026-09-06-pr2-throughput-experiments.md`, `docs/infra-605-pr2-manifest.md`, `src/hermes_orchestrator/{rehearsal,rehearsal_cli,milestone_store}.py`, `config/rehearsals/*.yaml` | Experiment rules (one variable per trial, a 90-minute trial) and a resumable verification pipeline keyed by content-addressed phase inputs | The experiment rules help 008. The rehearsal pipeline is specific to one customer database | 008 | S | skip |
+| [305 baseline](../reference/harness/docs/evals-and-baselines/infra-305-baseline.md); `f93f54b^:src/hermes_orchestrator/{baseline,baseline_scorecard}.py`, `config/baseline.example.yaml` | A controlled comparison design: tasks with fixed start commits, matched arms (native agent versus Harness) under the same model, tools, acceptance and budget, development versus held-out split with a digest that proves the held-out set did not move, config fingerprints so trials only match when identical, and an honest "insufficient evidence" under 20 deliveries | The design 008 (shipped) needs, already argued through. Take the matched-arms, held-out digest and fingerprint rules; skip the Harness fixtures | 008 (shipped) | L | restored doc, port idea |
+| `f93f54b^:docs/archive/plans/2026-09-06-pr2-throughput-experiments.md`, `docs/infra-605-pr2-manifest.md`, `src/hermes_orchestrator/{rehearsal,rehearsal_cli,milestone_store}.py`, `config/rehearsals/*.yaml` | Experiment rules (one variable per trial, a 90-minute trial) and a resumable verification pipeline keyed by content-addressed phase inputs | The experiment rules help 008 (shipped). The rehearsal pipeline is specific to one customer database | 008 (shipped) | S | skip |
 
 #### 10. Dashboard and graph
 
@@ -831,7 +805,7 @@ Unverified: Symphony's star growth over time, and the OpenAI announcement page (
 6. **Drain-and-resume and a reboot runbook with an E2E.** Switchboard gains a safe way to do server maintenance (admissions close, runs checkpoint, off only when the inventory is empty) and a tested recovery after a reboot, using the boot-time and content-digest lessons. Docs: 330, 297, reboot recovery. Target: new, builds on 006, M.
 7. **Self-update with a health probe and rollback.** Switchboard gains the missing last step of 003 and 009: an agent-written change deploys itself and rolls back by itself if the new daemon is not healthy. Doc: runtime re-attempt. Target 003 and 009, L.
 8. **Impact-driven test selection with SHA-bound evidence reuse.** Switchboard gains a defined meaning of "light checks" for 013 and no duplicated full suites on one commit. Doc: 315. Target 013, M.
-9. **A controlled eval design.** Switchboard gains 008's method already argued through: matched arms, a held-out split with a digest, config fingerprints, "insufficient evidence" rules, and a replay harness for cheaper subagent models. Docs: 305, 557. Target 008, L.
+9. **A controlled eval design.** Switchboard gains 008 (shipped)'s method already argued through: matched arms, a held-out split with a digest, config fingerprints, "insufficient evidence" rules, and a replay harness for cheaper subagent models. Docs: 305, 557. Target 008 (shipped), L.
 10. **`explain`, `stuck` and question dedupe.** Switchboard gains one read-only "why is this task here and what unblocks it" command, a clearing command for every blocked state (the doctor `fix:` rule extended), and one open question per condition. Docs: 543, 544, 563. Target 001 and a 006 follow-on, M.
 
 Also worth a look soon, because each is small: the `monthly_spend` and model-specific limit families (provider caps), worktree reclaim rules before any reclaim exists (432, 471), the merge unknown-outcome model before 002 (merge-unknown-outcome), and the generated-reference-docs check (548).
@@ -928,6 +902,22 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ---
 
+### 026 — Phase 3 leftovers
+
+**Status:** idea (placeholder). **Size:** S each. **Added:** 2026-10-14, from the Phase 3 build. The final review and the baseline run will add the real list.
+
+- Evals on the server box: `eval run` refuses in server mode today (laptop mode only).
+- Codex workers in evals: the Codex sandbox cannot be kept from reading the answers.
+- `--parallel` is recorded but attempts still run one at a time.
+- A dashboard view of eval runs and comparisons (the CLI is the only view now).
+- Make the Eval delta gate blocking, after three stable A/A runs.
+- Decision E1's `evals: local` repo flag (keep a private repo's set under `<db dir>/evals/sets/<alias>/`) is not built; sets live in `evals/` only.
+- Decision E5's `--personas-from-live` (copy live persona rows, read-only) is not built; evals use the seeded personas. A task's `personas` key is rejected by `eval check` until this exists.
+- The review judge's pair loop is uncapped: the number of judge calls grows with findings times human comments, and only `--max-usd` bounds it.
+- The review replay's reviewer grant role is set by hand (a manual grant); nothing derives it from the repo's config.
+
+---
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).
@@ -940,3 +930,4 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
+- **008 Private evals (with CC5):** shipped in Phase 3 (Phase 3 PR #60). Delivery evals from merged PRs with held-out tests, blind review evals with a calibrated judge, `switchboard eval check|harvest|accept|freeze|run|report|list|cite|outcomes`, no migration. The first real set and the baseline are Phase 0 item L-P3. [Plan](../plans/2026-10-14-switchboard-p3-evals.md); [HOW-IT-WORKS, Evals](../../../HOW-IT-WORKS.md#4b-evals).
