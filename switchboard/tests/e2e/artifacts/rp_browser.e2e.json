@@ -10,13 +10,13 @@
         "Builder wants to run a command",
         "Builder has a question",
         "Builder stopped after an error",
+        "PR ready: Fix the docs link",
         "Builder is paused until its usage limit resets"
       ],
       "sections": [
-        "Needs you \u00b7 3",
-        "Moving \u00b7 3",
-        "Ready \u00b7 2",
-        "Capacity"
+        "Needs you",
+        "Ready to review",
+        "Heads up"
       ],
       "snoozeSurvivesReload": true,
       "snoozedBy": "j j h",
@@ -70,31 +70,31 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " Agents & personas",
-        " Access",
+        " General",
         " Repositories",
-        " Permissions",
+        " Agents",
+        " Accounts",
         " Connections",
         " Advanced"
       ],
       "project": "desktop",
       "step": "settings",
       "tabBar": {
-        "access": true,
+        "accounts": true,
         "advanced": true,
         "agents": true,
         "connections": true,
-        "permissions": true,
+        "general": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
       "tapFailures": {
-        "access": [],
+        "accounts": [],
         "advanced": [],
         "agents": [],
         "connections": [],
+        "general": [],
         "index": [],
-        "permissions": [],
         "repositories": []
       }
     },
@@ -106,13 +106,13 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "Home",
-        "Tasks",
         "Chat",
-        "Agents & personasSettings",
-        "AccessSettings",
+        "Inbox",
+        "Agents",
+        "GeneralSettings",
         "RepositoriesSettings",
-        "PermissionsSettings",
+        "AgentsSettings",
+        "AccountsSettings",
         "ConnectionsSettings",
         "AdvancedSettings",
         "Crash on start",
@@ -142,7 +142,7 @@
       "project": "desktop",
       "sections": [
         "Everywhere",
-        "Home"
+        "Inbox"
       ],
       "step": "keymap",
       "tapFailures": []
@@ -190,13 +190,13 @@
         "Builder wants to run a command",
         "Builder has a question",
         "Builder stopped after an error",
+        "PR ready: Fix the docs link",
         "Builder is paused until its usage limit resets"
       ],
       "sections": [
-        "Needs you \u00b7 3",
-        "Moving \u00b7 3",
-        "Ready \u00b7 2",
-        "Capacity"
+        "Needs you",
+        "Ready to review",
+        "Heads up"
       ],
       "snoozeSurvivesReload": true,
       "snoozedBy": "swipe",
@@ -247,31 +247,31 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " Agents & personas",
-        " Access",
-        " Repositories",
-        " Permissions",
-        " Connections",
-        " Advanced"
+        " General Who you are, look and alerts\u203a",
+        " Repositories Checks and what agents may do\u203a",
+        " Agents Personas\u203a",
+        " Accounts Capacity and health\u203a",
+        " Connections GitHub and Linear\u203a",
+        " Advanced Rarely needed\u203a"
       ],
       "project": "phone",
       "step": "settings",
       "tabBar": {
-        "access": true,
+        "accounts": true,
         "advanced": true,
         "agents": true,
         "connections": true,
-        "permissions": true,
+        "general": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
       "tapFailures": {
-        "access": [],
+        "accounts": [],
         "advanced": [],
         "agents": [],
         "connections": [],
+        "general": [],
         "index": [],
-        "permissions": [],
         "repositories": []
       }
     },
@@ -283,13 +283,13 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "Home",
-        "Tasks",
         "Chat",
-        "Agents & personasSettings",
-        "AccessSettings",
+        "Inbox",
+        "Agents",
+        "GeneralSettings",
         "RepositoriesSettings",
-        "PermissionsSettings",
+        "AgentsSettings",
+        "AccountsSettings",
         "ConnectionsSettings",
         "AdvancedSettings",
         "Crash on start",
@@ -360,7 +360,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/tasks",
+      "path": "/app/inbox",
       "project": "desktop",
       "step": "page",
       "tapFailures": []
@@ -368,7 +368,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/chat",
+      "path": "/app/agents",
       "project": "desktop",
       "step": "page",
       "tapFailures": []
@@ -382,14 +382,14 @@
       "tapFailures": []
     },
     {
-      "from": "/app/inbox",
+      "from": "/app/chat",
       "step": "redirect",
       "to": "/app/"
     },
     {
       "from": "/app/questions",
       "step": "redirect",
-      "to": "/app/"
+      "to": "/app/inbox"
     },
     {
       "from": "/app/personas",
@@ -400,7 +400,7 @@
       "path": "/app/questions/q1",
       "project": "desktop",
       "step": "question deep link",
-      "tab": "Home"
+      "tab": "Inbox"
     },
     {
       "box": {
@@ -621,7 +621,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/tasks",
+      "path": "/app/inbox",
       "project": "phone",
       "step": "page",
       "tapFailures": []
@@ -629,7 +629,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/chat",
+      "path": "/app/agents",
       "project": "phone",
       "step": "page",
       "tapFailures": []
@@ -643,14 +643,14 @@
       "tapFailures": []
     },
     {
-      "from": "/app/inbox",
+      "from": "/app/chat",
       "step": "redirect",
       "to": "/app/"
     },
     {
       "from": "/app/questions",
       "step": "redirect",
-      "to": "/app/"
+      "to": "/app/inbox"
     },
     {
       "from": "/app/personas",
@@ -661,7 +661,7 @@
       "path": "/app/questions/q1",
       "project": "phone",
       "step": "question deep link",
-      "tab": "Home"
+      "tab": "Inbox"
     },
     {
       "box": {

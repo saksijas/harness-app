@@ -569,3 +569,140 @@ test("Tasks: snooze with Undo (a swipe on a phone, the menu on a desktop)", asyn
   await expect(row).toBeVisible();
 });
 // end P2e Task 5
+
+// P2e Task 6: the oldest open decision docks above the composer.
+// Ways it can fail, written first:
+// 1. the newest decision docks, or the counter is missing;
+// 2. the docked card keeps a second live copy in the thread;
+// 3. answering the docked one leaves "1 of 2", or docks nothing next;
+// 4. the dock covers the composer, scrolls the page sideways or fails axe.
+// The two approvals are served by the page (route-mocked), since the test
+// world holds one decision at most; the answer POST flips the served state.
+test("two pending decisions: the oldest docks, answering it makes the counter 1 of 1", async ({ page }, info) => {
+  const card = (id: string, task: string, at: string, answered = false) => ({
+    question_id: id, run_id: "r_x", task_id: "t_x", task_title: task, role: "planner", role_label: "Planner",
+    repo: "app", runtime: "claude", kind: "read", kind_label: "reads code", tool: "Bash",
+    heading: "Agent wants to run a command", description: "", lines: ["$ cat docs/ledger.md"],
+    status: answered ? "answered" : "pending", outcome: answered ? "allowed" : "pending",
+    outcome_line: answered ? "Allowed by you · 14:03" : "", created_at: at,
+    answered_at: answered ? "2026-10-07T14:03:00+00:00" : null, offer: null, group: `g_${id}`, note: "", grant_id: null,
+  });
+  const answered = new Set<string>();
+  const posted: string[] = [];
+  await page.route("**/api/approvals", (route) =>
+    route.fulfill({
+      json: {
+        cards: [
+          card("q_new", "Newer task", "2026-10-07T14:02:00+00:00", answered.has("q_new")),
+          card("q_old", "Older task", "2026-10-07T14:01:00+00:00", answered.has("q_old")),
+        ],
+        groups: [], notices: [],
+      },
+    }),
+  );
+  // the world may hold a seeded plan gate; this test is about the two approvals
+  await page.route("**/api/inbox", async (route) => {
+    const real = await route.fetch();
+    await route.fulfill({ response: real, json: { ...(await real.json()), questions: [] } });
+  });
+  await page.route("**/api/questions/*/answer", (route) => {
+    posted.push(route.request().url().split("/").at(-2)!);
+    answered.add(posted.at(-1)!);
+    return route.fulfill({ json: { id: "q", status: "answered" } });
+  });
+  for (const scheme of ["light", "dark"] as const) {
+    answered.clear();
+    posted.length = 0;
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    const dock = page.getByTestId("decision-dock");
+    await expect(dock.getByTestId("dock-count")).toContainText("1 of 2");
+    await expect(dock.locator('[data-question-id="q_old"]')).toHaveCount(1);
+    await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1);
+    await expect(page.locator('[data-question-id="q_new"]')).toHaveCount(1);
+    await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(0);
+    const composer = page.getByLabel("Message to the orchestrator");
+    const box = (await dock.boundingBox())!;
+    const field = (await composer.boundingBox())!;
+    expect(box.y + box.height, "dock sits above the composer").toBeLessThanOrEqual(field.y + 1);
+    await checkPage(page, `chat dock ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t6-dock-${scheme}-${info.project.name}.png` });
+    await dock.getByRole("button", { name: "Allow" }).click();
+    await expect(dock.getByTestId("dock-count")).toContainText("1 of 1");
+    await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(1);
+    await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1); // resolved, in the thread
+    await expect(dock).toBeFocused(); // focus lands on the dock region, never a choice button
+    await dock.getByRole("button", { name: "Allow" }).click(); // the second decision answers too
+    await expect(page.getByTestId("dock-count")).toHaveCount(0);
+    await expect(page.getByTestId("decision-dock-empty")).toBeFocused();
+    expect(posted).toEqual(["q_old", "q_new"]);
+  }
+});
+// end P2e Task 6
+
+// P2e Task 9: Settings in six groups, with the Appearance choice.
+// Ways it can fail, written first:
+// 1. the saved choice paints after the page (a flash of the wrong theme on reload);
+// 2. the radios do not apply or save the choice, or System does not clear it;
+// 3. a phone has no list, or a group has no way back; desktop has no side nav;
+// 4. a group scrolls sideways or fails axe in one theme.
+test("Settings groups: list on a phone, side nav on desktop, axe in both themes", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  const slugs = ["general", "repositories", "agents", "accounts", "connections", "advanced"];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/settings");
+    if (phone) {
+      await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(6);
+    } else {
+      await expect(page.getByRole("heading", { level: 1, name: "General" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(6);
+    }
+    await checkPage(page, `settings ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t9-settings-${scheme}-${info.project.name}.png`, fullPage: true });
+    for (const slug of slugs) {
+      await page.goto(`/app/settings/${slug}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      if (phone) await expect(page.getByRole("link", { name: "‹ Settings" })).toBeVisible();
+      await checkPage(page, `settings/${slug} ${scheme}`);
+    }
+  }
+  await page.goto("/app/settings/advanced");
+  const fold = page.locator("details.advanced-fold");
+  expect(await fold.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
+});
+
+test("the Appearance choice saves and paints before the page, with no flash", async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/app/settings/general");
+  const group = page.getByRole("radiogroup", { name: "Appearance" });
+  await group.getByRole("radio", { name: "Light" }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await page.evaluate(() => localStorage.getItem("sb.theme"))).toBe("light");
+  await checkPage(page, "general light");
+  await page.screenshot({ path: `e2e/screens/p2e-t9-appearance-light-${info.project.name}.png`, fullPage: true });
+  // reload: the attribute is already set when <body> first exists
+  await page.addInitScript(() => {
+    const seen = { theme: "unset" as string | null };
+    (window as unknown as { __firstPaint: typeof seen }).__firstPaint = seen;
+    const mo = new MutationObserver(() => {
+      if (document.body) {
+        seen.theme = document.documentElement.getAttribute("data-theme");
+        mo.disconnect();
+      }
+    });
+    mo.observe(document, { childList: true, subtree: true });
+  });
+  await page.reload();
+  expect(await page.evaluate(() => (window as unknown as { __firstPaint: { theme: string | null } }).__firstPaint.theme)).toBe("light");
+  await expect(group.getByRole("radio", { name: "Light" })).toBeChecked();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(244, 248, 251)");
+  await group.getByRole("radio", { name: "System" }).check();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  expect(await page.evaluate(() => localStorage.getItem("sb.theme"))).toBeNull();
+  await group.getByRole("radio", { name: "Dark" }).check();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+  await checkPage(page, "general dark");
+});
+// end P2e Task 9

@@ -5,7 +5,7 @@ import { keys } from "../api/queries";
 import type { Task } from "../api/types";
 import { MODES, type Mode, modeRole } from "../lib/modes";
 import { roleName } from "../lib/status";
-import { ActionCard } from "./ActionCard";
+import { DecisionCard } from "./DecisionCard";
 import { useNewTask } from "./NewTaskSheet";
 import { ErrorNotice } from "./Notice";
 
@@ -56,7 +56,7 @@ export function TaskDraftCard({ task }: { task: Task }) {
   const shortTitle = task.short_title || task.title;
   if (later) {
     return (
-      <ActionCard
+      <DecisionCard
         kind="task_draft"
         avatar={{ role: modeRole(mode ?? "code"), status: "waiting" }}
         title={`Draft: ${shortTitle}`}
@@ -66,7 +66,7 @@ export function TaskDraftCard({ task }: { task: Task }) {
     );
   }
   return (
-    <ActionCard
+    <DecisionCard
       kind="task_draft"
       avatar={{ role: modeRole(mode ?? "code"), status: "waiting" }}
       title={`Draft: ${shortTitle}`}

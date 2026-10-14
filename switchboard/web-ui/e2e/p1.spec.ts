@@ -36,7 +36,7 @@ test("capacity rows: three accounts, one stale", async ({ page, request }, info)
   const steps: Steps = [];
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/app/settings/agents");
+    await page.goto("/app/settings/accounts");
     const bars = page.getByTestId("capacity-bar");
     await expect(bars).toHaveCount(3);
     const stale = bars.filter({ hasText: "updated" });

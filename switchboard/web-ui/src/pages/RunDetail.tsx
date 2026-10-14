@@ -15,6 +15,8 @@ import { Timeline } from "../components/Timeline";
 import { roleName, statusOf } from "../lib/status";
 import { ErrorNotice, plainError } from "../components/Notice";
 import { CardSkeleton, ListSkeleton, Skeleton } from "../components/Skeleton";
+import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
+import { dockOf } from "../lib/decisions"; // P2e Task 6
 import { useConfirm } from "../components/ConfirmDialog";
 
 /** Typing in the composer re-renders the page, never the timeline. */
@@ -154,7 +156,11 @@ function RunView({ runId }: { runId: string }) {
 
   // The pending question is never pre-selected: `a`/`d` answer it only after
   // the user clicked it, and a replacement question starts unselected.
-  const pending = inbox.data?.questions.find((q) => q.run_id === runId && q.status === "pending");
+  // P2e Task 6: the run's open questions, oldest first; the oldest docks above the steer box.
+  const open = inbox.data?.questions.filter((q) => q.run_id === runId && q.status === "pending") ?? [];
+  const dock = dockOf(open.map((q) => ({ key: q.id, at: q.created_at, open: true })));
+  const pending = open.find((q) => q.id === dock.current?.key);
+  // end P2e Task 6
   if (selectedQuestion && selectedQuestion !== pending?.id) setSelectedQuestion(null);
 
   const refresh = () => {
@@ -331,23 +337,7 @@ function RunView({ runId }: { runId: string }) {
           </button>
         </div>
       )}
-      {pending && (
-        <>
-          <QuestionCard
-            key={pending.id}
-            question={pending}
-            focused={selectedQuestion === pending.id}
-            showRunLink={false}
-            onSelect={() => setSelectedQuestion(pending.id)}
-            onAnswerError={onAnswerError}
-          />
-          {selectedQuestion !== pending.id && (
-            <p className="muted small hint">
-              Click the question to answer it with <kbd>a</kbd> / <kbd>d</kbd>.
-            </p>
-          )}
-        </>
-      )}
+      {pending && <DockedNote /> /* P2e Task 6: the card is in the dock below */}
 
       {r.plan?.length ? (
         <PlanChecklist items={r.plan} />
@@ -387,6 +377,29 @@ function RunView({ runId }: { runId: string }) {
       {!closed && r.status !== "running" && (
         <p className="muted small">Pause works while the agent is running.</p>
       )}
+      {/* P2e Task 6 */}
+      {pending && (
+        <DecisionDock
+          total={dock.total}
+          focusKey={pending.id}
+          gone={closed ? `This run is ${r.status}, so this question can no longer be answered.` : undefined}
+        >
+          <QuestionCard
+            key={pending.id}
+            question={pending}
+            focused={selectedQuestion === pending.id}
+            showRunLink={false}
+            onSelect={() => setSelectedQuestion(pending.id)}
+            onAnswerError={onAnswerError}
+          />
+          {selectedQuestion !== pending.id && (
+            <p className="muted small hint">
+              Click the question to answer it with <kbd>a</kbd> / <kbd>d</kbd>.
+            </p>
+          )}
+        </DecisionDock>
+      )}
+      {/* end P2e Task 6 */}
       <form
         className="composer run-composer"
         onSubmit={(event) => {
