@@ -6,7 +6,7 @@
         "fixup": {
           "kind": "github_refs",
           "paths": [],
-          "reason": "commit messages must not close other issues: octo/app#7",
+          "reason": "commit messages must not close issues: octo/app#7",
           "target_ref": "refs/switchboard/target/main",
           "target_sha": "sha1"
         },
@@ -77,6 +77,16 @@
         "step": "the plan gate"
       },
       {
+        "fixup": {
+          "kind": "github_refs",
+          "paths": [],
+          "reason": "commit messages must not close issues; Switchboard's PR line closes octo/app#12 when appropriate: octo/app#12",
+          "target_ref": "refs/switchboard/target/main",
+          "target_sha": "sha1"
+        },
+        "step": "own issue closed by a commit -> github_refs -> reworded"
+      },
+      {
         "body": [
           "Refs #12",
           "",
@@ -128,7 +138,7 @@
           "- verdict vd1",
           "- plan so1 (sha256 <plan>)",
           "- brief source github\\_issue octo/app\\#\u200d12",
-          "- head `sha1` on base `sha2`",
+          "- head `sha2` on base `sha1`",
           "- status not approved",
           "",
           "</details>"
@@ -189,6 +199,37 @@
           "</details>"
         ],
         "step": "the PR body (Refs)"
+      }
+    ],
+    "E": [
+      {
+        "fixup": {
+          "kind": "github_refs",
+          "paths": [],
+          "reason": "too many commits to check for closing words: 1 > 0; squash the branch",
+          "target_ref": "refs/switchboard/target/main",
+          "target_sha": "sha1"
+        },
+        "step": "a range over the cap -> github_refs"
+      }
+    ],
+    "F": [
+      {
+        "first": {
+          "kind": "linear_refs",
+          "paths": [],
+          "reason": "commit messages must not reference other Linear issues: ENG-99",
+          "target_ref": "refs/switchboard/target/main",
+          "target_sha": "sha1"
+        },
+        "second": {
+          "kind": "github_refs",
+          "paths": [],
+          "reason": "commit messages must not close issues: octo/app#7",
+          "target_ref": "refs/switchboard/target/main",
+          "target_sha": "sha1"
+        },
+        "step": "linear_refs first, then github_refs"
       }
     ]
   }

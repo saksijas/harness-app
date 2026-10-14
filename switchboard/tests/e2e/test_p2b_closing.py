@@ -8,13 +8,15 @@ a not-approved draft says `Closes` (the issue would close with unreviewed
 work); `close_via_pr: false` still says `Closes`; the identity line does not
 name the issue; the plan gate does not say which issue the plan is for.
 
-Four worlds, one artifact (`p2b_closing`, `worlds.A..D`)."""
+Six worlds, one artifact (`p2b_closing`, `worlds.A..F`); E: a range over the
+commit cap is refused; F: a Linear delivery gets `linear_refs` first."""
 
 import re
 
-from switchboard.workflow import intake
+from switchboard.workflow import gitops, intake
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import Agents, pr_body_lines, write_world_artifact
+from tests.e2e.m4l_harness import LinearWorld, answer_gate, build, plan_to_gate
 from tests.e2e.p2b_harness import SLUG, IssuesWorld
 
 LABEL = f"{SLUG}#12"
@@ -46,6 +48,43 @@ def _admit_issue(w: IssuesWorld, a: Agents) -> str:
     return w._admitted(w.call(go))
 
 
+def _reword(
+    w,
+    a: Agents,
+    seen: set[str],
+    kind: str,
+    needle: str,
+    to: str = "queue: 409 for a locked task",
+) -> dict:
+    """The fix-up build the freeze refusal asks for: it must be `kind` and
+    name `needle`; the commit is reworded without the closing word."""
+    fstep, frun = m4_harness.open_run(w, "build", seen)
+    assert fstep["purpose"] == "fixup"
+    fixup = fstep["input"]["fixup"]
+    assert fixup["kind"] == kind and needle in fixup["reason"], fixup
+    ws = a.workspace(frun)
+    m4_harness.git(
+        "commit", "-q", "--amend", "-m", to,
+        cwd=ws, clock=w.clock,
+    )  # fmt: skip
+    a.write(
+        frun,
+        "build.json",
+        {
+            "schema": "switchboard.build/1",
+            "step_id": fstep["id"],
+            "summary_plain": "Reworded the commit message.",
+            "claimed_head_sha": m4_harness.git("rev-parse", "HEAD", cwd=ws),
+            "tests_run": [],
+            "addressed": [],
+            "blockers": [],
+        },
+    )
+    a.finish(frun)
+    assert w.workflow()["cycles_used"] == 0
+    return fixup
+
+
 def test_closing_words_refused_for_every_delivery(tmp_path, monkeypatch):
     w = IssuesWorld(tmp_path, monkeypatch)
     w.start()
@@ -65,34 +104,10 @@ def test_closing_words_refused_for_every_delivery(tmp_path, monkeypatch):
             message="queue: 409 for a locked task\n\nfix bug, fixes #7",
         )
         a.finish(brun)
-        fstep, frun = m4_harness.open_run(w, "build", seen)
-        assert fstep["purpose"] == "fixup"
-        assert fstep["input"]["fixup"]["kind"] == "github_refs"
-        assert "octo/app#7" in fstep["input"]["fixup"]["reason"]
-        ws = a.workspace(frun)
-        m4_harness.git(
-            "commit", "-q", "--amend", "-m", "queue: 409 for a locked task",
-            cwd=ws, clock=w.clock,
-        )  # fmt: skip
-        head = m4_harness.git("rev-parse", "HEAD", cwd=ws)
-        a.write(
-            frun,
-            "build.json",
-            {
-                "schema": "switchboard.build/1",
-                "step_id": fstep["id"],
-                "summary_plain": "Reworded the commit message.",
-                "claimed_head_sha": head,
-                "tests_run": [],
-                "addressed": [],
-                "blockers": [],
-            },
-        )
-        a.finish(frun)
-        assert w.workflow()["cycles_used"] == 0
+        fixup = _reword(w, a, seen, "github_refs", "octo/app#7")
         w.record(
             "a conversation delivery's `fixes #7` -> github_refs fix-up -> reworded",
-            fixup=fstep["input"]["fixup"],
+            fixup=fixup,
             cycles=w.workflow()["cycles_used"],
         )
         _, rrun = m4_harness.open_run(w, "review", seen)
@@ -107,7 +122,12 @@ def test_closing_words_refused_for_every_delivery(tmp_path, monkeypatch):
         w.stop()
 
 
-def _plan_and_build(w: IssuesWorld, a: Agents, seen: set[str]) -> None:
+def _plan_and_build(
+    w: IssuesWorld,
+    a: Agents,
+    seen: set[str],
+    message: str = "queue: 409 for a locked task",
+) -> None:
     _admit_issue(w, a)
     _, prun = m4_harness.open_run(w, "plan", seen)
     a.plan(prun, summary="Make POST /queue answer 409. Closes #12 when done.")
@@ -118,7 +138,7 @@ def _plan_and_build(w: IssuesWorld, a: Agents, seen: set[str]) -> None:
     w.record("the plan gate", head=head)
     assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
     _, brun = m4_harness.open_run(w, "build", seen)
-    a.build(brun, files=m4_harness.QUEUE_FILES, message="queue: 409 for a locked task")
+    a.build(brun, files=m4_harness.QUEUE_FILES, message=message)
     a.finish(brun)
 
 
@@ -166,7 +186,14 @@ def test_not_approved_draft_says_refs(tmp_path, monkeypatch):
     w.start()
     try:
         a, seen = Agents(w), set[str]()
-        _plan_and_build(w, a, seen)
+        # R9: the delivery's own issue is refused in a commit message too
+        _plan_and_build(w, a, seen, message="queue: 409 for a locked task\n\nfixes #12")
+        fixup = _reword(w, a, seen, "github_refs", "octo/app#12")
+        assert (
+            f"Switchboard's PR line closes {LABEL} when appropriate"
+            in (fixup["reason"])
+        )
+        w.record("own issue closed by a commit -> github_refs -> reworded", fixup=fixup)
         refs: list[str] = []
         for n in (1, 2):
             _, rrun = m4_harness.open_run(w, "review", seen)
@@ -222,5 +249,54 @@ def test_close_via_pr_false_says_refs(tmp_path, monkeypatch):
     try:
         _check_body(w, _deliver_approved(w), "Refs")
         write_world_artifact(w, "p2b_closing", "D")
+    finally:
+        w.stop()
+
+
+def test_too_many_commits_to_check_is_refused(tmp_path, monkeypatch):
+    """R10: a range longer than the cap is refused, not half-read."""
+    monkeypatch.setattr(gitops, "MAX_MESSAGES", 0)
+    w = IssuesWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set[str]()
+        w.admit("Queue answers 409", "Make POST /queue answer 409.")
+        _, prun = m4_harness.open_run(w, "plan", seen)
+        a.plan(prun)
+        a.finish(prun)
+        gate = w.wait(w.question, "the plan gate")
+        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
+        _, brun = m4_harness.open_run(w, "build", seen)
+        a.build(brun, files=m4_harness.QUEUE_FILES, message="queue: 409")
+        a.finish(brun)
+        fstep, _ = m4_harness.open_run(w, "build", seen)
+        fixup = fstep["input"]["fixup"]
+        assert fixup["kind"] == "github_refs"
+        assert fixup["reason"] == (
+            "too many commits to check for closing words: 1 > 0; squash the branch"
+        )
+        w.record("a range over the cap -> github_refs", fixup=fixup)
+        write_world_artifact(w, "p2b_closing", "E")
+    finally:
+        w.stop()
+
+
+def test_linear_refs_come_before_github_refs(tmp_path, monkeypatch):
+    w = LinearWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.issue("Refuse queueing a locked task")
+        w.poll()
+        seen: set[str] = set()
+        gate = plan_to_gate(w, seen)
+        answer_gate(w, gate)
+        bad = "queue: 409\n\nFixes ENG-99\nfixes #7"
+        build(w, seen, message=bad)
+        first = _reword(
+            w, w.agents, seen, "linear_refs", "ENG-99", to="queue: 409\n\nfixes #7"
+        )
+        second = _reword(w, w.agents, seen, "github_refs", "octo/app#7")
+        w.record("linear_refs first, then github_refs", first=first, second=second)
+        write_world_artifact(w, "p2b_closing", "F")
     finally:
         w.stop()

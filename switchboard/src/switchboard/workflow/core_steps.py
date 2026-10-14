@@ -416,6 +416,18 @@ class FreezeStep:
                 # M4L wave-1 fixes (7a): a Linear delivery's commit messages
                 # name no other Linear issue (a fix-up otherwise).
                 # P2b Task 5: read once; the GitHub check below needs it too.
+                count = await asyncio.to_thread(
+                    gitops.commit_count,
+                    repo,
+                    measured.base_sha,
+                    measured.head_sha,
+                )
+                if count > gitops.MAX_MESSAGES:
+                    raise gitops.FreezeRefusal(
+                        "github_refs",
+                        f"too many commits to check for closing words: "
+                        f"{count} > {gitops.MAX_MESSAGES}; squash the branch",
+                    )
                 messages = await asyncio.to_thread(
                     gitops.commit_messages,
                     repo,
@@ -437,18 +449,19 @@ class FreezeStep:
                         )
                 # end M4L wave-1 fixes (7a)
                 # P2b Task 5: no delivery's commit message closes another
-                # GitHub issue (an issue delivery's own is the PR body's job).
-                own_issue = None
-                if view.task.github_issue:
-                    slug_, _, n_ = view.task.github_issue.rpartition("#")
-                    own_issue = (slug_, int(n_)) if n_.isdigit() else None
-                if others := gitops.other_github_closes(
-                    messages, own=own_issue, slug=wf.repo_slug
-                ):
+                # GitHub issue (its own too: only the PR body's line may close it).
+                if closed := gitops.github_closes(messages, slug=wf.repo_slug):
+                    mine = view.task.github_issue
                     raise gitops.FreezeRefusal(
                         "github_refs",
-                        "commit messages must not close other issues: "
-                        + ", ".join(others[:20]),
+                        "commit messages must not close issues"
+                        + (
+                            f"; Switchboard's PR line closes {mine} when appropriate"
+                            if mine
+                            else ""
+                        )
+                        + ": "
+                        + ", ".join(closed[:20]),
                     )
                 # end P2b Task 5
             except gitops.FreezeRefusal as refusal:

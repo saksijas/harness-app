@@ -830,8 +830,12 @@ class PublishStep:
         # anything is pushed (scanned again right before `gh pr create`).
         keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
         rows = body_rows(
-            core, view, step, cand, team_keys=keys,
-            close_via_pr=e.config.settings.github_issues.close_via_pr,  # P2b Task 5
+            core,
+            view,
+            step,
+            cand,
+            team_keys=keys,
+            close_via_pr=e.config.settings.github_issues.close_via_pr,  # P2b
         )  # on the loop
         title, text = await asyncio.to_thread(_pr_text, repo, rows)
         published, digest = await self._scan_pr_text(view, step, cand, title, text)
@@ -1389,9 +1393,13 @@ class PublishStep:
                 break
             keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
             rows = body_rows(
-            core, view, step, cand, team_keys=keys,
-            close_via_pr=e.config.settings.github_issues.close_via_pr,  # P2b Task 5
-        )  # on the loop
+                core,
+                view,
+                step,
+                cand,
+                team_keys=keys,
+                close_via_pr=e.config.settings.github_issues.close_via_pr,  # P2b
+            )  # on the loop
             body_file = await asyncio.to_thread(
                 _make_body, e.state_dir, op_id, repo, rows
             )  # git and file IO, in a thread

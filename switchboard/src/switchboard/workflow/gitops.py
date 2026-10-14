@@ -978,16 +978,20 @@ _CLOSING = re.compile(
     r"((?:[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})?#[0-9]{1,7}"
     r"|gh-[0-9]{1,7}"
     r"|https?://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}/issues/[0-9]{1,7})"
+    r"(?![0-9A-Za-z])"
 )
 _CLOSING_URL = re.compile(r"(?i)github\.com/([^/]+/[^/]+)/issues/([0-9]+)")
 
 
-def other_github_closes(
-    text: str, *, own: tuple[str, int] | None, slug: str | None
-) -> list[str]:
-    """The issues `text` closes other than `own` (slug, number), as
-    `slug#n` (a bare `#n` or `GH-n` takes `slug`; with no slug it stays `#n`
-    and is always "other"). Slugs compare case-insensitively. Sorted, unique."""
+def commit_count(repo: RepoConfig, base: str, head: str) -> int:
+    """How many commits base..head holds (pinned local read)."""
+    return int(_read(repo, "rev-list", "--count", f"{_sha(base)}..{_sha(head)}"))
+
+
+def github_closes(text: str, *, slug: str | None) -> list[str]:
+    """Every issue `text` closes, as `slug#n` (a bare `#n` or `GH-n` takes
+    `slug`; with no slug it stays `#n`). Sorted, unique. The delivery's own
+    issue counts too (R9): only Switchboard's PR-body line may close it."""
     found: set[str] = set()
     for m in _CLOSING.finditer(text):
         ref = m.group(1)
@@ -999,8 +1003,7 @@ def other_github_closes(
             repo, _, number = ref.partition("#")
             repo = repo or slug or ""
         found.add(f"{repo}#{int(number)}")
-    mine = f"{own[0].lower()}#{own[1]}" if own and own[0] else None
-    return sorted(i for i in found if i.lower() != mine)
+    return sorted(found)
 
 
 # end P2b Task 5

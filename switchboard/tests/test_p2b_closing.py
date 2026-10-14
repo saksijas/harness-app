@@ -11,11 +11,10 @@ repo without a slug lets a bare `#7` pass as "own"; the body without
 import pytest
 
 from switchboard.workflow import body as b
-from switchboard.workflow.gitops import other_github_closes
+from switchboard.workflow.gitops import github_closes
 from tests.test_pr_body import inputs
 
 SLUG = "o/r"
-OWN = ("o/r", 12)
 
 
 @pytest.mark.parametrize(
@@ -28,10 +27,17 @@ OWN = ("o/r", 12)
         ("Closed x/y#3 and resolves #4", ["o/r#4", "x/y#3"]),
         ("FIX #7\nfix #7", ["o/r#7"]),
         ("closes https://github.com/x/y/issues/9", ["x/y#9"]),
+        # R9: the delivery's own issue is refused too
+        ("fixes #12", ["o/r#12"]),
+        ("Closes o/r#12", ["o/r#12"]),
+        ("resolves GH-12", ["o/r#12"]),
+        ("closes https://github.com/o/r/issues/12", ["o/r#12"]),
+        ("closes #7.", ["o/r#7"]),
+        ("(fixes #7)", ["o/r#7"]),
     ],
 )
 def test_caught(text, expected):
-    assert other_github_closes(text, own=OWN, slug=SLUG) == expected
+    assert github_closes(text, slug=SLUG) == expected
 
 
 @pytest.mark.parametrize(
@@ -42,25 +48,22 @@ def test_caught(text, expected):
         "prefix #7",
         "refs #7",
         "fixes the bug in #7",
-        "fixes #12",
-        "Closes o/r#12",
-        "resolves GH-12",
-        "closes https://github.com/o/r/issues/12",
         "closes https://github.com/o/r/pull/7",
+        "closes #12345678",
+        "fixes #12abc",
     ],
 )
 def test_not_caught(text):
-    assert other_github_closes(text, own=OWN, slug=SLUG) == []
+    assert github_closes(text, slug=SLUG) == []
 
 
-def test_no_slug_everything_is_other():
-    assert other_github_closes("fixes #12", own=OWN, slug=None) == ["#12"]
-    assert other_github_closes("fixes o/r#12", own=OWN, slug=None) == []
-    assert other_github_closes("fixes #7", own=None, slug=SLUG) == ["o/r#7"]
+def test_no_slug_a_bare_number_stays_bare():
+    assert github_closes("fixes #12", slug=None) == ["#12"]
+    assert github_closes("fixes o/r#12", slug=None) == ["o/r#12"]
 
 
-def test_slug_case_is_not_a_difference():
-    assert other_github_closes("fixes O/R#12", own=OWN, slug=SLUG) == []
+def test_slug_case_is_kept_as_written():
+    assert github_closes("fixes O/R#12", slug=SLUG) == ["O/R#12"]
 
 
 def test_closes_line_is_first_and_nothing_else_moves():

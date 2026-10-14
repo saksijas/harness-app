@@ -115,7 +115,7 @@ FIXUP_KINDS["linear_refs"] = (
 )
 # end M4L wave-1 fixes (7a)
 # P2b Task 5: a commit message closes a GitHub issue other than this
-# delivery's own (gitops.other_github_closes); the reason lists them.
+# delivery's own (gitops.github_closes); the reason lists them.
 FIXUP_KINDS["github_refs"] = (
     "Commit messages must not close GitHub issues: GitHub closes an issue "
     "named after a closing word (close, fix, resolve) when the commit lands "
