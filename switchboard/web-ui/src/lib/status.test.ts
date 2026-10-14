@@ -1,14 +1,17 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ringFor, statusLabel, statusOf, statusOfTask, type Status } from "./status";
+import { ringFor, statusLabel, statusOf, type Status } from "./status";
 
 const artifact = JSON.parse(
   readFileSync(new URL("../../../tests/e2e/artifacts/rp_status.e2e.json", import.meta.url), "utf8"),
 ) as { labels: [string, string][] };
 
 const rows = (key: string) => artifact.labels.filter(([s]) => s === key);
-const PLAIN: Status[] = ["up_next", "starting", "working", "waiting", "needs_you", "stuck", "ready", "done", "quiet"];
+const PLAIN: Status[] = [
+  "up_next", "starting", "working", "waiting", "needs_you", "stuck", "ready", "done", "quiet",
+  "failed", "draft", "cancelled", // P2e Task 3
+];
 
 describe("status vocabulary (repolish Task 2)", () => {
   it("matches the Python table word for word", () => {
@@ -31,11 +34,6 @@ describe("status vocabulary (repolish Task 2)", () => {
     expect(statusOf({ status: "done" })).toBe("done");
     expect(statusOf({ status: "stopped" })).toBe("done");
     expect(statusOf({ status: "brand-new" })).toBe("waiting");
-  });
-  it("maps task states", () => {
-    expect(statusOfTask({ status: "queued" })).toBe("up_next");
-    expect(statusOfTask({ status: "active" })).toBe("working");
-    expect(statusOfTask({ status: "delivered" })).toBe("ready");
   });
   it("every status has a ring with an icon", () => {
     for (const s of PLAIN) expect(ringFor(s).icon).toBeTruthy();

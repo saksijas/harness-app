@@ -70,7 +70,7 @@ export function NewTaskSheet({
   );
 }
 
-/** Provided by AppShell. `/tasks/new` opens the sheet over the chat; closing it
+/** Provided by AppShell. `/tasks/new` opens the sheet over Home (P2e Task 5); closing it
  * there goes back to `/`. The draft lives here, so closing keeps it. */
 export function NewTaskProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();

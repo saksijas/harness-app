@@ -6,16 +6,16 @@
       "email": "me@example.com"
     },
     "nav": [
+      "Home",
+      "Tasks",
       "Chat",
-      "Inbox",
-      "Agents",
       "Settings"
     ],
     "needs_you": [],
-    "path": "/app/inbox",
+    "path": "/app",
     "ready_to_review": [],
     "step": "1 the dashboard opens on the inbox",
-    "zero_state": "You're all caught up."
+    "zero_state": "Nothing needs you.\n\nStart a task and it will show here when it needs you.\n\nNew task"
   },
   {
     "run_status": "running",
@@ -144,10 +144,10 @@
     "hook": "Hook Stop: ./scripts/check-everything-before-the-agent-stopscheck-everything-before-the-agent-stopscheck-everything-before-the-agent-stopscheck-everything-before-the-agent-stops.sh (binary missing)",
     "inbox_on_screen_after_personas": true,
     "nav_on_screen": {
-      "Agents": true,
       "Chat": true,
-      "Inbox": true,
-      "Settings": true
+      "Home": true,
+      "Settings": true,
+      "Tasks": true
     },
     "overflow_px": {
       "delivery_timeline": 0,

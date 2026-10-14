@@ -51,7 +51,7 @@ function chat(drafts: ReturnType<typeof task>[], over: Parameters<typeof mockApi
     "GET /api/personas": () => json([]),
     ...over,
   });
-  renderPage(<App />, { path: "/", route: "/*" });
+  renderPage(<App />, { path: "/chat", route: "/*" }); // P2e Task 5: Chat moved to /chat
   return calls;
 }
 
@@ -113,7 +113,7 @@ describe("TaskDraftCard", () => {
       "Do the thing",
     );
     expect(within(dialog).getByRole("combobox", { name: "Repository" })).toHaveValue("web");
-    expect(within(dialog).getByRole("combobox", { name: "Mode" })).toHaveValue("plan");
+    expect(within(dialog).getByRole("radio", { name: "Investigate" })).toBeChecked(); // P2e Task 5
     expect(within(dialog).queryByRole("group", { name: "Templates" })).toBeNull();
     const save = within(dialog).getByRole("button", { name: "Save as draft" });
     await waitFor(() => expect(save).toBeEnabled()); // the personas have loaded
@@ -194,7 +194,7 @@ describe("TaskDraftCard", () => {
     await user.click(within(card).getByRole("button", { name: "Edit" }));
     await screen.findByRole("dialog", { name: "New task" });
     // a route change with the sheet open (as a form in the sheet or Back does)
-    fireEvent.click(screen.getAllByRole("link", { name: /^Agents/, hidden: true })[0]!);
+    fireEvent.click(screen.getAllByRole("link", { name: /^Tasks/, hidden: true })[0]!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getAllByRole("link", { name: /^Chat/ })[0]!);
     await user.click(await screen.findByRole("button", { name: "New task" }));

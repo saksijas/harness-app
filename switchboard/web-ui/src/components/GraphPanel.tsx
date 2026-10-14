@@ -18,6 +18,8 @@ import { Link } from "react-router";
 import { useWorkflowGraph } from "../api/queries";
 import type { Executor, GraphOut, WaitingOn } from "../api/types";
 import { AWAIT, END, mentionsDoctor, shortId } from "../lib/executor"; // M5 final fix C
+import { ErrorNotice } from "./Notice";
+import { ListSkeleton } from "./Skeleton";
 
 const HISTORY_SHOWN = 10;
 
@@ -50,16 +52,16 @@ function GraphBody({ id, workflowId }: { id: string; workflowId: string }) {
   const graph = useWorkflowGraph(workflowId);
   if (graph.isPending) {
     return (
-      <p id={id} className="muted small">
-        Loading…
-      </p>
+      <div id={id}>
+        <ListSkeleton rows={2} label="Loading the delivery graph" />
+      </div>
     );
   }
   if (graph.isError) {
     return (
-      <p id={id} role="alert" className="small warn">
-        {graph.error.message}
-      </p>
+      <div id={id}>
+        <ErrorNotice error={graph.error} onRetry={() => void graph.refetch()} />
+      </div>
     );
   }
   return <Body id={id} graph={graph.data} />;

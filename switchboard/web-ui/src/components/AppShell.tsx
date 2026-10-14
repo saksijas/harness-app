@@ -8,19 +8,23 @@ import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 import { Toaster } from "sonner"; // repolish Task 15
+import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
 
 // repolish Task 4: four places. Detail pages keep their parent tab active.
+// P2e Task 5: Home · Tasks · Chat · Settings. A question belongs to Home
+// (what needs you); runs, plans and stack reviews are drill-downs of Tasks.
 const TABS: { to: string; label: string; icon: IconName; owns: (p: string) => boolean }[] = [
-  { to: "/", label: "Chat", icon: "chat", owns: (p) => p === "/" || p.startsWith("/tasks/new") },
-  { to: "/inbox", label: "Inbox", icon: "inbox", owns: (p) => p.startsWith("/inbox") || p.startsWith("/questions") },
+  { to: "/", label: "Home", icon: "inbox", owns: (p) => p === "/" || p.startsWith("/questions") || p.startsWith("/tasks/new") },
   {
-    to: "/agents",
-    label: "Agents",
+    to: "/tasks",
+    label: "Tasks",
     icon: "agents",
-    owns: (p) => /^\/(agents|runs|tasks|stack-reviews)/.test(p) && !p.startsWith("/tasks/new"),
+    owns: (p) => /^\/(tasks|runs|stack-reviews)(\/|$)/.test(p) && !p.startsWith("/tasks/new"),
   },
+  { to: "/chat", label: "Chat", icon: "chat", owns: (p) => p.startsWith("/chat") },
   { to: "/settings", label: "Settings", icon: "settings", owns: (p) => p.startsWith("/settings") },
 ];
+// end P2e Task 5
 
 export function useIsDesktop(): boolean {
   const query = "(min-width: 1024px)";
@@ -52,12 +56,12 @@ function Tabs() {
           <Link key={t.to} to={t.to} aria-current={active ? "page" : undefined} className={active ? "active" : undefined}>
             <NamedIcon name={t.icon} size={22} />
             <span>{t.label}</span>
-            {t.to === "/inbox" && pending > 0 && (
+            {t.to === "/" && pending > 0 && ( // P2e Task 5: the Needs-you badge is Home's
               <span className="count" aria-label={`${pending} need you`}>
                 {pending}
               </span>
             )}
-            {t.to === "/agents" && working && <span className="pulse-dot" aria-label="Agents working" />}
+            {t.to === "/tasks" && working && <span className="pulse-dot" aria-label="Tasks moving" />}
           </Link>
         );
       })}
@@ -89,14 +93,17 @@ function useBanner(status: "connecting" | "live" | "offline"): boolean {
 }
 // end repolish final fix
 
-// repolish Task 25: g then c / i / a / s (global, never while typing)
+// repolish Task 25: g then a letter (global, never while typing)
+// P2e Task 5: g h Home, g t Tasks, g c Chat, g s Settings
 function GoToKeys() {
   const navigate = useNavigate();
   useEffect(() => {
     const offs = [
-      { keys: "g c", label: "Go to Chat", to: "/" },
-      { keys: "g i", label: "Go to Inbox", to: "/inbox" },
-      { keys: "g a", label: "Go to Agents", to: "/agents" },
+      { keys: "g h", label: "Go to Home", to: "/" },
+      { keys: "g i", label: "Go to Home (was Inbox)", to: "/" },
+      { keys: "g t", label: "Go to Tasks", to: "/tasks" },
+      { keys: "g a", label: "Go to Tasks (was Agents)", to: "/tasks" },
+      { keys: "g c", label: "Go to Chat", to: "/chat" },
       { keys: "g s", label: "Go to Settings", to: "/settings" },
     ].map(({ keys, label, to }) =>
       registerHotkey({ keys, label, scope: "global", handler: () => void navigate(to) }),
@@ -109,6 +116,7 @@ function GoToKeys() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
+  const theme = useResolvedTheme(); // P2e Task 1
   const status = useLiveStatus();
   const banner = useBanner(status); // repolish final fix (T4)
   // repolish Task 15: the browser tab title shows the same count as the badge (R5)
@@ -127,7 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
       {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}
       {desktop && (
-        <div className="rail">
+        <div className="nav-rail">
           <Tabs />
         </div>
       )}
@@ -153,7 +161,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </footer>
       )}
       {/* repolish Task 15: one toaster (snooze and clear; errors stay in their row) */}
-      <Toaster position={desktop ? "bottom-right" : "top-center"} theme="dark" />
+      <Toaster position={desktop ? "bottom-right" : "top-center"} theme={theme} />
     </div>
     </NewTaskProvider>
   );

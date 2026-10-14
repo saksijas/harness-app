@@ -1,0 +1,322 @@
+{
+  "worlds": {
+    "build_round_2": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/runs/r1",
+          "kind": "open_run",
+          "label": "Open run"
+        },
+        "stage": {
+          "current": "build",
+          "kind": "delivery",
+          "reason": "fixing_review",
+          "round": 2,
+          "round_cap": 3,
+          "states": {
+            "build": "current",
+            "check": "done",
+            "plan": "done",
+            "pr": "waiting",
+            "review": "failed"
+          }
+        },
+        "status": "active",
+        "step": "build_round_2",
+        "task": "t1"
+      }
+    ],
+    "cancelled": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/tasks/t1",
+          "kind": "none",
+          "label": ""
+        },
+        "stage": {
+          "current": "plan",
+          "kind": "delivery",
+          "reason": "cancelled",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "skipped",
+            "check": "skipped",
+            "plan": "skipped",
+            "pr": "skipped",
+            "review": "skipped"
+          }
+        },
+        "status": "cancelled",
+        "step": "cancelled",
+        "task": "t1"
+      }
+    ],
+    "capacity_blocked": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/tasks/t1",
+          "kind": "none",
+          "label": ""
+        },
+        "stage": {
+          "current": "plan",
+          "kind": "delivery",
+          "reason": "capacity",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "waiting",
+            "check": "waiting",
+            "plan": "current",
+            "pr": "waiting",
+            "review": "waiting"
+          }
+        },
+        "status": "queued",
+        "step": "capacity_blocked",
+        "task": "t1"
+      }
+    ],
+    "checks_failed": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/runs/r1",
+          "kind": "open_run",
+          "label": "Open run"
+        },
+        "stage": {
+          "current": "build",
+          "kind": "delivery",
+          "reason": "fixing_checks",
+          "round": 1,
+          "round_cap": 3,
+          "states": {
+            "build": "current",
+            "check": "failed",
+            "plan": "done",
+            "pr": "waiting",
+            "review": "waiting"
+          }
+        },
+        "status": "active",
+        "step": "checks_failed",
+        "task": "t1"
+      }
+    ],
+    "draft": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/tasks/t1",
+          "kind": "none",
+          "label": ""
+        },
+        "stage": {
+          "current": "plan",
+          "kind": "delivery",
+          "reason": "draft",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "waiting",
+            "check": "waiting",
+            "plan": "waiting",
+            "pr": "waiting",
+            "review": "waiting"
+          }
+        },
+        "status": "draft",
+        "step": "draft",
+        "task": "t1"
+      }
+    ],
+    "manual_running": [
+      {
+        "mode": "code",
+        "next_action": {
+          "href": "/runs/r1",
+          "kind": "open_run",
+          "label": "Open run"
+        },
+        "stage": {
+          "current": null,
+          "kind": "manual",
+          "reason": "running",
+          "round": null,
+          "round_cap": null,
+          "states": {
+            "build": "current"
+          }
+        },
+        "status": "active",
+        "step": "manual_running",
+        "task": "t1"
+      }
+    ],
+    "merged": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "https://github.com/octo/app/pull/1",
+          "kind": "open_pr",
+          "label": "Open on GitHub"
+        },
+        "stage": {
+          "current": "pr",
+          "kind": "delivery",
+          "reason": "merged",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "done",
+            "check": "done",
+            "plan": "done",
+            "pr": "done",
+            "review": "done"
+          }
+        },
+        "status": "done",
+        "step": "merged",
+        "task": "t1"
+      }
+    ],
+    "plan_gate": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/tasks/t1/plan",
+          "kind": "approve_plan",
+          "label": "Review plan"
+        },
+        "stage": {
+          "current": "plan",
+          "kind": "delivery",
+          "reason": "plan_gate",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "waiting",
+            "check": "waiting",
+            "plan": "current",
+            "pr": "waiting",
+            "review": "waiting"
+          }
+        },
+        "status": "active",
+        "step": "plan_gate",
+        "task": "t1"
+      }
+    ],
+    "pr_failing_checks": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "https://github.com/octo/app/pull/1",
+          "kind": "open_pr",
+          "label": "Open on GitHub"
+        },
+        "stage": {
+          "current": "pr",
+          "kind": "delivery",
+          "reason": "checks_failing",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "done",
+            "check": "done",
+            "plan": "done",
+            "pr": "failed",
+            "review": "done"
+          }
+        },
+        "status": "done",
+        "step": "pr_failing_checks",
+        "task": "t1"
+      }
+    ],
+    "review_changes": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/runs/r1",
+          "kind": "open_run",
+          "label": "Open run"
+        },
+        "stage": {
+          "current": "build",
+          "kind": "delivery",
+          "reason": "fixing_review",
+          "round": 1,
+          "round_cap": 3,
+          "states": {
+            "build": "current",
+            "check": "done",
+            "plan": "done",
+            "pr": "waiting",
+            "review": "failed"
+          }
+        },
+        "status": "active",
+        "step": "review_changes",
+        "task": "t1"
+      }
+    ],
+    "stack_reviewing": [
+      {
+        "mode": "review_stack",
+        "next_action": {
+          "href": "/runs/r1",
+          "kind": "open_run",
+          "label": "Open run"
+        },
+        "stage": {
+          "current": "pr:11",
+          "kind": "stack",
+          "reason": "reviewing",
+          "round": null,
+          "round_cap": null,
+          "states": {
+            "pr:11": "current",
+            "pr:12": "waiting",
+            "stack": "waiting"
+          }
+        },
+        "status": "active",
+        "step": "stack_reviewing",
+        "task": "t1"
+      }
+    ],
+    "stuck": [
+      {
+        "mode": "deliver",
+        "next_action": {
+          "href": "/questions/q1",
+          "kind": "retry",
+          "label": "Retry"
+        },
+        "stage": {
+          "current": "build",
+          "kind": "delivery",
+          "reason": "stalled",
+          "round": 0,
+          "round_cap": 5,
+          "states": {
+            "build": "failed",
+            "check": "waiting",
+            "plan": "done",
+            "pr": "waiting",
+            "review": "waiting"
+          }
+        },
+        "status": "active",
+        "step": "stuck",
+        "task": "t1"
+      }
+    ]
+  }
+}

@@ -126,14 +126,23 @@ def judge_note(conn, watch_id: str) -> str | None:
         " ORDER BY id DESC LIMIT 1",
         (watch_id,),
     ).fetchone()
-    if r is None or r["state"] not in ("failed", "discarded"):
+    return None if r is None else judge_phrase(r["state"], r["error"])
+
+
+# P2e Task 5 fix round 1: the phrase on its own, for a preloaded judgement row
+def judge_phrase(state: str, error: str | None) -> str | None:
+    """`judge_note`'s fixed phrase for a judgement's state and error."""
+    if state not in ("failed", "discarded"):
         return None
-    err = (r["error"] or "").lower()
-    if r["state"] == "failed":
+    err = (error or "").lower()
+    if state == "failed":
         return "judge: timed out" if "time" in err else "judge: failed"
     if "head" in err:
         return "judge: answer discarded (wrong head)"
     return "judge: answer discarded"
+
+
+# end P2e Task 5 fix round 1
 
 
 def line(core: Core, w: WatchRow) -> str:

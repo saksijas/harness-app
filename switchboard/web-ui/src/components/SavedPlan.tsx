@@ -4,6 +4,7 @@
 // HTML, and nothing in it is followed or executed.
 import { useState } from "react";
 import { useTaskPlan, useTaskPlans } from "../api/queries";
+import { ErrorNotice } from "./Notice";
 
 export function SavedPlan({ taskId }: { taskId: string }) {
   const plans = useTaskPlans(taskId);
@@ -13,7 +14,7 @@ export function SavedPlan({ taskId }: { taskId: string }) {
   const text = useTaskPlan(taskId, name);
   if (list.length === 0) return null; // loading, an older server, or nothing saved
   return (
-    <section className="card" aria-labelledby="saved-plan-heading">
+    <section className="saved-plan" aria-labelledby="saved-plan-heading"> {/* P2e Task 4: inside the stage card, not a card in a card */}
       <h3 id="saved-plan-heading">Saved plan</h3>
       {list.length > 1 && (
         <select
@@ -28,8 +29,8 @@ export function SavedPlan({ taskId }: { taskId: string }) {
           ))}
         </select>
       )}
-      {text.isError && <p role="alert">{text.error.message}</p>}
-      {text.data && <pre className="input">{text.data.text}</pre>}
+      {text.isError && <ErrorNotice error={text.error} onRetry={() => void text.refetch()} />}
+      {text.data && <pre className="input" aria-busy={text.isPlaceholderData || undefined} data-stale={text.isPlaceholderData || undefined}>{text.data.text}</pre>}
     </section>
   );
 }

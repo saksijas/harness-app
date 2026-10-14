@@ -26,6 +26,11 @@ Every visible string follows these rules. Statuses come from one vocabulary
 | `ready` | task delivered, PR open | Ready to review | success, eye |
 | `done` | run `done`/`stopped` with nothing to review, or PR merged/closed | Done | success, check |
 | `quiet` | run `running`, heartbeat `stale` | Quiet for {n} min | attention, dim, moon |
+| `failed` | a task whose step failed (`stage.reason` `error`), or its PR's checks fail (P2e Task 3) | Failed | danger, x |
+| `draft` | a task not started (P2e Task 3) | Draft | neutral, edit |
+| `cancelled` | a cancelled task, or a PR closed without merging (P2e Task 3) | Cancelled | neutral, x |
+
+**Tasks (P2e Task 3).** `statusOfTask(task)` reads `TaskOut.stage.reason` (sb/web/task_stage.py) and gives one pill in strict priority: needs you > stuck > failed > working > waiting (capacity, then Up next) > draft > ready > done > cancelled. `rollUp(pills)` picks the worst. `sentenceOfTask(task)` is the one status sentence ("Waiting for you to approve the plan.", "Builder is fixing review notes (round 2 of 3)."). `<StatusPill>` shows any of them; `<StageStepper>` shows the pipeline.
 
 A colour never carries a status alone: every ring has an icon, and the label is always text or `aria-label`.
 
@@ -35,6 +40,12 @@ A colour never carries a status alone: every ring has an icon, and the label is 
 - `statusLabel(status, minutes)` (`lib/status.ts`): the table above.
 - `relativeTime(iso, now)` (`lib/chatTime.ts`): "just now", "4 min ago", "2 h ago", "Mon", "28 Sep". Put `fullStamp(iso)` in the `title`.
 - `short_title` (`sb/core/models.py`, `TaskOut.short_title`): the card title; the detail page keeps the full text.
+
+## The PR row (P2e Task 4)
+
+`components/PrRow.tsx` says a pull request's state in one word with a glyph: "Open", "Draft", "Merged", "Closed", "Watching paused". Its checks are counts: "3 of 3 passed", "1 failing", "1 of 3 passed, the rest running"; with nothing counted, "Checks passed", "Checks failing", "Checks running", "No checks", "Checks not read yet". Comments read "2 open comments". The actions are "Re-watch", "Stop" (with Undo) and "Open on GitHub".
+
+The task page's stage cards say where a stage is in a few words: "not started", "approved v2", "v2 waiting for you", "fixing review notes", "2 of 2 passed", "changes requested (1)", "not opened yet". The header's sentence comes from `sentenceOfTask` and its one button from `next_action`.
 
 ## Applied in Phase 0
 

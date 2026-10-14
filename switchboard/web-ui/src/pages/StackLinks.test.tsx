@@ -28,13 +28,13 @@ import { renderApp } from "../test/utils"; // repolish Task 15
 import { TaskDetail } from "./TaskDetail";
 
 // repolish Task 15: the one Inbox list (pages/Inbox.tsx) shows the server's
-// stack_review items (sb/inbox.py) under "Ready to review", findings and a
+// stack_review items (sb/inbox.py) under Home's "Ready", findings and a
 // stale state in the detail (fix round 1). The old "payload
 // without stack_reviews" case has no counterpart (the items endpoint always
 // sends `items`).
 test("Ready to review lists completed stack reviews linking to their page", async () => {
   renderApp(<App />, {
-    route: "/inbox",
+    route: "/" /* P2e Task 5: the Inbox is Home */,
     inboxItems: [
       inboxItem({
         key: "stack_review:sr_1", kind: "stack_review", section: "ready", title: "Stack review finished",
@@ -48,7 +48,7 @@ test("Ready to review lists completed stack reviews linking to their page", asyn
       }),
     ],
   });
-  const ready = await screen.findByRole("region", { name: "Ready to review" });
+  const ready = await screen.findByRole("region", { name: "Ready" });
   const rows = within(ready).getAllByRole("listitem");
   expect(rows.map((r) => within(r).getByRole("link", { name: "Stack review finished" }).getAttribute("href"))).toEqual([
     "/stack-reviews/sr_1",
@@ -86,7 +86,7 @@ test("New task: Review stack shows the stack request instead of title and body",
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
   await screen.findByRole("option", { name: "app (main)" });
-  await userEvent.selectOptions(screen.getByLabelText("Mode"), "review_stack");
+  await userEvent.click(screen.getByRole("radio", { name: "Review a stack" }));
   expect(screen.getByText(/Read-only: nothing is posted to GitHub\./)).toBeInTheDocument();
   expect(screen.getByLabelText("Pull request links, bottom of the stack first")).toBeInTheDocument();
   expect(screen.queryByLabelText("Title")).toBeNull();
@@ -94,14 +94,14 @@ test("New task: Review stack shows the stack request instead of title and body",
   expect(screen.queryByRole("button", { name: "Start now" })).toBeNull();
   expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
   // Back to Code: the task form returns.
-  await userEvent.selectOptions(screen.getByLabelText("Mode"), "code");
+  await userEvent.click(screen.getByRole("radio", { name: "Just make the change" }));
   expect(screen.getByLabelText("Title")).toBeInTheDocument();
 });
 
 test("a stack_review event refreshes stack views and the inbox", () => {
   expect(
     keysFor(event({ subject_type: "stack_review", subject_id: "sr_1", kind: "stack.freshness", data: {} })),
-  ).toEqual([stackKeys.all, keys.inbox]);
+  ).toEqual([stackKeys.all, keys.inbox, keys.home, keys.taskList]); // P2e Task 5
 });
 
 test("the stack gate uses the shared action labels and has a title", () => {

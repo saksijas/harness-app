@@ -33,31 +33,31 @@ import {
   question,
   task,
 } from "../test/fixtures";
-import { json, mockApi, renderApp, renderPage } from "../test/utils"; // repolish Task 15: renderApp
+import { json, mockApi, renderApp, renderPage, mockMatchMedia } from "../test/utils"; // repolish Task 15: renderApp
 import { NewTask } from "./NewTask";
 import { PlanPage } from "./PlanPage";
 import { TaskDetail } from "./TaskDetail";
 
 
 // repolish Task 15: the inbox is the one list at /inbox (pages/Inbox.tsx);
-// "Nothing waits on you." became its zero state "You're all caught up.".
+// "Nothing waits on you." became its zero state "Nothing needs you.".
 test("inbox: a Linear issue waiting for Start is in Needs you", async () => {
   renderApp(<App />, {
-    route: "/inbox",
+    route: "/" /* P2e Task 5: the Inbox is Home */,
     routes: { "GET /api/linear/issues": () => json([linearIssue()]) },
   });
   const needs = await screen.findByRole("region", { name: "Needs you" });
   const linear = await within(needs).findByRole("region", { name: "From Linear" });
   expect(within(linear).getByRole("button", { name: "Start ENG-1" })).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByText("You're all caught up.")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Nothing needs you.")).toBeNull());
 });
 
 test("inbox: Linear off, the inbox is as before", async () => {
   renderApp(<App />, {
-    route: "/inbox",
+    route: "/" /* P2e Task 5: the Inbox is Home */,
     routes: { "GET /api/linear/issues": () => json({ detail: "Linear is off" }, 409) },
   });
-  expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+  expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "From Linear" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -67,6 +67,7 @@ const detail = (over: Record<string, unknown> = {}) =>
   json({ ...task({ id: "t_1", linear_id: "uuid-1" }), runs: [], events: [], ...over });
 
 test("task page: From Linear ENG-1; Retry refreshes the task", async () => {
+  mockMatchMedia(true); // P2e Task 4: the Linear block is in Details (a column on a desktop)
   let reads = 0;
   const calls = mockApi({
     "GET /api/tasks/t_1": () => {
@@ -179,7 +180,7 @@ test("new task: From Linear without Start; refusals as returned", async () => {
   await userEvent.type(within(section).getByLabelText("Linear issue"), "OPS-3");
   await userEvent.click(within(section).getByRole("button", { name: "Deliver from Linear" }));
   expect(await within(section).findByRole("alert")).toHaveTextContent(
-    "OPS-3 is in team OPS, which maps to no repository; fix: add linear_team: OPS to a repo",
+    "OPS-3 is in team OPS, which maps to no repositoryFix: add linear_team: OPS to a repo",
   );
   expect(calls.find((c) => c.path === "/api/linear/deliver")?.body).toEqual({
     issue: "OPS-3",
