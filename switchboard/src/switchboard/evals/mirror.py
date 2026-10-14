@@ -96,8 +96,14 @@ def build_mirror(
     `refs/heads/<branch>`. `repo` is read, never written."""
     sha = gitops._sha(start_sha)
     branch = gitops._branch(branch)
+    # P3 Task 5: idempotent for `eval run --resume`: a mirror already at
+    # `dest` is reused when it is exactly this one (else refused).
     if dest.exists():
-        raise MirrorError(f"{dest} already exists")
+        _only_ref(dest, branch, sha)
+        if (dest / "logs").exists():
+            raise MirrorError(f"{dest} has a reflog")
+        return dest
+    # end P3 Task 5
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Built in a temp sibling and renamed into place: a half-built mirror
     # (an interrupted fetch) never sits at `dest`.
@@ -123,16 +129,44 @@ def build_mirror(
 
 def clone_for_eval(mirror: Path, dest: Path) -> Path:
     """A working clone of `mirror` at `dest` with no `origin` and no shared
-    objects; its only ref is the mirror's branch."""
+    objects; its only ref is the mirror's branch. A clone already at `dest`
+    is reused when it is still pristine (P3 Task 5, for `--resume`)."""
+    branch = _git("--git-dir", str(mirror), "symbolic-ref", "--short", "HEAD")
+    sha = _refs(mirror)[f"refs/heads/{branch}"]
+    # P3 Task 5
     if dest.exists():
-        raise MirrorError(f"{dest} already exists")
+        _pristine_clone(dest, branch, sha)
+        return dest
+    # end P3 Task 5
     dest.parent.mkdir(parents=True, exist_ok=True)
     _git("clone", "--quiet", "--no-hardlinks", "--no-tags", str(mirror), str(dest))
     _git("-C", str(dest), "remote", "remove", "origin")
-    branch = _git("--git-dir", str(mirror), "symbolic-ref", "--short", "HEAD")
-    sha = _refs(mirror)[f"refs/heads/{branch}"]
     _only_ref(dest / ".git", branch, sha)
     return dest
+
+
+# P3 Task 5
+def _pristine_clone(dest: Path, branch: str, sha: str) -> None:
+    """`dest` is an eval clone nothing has used yet: only `branch` at `sha`,
+    checked out and clean, no remote, no linked worktree. Else MirrorError
+    (a used clone is moved aside by the runner, never reused)."""
+    if not (dest / ".git").is_dir():
+        raise MirrorError(f"{dest} exists and is not an eval clone")
+    _only_ref(dest / ".git", branch, sha)
+    problems = []
+    if _git("-C", str(dest), "remote"):
+        problems.append("it has a remote")
+    if (dest / ".git" / "worktrees").exists():
+        problems.append("it has linked worktrees")
+    if _git("-C", str(dest), "rev-parse", "HEAD") != sha:
+        problems.append("its HEAD moved")
+    if _git("-C", str(dest), "status", "--porcelain", "--untracked-files=all"):
+        problems.append("its checkout is not clean")
+    if problems:
+        raise MirrorError(f"{dest} is not a pristine eval clone: {', '.join(problems)}")
+
+
+# end P3 Task 5
 
 
 def remote_gitconfig_text(state_dir: Path) -> str:

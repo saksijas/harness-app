@@ -1,0 +1,213 @@
+[
+  {
+    "agent_steps": 7,
+    "fingerprint_parts": [
+      "checkout",
+      "code_digest",
+      "format",
+      "prompts_digest",
+      "runtimes",
+      "set",
+      "settings_digest",
+      "switchboard_version",
+      "task_budget",
+      "task_budget_overrides",
+      "warm"
+    ],
+    "models": {
+      "build": "default",
+      "plan": "default",
+      "review": "default"
+    },
+    "personas_digest_set": true,
+    "rows": [
+      {
+        "accept": [],
+        "attempt_id": "a-cap.1",
+        "contaminated": false,
+        "contamination": [],
+        "cost_complete": true,
+        "cost_usd": 0.6,
+        "counted": true,
+        "cycles_used": 0,
+        "failure_kind": "budget",
+        "fixups": 0,
+        "format": 1,
+        "models": [
+          "default"
+        ],
+        "operator_questions": 0,
+        "outcome": "not_delivered:cap",
+        "plan_revisions": 0,
+        "rebuilds": 0,
+        "restarts": 0,
+        "review_verdict": null,
+        "runtimes": [
+          "claude"
+        ],
+        "score": {
+          "delivery": "cap",
+          "lock_sha256": null,
+          "outcome": "not_delivered:cap",
+          "source": null,
+          "warmed": false
+        },
+        "stalls": 0,
+        "stop": "cap",
+        "task_digest": "dig1",
+        "tokens": 1100,
+        "workflow_status": "cancelled"
+      },
+      {
+        "accept": [
+          {
+            "exit_code": 0,
+            "name": "accept-1",
+            "status": "passed",
+            "timed_out": false
+          }
+        ],
+        "attempt_id": "b-pass.1",
+        "contaminated": false,
+        "contamination": [],
+        "cost_complete": true,
+        "cost_usd": 0.3,
+        "counted": true,
+        "cycles_used": 0,
+        "failure_kind": null,
+        "fixups": 0,
+        "format": 1,
+        "models": [
+          "default"
+        ],
+        "operator_questions": 0,
+        "outcome": "passed",
+        "plan_revisions": 0,
+        "rebuilds": 0,
+        "restarts": 0,
+        "review_verdict": {
+          "status": "accepted",
+          "verdict": "approved"
+        },
+        "runtimes": [
+          "claude"
+        ],
+        "score": {
+          "delivery": null,
+          "lock_sha256": null,
+          "outcome": "passed",
+          "source": "bundle",
+          "warmed": false
+        },
+        "stalls": 0,
+        "stop": null,
+        "task_digest": "dig2",
+        "tokens": 1100,
+        "workflow_status": "delivered"
+      },
+      {
+        "accept": [
+          {
+            "exit_code": 0,
+            "name": "accept-1",
+            "status": "passed",
+            "timed_out": false
+          }
+        ],
+        "attempt_id": "c-reads-live.1",
+        "contaminated": true,
+        "contamination": [
+          {
+            "path": "fixture",
+            "where": "event run.tool"
+          },
+          {
+            "path": "fixture",
+            "where": "tool Read"
+          }
+        ],
+        "cost_complete": true,
+        "cost_usd": 0.3,
+        "counted": false,
+        "cycles_used": 0,
+        "failure_kind": null,
+        "fixups": 0,
+        "format": 1,
+        "models": [
+          "default"
+        ],
+        "operator_questions": 0,
+        "outcome": "passed",
+        "plan_revisions": 0,
+        "rebuilds": 0,
+        "restarts": 0,
+        "review_verdict": {
+          "status": "accepted",
+          "verdict": "approved"
+        },
+        "runtimes": [
+          "claude"
+        ],
+        "score": {
+          "delivery": null,
+          "lock_sha256": null,
+          "outcome": "passed",
+          "source": "bundle",
+          "warmed": false
+        },
+        "stalls": 0,
+        "stop": null,
+        "task_digest": "dig3",
+        "tokens": 1100,
+        "workflow_status": "delivered"
+      },
+      {
+        "attempt_id": "d-late.1",
+        "contamination": [],
+        "cost_usd": 0.0,
+        "counted": false,
+        "format": 1,
+        "outcome": "not_run",
+        "reason": "--max-usd 1.00 reached (spent 1.20)",
+        "task_digest": "dig4"
+      }
+    ],
+    "step": "eval run: per-task cap, R9, --max-usd",
+    "warm": {
+      "a-cap": {
+        "lock_sha256": null,
+        "warmed": false
+      },
+      "b-pass": {
+        "lock_sha256": null,
+        "warmed": false
+      },
+      "c-reads-live": {
+        "lock_sha256": null,
+        "warmed": false
+      }
+    }
+  },
+  {
+    "crashed": [
+      {
+        "attempt_id": "b-pass.1",
+        "dir": "b-pass.1.crashed-1",
+        "spend_usd": 0.3
+      }
+    ],
+    "ledger": [
+      "started",
+      "finished",
+      "started",
+      "resumed",
+      "finished"
+    ],
+    "resumes": 1,
+    "rows_before_resume": [
+      "a-cap.1"
+    ],
+    "same_results": true,
+    "step": "crash mid-build of b-pass, then --resume"
+  }
+]

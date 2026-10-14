@@ -62,6 +62,27 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         help="the set directory (default: ./evals)",
     )  # fmt: skip
     # end P3 Task 2
+    # P3 Task 5: eval run (spends agent quota: needs --yes)
+    rn = cmds.add_parser("run", help="run the set's delivery tasks (spends quota)")
+    rn.add_argument(
+        "--set", dest="set_path", type=Path, default=DEFAULT_SET,
+        help="the set directory (default: ./evals)",
+    )  # fmt: skip
+    rn.add_argument("--split", choices=["dev", "held_out", "all"], default="dev")
+    rn.add_argument("--tasks", nargs="+", help="only these task ids")
+    rn.add_argument("--repeat", type=int, default=1, help="attempts per task")
+    rn.add_argument("--parallel", type=int, default=1)
+    rn.add_argument(
+        "--max-usd", dest="max_usd", type=float, default=20.0,
+        help="stop starting attempts once this much is spent (default 20.00)",
+    )  # fmt: skip
+    rn.add_argument(
+        "--exclusive", action="store_true",
+        help="refuse while the live daemon has active runs",
+    )  # fmt: skip
+    rn.add_argument("--yes", action="store_true", help="spend the quota")
+    rn.add_argument("--resume", metavar="RUN", help="finish a run that stopped")
+    # end P3 Task 5
     for p in cmds.choices.values():
         add_config_argument(p)
 
@@ -79,6 +100,8 @@ def run(args: argparse.Namespace, config: Config) -> int:
     if args.eval_command == "accept":
         return _accept(args)
     # end P3 Task 2
+    if args.eval_command == "run":  # P3 Task 5
+        return _run(args, config)
     return 2
 
 
@@ -189,3 +212,27 @@ def _accept(args: argparse.Namespace) -> int:
 
 
 # end P3 Task 2
+
+
+# P3 Task 5
+def _run(args: argparse.Namespace, config: Config) -> int:
+    from switchboard.evals import runner
+
+    opts = runner.RunOptions(
+        set_path=args.set_path, split=args.split, tasks=args.tasks,
+        repeat=args.repeat, parallel=args.parallel, max_usd=args.max_usd,
+        exclusive=args.exclusive, yes=args.yes, resume=args.resume,
+    )  # fmt: skip
+    b = runner.default_boundaries(config)
+    try:
+        return runner.run_eval(
+            config, opts, eval_dir(config), b, sys.stdout, sys.stderr
+        )
+    except KeyboardInterrupt:
+        print(
+            "interrupted: finish it with eval run --resume RUN --yes", file=sys.stderr
+        )
+        return 130
+
+
+# end P3 Task 5
