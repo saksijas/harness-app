@@ -87,6 +87,7 @@ _JQS = frozenset(
 
 _S = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 _Q = r"[A-Za-z0-9%._~-]+"
+_STATUS_RE = re.compile(r"HTTP ([1-5][0-9]{2})\b")
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _SINCE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9:]+)$")
 _ALLOWED = (
@@ -147,6 +148,8 @@ async def _run(auth: GitHubAuth, args: list[str], runner: Runner):
         return res
     err = classify_gh_failure(res.code, res.err)
     err.code = res.code  # type: ignore[union-attr]  # 127: gh never started
+    m = _STATUS_RE.search(res.err)
+    err.status = int(m.group(1)) if m else None  # type: ignore[union-attr]
     raise err
 
 
@@ -335,8 +338,9 @@ class IssuesApi:
 
     async def create_comment(self, slug: str, number: int, body: str) -> GhComment:
         """POST one comment. A timeout or a junk answer means the comment may
-        exist: Uncertain, as is a plain failure; rate limit, auth, not-found and
-        gh not starting (127) are certain failures."""
+        exist: Uncertain, as is a plain failure with a 5xx or no status. A 4xx
+        refusal, rate limit, auth, not-found and gh not starting (127) are
+        certain failures."""
         slug, n = _slug(slug), _num(number)
         fd, name = tempfile.mkstemp(prefix="sb-issue-comment-", suffix=".json")
         try:
@@ -351,10 +355,13 @@ class IssuesApi:
                 return _comment(_one(res.out), slug)
             except ReadError as exc:
                 # a plain failure (5xx, dropped connection) may follow a created
-                # comment; only exit 127 (gh never started) is certainly unposted
+                # comment; exit 127 (gh never started) and a 4xx status (a
+                # definite refusal: 400, 422, a plain 403) are certainly unposted
+                status = getattr(exc, "status", None)
+                refused = status is not None and 400 <= status < 500
                 spawned = getattr(exc, "code", None) != 127
                 if exc.kind in ("timeout", "junk") or (
-                    exc.kind == "failed" and spawned
+                    exc.kind == "failed" and spawned and not refused
                 ):
                     raise Uncertain(exc.kind, "comment outcome unknown") from None
                 raise

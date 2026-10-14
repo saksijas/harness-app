@@ -364,13 +364,29 @@ def test_create_comment_lost_or_junk_answer_is_uncertain(res):
     [
         CmdResult(1, "", "HTTP 502: Bad Gateway"),
         CmdResult(1, "", f"connection reset {CANARY}"),
+        CmdResult(1, "", ""),
     ],
 )
-def test_create_comment_plain_failure_is_uncertain(res):
+def test_create_comment_5xx_or_no_status_is_uncertain(res):
     api, _ = api_for(res)
     with pytest.raises(a.Uncertain) as e:
         run(api.create_comment(SLUG, 7, "hello"))
     assert CANARY not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        f"HTTP 422: Validation Failed {CANARY}",
+        "HTTP 400: Bad Request",
+        "HTTP 403: Resource not accessible by integration",
+    ],
+)
+def test_create_comment_4xx_refusal_is_certain(stderr):
+    api, _ = api_for(CmdResult(1, "", stderr))
+    with pytest.raises(ReadError) as e:
+        run(api.create_comment(SLUG, 7, "x"))
+    assert e.value.kind == "failed" and CANARY not in str(e.value)
 
 
 def test_create_comment_certain_failures_stay_typed():
@@ -459,6 +475,21 @@ def test_argv_outside_the_allowlist_raises_before_running(argv):
 
     with pytest.raises(ValueError):
         run(a._run(AUTH, argv, runner))
+
+
+def test_post_input_must_be_the_temp_file_shape():
+    base = ["api", "--method", "POST", f"repos/{SLUG}/issues/7/comments"]
+    a.check_issues_argv(
+        [*base, "--input", "/var/tmp/sb-issue-comment-ab_1.json", "--jq", GOOD_JQ]
+    )
+    for path in (
+        "/etc/passwd",
+        "/tmp/x",
+        "sb-issue-comment-1.json",
+        "/tmp/sb-issue-comment-1.sh",
+    ):
+        with pytest.raises(ValueError):
+            a.check_issues_argv([*base, "--input", path, "--jq", GOOD_JQ])
 
 
 def test_the_prwatch_allowlist_is_not_loosened():
@@ -623,8 +654,9 @@ def test_fake_serves_reads_and_one_post(fake):
 def test_fake_forbids_the_post_unless_issues_write(fake):
     api, load, put = fake
     put(issues_write=False)
-    with pytest.raises(a.Uncertain):
+    with pytest.raises(ReadError) as e:
         run(api().create_comment(SLUG, 7, "x"))
+    assert e.value.kind == "failed"
     assert load()["forbidden"] and len(load()["issues"][f"{SLUG}#7"]["comments"]) == 1
 
 

@@ -774,6 +774,11 @@ def main(argv: list[str]) -> int:
             state.setdefault("forbidden", []).append(argv)
             save(state)
             print(f"fake gh: forbidden in this world: {argv[:2]}", file=sys.stderr)
+            # P2b Task 2: a denied comment POST answers like GitHub's 403
+            if p2b_post(argv) is not None:
+                msg = "HTTP 403: Resource not accessible by integration"
+                print(msg, file=sys.stderr)
+            # end P2b Task 2
             return 1
         # end M4b Task 4
         if cmd == ["api", "user"]:
