@@ -275,6 +275,15 @@ def foreign_or_ours(core: Core, wf: records.Workflow, remote: str) -> str:
                 f"for candidate c{seq}; the new candidate does not descend from "
                 "it and Switchboard never force-pushes"
             )
+    # P2 Task 6: a fix delivery continues a PR's branch; a head it did not
+    # push means someone pushed to the PR while the fix was building.
+    if wf.branch != f"sb/{wf.task_id}":
+        return (
+            f"someone pushed to the PR branch {wf.branch} while the fix was "
+            f"building: it is at {remote[:12]}, which Switchboard did not push; "
+            "nothing was force-pushed"
+        )
+    # end P2 Task 6
     return (
         f"the remote branch {wf.branch} is at {remote[:12]}, which Switchboard did "
         "not push; nothing was force-pushed"

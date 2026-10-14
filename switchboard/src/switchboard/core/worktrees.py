@@ -922,7 +922,21 @@ def _existing_branch_at(repo: RepoConfig, branch: str, start_sha: str) -> None:
     old value; no commit is lost). Anything else (local commits the PR head
     lacks) is refused, never reset."""
     ref = f"refs/heads/{branch}"
+    listed = _quiet(repo, "worktree", "list", "--porcelain")
+    held = [
+        block.splitlines()[0].removeprefix("worktree ")
+        for block in listed.split("\n\n")
+        if f"branch {ref}" in block.splitlines()
+    ]
+    if held:
+        raise WorktreeError(
+            f"the branch {branch} is still checked out in {held[0]} (the original "
+            "delivery's worktree?); close that task or remove the worktree, then "
+            "retry"
+        )
     local = _quiet(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    if not _HEX40.fullmatch(local):
+        raise WorktreeError(f"could not read the local branch {branch}: {local!r}")
     if local == start_sha:
         return
     if _quiet(repo, "merge-base", local, start_sha) != local:

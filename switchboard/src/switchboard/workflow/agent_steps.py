@@ -330,7 +330,7 @@ class AgentSteps:
             # end M4R Task 9
             if found is not None:
                 return found.id, Path(found.path)
-            sha = self._start_sha(view)
+            sha = self._checkout_sha(view)  # P2 Task 6 (was _start_sha)
             git_config = await self._guard(repo)  # M4S Task 13
             path = await asyncio.to_thread(
                 _fresh_detached,
@@ -342,7 +342,7 @@ class AgentSteps:
             )
             return self._register(task.id, "plan", path, sha, None), path
         if step.kind == "build":
-            sha = self._start_sha(view)
+            sha = self._checkout_sha(view)  # P2 Task 6 (was _start_sha)
             git_config = await self._guard(repo)  # M4S Task 13
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at,
@@ -418,6 +418,16 @@ class AgentSteps:
         if view.workflow.start_sha is None:
             raise InvariantBroken(f"workflow {view.workflow.id} has no start SHA")
         return view.workflow.start_sha
+
+    # P2 Task 6: where checkouts start. A fix delivery's is the PR head;
+    # `start_sha` stays the trusted base the guards and repo instructions use.
+    def _checkout_sha(self, view: WorkflowView) -> str:
+        self._start_sha(view)  # the same invariant
+        sha = records.checkout_sha(self.core, view.workflow)
+        assert sha is not None
+        return sha
+
+    # end P2 Task 6
 
     def _register(
         self, task_id: str, kind: str, path: Path, sha: str, cand: str | None
@@ -796,7 +806,10 @@ class AgentSteps:
         diff = None
         if step.kind == "build":
             diff = await asyncio.to_thread(
-                checkpoint.capture_diff, self.repo(view), path, self._start_sha(view)
+                checkpoint.capture_diff,
+                self.repo(view),
+                path,
+                self._checkout_sha(view),  # P2 Task 6 (was _start_sha)
             )
         wrapped = self._restart_composed(view, step, composed, diff=diff)
         facts = stalls.restart_of(step) or {}

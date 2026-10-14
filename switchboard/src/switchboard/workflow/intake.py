@@ -700,20 +700,26 @@ async def admit_delivery(
     start: bool,
     message_id: str | None = None,
     # P2 Task 6: a fix delivery continues an existing branch (`sb/<original
-    # task>`) from a pinned commit (the PR head Core fetched and checked)
-    # instead of `sb/<task>` from the target branch. Both or neither.
+    # task>`): its checkouts start at `checkout_sha` (the PR head Core fetched
+    # and checked), while `start_sha`, the trusted base every guard compares
+    # with, stays the original delivery's (a target-branch commit). All three
+    # or none; `base_ref` (the PR's base) replaces the repo's default.
     branch: str | None = None,
     start_sha: str | None = None,
+    checkout_sha: str | None = None,
+    base_ref: str | None = None,
     # end P2 Task 6
 ) -> Admitted:
     """Check, then write the task, its draft workflow and its brief in one
     transaction; with `start`, start it. Raises AdmissionRefused before any
     write; a start refused afterwards returns the draft with the error."""
     # P2 Task 6
-    if (branch is None) != (start_sha is None):
-        raise ValueError("branch and start_sha go together")
-    if start_sha is not None and not gitops.HEX40.fullmatch(start_sha):
-        raise ValueError(f"start_sha must be 40 hex characters, got {start_sha!r}")
+    pinned = (branch, start_sha, checkout_sha)
+    if any(v is None for v in pinned) and any(v is not None for v in pinned):
+        raise ValueError("branch, start_sha and checkout_sha go together")
+    for sha in (start_sha, checkout_sha):
+        if sha is not None and not gitops.HEX40.fullmatch(sha):
+            raise ValueError(f"not a 40-hex SHA: {sha!r}")
     # end P2 Task 6
     adm = await check_admission(engine, brief.repo, personas)
     core = engine.core
@@ -742,14 +748,16 @@ async def admit_delivery(
             personas=adm.personas,
             cycle_cap=adm.cycle_cap,
             branch=branch or f"sb/{task_id}",  # P2 Task 6: branch
-            base_ref=adm.base_ref,
+            base_ref=base_ref or adm.base_ref,  # P2 Task 6: base_ref
             repo_slug=adm.slug,
         )
-        # P2 Task 6: the draft carries its pinned start; start_delivery uses it.
-        if start_sha is not None:
+        # P2 Task 6: the draft carries its pinned trusted base (start_delivery
+        # uses it) and, apart from it, where its checkouts start.
+        if start_sha is not None and checkout_sha is not None:
             core.conn.execute(
                 "UPDATE workflows SET start_sha = ? WHERE id = ?", (start_sha, wf_id)
             )
+            records.set_checkout_sha_tx(core, task_id, checkout_sha)
         # end P2 Task 6
         core.conn.execute(
             "INSERT INTO task_sources (task_id, source, external_ref, brief_json,"
@@ -851,7 +859,7 @@ async def start_delivery(
             wf.id,
             by=by,
             via=via,
-            # P2 Task 6: a fix delivery's draft pinned its start (the PR head).
+            # P2 Task 6: a fix delivery's draft pinned its trusted base.
             start_sha=wf.start_sha or fetched.target_sha,
             message_id=message_id,
             # M5 Task 3

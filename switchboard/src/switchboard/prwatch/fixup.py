@@ -17,7 +17,15 @@ Refusals (`FixupRefused.reason`):
 - `pr_not_open`: the watch is stopped or the PR is not known to be open;
 - `fixup_running`: a fix delivery of this watch is not finished yet;
 - `nothing_to_fix`: no selected comment and the checks have not failed;
-- `head_moved`: the remote branch is not at the watched head (or is gone).
+- `head_moved`: the remote branch is not at the watched head (or is gone);
+- `base_changed`: the PR's base is not the branch the original delivery
+  targeted (publication lists the PR by its base: it would open a second one).
+
+Trust (ruling R7): the fix delivery's checkouts start at the PR head, but its
+`workflows.start_sha`, the base every guard (worktree hooks, repo
+instructions) compares with, is the original delivery's start, a commit of
+the target branch. A hook or CLAUDE.md committed to the PR branch is
+therefore a difference the operator is asked about, never a trusted base.
 """
 
 import asyncio
@@ -40,6 +48,7 @@ Reason = Literal[
     "head_moved",
     "nothing_to_fix",
     "fixup_running",
+    "base_changed",
 ]
 # kv: the item keys a fix delivery was sent, `[[kind, gh_id], ...]` (Task 7).
 FIXUP_KV = "pr_watch.fixup."
@@ -161,17 +170,18 @@ def review_text(items: list[_Item], failed: list[str] | None, cap: int) -> str:
         names = ", ".join(failed) if failed else "(names not known)"
         tail.append(_flat(f"Failing checks: {names}")[: cap // 4])
     cap -= sum(len(t) + 1 for t in tail)
+    texts = [_line(it) for it in _threads(items)]
+    if sum(len(t) + 1 for t in texts) - 1 > cap:
+        # Cut: the "N more" line counts inside the budget too.
+        cap -= len(MORE.format(n=len(texts))) + 1
     lines: list[str] = []
     used = 0
-    ordered = _threads(items)
-    for n, it in enumerate(ordered):
-        text = _line(it)
+    for n, text in enumerate(texts):
         if used + len(text) > cap:
             if not lines:  # the first alone is too long: keep its start
-                lines.append(text[:cap])
+                lines.append(text[: max(cap, 0)])
                 n += 1
-            left = len(ordered) - n
-            if left:
+            if left := len(texts) - n:
                 lines.append(MORE.format(n=left))
             break
         lines.append(text)
@@ -216,8 +226,8 @@ async def start_fixup(
 ) -> str:
     """Admit and start a fix delivery for the watch; returns its task id.
     Raises FixupRefused (nothing written), or intake.AdmissionRefused (from
-    admission; when the start itself is refused the draft stays, like any
-    delivery, and blocks another fixup until it is cancelled)."""
+    admission; when the start itself is refused, the draft is cancelled and
+    its kv row dropped first)."""
     if watch_id in _starting:
         raise FixupRefused("fixup_running", "a fix delivery is being started")
     _starting.add(watch_id)
@@ -245,6 +255,7 @@ async def _start(
     if (
         orig is None
         or orig.kind != "deliver"
+        or orig.start_sha is None
         or orig.repo_slug.lower() != watch.slug.lower()
         or (watch.head_ref is not None and watch.head_ref != orig.branch)
     ):
@@ -255,6 +266,11 @@ async def _start(
         raise FixupRefused(
             "pr_not_open",
             f"PR #{watch.number} is {(watch.pr_state or 'not known').lower()}",
+        )
+    if watch.base_ref is not None and watch.base_ref != orig.base_ref:
+        raise FixupRefused(
+            "base_changed",
+            f"PR #{watch.number} now targets {watch.base_ref}, not {orig.base_ref}",
         )
     if (other := _running(core, watch_id)) is not None:
         raise FixupRefused("fixup_running", f"fix delivery {other} is not finished")
@@ -305,7 +321,9 @@ async def _start(
         via=via,
         start=False,
         branch=orig.branch,
-        start_sha=watch.head_sha,
+        start_sha=orig.start_sha,  # the trusted base (ruling R7)
+        checkout_sha=watch.head_sha,
+        base_ref=orig.base_ref,
     )
     task_id = got.task.id
     sent = [[it.kind, it.gh_id] for it in items]
@@ -323,5 +341,12 @@ async def _start(
             checks_failed=failed is not None,
             head_sha=watch.head_sha,
         )
-    await intake.start_delivery(engine, task_id, by="operator", via=via)
+    try:
+        await intake.start_delivery(engine, task_id, by="operator", via=via)
+    except intake.AdmissionRefused:
+        # Nothing ran: cancel the draft and forget what it was sent, so the
+        # next Send to builder is not refused as `fixup_running` forever.
+        await engine.manager.close_task(task_id, "cancelled")
+        core.set_kv(FIXUP_KV + task_id, None)
+        raise
     return task_id

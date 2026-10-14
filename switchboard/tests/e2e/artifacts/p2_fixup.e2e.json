@@ -27,12 +27,13 @@
     "continues_the_pr": [
       {
         "branch": "sb/t1",
-        "build_worktree_head": "sha1",
+        "build_worktree_head": "sha2",
+        "checkout_sha": "sha2",
         "create_calls": 1,
         "fix_task": "t2",
         "original_task": "t1",
-        "pr_head_after": "sha2",
-        "pr_head_before": "sha1",
+        "pr_head_after": "sha3",
+        "pr_head_before": "sha2",
         "pr_receipt_adopted": true,
         "prs": [
           [
@@ -41,10 +42,10 @@
             "sb-bot"
           ]
         ],
-        "push_refspec": "sha2:refs/heads/sb/t1",
+        "push_refspec": "sha3:refs/heads/sb/t1",
         "remote_reflog": [
-          "sha2",
-          "sha1"
+          "sha3",
+          "sha2"
         ],
         "sent_items": "[[\"review_comment\", 101], [\"review_comment\", 102]]",
         "start_sha": "sha1",
@@ -58,6 +59,25 @@
         ]
       }
     ],
+    "hooks_not_trusted": [
+      {
+        "build_step": "failed",
+        "checkout": "sha2",
+        "fix_task": "t1",
+        "question": {
+          "actions": [
+            "restore_hooks",
+            "allow",
+            "manual",
+            "cancel"
+          ],
+          "error_kind": "hook_config"
+        },
+        "sessions_opened": 0,
+        "step": "a hook on the PR branch is a difference from the trusted base",
+        "trusted_base": "sha1"
+      }
+    ],
     "refusals": [
       {
         "refusals": {
@@ -65,11 +85,17 @@
           "manual": "not_delivery",
           "merged": "pr_not_open",
           "nothing": "nothing_to_fix",
+          "retargeted": "base_changed",
           "second": "fixup_running"
         },
-        "running_fix": "t1",
+        "refused_draft": [
+          "t1",
+          "cancelled"
+        ],
+        "running_fix": "t2",
+        "start_refused": "could not fetch origin/main: fatal: unable to access the remote",
         "step": "refusals",
-        "tasks_added": 1
+        "tasks_added": 2
       }
     ],
     "refuses_when_branch_moved": [
@@ -89,7 +115,7 @@
             "manual",
             "cancel"
           ],
-          "detail": "the remote branch sb/t2 is at f8bb006e351a, which Switchboard did not push; nothing was force-pushed",
+          "detail": "someone pushed to the PR branch sb/t2 while the fix was building: it is at f8bb006e351a, which Switchboard did not push; nothing was force-pushed",
           "error_kind": "push_refused"
         },
         "remote_branch": "sha2",
