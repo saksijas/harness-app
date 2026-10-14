@@ -132,7 +132,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Phase 2: the PR loop
 
-**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010, the Phase 2b plan (to write).**
+**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010: [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built).**
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
@@ -150,7 +150,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 - **Token on the host.** The gh token stays on the host and agents never hold it, as today.
 - **Reuse.** M4L's poller, outbox and E2E patterns. Also reuse Symphony's two-read adapter contract (`fetch_issues_by_states`, `fetch_issues_by_ids`) and refresh running tasks with full snapshots, not only a state string (`SPEC.md:1186-1228`) (S, inside this item).
 
-**Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md) · Phase 2b plan (to write).
+**Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md) · [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built).
 
 ---
 
