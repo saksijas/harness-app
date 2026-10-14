@@ -125,6 +125,26 @@ describe("Tasks (P2e Task 5)", () => {
     );
   });
 
+  // fix round 1: a failed shelf action is said, not swallowed
+  it("a failed pin, snooze or wake shows an error toast", async () => {
+    mockMatchMedia(true);
+    renderApp(<App />, {
+      route: "/tasks", taskRows: rows,
+      routes: {
+        ...shelf,
+        "POST /api/task-list/t_build/unpin": () => json({ detail: "The server is busy." }, 503),
+        "POST /api/task-list/t_build/snooze": () => json({ detail: "Snooze refused." }, 422),
+      },
+    });
+    await screen.findByText("Search filters");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Search filters" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
+    expect(await screen.findByText("The server is busy.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Search filters" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Snooze 1 hour" }));
+    expect(await screen.findByText("Snooze refused.")).toBeInTheDocument();
+  });
+
   it("a swipe left snoozes with Undo; a swipe right takes the primary action", async () => {
     mockMatchMedia(true);
     const { calls, router } = renderApp(<App />, { route: "/tasks", taskRows: rows, routes: shelf });

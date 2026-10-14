@@ -11,7 +11,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, closeTaskPath, postKeepalive, unwrap } from "../api/client";
-import { keys, useTaskList, useTaskShelf } from "../api/queries";
+import { keys, useTaskList, useTaskShelf, type ShelfVerb } from "../api/queries";
 import type { Task, TaskRowData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
 import { EmptyState } from "../components/EmptyState";
@@ -24,9 +24,11 @@ import type { MenuItem } from "../components/RowMenu";
 import { ListSkeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/TaskRow";
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys";
+import { toast } from "sonner";
+import { plainError } from "../lib/plainError";
 import { flushPendingUndo, withUndo } from "../lib/undo";
 
-const TASKS_KEYS: HotkeyInfo = { scope: "agents", labels: { "/": "Search tasks" } };
+const TASKS_KEYS: HotkeyInfo = { scope: "tasks", labels: { "/": "Search tasks" } };
 
 const SECTIONS: { id: TaskRowData["section"]; label: string }[] = [
   { id: "needs_you", label: "Needs you" },
@@ -82,21 +84,24 @@ export function Tasks() {
     onSettled: refresh,
   });
 
+  // fix round 1: a shelf action that fails says so (it was swallowed)
+  const failed = (error: unknown) => void toast.error(plainError(error));
+  const act = (taskId: string, verb: ShelfVerb) => void shelf.act(taskId, verb).catch(failed);
   const snooze = (task: Task, choice: Choice) =>
     void shelf.snooze(task.id, snoozeChoices()[choice]).then(
       (out) =>
         withUndo(
           `Snoozed until ${until(new Date(out.until))}`,
           () => undefined,
-          () => shelf.act(task.id, "wake"),
+          () => shelf.act(task.id, "wake").catch(failed),
         ),
-      () => undefined,
+      failed,
     );
 
   const markDone = (task: Task) => {
     if (CLOSED.has(task.status)) {
       // A delivery closes its task when the PR opens: Done settles it here.
-      withUndo("Moved to Done", () => shelf.act(task.id, "done"), () => shelf.act(task.id, "undone"));
+      withUndo("Moved to Done", () => shelf.act(task.id, "done"), () => shelf.act(task.id, "undone").catch(failed));
       return;
     }
     withUndo(
@@ -115,16 +120,16 @@ export function Tasks() {
   const menuOf = (row: TaskRowData): MenuItem[] | undefined => {
     const t = row.task;
     const pin: MenuItem = row.pinned
-      ? { label: "Unpin", onSelect: () => void shelf.act(t.id, "unpin") }
-      : { label: "Pin", onSelect: () => void shelf.act(t.id, "pin") };
+      ? { label: "Unpin", onSelect: () => act(t.id, "unpin") }
+      : { label: "Pin", onSelect: () => act(t.id, "pin") };
     const done: MenuItem = { label: "Done", onSelect: () => markDone(t) };
     if (row.section === "done") return undefined;
     if (row.section === "snoozed") {
-      return [{ label: "Wake", onSelect: () => void shelf.act(t.id, "wake") }, pin, done];
+      return [{ label: "Wake", onSelect: () => act(t.id, "wake") }, pin, done];
     }
     return [
       pin,
-      { label: "Move to top", onSelect: () => void shelf.act(t.id, "top") },
+      { label: "Move to top", onSelect: () => act(t.id, "top") },
       ...SNOOZES.map((s) => ({ label: s.label, onSelect: () => snooze(t, s.choice) })),
       done,
     ];

@@ -39,6 +39,15 @@ describe("AppShell (repolish Task 4)", () => {
     expect(router.location.pathname).toBe("/");
     expect(router.location.search).toBe("?filter=x");
   });
+  // fix round 1: /agents keeps its other query and its hash
+  it("/agents keeps the query and hash on its way to Tasks", async () => {
+    const { router } = renderApp(<App />, { route: "/agents?x=1#y" });
+    await screen.findByRole("navigation", { name: "Main" });
+    await waitFor(() => expect(router.location.pathname).toBe("/tasks"));
+    expect(new URLSearchParams(router.location.search).get("x")).toBe("1");
+    expect(new URLSearchParams(router.location.search).get("view")).toBe("moving");
+    expect(router.location.hash).toBe("#y");
+  });
   it("Chat lives at /chat", async () => {
     const { router } = renderApp(<App />, { route: "/chat" });
     const chat = await screen.findByRole("link", { name: /Chat/ });

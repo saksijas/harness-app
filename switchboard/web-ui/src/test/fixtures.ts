@@ -502,6 +502,7 @@ export function taskRow(overrides: Partial<TaskRowData> = {}): TaskRowData {
 export function home(overrides: Partial<Home> = {}, items: HomeItem[] = []): Home {
   return {
     needs_you: items.filter((i) => i.section === "needs_you"),
+    needs_you_tasks: [],
     moving: [],
     ready: [],
     review: items.filter((i) => i.section !== "needs_you"),

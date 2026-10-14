@@ -11,7 +11,7 @@ import { useIsDesktop } from "../components/AppShell";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
 import { CrewPanel } from "../components/CrewRow";
 import { EmptyState } from "../components/EmptyState";
-import { ClearedList, InboxRow, useInboxRows } from "../components/InboxList";
+import { ClearedList, InboxRow, NeedsYouCard, useInboxRows } from "../components/InboxList";
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
 import { useNewTask } from "../components/NewTaskSheet";
@@ -42,6 +42,7 @@ export function Home() {
   const [showCleared, setShowCleared] = useState(false);
   const data = home.data;
   const needs = data?.needs_you ?? [];
+  const needsTasks = data?.needs_you_tasks ?? []; // fix round 1: e.g. a PR's failing checks
   const review = data?.review ?? [];
   const rows = useInboxRows([...needs, ...review], desktop);
   const movingCount = data?.counts.moving ?? 0;
@@ -71,9 +72,9 @@ export function Home() {
         <div className="home-sections" aria-busy={home.isFetching || undefined}>
           <section aria-label="Needs you" className="home-section">
             <h2>
-              Needs you{count(needs.length)}
+              Needs you{count(data.counts.needs_you)}
             </h2>
-            {needs.length === 0 && linearWaiting === 0 ? (
+            {needs.length === 0 && needsTasks.length === 0 && linearWaiting === 0 ? (
               <EmptyState
                 title="Nothing needs you."
                 body={
@@ -88,11 +89,23 @@ export function Home() {
                 }
               />
             ) : (
-              <ul className="inbox-list">
-                {needs.map((item) => (
-                  <InboxRow key={item.key} {...rows.rowProps(item)} />
-                ))}
-              </ul>
+              <>
+                {/* P2e Task 5 fix round 1 (R2): each item is a DecisionCard */}
+                {needs.length > 0 && (
+                  <ul className="inbox-list decision-list">
+                    {needs.map((item) => (
+                      <NeedsYouCard key={item.key} {...rows.rowProps(item)} />
+                    ))}
+                  </ul>
+                )}
+                {needsTasks.length > 0 && (
+                  <ul className="task-list">
+                    {needsTasks.map((task) => (
+                      <TaskRow key={task.id} task={task} />
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
             <LinearIssues filter="needs_you" />
           </section>

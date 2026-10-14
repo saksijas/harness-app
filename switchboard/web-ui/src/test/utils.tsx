@@ -98,6 +98,7 @@ function Where() {
     <>
       <div data-testid="location">{location.pathname}</div>
       <div data-testid="search" hidden>{location.search}</div> {/* repolish Task 4 */}
+      <div data-testid="hash" hidden>{location.hash}</div> {/* P2e Task 5 */}
     </>
   );
 }
@@ -187,6 +188,7 @@ export function renderApp(
       return {
         pathname: rendered.getByTestId("location").textContent ?? "",
         search: rendered.getByTestId("search").textContent ?? "",
+        hash: rendered.getByTestId("hash").textContent ?? "", // P2e Task 5
       };
     },
   };

@@ -14,7 +14,7 @@ import { StageStepper } from "./StageStepper";
 import { StatusPill } from "./StatusPill";
 
 /** Where the accounts and their capacity are shown (Ruling R6). */
-export const ACCOUNTS_HREF = "/settings/agents";
+export const ACCOUNTS_HREF = "/settings/accounts"; // P2e Task 9 moved the accounts here
 
 export type Primary = { label: string; href: string; external: boolean };
 

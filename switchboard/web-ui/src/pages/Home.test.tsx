@@ -58,7 +58,9 @@ describe("Home (P2e Task 5)", () => {
     // 1. what needs me: one button each
     const needs = screen.getByRole("region", { name: "Needs you" });
     expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 1");
-    expect(within(needs).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/questions/q_gate");
+    // fix round 1 (R2): a DecisionCard with one primary button
+    expect(within(needs).getByRole("article", { name: "Question" })).toBeInTheDocument();
+    expect(within(needs).getByRole("button", { name: "Answer" })).toHaveClass("primary");
     // 2. what's moving: pill, stepper, sentence; all tasks link
     const moving = screen.getByRole("region", { name: "Moving" });
     const row = within(moving).getByText("Search filters").closest("li")!;
@@ -67,7 +69,7 @@ describe("Home (P2e Task 5)", () => {
     expect(within(moving).getByRole("link", { name: /All tasks/ })).toHaveAttribute("href", "/tasks?view=moving");
     // fail mode 4 (R6): waiting for an account says where to look
     const blocked = within(moving).getByText("Login bug").closest("li")!;
-    expect(within(blocked).getByRole("link", { name: "See accounts" })).toHaveAttribute("href", "/settings/agents");
+    expect(within(blocked).getByRole("link", { name: "See accounts" })).toHaveAttribute("href", "/settings/accounts");
     // 3. what's ready: the PR row
     const ready = screen.getByRole("region", { name: "Ready" });
     expect(within(ready).getByRole("link", { name: "Invoice CSV" })).toHaveAttribute("href", "/tasks/t_pr");
@@ -118,6 +120,26 @@ describe("Home (P2e Task 5)", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
+  // fix round 1: a task that needs you with no Inbox item (a PR's failing
+  // checks) is under Needs you too, counted, with its one action.
+  it("a task that needs you without an Inbox item is listed and counted", async () => {
+    mockMatchMedia(false);
+    const failing = {
+      ...tasks.delivered,
+      stage: { ...tasks.delivered.stage!, reason: "checks_failing" as const, states: { ...tasks.delivered.stage!.states, pr: "failed" as const } },
+    };
+    renderApp(<App />, {
+      route: "/", inboxItems: [gate],
+      home: { ...full, ready: [], needs_you_tasks: [failing], counts: { ...full.counts, needs_you: 2 } },
+    });
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    await within(needs).findByText("Invoice CSV");
+    expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 2");
+    const row = within(needs).getByText("Invoice CSV").closest("li")!;
+    expect(row).toHaveTextContent("its checks are failing");
+    expect(within(row).getByRole("link", { name: "Open on GitHub" })).toBeInTheDocument();
+  });
+
   it("a PR link that is not https is shown as text", async () => {
     mockMatchMedia(false);
     renderApp(<App />, { route: "/", home: { ...full, ready: [{ task: tasks.delivered, pr: prLine({ url: "javascript:alert(1)" }) }] } });
@@ -126,14 +148,13 @@ describe("Home (P2e Task 5)", () => {
     expect(ready).toHaveTextContent("#412");
   });
 
-  it("snoozes a needs-you card from its menu", async () => {
+  it("snoozes a needs-you card from its button", async () => {
     mockMatchMedia(false);
     const { calls } = renderApp(<App />, {
       route: "/", inboxItems: [gate], home: full,
       routes: { [`POST /api/inbox/items/${encodeURIComponent("question:q_gate")}/snooze`]: () => json({ until: "2026-10-01T13:00:00+00:00" }) },
     });
     const row = (await screen.findByText("A plan is ready for your approval")).closest("li")!;
-    await userEvent.click(within(row).getByText("More actions"));
     await userEvent.click(within(row).getByRole("button", { name: "Snooze 1 hour" }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/snooze"))).toBe(true),

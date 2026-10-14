@@ -61,7 +61,10 @@ describe("Inbox page (repolish Task 15)", () => {
     await within(main).findByText("Builder wants to run a command");
     const regions = within(main).getAllByRole("region");
     expect(regions.map((r) => r.getAttribute("aria-label"))).toEqual(["Needs you", "Moving", "Ready", "Capacity"]); // P2e Task 5: Home
-    expect(screen.getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/questions/q_1");
+    // P2e Task 5 fix round 1 (R2): a needs-you item is a DecisionCard whose primary button opens it
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(within(needs).getByRole("article", { name: "Approval request" })).toBeInTheDocument();
+    expect(within(needs).getByRole("button", { name: "Answer" })).toHaveClass("primary");
     expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute("href", "/tasks/t_1");
     // The title opens the item too (a row without a primary button still opens).
     expect(screen.getByRole("link", { name: "Builder is paused until its usage limit resets" })).toHaveAttribute("href", "/runs/r_1");
@@ -75,7 +78,8 @@ describe("Inbox page (repolish Task 15)", () => {
     const row = (await screen.findByText("Builder has a question")).closest("li")!;
     expect(row).toHaveAttribute("data-key", "question:q_1");
     expect(row).toHaveTextContent(/Fix the README · (just now|\d+ min ago|\d+ h ago|\d+ [A-Z][a-z]+|[A-Z][a-z]{2})/);
-    expect(row.querySelector(".inbox-avatar")).toHaveTextContent("B");
+    // P2e Task 5 fix round 1: the DecisionCard's avatar carries the role initial
+    expect(row.querySelector(".action-avatar")).toHaveAttribute("data-initial", "B");
     expect(row.textContent).not.toMatch(/\b(r|t|q|wf)_[0-9a-f]+/); // repolish Task 7 (C29)
   });
 
@@ -155,20 +159,15 @@ describe("Inbox page (repolish Task 15)", () => {
   });
 
   // fix round 1: a menu opened by a swipe or a tap closes like any popup
-  it("the ⋯ menu closes on Escape and on a click outside it", async () => {
-    renderApp(<App />, { route: "/", inboxItems: [question] });
+  // P2e Task 5 fix round 1: the needs-you card has its snoozes as buttons (no menu)
+  it("a needs-you card offers the primary, Snooze 1 hour and the later snoozes; no Clear", async () => {
+    const { router } = renderApp(<App />, { route: "/", inboxItems: [question] });
     const row = (await screen.findByText("Builder has a question")).closest("li")!;
-    const menu = row.querySelector("details")!;
-    await userEvent.click(within(row).getByText("More actions"));
-    expect(menu).toHaveAttribute("open");
-    await userEvent.keyboard("{Escape}");
-    expect(menu).not.toHaveAttribute("open");
-    await userEvent.click(within(row).getByText("More actions"));
-    expect(menu).toHaveAttribute("open");
-    await userEvent.click(within(row).getByRole("button", { name: "Snooze 1 hour" }).closest(".inbox-menu-list")!);
-    expect(menu).toHaveAttribute("open"); // a click inside keeps it
-    await userEvent.click(screen.getByRole("heading", { level: 1, name: "Home" }));
-    expect(menu).not.toHaveAttribute("open");
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Answer", "Snooze 1 hour", "Snooze until this evening", "Snooze until tomorrow",
+    ]);
+    await userEvent.click(within(row).getByRole("button", { name: "Answer" }));
+    await waitFor(() => expect(router.location.pathname).toBe("/questions/q_1"));
   });
 
   it("E clears a delivery with Undo; U still undoes after the toast is gone", async () => {
@@ -224,18 +223,13 @@ describe("Inbox page (repolish Task 15)", () => {
     expect(screen.queryByText("Cleared")).toBeNull();
   });
 
-  it("the ⋯ menu has Open, three snoozes and Clear only when allowed", async () => {
+  it("a Ready row's ⋯ menu has three snoozes and Clear when allowed", async () => {
     const { calls } = renderApp(<App />, {
       route: "/",
       inboxItems: [question, delivery],
       routes: { [`POST /api/inbox/items/${enc("delivery:t_1")}/snooze`]: (body) => json({ key: "delivery:t_1", until: (body as { until: string }).until }) },
     });
-    const qRow = (await screen.findByText("Builder has a question")).closest("li")!;
-    await userEvent.click(within(qRow).getByText("More actions"));
-    expect(within(qRow).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/questions/q_1");
-    expect(within(qRow).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Snooze 1 hour", "Snooze until this evening", "Snooze until tomorrow",
-    ]);
+    await screen.findByText("Builder has a question");
     const dRow = screen.getByText("PR ready: Fix docs drift").closest("li")!;
     await userEvent.click(within(dRow).getByText("More actions"));
     expect(within(dRow).getByRole("button", { name: "Clear" })).toBeInTheDocument();
@@ -329,7 +323,7 @@ describe("Inbox page (repolish Task 15)", () => {
 
   // Ported from InboxGroups.test.tsx: every old group stays reachable.
   it("ported: questions, failures, finished runs, deliveries and stack reviews each link to their page", async () => {
-    renderApp(<App />, { route: "/", inboxItems: [
+    const { router } = renderApp(<App />, { route: "/", inboxItems: [
       item({ key: "approval:q_p", kind: "approval", title: "Builder wants to run a command", detail: "Needs a push", href: "/questions/q_p" }),
       item({ key: "stuck:q_f", kind: "stuck", title: "Builder stopped after an error", detail: "Broke the build", href: "/questions/q_f" }),
       item({ key: "stuck:r_x", kind: "stuck", title: "Reviewer stopped after an error", detail: "Crashed quietly", href: "/runs/r_x", primary: null }),
@@ -338,10 +332,19 @@ describe("Inbox page (repolish Task 15)", () => {
       item({ key: "finished:r_i", kind: "finished", section: "ready", title: "Builder finished its turn", detail: "Finished docs", href: "/runs/r_i", primary: "Review" }),
     ] });
     const needs = await screen.findByRole("region", { name: "Needs you" });
-    expect(within(needs).getByRole("link", { name: "Builder wants to run a command" })).toHaveAttribute("href", "/questions/q_p");
+    // P2e Task 5 fix round 1: needs-you items are DecisionCards; each opens its page
+    const opens = async (title: string, label: string, href: string) => {
+      const region = await screen.findByRole("region", { name: "Needs you" });
+      const card = (await within(region).findByRole("heading", { name: title })).closest("li")!;
+      await userEvent.click(within(card).getByRole("button", { name: label }));
+      await waitFor(() => expect(router.location.pathname).toBe(href));
+      await userEvent.click(screen.getByRole("link", { name: /^Home/ }));
+    };
     expect(needs).toHaveTextContent("Needs a push");
-    expect(within(needs).getByRole("link", { name: "Builder stopped after an error" })).toHaveAttribute("href", "/questions/q_f");
-    expect(within(needs).getByRole("link", { name: "Reviewer stopped after an error" })).toHaveAttribute("href", "/runs/r_x");
+    await opens("Builder wants to run a command", "Answer", "/questions/q_p");
+    await opens("Builder stopped after an error", "Answer", "/questions/q_f");
+    await opens("Reviewer stopped after an error", "Open", "/runs/r_x");
+    await screen.findByRole("region", { name: "Ready" });
     const ready = screen.getByRole("region", { name: "Ready" });
     expect(within(ready).getByRole("link", { name: "PR ready: Add logging" })).toHaveAttribute("href", "/tasks/t_3");
     // fix round 1: the PR's state is back on the row (the server's detail)
@@ -366,7 +369,7 @@ describe("Inbox page (repolish Task 15)", () => {
     items = [question];
     act(() => latestSource().emit(event({ id: 40, subject_type: "question", subject_id: "q_1", kind: "question.created", data: {} })));
     const needs = await screen.findByRole("region", { name: "Needs you" });
-    expect(await within(needs).findByRole("link", { name: "Builder has a question" })).toBeInTheDocument();
+    expect(await within(needs).findByRole("heading", { name: "Builder has a question" })).toBeInTheDocument();
   });
 
   it("ported: a snooze from another tab refreshes the list live", async () => {
