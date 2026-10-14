@@ -225,6 +225,11 @@ def main(argv: list[str] | None = None) -> int:
 
     backlog_module.add_parsers(sub)
     # end P1 Task 7
+    # P5a Task 2: improve bucket show|edit|sync (improve/bucket_cli.py).
+    from switchboard.improve import bucket_cli
+
+    bucket_cli.add_parsers(sub)
+    # end P5a Task 2
     # P1 Task 8: cache-ttl [--root DIR ...] [--json] (tools/cache_ttl.py).
     cache_ttl_cmd = sub.add_parser(
         "cache-ttl", help="what a 1h subagent prompt-cache TTL would save"
@@ -483,6 +488,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backlog":
         return backlog_module.run(args, config)
     # end P1 Task 7
+
+    # P5a Task 2
+    if args.command == "improve":
+        return bucket_cli.run(args, config)
+    # end P5a Task 2
 
     # P1 Task 8
     if args.command == "cache-ttl":

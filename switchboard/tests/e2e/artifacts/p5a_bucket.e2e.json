@@ -1,0 +1,54 @@
+[
+  {
+    "prompts": [
+      "Fix the flaky login test",
+      "Tidy the readme",
+      "Add dark mode \ud83c\udf19 to the settings page"
+    ],
+    "refused": [
+      "line 11 (xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026): longer than 500 characters; shorten it",
+      "line 12 (Use a missing repo): unknown repo nope",
+      "line 13 (Ask a ghost): unknown persona ghost"
+    ],
+    "repos": [
+      "app",
+      "app",
+      "app"
+    ],
+    "step": "1 odd content: three items, three refusals, file untouched"
+  },
+  {
+    "items": 3,
+    "step": "2 idempotent across syncs and restart",
+    "unchanged": 3
+  },
+  {
+    "left": [
+      "Fix the flaky login test",
+      "Add dark mode \ud83c\udf19 to the settings page"
+    ],
+    "removed": 1,
+    "step": "3 ticked waiting line removes its item; removed running line leaves its task"
+  },
+  {
+    "changed": [
+      "- [ ] Fix the flaky login test"
+    ],
+    "step": "4 tick on finish rewrites only that line, keeps the edit",
+    "ticked": true
+  },
+  {
+    "added": 1,
+    "oversize_status": 422,
+    "refused": [
+      "line 10 (xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026): longer than 500 characters; shorten it",
+      "line 11 (Use a missing repo): unknown repo nope",
+      "line 12 (Ask a ghost): unknown persona ghost"
+    ],
+    "step": "5 API get/put writes the file then syncs"
+  },
+  {
+    "step": "6 CLI show and sync",
+    "sync_out": "added 1, unchanged 3, removed 0, refused 3"
+  }
+]

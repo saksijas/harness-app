@@ -1,0 +1,59 @@
+"""`switchboard improve bucket show|edit|sync` (P5a Task 2)."""
+
+import argparse
+import os
+import shlex
+import subprocess
+import sys
+
+from switchboard.config import Config, add_config_argument
+from switchboard.core.service import Core
+from switchboard.core.store import connect
+from switchboard.improve import bucket
+
+
+def add_parsers(sub: argparse._SubParsersAction) -> None:
+    top = sub.add_parser("improve", help="the self-improvement helpers")
+    cmds = top.add_subparsers(dest="improve_command", required=True)
+    b = cmds.add_parser("bucket", help="the operator's markdown bucket list")
+    bc = b.add_subparsers(dest="bucket_command", required=True)
+    for name, text in (
+        ("show", "print the bucket list file"),
+        ("edit", "open the file in $EDITOR, then sync it"),
+        ("sync", "make the open lines backlog items"),
+    ):
+        add_config_argument(bc.add_parser(name, help=text))
+
+
+def _sync(config: Config) -> int:
+    db_path = config.settings.db_path
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    core = Core(connect(db_path))
+    try:
+        res = bucket.sync(core, config, bucket.bucket_path(config))
+    finally:
+        core.conn.close()
+    print(
+        f"added {len(res.added)}, unchanged {res.unchanged}, "
+        f"removed {len(res.removed)}, refused {len(res.refused)}"
+    )
+    for note in res.refused:
+        print(f"refused: {note}", file=sys.stderr)
+    return 0
+
+
+def run(args: argparse.Namespace, config: Config) -> int:
+    path = bucket.bucket_path(config)
+    cmd = args.bucket_command
+    if cmd == "show":
+        text = bucket.read(path)
+        print(text if text else f"(empty: {path})", end="" if text else "\n")
+        return 0
+    if cmd == "edit":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        editor = shlex.split(os.environ.get("EDITOR") or "vi")
+        if subprocess.run([*editor, str(path)]).returncode != 0:
+            print("error: the editor failed; nothing was synced", file=sys.stderr)
+            return 2
+    return _sync(config)
