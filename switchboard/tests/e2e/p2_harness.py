@@ -24,7 +24,12 @@ from pathlib import Path
 from typing import Any
 
 from switchboard.core.github import github_auth, run_cmd  # P2 Task 3
-from switchboard.prwatch import gh_reads, poller  # P2 Task 3
+from switchboard.prwatch import (  # P2 Task 3
+    gh_reads,
+    judge,  # P2 Task 7
+    poller,
+)
+from tests.e2e import m4_harness  # P2 Task 7
 from tests.e2e.m4_harness import Agents, Clock, admit_to_review  # P2 Task 3
 from tests.e2e.m4r_harness import M4RWorld
 
@@ -55,8 +60,10 @@ class FakeJudge:
         self.answers: list[str] = []
         self.calls: list[tuple[str, str]] = []
 
-    def script(self, *answers: str) -> None:
-        self.answers.extend(answers)
+    def script(self, *answers: str | BaseException) -> None:  # P2 Task 7
+        """Answers in order; an exception instance is raised instead (P2
+        Task 7: a timeout, no usable account)."""
+        self.answers.extend(answers)  # type: ignore[arg-type]
 
     async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str:
         self.calls.append((prompt, model))
@@ -65,7 +72,12 @@ class FakeJudge:
                 f"FakeJudge has no scripted answer (call {len(self.calls)}, "
                 f"model {model}): script one with world.judge.script(...)"
             )
-        return self.answers.pop(0)
+        answer = self.answers.pop(0)
+        # P2 Task 7
+        if isinstance(answer, BaseException):
+            raise answer
+        # end P2 Task 7
+        return answer
 
 
 class P2World(M4RWorld):
@@ -75,6 +87,58 @@ class P2World(M4RWorld):
         # P2 Task 3
         monkeypatch.setattr(gh_reads, "datetime", _world_datetime(self.clock))
         # end P2 Task 3
+
+    # P2 Task 7
+    def start(self) -> Any:
+        """The daemon with `self.judge` at the judge's model boundary."""
+        real = m4_harness.build
+
+        def build(*args: Any, **kwargs: Any) -> Any:
+            return real(*args, **kwargs, judge_client=self.judge)
+
+        m4_harness.build = build  # type: ignore[assignment]
+        try:
+            return super().start()
+        finally:
+            m4_harness.build = real  # type: ignore[assignment]
+
+    def judge_next(self) -> str:
+        """One `run_next` of the judge at the world's time, through the
+        daemon's settings and `self.judge`; its outcome."""
+        return self.call(
+            judge.run_next,
+            self.core,
+            self.judge,
+            self.config.settings.pr_watch,
+            now=self.clock(),
+        )
+
+    def judgements(self) -> list[dict]:
+        rows = self.call(
+            lambda: self.core.conn.execute(
+                "SELECT id, watch_id, head_sha, item_keys_json, state, error"
+                " FROM pr_watch_judgements ORDER BY id"
+            ).fetchall()
+        )
+        return [dict(r) for r in rows]
+
+    def verdicts(self, watch_id: str) -> dict[int, list]:
+        """gh_id -> [verdict, verdict_head, verdict_note] of the root review
+        comments."""
+        rows = self.call(
+            lambda: self.core.conn.execute(
+                "SELECT gh_id, verdict, verdict_head, verdict_note"
+                " FROM pr_watch_items WHERE watch_id = ? AND kind = 'review_comment'"
+                " AND in_reply_to IS NULL ORDER BY gh_id",
+                (watch_id,),
+            ).fetchall()
+        )
+        return {
+            r["gh_id"]: [r["verdict"], r["verdict_head"], r["verdict_note"]]
+            for r in rows
+        }
+
+    # end P2 Task 7
 
     # P2 Task 3
     def poll(self) -> list[str]:
