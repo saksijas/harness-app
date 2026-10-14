@@ -803,6 +803,34 @@ class PushConfig(BaseModel):
         return subject
 
 
+# P2 Task 2: the PR watcher (sb/prwatch). All defaults per the Phase 2a plan.
+class PrWatchSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    auto_watch_deliveries: bool = True
+    poll_seconds: int = Field(default=300, ge=60, le=3600)
+    backoff_minutes: tuple[int, ...] = (5, 10, 20, 40)
+    max_consecutive_errors: int = 5
+    checks_grace_minutes: int = 10
+    deadline_days: int = 14
+    body_cap_chars: int = 4000
+    brief_cap_chars: int = 30000
+    judge_enabled: bool = True
+    judge_model: str = "claude-haiku-5-5"
+    judge_timeout_minutes: int = 30
+    judge_diff_max_lines: int = 200
+    delta_enabled: bool = False
+    delta_max_per_day: int = 5
+    delta_min_new_lines: int = 20
+    delta_quiet_minutes: int = 30
+    delta_fix_margin_lines: int = 12
+    merge_next_enabled: bool = True
+
+
+# end P2 Task 2
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -812,6 +840,7 @@ class Settings(BaseModel):
     # `port_range` (inclusive); its commands see the first as SB_PORT_BASE.
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
+    pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":

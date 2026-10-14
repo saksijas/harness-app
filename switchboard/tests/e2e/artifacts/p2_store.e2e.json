@@ -1,0 +1,115 @@
+[
+  {
+    "new": [
+      true,
+      false
+    ],
+    "rows": 1,
+    "same_id": true,
+    "step": "1 started twice: one live watch"
+  },
+  {
+    "row": {
+      "base_ref": null,
+      "checks": "unknown",
+      "checks_json": "[]",
+      "created_at": "2026-10-05T09:00:00+00:00",
+      "deadline_at": "2026-10-19T09:00:00+00:00",
+      "errors": 0,
+      "head_ref": null,
+      "head_seen_at": null,
+      "head_sha": null,
+      "id": "pw1",
+      "last_error": null,
+      "last_poll_at": null,
+      "next_poll_at": "2026-10-05T09:00:00+00:00",
+      "number": 7,
+      "origin": "manual",
+      "pr_state": null,
+      "slug": "o/app",
+      "state": "watching",
+      "stop_reason": null,
+      "task_id": null,
+      "updated_at": "2026-10-05T09:00:00+00:00",
+      "url": "https://github.com/o/app/pull/7"
+    },
+    "step": "2 after restart the row is still there"
+  },
+  {
+    "rows": [
+      {
+        "base_ref": null,
+        "checks": "unknown",
+        "checks_json": "[]",
+        "created_at": "2026-10-05T09:00:00+00:00",
+        "deadline_at": "2026-10-19T09:00:00+00:00",
+        "errors": 0,
+        "head_ref": null,
+        "head_seen_at": null,
+        "head_sha": null,
+        "id": "pw1",
+        "last_error": null,
+        "last_poll_at": null,
+        "next_poll_at": "2026-10-05T09:00:00+00:00",
+        "number": 7,
+        "origin": "manual",
+        "pr_state": null,
+        "slug": "o/app",
+        "state": "stopped",
+        "stop_reason": "operator",
+        "task_id": null,
+        "updated_at": "2026-10-05T09:00:00+00:00",
+        "url": "https://github.com/o/app/pull/7"
+      },
+      {
+        "base_ref": null,
+        "checks": "unknown",
+        "checks_json": "[]",
+        "created_at": "2026-10-05T09:00:00+00:00",
+        "deadline_at": "2026-10-19T09:00:00+00:00",
+        "errors": 0,
+        "head_ref": null,
+        "head_seen_at": null,
+        "head_sha": null,
+        "id": "pw2",
+        "last_error": null,
+        "last_poll_at": null,
+        "next_poll_at": "2026-10-05T09:00:00+00:00",
+        "number": 7,
+        "origin": "manual",
+        "pr_state": null,
+        "slug": "o/app",
+        "state": "watching",
+        "stop_reason": null,
+        "task_id": null,
+        "updated_at": "2026-10-05T09:00:00+00:00",
+        "url": "https://github.com/o/app/pull/7"
+      }
+    ],
+    "step": "3 stopped then started again: a new id"
+  },
+  {
+    "events": [
+      {
+        "data": "{\"number\": 7, \"origin\": \"manual\", \"slug\": \"o/app\", \"task_id\": null}",
+        "kind": "pr_watch.started",
+        "watch": "pw1"
+      },
+      {
+        "data": "{\"reason\": \"operator\"}",
+        "kind": "pr_watch.stopped",
+        "watch": "pw1"
+      },
+      {
+        "data": "{\"number\": 7, \"origin\": \"manual\", \"slug\": \"o/app\", \"task_id\": null}",
+        "kind": "pr_watch.started",
+        "watch": "pw2"
+      }
+    ],
+    "step": "4 events"
+  },
+  {
+    "field": "poll_seconds",
+    "step": "5 bad config names the field"
+  }
+]
