@@ -72,6 +72,11 @@ class RunSpec:
     # with `delivery.codex_routine_tool` on (plan review I7; RunManager._spec).
     routine_tool: bool = False
     # end M4 Task 13a
+    # P2c Task 2: the `request_agent` worker tool on the same server (Claude)
+    # or as a Codex dynamic tool: plan and build step runs and plain task runs
+    # of a task with no parent, while `helpers.enabled` (RunManager._spec).
+    helper_tool: bool = False
+    # end P2c Task 2
     # M4S Task 5: the Claude tool profile from the persona snapshot
     # (runtimes/tool_profiles); () = the capability's profile.
     tools: tuple[str, ...] = ()
@@ -138,6 +143,12 @@ class RuntimeCallbacks(Protocol):
     ) -> None: ...
 
     # end M4 Task 13a
+
+    # P2c Task 2: a `request_agent` call; the text the worker is told (Core
+    # decides; the call blocks while the run is `waiting` on the helper).
+    async def request_agent(self, run_id: str, kind: str, brief: str) -> str: ...
+
+    # end P2c Task 2
     # M4R Task 1: tool open/close and usage (spec §2.3). Both never raise.
     # `tool_use` stays as it is (M4's timeline); `tool_state` carries the
     # runtime's own tool id (Claude ToolUseBlock.id, Codex item id), and a

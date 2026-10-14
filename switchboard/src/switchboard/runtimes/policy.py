@@ -14,6 +14,9 @@ from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
 # tests/test_routine.py) so the policy never imports the Claude SDK.
 WORKER_TOOL_ID = "mcp__switchboard_worker__ask_orchestrator"
 # end M4 Task 13a
+# P2c Task 2: runtimes/worker_tools.HELPER_TOOL_ID, spelled out the same way.
+HELPER_TOOL_ID = "mcp__switchboard_worker__request_agent"
+# end P2c Task 2
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -413,7 +416,9 @@ def _skills_changed(cwd: Path) -> bool:
 REQUEST_KINDS = ("bash", "edit_in_worktree", "read", "other_tool", "bash_read")
 GRANT_ALLOWED = "grant:"  # Decision.reason prefix of a grant's allow
 BASH_TOOLS = frozenset({"Bash", "BashOutput", "KillShell"})
-NEVER_GRANTED = frozenset({"Skill", "AskUserQuestion", WORKER_TOOL_ID, *WEB_TOOLS})
+NEVER_GRANTED = frozenset(
+    {"Skill", "AskUserQuestion", WORKER_TOOL_ID, HELPER_TOOL_ID, *WEB_TOOLS}  # P2c T2
+)
 ASK_UNSANDBOXED = (
     "no permission grant covers this command: it would run outside the Claude"
     " Bash sandbox (sandbox off, an excluded command, or an escape flag)"
@@ -551,6 +556,7 @@ def decide(
     *,
     allow_git: bool = True,
     worker_tool: bool = False,  # M4 Task 13a
+    helper_tool: bool = False,  # P2c Task 2
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
 ) -> Decision:
@@ -561,6 +567,8 @@ def decide(
     repo's real config (see core.worktrees.readonly_git_env), so no `git`
     command is auto-allowed. `worker_tool=True`: the run was given
     Switchboard's own `ask_orchestrator` server (RunSpec.routine_tool).
+    `helper_tool=True` (P2c Task 2): it was given `request_agent` on that
+    server (RunSpec.helper_tool).
     `granted` (yolo mode): the run's permission grants, asked with the
     request kind of an `ask` (`request_kind`); a grant id turns it into an
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
@@ -570,6 +578,7 @@ def decide(
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,
         allow_git=allow_git, worker_tool=worker_tool,
+        helper_tool=helper_tool,  # P2c Task 2
     )  # fmt: skip
     if granted is None or d.kind != "ask":
         return d
@@ -595,6 +604,7 @@ def _decide(
     *,
     allow_git: bool,
     worker_tool: bool,
+    helper_tool: bool = False,  # P2c Task 2
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
@@ -612,6 +622,11 @@ def _decide(
     if tool_name == WORKER_TOOL_ID and worker_tool:
         return Decision("allow")
     # end M4 Task 13a
+    # P2c Task 2: `request_agent` only asks Core (which decides); the same
+    # rule: allowed only when Switchboard served it, never a repo server's.
+    if tool_name == HELPER_TOOL_ID and helper_tool:
+        return Decision("allow")
+    # end P2c Task 2
     if tool_name == "Skill":
         skill = tool_input.get("skill") if isinstance(tool_input, dict) else None
         ok = isinstance(skill, str) and SKILL_NAME.fullmatch(skill) is not None
