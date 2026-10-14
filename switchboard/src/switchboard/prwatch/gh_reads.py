@@ -241,10 +241,12 @@ def classify_checks(
     if read.kind == "none":
         return "none"
     judged = read.required or read.all
+    if not judged:
+        return "none"  # nothing to judge is never "passed"
     buckets = {c.bucket for c in judged}
     if buckets & {"fail", "cancel"}:
         return "failed"
-    if "pending" in buckets:
+    if "pending" in buckets or read.kind == "pending":
         return "pending"
     return "passed"
 
@@ -264,7 +266,7 @@ def check_argv(args: list[str]) -> None:
 
 
 def _slug(slug: str) -> str:
-    if not SLUG_RE.match(slug):
+    if not SLUG_RE.match(slug) or any(p.strip(".") == "" for p in slug.split("/")):
         raise ValueError("bad repository slug")
     return slug
 

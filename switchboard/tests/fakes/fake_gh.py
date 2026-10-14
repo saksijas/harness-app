@@ -452,12 +452,14 @@ def p2_checks(state: dict, argv: list[str]) -> int:
         return 1
     checks = row.get("checks")
     if not isinstance(checks, dict):
-        print("no checks reported on the 'branch' branch", file=sys.stderr)
+        branch = row.get("headRefName")
+        print(f"no checks reported on the '{branch}' branch", file=sys.stderr)
         return 1
     want = "required" if "--required" in argv else "all"
     rows = checks.get(want, [])
     if want == "required" and not rows:
-        print("no required checks reported on the 'branch' branch", file=sys.stderr)
+        branch = row.get("headRefName")
+        print(f"no checks reported on the '{branch}' branch", file=sys.stderr)
         return 1
     print(json.dumps(rows))
     buckets = {c["bucket"] for c in rows}

@@ -179,6 +179,8 @@ def test_page_two_failure_raises_and_returns_nothing():
 
 def test_classify_checks_table():
     assert g.classify_checks(read("none", [], [])) == "none"
+    assert g.classify_checks(read("read", [], [])) == "none"
+    assert g.classify_checks(read("pending", [], [check("a", "pass")])) == "pending"
     assert (
         g.classify_checks(
             read("read", [], [check("a", "pass"), check("b", "skipping")])
@@ -275,8 +277,9 @@ def test_allowlist_refuses_anything_else():
     ):
         with pytest.raises(ValueError):
             g.check_argv(bad)
-    with pytest.raises(ValueError):
-        run(g.pr_state(AUTH, "o/r; rm", 1, runner=r))
+    for slug in ("o/r; rm", "../..", "./..", "o/..", "../r"):
+        with pytest.raises(ValueError):
+            run(g.pr_state(AUTH, slug, 1, runner=r))
     with pytest.raises(ValueError):
         run(g.compare(AUTH, "o/r", "-x", "main", runner=r))
     assert calls == []
