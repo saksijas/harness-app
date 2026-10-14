@@ -625,6 +625,40 @@ class ExfilScanConfig(BaseModel):
 # end M4S Task 20
 
 
+# P3 Task 2: how `switchboard eval harvest` runs a repo's tests over the
+# hidden test files of a merged PR (argv; the files' repo-root paths are
+# appended to `test_runner`). `setup` runs first, offline, at each commit
+# (an offline dependency install); its failure rejects the PR as
+# `offline_install_failed`.
+class EvalHarvestConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    test_runner: list[str] = Field(min_length=1, max_length=64)
+    setup: list[list[str]] = Field(default_factory=list, max_length=10)
+    timeout_seconds: int = Field(default=600, ge=1, le=7200)
+
+    @field_validator("test_runner")
+    @classmethod
+    def _runner(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("setup")
+    @classmethod
+    def _setup(cls, v: list[list[str]]) -> list[list[str]]:
+        for argv in v:
+            if not argv or len(argv) > 64:
+                raise ValueError("each setup command is an argv of 1..64 words")
+            if any(not w or len(w) > 1000 or "\0" in w for w in argv):
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+
+# end P3 Task 2
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -663,6 +697,9 @@ class RepoConfig(BaseModel):
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
     concurrency: Literal["parallel", "serial"] = "parallel"
     # end P1 Task 3
+    # P3 Task 2: `switchboard eval harvest` (None: the repo cannot be harvested)
+    eval_harvest: EvalHarvestConfig | None = None
+    # end P3 Task 2
 
     @field_validator("github")
     @classmethod

@@ -1,0 +1,20 @@
+[
+  {
+    "rows": [
+      "21 delivery: rejected: no_tests",
+      "21 review: kept",
+      "22 delivery: rejected: no_tests",
+      "22 review: kept",
+      "23 delivery: rejected: fails_at_merge",
+      "23 review: rejected: no_review_comments"
+    ],
+    "step": "1 rows"
+  },
+  {
+    "outcomes": {
+      "review_comment-30": "unknown",
+      "review_comment-31": "unknown"
+    },
+    "step": "2 outcomes"
+  }
+]

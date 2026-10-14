@@ -43,6 +43,25 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     oc.add_argument("--since", default="30d", help="how far back (30d, 12h, 2w)")
     oc.add_argument("--by", choices=["prompt"], default="prompt")
     # end P3 Task 8
+    # P3 Task 2: harvest candidates from merged PRs; accept them into the set
+    hv = cmds.add_parser("harvest", help="make candidate tasks from merged PRs")
+    hv.add_argument("--repo", required=True, help="the repo alias")
+    hv.add_argument("--since", default="180d", help="merged within (default 180d)")
+    hv.add_argument("--limit", type=int, default=60, help="PRs listed (default 60)")
+    hv.add_argument(
+        "--kinds", default="delivery,review", help="delivery,review (default both)"
+    )
+    hv.add_argument(
+        "--set", dest="set_path", type=Path, default=DEFAULT_SET,
+        help="the set directory (default: ./evals)",
+    )  # fmt: skip
+    ac = cmds.add_parser("accept", help="move harvested candidates into the set")
+    ac.add_argument("ids", nargs="+", help="candidate ids")
+    ac.add_argument(
+        "--set", dest="set_path", type=Path, default=DEFAULT_SET,
+        help="the set directory (default: ./evals)",
+    )  # fmt: skip
+    # end P3 Task 2
     for p in cmds.choices.values():
         add_config_argument(p)
 
@@ -54,6 +73,12 @@ def run(args: argparse.Namespace, config: Config) -> int:
         return _refreeze(args, config)
     if args.eval_command == "outcomes":  # P3 Task 8
         return _outcomes(args, config)
+    # P3 Task 2
+    if args.eval_command == "harvest":
+        return _harvest(args, config)
+    if args.eval_command == "accept":
+        return _accept(args)
+    # end P3 Task 2
     return 2
 
 
@@ -129,3 +154,38 @@ def _outcomes(args: argparse.Namespace, config: Config) -> int:
               f"{r['dismissed']:>9} {r['total']:>6}")  # fmt: skip
     return 0
 # end P3 Task 8
+# P3 Task 2
+def _harvest(args: argparse.Namespace, config: Config) -> int:
+    from switchboard.evals import harvest
+
+    try:
+        since = harvest.parse_since(args.since)
+        kinds = tuple(k.strip() for k in args.kinds.split(",") if k.strip())
+        if not kinds or any(k not in harvest.KINDS for k in kinds):
+            raise ValueError("--kinds is a comma list of delivery, review")
+        if not 1 <= args.limit <= 1000:
+            raise ValueError("--limit must be 1..1000")
+        report = harvest.run_harvest(
+            config, args.repo, set_path=args.set_path, eval_dir=eval_dir(config),
+            since=since, limit=args.limit, kinds=kinds,
+        )  # fmt: skip
+    except (ValueError, harvest.HarvestError) as exc:
+        return _refuse(str(exc))
+    rejected = len(report.rows) - len(report.kept)
+    print(f"harvest: {len(report.kept)} candidates, {rejected} rejected; see "
+          f"{report.candidates_dir / harvest.REPORT_MD}")  # fmt: skip
+    return 0
+
+
+def _accept(args: argparse.Namespace) -> int:
+    from switchboard.evals import harvest
+
+    try:
+        moved = harvest.accept(args.set_path, args.ids)
+    except harvest.AcceptError as exc:
+        return _refuse(str(exc))
+    print(f"accepted: {', '.join(moved)}")
+    return 0
+
+
+# end P3 Task 2
