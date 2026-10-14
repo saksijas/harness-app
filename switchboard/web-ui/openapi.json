@@ -1110,6 +1110,9 @@
             "title": "Mode",
             "type": "string"
           },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
           "note": {
             "anyOf": [
               {
@@ -1188,6 +1191,9 @@
             "title": "Short Title",
             "type": "string"
           },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1224,6 +1230,8 @@
           "created_at",
           "mode",
           "persona_id",
+          "stage",
+          "next_action",
           "short_title"
         ],
         "title": "CreatedTaskOut",
@@ -3551,6 +3559,37 @@
           "repo"
         ],
         "title": "NewTask",
+        "type": "object"
+      },
+      "NextActionOut": {
+        "properties": {
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "approve_plan",
+              "answer",
+              "open_run",
+              "open_pr",
+              "retry",
+              "none"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "href"
+        ],
+        "title": "NextActionOut",
         "type": "object"
       },
       "NoticeOut": {
@@ -6869,6 +6908,109 @@
         "title": "StackSnapshotSummaryOut",
         "type": "object"
       },
+      "StageOut": {
+        "description": "`delivery`: plan, build, check, review, pr. `manual`: the one stage of\nthe task's mode, `current` None. `stack`: `pr:<number>` per PR, then\n`stack`. `states` keeps that order. `round`/`round_cap`: a delivery's\ncorrection cycles used and its cap (None otherwise). `reason`: why the\ntask is where it is, one word the dashboard turns into its status and\nsentence (web/lib/status.ts).",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "kind": {
+            "enum": [
+              "delivery",
+              "manual",
+              "stack"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "draft",
+              "queued",
+              "capacity",
+              "waiting",
+              "plan_gate",
+              "question",
+              "cap",
+              "budget",
+              "stalled",
+              "error",
+              "planning",
+              "building",
+              "fixing_checks",
+              "fixing_review",
+              "checking",
+              "reviewing",
+              "publishing",
+              "running",
+              "idle",
+              "watching",
+              "pr_open",
+              "checks_failing",
+              "reviewed",
+              "merged",
+              "closed",
+              "done",
+              "manual",
+              "cancelled"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round"
+          },
+          "round_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Cap"
+          },
+          "states": {
+            "additionalProperties": {
+              "enum": [
+                "done",
+                "current",
+                "waiting",
+                "failed",
+                "skipped"
+              ],
+              "type": "string"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "current",
+          "states",
+          "reason"
+        ],
+        "title": "StageOut",
+        "type": "object"
+      },
       "StallOut": {
         "properties": {
           "cause": {
@@ -7249,6 +7391,9 @@
             "title": "Mode",
             "type": "string"
           },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
           "origin": {
             "anyOf": [
               {
@@ -7334,6 +7479,9 @@
             ],
             "title": "Stack Review Id"
           },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -7370,6 +7518,8 @@
           "created_at",
           "mode",
           "persona_id",
+          "stage",
+          "next_action",
           "runs",
           "events",
           "short_title"
@@ -7467,6 +7617,9 @@
             "title": "Mode",
             "type": "string"
           },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
           "origin": {
             "anyOf": [
               {
@@ -7524,6 +7677,9 @@
             "title": "Short Title",
             "type": "string"
           },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -7560,6 +7716,8 @@
           "created_at",
           "mode",
           "persona_id",
+          "stage",
+          "next_action",
           "short_title"
         ],
         "title": "TaskOut",

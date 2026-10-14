@@ -297,7 +297,7 @@ function RunView({ runId }: { runId: string }) {
             repo <code>{task.data?.repo ?? "—"}</code>
           </p>
           <p className="muted small">
-            run <code>{r.id}</code> · <span className={`badge status-${r.status}`}>{r.status}</span>
+            run <code>{r.id}</code> · <span className="badge">{r.status}</span> {/* P2e Task 3: raw, in Details */}
           </p>
           <p className="muted small" aria-label="Worker">
             {r.runtime} · {r.account} · {r.role} · branch <code>{r.branch ?? "—"}</code>

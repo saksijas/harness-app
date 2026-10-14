@@ -49,7 +49,7 @@
     ],
     "step": "4 build #1 -> candidate c1 -> validation \u2713 -> review r1 starts",
     "validation": [
-      "succeeded",
+      "Done",
       "\u2713 1/1",
       "evidence dig1:12"
     ]
@@ -145,7 +145,7 @@
     "current": [
       "finished"
     ],
-    "delivery": "Delivery delivered",
+    "delivery": "Delivery \nReady to review",
     "pr": {
       "badges": [
         "ready for review"

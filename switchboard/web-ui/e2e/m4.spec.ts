@@ -277,7 +277,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
     step: "5 review r1 asks for corrections (two packets); correction build starts",
     after_finish: afterR1,
     cycle: await page.getByText(/^cycle \d+ of \d+/).innerText(),
-    r1_badge: await r1.locator(".badge").first().innerText(),
+    r1_badge: await r1.locator(".status-pill").first().innerText(), // P2e Task 3: the step state is a StatusPill
     r1_summary: await r1.evaluate((li) =>
       Array.from(li.querySelectorAll(":scope > p:not(.small)")).map((p) => (p as HTMLElement).innerText),
     ),

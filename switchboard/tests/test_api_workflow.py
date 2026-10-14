@@ -326,6 +326,7 @@ async def test_manual_task_detail_has_null_delivery(api, world):
         "created_at", "mode", "persona_id", "runs", "events", "delivery",
         "short_title",  # repolish Task 3
         "origin",  # repolish Task 24
+        "stage", "next_action",  # P2e Task 3
     }  # fmt: skip
     assert d["events"] == world.core.events_for("task", t.id)
 

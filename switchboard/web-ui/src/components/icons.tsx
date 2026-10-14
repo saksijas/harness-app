@@ -100,7 +100,8 @@ export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
 export type IconName =
   | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause"
   | "chat" | "inbox" | "agents" | "settings" // repolish Task 4
-  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool"; // repolish Task 10
+  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool" // repolish Task 10
+  | "x"; // P2e Task 3
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -156,6 +157,14 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
           <path d="M9 6v12M15 6v12" />
         </Icon>
       );
+    // P2e Task 3: failed and cancelled
+    case "x":
+      return (
+        <Icon size={size}>
+          <path d="M7 7l10 10M17 7L7 17" />
+        </Icon>
+      );
+    // end P2e Task 3
     // repolish Task 4: the four tab icons
     case "chat":
       return (

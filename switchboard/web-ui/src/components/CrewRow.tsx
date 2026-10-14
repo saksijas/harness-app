@@ -4,8 +4,8 @@ import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useInboxItems, useOverview } from "../api/queries";
 import { isTyping, step } from "../lib/hotkeys";
-import { roleName, statusLabel, statusOf, statusOfTask, type Status } from "../lib/status";
-import { StatusRing } from "./StatusRing";
+import { pillOf, roleName, statusOf, statusOfTask, type Pill, type Status } from "../lib/status";
+import { StatusPill } from "./StatusPill"; // P2e Task 3
 
 export type CrewItem = {
   id: string;
@@ -13,10 +13,10 @@ export type CrewItem = {
   name: string;
   role: string | null;
   status: Status;
+  pill: Pill; // P2e Task 3: what the ring and the label show
   note: string;
   at: string;
   questionId?: string | null;
-  quietMinutes?: number;
 };
 
 const ORDER: Status[] = ["needs_you", "stuck", "working", "starting", "quiet", "waiting", "up_next"];
@@ -75,6 +75,7 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
       name: run.short_title || run.title || roleName(run.role), // repolish final fix (B-M5): never the id
       role: run.role,
       status: statusOf(run),
+      pill: pillOf(statusOf(run)), // P2e Task 3
       note: noteFor(statusOf(run), run, run.pending_question_id ? asks.get(run.pending_question_id) : null), // repolish C33
       at: run.last_activity_at,
       questionId: run.pending_question_id,
@@ -84,7 +85,8 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
       href: `/tasks/${task.id}`,
       name: task.short_title || task.title,
       role: null,
-      status: statusOfTask(task),
+      status: statusOfTask(task).key, // P2e Task 3
+      pill: statusOfTask(task), // P2e Task 3
       note: "Up next",
       at: task.created_at,
     })),
@@ -92,7 +94,7 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
   return { items: crewOrder(items), pending: overview.isPending, error: overview.isError ? overview.error.message : null };
 }
 
-const labelOf = (item: CrewItem) => `${item.name}, ${statusLabel(item.status, item.quietMinutes)}`;
+const labelOf = (item: CrewItem) => `${item.name}, ${item.pill.word}`; // P2e Task 3
 
 function Avatar({ item }: { item: CrewItem }) {
   const initial = (item.role ? roleName(item.role) : item.name).trim().charAt(0).toUpperCase() || "?";
@@ -100,7 +102,7 @@ function Avatar({ item }: { item: CrewItem }) {
     <span className="crew-avatar" data-role={item.role ?? "task"} aria-hidden="true">
       <span className="crew-initial">{initial}</span>
       <span className="crew-ring">
-        <StatusRing status={item.status} quietMinutes={item.quietMinutes} showLabel={false} />
+        <StatusPill status={item.pill} showWord={false} />
       </span>
     </span>
   );
@@ -200,7 +202,7 @@ export function CrewPanel({ onCollapsedChange }: { onCollapsedChange?: (collapse
               {!collapsed && (
                 <span className="crew-text">
                   <span className="crew-name">{item.name}</span>
-                  <span className="crew-state">{statusLabel(item.status, item.quietMinutes)}</span>
+                  <span className="crew-state">{item.pill.word}</span>
                   <span className="crew-note">{item.note}</span>
                 </span>
               )}

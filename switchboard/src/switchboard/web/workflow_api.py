@@ -638,6 +638,8 @@ def workflow_router(manager: RunManager, engine: "DeliveryEngine | None") -> API
             await intake.start_delivery(engine, task.id, by="operator", via="api")
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, refusal(exc, task_id=task_id)) from exc
-        return TaskOut(**asdict(core.get_task(task_id)))
+        from switchboard.web.task_stage import task_out  # P2e Task 3
+
+        return TaskOut(**task_out(core, core.get_task(task_id)))  # P2e Task 3
 
     return router

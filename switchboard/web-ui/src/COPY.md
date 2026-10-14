@@ -26,6 +26,11 @@ Every visible string follows these rules. Statuses come from one vocabulary
 | `ready` | task delivered, PR open | Ready to review | success, eye |
 | `done` | run `done`/`stopped` with nothing to review, or PR merged/closed | Done | success, check |
 | `quiet` | run `running`, heartbeat `stale` | Quiet for {n} min | attention, dim, moon |
+| `failed` | a task whose step failed (`stage.reason` `error`), or its PR's checks fail (P2e Task 3) | Failed | danger, x |
+| `draft` | a task not started (P2e Task 3) | Draft | neutral, edit |
+| `cancelled` | a cancelled task, or a PR closed without merging (P2e Task 3) | Cancelled | neutral, x |
+
+**Tasks (P2e Task 3).** `statusOfTask(task)` reads `TaskOut.stage.reason` (sb/web/task_stage.py) and gives one pill in strict priority: needs you > stuck > failed > working > waiting (capacity, then Up next) > draft > ready > done > cancelled. `rollUp(pills)` picks the worst. `sentenceOfTask(task)` is the one status sentence ("Waiting for you to approve the plan.", "Builder is fixing review notes (round 2 of 3)."). `<StatusPill>` shows any of them; `<StageStepper>` shows the pipeline.
 
 A colour never carries a status alone: every ring has an icon, and the label is always text or `aria-label`.
 

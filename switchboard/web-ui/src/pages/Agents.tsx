@@ -7,10 +7,10 @@ import type { Overview as OverviewData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell"; // repolish Task 16
 import { QueueList, move as moveIds } from "../components/QueueList"; // repolish Task 16
 import { useNewTask } from "../components/NewTaskSheet"; // repolish final fix (B-M2)
-import { StatusRing } from "../components/StatusRing"; // repolish Task 5
+import { StatusPill } from "../components/StatusPill"; // repolish Task 5, P2e Task 3
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { runActivity, sortAgents } from "../lib/plainActivity"; // agents-panel
-import { roleName, statusLabel, statusOf, type Status } from "../lib/status"; // repolish Task 5, 16
+import { pillOf, roleName, statusLabel, statusOf, type Status } from "../lib/status"; // repolish Task 5, 16; P2e Task 3
 import type { ActiveRun } from "../api/types"; // repolish Task 5
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 
@@ -127,7 +127,7 @@ export function Agents() {
     return (
       <li key={run.id} className={ordered[index] === run ? "selected" : undefined}>
         <div className="row agent-row">
-          <StatusRing status={status} quietMinutes={run.minutes_since_output ?? undefined} showLabel={false} />
+          <StatusPill status={pillOf(status, run.minutes_since_output ?? undefined)} showWord={false} />
           <Link to={`/runs/${run.id}`} title={name}>
             {run.short_title || name}
           </Link>
@@ -205,7 +205,7 @@ export function Agents() {
               {doneToday.map((r) => (
                 <li key={r.id}>
                   <div className="row agent-row">
-                    <StatusRing status="done" showLabel={false} />
+                    <StatusPill status={pillOf("done")} showWord={false} />
                     <Link to={`/runs/${r.id}`} title={r.id}>
                       {roleName(r.role)}
                     </Link>

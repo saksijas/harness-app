@@ -17,7 +17,6 @@ Linear is called through the intake (httpx, awaited on the loop).
 """
 
 from collections.abc import Callable
-from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -42,6 +41,7 @@ from switchboard.web.models import (
     LinearStatusOut,
     RefusedStartOut,
 )
+from switchboard.web.task_stage import task_out  # P2e Task 3
 from switchboard.workflow.publication import _LINEAR_URL
 from switchboard.workflow.records import PublicationOp
 
@@ -254,7 +254,7 @@ def linear_router(manager: "RunManager", linear: LinearProvider | None) -> APIRo
     def created(adm: Any) -> CreatedTaskOut:
         reply = adm.refused_reply()
         return CreatedTaskOut(
-            **asdict(core.get_task(adm.task.id)),
+            **task_out(core, core.get_task(adm.task.id)),  # P2e Task 3
             note=adm.error,
             refused=RefusedStartOut(**reply) if reply else None,
         )

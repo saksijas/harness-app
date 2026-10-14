@@ -210,7 +210,11 @@ test("a failed start shows its reason in plain words, with the log under Details
   mockApi({
     "GET /api/tasks/t_1": () =>
       json({
-        ...task({ status: "failed" }),
+        ...task({
+          status: "failed",
+          // P2e Task 3: what sb/web/task_stage.py serves for a failed manual task
+          stage: { kind: "manual", current: null, states: { build: "failed" }, round: null, round_cap: null, reason: "error" },
+        }),
         runs: [],
         events: [
           { at: "2026-10-01T12:00:00+00:00", kind: "task.created", title: "Fix the README" },
@@ -221,7 +225,7 @@ test("a failed start shows its reason in plain words, with the log under Details
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   expect(await screen.findByText("Couldn't start this task: no account has room")).toBeInTheDocument();
   expect(visibleText(document.body)).not.toMatch(/task\.start_failed/);
-  expect(visibleText(document.body)).toMatch(/Stuck/);
+  expect(visibleText(document.body)).toMatch(/Failed/); // P2e Task 3: was "Stuck"
 });
 
 test("run rows tell retries apart by relative time, absolute time in the title", async () => {

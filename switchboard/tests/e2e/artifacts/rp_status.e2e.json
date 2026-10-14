@@ -37,6 +37,18 @@
       "Quiet for a while"
     ],
     [
+      "failed",
+      "Failed"
+    ],
+    [
+      "draft",
+      "Draft"
+    ],
+    [
+      "cancelled",
+      "Cancelled"
+    ],
+    [
       "quiet",
       "Quiet for 12 min"
     ],
