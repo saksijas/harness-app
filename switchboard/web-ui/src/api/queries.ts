@@ -695,3 +695,35 @@ export function useTaskShelf(): {
   };
 }
 // end P2e Task 5
+
+// P2c Task 7: helper agents. The list is part of the task (`TaskDetail.helpers`);
+// the brief and the result are text an agent wrote, fetched only when asked for.
+export const helperTextKey = (id: string) => ["helper-text", id] as const;
+
+export const useHelperText = (helperId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: helperTextKey(helperId),
+    queryFn: () =>
+      unwrap(api.GET("/api/helpers/{helper_id}/text", { params: { path: { helper_id: helperId } } })),
+    enabled,
+  });
+
+/** Start or dismiss an `implement` proposal (its draft task). Each rejects with
+ * the ApiError (a 409 says why in plain words); either way every view refetches. */
+export function useProposalAction(): {
+  start: (helperId: string) => Promise<unknown>;
+  dismiss: (helperId: string) => Promise<unknown>;
+} {
+  const client = useQueryClient();
+  const settle = <T,>(call: Promise<T>): Promise<T> =>
+    call.finally(() => {
+      for (const queryKey of [keys.inbox, keys.overview, keys.home, keys.taskList, keys.tasks])
+        void client.invalidateQueries({ queryKey });
+    });
+  const path = (helper_id: string) => ({ params: { path: { helper_id } } });
+  return {
+    start: (id) => settle(unwrap(api.POST("/api/helpers/{helper_id}/start", path(id)))),
+    dismiss: (id) => settle(unwrap(api.POST("/api/helpers/{helper_id}/dismiss", path(id)))),
+  };
+}
+// end P2c Task 7

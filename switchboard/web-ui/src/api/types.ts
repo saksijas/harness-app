@@ -120,6 +120,12 @@ export type PrWatch = Schemas["PrWatchOut"];
 export type PrWatchLine = Schemas["PrWatchLineOut"];
 // end P2 Task 4
 
+// P2c Task 7: helper agents on the task page
+export type HelperRow = Schemas["HelperOut"];
+export type HelperOf = Schemas["HelperOfOut"];
+export type HelperText = Schemas["HelperTextOut"];
+// end P2c Task 7
+
 // P2e Task 3: a task's pipeline stage and its one next action
 export type Stage = Schemas["StageOut"];
 export type NextAction = Schemas["NextActionOut"];
