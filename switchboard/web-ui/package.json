@@ -24,7 +24,8 @@
     "e2e:rp": "pnpm run build && playwright test -c playwright.rp.config.ts",
     "e2e:p1": "pnpm run build && playwright test -c playwright.p1.config.ts",
     "e2e:p2": "pnpm run build && playwright test -c playwright.p2.config.ts",
-    "e2e:p2e": "pnpm run build && playwright test -c playwright.p2e.config.ts"
+    "e2e:p2e": "pnpm run build && playwright test -c playwright.p2e.config.ts",
+    "e2e:p5a": "pnpm run build && playwright test -c playwright.p5a.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.23",

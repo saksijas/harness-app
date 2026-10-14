@@ -2014,6 +2014,102 @@
         "title": "FilesOut",
         "type": "object"
       },
+      "FindingOut": {
+        "properties": {
+          "confirm_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Text"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "est_minutes_saved": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Minutes Saved"
+          },
+          "est_usd_saved": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Usd Saved"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "needs_confirmation": {
+            "title": "Needs Confirmation",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "kind",
+          "title",
+          "summary",
+          "detail",
+          "est_usd_saved",
+          "est_minutes_saved",
+          "state",
+          "task_id",
+          "needs_confirmation",
+          "confirm_text"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
       "FixedOut": {
         "properties": {
           "task_id": {
@@ -2535,6 +2631,32 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HelperOut": {
+        "properties": {
+          "last_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "last_run"
+        ],
+        "title": "HelperOut",
+        "type": "object"
+      },
       "HomeCountsOut": {
         "properties": {
           "done": {
@@ -2788,6 +2910,39 @@
           "finished_at"
         ],
         "title": "HookRunOut",
+        "type": "object"
+      },
+      "ImproveOut": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "helpers": {
+            "items": {
+              "$ref": "#/components/schemas/HelperOut"
+            },
+            "title": "Helpers",
+            "type": "array"
+          },
+          "spend": {
+            "$ref": "#/components/schemas/SpendOut"
+          }
+        },
+        "required": [
+          "findings",
+          "spend",
+          "helpers",
+          "enabled"
+        ],
+        "title": "ImproveOut",
         "type": "object"
       },
       "InboxItemOut": {
@@ -6207,6 +6362,24 @@
         "title": "SnoozedOut",
         "type": "object"
       },
+      "SpendOut": {
+        "properties": {
+          "cap_usd": {
+            "title": "Cap Usd",
+            "type": "number"
+          },
+          "week_usd": {
+            "title": "Week Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "week_usd",
+          "cap_usd"
+        ],
+        "title": "SpendOut",
+        "type": "object"
+      },
       "StackCombinedOut": {
         "properties": {
           "findings": {
@@ -7362,6 +7535,30 @@
           "created_at"
         ],
         "title": "StallOut",
+        "type": "object"
+      },
+      "StartIn": {
+        "properties": {
+          "confirm_unmeasured": {
+            "default": false,
+            "title": "Confirm Unmeasured",
+            "type": "boolean"
+          }
+        },
+        "title": "StartIn",
+        "type": "object"
+      },
+      "StartOut": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "StartOut",
         "type": "object"
       },
       "StepOut": {
@@ -9583,6 +9780,52 @@
         "summary": "Home"
       }
     },
+    "/api/improve": {
+      "get": {
+        "operationId": "get_improve_api_improve_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImproveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Improve"
+      }
+    },
     "/api/improve/bucket": {
       "get": {
         "operationId": "get_bucket_api_improve_bucket_get",
@@ -9681,6 +9924,142 @@
           }
         },
         "summary": "Put Bucket"
+      }
+    },
+    "/api/improve/findings/{finding_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_finding_api_improve_findings__finding_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Dismiss Finding Api Improve Findings  Finding Id  Dismiss Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such idea"
+          },
+          "409": {
+            "description": "not dismissable now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Finding"
+      }
+    },
+    "/api/improve/findings/{finding_id}/start": {
+      "post": {
+        "operationId": "start_finding_api_improve_findings__finding_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StartIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such idea"
+          },
+          "409": {
+            "description": "not startable, or needs the second confirmation"
+          },
+          "422": {
+            "description": "admission refused: reason and fix"
+          }
+        },
+        "summary": "Start Finding"
       }
     },
     "/api/improve/paste": {
