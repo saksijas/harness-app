@@ -1,0 +1,106 @@
+{
+  "worlds": {
+    "off_by_default": [
+      {
+        "compares": [],
+        "reviews": [],
+        "step": "1 disabled: no compare call, no draft"
+      }
+    ],
+    "queues_one_draft": [
+      {
+        "compares": [],
+        "step": "1 first poll: the head is the baseline"
+      },
+      {
+        "reviews": [],
+        "step": "2 a push seen, 20 minutes on: nothing yet"
+      },
+      {
+        "compares": 1,
+        "events": [
+          {
+            "data": "{\"number\": 1, \"origin\": \"manual\", \"slug\": \"octo/app\", \"task_id\": null}",
+            "kind": "pr_watch.started",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"head_sha\": \"sha1\"}",
+            "kind": "pr_watch.head",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"head_sha\": \"sha2\"}",
+            "kind": "pr_watch.head",
+            "watch": "pw1"
+          },
+          {
+            "data": "{\"head_sha\": \"sha2\", \"lines\": 25, \"review\": \"sr1\"}",
+            "kind": "pr_watch.delta",
+            "watch": "pw1"
+          }
+        ],
+        "notices": [
+          "25 new line(s) landed on PR #1 (octo/app) after the last review. A draft stack review is waiting.\nhttps://github.com/octo/app/pull/1"
+        ],
+        "reviews": [
+          {
+            "created_by": "pr_watch",
+            "created_via": "delta",
+            "draft": 1,
+            "id": "sr",
+            "prs_json": "[{\"number\": 1, \"url\": \"https://github.com/octo/app/pull/1\"}]"
+          }
+        ],
+        "step": "3 31 minutes on: one draft and one notice"
+      },
+      {
+        "reviews": [
+          {
+            "created_by": "pr_watch",
+            "created_via": "delta",
+            "draft": 1,
+            "id": "sr",
+            "prs_json": "[{\"number\": 1, \"url\": \"https://github.com/octo/app/pull/1\"}]"
+          }
+        ],
+        "step": "4 polls again: still one draft, one notice"
+      },
+      {
+        "compares": 1,
+        "reviews": [
+          {
+            "created_by": "pr_watch",
+            "created_via": "delta",
+            "draft": 1,
+            "id": "sr",
+            "prs_json": "[{\"number\": 1, \"url\": \"https://github.com/octo/app/pull/1\"}]"
+          }
+        ],
+        "step": "5 another push the same day: over the cap, skipped"
+      }
+    ],
+    "switchboard_push": [
+      {
+        "compares": [],
+        "reviews": [],
+        "step": "1 the delivered head is Switchboard's: no compare, no draft"
+      },
+      {
+        "compares": [
+          "repos/octo/app/compare/sha1...sha2"
+        ],
+        "reviews": [
+          {
+            "created_by": "pr_watch",
+            "created_via": "delta",
+            "draft": 1,
+            "id": "sr",
+            "prs_json": "[{\"number\": 1, \"url\": \"https://github.com/octo/app/pull/1\"}]"
+          }
+        ],
+        "step": "2 a human push on top: one draft, compared from our head"
+      }
+    ]
+  }
+}

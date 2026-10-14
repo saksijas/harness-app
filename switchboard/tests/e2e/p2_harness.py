@@ -23,6 +23,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import yaml  # P2 Task 8
+
 from switchboard.core.github import github_auth, run_cmd  # P2 Task 3
 from switchboard.prwatch import gh_reads, poller  # P2 Task 3
 from tests.e2e.m4_harness import Agents, Clock, admit_to_review  # P2 Task 3
@@ -69,8 +71,21 @@ class FakeJudge:
 
 
 class P2World(M4RWorld):
-    def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: Any,
+        pr_watch: dict[str, Any] | None = None,  # P2 Task 8
+        **kw: Any,
+    ) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
+        # P2 Task 8: `pr_watch` settings written before the daemon starts
+        if pr_watch:
+            path = self.cfg / "switchboard.yaml"
+            data = yaml.safe_load(path.read_text())
+            data["pr_watch"] = {**data.get("pr_watch", {}), **pr_watch}
+            path.write_text(yaml.safe_dump(data))
+        # end P2 Task 8
         self.judge = FakeJudge()
         # P2 Task 3
         monkeypatch.setattr(gh_reads, "datetime", _world_datetime(self.clock))
