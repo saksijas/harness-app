@@ -21,7 +21,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
 | [3](#phase-3-measure) | Measure | 008 (with CC5) | L | idea |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
-| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
+| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 024 | S each | 016 ready; 002c, 019, 020, 021, 024 idea |
 
@@ -127,7 +127,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 - **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Improve".
 - **Record:** [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md) (its execution record is added when 5a merges).
 - **Items:**
-  - A real Scout run: it starts on spare quota, finds items, and its radar report arrives as a draft you can start. On a server, Scout's network stays closed until an egress is configured (ruling R7), so set that up first.
+  - A real Scout run: it starts on spare quota, finds items, and its report arrives as a draft you can start. On a server, Scout's network stays closed until the operator sets up an allowed route out for it, so do that first.
   - A real Miner report on this machine: the findings come from your real transcripts, show only redacted shapes (no tokens, `~` for your home) and your own bucket list items appear as backlog items.
   - A UX run with a real browser (Node, Playwright and a built dashboard): axe findings appear on Improve. The model step is not switched on yet (see 024), so only accessibility findings are expected.
   - Start one finding, dismiss one, and check the weekly notice arrives once.
@@ -943,8 +943,9 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 **Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 5a build. Details are in the [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md); the execution record joins it when 5a merges.
 
-- **UX reviewer's model step.** It is not switched on: the shared model call has no image input yet (ruling R12), so only axe (accessibility) findings are filed. Done looks like: images go through the model call and the judge runs in the spare window.
-- **Scout on servers.** Its network is closed until an operator configures an egress (R7), and the doctor does not yet report that.
+- **UX reviewer's model step.** It is not switched on: the shared model call cannot take images yet, so only axe (accessibility) findings are filed. Done looks like: images go through the model call and the judge runs in the spare window.
+- **Restart or dismiss from the page.** Starting again, or dismissing, an idea whose delivery failed or was cancelled works through the API, but the Improve page does not offer it yet.
+- **Scout on servers.** Its network is closed until an operator sets up an allowed route out for it, and the doctor does not yet report that.
 - **To plan next, not built:** CC6 `send_feedback` (Task 11) and the 004 job catalogue (Task 12) are the rest of 5a and are still to be planned.
 
 ---
@@ -961,4 +962,4 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
-- **Phase 5a, the learning loop (stage A):** built (Phase 5a PR). The operator's bucket list, Scout and pasted ideas, the transcript Miner (the mining part of CC3), cheap labelling, the UX reviewer (axe only for now), double-confirmed prompt proposals, the spare-quota schedule with a weekly dollar cap, and the Improve page at Settings → Improve. It is the early slice of 003 and 009. [Plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md). CC6 and the 004 catalogue are still to come; leftovers are 024.
+- **Phase 5a, the learning loop (stage A):** built (PR #TBD). The operator's bucket list, Scout and pasted ideas, the transcript Miner (the mining part of CC3), cheap labelling, the UX reviewer (axe only for now), double-confirmed prompt proposals, the spare-quota schedule with a weekly dollar cap, and the Improve page at Settings → Improve. It is the early slice of 003 and 009. [Plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md). CC6 and the 004 catalogue are still to come; leftovers are 024.
