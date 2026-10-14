@@ -11,7 +11,8 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { readFileSync } from "node:fs";
+import { ApiError, closeTaskPath } from "../api/client";
 import { flushPendingUndo, withUndo } from "../lib/undo";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EmptyState } from "./EmptyState";
@@ -295,4 +296,25 @@ test("Cmd+Z does nothing while a dialog is open", async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }));
   });
   expect(revert).not.toHaveBeenCalled();
+});
+
+test("withUndo: a flush failure is an error toast unless the page is unloading", async () => {
+  vi.spyOn(toast, "success").mockReturnValue("t1");
+  const err = vi.spyOn(toast, "error").mockReturnValue("t2");
+  withUndo("a", () => Promise.reject(new ApiError(409, "Nope.")), vi.fn(), { deferred: true });
+  await act(async () => {
+    flushPendingUndo(false);
+  });
+  expect(err).toHaveBeenCalledWith("Nope.");
+  err.mockClear();
+  withUndo("b", () => Promise.reject(new ApiError(409, "Nope.")), vi.fn(), { deferred: true });
+  await act(async () => {
+    flushPendingUndo(true);
+  });
+  expect(err).not.toHaveBeenCalled();
+});
+
+test("the hand-built keepalive close path matches the generated schema", () => {
+  const schema = readFileSync(`${process.cwd()}/src/api/schema.d.ts`, "utf8");
+  expect(schema).toContain(`"${closeTaskPath("{task_id}")}": {`);
 });

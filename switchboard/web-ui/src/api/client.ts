@@ -77,6 +77,9 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
 // P2e Task 2 fix round 1
 /** A JSON POST that survives the page going away (`keepalive`): for an action
  * the person already chose, sent while the tab is closing or hidden. */
+/** The close endpoint; `postKeepalive` has no generated client, so a test pins this against the schema. */
+export const closeTaskPath = (taskId: string) => `/api/tasks/${taskId}/close`;
+
 export async function postKeepalive(path: string, body: unknown): Promise<void> {
   const request = new Request(new URL(path, window.location.origin), {
     method: "POST",

@@ -355,3 +355,31 @@ test("Done: a failed close is an error toast and the buttons come back", async (
   await waitFor(() => expect(failed).toHaveBeenCalledWith("Task is already closed."));
   await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
 });
+
+// P2e Task 2 fix round 2
+test("Done: a hidden tab sends it, refreshes the task and frees the buttons", async () => {
+  const { calls } = await openWithDoneApi();
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/api/tasks/t_1").length;
+  const before = gets();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+  await waitFor(() => expect(gets()).toBeGreaterThan(before)); // invalidated and refetched
+  await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+});
+
+test("Done: a failed send from a hidden tab tells the person; at pagehide it cannot", async () => {
+  await openWithDoneApi(() => json({ detail: "Task is already closed." }, 409));
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  const failed = vi.spyOn(toast, "error").mockReturnValue("e");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(failed).toHaveBeenCalledWith("Task is already closed."));
+});

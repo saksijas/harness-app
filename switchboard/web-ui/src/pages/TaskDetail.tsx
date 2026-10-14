@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { api, postKeepalive, unwrap } from "../api/client";
+import { api, closeTaskPath, postKeepalive, unwrap } from "../api/client";
 import { keys, useActivity, useStackReview, useTask } from "../api/queries";
 import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
@@ -63,8 +63,11 @@ export function TaskDetail() {
       "Marking this task done in 5 s",
       async (flushing) => {
         try {
-          if (flushing) await postKeepalive(`/api/tasks/${taskId}/close`, { status: "done" });
-          else await close.mutateAsync("done");
+          if (flushing) {
+            await postKeepalive(closeTaskPath(taskId), { status: "done" });
+            refresh(); // the tab may still be alive (hidden, not closed)
+            reset();
+          } else await close.mutateAsync("done");
         } catch (error) {
           reset();
           throw error;

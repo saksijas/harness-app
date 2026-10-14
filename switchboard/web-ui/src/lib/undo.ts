@@ -13,7 +13,7 @@ export const UNDO_MS = 5000;
 interface Pending {
   undo: () => void;
   /** Deferred actions only: run now. */
-  flush?: () => void;
+  flush?: (unloading: boolean) => void;
 }
 const pending: Pending[] = [];
 let listening = false;
@@ -34,19 +34,24 @@ function onKey(event: KeyboardEvent) {
 }
 
 /** Run every deferred action that is still waiting out its window. */
-export function flushPendingUndo() {
-  for (const entry of [...pending]) entry.flush?.();
+export function flushPendingUndo(unloading = true) {
+  for (const entry of [...pending]) entry.flush?.(unloading);
 }
 
+// A hidden tab usually survives, so a failure there is told on return.
 function onHide() {
-  if (document.visibilityState === "hidden") flushPendingUndo();
+  if (document.visibilityState === "hidden") flushPendingUndo(false);
+}
+
+function onPageHide() {
+  flushPendingUndo(true);
 }
 
 function track(entry: Pending) {
   pending.push(entry);
   if (!listening) {
     window.addEventListener("keydown", onKey);
-    window.addEventListener("pagehide", flushPendingUndo);
+    window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onHide);
     listening = true;
   }
@@ -57,7 +62,7 @@ function untrack(entry: Pending) {
   if (at >= 0) pending.splice(at, 1);
   if (pending.length === 0 && listening) {
     window.removeEventListener("keydown", onKey);
-    window.removeEventListener("pagehide", flushPendingUndo);
+    window.removeEventListener("pagehide", onPageHide);
     document.removeEventListener("visibilitychange", onHide);
     listening = false;
   }
@@ -85,9 +90,9 @@ export function withUndo(
 ): void {
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const run = (flushing: boolean) => {
+  const run = (flushing: boolean, unloading = false) => {
     const failed = (error: unknown) => {
-      if (!flushing) toast.error(plainError(error));
+      if (!unloading) toast.error(plainError(error));
       else console.warn("undo: the early send failed", error);
     };
     // Called synchronously: while a page is closing, a later microtask may not get to send.
@@ -100,7 +105,7 @@ export function withUndo(
     }
     void Promise.resolve(result)
       .then(() => {
-        if (options.deferred && options.doneLabel && !flushing) toast.success(options.doneLabel);
+        if (options.deferred && options.doneLabel && !unloading) toast.success(options.doneLabel);
       })
       .catch(failed);
   };
@@ -115,13 +120,13 @@ export function withUndo(
     },
   };
   if (options.deferred) {
-    entry.flush = () => {
+    entry.flush = (unloading) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
       untrack(entry);
       toast.dismiss(id);
-      run(true);
+      run(true, unloading);
     };
   }
   const expire = () => {
