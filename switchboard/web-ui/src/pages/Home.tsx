@@ -12,6 +12,7 @@ import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
 import { CrewPanel } from "../components/CrewRow";
 import { EmptyState } from "../components/EmptyState";
 import { ClearedList, InboxRow, NeedsYouCard, useInboxRows } from "../components/InboxList";
+import { GitHubIssues, useGitHubNeedsYou } from "../components/GitHubIssues"; // P2b Task 10
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
 import { useNewTask } from "../components/NewTaskSheet";
@@ -38,7 +39,7 @@ export function Home() {
   const home = useHome();
   const desktop = useIsDesktop();
   const newTask = useNewTask();
-  const linearWaiting = useLinearNeedsYou().length;
+  const linearWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length; // P2b Task 10
   const [showCleared, setShowCleared] = useState(false);
   const data = home.data;
   const needs = data?.needs_you ?? [];
@@ -108,6 +109,7 @@ export function Home() {
               </>
             )}
             <LinearIssues filter="needs_you" />
+            <GitHubIssues filter="needs_you" /> {/* P2b Task 10 */}
           </section>
 
           <section aria-label="Moving" className="home-section">
