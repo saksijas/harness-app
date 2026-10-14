@@ -22,9 +22,13 @@
       ""
     ],
     "merge": "sha2",
+    "merge_sha": "sha2",
     "overlay": [
       "accept/tests",
       "accept/tests/test_sub.py"
+    ],
+    "reference_deps": [
+      "requirements.txt"
     ],
     "source": "github:octo/fixture#11 (harvested)",
     "split": "dev",

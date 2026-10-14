@@ -636,6 +636,9 @@ class EvalHarvestConfig(BaseModel):
     test_runner: list[str] = Field(min_length=1, max_length=64)
     setup: list[list[str]] = Field(default_factory=list, max_length=10)
     timeout_seconds: int = Field(default=600, ge=1, le=7200)
+    # P3 Task 4: each scored accept command's own limit (None: timeout_seconds)
+    accept_timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    # end P3 Task 4
 
     @field_validator("test_runner")
     @classmethod

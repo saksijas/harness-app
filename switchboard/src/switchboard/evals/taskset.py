@@ -29,6 +29,42 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 SHA = re.compile(r"[0-9a-f]{40}")
 TASK_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 DIGEST_PREFIX = "sha256:"
+# P3 Task 4 (R12): the merge commit's lockfiles and requirements files, which
+# the scorer's warm step installs; outside `accept/`, never in a workspace.
+REFERENCE_DEPS = "reference_deps"
+# Root files that declare dependencies the offline sandbox cannot fetch.
+LOCKFILES = (
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "Cargo.lock",
+    "go.sum",
+    "Gemfile.lock",
+)
+# The manifests a lockfile needs to be installed from.
+LOCK_MANIFESTS = {"uv.lock": "pyproject.toml", "poetry.lock": "pyproject.toml"}
+
+
+def is_dep_file(name: str) -> bool:
+    """A root file naming dependencies: a lockfile or `requirements*.txt`."""
+    return name in LOCKFILES or (
+        name.startswith("requirements") and name.endswith(".txt")
+    )
+
+
+def reference_dep_names(root_files: Iterable[str]) -> list[str]:
+    """Of a commit's root files, the ones a warm step installs from: its
+    dependency files plus the manifests their lockfiles need."""
+    names = set(root_files)
+    keep = {n for n in names if is_dep_file(n)}
+    keep |= {LOCK_MANIFESTS[n] for n in keep if LOCK_MANIFESTS.get(n) in names}
+    return sorted(keep)
+
+
+# end P3 Task 4
 
 
 class SetError(Exception):
@@ -88,6 +124,9 @@ class TaskSpec(_Strict):
     personas: list[str] | None = None
     answers: dict[str, Any] | None = None
     nondeterminism: str | None = None
+    # P3 Task 4 (R12): the reference solution (a harvested PR's merge commit)
+    merge_sha: str | None = None
+    # end P3 Task 4
 
     @field_validator("id")
     @classmethod
@@ -96,10 +135,10 @@ class TaskSpec(_Strict):
             raise ValueError("must be lowercase letters, digits, '.', '_' or '-'")
         return v
 
-    @field_validator("start_sha")
+    @field_validator("start_sha", "merge_sha")  # P3 Task 4: and merge_sha
     @classmethod
-    def _sha(cls, v: str) -> str:
-        if not SHA.fullmatch(v):
+    def _sha(cls, v: str | None) -> str | None:
+        if v is not None and not SHA.fullmatch(v):
             raise ValueError("must be 40 lowercase hex characters")
         return v
 
@@ -180,15 +219,18 @@ def _overlay_entries(task_dir: Path, reference: str | None) -> list[Path]:
     """The overlay's files and links under `accept/`, plus the reference file,
     as paths under `task_dir`, without following any link."""
     found: list[Path] = []
-    accept = task_dir / "accept"
-    if accept.is_symlink():
-        found.append(accept)
-    elif accept.is_dir():
-        for base, dirs, files in os.walk(accept):
-            for name in dirs + files:
-                p = Path(base) / name
-                if p.is_symlink() or name in files:
-                    found.append(p)
+    # P3 Task 4: and the reference solution's dependency files (R12)
+    for sub in ("accept", REFERENCE_DEPS):
+        accept = task_dir / sub
+        # end P3 Task 4
+        if accept.is_symlink():
+            found.append(accept)
+        elif accept.is_dir():
+            for base, dirs, files in os.walk(accept):
+                for name in dirs + files:
+                    p = Path(base) / name
+                    if p.is_symlink() or name in files:
+                        found.append(p)
     if reference is not None:
         found.append(task_dir / reference)
     return sorted(found)

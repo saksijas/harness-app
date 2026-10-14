@@ -37,6 +37,7 @@ CALC_B1 = C1_FILES["calc.py"] + (
     "\n\ndef sub(a, b):\n    result = a - b\n    return result\n"
 )
 CALC_B2 = C1_FILES["calc.py"] + "\n\ndef sub(a, b):\n    return a - b\n"
+REQS = {"requirements.txt": "leftpad==1.0\n"}  # P3 Task 4
 TEST_SUB = "from calc import sub\n\n\ndef test_sub():\n    assert sub(5, 3) == 2\n"
 LONG_BODY = (
     "Adds sub().\n<!-- reviewers: the answer is in test_sub.py -->\n"
@@ -51,7 +52,11 @@ def build_history(w: P3World) -> dict[str, str]:
     repo, clock = w.fixture_path, w.clock
     git("checkout", "-q", "-b", "pr11", cwd=repo)
     b1 = commit_files(
-        repo, {"calc.py": CALC_B1, "tests/test_sub.py": TEST_SUB}, "sub()", clock
+        repo,
+        # P3 Task 4: the PR adds a dependency (R12's reference_deps)
+        {"calc.py": CALC_B1, "tests/test_sub.py": TEST_SUB, **REQS},
+        "sub()",
+        clock,
     )
     b2 = commit_files(repo, {"calc.py": CALC_B2}, "review fix", clock)
     git("checkout", "-q", "main", cwd=repo)
@@ -205,6 +210,14 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
     task = yaml.safe_load((d / "task.yaml").read_text())
     assert task["start_sha"] == git("rev-parse", f"{h['m11']}^1", cwd=w.fixture_path)
     assert (d / "accept" / "tests" / "test_sub.py").read_text() == TEST_SUB
+    # P3 Task 4 (R12): the reference solution and its dependency files
+    assert task["merge_sha"] == h["m11"]
+    reference_deps = sorted(p.name for p in (d / "reference_deps").iterdir())
+    assert reference_deps == ["requirements.txt"]
+    assert (d / "reference_deps" / "requirements.txt").read_text() == REQS[
+        "requirements.txt"
+    ]
+    # end P3 Task 4
     assert portable(task["accept"]["commands"]) == [
         "<python> -m pytest -q -p no:cacheprovider tests/test_sub.py"
     ]
@@ -224,6 +237,8 @@ def test_harvest_keeps_only_scoreable(tmp_path, monkeypatch):
         brief_head=brief.splitlines()[:3],
         source=task["source"],
         split=task["split"],
+        merge_sha=task["merge_sha"],  # P3 Task 4
+        reference_deps=reference_deps,  # P3 Task 4
     )
 
     # the review candidate

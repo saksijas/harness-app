@@ -14,6 +14,10 @@ A delivery candidate:
 - `accept.commands` is the repo's `eval_harvest.setup` (if any) and its
   `test_runner` over exactly the runnable hidden files (`test_*.py`,
   `*_test.*`, `*.test.*`; conftest and fixtures ride in the overlay only).
+P3 Task 4 (R12): `merge_sha` is recorded, and the merge commit's root
+dependency files (lockfiles, `requirements*.txt`, and the `pyproject.toml`
+a lockfile needs) are stored under `reference_deps/`, outside `accept/`,
+for the scorer's warm step.
 It is kept only when, in the offline validation sandbox, the tests fail at
 `start_sha` + overlay and pass at the merge commit, three runs each.
 Otherwise it is rejected with `no_tests`, `passes_at_start`,
@@ -68,6 +72,10 @@ import yaml
 from switchboard.config import Config, RepoConfig
 from switchboard.core.github import Runner, github_auth, run_cmd
 from switchboard.evals import gh_allow, taskset
+from switchboard.evals.taskset import (  # P3 Task 4
+    REFERENCE_DEPS,
+    reference_dep_names,
+)
 from switchboard.prwatch.gh_reads import GhItem, RateLimited, ReadError
 from switchboard.workflow import validation
 from switchboard.workflow.prompting import fence
@@ -231,6 +239,18 @@ class _Git:
         dest.mkdir(parents=True, exist_ok=True)
         with tarfile.open(fileobj=io.BytesIO(res.stdout)) as tar:
             tar.extractall(dest, filter="data")
+
+    # P3 Task 4
+    def root_files(self, sha: str) -> list[str]:
+        """The names of the regular files at the root of `sha`'s tree."""
+        out = []
+        for entry in self.out("ls-tree", "-z", sha).split("\0"):
+            meta, _, name = entry.partition("\t")
+            if name and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
+                out.append(name)
+        return out
+
+    # end P3 Task 4
 
     def is_ancestor(self, a: str, b: str) -> bool:
         return self._run("merge-base", "--is-ancestor", a, b).returncode == 0
@@ -527,7 +547,13 @@ async def _candidate(
             "commands": [shlex.join(c) for c in got.commands],
             "done": "the PR's own tests pass: " + ", ".join(hidden),
         }
-        return task, {f"accept/{p}": b for p, b in got.overlay.items()}
+        # P3 Task 4 (R12): the reference solution and its dependency files
+        task["merge_sha"] = pr.merge_sha
+        files = {f"accept/{p}": b for p, b in got.overlay.items()}
+        for name in reference_dep_names(git.root_files(pr.merge_sha)):
+            files[f"{REFERENCE_DEPS}/{name}"] = git.blob(pr.merge_sha, name)
+        return task, files
+        # end P3 Task 4
     try:
         items = await gh_allow.pr_items(auth, repo.github, pr.number, runner=gh_runner)
     except ReadError as exc:

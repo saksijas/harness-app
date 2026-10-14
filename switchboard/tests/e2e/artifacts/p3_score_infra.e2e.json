@@ -1,43 +1,58 @@
 [
   {
     "cold": {
+      "candidate_lock_sha256": "dig1",
       "commands": [],
       "delivery": null,
-      "infra_reason": "the repo declares dependencies (requirements.txt) but nothing was warmed: repos.yaml has no eval_harvest.setup for 'fixture' and it is not a uv repo, and the offline sandbox cannot install them; fix: set eval_harvest.setup",
-      "lock_sha256": "dig1",
+      "infra_reason": "the start or reference tree declares dependencies (requirements.txt) but nothing was warmed: repos.yaml has no eval_harvest.setup for 'fixture' and it is not a uv repo, and the offline sandbox cannot install them; fix: set eval_harvest.setup",
+      "lock_sha256": "dig2",
       "outcome": "infra",
+      "scorer_config_changed": [],
+      "scorer_files_reset": [],
       "source": "bundle",
       "warm": {
-        "commands": [],
-        "exit_codes": [],
+        "cached": false,
+        "lock_sha256": "dig1",
         "ran": false,
-        "source": null
-      }
+        "reference_lock_sha256": null,
+        "source": null,
+        "steps": []
+      },
+      "warmed": false
     },
     "failed_warm": {
+      "candidate_lock_sha256": null,
       "commands": [],
       "delivery": null,
       "infra_reason": "the warm step `<python> -c 'raise SystemExit(3)'` exited 3, so the dependencies are not installed (log: <scratch>)",
-      "lock_sha256": null,
+      "lock_sha256": "dig2",
       "outcome": "infra",
+      "scorer_config_changed": [],
+      "scorer_files_reset": [],
       "source": "bundle",
       "warm": {
-        "commands": [
-          [
-            "<python>",
-            "-c",
-            "raise SystemExit(3)"
-          ]
-        ],
-        "exit_codes": [
-          3
-        ],
+        "cached": false,
+        "lock_sha256": "dig1",
         "ran": true,
-        "source": "eval_harvest.setup"
-      }
+        "reference_lock_sha256": null,
+        "source": "eval_harvest.setup",
+        "steps": [
+          {
+            "argv": [
+              "<python>",
+              "-c",
+              "raise SystemExit(3)"
+            ],
+            "exit_code": 3,
+            "set": "start"
+          }
+        ]
+      },
+      "warmed": false
     },
     "step": "deps",
     "warmed": {
+      "candidate_lock_sha256": "dig1",
       "commands": [
         {
           "argv": [
@@ -56,23 +71,30 @@
       ],
       "delivery": null,
       "infra_reason": null,
-      "lock_sha256": "dig1",
+      "lock_sha256": "dig2",
       "outcome": "passed",
+      "scorer_config_changed": [],
+      "scorer_files_reset": [],
       "source": "bundle",
       "warm": {
-        "commands": [
-          [
-            "<python>",
-            "-c",
-            "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
-          ]
-        ],
-        "exit_codes": [
-          0
-        ],
+        "cached": false,
+        "lock_sha256": "dig1",
         "ran": true,
-        "source": "eval_harvest.setup"
-      }
+        "reference_lock_sha256": null,
+        "source": "eval_harvest.setup",
+        "steps": [
+          {
+            "argv": [
+              "<python>",
+              "-c",
+              "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
+            ],
+            "exit_code": 0,
+            "set": "start"
+          }
+        ]
+      },
+      "warmed": true
     },
     "workflow": "delivered"
   }

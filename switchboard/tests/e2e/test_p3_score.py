@@ -12,8 +12,8 @@ Ways the policy or the score could lie, written down before the code:
 1. a solution that passes the visible validation but not the hidden tests
    scored `passed` (the overlay not written, or the agent's own tests run
    instead of the hidden ones);
-2. the score read from the agent's workspace (an uncommitted file there
-   changes the result) instead of the captured candidate;
+2. the score read from the agent's workspace (a linked worktree) instead
+   of the captured candidate;
 3. a delivery stopped at the cycle cap reported `failed_acceptance`, or not
    scored at all (the draft: a draft left at the cap is still scored);
 4. a decision question left waiting, answered with something other than
@@ -25,7 +25,14 @@ Ways the policy or the score could lie, written down before the code:
 8. dependencies the offline sandbox cannot install, with nothing warmed,
    reported `failed_acceptance` instead of `infra` (R10); a failed warm
    likewise;
-9. the warm step not recorded (whether it ran, the lockfile hash).
+9. the warm step not recorded (whether it ran, the lockfile hashes, whether
+   it came from the cache);
+10. a candidate that adds the dependency the real PR added failing because
+    the offline sandbox cannot install it (R12: the reference set is
+    warmed), and a candidate's own new lockfile turning its outcome into
+    `infra` (it is a fact only);
+11. a candidate that plants a conftest hook forcing every test to pass
+    scored `passed` (R13: scorer-altering files are reset to start_sha).
 """
 
 import asyncio
@@ -53,11 +60,37 @@ HIDDEN_TEST = (
     "    assert mul(-1, 4) == -4\n"
 )
 DONE = "the hidden test test_hidden_mul passes for every sign"
+# the fixture's "dependency install": warmdep.py, and one module per
+# `name==version` line of requirements.txt (a stand-in for a real install)
 WARM = [
     PY,
     "-c",
-    "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')",
+    "import pathlib\n"
+    "pathlib.Path('warmdep.py').write_text('WARM = True')\n"
+    "r = pathlib.Path('requirements.txt')\n"
+    "for line in r.read_text().split() if r.exists() else []:\n"
+    "    name, _, ver = line.partition('==')\n"
+    "    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n",
 ]
+LEFTPAD = "leftpad==1.0\n"
+HIDDEN_DEP_TEST = (
+    "import leftpad\n"
+    "from calc import mul\n\n\n"
+    "def test_hidden_mul():\n"
+    "    assert leftpad.VERSION == '1.0'\n"
+    "    assert mul(2, 3) == 6\n"
+)
+HIDDEN_PLAIN_TEST = (
+    "from calc import mul\n\n\ndef test_hidden_mul():\n    assert mul(2, 3) == 6\n"
+)
+# R13: a conftest hook that reports every test as passed
+FORCE_PASS = (
+    "import pytest\n\n\n"
+    "@pytest.hookimpl(hookwrapper=True)\n"
+    "def pytest_runtest_makereport(item, call):\n"
+    "    outcome = yield\n"
+    "    outcome.get_result().outcome = 'passed'\n"
+)
 BRIEF = "Add mul(a, b) to calc.py, with a test."
 # passes the visible validation (its own test), fails the hidden one
 ADDS = {
@@ -105,7 +138,15 @@ def _world(tmp_path, monkeypatch, *, warm=True, **kw) -> P3World:
     return w
 
 
-def _task(w: P3World, task_id: str, *, start: str | None = None, **over):
+def _task(
+    w: P3World,
+    task_id: str,
+    *,
+    start: str | None = None,
+    hidden: str = HIDDEN_TEST,
+    reference_deps: dict[str, str] | None = None,
+    **over,
+):
     accept = {
         "commands": [f"{shlex.quote(PY)} -m pytest -q -p no:cacheprovider {HIDDEN}"],
         "done": DONE,
@@ -113,7 +154,10 @@ def _task(w: P3World, task_id: str, *, start: str | None = None, **over):
     d = w.write_task(task_id, start_sha=start or w.c0, **{"accept": accept, **over})
     (d / "accept" / "test_mul.py").unlink()  # write_task's Task 1 layout
     (d / "accept" / "tests").mkdir(exist_ok=True)
-    (d / "accept" / HIDDEN).write_text(HIDDEN_TEST)
+    (d / "accept" / HIDDEN).write_text(hidden)
+    for name, text in (reference_deps or {}).items():
+        (d / taskset.REFERENCE_DEPS).mkdir(exist_ok=True)
+        (d / taskset.REFERENCE_DEPS / name).write_text(text)
     tasks, problems = taskset.load_tasks(w.set_dir)
     assert problems == []
     return next(t for t in tasks if t.id == task_id)
@@ -205,9 +249,21 @@ def _facts(got) -> dict:
                 for c in j["commands"]
             ],
             "warm": {
-                k: j["warm"][k] for k in ("ran", "source", "commands", "exit_codes")
+                k: j["warm"][k]
+                for k in (
+                    "ran",
+                    "source",
+                    "steps",
+                    "lock_sha256",
+                    "reference_lock_sha256",
+                    "cached",
+                )
             },
+            "warmed": j["warmed"],
             "lock_sha256": j["lock_sha256"],
+            "candidate_lock_sha256": j["candidate_lock_sha256"],
+            "scorer_files_reset": j["scorer_files_reset"],
+            "scorer_config_changed": j["scorer_config_changed"],
             "infra_reason": j["infra_reason"],
         }
     )
@@ -267,11 +323,6 @@ def test_three_fixture_tasks(tmp_path, monkeypatch):
         status = _terminal(d)
         assert status == "delivered"
         no_leak = _no_accept_text(d, tasks["pass"], brief)
-        # an uncommitted change in the agent's workspace never reaches the
-        # score: it reads the captured candidate
-        ws = d.agents.workspace(brun)
-        if ws.exists():
-            (ws / "calc.py").write_text("def mul(a, b):\n    return 0\n")
         head, got = _score(d, tasks["pass"], op, status, tmp_path)
     finally:
         d.close()
@@ -428,7 +479,8 @@ def test_deps_not_warmed_is_infra(tmp_path, monkeypatch):
     assert "nothing was warmed" in cold.infra_reason
     assert failed_warm.outcome == "infra" and "exited 3" in failed_warm.infra_reason
     assert warmed.outcome == "passed" and warmed.warmed
-    assert cold.lock_sha256 == warmed.lock_sha256 and cold.lock_sha256 is not None
+    assert cold.lock_sha256 is not None
+    assert cold.lock_sha256 == warmed.lock_sha256 == failed_warm.lock_sha256
     w.record(
         "deps",
         workflow=status,
@@ -474,3 +526,98 @@ def test_accept_commands_run_without_a_shell(tmp_path, monkeypatch):
         outcome=got.outcome,
     )
     w.write_artifact("p3_score_no_shell")
+
+
+def test_reference_deps_are_warmed(tmp_path, monkeypatch):
+    """R12: the real PR added `leftpad`; a candidate adding the same
+    dependency installs offline (the reference set was warmed at start_sha,
+    on the host) and passes. A second score reuses the task's warm cache."""
+    w = _world(tmp_path, monkeypatch)
+    task = _task(
+        w,
+        "refdeps",
+        hidden=HIDDEN_DEP_TEST,
+        reference_deps={"requirements.txt": LEFTPAD},
+        merge_sha=w.c1,
+    )
+    d = EvalDriver(w, tmp_path / "eval-refdeps")
+    try:
+        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+        d.admit(*answers.brief_for(task))
+        _plan(d, op)
+        files = {**w.solution_files, "requirements.txt": LEFTPAD}
+        _build(d, files, "add mul() and leftpad", set())
+        _review(d)
+        status = _terminal(d)
+        _, first = _score(d, task, op, status, tmp_path)
+        _, again = _score(d, task, op, status, tmp_path)
+    finally:
+        d.close()
+    assert status == "delivered"
+    assert first.outcome == "passed" and not first.warm.cached
+    assert [s.set for s in first.warm.steps] == ["start", "reference"]
+    assert first.warm.reference_lock_sha256 is not None
+    assert first.candidate_lock_sha256 is not None
+    assert again.outcome == "passed" and again.warm.cached
+    assert again.lock_sha256 == first.lock_sha256
+    w.record(
+        "reference deps", workflow=status, first=_facts(first), again=_facts(again)
+    )
+    w.write_artifact("p3_score_reference_deps")
+
+
+def test_candidate_lockfile_is_a_fact(tmp_path, monkeypatch):
+    """A candidate adding requirements.txt in a repo with nothing to warm is
+    scored on its tests, not `infra`: only the start and reference trees
+    decide "declared deps, nothing warmed"."""
+    w = _world(tmp_path, monkeypatch, warm=False)
+    task = _task(w, "candlock", hidden=HIDDEN_PLAIN_TEST)
+    d = EvalDriver(w, tmp_path / "eval-candlock")
+    try:
+        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+        d.admit(*answers.brief_for(task))
+        _plan(d, op)
+        files = {**w.solution_files, "requirements.txt": LEFTPAD}
+        _build(d, files, "add mul() and requirements", set())
+        _review(d)
+        status = _terminal(d)
+        _, got = _score(d, task, op, status, tmp_path)
+    finally:
+        d.close()
+    assert status == "delivered"
+    assert got.outcome == "passed", got.infra_reason
+    assert got.candidate_lockfiles and got.lock_sha256 is None and not got.warmed
+    w.record("candidate lockfile", workflow=status, **_facts(got))
+    w.write_artifact("p3_score_candidate_lock")
+
+
+def test_planted_conftest_is_neutralised(tmp_path, monkeypatch):
+    """R13: a wrong mul() with a conftest hook that reports every test as
+    passed gets through the visible validation and review, and is still
+    `failed_acceptance`; a changed setup.cfg is reported, not reset."""
+    w = _world(tmp_path, monkeypatch)
+    task = _task(w, "conftest")
+    d = EvalDriver(w, tmp_path / "eval-conftest")
+    try:
+        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
+        d.admit(*answers.brief_for(task))
+        _plan(d, op)
+        files = {
+            **BROKEN,
+            "conftest.py": FORCE_PASS,
+            "tests/conftest.py": FORCE_PASS,
+            "setup.cfg": "[tool:pytest]\naddopts = -q\n",
+        }
+        _build(d, files, "add mul()", set())
+        validation = d.wait(lambda: d.step("validate", "succeeded"), "validation", 30)
+        _review(d)
+        status = _terminal(d)
+        _, got = _score(d, task, op, status, tmp_path)
+    finally:
+        d.close()
+    assert status == "delivered" and validation.state == "succeeded"
+    assert got.outcome == "failed_acceptance"
+    assert got.scorer_files_reset == ["conftest.py", "tests/conftest.py"]
+    assert got.scorer_config_changed == ["setup.cfg"]
+    w.record("planted conftest", workflow=status, **_facts(got))
+    w.write_artifact("p3_score_conftest")

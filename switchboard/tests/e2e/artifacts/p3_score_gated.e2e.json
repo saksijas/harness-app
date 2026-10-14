@@ -7,6 +7,7 @@
         "kind": "agent_config_gate"
       }
     ],
+    "candidate_lock_sha256": null,
     "commands": [
       {
         "argv": [
@@ -34,22 +35,29 @@
     "infra_reason": null,
     "lock_sha256": null,
     "outcome": "not_delivered:gated",
+    "scorer_config_changed": [],
+    "scorer_files_reset": [],
     "source": "clone",
     "step": "agent-config gate refused",
     "warm": {
-      "commands": [
-        [
-          "<python>",
-          "-c",
-          "import pathlib; pathlib.Path('warmdep.py').write_text('WARM = True')"
-        ]
-      ],
-      "exit_codes": [
-        0
-      ],
+      "cached": false,
+      "lock_sha256": null,
       "ran": true,
-      "source": "eval_harvest.setup"
+      "reference_lock_sha256": null,
+      "source": "eval_harvest.setup",
+      "steps": [
+        {
+          "argv": [
+            "<python>",
+            "-c",
+            "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
+          ],
+          "exit_code": 0,
+          "set": "start"
+        }
+      ]
     },
+    "warmed": true,
     "workflow": "cancelled",
     "workspace_as_source": "infra"
   }

@@ -27,7 +27,8 @@ How each row is carried out:
   raises the workflow failure question above); a run cap question is stop
   `cap`;
 - a run permission question (not in the draft's table: the agent wants a
-  tool the policy did not allow) is denied and counted.
+  tool the policy did not allow) is denied and counted apart, as
+  `permission_questions` (not an operator question).
 
 Ruling R8: nothing of `accept.*` reaches the agent. `brief_for` builds the
 admission brief from `task.brief` alone.
@@ -153,7 +154,7 @@ class AnswerPolicy:
         if q.kind == ROUTINE_KIND:
             return Reply("routine", {"text": FIXED_TEXT}, counted=True)
         if q.kind in ("permission", "approval"):
-            return Reply("permission", {"allow": False}, counted=True)
+            return Reply("permission", {"allow": False})
         if q.kind == "failure":
             kind = str(q.body.get("error_kind") or "unknown")
             offered = q.body.get("actions") or []
@@ -176,6 +177,7 @@ class EvalOperator:
         self.policy = policy
         self.counts: Counter[str] = Counter()
         self.operator_questions = 0
+        self.permission_questions = 0  # denied tool requests, apart
         self.stop: str | None = None
         self.failure_kind: str | None = None
         self.log: list[dict[str, Any]] = []
@@ -204,6 +206,8 @@ class EvalOperator:
             self.counts[reply.kind] += 1
             if reply.counted:
                 self.operator_questions += 1
+            if reply.kind == "permission":
+                self.permission_questions += 1
             if reply.stop is not None and self.stop is None:
                 self.stop = reply.stop
             if reply.failure_kind is not None and self.failure_kind is None:
@@ -238,6 +242,7 @@ class EvalOperator:
                 {
                     "counts": dict(sorted(self.counts.items())),
                     "operator_questions": self.operator_questions,
+                    "permission_questions": self.permission_questions,
                     "stop": self.stop,
                     "failure_kind": self.failure_kind,
                     "answers": self.log,
