@@ -874,7 +874,44 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 **Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2a final review. Details are in the [Phase 2a execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 
-- Filled from the Phase 2a execution record.
+- **Watcher:**
+  - A failed merge hook (017 item 6) is logged but never retried, because the watch has already stopped.
+  - A crash between creating a draft and posting its notice leaves the draft without a Start button.
+  - A resent notice (after a crash) carries no buttons.
+  - The "at most once" wording in `notices.py` overstates: a crash between Telegram accepting a send and stamping it can duplicate the notice.
+- **Counting and notices:**
+  - `OPEN_ITEM_SQL` uses `TRIM`, which strips only spaces, so a review whose body is just a newline counts as open.
+  - The comments notice still fires for an empty APPROVED review, while the open count stays 0.
+  - The judge's root query doesn't exclude Switchboard's own login. That is harmless today, because Switchboard posts no comments.
+  - A second reply at the same head, after a finished judgement of the same comments, is never judged (a no-duplicates rule in the plan).
+  - A discarded judgement still moves its markers on.
+- **Robustness:**
+  - `poll_due`'s catch-all counts a failure from the row as it was before the pass.
+  - API "check now" on a poisoned row created before the fix returns 500.
+  - "Check now" runs the GitHub reads inside the HTTP request.
+  - `exists_at` and the delta's `create_draft`/`repo_for` path do blocking work on the event loop.
+  - `_pushed_head` scans every `publication_ops` row on each poll.
+  - `reviews_page` is capped at 200.
+- **Fix delivery:**
+  - The hook question doesn't warn that `restore_hooks` reverts the PR's own committed hook files.
+  - The `hook_guard.py` docstring still says Claude loads project settings.
+  - The kv `workflow.checkout_sha.<task>` key is never dropped.
+- **Tests and fakes:**
+  - `fake_gh` keeps two stores for one PR (`pr_reads` and `prs`).
+  - No E2E covers: the head-kv rollback or the below-minimum memo (delta); hostile plan names or refused admission (merge-next); the job wiring and `judge_enabled`; the live judge on the `worker_cli` path.
+- **Audit (`audit pr-watchers`), whose heuristics are rough:**
+  - `first_page_only` also flags `/reviews` and `gh pr view --comments`.
+  - `_LOOP` treats a bare `for` or `watch` as a loop.
+  - `_STATE` is unanchored.
+  - `stops_early` looks only at the last poll.
+  - It imports private helpers from `cache_ttl`.
+  - It prints an absolute path.
+- **Smaller:**
+  - A stack refusal on Start review writes an event per tap.
+  - The snapshot runs two queries per watch.
+  - The jq constant isn't tied to its endpoint.
+  - `pr_checks` duplicates `_gh`.
+  - The file and compare caps are flagged only by list length.
 
 ---
 
