@@ -521,7 +521,8 @@ MIGRATIONS: list[Migration] = [
             " summary TEXT NOT NULL, detail_md TEXT NOT NULL,"
             " evidence_json TEXT NOT NULL DEFAULT '{}', est_usd_saved REAL,"
             " est_minutes_saved REAL,"
-            " state TEXT NOT NULL CHECK(state IN ('new','started','dismissed','done')),"
+            " state TEXT NOT NULL CHECK(state IN ('new','starting','started',"
+            "'dismissed','done')),"
             " task_id TEXT REFERENCES tasks(id),"
             " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
             "CREATE INDEX improve_findings_state"

@@ -67,14 +67,22 @@ def set_state_tx(
     *,
     now: datetime,
     task_id: str | None = None,
+    # P5a Task 7: a conditional write (a claim); None keeps the plain write.
+    expect: tuple[str, ...] | None = None,
+    # end P5a Task 7
 ) -> bool:
-    """Move a finding to `state` (keeping its task unless one is given).
-    False when there is no such finding."""
+    """Move a finding to `state` (keeping its task unless one is given), only
+    from a state in `expect` when given. False when there is no such finding
+    or it is not in an expected state."""
     _in_tx(conn, "set_state_tx")
+    guard, args = "", ()
+    if expect:
+        guard = f" AND state IN ({','.join('?' * len(expect))})"
+        args = expect
     cur = conn.execute(
         "UPDATE improve_findings SET state = ?, task_id = COALESCE(?, task_id),"
-        " updated_at = ? WHERE id = ?",
-        (state, task_id, iso(now), finding_id),
+        f" updated_at = ? WHERE id = ?{guard}",
+        (state, task_id, iso(now), finding_id, *args),
     )
     return cur.rowcount == 1
 

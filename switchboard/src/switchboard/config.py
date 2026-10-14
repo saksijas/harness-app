@@ -857,6 +857,9 @@ class ImproveSettings(BaseModel):
         min_length=1,
     )
     # end P5a Task 6
+    # P5a Task 7: the repo alias a started finding is delivered on.
+    repo: str = "harness"
+    # end P5a Task 7
 
 
 # end P5a Task 1
