@@ -108,3 +108,55 @@ test("controls: 44px on touch, never under 24px with a mouse", async ({ page, re
   }
 });
 // end P2e Task 1
+
+// P2e Task 2: feedback components in the real browser.
+// Ways it can fail, written first:
+// 1. a failed read blanks the page or shows a bare line with no way out (no Retry);
+// 2. Retry does not refetch, or the notice stays after the API recovers;
+// 3. the confirm dialog lets Tab reach the page behind it, or Escape does the action;
+// 4. a page shows "Loading…" text, or scrolls sideways / fails axe while a notice is up.
+test("a failed read shows a Notice with Retry, and Retry recovers", async ({ page, request }, info) => {
+  const seeded = await seedDelivery(request);
+  let broken = true;
+  await page.route(`**/api/tasks/${seeded.delivered}`, (route) =>
+    broken && route.request().method() === "GET"
+      ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "The server hiccuped." }) })
+      : route.continue(),
+  );
+  await page.goto(`/app/tasks/${seeded.delivered}`);
+  const notice = page.getByRole("alert").filter({ hasText: "The server hiccuped." });
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  await checkPage(page, "task load error");
+  await page.screenshot({ path: `e2e/screens/p2e-t2-notice-error-${info.project.name}.png`, fullPage: true });
+  broken = false;
+  await notice.getByRole("button", { name: "Retry" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Delivery phases" })).toBeVisible();
+  await checkPage(page, "task after retry");
+});
+
+test("ConfirmDialog: focus stays inside, Escape closes without acting", async ({ page, request }, info) => {
+  const seeded = await seedDelivery(request);
+  await page.goto(`/app/tasks/${seeded.gate}/plan`);
+  const open = page.getByRole("button", { name: "Cancel delivery" });
+  // by keyboard: on the phone the tab bar covers this bar today (the Task 4 page rewrite moves it)
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("nothing is built");
+  await expect(dialog.getByRole("button", { name: "Keep it" })).toBeFocused();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    expect(await dialog.evaluate((d) => d.contains(document.activeElement)), `Tab ${i + 1} left the dialog`).toBe(true);
+  }
+  await checkPage(page, "confirm dialog");
+  await page.screenshot({ path: `e2e/screens/p2e-t2-confirm-${info.project.name}.png` });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+  // nothing was cancelled: the plan bar is still there
+  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toBeVisible();
+});
+// end P2e Task 2

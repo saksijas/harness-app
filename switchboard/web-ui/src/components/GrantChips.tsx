@@ -4,6 +4,7 @@ import { api, unwrap } from "../api/client";
 import type { components } from "../api/schema";
 import { minutesLeft } from "../lib/presets";
 import { GRANTS_KEY, KIND_WORDS } from "./PermissionGrants";
+import { ErrorNotice } from "./Notice";
 
 type Grant = components["schemas"]["GrantOut"];
 
@@ -46,7 +47,7 @@ export function GrantChips({ grants, now }: { grants: Grant[]; now: number }) {
           </li>
         ))}
       </ul>
-      {revoke.error && <p role="alert">{revoke.error.message}</p>}
+      {revoke.error && <ErrorNotice error={revoke.error} />}
     </>
   );
 }

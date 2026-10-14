@@ -66,12 +66,13 @@ test("6: a stack failure reads Stack review failed and Cancel review; deliveries
   });
   expect(questionLabel(failure)).toBe("Stack review failed");
   const calls = mockApi({ "POST /api/questions/q_f/answer": () => json({ ...failure, status: "answered" }) });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   renderPage(<QuestionCard question={failure} />);
   const card = screen.getByRole("article", { name: "Stack review failed question" });
   expect(within(card).queryByRole("button", { name: "Cancel delivery" })).toBeNull();
   await userEvent.click(within(card).getByRole("button", { name: "Cancel review" }));
-  expect(confirm).toHaveBeenCalledWith("Cancel this stack review? Nothing more is reviewed.");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Cancel this stack review? Nothing more is reviewed.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel review" }));
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
 
   const delivery = question({
@@ -251,10 +252,10 @@ test("10: the stale banner's Rerun opens the new snapshot", async () => {
         return json(stackReview({ snapshot: stackSnapshot({ id: "ss_000000000002", seq: 2 }) }));
       },
   });
-  vi.spyOn(window, "confirm").mockReturnValue(true);
   openReview("/stack-reviews/sr_1?snapshot=ss_000000000001");
   const banner = await screen.findByRole("status", { name: "Stale review" });
   await userEvent.click(within(banner).getByRole("button", { name: "Rerun" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Review again" }));
   await waitFor(() => expect(screen.getByText(/Snapshot 2/)).toBeInTheDocument());
   expect(screen.queryByRole("status", { name: "Stale review" })).toBeNull();
   expect(screen.queryByText(/an older snapshot/i)).toBeNull();

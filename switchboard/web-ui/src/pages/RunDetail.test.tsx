@@ -241,13 +241,15 @@ test("send, send-now (interrupts) and stop (with confirmation)", async () => {
       mode: "interrupt",
     }),
   );
-  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/session ends/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls.some((c) => c.path === "/api/runs/r_1/stop")).toBe(false);
-  confirm.mockReturnValueOnce(true);
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop run" }));
   await waitFor(() => expect(calls.some((c) => c.path === "/api/runs/r_1/stop")).toBe(true));
-  confirm.mockRestore();
 });
 
 test("a failed send keeps the text and shows why", async () => {
@@ -682,7 +684,8 @@ test("Details holds repo, branch, account, run id and the heartbeat", async () =
 test("the task id is never shown as the title while the task loads", async () => {
   api({ "GET /api/tasks/t_1": () => new Promise<Response>(() => {}) });
   open();
-  await screen.findByText("Loading…", { selector: ".run-title" });
+  const loading = await screen.findByRole("status", { name: "Loading the task" });
+  expect(loading.closest(".run-title")).not.toBeNull();
   expect(document.querySelector(".run-title")?.textContent).not.toContain("t_1");
 });
 // end repolish final fix

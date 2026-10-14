@@ -9,9 +9,9 @@
  *    a delivery past planning), inviting answers that can only fail.
  * 6. A manual task (no delivery) crashes the page.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { delivery, output, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { PlanPage } from "./PlanPage";
@@ -167,12 +167,14 @@ test("cancel delivery from the plan bar needs a confirmation", async () => {
   });
   page();
   const bar = await screen.findByRole("toolbar", { name: "Plan decision" });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   await userEvent.click(screen.getByRole("button", { name: "Cancel delivery" }));
-  expect(confirm.mock.calls[0]?.[0]).toMatch(/Cancel this delivery/);
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/nothing is built/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls.some((c) => c.method === "POST")).toBe(false);
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole("button", { name: "Cancel delivery" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel delivery" }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ answer: { action: "cancel" } }),
   );

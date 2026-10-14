@@ -7,6 +7,9 @@ import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { useAnswer } from "../components/QuestionCard";
 import { Markdown } from "../lib/markdown";
+import { ErrorNotice } from "../components/Notice";
+import { CardSkeleton } from "../components/Skeleton";
+import { useConfirm } from "../components/ConfirmDialog";
 
 const MAX_FEEDBACK = 8000;
 
@@ -18,8 +21,8 @@ const MAX_FEEDBACK = 8000;
 export function PlanPage() {
   const { taskId = "" } = useParams();
   const task = useTask(taskId);
-  if (task.isPending) return <p className="muted">Loading…</p>;
-  if (task.isError) return <p role="alert">{task.error.message}</p>;
+  if (task.isPending) return <CardSkeleton />;
+  if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const delivery = task.data.delivery;
   if (!delivery) {
     return (
@@ -62,6 +65,7 @@ function Plan({
   linear: LinearLink | null; // M4L Task 12
 }) {
   const client = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   // The version on screen stays put when a newer one arrives: the banner says so.
   const [shownId, setShownId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"none" | "changes" | "edit">("none");
@@ -143,12 +147,12 @@ function Plan({
           </div>
         )}
         {!shown && <p className="muted">No plan yet.</p>}
-        {plan.isPending && shown && <p className="muted">Loading…</p>}
-        {plan.isError && <p role="alert">{plan.error.message}</p>}
+        {plan.isPending && shown && <CardSkeleton label="Loading the plan" />}
+        {plan.isError && <ErrorNotice error={plan.error} onRetry={() => void plan.refetch()} />}
         {plan.data && <Markdown text={text} />}
         {answer.isSuccess && <p role="status">Sent.</p>}
-        {answer.error && !stale && <p role="alert">{answer.error.message}</p>}
-        {save.error && <p role="alert">{save.error.message}</p>}
+        {answer.error && !stale && <ErrorNotice error={answer.error} />}
+        {save.error && <ErrorNotice error={save.error} />}
       </section>
 
       {gate && sheet === "changes" && (
@@ -205,6 +209,7 @@ function Plan({
 
       {gate && sheet === "none" && plan.data && (
         <div className="sticky-bar" role="toolbar" aria-label="Plan decision">
+          {dialog}
           <button
             type="button"
             className="primary"
@@ -232,9 +237,13 @@ function Plan({
             className="danger"
             disabled={busy}
             onClick={() => {
-              if (window.confirm("Cancel this delivery? The task is cancelled and nothing is built.")) {
-                send({ action: "cancel" });
-              }
+              void confirm({
+                title: "Cancel this delivery?",
+                consequence: "The task is cancelled and nothing is built.",
+                confirmLabel: "Cancel delivery",
+              }).then((ok) => {
+                if (ok) send({ action: "cancel" });
+              });
             }}
           >
             Cancel delivery

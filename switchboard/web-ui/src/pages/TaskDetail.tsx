@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { api, refusalOf, unwrap } from "../api/client";
+import { api, unwrap } from "../api/client";
 import { keys, useActivity, useStackReview, useTask } from "../api/queries";
 import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
@@ -12,6 +12,10 @@ import { watchSummary } from "../components/PrWatchList"; // P2 Task 4
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
+import { useConfirm } from "../components/ConfirmDialog";
+import { ErrorNotice } from "../components/Notice";
+import { withUndo } from "../lib/undo";
+import { CardSkeleton, ListSkeleton } from "../components/Skeleton";
 
 /** A task: its runs with the worker behind each, the newest run's activity,
  * and its phase/status history. A delivery (M4 Task 19) adds its timeline:
@@ -40,6 +44,7 @@ export function TaskDetail() {
       ),
     onSettled: refresh,
   });
+  const { confirm, dialog } = useConfirm();
   // M4 Task 19: a draft delivery is started (admission checks again), never
   // queued (the workflow owns it).
   const startDelivery = useMutation({
@@ -53,15 +58,14 @@ export function TaskDetail() {
   });
   // end M4 Task 19
 
-  if (task.isPending) return <p className="muted">Loading…</p>;
-  if (task.isError) return <p role="alert">{task.error.message}</p>;
+  if (task.isPending) return <CardSkeleton />;
+  if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
   const busy = queue.isPending || close.isPending || startDelivery.isPending;
   const error = queue.error ?? close.error;
   const newest = t.runs[0]; // the server lists runs newest first
   const delivery = t.delivery ?? null; // M4 Task 19
-  const refusal = refusalOf(startDelivery.error);
 
   return (
     <div className="panes two">
@@ -132,11 +136,13 @@ export function TaskDetail() {
           )}
           {open && (
             <>
+              {dialog}
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  if (window.confirm("Close this task as done?")) close.mutate("done");
+                  // P2e Task 2: closing cannot be reversed, so it waits out the 5 s Undo window
+                  withUndo("Closing this task as done", () => close.mutate("done"), () => {}, { deferred: true });
                 }}
               >
                 Done
@@ -146,7 +152,13 @@ export function TaskDetail() {
                 className="danger"
                 disabled={busy}
                 onClick={() => {
-                  if (window.confirm("Cancel this task?")) close.mutate("cancelled");
+                  void confirm({
+                    title: "Cancel this task?",
+                    consequence: "Its runs stop and its workspace is released. This cannot be undone.",
+                    confirmLabel: "Cancel task",
+                  }).then((ok) => {
+                    if (ok) close.mutate("cancelled");
+                  });
                 }}
               >
                 Cancel task
@@ -154,19 +166,9 @@ export function TaskDetail() {
             </>
           )}
         </div>
-        {error && <p role="alert">{error.message}</p>}
+        {error && <ErrorNotice error={error} />}
         {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
-        {startDelivery.error && (
-          <p role="alert">
-            {refusal ? refusal.reason : startDelivery.error.message}
-            {refusal?.fix && (
-              <>
-                <br />
-                Fix: {refusal.fix}
-              </>
-            )}
-          </p>
-        )}
+        {startDelivery.error && <ErrorNotice error={startDelivery.error} />}
         {/* M4R Task 13: usage against the caps, stalls, hook runs. */}
         <TaskHealthCard taskId={t.id} />
         {/* end M4R Task 13 */}
@@ -265,7 +267,7 @@ function describeTaskEvent(event: Record<string, unknown>): string {
 function StackSteps({ reviewId }: { reviewId: string }) {
   const review = useStackReview(reviewId, undefined, pollMs);
   const s = review.data?.snapshot;
-  if (review.isError) return <p role="alert">{review.error.message}</p>;
+  if (review.isError) return <ErrorNotice error={review.error} onRetry={() => void review.refetch()} />;
   if (!s) return null;
   const steps = [
     ...s.prs.map((p) => ({ key: `pr${p.number}`, label: `PR #${p.number}`, state: p.step_state })),
@@ -294,8 +296,8 @@ function RunningReview({ runId }: { runId: string }) {
       <p className="small">
         <Link to={`/runs/${runId}`}>Open run</Link>
       </p>
-      {activity.isPending && <p className="muted">Loading…</p>}
-      {activity.isError && <p role="alert">{activity.error.message}</p>}
+      {activity.isPending && <ListSkeleton rows={3} />}
+      {activity.isError && <ErrorNotice error={activity.error} onRetry={() => void activity.refetch()} />}
       {activity.data && <ActivityFeed events={activity.data.events} />}
     </>
   );
@@ -307,8 +309,8 @@ function NewestActivity({ run }: { run: Run }) {
   return (
     <>
       <h3>Latest activity</h3>
-      {activity.isPending && <p className="muted">Loading…</p>}
-      {activity.isError && <p role="alert">{activity.error.message}</p>}
+      {activity.isPending && <ListSkeleton rows={3} />}
+      {activity.isError && <ErrorNotice error={activity.error} onRetry={() => void activity.refetch()} />}
       {activity.data && <ActivityFeed events={activity.data.events} />}
     </>
   );

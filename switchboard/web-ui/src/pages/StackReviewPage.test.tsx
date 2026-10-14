@@ -167,12 +167,14 @@ test("Rerun asks first; declining sends nothing; a 409 says a review is running"
       json({ detail: { kind: "running", reason: "a review is running", fix: "", suggested_order: null } }, 409),
   });
   open();
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   await userEvent.click(await screen.findByRole("button", { name: "Rerun" }));
-  expect(confirm).toHaveBeenCalledWith("Take a new snapshot and review the stack again?");
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("new snapshot");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls.some((c) => c.method === "POST")).toBe(false);
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole("button", { name: "Rerun" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Review again" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("A review of this stack is running");
 });
 

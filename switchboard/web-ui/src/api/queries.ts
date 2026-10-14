@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
 import type { Account, AddRepoStatus, Capacity, GithubRepos, LinearStatus, NewRepo } from "./types";
@@ -254,6 +254,7 @@ export const usePersonas = (includeArchived: boolean) =>
       unwrap(
         api.GET("/api/personas", { params: { query: { include_archived: includeArchived } } }),
       ),
+    placeholderData: keepPreviousData, // P2e Task 2: the list dims while the other view loads
   });
 
 export const usePlugins = () =>
@@ -344,6 +345,7 @@ export const useLinearIssues = (intake: readonly string[]) =>
     queryFn: () =>
       unwrap(api.GET("/api/linear/issues", { params: { query: { intake: [...intake] } } })),
     retry: false,
+    placeholderData: keepPreviousData, // P2e Task 2
   });
 
 function useLinearRefresh() {
@@ -537,6 +539,7 @@ export const useTaskPlan = (taskId: string, name: string | null) =>
       ),
     enabled: taskId !== "" && name !== null,
     retry: false,
+    placeholderData: keepPreviousData, // P2e Task 2: the old version dims while a new one loads
   });
 // end keep-plans
 
@@ -574,6 +577,7 @@ export const useInboxItems = (cleared = false) =>
   useQuery({
     queryKey: inboxItemsKey(cleared),
     queryFn: () => unwrap(api.GET("/api/inbox/items", { params: { query: { cleared } } })),
+    placeholderData: keepPreviousData, // P2e Task 2
   });
 
 /** Snooze, clear and restore one item by key. Each resolves when the server

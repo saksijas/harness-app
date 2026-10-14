@@ -390,12 +390,14 @@ test("cap question: clear labels; publish_draft only after confirmation", async 
     "Take over manually",
     "Cancel delivery",
   ]);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   await userEvent.click(screen.getByRole("button", { name: "Publish draft (not approved)" }));
-  expect(confirm.mock.calls[0]?.[0]).toMatch(/draft PR marked not approved/);
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/draft PR marked not approved/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls).toHaveLength(0);
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole("button", { name: "Publish draft (not approved)" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Publish draft (not approved)" }));
   await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { action: "publish_draft" } }));
 });
 
@@ -416,12 +418,14 @@ test("publish_anyway only after confirmation", async () => {
     "Take over manually",
     "Cancel delivery",
   ]);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   await userEvent.click(screen.getByRole("button", { name: "Publish anyway" }));
-  expect(confirm.mock.calls[0]?.[0]).toMatch(/Publish the PR anyway/);
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/Publish the PR anyway/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls).toHaveLength(0);
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole("button", { name: "Publish anyway" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Publish anyway" }));
   await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { action: "publish_anyway" } }));
 });
 

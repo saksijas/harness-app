@@ -179,7 +179,7 @@ test("new task: From Linear without Start; refusals as returned", async () => {
   await userEvent.type(within(section).getByLabelText("Linear issue"), "OPS-3");
   await userEvent.click(within(section).getByRole("button", { name: "Deliver from Linear" }));
   expect(await within(section).findByRole("alert")).toHaveTextContent(
-    "OPS-3 is in team OPS, which maps to no repository; fix: add linear_team: OPS to a repo",
+    "OPS-3 is in team OPS, which maps to no repositoryFix: add linear_team: OPS to a repo",
   );
   expect(calls.find((c) => c.path === "/api/linear/deliver")?.body).toEqual({
     issue: "OPS-3",

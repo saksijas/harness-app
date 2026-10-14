@@ -1,4 +1,5 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { delivery, event, run, task } from "../test/fixtures";
@@ -19,11 +20,35 @@ test("runs, timeline and closing with confirmation", async () => {
   const links = await screen.findAllByRole("link");
   expect(links.some((a) => a.getAttribute("href") === "/runs/r_1")).toBe(true);
   expect(screen.getByText("task.status → active")).toBeInTheDocument();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  // P2e Task 2: Done waits out a 5 s Undo toast, then closes.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(toasted.mock.calls[0]?.[0]).toMatch(/done/);
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  vi.useRealTimers();
   await waitFor(() =>
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "done" }),
   );
+});
+
+test("Undo on Done closes nothing", async () => {
+  const calls = mockApi({ "GET /api/tasks/t_1": () => json(detail) });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("list", { name: "Runs" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const opts = toasted.mock.calls[0]?.[1] as unknown as { action: { onClick: () => void } };
+  opts.action.onClick();
+  await act(async () => {
+    vi.advanceTimersByTime(6000);
+  });
+  vi.useRealTimers();
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
 });
 
 /** The text a person sees without opening a Details disclosure. */
@@ -70,14 +95,23 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   expect(screen.queryByText(/pull request|validation|review findings/i)).toBeNull();
 });
 
-test("declining the confirmation closes nothing", async () => {
-  const calls = mockApi({ "GET /api/tasks/t_1": () => json(detail) });
+test("Cancel task asks first; keeping it closes nothing", async () => {
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(detail),
+    "POST /api/tasks/t_1/close": () => json(task({ status: "cancelled" })),
+  });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   await screen.findByRole("list", { name: "Runs" });
-  vi.spyOn(window, "confirm").mockReturnValue(false);
   await userEvent.click(screen.getByRole("button", { name: "Cancel task" }));
-  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  let dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls.some((c) => c.method === "POST")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel task" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel task" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "cancelled" }),
+  );
 });
 
 test("a draft can be queued and the view refreshes", async () => {

@@ -250,6 +250,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   //    snapshot 1 as stale.
   const rerun = head.getByRole("button", { name: "Rerun" });
   await rerun.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Review again" }).click(); // P2e Task 2: the confirm is a dialog now
   const rerunRefusal = head.getByRole("alert");
   await expect(rerunRefusal).toBeVisible();
   await expect(head.getByText(/^Snapshot 1 · /)).toBeVisible();
@@ -257,6 +258,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   const rerunRefused = lines(await rerunRefusal.innerText());
   const restacked = await control(page.request, "/_test/restack", { number: 13 });
   await rerun.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Review again" }).click(); // P2e Task 2
   await expect(head.getByText(/^Snapshot 2 · /)).toBeVisible();
   await expect(card(11).getByText("reviewing", { exact: true })).toBeVisible();
   await expect(head.getByText("running", { exact: true })).toHaveCount(0);

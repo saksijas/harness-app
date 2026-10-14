@@ -4,6 +4,7 @@
 // HTML, and nothing in it is followed or executed.
 import { useState } from "react";
 import { useTaskPlan, useTaskPlans } from "../api/queries";
+import { ErrorNotice } from "./Notice";
 
 export function SavedPlan({ taskId }: { taskId: string }) {
   const plans = useTaskPlans(taskId);
@@ -28,8 +29,8 @@ export function SavedPlan({ taskId }: { taskId: string }) {
           ))}
         </select>
       )}
-      {text.isError && <p role="alert">{text.error.message}</p>}
-      {text.data && <pre className="input">{text.data.text}</pre>}
+      {text.isError && <ErrorNotice error={text.error} onRetry={() => void text.refetch()} />}
+      {text.data && <pre className="input" aria-busy={text.isPlaceholderData || undefined} data-stale={text.isPlaceholderData || undefined}>{text.data.text}</pre>}
     </section>
   );
 }

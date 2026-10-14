@@ -13,6 +13,8 @@ import { runActivity, sortAgents } from "../lib/plainActivity"; // agents-panel
 import { roleName, statusLabel, statusOf, type Status } from "../lib/status"; // repolish Task 5, 16
 import type { ActiveRun } from "../api/types"; // repolish Task 5
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
+import { ErrorNotice } from "../components/Notice";
+import { ListSkeleton } from "../components/Skeleton";
 
 // repolish Task 5
 const NEEDS: Status[] = ["needs_you", "stuck"];
@@ -106,8 +108,8 @@ export function Agents() {
     },
   }, true, AGENTS_KEYS); // repolish Task 25
 
-  if (overview.isPending) return <p className="muted">Loading…</p>;
-  if (overview.isError) return <p role="alert">{overview.error.message}</p>;
+  if (overview.isPending) return <ListSkeleton rows={4} />;
+  if (overview.isError) return <ErrorNotice error={overview.error} onRetry={() => void overview.refetch()} />;
   const data = overview.data;
 
   // repolish Task 16: runs that ended since local midnight, newest first.
@@ -190,7 +192,7 @@ export function Agents() {
             selectedId={queueSel}
             onSelect={setQueueSel}
           />
-          {reorder.error && <p role="alert">{reorder.error.message}</p>}
+          {reorder.error && <ErrorNotice error={reorder.error} />}
         </section>
       )}
       {/* repolish Task 16 */}
@@ -237,7 +239,7 @@ export function Agents() {
               </li>
             ))}
           </ul>
-          {queueDraft.error && <p role="alert">{queueDraft.error.message}</p>}
+          {queueDraft.error && <ErrorNotice error={queueDraft.error} />}
         </section>
       )}
     </div>
