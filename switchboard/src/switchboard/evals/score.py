@@ -124,7 +124,7 @@ from urllib.parse import unquote
 from switchboard.config import RepoConfig
 from switchboard.evals.answers import NOT_DELIVERED, STOPS
 from switchboard.evals.capture import BUNDLE
-from switchboard.evals.mirror import MirrorError, _git
+from switchboard.evals.mirror import MirrorError, _env, _git  # P3 Task 5: _env
 from switchboard.evals.taskset import (
     DEP_MANIFESTS,
     REFERENCE_DEPS,
@@ -977,6 +977,50 @@ async def _accept(
             )
         )
     return results
+
+
+# P3 Task 5 (fix round 1, R10): the fingerprint's lock digest of a task,
+# from the task itself (not from a score), so it never depends on how far
+# an attempt got.
+def task_lock_sha256(task: Task, repo: Path) -> str | None:
+    """`Score.lock_sha256` as a warmed score of `task` would give it: the
+    root dependency files at `start_sha` (read from `repo`'s object store,
+    links skipped as `_root_lockfiles` skips them) and the task's
+    `reference_deps/`. None when there are neither."""
+    start = task.spec.start_sha
+    listing = _git("-C", str(repo), "ls-tree", "-z", start)
+    start_locks = {}
+    for entry in listing.split("\0"):
+        if not entry:
+            continue
+        meta, _, name = entry.partition("\t")
+        mode, kind, sha = meta.split(" ")
+        if kind != "blob" or mode == "120000" or not is_dep_file(name):
+            continue
+        data = subprocess.run(
+            ["git", "-C", str(repo), "cat-file", "blob", sha],
+            capture_output=True,
+            check=True,
+            env=_env(),
+            timeout=60,
+        ).stdout
+        start_locks[name] = hashlib.sha256(data).hexdigest()
+    start_lock = _digest(start_locks) if start_locks else None
+    try:
+        ref = _reference_files(task)
+    except _Infra as exc:
+        # scoring refuses this reference set (outcome `infra`): the digest
+        # says so, never "no reference lockfiles"
+        ref_lock: str | None = _digest({"infra": str(exc)})
+    else:
+        ref_locks = {n: hashlib.sha256(b).hexdigest() for n, b in ref.items()}
+        ref_lock = _digest(ref_locks) if ref_locks else None
+    if start_lock is None and ref_lock is None:
+        return None
+    return _digest({"start": start_lock, "reference": ref_lock})
+
+
+# end P3 Task 5
 
 
 # --- score -----------------------------------------------------------------------
