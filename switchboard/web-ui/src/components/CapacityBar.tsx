@@ -59,7 +59,7 @@ export function paceOf(w: Pick<Win, "kind" | "used_percent" | "resets_at">, now:
 
 /** "resets 11:00 PM" today, "resets tomorrow 11:00 PM" the next day, "resets Wed 11:00 PM"
  * later, and "has reset" once the time has passed (the reading predates it), in local time. */
-export function formatReset(_kind: string, iso: string | null | undefined, now: Date): string | null {
+export function formatReset(iso: string | null | undefined, now: Date): string | null {
   const t = time(iso);
   if (t === null) return null;
   if (t <= now.getTime()) return "has reset";
@@ -95,7 +95,7 @@ function WindowRow({ account, w, stale, now }: { account: string; w: Win; stale:
     );
   }
   const pace = stale ? null : paceOf(w, now);
-  const reset = formatReset(w.kind, w.resets_at, now);
+  const reset = formatReset(w.resets_at, now);
   const passed = pace ? Math.round(pace.passed * 100) : null;
   const text = [`${share}% left`, pace?.word, reset, stale && w.age_s != null ? `updated ${ageText(w.age_s)}` : null]
     .filter(Boolean)

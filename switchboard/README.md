@@ -101,7 +101,7 @@ orchestrator only has to agree with it. The M1 `/new` page starts Claude tasks.
   auto-allowed: `auto_allow_commands` applies to Claude only. File changes inside the
   worktree are auto-allowed like Claude's; network and sandbox-widening requests are
   always declined; an approval Codex withdraws (`serverRequest/resolved`) is cancelled
-  in the inbox.
+  on Home.
 
 Both runtimes produce the same callbacks (`runtimes/base.py`: `RunSpec` in,
 `RuntimeCallbacks` out), so questions, activity and stall detection do not care which
@@ -448,8 +448,8 @@ for delivery steps either; its status snapshot lists deliveries.
 phases, cycle *n* of *cap*, plan versions, each candidate with its validation receipts
 and verdicts (packets with `summary_plain` and `file:line`), publication operations,
 the PR receipt with draft and not-approved badges, the waiting reason (for example an
-account cooling until a time), and its questions. The plan page is above. The inbox has a
-**Delivered** section with PR links; Questions renders the workflow questions (the
+account cooling until a time), and its questions. The plan page is above. Home has a
+**Ready to review** section with PR links; Questions renders the workflow questions (the
 publish-draft action asks for confirmation); Settings shows each repo's delivery
 settings read-only. The API behind it:
 
@@ -511,7 +511,7 @@ open issues **assigned to the key's user** that carry the label **`switchboard`*
   by itself (`linear.auto_start`). Planning is read-only and the plan gate always asks,
   so this costs tokens, never code.
 - someone else added it, or the history cannot tell (too long, renamed label) →
-  **needs you**: a **Start** button in the dashboard inbox and one Telegram notice. With
+  **needs you**: a **Start** button on Home and one Telegram notice. With
   `linear.require_own_label: false` any labelled, assigned issue starts (weaker: anyone
   who can label and assign in your workspace starts planning).
 - at most `linear.max_open` (3) Linear deliveries are open at once (draft, active or
@@ -587,7 +587,7 @@ earlier than Linear's reset time). "PR opened" for a Linear delivery names the i
 
 **Dashboard and API.** Settings has a **Linear** card ("Linear: signed in as …", the
 last and next poll and backoff, the issues waiting for a slot, the repo → team (project)
-mapping table, **Poll now**, or the login command when off); the inbox's *Needs you* has
+mapping table, **Poll now**, or the login command when off); Home's *Needs you* has
 **From Linear** (Start, and the reasons issues cannot start), and a Linear delivery's
 plan gate there is "Linear issue ENG-123"; a Linear task's
 page shows "From Linear ENG-123", the changed/detached banners and its write-back rows;
@@ -686,8 +686,8 @@ the freshness badge, **Check now**, **Rerun** and **Export**; progress and any p
 question; one card per PR ("No blocking findings" or "Changes suggested: …") with its
 commits, files and findings; the whole-stack card; History (earlier snapshots). All
 GitHub and agent text is plain text; the only links are Switchboard-built
-`https://github.com/` links. Completed reviews appear under the inbox's *Ready to
-inspect* for 7 days, and a stack task's page links "Open stack review". Telegram gets
+`https://github.com/` links. Completed reviews appear under Home's *Ready to
+review* for 7 days, and a stack task's page links "Open stack review". Telegram gets
 one message when a review (or a rerun) finishes, "Stack review ready: octo/app #11, #12, #13 — 1 critical, 2
 important, 1 cross-stack. <link>" (or "… changed during it: the results are stale.
 Rerun: <link>"), plus only the questions that block it (the agent-config gate, step
@@ -1011,17 +1011,33 @@ reaches Telegram"). M4b adds one message when a stack review finishes ("ready" o
 
 ## Dashboard
 
-The dashboard (`/app/`; `/` redirects there once it is built) is dark only: one near-black
-palette, no light mode and no theme switch. It has **four tabs**: Chat, Inbox, Agents and
-Settings (a tab bar on phones, a rail on a laptop). The old links still work: `/chat` goes to
-Chat (`/`), `/questions` to Inbox (`/inbox`), `/personas` to Settings > Agents & personas
-(`/settings/agents`), and a redirect keeps the query string and the hash. Everything shows a
-task by its **short title** (at most 28 characters, made from the full title; the task and run
-pages keep the full one) and one status vocabulary: Up next, Starting, Working, Waiting, Needs you, Quiet (no output for 10
-minutes), Stuck, Ready to review and Done. Nothing puts a
-raw id in primary text; ids live under **Details**.
+The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
+dark setting (Settings > General > Appearance can force one, and the choice is kept on that
+device). It has **four places**: Home, Tasks, Chat and Settings (a tab bar on phones, a rail on
+a laptop), and a **+ New** button that starts a task. [HOW-IT-WORKS "The dashboard"](../HOW-IT-WORKS.md#the-dashboard)
+describes the layout in plain words, with screenshots. The old links still work: `/inbox` and
+`/questions` go to Home (`/app/`), `/agents` to Tasks with the *Moving* view
+(`/tasks?view=moving`), `/personas` to Settings > Agents (`/settings/agents`), and a redirect keeps
+the query string and the hash. Everything shows a task by its **short title** (at most 28
+characters, made from the full title; the task and run pages keep the full one) and one status
+vocabulary: Needs you, Working, Waiting, Stuck, Failed, Done and Cancelled (plus Draft).
+Nothing puts a raw id in primary text; ids live under **Details**.
 
-- **Chat** (`/app/`): the orchestrator conversation, Telegram and dashboard messages alike;
+- **Home** (`/app/`): four answers, top to bottom. *Needs you* (approvals, questions, failures,
+  stuck runs, issues From Linear), *Moving* (tasks being worked on), *Ready to review* (deliveries,
+  finished runs, stack reviews) and a capacity strip showing how much each account has left. The
+  tab badge counts *Needs you*. It reads `GET /api/home` and `GET /api/inbox/items`, and only
+  links and opens; a row's primary button opens the page where you answer.
+  - **Snooze** an item for an hour, until this evening or until tomorrow morning (a snooze lasts
+    at most 7 days and ends early when the item has new activity). **Clear** removes a delivery, a
+    stack review, a finished run or a paused run (a question or a failure cannot be cleared; a
+    clear also ends on new activity). Both show a toast with **Undo**.
+  - By touch, swipe a row right to open it and left to open its menu. By keyboard, `j` and `k`
+    select, `Enter` opens, `e` clears, `h` snoozes and `u` undoes.
+- **Tasks** (`/app/tasks`): every task by view (*Needs you*, *Moving*, *Up next*, *Done*,
+  *Drafts*), with its status pill and one next step. The queue (*Up next*) reorders by drag handle
+  on a laptop, long-press on a phone, or a row menu. Filter with `/`.
+- **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard messages alike;
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a
     status ring and a one-line note; tapping an agent opens its run, or the question it waits on.
@@ -1038,26 +1054,9 @@ raw id in primary text; ids live under **Details**.
     tool, never a command) and "Worked for ..." once the orchestrator replies. Replies open with a
     one-sentence summary.
   - The composer's **+** opens **New task** as a sheet (full height on phones, a side sheet on a
-    laptop). `/app/tasks/new` shows Chat with the sheet open. New task has template chips
+    laptop). `/app/tasks/new` shows Home with the sheet open. New task has template chips
     (while title and description are empty), a Mode select, a Persona select and the repository;
     start now, queue, or save as a draft.
-- **Inbox** (`/app/inbox`): the one list of what waits on you, from the server
-  (`GET /api/inbox/items`), in three sections: *Needs you* (approvals, questions, failures,
-  stuck runs, issues From Linear), *Ready to review* (deliveries, finished runs, stack
-  reviews) and *Heads up* (paused runs: rate limits). The tab badge and the page title count
-  *Needs you*. The inbox only links and opens; a row's primary button opens the page where you
-  answer.
-  - **Snooze** an item for an hour, until this evening or until tomorrow morning (a snooze lasts
-    at most 7 days and ends early when the item has new activity). **Clear** removes a delivery, a
-    stack review, a finished run or a paused run (a question or a failure cannot be cleared; a
-    clear also ends on new activity). Both show a toast with **Undo**; the *Cleared items*
-    toggle lists what you cleared in the last 7 days with Restore.
-  - By touch, swipe a row right to open it and left to open its menu. By keyboard, `j` and `k`
-    select, `Enter` opens, `e` clears, `h` snoozes and `u` undoes. Nothing is selected until you
-    press a key, and when the selected item goes away the selection is cleared.
-- **Agents** (`/app/agents`): every agent by status: *Needs you*, *Working* (including Quiet for
-  N min), *Up next* (the queue: drag the handle on a laptop, long-press on a phone, a row menu
-  for the rest), *Done today* and *Drafts*. Filter with `/`.
 - **Run page** (`/app/runs/<id>`) reads as a story: a header with a status sentence ("Builder needs
   you.", "Builder - editing the config. Started 4 min ago."), then the **Plan** (a checklist from the agent's
   own to-do list, with "Step k of n"), then the **Work** (a grouped plain-English timeline, newest
@@ -1071,36 +1070,35 @@ raw id in primary text; ids live under **Details**.
   deny the open permission or approval; an answer that no longer counts (409) leaves a notice
   naming the question until you dismiss it.
 - **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each, the newest
-  run's activity, and its phase and status history.
+  run's activity, and its status history.
 - **Settings** (`/app/settings`) is six pages: a grouped list on a phone, a sub-nav on a laptop.
   - *General*: who you are signed in as (via Tailscale) and the build version.
   - *Connections*: GitHub and Linear.
   - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
     sees, or a typed `owner/name`), follows the clone, and shows the root `chattr +i` lines when
     the server needs them; each repo's delivery settings.
-  - *Agents & personas*: the accounts (health in plain words, a usage meter ("72% of weekly
-    limit used, resets Mon"), the fix line and **Check now**; a press within 30 seconds of the
+  - *Agents & personas*: the accounts (health in plain words, a capacity bar per usage window ("58% left", a pace word, when it resets), the fix line and **Check now**; a press within 30 seconds of the
     last probe answers from it; enable, disable and login stay on the CLI), and list, create,
     edit, archive and restore personas (see [Personas](#personas-modes-and-repo-native-setup)).
-  - *Permissions*: a **preset** per repository over the grants below it: *Ask me first* (no
+  - *Repositories* also holds the permission presets: a **preset** per repository over the grants below it: *Ask me first* (no
     standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
     and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
     creates ordinary grants, shown as chips with "n min left" and Revoke; it never touches an
     all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
     disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
     per-role grant editor.
-  - *Advanced*: the workflow executor settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
+  - *Advanced*: the workflow engine settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
 - **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
-  an agent or an Inbox item, or to run an action such as starting a task. It never stops, pauses or
+  a task or a PR, or to run an action such as starting a task. It never stops, pauses or
   grants anything. `?` opens the keyboard map; both read one registry, so the map always lists
   the keys that work.
 - **Failure questions** offer "Retry on another account" after a rate limit or a login
   failure: the button opens one button per account that can take the run.
 - **Deliveries** (M4): the delivery timeline on the task page, the plan page
   (`/app/tasks/<id>/plan`: approve, request changes, edit), delivery cards in the
-  chat and the Inbox's *Ready to review* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
+  chat and Home's *Ready to review* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
   repo's delivery settings under Settings (see [Deliveries](#deliveries-m4)).
-- **Linear** (M4L): the Linear card under Settings, *From Linear* in the Inbox's *Needs
+- **Linear** (M4L): the Linear card under Settings, *From Linear* in Home's *Needs
   you* (Start), the Linear badge, banners and write-back rows on a Linear task's page
   and plan page, and New task's From Linear (see [Linear intake](#linear-intake-m4l)).
 - **Stack reviews** (M4b): New task's **Review stack** mode (the PR-link request), the
@@ -1645,7 +1643,7 @@ pnpm run e2e                        # build, then the browser flow against the r
 ```
 
 `pnpm run e2e` starts `tests/e2e/m2b_server.py` (the real app; fakes only for the agent
-runtime and the orchestrator's model) and drives the dashboard in Chromium: the inbox,
+runtime and the orchestrator's model) and drives the dashboard in Chromium: Home,
 a new task, the agent's live activity, a question answered from the keyboard, the idle
 run under Ready to review, the chat, and queue reordering on a phone-sized screen. It
 compares the transcript with `tests/e2e/artifacts/m2b_flow.e2e.json`

@@ -933,6 +933,12 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **Undo and flush:** a hidden-tab flush does not await the refresh before resetting; an in-app unmount flush failure only logs.
 - **Settings:** the "Same as all" check is order-sensitive. Telegram's line cannot say whether Telegram is set up, because no endpoint reports it.
 - **Stack reviews:** snapshots are still read per stack task.
+- **Decisions dock (Task 6):** the decision card's `via` (how it reached the dock) is not shown or tested; Chat's dock has no "run is gone" state when the run behind a decision no longer exists.
+- **Settings on a phone (Task 5):** `/settings/agents` is not asserted at phone width.
+- **Home loading (Task 5):** `PreloadedReads` has no stable order for two rows with equal attempt and `created_at`.
+- **Task-state artifact (Task 4):** `p2e_task_page.e2e.json` echoes the spec's own constants (states, sentences), so it cannot catch a wrong sentence by itself.
+- **Undo of "Stop watching" (Task 8, found in Task 10):** the palette's Undo calls `rewatch`, but the API accepts that only for a paused watch and answers 409 "This watch has stopped" for a stopped one, so Undo cannot bring the watch back (the rp flow answers both requests itself). Decide: let `rewatch` revive an operator-stopped watch, or make Undo start a new watch (which loses the task link).
+- **Capacity strip (Task 7):** `CapacityStrip` has no test for its stale and no-usage lines.
 - **Command palette:** the `" "` nudge filters for one render.
 - **Test world:** `p2e_tasks.py` puts every account on cooldown for the server's life; a pinned `SWITCHBOARD_E2E_P2E_PORT` keeps a stale seed.
 

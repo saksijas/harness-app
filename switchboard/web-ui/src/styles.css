@@ -366,7 +366,7 @@ pre.input {
 /* Chat UI: a full-height column (header, scrolling thread, docked composer).
    Only the thread scrolls; the page does not. */
 .chat {
-  background: radial-gradient(ellipse 60% 220px at 50% 0, transparent, transparent 100%), var(--surface-1);
+  background: var(--surface-1);
   display: flex;
   flex-direction: column;
   height: calc(100dvh - 120px);
@@ -1416,7 +1416,7 @@ table.accounts td button {
 }
 
 /* On a phone each account is a card: label and value per line. */
-@media (max-width: 640px) {
+@media (max-width: 639.98px) {
   /* Visually hidden, not display: none: screen readers keep the column
      headers (the table roles are explicit in Settings.tsx). */
   table.accounts thead {
@@ -1789,7 +1789,8 @@ button.warn {
   overflow-wrap: anywhere;
 }
 
-.stack-head h2 {
+.stack-head h1 { /* P2e Task 10: the page title */
+  font-size: var(--fs-md);
   margin: 0;
 }
 
@@ -2240,6 +2241,7 @@ table.accounts .nowrap,
 
 /* P2e Task 5: Home and Tasks (the Agents page's rules went with it) */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-width: 0; }
+#report-heading { margin: 0 0 var(--s2); font-size: var(--fs-lg); line-height: 1.25; } /* P2e Task 10 */
 .plan-page h1 { margin: 0 0 var(--s2); font-size: var(--fs-lg); line-height: 1.25; } /* P2e Task 10 */
 .page-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1.25; }
 @media (min-width: 1024px) { .page-head h1 { font-size: var(--fs-xl); } }
@@ -2271,7 +2273,7 @@ table.accounts .nowrap,
 .task-row-actions { display: flex; align-items: center; gap: var(--s2); flex: none; }
 .repo-chip { font-size: var(--fs-xs); padding: 0 var(--s2); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ready-row-title { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; min-height: var(--tap); overflow-wrap: anywhere; }
-@media (max-width: 640px) {
+@media (max-width: 639.98px) {
   .task-row, .ready-row { flex-wrap: wrap; }
   .task-row-actions { width: 100%; justify-content: flex-end; }
 }
@@ -2658,7 +2660,7 @@ details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
   background: var(--surface-1);
 }
 .queue .row-menu-list button { min-height: 44px; text-align: left; }
-@media (max-width: 1024px) {
+@media (max-width: 1023.98px) {
   .queue .move-btn { display: none; }
 }
 .done-today > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }

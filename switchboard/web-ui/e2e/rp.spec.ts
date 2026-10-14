@@ -518,6 +518,21 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const paletteTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-palette.png` });
   expect(forbidden).toEqual([]);
+  // the one exempt action stops with an Undo toast (P2e Task 10). The requests are answered
+  // here, so the shared world's watch is not really stopped for the next project.
+  const sent: string[] = [];
+  await page.route(/\/api\/pr-watches\/[^/]+\/(stop|rewatch)$/, (route) => {
+    sent.push(new URL(route.request().url()).pathname.split("/").pop() as string);
+    return route.fulfill({ json: {} });
+  });
+  await palette.getByRole("option", { name: /^\s*Stop watching #\d+/ }).click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => sent).toEqual(["stop", "rewatch"]);
+  await page.unroute(/\/api\/pr-watches\/[^/]+\/(stop|rewatch)$/);
+  if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
+  else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+  await expect(palette).toBeVisible();
   await palette.getByRole("combobox").fill(world.short_title ?? "Queue answers 409");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/app/runs/${world.run_id}$`));

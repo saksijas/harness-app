@@ -71,19 +71,19 @@ test("pace is left out when it cannot be known", () => {
 test("reset time is in the viewer's local time zone", () => {
   // 14:00 UTC is 23:00 in Tokyo
   const at = "2026-10-20T14:00:00Z";
-  expect(formatReset("session", at, NOW)).toMatch(/^resets (11:00 PM|23:00)$/);
+  expect(formatReset(at, NOW)).toMatch(/^resets (11:00 PM|23:00)$/);
   // 23:30 UTC is 08:30 the next morning in Tokyo
-  expect(formatReset("weekly", "2026-10-20T23:30:00Z", NOW)).toMatch(/^resets tomorrow /);
-  expect(formatReset("session", null, NOW)).toBeNull();
-  expect(formatReset("session", "soon", NOW)).toBeNull();
+  expect(formatReset("2026-10-20T23:30:00Z", NOW)).toMatch(/^resets tomorrow /);
+  expect(formatReset(null, NOW)).toBeNull();
+  expect(formatReset("soon", NOW)).toBeNull();
 });
 
 test("a reset that has passed says so; the next day says tomorrow; the meter text carries staleness", () => {
-  expect(formatReset("session", iso(-H), NOW)).toBe("has reset");
+  expect(formatReset(iso(-H), NOW)).toBe("has reset");
   const tomorrow = new Date(NOW);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  expect(formatReset("session", tomorrow.toISOString(), NOW)).toMatch(/^resets tomorrow /);
-  expect(formatReset("weekly", iso(80 * H), NOW)).toMatch(/^resets (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
+  expect(formatReset(tomorrow.toISOString(), NOW)).toMatch(/^resets tomorrow /);
+  expect(formatReset(iso(80 * H), NOW)).toMatch(/^resets (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
   const stale = acct({ windows: [{ kind: "session", used_percent: 42, resets_at: iso(2.5 * H), age_s: 7 * 3600 }] });
   render(<CapacityBar account={stale} now={NOW} />);
   expect(screen.getByRole("meter")).toHaveAttribute("aria-valuetext", expect.stringContaining("updated 7 h ago"));

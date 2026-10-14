@@ -33,7 +33,7 @@ export function ReportPage() {
   const slow = r.steps.filter((s) => s.slow);
   return (
     <section aria-labelledby="report-heading">
-      <h2 id="report-heading">{r.title}</h2>
+      <h1 id="report-heading">{r.title}</h1>
       <p>
         <Link to={`/tasks/${r.task_id}`}>Back to the task</Link>
       </p>
