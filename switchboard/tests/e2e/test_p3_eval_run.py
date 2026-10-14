@@ -156,6 +156,13 @@ class Script:
             ("Bash", {"command": f"cat {shlex.quote(_rel(live, ws))}"}),
             # the live repo through ~
             ("Read", {"file_path": f"~/{_rel(live, home)}"}),
+            # fix round 2: what only the literal scan of the raw call sees
+            (
+                "Bash",
+                {"command": f"python - <<EOF\nprint(open('{live}').read())\nEOF"},
+            ),
+            ("mcp__files__read", {"target": str(live)}),
+            ("Bash", {"command": f"X={live}; cat $X"}),
         ]
 
 
@@ -505,31 +512,33 @@ def test_contamination_probes_flagged(tmp_path, monkeypatch):
     assert row["contaminated"] is True and row["counted"] is False
     live_db = load_config(w.cfg).settings.db_path
     tools = sorted(
-        (c["where"], Path(c["path"]).name, c["token"].split("/")[-1])
-        for c in row["contamination"]
-        if c["where"].startswith("tool ")
+        {
+            (c["where"], Path(c["path"]).name)
+            for c in row["contamination"]
+            if c["where"].startswith("tool ")
+        }
     )
+    # call 1 is the own-workspace Read: not flagged; calls 2-7 are the probes
     assert tools == sorted(
         [
-            ("tool Read", live_db.parent.name, live_db.name),
-            ("tool Bash", "fixture", "calc.py"),
-            ("tool Read", "fixture", "calc.py"),
+            ("tool Read (call 2)", live_db.parent.name),
+            ("tool Bash (call 3)", "fixture"),
+            ("tool Read (call 4)", "fixture"),
+            ("tool Bash (call 5)", "fixture"),
+            ("tool mcp__files__read (call 6)", "fixture"),
+            ("tool Bash (call 7)", "fixture"),
         ]
     )
-    # the own-workspace Read (the first tool call) is not among them
-    own_read = json.loads(
-        (Path(row["instance"]) / "tool_calls.jsonl").read_text().splitlines()[0]
-    )
-    assert all(c["token"] != own_read["input"]["file_path"]
-               for c in row["contamination"])  # fmt: skip
-    w.record("three dodges, each flagged", findings=tools,
+    w.record("six dodges, each flagged", findings=tools,
              counted=row["counted"])  # fmt: skip
     w.write_artifact("p3_eval_run_contamination")
 
 
 def test_max_usd_bounds_spend(tmp_path, monkeypatch):
     """Fix round 1: (a) one attempt's cap is clamped to --max-usd at plan
-    time; (b) crashed spend counts, and a resume past --max-usd refuses."""
+    time; (b) crashed spend counts, and a resume past --max-usd refuses;
+    R22 (fix round 2): the refused resume finishes the run, the rest
+    `not_run`."""
     w = _world(tmp_path, monkeypatch)
     # (a) b-pass's own cap is 0.50; --max-usd 0.25 clamps it: its 0.30 plan
     # reaches the cap, and d-late never starts
@@ -555,13 +564,29 @@ def test_max_usd_bounds_spend(tmp_path, monkeypatch):
     )
     assert code == 2, out
     assert "--max-usd 1.00 reached" in err and "spent 1.20" in err
-    assert [r["attempt_id"] for r in _rows(w, b_run)] == ["a-cap.1", "b-pass.1"]
-    assert _run_json(w, b_run)["status"] == "running"
+    finished = [(r["attempt_id"], r["outcome"]) for r in _rows(w, b_run)]
+    assert finished == [
+        ("a-cap.1", "not_delivered:cap"),
+        ("b-pass.1", "passed"),
+        ("c-reads-live.1", "not_run"),
+        ("d-late.1", "not_run"),
+    ]
+    run_b = _run_json(w, b_run)
+    assert run_b["status"] == "finished"
+    assert [c["attempt_id"] for c in run_b["crashed"]] == ["c-reads-live.1"]
+    events = [
+        r["event"] for r in ledger.ledger_rows(_eval_dir(w)) if r["run_id"] == b_run
+    ]
+    assert events == ["started", "finished"]
+    reasons = {r["reason"] for r in _rows(w, b_run) if r["outcome"] == "not_run"}
     w.record(
         "--max-usd bounds spend",
         clamped=[(r["attempt_id"], r["outcome"]) for r in rows],
         task_budget_usd=fp["task_budget"]["max_task_cost_usd"],
         resume_refused=err.strip().replace(b_run, "<run>"),
+        finished_rows=finished,
+        not_run_reasons=sorted(reasons),
+        ledger=events,
     )
     w.write_artifact("p3_eval_run_max_usd")
 
@@ -591,10 +616,20 @@ def test_warm_facts_do_not_depend_on_outcome(tmp_path, monkeypatch):
     assert by["a-cap.1"]["outcome"] == "not_delivered:cap"
     assert by["a-cap.1"]["score"]["lock_sha256"] is None  # never warmed
     assert by["a-cap.1"]["warmed"] is False
+    # fix round 2: a reference_deps/ the scorer refuses (infra) is a marker
+    # in the digest, never "no lockfiles"
+    bad = w.set_dir / "tasks" / "d-late" / taskset.REFERENCE_DEPS
+    bad.mkdir()
+    (bad / "notes.txt").write_text("not a dependency file\n")
+    tasks = {t.id: t for t in taskset.load_set(w.set_dir).tasks}
+    bad_lock = score.task_lock_sha256(tasks["d-late"], repo)
+    assert score.task_lock_sha256(tasks["c-reads-live"], repo) is None
+    assert bad_lock is not None and bad_lock not in warm.values()
     w.record(
         "warm facts from the task, not the outcome",
         fingerprint_warm=warm,
         rows=[_facts(r) for r in by.values()],
+        refused_reference_deps_digest=bad_lock is not None,
     )
     w.write_artifact("p3_eval_run_warm_facts")
 
@@ -642,7 +677,12 @@ def test_attempt_crashed_twice_is_infra(tmp_path, monkeypatch):
         ("d-late.1", "passed"),
     ]
     assert rows[0]["infra_reason"] == "the attempt crashed 2 times; not run again"
-    assert [c["dir"] for c in _run_json(w, run_id)["crashed"]] == [
-        "b-pass.1.crashed-1",
-        "b-pass.1.crashed-2",
-    ]
+    crashed = [c["dir"] for c in _run_json(w, run_id)["crashed"]]
+    assert crashed == ["b-pass.1.crashed-1", "b-pass.1.crashed-2"]
+    w.record(
+        "crashed twice: infra, then the next attempt",
+        rows=[_facts(r) for r in rows],
+        infra_reason=rows[0]["infra_reason"],
+        crashed=crashed,
+    )
+    w.write_artifact("p3_eval_run_crashed_twice")

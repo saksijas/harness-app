@@ -26,12 +26,19 @@ never lease from one `eval_port_range` at once.
 Caps: the per-task budget is the eval daemon's own budget, so a task over
 it stops at the cap question, which the policy cancels:
 `not_delivered:cap`. At plan time each task's cost cap is clamped to
-`--max-usd` (default 20.00), so one attempt alone cannot spend past it (a
-static clamp: the fingerprint's budget part does not move during a run).
+`--max-usd` (default 20.00), so one attempt alone cannot spend past it.
+The clamp is static (the whole `--max-usd`, not what is left of it), so
+every attempt runs under the same budget and the fingerprint's budget part
+never moves during a run. The cost of that choice, the worst case: an
+attempt starts with spend just under `--max-usd` and spends up to its whole
+clamped cap, so a run can end at about 2x `--max-usd` (plus what one cap
+check lets a turn finish).
 `--max-usd` is checked before each attempt against the spend recorded so
 far: the rows' `cost_usd` and what crashed attempts' databases recorded
 (both from `task_budgets` rows). Once reached, every remaining attempt gets
-a `not_run` row and the run ends; `--resume` refuses a run already there.
+a `not_run` row and the run ends. A `--resume` of a run already there
+(crashed spend counted) refuses, and (R22) finishes it: the remaining
+attempts get `not_run` rows and the ledger its `finished` event.
 
 Server mode is refused before anything is printed or written (R5), and so
 is an `eval_dir` whose state dirs `state_dir_problem` refuses. An eval
@@ -237,6 +244,7 @@ class Plan:
     options: RunOptions
     run_id: str | None  # set when resuming
     lines: list[str]
+    spent_out: float | None = None  # R22: a resume already at --max-usd
 
 
 def _budget(base: BudgetSettings, *layers: dict[str, Any] | None) -> BudgetSettings:
@@ -428,13 +436,11 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
             )
         }
     left = [a for a in attempts if a.id not in done]
+    spent_out = None
     if run_id is not None:
         spent = _resume_spend(eval_dir, run_id, done)
         if spent >= opts.max_usd:
-            raise RunRefused(
-                f"--max-usd {opts.max_usd:.2f} reached (spent {spent:.2f}, crashed "
-                f"attempts included); run {run_id} cannot spend more"
-            )
+            spent_out = spent
     reviews = sum(1 for t in es.tasks if t.spec.kind == "review")
     lines = [
         f"eval run{' --resume ' + run_id if run_id else ''}: {len(left)} attempts "
@@ -452,8 +458,9 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         )
     locks = _locks(tasks, config)
     return Plan(
-        eval_dir, es, attempts, left, budgets, default, locks, opts, run_id, lines
-    )
+        eval_dir, es, attempts, left, budgets, default, locks, opts, run_id, lines,
+        spent_out,
+    )  # fmt: skip
 
 
 # --- the live daemon -------------------------------------------------------------
@@ -651,6 +658,26 @@ class EvalRun:
         self._finish(rows)
         return rows
 
+    def finish_spent(self) -> None:
+        """R22: a resume refused at `--max-usd` finishes the run: leftover
+        attempt dirs moved aside (their spend recorded), a `not_run` row for
+        every attempt without one, then `_finish` (report, `finished`)."""
+        self.run = ledger.read_json(self.dir / ledger.RUN_JSON)
+        self.run.pop("format", None)
+        rows = ledger.read_jsonl(self.results_path)
+        done = {r["attempt_id"] for r in rows}
+        left = [a for a in self.plan.attempts if a.id not in done]
+        for a in left:
+            state = self.dir / ledger.INSTANCE / a.id
+            if state.exists():
+                self._move_aside(state, a)
+        max_usd = self.plan.options.max_usd
+        for a in left:
+            row = self._not_run(a, self.spent(rows), max_usd)
+            ledger.append_jsonl(self.results_path, row)
+            rows.append({"format": ledger.FORMAT, **row})
+        self._finish(rows)
+
     def _not_run(self, a: Attempt, spent: float, max_usd: float) -> dict[str, Any]:
         return {
             "run_id": self.run_id, "attempt_id": a.id, "task_id": a.task.id,
@@ -820,20 +847,26 @@ class EvalRun:
         cwds = s.call(run_cwds, s.core, task_id)
         env = os.environ if self.b.environ is None else self.b.environ
         home = env.get("HOME") or os.environ.get("HOME")
-        calls = []
+        calls, raw = [], []
         if tool_log.exists():
-            for line in tool_log.read_text(encoding="utf-8").splitlines():
+            lines = tool_log.read_text(encoding="utf-8").splitlines()
+            for i, line in enumerate(lines, start=1):
                 c = json.loads(line)
                 cwd = cwds.get(c.get("run_id"))
+                where = f"tool {c.get('tool', '?')} (call {i})"
                 calls.append(
                     (
-                        f"tool {c.get('tool', '?')}",
+                        where,
                         str(c.get("tool", "")),
                         c.get("input") or {},
                         Path(cwd) if cwd else None,
                     )
                 )
+                # the literal fallback over the whole call too: a heredoc, an
+                # MCP tool's own field names, a variable set and used
+                raw.append((where, line))
         found = contamination.scan_tool_calls(calls, forbidden, own, home=home)
+        found += contamination.scan_texts(raw, forbidden, own)
         found += contamination.scan_texts(s.call(read), forbidden, own)
         return found
 
@@ -950,6 +983,16 @@ def run_eval(
     run. Exit 0, or 2 on any refusal (one line)."""
     try:
         plan = plan_run(config, opts, eval_dir)
+        if plan.spent_out is not None:
+            # R22: nothing can run, so the run is finished: the rest not_run
+            with _run_lock(eval_dir):
+                EvalRun(config, plan, b).finish_spent()
+            raise RunRefused(
+                f"--max-usd {plan.options.max_usd:.2f} reached (spent "
+                f"{plan.spent_out:.2f}, crashed attempts included): run "
+                f"{plan.run_id} cannot spend more; its {len(plan.left)} remaining "
+                "attempts are recorded not_run and the run is finished"
+            )
         for line in plan.lines:
             print(line, file=out)
         if not opts.yes:

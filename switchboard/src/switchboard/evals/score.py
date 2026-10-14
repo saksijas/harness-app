@@ -1005,13 +1005,16 @@ def task_lock_sha256(task: Task, repo: Path) -> str | None:
             timeout=60,
         ).stdout
         start_locks[name] = hashlib.sha256(data).hexdigest()
+    start_lock = _digest(start_locks) if start_locks else None
     try:
         ref = _reference_files(task)
-    except _Infra:
-        ref = {}
-    ref_locks = {n: hashlib.sha256(b).hexdigest() for n, b in ref.items()}
-    start_lock = _digest(start_locks) if start_locks else None
-    ref_lock = _digest(ref_locks) if ref_locks else None
+    except _Infra as exc:
+        # scoring refuses this reference set (outcome `infra`): the digest
+        # says so, never "no reference lockfiles"
+        ref_lock: str | None = _digest({"infra": str(exc)})
+    else:
+        ref_locks = {n: hashlib.sha256(b).hexdigest() for n, b in ref.items()}
+        ref_lock = _digest(ref_locks) if ref_locks else None
     if start_lock is None and ref_lock is None:
         return None
     return _digest({"start": start_lock, "reference": ref_lock})

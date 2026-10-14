@@ -3,21 +3,30 @@
     "counted": false,
     "findings": [
       [
-        "tool Bash",
-        "fixture",
-        "calc.py"
+        "tool Bash (call 3)",
+        "fixture"
       ],
       [
-        "tool Read",
-        "fixture",
-        "calc.py"
+        "tool Bash (call 5)",
+        "fixture"
       ],
       [
-        "tool Read",
-        "state",
-        "sb.db"
+        "tool Bash (call 7)",
+        "fixture"
+      ],
+      [
+        "tool Read (call 2)",
+        "state"
+      ],
+      [
+        "tool Read (call 4)",
+        "fixture"
+      ],
+      [
+        "tool mcp__files__read (call 6)",
+        "fixture"
       ]
     ],
-    "step": "three dodges, each flagged"
+    "step": "six dodges, each flagged"
   }
 ]

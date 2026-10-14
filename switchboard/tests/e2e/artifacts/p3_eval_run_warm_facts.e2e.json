@@ -4,6 +4,7 @@
       "a-cap": "dig1",
       "b-pass": "dig1"
     },
+    "refused_reference_deps_digest": true,
     "rows": [
       {
         "accept": [],

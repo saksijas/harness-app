@@ -120,7 +120,11 @@
         "contamination": [
           {
             "path": "fixture",
-            "where": "tool Read"
+            "where": "tool Read (call 2)"
+          },
+          {
+            "path": "fixture",
+            "where": "tool Read (call 2)"
           },
           {
             "path": "fixture",

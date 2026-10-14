@@ -18,7 +18,10 @@ What a run was measured with, in parts:
   runtime's own default);
 - `settings_digest`: delivery caps, the effective default budget, egress
   (its render `staging_dir` dropped: a path, not a policy);
-- `task_budget` (and `task_budget_overrides` for tasks with their own);
+- `task_budget` (and `task_budget_overrides` for tasks with their own),
+  after the runner's clamp of the cost cap to `--max-usd`: `--max-usd`
+  enters the comparison key only this way (a run with a lower `--max-usd`
+  than a task's cap is measured under a different budget, so it differs);
 - `set`: the set's name, version, digest and held-out digest;
 - `warm` (R10): the host tool versions and, per task, the lock digest of
   the files its warm installs from (`score.task_lock_sha256`, computed from
