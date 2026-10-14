@@ -52,12 +52,6 @@ function suite(name: string, decls: string, mixPercent: number) {
     if (!m) throw new Error(`${name}: --${n} missing or not a #rrggbb literal`);
     return m[1] as string;
   };
-  const mix = (n: string, of: string): number => {
-    const m = fence.match(new RegExp(`--${n}:\\s*color-mix\\(in srgb,\\s*var\\(--${of}\\)\\s*(\\d+)%,\\s*transparent\\)`, "g"));
-    if (!m) throw new Error(`--${n} is not a color-mix of --${of}`);
-    return 0;
-  };
-  void mix;
   describe(`${name} tokens`, () => {
     for (const s of SURFACES)
       for (const t of BODY)
@@ -70,13 +64,15 @@ function suite(name: string, decls: string, mixPercent: number) {
           expect(ratio(token(t), token(s))).toBeGreaterThanOrEqual(4.5));
     it("--text on --accent-bubble >= 4.5", () =>
       expect(ratio(token("text"), token("accent-bubble"))).toBeGreaterThanOrEqual(4.5));
-    for (const t of TONES)
-      it(`--${t} on its ${mixPercent}% surface tint over --surface-2 >= 4.5`, () =>
-        expect(
-          ratio(token(t), mixOver(token(t), token("surface-2"), mixPercent / 100)),
-        ).toBeGreaterThanOrEqual(4.5));
-    it("--accent (code text) on the 12% --accent-soft tint over --surface-2 >= 4.5", () =>
-      expect(ratio(token("accent"), mixOver(token("accent"), token("surface-2"), 0.12))).toBeGreaterThanOrEqual(4.5));
+    for (const surface of ["surface-2", "surface-3"]) {
+      for (const t of TONES)
+        it(`--${t} on its ${mixPercent}% surface tint over --${surface} >= 4.5`, () =>
+          expect(
+            ratio(token(t), mixOver(token(t), token(surface), mixPercent / 100)),
+          ).toBeGreaterThanOrEqual(4.5));
+      it(`--accent (code text) on the 12% --accent-soft tint over --${surface} >= 4.5`, () =>
+        expect(ratio(token("accent"), mixOver(token("accent"), token(surface), 0.12))).toBeGreaterThanOrEqual(4.5));
+    }
     it("idle send icon --text-3 on --surface-3 >= 3", () =>
       expect(ratio(token("text-3"), token("surface-3"))).toBeGreaterThanOrEqual(3));
   });

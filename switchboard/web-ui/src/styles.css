@@ -9,8 +9,8 @@
   --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
   --border: rgb(255 255 255 / .08);
   --text: #f2f2f5; --text-2: #a8a8b3; --text-3: #8c8c98;
-  --accent: #7c8cff; --accent-bubble: #2a2f5a; --on-accent: #0b0b0d;
-  --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff6b6b;
+  --accent: #8594ff; --accent-bubble: #2a2f5a; --on-accent: #0b0b0d;
+  --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff7070;
   --info: #8fb8ec;
   --on-danger: #0b0b0d;
   --control-border: color-mix(in srgb, var(--text) 40%, transparent);
@@ -95,8 +95,8 @@
     --bg: #f4f8fb; --surface-1: #ffffff; --surface-2: #eef3f8; --surface-3: #e2eaf2;
     --border: #d5dfe9;
     --text: #1d2733; --text-2: #4d5967; --text-3: #5e6a77;
-    --accent: #2d65a4; --accent-bubble: #dbe7f6; --on-accent: #ffffff;
-    --working: #1d68b8; --attention: #8a5300; --success: #1e7645; --danger: #b3372d;
+    --accent: #2b609c; --accent-bubble: #dbe7f6; --on-accent: #ffffff;
+    --working: #1b62ae; --attention: #8a5300; --success: #1c7042; --danger: #b0362c;
     --info: #2f5f9e;
     --on-danger: #ffffff;
     --control-border: #7a8796;
@@ -114,8 +114,8 @@
   --bg: #f4f8fb; --surface-1: #ffffff; --surface-2: #eef3f8; --surface-3: #e2eaf2;
   --border: #d5dfe9;
   --text: #1d2733; --text-2: #4d5967; --text-3: #5e6a77;
-  --accent: #2d65a4; --accent-bubble: #dbe7f6; --on-accent: #ffffff;
-  --working: #1d68b8; --attention: #8a5300; --success: #1e7645; --danger: #b3372d;
+  --accent: #2b609c; --accent-bubble: #dbe7f6; --on-accent: #ffffff;
+  --working: #1b62ae; --attention: #8a5300; --success: #1c7042; --danger: #b0362c;
   --info: #2f5f9e;
   --on-danger: #ffffff;
   --control-border: #7a8796;
@@ -134,12 +134,7 @@
 html, body { background: var(--bg); color: var(--text); font: var(--fs-md)/var(--lh) var(--font); }
 input, textarea, select { font-size: max(16px, 1em); }
 /* repolish C33: checkboxes and radios keep their natural size; their label is the hit area (C33 block) */
-/* P2e Task 1: 44px hit areas on touch only, so desktop rows can be dense. */
-@media (pointer: coarse) {
-  button, a.button, [role="button"] {
-    min-height: var(--tap); min-width: var(--tap);
-  }
-}
+/* P2e Task 1: 44px hit areas on touch only (see the C33 block below); desktop controls are 32px, never under 24px. */
 /* end repolish C33 */
 /* end repolish Task 1 */
 
@@ -1256,7 +1251,7 @@ textarea {
 
 button,
 .button {
-  min-height: 40px;
+  min-height: 32px;
   padding: 6px 14px;
   border-radius: 10px;
   border: 1px solid var(--control-border);
@@ -2729,12 +2724,17 @@ details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* repolish C33: the polish wave (tap targets and the visual bugs the rp flow found) */
 /* B. every control is at least 44x44 */
-button,
-.button { min-height: var(--tap); }
+/* P2e Task 1: the 44px floor applies to coarse pointers; desktop is 32px. */
 input:not([type="checkbox"]):not([type="radio"]),
 select,
-textarea { min-height: var(--tap); }
-.composer textarea { min-height: var(--tap); }
+textarea { min-height: 32px; }
+@media (pointer: coarse) {
+  button, a.button, [role="button"], .button { min-height: var(--tap); min-width: var(--tap); }
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea { min-height: var(--tap); }
+  .composer textarea { min-height: var(--tap); }
+}
 /* the Agents rows: the title link is a full-height hit area */
 .agents-page .drafts li > a {
   display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
@@ -2852,5 +2852,9 @@ label.preset-choice { display: block; padding-block: 11px; }
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 4px;
+}
+/* P2e Task 1 (R3): the PR link is a 44px target on touch */
+@media (pointer: coarse) {
+  .pr-watch-line a { display: inline-flex; align-items: center; min-height: var(--tap); }
 }
 /* end P2 Task 4 */

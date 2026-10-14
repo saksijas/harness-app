@@ -18,7 +18,7 @@ async function control(request: APIRequestContext, path: string, data: unknown) 
 }
 
 /** The world seeds once; the desktop project reads the ids the phone project saw. */
-const SEEDED = "test-results/p2e-seed.json";
+const SEEDED = `test-results/p2e-seed-${process.env.SWITCHBOARD_E2E_P2E_PORT}.json`;
 async function seedDelivery(request: APIRequestContext): Promise<{ delivered: string; gate: string }> {
   if (existsSync(SEEDED)) return JSON.parse(readFileSync(SEEDED, "utf8"));
   const seeded = await control(request, "/_test/deliveries", {});
@@ -85,5 +85,26 @@ test("the saved theme beats the OS setting, and system follows it", async ({ pag
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+});
+
+test("controls: 44px on touch, never under 24px with a mouse", async ({ page, request }, info) => {
+  const seeded = await seedDelivery(request);
+  const touch = info.project.name === "phone";
+  for (const path of ["/app/", "/app/inbox", "/app/agents", "/app/settings", `/app/tasks/${seeded.delivered}`]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    const small = await page.evaluate((floor) => {
+      const bad: string[] = [];
+      const sel = "button, input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea";
+      for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+        if (el.getClientRects().length === 0 || getComputedStyle(el).visibility === "hidden") continue;
+        const r = el.getBoundingClientRect();
+        if (r.height === 0) continue;
+        if (r.height < floor) bad.push(`${el.tagName.toLowerCase()}:${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 24)} ${Math.round(r.height)}`);
+      }
+      return bad;
+    }, touch ? 44 : 24);
+    expect(small, `${path} controls under ${touch ? 44 : 24}px`).toEqual([]);
+  }
 });
 // end P2e Task 1
