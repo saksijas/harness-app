@@ -3101,3 +3101,8 @@ label.preset-choice { display: block; padding-block: 11px; }
 .helper-texts h4 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-sm); }
 .helper-text { margin: 0; padding: var(--s2); max-height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 /* end P2c Task 7 */
+
+/* P2c Task 7 fix round 1 (R11): helper tasks nested under their parent */
+.task-row-helpers { align-self: flex-start; }
+.task-row-nested { margin: var(--s2) 0 0; padding-left: var(--s3); border-left: 1px solid var(--border); }
+/* end P2c Task 7 fix round 1 */

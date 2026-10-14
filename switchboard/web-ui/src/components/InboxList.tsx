@@ -454,7 +454,8 @@ export function NeedsYouCard({ item, selected, note, onSnooze, onClear }: RowPro
 
 // P2c Task 7: an `implement` helper's proposal as a decision. Start runs the
 // draft delivery, Dismiss cancels the draft (asked first: it cannot be undone);
-// both are the same actions as the Telegram buttons. The card never shows the
+// both are the same actions as the Telegram buttons. Start asks first too (R10),
+// and selecting the card (j/k) never focuses it. The card never shows the
 // agent's brief: the title and detail are Core's words, the draft has the rest.
 const helperIdOf = (key: string) => key.slice(key.indexOf(":") + 1);
 
@@ -468,7 +469,8 @@ export function ProposalCard({ item, selected }: Pick<RowProps, "item" | "select
   useEffect(() => {
     if (!selected) return;
     ref.current?.scrollIntoView?.({ block: "nearest" });
-    ref.current?.querySelector<HTMLElement>(".action-choices button")?.focus({ preventScroll: true });
+    // Ruling R10: selecting never lands on Start; the card itself takes the focus
+    ref.current?.focus({ preventScroll: true });
   }, [selected]);
   const run = (act: () => Promise<unknown>) => {
     setBusy(true);
@@ -479,7 +481,7 @@ export function ProposalCard({ item, selected }: Pick<RowProps, "item" | "select
   };
   const id = helperIdOf(item.key);
   return (
-    <li ref={ref} data-key={item.key} className={`decision-row${selected ? " selected" : ""}`}>
+    <li ref={ref} tabIndex={-1} data-key={item.key} className={`decision-row${selected ? " selected" : ""}`}>
       <DecisionCard
         kind="task_draft"
         avatar={{ role: item.role, status: ringOfKind(item.kind) }}
@@ -499,7 +501,20 @@ export function ProposalCard({ item, selected }: Pick<RowProps, "item" | "select
           </>
         }
         choices={[
-          { label: "Start", tone: "primary", onChoose: () => !busy && run(() => actions.start(id)) },
+          {
+            label: "Start",
+            tone: "primary",
+            onChoose: () => {
+              if (busy) return;
+              // Ruling R10: starting work is a deliberate choice, asked first
+              void confirm({
+                title: "Start this task?",
+                consequence: "It begins work now.",
+                confirmLabel: "Start",
+                cancelLabel: "Not yet",
+              }).then((ok) => ok && run(() => actions.start(id)));
+            },
+          },
           {
             label: "Dismiss",
             onChoose: () => {

@@ -162,4 +162,32 @@ describe("Tasks (P2e Task 5)", () => {
     swipe(120);
     await waitFor(() => expect(router.location.pathname).toBe("/runs/r_9"));
   });
+
+  // P2c Task 7 fix round 1 (Ruling R11)
+  it("nests a helper's task under its parent; an orphan is its own row, tagged", async () => {
+    mockMatchMedia(true);
+    const helper = { ...tasks.merged, id: "t_help", title: "Helper review for Search filters", short_title: "Helper review" };
+    const orphan = { ...tasks.merged, id: "t_orphan", title: "Helper research for Gone", short_title: "Research for Gone" };
+    renderApp(<App />, {
+      route: "/tasks",
+      routes: shelf,
+      taskRows: [
+        taskRow({ task: tasks.building, section: "moving" }),
+        taskRow({ task: helper, section: "done", helper_of: { parent_id: tasks.building.id, parent_title: "Search filters", kind: "review" } }),
+        taskRow({ task: orphan, section: "done", helper_of: { parent_id: "t_gone", parent_title: "Gone", kind: "research" } }),
+      ],
+    });
+    await screen.findByText("Search filters");
+    expect(screen.queryByText("Helper review")).toBeNull(); // collapsed
+    const toggle = screen.getByRole("button", { name: "1 helper task" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const done = screen.getByRole("region", { name: "Done" });
+    expect(within(done).getByText("Research for Gone")).toBeInTheDocument();
+    expect(within(done).getByText("Helper")).toHaveClass("task-row-tag");
+    expect(within(done).queryByText("Helper review")).toBeNull();
+    await userEvent.click(toggle);
+    const nested = screen.getByRole("list", { name: /Helper tasks of/ });
+    expect(within(nested).getByText("Helper review")).toBeInTheDocument();
+    expect(within(nested).getByText("Helper")).toBeInTheDocument();
+  });
 });

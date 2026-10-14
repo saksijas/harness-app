@@ -287,3 +287,120 @@ def test_helper_surfaces(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "surfaces")
+
+
+# --- Fix round 1 (finding 1): the brief is capped on write and on read ---
+#
+# Ways it can fail, written before the code:
+# 1. an oversized brief is stored whole and served whole by the text endpoint
+#    (it is the parent's text, untrusted, and it reaches a helper's prompt);
+# 2. the refusal starts a helper or leaves the parent waiting;
+# 3. the write path and the read path disagree on the cap.
+
+
+def test_helper_brief_is_capped(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        cap = w.config.settings.helpers.brief_cap_chars
+        parent = _plain_run(w, "Capped parent")
+        rid = parent["id"]
+        commit_files(Path(parent["worktree"]), CHANGE, "queue: 409", w.clock)
+        answer = w.request(rid, "review", "x" * (cap + 1))
+        assert answer == (
+            f"Your brief is over {cap} characters; shorten it and ask again."
+        )
+        assert w.helpers() == []
+        assert w.call(w.core.get_run, rid).status == "running"
+        w.record("1 write: a brief over the cap is refused, nothing is stored", cap=cap)
+
+        # The write path's backstop: a handle made directly stores at most `cap`.
+        w.skip_dispatch()
+        handle = w.call(w.manager.request_helper, rid, "review", "y" * (cap + 500))
+        [row] = w.helpers()
+        assert len(row["brief"]) == cap and row["id"] == handle.id
+        w.record("2 write: request_helper cuts to the cap", stored=len(row["brief"]))
+
+        # The read path: a longer row (older data, a changed cap) is cut too.
+        with w.core.tx() as conn:
+            conn.execute(
+                "UPDATE helper_requests SET brief = ? WHERE id = ?",
+                ("z" * (cap + 900), row["id"]),
+            )
+        text = w.api("GET", f"/api/helpers/{row['id']}/text").json()
+        assert len(text["brief"]) == cap
+        w.record(
+            "3 read: the text endpoint cuts the brief to the cap",
+            served=len(text["brief"]),
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "brief_cap")
+
+
+# --- Fix round 1 (finding 3, Ruling R11): helper children leave the lists ---
+#
+# Ways it can fail, written before the code:
+# 1. a review helper's task, or a draft nobody started, is a top-level row on
+#    Home "Moving" (the draft is already a Needs-you decision);
+# 2. a started implement delivery is hidden too;
+# 3. the Tasks list gives no way to nest a helper child (`helper_of`), or marks
+#    an ordinary task as one;
+# 4. Done counts a helper's closed task.
+
+
+def test_helper_children_leave_top_level_lists(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        parent = _plain_run(w, "Lists parent")
+        pid = parent["task_id"]
+        commit_files(Path(parent["worktree"]), CHANGE, "queue: 409", w.clock)
+        w.script_helper("review", "fine")
+        w.request(parent["id"], "review", "look")
+        w.request(parent["id"], "implement", "do a thing")
+        review, implement = w.helpers()
+
+        def lists() -> tuple[dict, dict]:
+            home = w.api("GET", "/api/home").json()
+            listed = w.api("GET", "/api/task-list").json()["rows"]
+            return home, {r["task"]["id"]: r for r in listed}
+
+        home, rows = lists()
+        moving = [t["id"] for t in home["moving"]]
+        assert pid in moving
+        assert review["child_task_id"] not in moving
+        assert implement["child_task_id"] not in moving
+        assert home["counts"]["moving"] == len(moving)
+        assert rows[review["child_task_id"]]["helper_of"]["kind"] == "review"
+        assert rows[review["child_task_id"]]["helper_of"]["parent_id"] == pid
+        assert rows[implement["child_task_id"]]["helper_of"]["kind"] == "implement"
+        assert rows[pid]["helper_of"] is None
+        done = w.api("GET", "/api/task-list").json()["done_count"]
+        assert done == 0  # the review helper's closed task is not a Done task
+        w.record(
+            "1 helper children are not on Home and are marked for the Tasks list",
+            parent_on_home=True,
+            review_child_on_home=False,
+            pending_draft_on_home=False,
+            review_helper_of=rows[review["child_task_id"]]["helper_of"]["kind"],
+            draft_helper_of=rows[implement["child_task_id"]]["helper_of"]["kind"],
+            parent_helper_of=None,
+            done_count=done,
+        )
+
+        # A started implement delivery is an ordinary task again.
+        started = w.api("POST", f"/api/helpers/{implement['id']}/start")
+        assert started.status_code == 200, started.text
+        w.settle()
+        home, rows = lists()
+        assert implement["child_task_id"] in [t["id"] for t in home["moving"]]
+        assert rows[implement["child_task_id"]]["helper_of"] is None
+        w.record(
+            "2 a started implement delivery shows normally",
+            on_home=True,
+            helper_of=None,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "lists")

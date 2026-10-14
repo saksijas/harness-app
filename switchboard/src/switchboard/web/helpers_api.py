@@ -13,10 +13,12 @@ asked answers 409 with Core's plain words.
 """
 
 import re
+from collections.abc import Callable
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 
+from switchboard.config import HelperSettings
 from switchboard.core.models import agent_title
 from switchboard.core.service import Core, NotFound
 from switchboard.helpers import proposals, store
@@ -82,8 +84,10 @@ def detail_extras(core: Core, task_id: str) -> dict[str, Any]:
     }
 
 
-def helpers_router(core: Core, engine: Any, result_cap: "Any") -> APIRouter:
-    """`result_cap()` is the configured cap on a result's characters."""
+def helpers_router(
+    core: Core, engine: Any, settings: Callable[[], HelperSettings]
+) -> APIRouter:
+    """`settings()` is the live `helpers` settings (the caps on the text)."""
     router = APIRouter()
 
     def known(helper_id: str) -> store.HelperRow:
@@ -103,11 +107,13 @@ def helpers_router(core: Core, engine: Any, result_cap: "Any") -> APIRouter:
     @router.get("/helpers/{helper_id}/text")
     async def helper_text(helper_id: str) -> HelperTextOut:
         row = known(helper_id)
-        cap = int(result_cap())
+        caps = settings()
         return HelperTextOut(
             id=row.id,
-            brief=row.brief,
-            result=row.result[:cap] if row.result is not None else None,
+            brief=row.brief[: caps.brief_cap_chars],
+            result=(
+                row.result[: caps.result_cap_chars] if row.result is not None else None
+            ),
         )
 
     async def act(helper_id: str, verb: Literal["start", "dismiss"]) -> HelperActedOut:

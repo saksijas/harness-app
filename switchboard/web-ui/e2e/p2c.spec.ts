@@ -148,3 +148,23 @@ test("a pending proposal is a decision on Home; Dismiss cancels the draft", asyn
   const draft = await request.get(`/api/tasks/${ids.draft}`);
   expect((await draft.json()).status).toBe("cancelled");
 });
+
+// Fix round 1 (Ruling R11): a helper's task sits under its parent on the Tasks list.
+test("the Tasks list nests helper tasks under their parent", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const ids = (await seed(request))[who]!;
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/tasks?view=moving");
+    const parent = page.locator(`li[data-task="${ids.parent}"]`);
+    await expect(parent).toBeVisible();
+    await expect(page.locator(`li[data-task="${ids.review_child}"]`)).toHaveCount(0);
+    const toggle = parent.getByRole("button", { name: /helper tasks?$/ });
+    await toggle.click();
+    const child = parent.locator(`li[data-task="${ids.review_child}"]`);
+    await expect(child).toContainText("Helper");
+    await checkPage(page, `tasks nested ${scheme}`);
+    await toggle.click();
+    await expect(child).toHaveCount(0);
+  }
+});

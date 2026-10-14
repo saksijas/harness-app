@@ -3929,6 +3929,7 @@ export interface components {
         };
         /** TaskRowOut */
         TaskRowOut: {
+            helper_of?: components["schemas"]["HelperOfOut"] | null;
             /** Pinned */
             pinned: boolean;
             pr: components["schemas"]["PrWatchLineOut"] | null;

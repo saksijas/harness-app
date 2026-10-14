@@ -1,5 +1,36 @@
 {
   "worlds": {
+    "brief_cap": [
+      {
+        "cap": 4000,
+        "step": "1 write: a brief over the cap is refused, nothing is stored"
+      },
+      {
+        "step": "2 write: request_helper cuts to the cap",
+        "stored": 4000
+      },
+      {
+        "served": 4000,
+        "step": "3 read: the text endpoint cuts the brief to the cap"
+      }
+    ],
+    "lists": [
+      {
+        "done_count": 0,
+        "draft_helper_of": "implement",
+        "parent_helper_of": null,
+        "parent_on_home": true,
+        "pending_draft_on_home": false,
+        "review_child_on_home": false,
+        "review_helper_of": "review",
+        "step": "1 helper children are not on Home and are marked for the Tasks list"
+      },
+      {
+        "helper_of": null,
+        "on_home": true,
+        "step": "2 a started implement delivery shows normally"
+      }
+    ],
     "surfaces": [
       {
         "detail_helpers_equal_list": true,

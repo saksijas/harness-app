@@ -94,6 +94,28 @@ const proposal = inboxItem({
   run_id: null, question_id: null, task_id: "t_draft",
 });
 
+test("Enter on a selected card does not start it (R10)", async () => {
+  const calls = mockApi({ "POST /api/helpers/h_bbbbbbbbbbbb/start": () => json({ note: "Started: x", state: "started" }) });
+  renderPage(<ProposalCard item={proposal} selected />);
+  expect(screen.getByRole("button", { name: "Start" })).not.toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+});
+
+test("Start asks first; only a yes posts", async () => {
+  const calls = mockApi({ "POST /api/helpers/h_bbbbbbbbbbbb/start": () => json({ note: "Started: x", state: "started" }) });
+  renderPage(<ProposalCard item={proposal} selected={false} />);
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Start this task?");
+  expect(dialog).toHaveTextContent("It begins work now.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Not yet" }));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+});
+
 test("Start posts once and a 409 shows its words", async () => {
   let n = 0;
   const calls = mockApi({
@@ -103,6 +125,7 @@ test("Start posts once and a 409 shows its words", async () => {
   renderPage(<ProposalCard item={proposal} selected={false} />);
   expect(screen.getByRole("heading", { name: "A separate task is proposed" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Start" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Not started: GitHub is not set up. Fix: sign in.");
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
 });

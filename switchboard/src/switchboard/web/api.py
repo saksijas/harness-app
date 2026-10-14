@@ -895,7 +895,7 @@ def api_router(
     # P2c Task 7: helper requests on the task page, proposals' Start/Dismiss.
     router.include_router(
         helpers_api.helpers_router(
-            core, engine, lambda: manager.config.settings.helpers.result_cap_chars
+            core, engine, lambda: manager.config.settings.helpers
         )
     )
     # end P2c Task 7

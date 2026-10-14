@@ -328,6 +328,9 @@ def _declares_worker_server(path: Path) -> bool:
 # P2c Task 2: `request_agent` (runtimes/worker_tools), the parent's side.
 HELPERS_UNAVAILABLE = "helpers are not available yet"  # P2c Task 3: Tasks 4, 5
 HELPER_NOT_ALLOWED = "request_agent is not available for this run"
+HELPER_BRIEF_TOO_LONG = (  # P2c Task 7 fix round 1
+    "Your brief is over {cap} characters; shorten it and ask again."
+)
 HELPER_QUESTION_PENDING = "a question to the operator is already pending for this run"
 # Fix round 1 (ruling R3): manual runs of these roles are reviewers too.
 HELPER_REVIEW_ROLES = ("review", "review_stack")
@@ -1810,6 +1813,12 @@ class RunManager:
             raise ValueError("request_agent needs a known kind and a brief")
         if not self._helper_allowed(self.core.get_run(run_id)):
             return HELPER_NOT_ALLOWED
+        # P2c Task 7 fix round 1: the configured cap (the tool's schema holds
+        # the fixed 4000 too; the smaller of the two wins)
+        cap = self.config.settings.helpers.brief_cap_chars
+        if len(brief.strip()) > cap:
+            return HELPER_BRIEF_TOO_LONG.format(cap=cap)
+        # end P2c Task 7 fix round 1
         # A pending question holds the lock until it is answered: say so
         # plainly instead of waiting on it (re-checked under the lock).
         if self.core.pending_question_for(run_id):
@@ -1834,6 +1843,9 @@ class RunManager:
         from switchboard.helpers import store as helper_store
 
         run = self.core.get_run(run_id)
+        # P2c Task 7 fix round 1: a brief past the cap is cut (request_agent
+        # refuses one first)
+        brief = brief[: self.config.settings.helpers.brief_cap_chars]
         with self.core.tx() as conn:
             row = helper_store.new_request_tx(
                 conn,
