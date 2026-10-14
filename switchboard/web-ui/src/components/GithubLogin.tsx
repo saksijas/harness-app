@@ -1,4 +1,5 @@
 import { useGithub } from "../api/queries";
+import { ErrorNotice } from "./Notice";
 
 /** The daemon's GitHub login (M3c github login): signed in as whom, or the
  * exact CLI command to run. The login is CLI-only (`switchboard github
@@ -12,7 +13,7 @@ export function GithubLogin() {
       <h2 id="github-heading">GitHub</h2>
       {/* repolish Task 22 */}
       {gh.isError && (
-        <p className="muted small">GitHub status could not be read: {gh.error.message}</p>
+        <ErrorNotice tone="info" error={gh.error} prefix="GitHub status could not be read: " />
       )}
       {!gh.isError &&
         data &&

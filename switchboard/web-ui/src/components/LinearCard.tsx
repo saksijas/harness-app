@@ -1,5 +1,6 @@
 import { linearOn, useLinearStatus, usePollLinear, useRepos } from "../api/queries";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
+import { ErrorNotice } from "./Notice";
 
 const at = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
@@ -89,7 +90,7 @@ export function LinearCard() {
       <h2 id="linear-heading">Linear</h2>
       {/* repolish Task 22 */}
       {status.isError && (
-        <p className="muted small">Linear status could not be read: {status.error.message}</p>
+        <ErrorNotice tone="info" error={status.error} prefix="Linear status could not be read: " />
       )}
       {!status.isError && s && !on && (
         <>
@@ -167,7 +168,7 @@ export function LinearCard() {
           <button type="button" disabled={poll.isPending} onClick={() => poll.mutate()}>
             Poll now
           </button>
-          {poll.error && <p role="alert">{poll.error.message}</p>}
+          {poll.error && <ErrorNotice error={poll.error} />}
         </>
       )}
     </section>

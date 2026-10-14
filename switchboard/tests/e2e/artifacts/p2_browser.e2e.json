@@ -2,8 +2,8 @@
   "watches desktop": [
     {
       "rows": [
-        "octo/app#7 watching \u00b7 checks passed \u00b7 2 open commentsStop",
-        "octo/app#9 parked \u00b7 checks unknown \u00b7 0 open comments \u00b7 last error: failedRe-watchStop"
+        "Open#7octo/appChecks passed2 open commentsStopOpen on GitHub",
+        "Watching paused#9octo/appChecks not read yet0 open commentsLast error: failedRe-watchStopOpen on GitHub"
       ],
       "sideways": false,
       "step": "watch list"
@@ -29,8 +29,8 @@
   "watches phone": [
     {
       "rows": [
-        "octo/app#7 watching \u00b7 checks passed \u00b7 2 open commentsStop",
-        "octo/app#9 parked \u00b7 checks unknown \u00b7 0 open comments \u00b7 last error: failedRe-watchStop"
+        "Open#7octo/appChecks passed2 open commentsStopOpen on GitHub",
+        "Watching paused#9octo/appChecks not read yet0 open commentsLast error: failedRe-watchStopOpen on GitHub"
       ],
       "sideways": false,
       "step": "watch list"

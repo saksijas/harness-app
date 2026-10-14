@@ -100,7 +100,9 @@ export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
 export type IconName =
   | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause"
   | "chat" | "inbox" | "agents" | "settings" // repolish Task 4
-  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool"; // repolish Task 10
+  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool" // repolish Task 10
+  | "x" // P2e Task 3
+  | "info" | "copy" | "pr" | "merged" | "back"; // P2e Task 4
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -156,6 +158,14 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
           <path d="M9 6v12M15 6v12" />
         </Icon>
       );
+    // P2e Task 3: failed and cancelled
+    case "x":
+      return (
+        <Icon size={size}>
+          <path d="M7 7l10 10M17 7L7 17" />
+        </Icon>
+      );
+    // end P2e Task 3
     // repolish Task 4: the four tab icons
     case "chat":
       return (
@@ -265,6 +275,46 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
         </Icon>
       );
     // end repolish Task 10
+    // P2e Task 4: the task page's details button, copy, the PR row glyphs, back
+    case "info":
+      return (
+        <Icon size={size}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5M12 8h.01" />
+        </Icon>
+      );
+    case "copy":
+      return (
+        <Icon size={size}>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15V5a1 1 0 0 1 1-1h10" />
+        </Icon>
+      );
+    case "pr":
+      return (
+        <Icon size={size}>
+          <circle cx="6" cy="6" r="2" />
+          <circle cx="6" cy="18" r="2" />
+          <circle cx="18" cy="18" r="2" />
+          <path d="M6 8v8M18 16V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
+        </Icon>
+      );
+    case "merged":
+      return (
+        <Icon size={size}>
+          <circle cx="6" cy="6" r="2" />
+          <circle cx="6" cy="18" r="2" />
+          <circle cx="18" cy="12" r="2" />
+          <path d="M6 8v8M6 8a6 6 0 0 0 6 4h4" />
+        </Icon>
+      );
+    case "back":
+      return (
+        <Icon size={size}>
+          <path d="M15 6l-6 6 6 6" />
+        </Icon>
+      );
+    // end P2e Task 4
   }
 }
 // end repolish Task 2

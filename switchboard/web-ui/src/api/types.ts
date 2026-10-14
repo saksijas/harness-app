@@ -119,3 +119,15 @@ export type InboxItems = Schemas["InboxItemsOut"];
 export type PrWatch = Schemas["PrWatchOut"];
 export type PrWatchLine = Schemas["PrWatchLineOut"];
 // end P2 Task 4
+
+// P2e Task 3: a task's pipeline stage and its one next action
+export type Stage = Schemas["StageOut"];
+export type NextAction = Schemas["NextActionOut"];
+// end P2e Task 3
+
+// P2e Task 5: Home and the Tasks list (sb/web/home_api.py)
+export type Home = Schemas["HomeOut"];
+export type ReadyRow = Schemas["ReadyOut"];
+export type TaskRowData = Schemas["TaskRowOut"];
+export type TaskList = Schemas["TaskListOut"];
+// end P2e Task 5

@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { ApiError, api, unwrap } from "../api/client";
 import { personaKeys, useAccounts, usePlugins } from "../api/queries";
 import type { Persona, PersonaSpec } from "../api/types";
+import { plainError } from "./Notice";
 
 type Role = PersonaSpec["role"];
 type Runtime = PersonaSpec["runtime"];
@@ -73,10 +74,10 @@ function problemsOf(error: Error | null): Problems {
       else problems.general.push(msg);
     }
   } else {
-    problems.general.push(error.message);
+    problems.general.push(plainError(error));
   }
   if (problems.general.length === 0 && Object.keys(problems.fields).length === 0) {
-    problems.general.push(error.message);
+    problems.general.push(plainError(error));
   }
   return problems;
 }

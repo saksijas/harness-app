@@ -431,7 +431,9 @@ test("the strip counts the questions that need you and takes you to the newest",
   const strip = await screen.findByRole("button", { name: "1 question needs you" });
   await userEvent.click(strip);
   const card = screen.getByRole("article", { name: "Approval request" });
-  expect(scrollIntoView.mock.contexts.at(-1)).toBe(card.closest("li"));
+  // P2e Task 6: the docked card sits in the dock; its thread row is a note.
+  expect((scrollIntoView.mock.contexts.at(-1) as HTMLElement).dataset.key).toBe("c:q_1");
+  expect(card.closest(".decision-dock")).not.toBeNull();
   // The approval card keeps its 48 px buttons class context and its keys.
   expect(within(card).getByRole("button", { name: "Allow" })).toBeInTheDocument();
   expect(within(card).getByRole("button", { name: "Deny" })).toBeInTheDocument();

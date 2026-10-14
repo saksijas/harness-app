@@ -100,7 +100,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   //    refused with the reason and the suggested order, which only rewrites
   //    the links.
   await page.goto("/app/tasks/new");
-  await page.getByLabel("Mode").selectOption("review_stack");
+  await page.getByRole("radio", { name: "Review a stack" }).check(); // P2e Task 5: a segmented choice
   const links = page.getByLabel("Pull request links, bottom of the stack first");
   await links.fill([prUrl(12), prUrl(11), prUrl(13)].join("\n"));
   const order = page.getByLabel("Order");
@@ -193,9 +193,9 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   const exportText = await exported.inputValue();
   await head.getByRole("button", { name: "Export" }).click();
   // repolish Task 15: the one Inbox list; the review is a row under "Ready to review"
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   const reviewRow = page
-    .getByRole("region", { name: "Ready to review" })
+    .getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */)
     .getByRole("listitem")
     .filter({ hasText: "octo/app #11, #12, #13" });
   const ready = reviewRow.getByRole("link", { name: "Stack review finished" });
@@ -250,6 +250,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   //    snapshot 1 as stale.
   const rerun = head.getByRole("button", { name: "Rerun" });
   await rerun.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Review again" }).click(); // P2e Task 2: the confirm is a dialog now
   const rerunRefusal = head.getByRole("alert");
   await expect(rerunRefusal).toBeVisible();
   await expect(head.getByText(/^Snapshot 1 · /)).toBeVisible();
@@ -257,6 +258,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   const rerunRefused = lines(await rerunRefusal.innerText());
   const restacked = await control(page.request, "/_test/restack", { number: 13 });
   await rerun.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Review again" }).click(); // P2e Task 2
   await expect(head.getByText(/^Snapshot 2 · /)).toBeVisible();
   await expect(card(11).getByText("reviewing", { exact: true })).toBeVisible();
   await expect(head.getByText("running", { exact: true })).toHaveCount(0);

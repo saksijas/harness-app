@@ -13,7 +13,7 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { json, mockApi, renderPage } from "../../test/utils";
-import { AgentsSettings } from "./AgentsSettings";
+import { AccountsSettings } from "./AccountsSettings"; // P2e Task 9
 import { General } from "./General";
 import { Repositories } from "./Repositories";
 
@@ -63,6 +63,10 @@ test("Repositories: checks by name; raw commands only inside a closed Advanced d
 const ACCOUNTS = {
   max_concurrent_runs: 3,
   active_runs: 1,
+  capacity: [
+    { alias: "claude-a", runtime: "claude", state: "ready", cooldown_until: null, usage_age_s: 0,
+      windows: [{ kind: "weekly", used_percent: 72, resets_at: "2026-10-12T12:00:00Z", age_s: 0 }] },
+  ],
   accounts: [
     {
       alias: "claude-a", provider: "claude", max_runs: 2, cooldown_until: null, usable: true,
@@ -86,12 +90,12 @@ test("Agents: each account card has health, running count, meter and Check now",
     "GET /api/personas": () => json([]),
     "GET /api/accounts": () => json(ACCOUNTS),
   });
-  renderPage(<AgentsSettings />);
+  renderPage(<AccountsSettings />);
   const a = await screen.findByRole("region", { name: "claude-a" });
   expect(within(a).getByText("Healthy")).toBeInTheDocument();
   expect(within(a).getByText("1 of 2 running")).toBeInTheDocument();
-  expect(within(a).getByRole("meter")).toHaveAttribute("aria-valuenow", "72");
-  expect(within(a).getByText("72% of weekly limit used · resets Mon")).toBeInTheDocument();
+  expect(within(a).getByRole("meter")).toHaveAttribute("aria-valuenow", "28");
+  expect(within(a).getByText("28% left")).toBeInTheDocument();
   expect(within(a).getByRole("button", { name: "Check claude-a now" })).toHaveTextContent("Check now");
   const b = screen.getByRole("region", { name: "claude-b" });
   expect(within(b).getByText("Can't reach account")).toBeInTheDocument();
@@ -107,7 +111,7 @@ test("an account never checked says so, not Checking…", async () => {
     "GET /api/personas": () => json([]),
     "GET /api/accounts": () => json(ACCOUNTS),
   });
-  renderPage(<AgentsSettings />);
+  renderPage(<AccountsSettings />);
   const c = await screen.findByRole("region", { name: "claude-c" });
   expect(within(c).getByText("Not checked yet")).toBeInTheDocument();
   expect(within(c).queryByText("Checking…")).toBeNull();

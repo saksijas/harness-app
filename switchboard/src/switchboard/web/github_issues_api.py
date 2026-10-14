@@ -16,7 +16,6 @@ Mounted inside `api_router` (its login and same-origin guards), beside
   receipt are not served, only its state and a redacted error.
 """
 
-from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -38,6 +37,7 @@ from switchboard.web.models import (
     GitHubIssueLinkOut,
     GitHubIssueOpOut,
 )
+from switchboard.web.task_stage import task_out
 from switchboard.workflow.intake import AdmissionRefused
 from switchboard.workflow.records import PublicationOp
 
@@ -310,7 +310,8 @@ def github_issues_router(core: Core, config: Any) -> APIRouter:
         # The task's body is the captured brief, which holds the issue's text;
         # this API shows the label only.
         task = core.get_task(adm)
-        shown = {**asdict(task), "body": f"GitHub issue {task.github_issue}"}
+        # P2e Task 3: TaskOut carries stage and next_action.
+        shown = {**task_out(core, task), "body": f"GitHub issue {task.github_issue}"}
         return CreatedTaskOut(**shown)
 
     @router.get("/github-issues")

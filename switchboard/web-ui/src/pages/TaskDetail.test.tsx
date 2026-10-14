@@ -1,9 +1,19 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { delivery, event, run, task } from "../test/fixtures";
-import { json, latestSource, mockApi, renderPage } from "../test/utils";
+import { json, latestSource, mockApi, mockMatchMedia, renderPage } from "../test/utils";
 import { TaskDetail } from "./TaskDetail";
+
+// P2e Task 4: Done, Cancel task and the event log live in the Details panel,
+// a column on a desktop (these tests) and a sheet on a phone (TaskPage.test.tsx).
+beforeEach(() => mockMatchMedia(true));
+
+/** Open a folded part of the page ("Event log", "Every step"). */
+async function unfold(name: string) {
+  await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+}
 
 test("runs, timeline and closing with confirmation", async () => {
   const calls = mockApi({
@@ -18,18 +28,44 @@ test("runs, timeline and closing with confirmation", async () => {
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   const links = await screen.findAllByRole("link");
   expect(links.some((a) => a.getAttribute("href") === "/runs/r_1")).toBe(true);
+  await unfold("Event log"); // P2e Task 4: the raw log is folded in Details
   expect(screen.getByText("task.status → active")).toBeInTheDocument();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  // P2e Task 2: Done waits out a 5 s Undo toast, then closes.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(toasted.mock.calls[0]?.[0]).toMatch(/done/);
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  vi.useRealTimers();
   await waitFor(() =>
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "done" }),
   );
 });
 
-/** The text a person sees without opening a Details disclosure. */
+test("Undo on Done closes nothing", async () => {
+  const calls = mockApi({ "GET /api/tasks/t_1": () => json(detail) });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("list", { name: "Runs" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const opts = toasted.mock.calls[0]?.[1] as unknown as { action: { onClick: () => void } };
+  opts.action.onClick();
+  await act(async () => {
+    vi.advanceTimersByTime(6000);
+  });
+  vi.useRealTimers();
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
+});
+
+/** The text a person sees without opening a Details disclosure (P2e Task 4: or
+ * the Details panel, where ids and raw kinds belong). */
 function visibleText(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement;
-  for (const x of copy.querySelectorAll("[data-testid]")) x.remove(); // the test router's location probe
+  for (const x of copy.querySelectorAll("[data-testid=location], [data-testid=search], .details-panel")) x.remove(); // the test router's location probe
   for (const d of copy.querySelectorAll("details")) {
     for (const child of Array.from(d.children)) if (child.tagName !== "SUMMARY") child.remove();
   }
@@ -52,15 +88,28 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   mockApi({
     "GET /api/tasks/t_1": () => json(detail),
     "GET /api/runs/r_2/activity": () =>
-      json({ events: [event({ id: 3, subject_id: "r_2", data: { text: "Reviewing" } })], next_before: null }),
+      json({
+        events: [
+          event({
+            id: 3,
+            subject_id: "r_2",
+            data: { text: "Reviewing" },
+            step: { kind: "narration", icon: "say", text: "Reviewing", group: null, resets_at: null },
+          }),
+        ],
+        next_before: null,
+      }),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   const runs = await screen.findByRole("list", { name: "Runs" });
   const review = within(runs).getByRole("link", { name: "Reviewer" }).closest("li") as HTMLElement;
-  for (const part of ["Reviewer", "claude", "claude-b", "sb/t_1-review", "Working"]) {
-    expect(within(review).getByText(part, { exact: false })).toBeInTheDocument();
-  }
-  expect(screen.getByText("phase build")).toBeInTheDocument();
+  expect(within(review).getByText("Working")).toBeInTheDocument();
+  // P2e Task 4: who ran it (runtime, account, branch) is Details
+  const workers = screen.getByRole("list", { name: "Who ran it" });
+  const reviewer = within(workers).getByText(/^Reviewer:/);
+  for (const part of ["claude", "claude-b", "sb/t_1-review"]) expect(reviewer).toHaveTextContent(part);
+  expect(within(screen.getByRole("region", { name: "Details" })).getByText("build")).toBeInTheDocument(); // the phase
+  await unfold("Event log");
   expect(screen.getByText("task.phase (phase build)")).toBeInTheDocument();
   expect(await screen.findByText("Reviewing")).toBeInTheDocument();
   // repolish Task 7 (C29): no raw id or event kind outside a Details disclosure.
@@ -70,14 +119,23 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   expect(screen.queryByText(/pull request|validation|review findings/i)).toBeNull();
 });
 
-test("declining the confirmation closes nothing", async () => {
-  const calls = mockApi({ "GET /api/tasks/t_1": () => json(detail) });
+test("Cancel task asks first; keeping it closes nothing", async () => {
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(detail),
+    "POST /api/tasks/t_1/close": () => json(task({ status: "cancelled" })),
+  });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   await screen.findByRole("list", { name: "Runs" });
-  vi.spyOn(window, "confirm").mockReturnValue(false);
   await userEvent.click(screen.getByRole("button", { name: "Cancel task" }));
-  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  let dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls.some((c) => c.method === "POST")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel task" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel task" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "cancelled" }),
+  );
 });
 
 test("a draft can be queued and the view refreshes", async () => {
@@ -105,6 +163,15 @@ test("closed tasks offer no actions", async () => {
   }
 });
 
+const DRAFT_STAGE = {
+  kind: "delivery" as const,
+  current: "plan",
+  states: { plan: "waiting", build: "waiting", check: "waiting", review: "waiting", pr: "waiting" } as const,
+  round: 0,
+  round_cap: 5,
+  reason: "draft" as const,
+};
+
 // M4 Task 19. Failure modes: (a) a delivery's page lacks its timeline, or a
 // manual task's page gains one; (b) a draft delivery offers Queue (always a
 // 409: the workflow owns it) instead of Start delivery; (c) a refused start
@@ -113,7 +180,12 @@ test("a delivery shows its timeline; a draft starts with Start delivery", async 
   let status = "draft";
   const calls = mockApi({
     "GET /api/tasks/t_1": () =>
-      json({ ...task({ status: "draft", mode: "deliver" }), runs: [], events: [], delivery: delivery({ status }) }),
+      json({
+        ...task({ status: "draft", mode: "deliver", stage: DRAFT_STAGE }), // P2e Task 4: a delivery's stage
+        runs: [],
+        events: [],
+        delivery: delivery({ status }),
+      }),
     "GET /api/workflows/wf_1/candidates": () => json([]),
     "POST /api/tasks/t_1/start-delivery": () => {
       status = "active";
@@ -131,6 +203,7 @@ test("a delivery shows its timeline; a draft starts with Start delivery", async 
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   expect(await screen.findByRole("region", { name: /Delivery/ })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: /^Plan/ })).toBeInTheDocument(); // P2e Task 4: the stage cards
   expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Start delivery" }));
   const alert = await screen.findByRole("alert");
@@ -172,6 +245,7 @@ test.each([true, false])("a delivery timeline truncated=%s", async (truncated) =
       json({ ...task({ mode: "deliver" }), runs: [], events, delivery: delivery({ events_truncated: truncated }) }),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await unfold("Event log"); // P2e Task 4
   await screen.findByText("task.status → active");
   const note = screen.queryByText("Showing the newest 1 events; older ones are not shown.");
   expect(note !== null).toBe(truncated);
@@ -210,7 +284,11 @@ test("a failed start shows its reason in plain words, with the log under Details
   mockApi({
     "GET /api/tasks/t_1": () =>
       json({
-        ...task({ status: "failed" }),
+        ...task({
+          status: "failed",
+          // P2e Task 3: what sb/web/task_stage.py serves for a failed manual task
+          stage: { kind: "manual", current: null, states: { build: "failed" }, round: null, round_cap: null, reason: "error" },
+        }),
         runs: [],
         events: [
           { at: "2026-10-01T12:00:00+00:00", kind: "task.created", title: "Fix the README" },
@@ -221,7 +299,7 @@ test("a failed start shows its reason in plain words, with the log under Details
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   expect(await screen.findByText("Couldn't start this task: no account has room")).toBeInTheDocument();
   expect(visibleText(document.body)).not.toMatch(/task\.start_failed/);
-  expect(visibleText(document.body)).toMatch(/Stuck/);
+  expect(visibleText(document.body)).toMatch(/Failed/); // P2e Task 3: was "Stuck"
 });
 
 test("run rows tell retries apart by relative time, absolute time in the title", async () => {
@@ -246,3 +324,106 @@ test("run rows tell retries apart by relative time, absolute time in the title",
   expect(stamps[0]!.getAttribute("title")).not.toBe(stamps[1]!.getAttribute("title"));
 });
 // end repolish Task 7
+
+// P2e Task 2 fix round 1: Done happens unless Undo is tapped.
+// Ways it can fail, written first: a double tap sends two closes; leaving the
+// page loses the close; Done and Cancel race; a failure vanishes into an unmounted page.
+async function openWithDoneApi(post: () => Response | Promise<Response> = () => json(task({ status: "done" }))) {
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(detail),
+    "POST /api/tasks/t_1/close": post,
+  });
+  const view = renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("list", { name: "Runs" });
+  return { calls, view };
+}
+const posts = (calls: { method: string; body: unknown }[]) => calls.filter((c) => c.method === "POST");
+
+test("Done: neutral toast, a second tap sends nothing, Cancel and Queue are off while it waits", async () => {
+  const { calls } = await openWithDoneApi();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(toasted.mock.calls[0]?.[0]).toBe("Marking this task done in 5 s");
+  expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel task" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  vi.useRealTimers();
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+  expect(toasted).toHaveBeenCalledWith("Task marked done");
+});
+
+test("Done: Undo re-enables the buttons", async () => {
+  await openWithDoneApi();
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  (toasted.mock.calls[0]?.[1] as unknown as { action: { onClick: () => void } }).action.onClick();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+});
+
+test("Done: pagehide sends the close at once with keepalive, once", async () => {
+  const { calls } = await openWithDoneApi();
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(posts(calls)).toHaveLength(0);
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+  expect(posts(calls)[0]?.body).toEqual({ status: "done" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(posts(calls)).toHaveLength(1);
+});
+
+test("Done: leaving the screen sends the close at once", async () => {
+  const { calls, view } = await openWithDoneApi();
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  view.unmount();
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+});
+
+test("Done: a failed close is an error toast and the buttons come back", async () => {
+  await openWithDoneApi(() => json({ detail: "Task is already closed." }, 409));
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  const failed = vi.spyOn(toast, "error").mockReturnValue("e");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  vi.useRealTimers();
+  await waitFor(() => expect(failed).toHaveBeenCalledWith("Task is already closed."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+});
+
+// P2e Task 2 fix round 2
+test("Done: a hidden tab sends it, refreshes the task and frees the buttons", async () => {
+  const { calls } = await openWithDoneApi();
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/api/tasks/t_1").length;
+  const before = gets();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+  await waitFor(() => expect(gets()).toBeGreaterThan(before)); // invalidated and refetched
+  await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+});
+
+test("Done: a failed send from a hidden tab tells the person; at pagehide it cannot", async () => {
+  await openWithDoneApi(() => json({ detail: "Task is already closed." }, 409));
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  const failed = vi.spyOn(toast, "error").mockReturnValue("e");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(failed).toHaveBeenCalledWith("Task is already closed."));
+});

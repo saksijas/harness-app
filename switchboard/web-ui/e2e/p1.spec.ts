@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, test } from "@playwright/test";
 
 // Phase 1 browser flow against the real daemon (tests/e2e/p1_server.py).
@@ -32,23 +33,46 @@ async function finish(request: APIRequestContext, project: string, suite: string
 test("capacity rows: three accounts, one stale", async ({ page, request }, info) => {
   const { now } = await control(request, "/_test/capacity_world");
   await page.clock.setFixedTime(new Date(now));
-  await page.goto("/app/settings/agents");
-  const rows = page.getByRole("list", { name: "Account capacity" }).getByRole("listitem");
-  await expect(rows).toHaveCount(3);
-  const text = await rows.allTextContents();
-  const stale = rows.filter({ hasText: "stale" });
-  await expect(stale).toHaveCount(1);
-  await expect(stale).toContainText("claude-b");
-  await expect(stale).not.toContainText("%");
-  await expect(rows.filter({ hasText: "claude-a" })).toContainText("session 42% (resets 14:00)");
-  await expect(rows.filter({ hasText: "codex-a" })).toContainText("weekly 61%");
-  const sideways = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-  expect(sideways).toBe(false);
-  await finish(request, info.project.name, "capacity", [
-    { step: "capacity rows", rows: text.map((t) => t.replace(/\s+/g, " ").trim()), sideways },
-  ]);
+  const steps: Steps = [];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/settings/accounts");
+    const bars = page.getByTestId("capacity-bar");
+    await expect(bars).toHaveCount(3);
+    const stale = bars.filter({ hasText: "updated" });
+    await expect(stale).toHaveCount(1);
+    await expect(stale).toHaveAttribute("data-stale", "true");
+    await expect(stale).toContainText("updated 7 h ago");
+    await expect(bars.and(page.locator('[data-stale="false"]'))).toHaveCount(2);
+    // P2e Task 7: the fill is the share left; no used-percent wording, no prices
+    const claudeA = page.getByRole("region", { name: "claude-a" });
+    await expect(claudeA.getByText("58% left")).toBeVisible();
+    await expect(claudeA.getByText("39% left")).toBeVisible();
+    await expect(claudeA.getByText(/resets .*(AM|PM)/).first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "codex-a" }).getByText("39% left")).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/% of .* used|\$/);
+    const sideways = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(sideways).toBe(false);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(
+      violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`),
+      `axe ${scheme}`,
+    ).toEqual([]);
+    await page.screenshot({
+      path: `e2e/screens/p2e-t7-capacity-${scheme}-${info.project.name}.png`,
+      fullPage: true,
+    });
+    steps.push({
+      step: `capacity ${scheme}`,
+      rows: (await bars.evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText))).map((t) =>
+        t.replace(/\s+/g, " ").trim(),
+      ),
+      sideways,
+    });
+  }
+  await finish(request, info.project.name, "capacity", steps);
 });
 // end P1 Task 5
 

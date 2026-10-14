@@ -52,7 +52,9 @@ export default defineConfig({
   projects: [
     {
       name: "phone",
-      use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 } },
+      // P2e Task 1: 44px hit areas apply to coarse pointers only, so the phone
+      // project has a touch screen.
+      use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true },
     },
     {
       name: "desktop",

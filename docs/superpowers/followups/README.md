@@ -144,6 +144,12 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ---
 
+## Phase 2: the PR loop
+
+**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **2a (the PR watcher) and 2b (GitHub Issues intake, 010) have shipped. Still being built: 2c, agents request helper agents** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; migration 18), **and 2e, the UI overhaul** ([Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark). The self-improvement loop first planned as 2d moved into phase 5 as 5a.
+
+---
+
 ## Phase 3: measure
 
 **Why this phase.** Phases 4 and 5 change prompts, models and review rules. Without a way to re-run real work and compare, every such change is a guess (control-center's own wiki experiment showed no gain and leaked earlier reviews). Build the measuring stick before the changes it judges.

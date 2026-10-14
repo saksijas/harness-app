@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
 import type { Account, AddRepoStatus, Capacity, GithubRepos, LinearStatus, NewRepo } from "./types";
@@ -32,6 +32,8 @@ export const keys = {
   publication: (id: string) => ["workflow", id, "publication"] as const,
   output: (id: string, outputId: string) => ["workflow", id, "output", outputId] as const,
   approvals: ["approvals"] as const, // chat approvals
+  home: ["home"] as const, // P2e Task 5
+  taskList: ["task-list"] as const, // P2e Task 5
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -254,6 +256,7 @@ export const usePersonas = (includeArchived: boolean) =>
       unwrap(
         api.GET("/api/personas", { params: { query: { include_archived: includeArchived } } }),
       ),
+    placeholderData: keepPreviousData, // P2e Task 2: the list dims while the other view loads
   });
 
 export const usePlugins = () =>
@@ -344,6 +347,7 @@ export const useLinearIssues = (intake: readonly string[]) =>
     queryFn: () =>
       unwrap(api.GET("/api/linear/issues", { params: { query: { intake: [...intake] } } })),
     retry: false,
+    placeholderData: keepPreviousData, // P2e Task 2
   });
 
 function useLinearRefresh() {
@@ -537,6 +541,7 @@ export const useTaskPlan = (taskId: string, name: string | null) =>
       ),
     enabled: taskId !== "" && name !== null,
     retry: false,
+    placeholderData: keepPreviousData, // P2e Task 2: the old version dims while a new one loads
   });
 // end keep-plans
 
@@ -574,6 +579,7 @@ export const useInboxItems = (cleared = false) =>
   useQuery({
     queryKey: inboxItemsKey(cleared),
     queryFn: () => unwrap(api.GET("/api/inbox/items", { params: { query: { cleared } } })),
+    placeholderData: keepPreviousData, // P2e Task 2
   });
 
 /** Snooze, clear and restore one item by key. Each resolves when the server
@@ -589,6 +595,7 @@ export function useInboxAction(): {
     call.finally(() => {
       void client.invalidateQueries({ queryKey: keys.inbox });
       void client.invalidateQueries({ queryKey: keys.overview });
+      void client.invalidateQueries({ queryKey: keys.home }); // P2e Task 5
     });
   const path = (key: string) => ({ params: { path: { key } } });
   return {
@@ -642,3 +649,49 @@ export const usePrWatchAction = () => {
   });
 };
 // end P2 Task 4
+
+// P2e Task 5: Home (one request, cached 5 s on the server) and the Tasks list.
+// Both keep the previous data while a refetch runs or fails.
+export const useHome = () =>
+  useQuery({
+    queryKey: keys.home,
+    queryFn: () => unwrap(api.GET("/api/home")),
+    placeholderData: keepPreviousData,
+    staleTime: 5_000,
+  });
+
+export const useTaskList = () =>
+  useQuery({
+    queryKey: keys.taskList,
+    queryFn: () => unwrap(api.GET("/api/task-list")),
+    placeholderData: keepPreviousData,
+  });
+
+export type ShelfVerb = "wake" | "pin" | "unpin" | "top" | "done" | "undone";
+
+/** Snooze, wake, pin, unpin, move to top, and Done for a task already closed
+ * (a delivery whose PR is open). Each resolves when the server answered;
+ * the Tasks list and Home refetch either way. */
+export function useTaskShelf(): {
+  snooze: (taskId: string, until: Date) => Promise<{ until: string }>;
+  act: (taskId: string, verb: ShelfVerb) => Promise<unknown>;
+} {
+  const client = useQueryClient();
+  const settle = <T,>(call: Promise<T>): Promise<T> =>
+    call.finally(() => {
+      void client.invalidateQueries({ queryKey: keys.taskList });
+      void client.invalidateQueries({ queryKey: keys.home });
+    });
+  const path = (taskId: string) => ({ params: { path: { task_id: taskId } } });
+  return {
+    snooze: (taskId, until) =>
+      settle(
+        unwrap(
+          api.POST("/api/task-list/{task_id}/snooze", { ...path(taskId), body: { until: until.toISOString() } }),
+        ),
+      ),
+    act: (taskId, verb) =>
+      settle(unwrap(api.POST(`/api/task-list/{task_id}/${verb}` as "/api/task-list/{task_id}/pin", path(taskId)))),
+  };
+}
+// end P2e Task 5

@@ -7,6 +7,7 @@
 import { ApiError } from "../api/client";
 import { useExecutorStatus } from "../api/queries";
 import { reasonLabel } from "../lib/executor"; // M5 final fix C: the reason "setting" reads delivery.executor
+import { ErrorNotice } from "./Notice";
 
 /** A byte count as the operator reads it (the saves file: KiB or MiB). */
 function size(bytes: number): string {
@@ -19,7 +20,7 @@ export function ExecutorSettings() {
   const status = useExecutorStatus();
   if (status.isError) {
     if (status.error instanceof ApiError && status.error.status === 404) return null;
-    return <p role="alert">{status.error.message}</p>;
+    return <ErrorNotice error={status.error} onRetry={() => void status.refetch()} />;
   }
   if (!status.data) return null;
   const s = status.data;

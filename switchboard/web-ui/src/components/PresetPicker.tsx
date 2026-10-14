@@ -8,6 +8,7 @@ import { api, unwrap } from "../api/client";
 import { type Duration, type Preset, expiryFor, isYolo, planPreset, presetOf } from "../lib/presets";
 import { GrantChips } from "./GrantChips";
 import { GRANTS_KEY, useGrants } from "./PermissionGrants";
+import { plainError } from "./Notice";
 
 const CHOICES: { value: Preset; title: string; sentence: string }[] = [
   { value: "ask", title: "Ask me first", sentence: "agents can read anything, but ask before editing or running commands." },
@@ -70,7 +71,7 @@ export function PresetPicker({ repo }: { repo: string }) {
       }
       if (plan.add) await unwrap(api.POST("/api/grants", { body: plan.add }));
     } catch (e) {
-      setError(`Couldn't change permissions: ${e instanceof Error ? e.message : String(e)}. The list shows what is in force.`);
+      setError(`Couldn't change permissions: ${plainError(e)}. The list shows what is in force.`);
     } finally {
       running.current = false;
       setBusy(false);

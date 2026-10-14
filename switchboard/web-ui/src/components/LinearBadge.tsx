@@ -1,6 +1,7 @@
 import { useRetryLinearOp } from "../api/queries";
 import type { LinearLink, LinearOp } from "../api/types";
 import { isHttpsUrl } from "./PrLink";
+import { ErrorNotice } from "./Notice";
 
 /** M4L Task 12: an issue's link, only for the API's own
  * `https://linear.app/...` url (the server rebuilds it from the workspace
@@ -81,7 +82,7 @@ function OpRow({ op }: { op: LinearOp }) {
           Retry
         </button>
       )}
-      {retry.error && <p role="alert">{retry.error.message}</p>}
+      {retry.error && <ErrorNotice error={retry.error} />}
     </li>
   );
 }

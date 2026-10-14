@@ -300,10 +300,7 @@
     ]
   },
   {
-    "dialogs": [
-      "Take a new snapshot and review the stack again?",
-      "Take a new snapshot and review the stack again?"
-    ],
+    "dialogs": [],
     "pages": {
       "export": {
         "injected": {

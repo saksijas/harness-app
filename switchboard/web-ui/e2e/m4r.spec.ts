@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Locator, type Page, chromium, expect, test } from "@playwright/test";
+import { details } from "./taskPage"; // P2e Task 4
 
 // M4R Task 13, scenario 10 (M4R spec §15): the operator on a phone (390 px)
 // meets a build that stalled twice, against the real daemon, delivery
@@ -154,17 +155,17 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   //    Needs you as one "stuck" row (failures are stuck rows there).
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
-  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   const failures = page.getByRole("region", { name: "Needs you" });
   const stuckRows = failures.locator('li[data-key^="stuck:"]');
   await expect(stuckRows).toHaveCount(1);
-  const stallLink = stuckRows.getByRole("link", { name: "Delivery stalled" }); // fix round 1: named again
-  await expect(stallLink).toBeVisible();
+  await expect(stuckRows.getByRole("heading", { name: "Delivery stalled" })).toBeVisible(); // fix round 1: named again
+  const stallLink = stuckRows.getByRole("button", { name: "Answer" }); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   await checkPage(page, "inbox with the stall question", pages);
   steps.push({
     step: "1 two stalls: the inbox lists one question",
     world,
-    failures: await stuckRows.locator(".inbox-title").allInnerTexts(),
+    failures: await stuckRows.locator(".action-title").allInnerTexts(), // P2e Task 5 fix round 1
   });
   // end repolish Task 15
 
@@ -200,6 +201,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   // 4. The task's Health card: bars against the caps, the stalls, the hook
   //    runs (the failing hook's output, HTML, stays text).
   await stallCard.getByRole("link", { name: "Queue answers 409" }).click();
+  await details(page); // P2e Task 4: Health and the runs are in Details
   const region = page.getByRole("region", { name: "Health" });
   await expect(region.getByRole("list", { name: "Stalls" }).getByRole("listitem")).toHaveCount(2);
   for (const summary of await region.locator("details > summary").all()) await summary.click();
@@ -222,10 +224,10 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   // 6. The token cap: the cap card, Extend by 50%.
   const capped = await control(page.request, "/_test/cap", {});
   // repolish Task 15: the cap question is the one stuck row in Needs you
-  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   await expect(stuckRows).toHaveCount(1);
-  const capLink = stuckRows.getByRole("link", { name: "Over its budget" }); // fix round 1: named again
-  await expect(capLink).toBeVisible();
+  await expect(stuckRows.getByRole("heading", { name: "Over its budget" })).toBeVisible(); // fix round 1: named again
+  const capLink = stuckRows.getByRole("button", { name: "Answer" }); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
   // end repolish Task 15
   await capLink.click();
   const capCard = page.getByRole("article", { name: "Budget cap reached question" });
@@ -246,6 +248,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
 
   // 7. The Health card after Extend: the extended token cap.
   await capCard.getByRole("link", { name: "Queue answers 409" }).click();
+  await details(page); // P2e Task 4
   await expect(region.getByText(/extended by 1\.0M/)).toBeVisible();
   const final = await health(page);
   await checkPage(page, "task page after Extend", pages);

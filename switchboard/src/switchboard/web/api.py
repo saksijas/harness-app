@@ -84,6 +84,7 @@ from switchboard.web.models import (
 from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
+from switchboard.web.task_stage import task_out  # P2e Task 3
 from switchboard.workflow import questions as wq  # M4 Task 9
 from switchboard.workflow import records as wf_records  # M4 Task 17
 
@@ -236,7 +237,8 @@ def api_router(
             raise HTTPException(404, f"not found: {exc}") from exc
 
     def queued() -> list[TaskOut]:
-        return [TaskOut(**asdict(t)) for t in core.list_tasks(("queued",))]
+        # P2e Task 3
+        return [TaskOut(**task_out(core, t)) for t in core.list_tasks(("queued",))]
 
     @router.get("/me")
     async def me(request: Request) -> MeOut:
@@ -326,7 +328,9 @@ def api_router(
         ]
         return OverviewOut(
             queue=queued(),
-            drafts=[TaskOut(**asdict(t)) for t in core.list_tasks(("draft",))[:50]],
+            drafts=[  # P2e Task 3
+                TaskOut(**task_out(core, t)) for t in core.list_tasks(("draft",))[:50]
+            ],
             runs=runs,
             pending_questions=len(pending),
             last_event_id=last_event_id,
@@ -337,7 +341,7 @@ def api_router(
 
     @router.get("/tasks")
     async def tasks() -> list[TaskOut]:
-        return [TaskOut(**asdict(t)) for t in core.list_tasks()]
+        return [TaskOut(**task_out(core, t)) for t in core.list_tasks()]  # P2e Task 3
 
     @router.post("/tasks", status_code=201)
     async def create_task(body: NewTask) -> CreatedTaskOut:
@@ -389,7 +393,8 @@ def api_router(
                 )
         elif body.queue:
             await manager.pump_queue()
-        return CreatedTaskOut(**asdict(core.get_task(task.id)), note=note)
+        # P2e Task 3
+        return CreatedTaskOut(**task_out(core, core.get_task(task.id)), note=note)
 
     # M4 Task 17
     async def create_delivery(body: NewTask) -> CreatedTaskOut:
@@ -439,7 +444,7 @@ def api_router(
             raise HTTPException(422, wapi.refusal(exc)) from exc
         reply = admitted.refused_reply()
         return CreatedTaskOut(
-            **asdict(core.get_task(admitted.task.id)),
+            **task_out(core, core.get_task(admitted.task.id)),  # P2e Task 3
             note=admitted.error,
             refused=RefusedStartOut(**reply) if reply else None,
         )
@@ -451,7 +456,8 @@ def api_router(
         t = found(core.get_task, task_id)
         # P2b Task 9: the task's own `github_issue` label is not the detail's
         # `github_issue` block (below); the block replaces it.
-        fields = {**asdict(t), "github_issue": None}
+        # P2e Task 3: task_out adds stage and next_action.
+        fields = {**task_out(core, t), "github_issue": None}
         # end P2b Task 9
         # M4 Task 17: a delivery adds its read model and its workflow's
         # events; a manual task is unchanged (delivery: null).
@@ -517,7 +523,7 @@ def api_router(
             raise HTTPException(409, str(exc)) from exc
         core.queue_task(task_id)
         await manager.pump_queue()
-        return TaskOut(**asdict(core.get_task(task_id)))
+        return TaskOut(**task_out(core, core.get_task(task_id)))  # P2e Task 3
 
     @router.post("/tasks/{task_id}/close")
     async def close_task(task_id: str, body: CloseBody) -> TaskOut:
@@ -528,7 +534,7 @@ def api_router(
         except PublicationInProgress as exc:
             raise HTTPException(409, str(exc)) from exc
         # end M4 Task 8
-        return TaskOut(**asdict(closed))
+        return TaskOut(**task_out(core, closed))  # P2e Task 3
 
     @router.post("/queue/reorder")
     async def reorder_queue(body: ReorderBody) -> QueueOut:
@@ -870,6 +876,11 @@ def api_router(
 
     router.include_router(inbox_router(core))
     # end repolish Task 14
+    # P2e Task 5: Home and the Tasks list.
+    from switchboard.web.home_api import home_router
+
+    router.include_router(home_router(core))
+    # end P2e Task 5
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 

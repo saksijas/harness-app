@@ -6,6 +6,7 @@ use too; this file maps its refusals to status codes (422 a bad URL, 404 an
 unknown watch, 409 a state that does not allow the action).
 """
 
+import json
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Response
@@ -16,6 +17,7 @@ from switchboard.prwatch import actions, poller, store
 from switchboard.web.models import PrWatchLineOut
 
 if TYPE_CHECKING:
+    from switchboard.web.stage_reads import StageReads  # P2e Task 5 fix round 1
     from switchboard.workflow.engine import DeliveryEngine
 
 
@@ -33,6 +35,11 @@ class PrWatchOut(BaseModel):
     last_error: str | None
     judge_error: str | None
     next_poll_at: str
+    # P2e Task 4: the PR row's check counts (see `check_counts`)
+    checks_passed: int = 0
+    checks_failing: int = 0
+    checks_total: int = 0
+    # end P2e Task 4
 
 
 class NewPrWatchIn(BaseModel):
@@ -45,6 +52,30 @@ class FixedOut(BaseModel):
     title: str
 
 
+# P2e Task 4
+def check_counts(w: store.WatchRow) -> dict[str, int]:
+    """The judged checks of the watch's last read (`checks_json`, a list of
+    [name, bucket]): how many passed, how many failed or were cancelled, and
+    the total without the skipped ones."""
+    try:
+        rows = json.loads(w.checks_json or "[]")
+    except ValueError:
+        rows = []
+    buckets = [r[1] for r in rows if isinstance(r, list) and len(r) == 2]
+    return {
+        "checks_passed": buckets.count("pass"),
+        "checks_failing": sum(b in ("fail", "cancel") for b in buckets),
+        "checks_total": sum(b != "skipping" for b in buckets),
+    }
+
+
+def _out(core: Core, w: store.WatchRow) -> "PrWatchOut":
+    return PrWatchOut(**actions.row(core, w), **check_counts(w))
+
+
+# end P2e Task 4
+
+
 def _fail(exc: actions.ActionError) -> HTTPException:
     return HTTPException(exc.status, str(exc))
 
@@ -55,9 +86,7 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
 
     def out(watch_id: str) -> PrWatchOut:
         try:
-            return PrWatchOut(
-                **actions.row(core, actions.watch_or_gone(core, watch_id))
-            )
+            return _out(core, actions.watch_or_gone(core, watch_id))  # P2e Task 4
         except actions.ActionError as exc:
             raise _fail(exc) from exc
 
@@ -72,7 +101,7 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
             ]
         else:
             rows = store.live_watches(core.conn)
-        return [PrWatchOut(**actions.row(core, w)) for w in rows]
+        return [_out(core, w) for w in rows]  # P2e Task 4
 
     @router.post(
         "/pr-watches",
@@ -89,7 +118,7 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
             raise _fail(exc) from exc
         if not new:
             response.status_code = 200
-        return PrWatchOut(**actions.row(core, watch))
+        return _out(core, watch)  # P2e Task 4
 
     @router.post("/pr-watches/{watch_id}/stop")
     async def stop(watch_id: str) -> PrWatchOut:
@@ -137,18 +166,29 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
     return router
 
 
-def watch_line(core: Core, task_id: str) -> PrWatchLineOut | None:
-    """The task card's one-line watch (None when the task has none)."""
-    w = store.watch_for_task(core.conn, task_id)
+def watch_line(
+    core: Core, task_id: str, reads: "StageReads | None" = None
+) -> PrWatchLineOut | None:
+    """The task card's one-line watch (None when the task has none). P2e Task 5
+    fix round 1: `reads` is a preloaded StageReads for a list of tasks."""
+    from switchboard.web.stage_reads import StageReads
+
+    rd = reads or StageReads(core)
+    w = rd.watch_for_task(task_id)
     if w is None:
         return None
     return PrWatchLineOut(
         id=w.id,
         state=w.state,
         checks=w.checks,
-        open_comments=store.open_comment_count(core.conn, w.id),
-        judge_error=actions.judge_note(core.conn, w.id),
+        open_comments=rd.open_comments(w.id),
+        judge_error=rd.judge_note(w.id),
         slug=w.slug,
         number=w.number,
         url=w.url,
+        # P2e Task 4
+        stop_reason=w.stop_reason,
+        pr_state=w.pr_state,
+        **check_counts(w),
+        # end P2e Task 4
     )

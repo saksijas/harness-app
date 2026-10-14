@@ -5,6 +5,7 @@ import { useCreateStackReview, usePersonas, useRepos } from "../api/queries";
 import type { NewStackReview, StackRefusal, StackReview } from "../api/types";
 import { personasForMode } from "../lib/modes";
 import { previewLabel, reorder, splitUrls } from "../lib/stack";
+import { plainError } from "./Notice";
 
 /** A stack refusal's detail ({kind, reason, fix, suggested_order}), if the
  * error carries one. */
@@ -174,7 +175,7 @@ export function StackRequestForm({
       )}
       {create.error && (
         <div role="alert" className="plain">
-          <p>{refusal ? refusal.reason : create.error.message}</p>
+          <p>{refusal ? refusal.reason : plainError(create.error)}</p>
           {refusal?.fix && <p>Fix: {refusal.fix}</p>}
           {suggested && suggested.length > 0 && (
             <button

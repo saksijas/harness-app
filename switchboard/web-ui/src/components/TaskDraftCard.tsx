@@ -5,8 +5,9 @@ import { keys } from "../api/queries";
 import type { Task } from "../api/types";
 import { MODES, type Mode, modeRole } from "../lib/modes";
 import { roleName } from "../lib/status";
-import { ActionCard } from "./ActionCard";
+import { DecisionCard } from "./DecisionCard";
 import { useNewTask } from "./NewTaskSheet";
+import { ErrorNotice } from "./Notice";
 
 // repolish Task 24: the chat's card for a draft the orchestrator made (spec
 // §15.3, R11). Start queues it (the API's 409 shows inline); Edit opens the
@@ -55,7 +56,7 @@ export function TaskDraftCard({ task }: { task: Task }) {
   const shortTitle = task.short_title || task.title;
   if (later) {
     return (
-      <ActionCard
+      <DecisionCard
         kind="task_draft"
         avatar={{ role: modeRole(mode ?? "code"), status: "waiting" }}
         title={`Draft: ${shortTitle}`}
@@ -65,7 +66,7 @@ export function TaskDraftCard({ task }: { task: Task }) {
     );
   }
   return (
-    <ActionCard
+    <DecisionCard
       kind="task_draft"
       avatar={{ role: modeRole(mode ?? "code"), status: "waiting" }}
       title={`Draft: ${shortTitle}`}
@@ -75,11 +76,7 @@ export function TaskDraftCard({ task }: { task: Task }) {
             {task.repo} · {role}
           </p>
           <p className="muted small">Edit saves a new task and cancels this draft.</p>
-          {start.error && (
-            <p role="alert" className="action-error">
-              {start.error.message}
-            </p>
-          )}
+          {start.error && <ErrorNotice error={start.error} />}
         </>
       }
       choices={[
