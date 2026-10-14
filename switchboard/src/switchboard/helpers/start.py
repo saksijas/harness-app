@@ -128,13 +128,46 @@ async def _dispatch(manager: Any, helper_id: str) -> None:
     if verdict == "start" and row.kind in PERSONAS:
         await start_helper(core, manager.workflow_guard or manager, row, head=head)
         return
+    # P2c Task 4
+    if verdict == "start" and row.kind == "test":
+        await _run_test(manager, row, head)
+        return
+    # end P2c Task 4
     if verdict != "refuse":
-        # `test` (Task 4) and `implement` proposals (Task 5) are not built yet.
+        # `implement` proposals (Task 5) are not built yet.
         with core.tx() as conn:
             store.set_state_tx(
                 conn, helper_id, "refused", now=core.clock(), reason="unavailable"
             )
     await _tell(manager, helper_id)
+
+
+# P2c Task 4
+async def _run_test(manager: Any, row: HelperRow, head: str | None) -> None:
+    """A `test` request runs no model and has no child task: the row is
+    `running` while Core runs the repo's checks, then `done` with the
+    summary (capped), or refused `start_failed` if they cannot run."""
+    from switchboard.helpers import test_kind
+
+    core: Core = manager.core
+    if head is None:
+        await end(manager, row.id, "refused", reason="no_commit")
+        return
+    with core.tx() as conn:
+        moved = store.set_state_tx(
+            conn, row.id, "running", now=core.clock(), seen_sha=head
+        )
+    if not moved:  # ended meanwhile (its parent stopped)
+        return
+    running = store.get(core.conn, row.id)
+    assert running is not None
+    engine = manager.workflow_guard or manager
+    text = await test_kind.run_test_kind(core, engine, running)
+    cap = manager.config.settings.helpers.result_cap_chars
+    await end(manager, row.id, "done", result=text[:cap])
+
+
+# end P2c Task 4
 
 
 async def start_helper(
