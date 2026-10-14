@@ -29,6 +29,7 @@ A failed read or an over-long range (the compare cap) queues nothing: the
 next pass tries again.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -76,6 +77,11 @@ def head_key(watch_id: str) -> str:
 def draft_key(watch_id: str) -> str:
     """kv: the draft stack review's task id the Start review button starts."""
     return f"pr_watch.delta.draft.{watch_id}"
+
+
+def compared_key(watch_id: str) -> str:
+    """kv: the last head whose new lines were counted (below the minimum)."""
+    return f"pr_watch.delta.compared.{watch_id}"
 
 
 def count_key(day: str) -> str:
@@ -237,7 +243,8 @@ async def _decide(
     owner, name = w.slug.split("/", 1)
     ref = PrRef(owner, name, w.number, w.url)
     try:
-        stack_urls.repo_for(config, [ref])  # gate 2 (reads git config)
+        # gate 2 (runs git, so off the event loop)
+        repo, slug = await asyncio.to_thread(stack_urls.repo_for, config, [ref])
     except StackRefused:
         return "skip"
     base = _baseline(core, w)
@@ -254,6 +261,8 @@ async def _decide(
         return "skip"
     if _live_review(core, w):
         return "skip"
+    if core.get_kv(compared_key(w.id)) == w.head_sha:
+        return "skip"  # already read, and below the minimum
     try:
         commits = await gh_reads.compare(auth, w.slug, base, w.head_sha, runner=runner)
     except ReadError:
@@ -267,8 +276,13 @@ async def _decide(
     if len(commits) >= COMPARE_CAP:  # the rest was not read: it counts as new code
         lines = max(lines, s.delta_min_new_lines)
     if lines < s.delta_min_new_lines:
+        core.set_kv(compared_key(w.id), w.head_sha)
         return "skip"
-    return _queue(core, config, w, lines, day, now)
+    ids, runtimes = stack_intake.resolve_personas_static(
+        core, stack_intake.DEFAULT_PERSONAS
+    )
+    adm = stack_intake.StackAdmission(repo, slug, (ref,), ids, runtimes)
+    return _queue(core, adm, w, lines, day, now)
 
 
 def _remember(core: Core, watch_id: str, sha: str, now: datetime) -> None:
@@ -276,23 +290,22 @@ def _remember(core: Core, watch_id: str, sha: str, now: datetime) -> None:
 
 
 def _queue(
-    core: Core, config: Config, w: WatchRow, lines: int, day: str, now: datetime
+    core: Core,
+    adm: stack_intake.StackAdmission,
+    w: WatchRow,
+    lines: int,
+    day: str,
+    now: datetime,
 ) -> Outcome:
-    created = stack_intake.create_draft(
-        core,
-        config,
-        [w.url],
-        repo_alias=None,
-        personas=stack_intake.DEFAULT_PERSONAS,
-        by="pr_watch",
-        via="delta",
-    )
+    """The draft, the baseline, the cap charge, the event and the notice in
+    ONE transaction: a failure anywhere leaves none of them."""
     assert w.head_sha is not None
     text = (
         f"{lines} new line(s) landed on PR #{w.number} ({_name(core, w)}) after the"
         f" last review. A draft stack review is waiting.\n{w.url}"
     )
     with core.tx():
+        created = stack_intake.draft_in_tx(core, adm, by="pr_watch", via="delta")
         core.conn.execute(
             "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)"
             " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"

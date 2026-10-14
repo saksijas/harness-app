@@ -148,3 +148,56 @@ def test_delta_is_off_by_default(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "off_by_default")
     finally:
         w.stop()
+
+
+def test_a_failure_after_the_draft_leaves_nothing(tmp_path, monkeypatch):
+    """The draft, its kv, the cap charge and the notice are one transaction:
+    a failure writing the notice leaves no draft, no draft id, no charge, and
+    the next poll queues normally."""
+    from switchboard.prwatch import notices
+
+    w = P2World(tmp_path, monkeypatch, pr_watch=ON)
+    w.start()
+    try:
+        w.pr_read(1, headRefOid=BASE)
+        wid = w.watch_manual(1)
+        w.poll()
+        w.set_gh(compare={f"{BASE}...{H1}": [human("1" * 40, 25)]})
+        w.pr_read(1, headRefOid=H1)
+        w.advance(5)
+        w.poll()
+
+        real = notices.notify_once_tx
+
+        def boom(core, watch_id, key, *a, **k):
+            if key.startswith("delta:"):
+                raise RuntimeError("injected")
+            return real(core, watch_id, key, *a, **k)
+
+        monkeypatch.setattr(notices, "notify_once_tx", boom)
+        w.advance(31)
+        w.poll()
+
+        def kvs():
+            return w.call(
+                lambda: [
+                    w.core.get_kv(f"pr_watch.delta.draft.{wid}"),
+                    w.core.get_kv("pr_watch.delta.count.2026-10-05"),
+                ]
+            )
+
+        assert reviews(w) == [] and kvs() == [None, None]
+        assert delta_notices(w) == []
+        w.record("1 the notice write fails: no draft, no draft id, no charge",
+                 reviews=reviews(w), kv=kvs())  # fmt: skip
+
+        monkeypatch.setattr(notices, "notify_once_tx", real)
+        w.advance(5)
+        w.poll()
+        assert len(reviews(w)) == 1 and len(delta_notices(w)) == 1
+        assert kvs()[0] is not None and kvs()[1] == "1"
+        w.record("2 the next poll queues normally", reviews=reviews(w),
+                 kv=kvs())  # fmt: skip
+        write_world_artifact(w, ARTIFACT, "failure_leaves_nothing")
+    finally:
+        w.stop()

@@ -1,5 +1,31 @@
 {
   "worlds": {
+    "failure_leaves_nothing": [
+      {
+        "kv": [
+          null,
+          null
+        ],
+        "reviews": [],
+        "step": "1 the notice write fails: no draft, no draft id, no charge"
+      },
+      {
+        "kv": [
+          "t1",
+          "1"
+        ],
+        "reviews": [
+          {
+            "created_by": "pr_watch",
+            "created_via": "delta",
+            "draft": 1,
+            "id": "sr",
+            "prs_json": "[{\"number\": 1, \"url\": \"https://github.com/octo/app/pull/1\"}]"
+          }
+        ],
+        "step": "2 the next poll queues normally"
+      }
+    ],
     "off_by_default": [
       {
         "compares": [],
