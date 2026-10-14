@@ -10,13 +10,13 @@
         "Builder wants to run a command",
         "Builder has a question",
         "Builder stopped after an error",
-        "PR ready: Fix the docs link",
         "Builder is paused until its usage limit resets"
       ],
       "sections": [
-        "Needs you",
-        "Ready to review",
-        "Heads up"
+        "Needs you \u00b7 3",
+        "Moving \u00b7 3",
+        "Ready \u00b7 2",
+        "Capacity"
       ],
       "snoozeSurvivesReload": true,
       "snoozedBy": "j j h",
@@ -106,9 +106,9 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
+        "Home",
+        "Tasks",
         "Chat",
-        "Inbox",
-        "Agents",
         "Agents & personasSettings",
         "AccessSettings",
         "RepositoriesSettings",
@@ -142,7 +142,7 @@
       "project": "desktop",
       "sections": [
         "Everywhere",
-        "Inbox"
+        "Home"
       ],
       "step": "keymap",
       "tapFailures": []
@@ -190,13 +190,13 @@
         "Builder wants to run a command",
         "Builder has a question",
         "Builder stopped after an error",
-        "PR ready: Fix the docs link",
         "Builder is paused until its usage limit resets"
       ],
       "sections": [
-        "Needs you",
-        "Ready to review",
-        "Heads up"
+        "Needs you \u00b7 3",
+        "Moving \u00b7 3",
+        "Ready \u00b7 2",
+        "Capacity"
       ],
       "snoozeSurvivesReload": true,
       "snoozedBy": "swipe",
@@ -283,9 +283,9 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
+        "Home",
+        "Tasks",
         "Chat",
-        "Inbox",
-        "Agents",
         "Agents & personasSettings",
         "AccessSettings",
         "RepositoriesSettings",
@@ -360,7 +360,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/inbox",
+      "path": "/app/tasks",
       "project": "desktop",
       "step": "page",
       "tapFailures": []
@@ -368,7 +368,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/agents",
+      "path": "/app/chat",
       "project": "desktop",
       "step": "page",
       "tapFailures": []
@@ -382,14 +382,14 @@
       "tapFailures": []
     },
     {
-      "from": "/app/chat",
+      "from": "/app/inbox",
       "step": "redirect",
       "to": "/app/"
     },
     {
       "from": "/app/questions",
       "step": "redirect",
-      "to": "/app/inbox"
+      "to": "/app/"
     },
     {
       "from": "/app/personas",
@@ -400,7 +400,7 @@
       "path": "/app/questions/q1",
       "project": "desktop",
       "step": "question deep link",
-      "tab": "Inbox"
+      "tab": "Home"
     },
     {
       "box": {
@@ -621,7 +621,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/inbox",
+      "path": "/app/tasks",
       "project": "phone",
       "step": "page",
       "tapFailures": []
@@ -629,7 +629,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/agents",
+      "path": "/app/chat",
       "project": "phone",
       "step": "page",
       "tapFailures": []
@@ -643,14 +643,14 @@
       "tapFailures": []
     },
     {
-      "from": "/app/chat",
+      "from": "/app/inbox",
       "step": "redirect",
       "to": "/app/"
     },
     {
       "from": "/app/questions",
       "step": "redirect",
-      "to": "/app/inbox"
+      "to": "/app/"
     },
     {
       "from": "/app/personas",
@@ -661,7 +661,7 @@
       "path": "/app/questions/q1",
       "project": "phone",
       "step": "question deep link",
-      "tab": "Inbox"
+      "tab": "Home"
     },
     {
       "box": {
