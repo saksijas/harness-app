@@ -51,6 +51,7 @@ from switchboard.web.auth import (
     require_same_origin,
 )
 from switchboard.web.github_api import RepoAdds, add_routes  # M3c Task 10
+from switchboard.web.github_issues_api import link_out as github_link  # P2b Task 9
 from switchboard.web.models import (
     AccountOut,
     ActiveRunOut,
@@ -448,6 +449,10 @@ def api_router(
     @router.get("/tasks/{task_id}")
     async def task(task_id: str) -> TaskDetailOut:
         t = found(core.get_task, task_id)
+        # P2b Task 9: the task's own `github_issue` label is not the detail's
+        # `github_issue` block (below); the block replaces it.
+        fields = {**asdict(t), "github_issue": None}
+        # end P2b Task 9
         # M4 Task 17: a delivery adds its read model and its workflow's
         # events; a manual task is unchanged (delivery: null).
         wf = wf_records.workflow_for_task(core, task_id)
@@ -459,7 +464,7 @@ def api_router(
 
             review = srec.review_for_task(core, task_id)
             return TaskDetailOut(
-                **asdict(t),
+                **fields,
                 runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
                 events=wapi.task_events(core, t, wf),
                 stack_review_id=review.id if review else None,
@@ -467,16 +472,17 @@ def api_router(
         # end M4b Task 12
         if wf is not None:
             return TaskDetailOut(
-                **asdict(t),
+                **{k: v for k, v in fields.items() if k != "github_issue"},
                 runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
                 events=wapi.task_events(core, t, wf),
                 delivery=wapi.delivery_out(core, engine, wf),
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
                 pr_watch=prwatch_line(core, task_id),  # P2 Task 4
+                github_issue=github_link(core, task_id),  # P2b Task 9
             )
         # end M4 Task 17
         return TaskDetailOut(
-            **asdict(t),
+            **fields,
             runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
             events=core.events_for("task", task_id),
         )
@@ -876,6 +882,12 @@ def api_router(
         prwatch_router(core, engine, lambda: manager.config.settings.pr_watch)
     )
     # end P2 Task 4
+    # P2b Task 9: the GitHub issues intake's API (its intake is read per
+    # request from `app.state.github_issues`; 409 while it is off).
+    from switchboard.web.github_issues_api import github_issues_router
+
+    router.include_router(github_issues_router(core, manager.config))
+    # end P2b Task 9
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)
