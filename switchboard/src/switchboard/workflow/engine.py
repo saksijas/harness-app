@@ -2427,6 +2427,10 @@ class DeliveryEngine:
             if await self._parent_budget_reached(task_id, run_id, settings):
                 acted.append(task_id)
                 continue
+            # A helper never raises a cap question of its own: only its
+            # parent's rolled-up cap stops it.
+            if self.manager._is_helper_child(self.core.get_task(task_id)):
+                continue
             # end P2c Task 6
             b = usage.budget(self.core, task_id, settings)
             if usage.cap_reached(b) is None or caps.question_pending(self.core, b):

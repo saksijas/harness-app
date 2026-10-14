@@ -13,8 +13,13 @@ Ways it can fail, written before the code:
    or asks twice;
 5. the roll-up eats the child's own numbers: the child's usage rows and
    totals must stay its own (report and digest read them);
-6. a helper that adds no usage (the model-free `test` kind) moves the parent's
-   numbers, or trips a cap the parent is under.
+6. a helper that adds no usage moves the parent's numbers, or trips a cap the
+   parent is under;
+7. (fix round 1) a request from a parent already over a cap is started anyway
+   (a child task, a run, more spend) instead of refused at decide time;
+8. a helper child raises its OWN cap question when the parent was extended
+   past the base cap: only the parent's rolled-up cap may stop a helper;
+9. the cap question's top runs do not tell a helper's run from the parent's.
 """
 
 from switchboard.core import usage
@@ -96,18 +101,20 @@ def test_helper_usage_counts_against_parent(tmp_path, monkeypatch):
         assert body["actions"] == ["retry", "stop"]
         top = [(t["run_id"] == child["id"], t["tokens"]) for t in body["top_runs"]]
         assert top == [(True, 8_000), (False, 3_000)]
+        assert [t["step_kind"] for t in body["top_runs"]] == ["helper:review", None]
         w.record(
             "the parent's own cap question follows, once, counting the helper",
             cap=body["cap"],
             actions=body["actions"],
             top_runs_tokens=[t[1] for t in top],
+            top_runs_step_kinds=[t["step_kind"] for t in body["top_runs"]],
         )
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "helper_usage")
 
 
-def test_helpers_without_usage_add_nothing(tmp_path, monkeypatch):
+def test_helper_without_usage_adds_nothing(tmp_path, monkeypatch):
     w = HelperWorld(tmp_path, monkeypatch)
     w.edit_settings(budget={"max_task_tokens": CAP})
     w.start()
@@ -133,3 +140,93 @@ def test_helpers_without_usage_add_nothing(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "no_usage")
+
+
+def test_parent_over_cap_is_refused_at_decide_time(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.edit_settings(budget={"max_task_tokens": CAP})
+    w.start()
+    try:
+        run = _plain_run(w, "Over cap parent")
+        rid, ptask = run["id"], run["task_id"]
+        _commit(w, run)
+        report(w, rid, 10_500, 0.1)  # over the cap, before any tick looked
+        spend = w.rows("SELECT COUNT(*) AS n FROM run_usage")[0]["n"]
+        tasks = w.rows("SELECT COUNT(*) AS n FROM tasks")[0]["n"]
+        runs = w.rows("SELECT COUNT(*) AS n FROM runs")[0]["n"]
+        answers = {}
+        for kind in ("review", "research", "test", "implement"):
+            answers[kind] = w.request(rid, kind, f"a {kind} please")
+        rows = [
+            (h["kind"], h["state"], h["reason"], h["child_task_id"])
+            for h in w.helpers()
+        ]
+        assert rows == [
+            (k, "refused", "parent_budget", None)
+            for k in ("review", "research", "test", "implement")
+        ]
+        assert set(answers.values()) == {
+            "The task is at its budget cap; continue without a helper."
+        }
+        assert w.rows("SELECT COUNT(*) AS n FROM tasks")[0]["n"] == tasks
+        assert w.rows("SELECT COUNT(*) AS n FROM runs")[0]["n"] == runs
+        assert w.rows("SELECT COUNT(*) AS n FROM run_usage")[0]["n"] == spend
+        assert _budget(w, ptask).tokens == 10_500
+        w.record(
+            "a parent over its cap is refused for every kind: no child, run or spend",
+            rows=[list(r[:3]) for r in rows],
+            answer=next(iter(answers.values())),
+            new_tasks=0,
+            new_runs=0,
+            new_usage_rows=0,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "refused_over_cap")
+
+
+def test_helper_never_raises_its_own_cap_question(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.edit_settings(budget={"max_task_tokens": CAP})
+    w.start()
+    try:
+        run = _plain_run(w, "Extended parent")
+        rid, ptask = run["id"], run["task_id"]
+        _commit(w, run)
+        # The operator extended the parent by 5k earlier: its cap is 15k.
+        w.call(
+            lambda: w.core.conn.execute(
+                "INSERT INTO budget_extensions (id, task_id, kind, amount, by,"
+                " created_at) VALUES ('bx_t6', ?, 'tokens', 5000, 'user', ?)",
+                (ptask, w.core.now()),
+            )
+        )
+        w.request_task(rid, "review", "review it")
+        w.wait(lambda: w.helpers() and _row(w)["state"] == "running", "the helper")
+        child = _child_run(w, _row(w))
+        report(w, rid, 1_000, 0.01)
+        report(w, child["id"], 12_000, 0.12)  # over the BASE cap, under 15k
+        w.tick(minutes=1)
+        assert _row(w)["state"] == "running"
+        assert w.rows("SELECT 1 FROM questions WHERE run_id = ?", child["id"]) == []
+        assert _child_run(w, _row(w))["status"] != "failed"
+        assert _budget(w, ptask).cap_tokens == 15_000
+        w.record(
+            "extended parent: a helper over the base cap runs on, no own question",
+            parent_cap=_budget(w, ptask).cap_tokens,
+            parent_used=_budget(w, ptask).tokens,
+            helper_state=_row(w)["state"],
+            helper_questions=0,
+        )
+        report(w, child["id"], 15_000, 0.15)  # 16k together: the parent's cap
+        w.tick(seconds=30)
+        w.wait(lambda: _row(w)["state"] == "failed", "the helper stopped")
+        assert _row(w)["reason"] == "parent budget reached"
+        w.record(
+            "past the parent's rolled-up cap the helper is stopped",
+            state=_row(w)["state"],
+            reason=_row(w)["reason"],
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "no_own_question")

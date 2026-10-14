@@ -41,6 +41,7 @@ import json
 import logging
 import math
 import weakref
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -438,7 +439,9 @@ def budget(core: Core, task_id: str, settings: BudgetSettings) -> Budget:
 
 
 # P2c Task 6: helper usage counts against the parent's caps (one level down).
-def _with_helpers(core: Core, task_id: str, own: Any) -> Any:
+def _with_helpers(
+    core: Core, task_id: str, own: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
     """The task's `task_budgets` row with its helper children's agent time,
     tokens and cost added (`tasks.parent_id = task_id`); the question id and
     the extensions stay the parent's. The child's own row is not changed: its
@@ -487,11 +490,14 @@ def top_runs(core: Core, task_id: str, n: int = 3) -> list[dict[str, Any]]:
     question's body: run id, step kind (None for a manual run), runtime,
     account, tokens and cost (None when none of it was priced)."""
     rows = core.conn.execute(
-        "SELECT u.run_id, s.kind AS step_kind, r.runtime, r.account,"
+        "SELECT u.run_id,"
+        " COALESCE(s.kind, 'helper:' || hr.kind) AS step_kind,"  # P2c Task 6
+        " r.runtime, r.account,"
         " SUM(u.input_tokens + u.output_tokens + u.cache_write_tokens) AS tokens,"
         " SUM(u.cost_usd) AS cost_usd"
         " FROM run_usage u JOIN runs r ON r.id = u.run_id"
         " LEFT JOIN workflow_steps s ON s.id = r.step_id"
+        " LEFT JOIN helper_requests hr ON hr.child_task_id = r.task_id"
         " WHERE (u.task_id = ? OR u.task_id IN"  # P2c Task 6: and its helpers
         " (SELECT id FROM tasks WHERE parent_id = ?))"
         " GROUP BY u.run_id"
