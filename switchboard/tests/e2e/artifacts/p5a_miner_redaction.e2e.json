@@ -1,0 +1,18 @@
+[
+  {
+    "created": 3,
+    "leaks": {
+      "events": [],
+      "findings": [],
+      "model_calls": [],
+      "report": []
+    },
+    "model_calls": 0,
+    "shapes": [
+      "Bash gh api: nonzero_exit",
+      "Bash: GH_TOKEN=<str> gh api <path> --header <str> -F key=<str> --api-key=<secret> > <path>",
+      "~/private/<secret>/plan.md"
+    ],
+    "step": "1 no token or $HOME path anywhere"
+  }
+]
