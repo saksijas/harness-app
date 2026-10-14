@@ -1819,6 +1819,35 @@ button.warn {
 }
 /* end M4L Task 12 */
 
+/* P2b Task 10: GitHub issue text (titles, reasons, errors, check lines) has no
+   break opportunity of its own: it wraps instead of widening the page. */
+.github-card,
+.github-badge,
+.github-issues,
+.from-github {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.github-issues h4 {
+  margin: 12px 0 4px;
+}
+
+.github-issues li > button,
+.github-ops li > button {
+  margin-top: 4px;
+}
+
+.github-ops li {
+  margin: 6px 0;
+}
+
+.github-error {
+  color: var(--warn);
+}
+/* end P2b Task 10 */
+
 /* M4b Task 16: the stack review page and request. PR titles, branch names,
    SHAs, paths, commit subjects and findings have no break opportunity of
    their own: they wrap instead of widening the page (phone first), and keep

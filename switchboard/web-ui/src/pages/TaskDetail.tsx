@@ -8,6 +8,7 @@ import type { Run, Stage, TaskDetail as Task } from "../api/types";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { pillOf, roleName, sentenceOfTask, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7, P2e Task 3
 import { StatusPill } from "../components/StatusPill"; // P2e Task 3
+import { GitHubIssueBadge } from "../components/GitHubIssueBadge"; // P2b Task 10
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
@@ -189,6 +190,9 @@ export function TaskDetail() {
         {/* M4L Task 12 */}
         {t.linear && <LinearBadge link={t.linear} />}
         {/* end M4L Task 12 */}
+        {/* P2b Task 10 */}
+        {t.github_issue && <GitHubIssueBadge link={t.github_issue} />}
+        {/* end P2b Task 10 */}
         {/* P1 Task 10 */}
         <p>
           <Link to={`/tasks/${t.id}/report`}>Work report ›</Link>

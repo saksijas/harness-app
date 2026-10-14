@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useOutput, useTask } from "../api/queries";
-import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
+import type { Delivery, GitHubIssueLink, LinearLink, Output, TaskDetail } from "../api/types";
+import { GitHubIssueBadge } from "../components/GitHubIssueBadge"; // P2b Task 10
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { useAnswer } from "../components/QuestionCard";
 import { Markdown } from "../lib/markdown";
@@ -39,6 +40,7 @@ export function PlanPage() {
       title={task.data.title}
       delivery={delivery}
       linear={task.data.linear ?? null} // M4L Task 12
+      githubIssue={task.data.github_issue ?? null} // P2b Task 10
     />
   );
 }
@@ -59,11 +61,13 @@ function Plan({
   title,
   delivery,
   linear,
+  githubIssue, // P2b Task 10
 }: {
   taskId: string;
   title: string;
   delivery: Delivery;
   linear: LinearLink | null; // M4L Task 12
+  githubIssue: GitHubIssueLink | null; // P2b Task 10
 }) {
   const client = useQueryClient();
   const { confirm, dialog } = useConfirm();
@@ -134,6 +138,7 @@ function Plan({
         )}
         {/* M4L Task 12: the changed/detached banner, without the ops. */}
         {linear && <LinearBadge link={linear} ops={false} />}
+        {githubIssue && <GitHubIssueBadge link={githubIssue} ops={false} />} {/* P2b Task 10 */}
         {newer && (
           <div className="banner" role="status">
             {/* M4 final product: said once; the server's 409 text repeats it. */}

@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
-import type { Account, AddRepoStatus, Capacity, GithubRepos, LinearStatus, NewRepo } from "./types";
+import type { Account, AddRepoStatus, Capacity, GithubRepos, GitHubIssuesStatus, LinearStatus, NewRepo } from "./types"; // P2b Task 10
 import type { NewStackReview, StackReview } from "./types"; // M4b Task 16
 
 /** Query keys; LiveEvents invalidates them as events arrive. */
@@ -408,6 +408,99 @@ export const useRetryLinearOp = () => {
   });
 };
 // end M4L Task 12
+
+// P2b Task 10: GitHub issues. Every query starts with `ghIssueKeys.all`, so a
+// live `gh_issue.*` event refreshes them together (LiveEvents).
+export const ghIssueKeys = {
+  all: ["github-issues"] as const,
+  status: ["github-issues", "status"] as const,
+  issuesAll: ["github-issues", "issues"] as const,
+  issues: (intake: readonly string[]) => ["github-issues", "issues", ...intake] as const,
+};
+
+/** The intake states that wait on the operator: Start, or a refusal to read. */
+export const GH_NEEDS_YOU = ["needs_confirmation", "refused"] as const;
+
+/** Never an error: GitHub issues off is `on` false with the problem and fix. */
+export const useGitHubIssuesStatus = () =>
+  useQuery({
+    queryKey: ghIssueKeys.status,
+    queryFn: () => unwrap(api.GET("/api/github-issues")),
+    staleTime: 30_000,
+  });
+
+export const githubIssuesOn = (status: GitHubIssuesStatus | undefined): boolean =>
+  status !== undefined && status.on;
+
+/** A 409 here means the intake is off: not retried, shown as nothing. */
+export const useGitHubIssues = (intake: readonly string[]) =>
+  useQuery({
+    queryKey: ghIssueKeys.issues(intake),
+    queryFn: () =>
+      unwrap(api.GET("/api/github-issues/issues", { params: { query: { intake: [...intake] } } })),
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+
+function useGitHubIssuesRefresh() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ghIssueKeys.all });
+    void client.invalidateQueries({ queryKey: keys.tasks });
+    void client.invalidateQueries({ queryKey: keys.inbox });
+    void client.invalidateQueries({ queryKey: keys.overview });
+  };
+}
+
+/** Start a `needs_confirmation` issue. */
+export const useStartGitHubIssue = () => {
+  const refresh = useGitHubIssuesRefresh();
+  return useMutation({
+    mutationFn: (nodeId: string) =>
+      unwrap(
+        api.POST("/api/github-issues/issues/{node_id}/start", {
+          params: { path: { node_id: nodeId } },
+        }),
+      ),
+    onSettled: refresh,
+  });
+};
+
+/** The manual pick: owner/repo#N, alias#N or the issue URL. */
+export const useDeliverGitHubIssue = () => {
+  const refresh = useGitHubIssuesRefresh();
+  return useMutation({
+    mutationFn: (body: { issue: string; start: boolean }) =>
+      unwrap(api.POST("/api/github-issues/deliver", { body })),
+    onSettled: refresh,
+  });
+};
+
+/** Poll now; the answer is the new status (kept, not refetched). */
+export const usePollGitHubIssues = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/github-issues/poll")),
+    onSuccess: (status: GitHubIssuesStatus) => client.setQueryData(ghIssueKeys.status, status),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ghIssueKeys.issuesAll });
+      void client.invalidateQueries({ queryKey: keys.inbox });
+    },
+  });
+};
+
+/** A failed comment op back to pending; the task page refreshes. */
+export const useRetryGitHubIssueOp = () => {
+  const refresh = useGitHubIssuesRefresh();
+  return useMutation({
+    mutationFn: (opId: string) =>
+      unwrap(
+        api.POST("/api/github-issues/ops/{op_id}/retry", { params: { path: { op_id: opId } } }),
+      ),
+    onSettled: refresh,
+  });
+};
+// end P2b Task 10
 
 // M4b Task 16: stack reviews. Every stack query starts with `stackKeys.all`,
 // so a live `stack_review` event refreshes them together (LiveEvents).

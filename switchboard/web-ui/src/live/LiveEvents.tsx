@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { keys, linearKeys, stackKeys } from "../api/queries";
+import { ghIssueKeys, keys, linearKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
 export type LiveStatus = "connecting" | "live" | "offline";
@@ -84,6 +84,11 @@ function baseKeysFor(event: ApiEvent): QueryKey[] {
     case "linear":
       return [linearKeys.all, keys.inbox, keys.overview, keys.tasks];
     // end M4L Task 12
+    // P2b Task 10: every GitHub issue event (rows and comment ops) has subject
+    // gh_issue and the issue's node id, as Linear's.
+    case "gh_issue":
+      return [ghIssueKeys.all, keys.inbox, keys.overview, keys.tasks];
+    // end P2b Task 10
     // M4b Task 16: stack.created/draft_task/findings/freshness/superseded.
     case "stack_review":
       return [stackKeys.all, keys.inbox];

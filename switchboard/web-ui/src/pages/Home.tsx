@@ -12,6 +12,7 @@ import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
 import { CrewPanel } from "../components/CrewRow";
 import { EmptyState } from "../components/EmptyState";
 import { ClearedList, InboxRow, NeedsYouCard, useInboxRows } from "../components/InboxList";
+import { GitHubIssues, useGitHubNeedsYou } from "../components/GitHubIssues"; // P2b Task 10
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
 import { useNewTask } from "../components/NewTaskSheet";
@@ -38,7 +39,8 @@ export function Home() {
   const home = useHome();
   const desktop = useIsDesktop();
   const newTask = useNewTask();
-  const linearWaiting = useLinearNeedsYou().length;
+  // P2b Task 10 fix round 1 (R26): the intake items waiting for the operator (Linear and GitHub) count in Needs you
+  const linearWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length;
   const [showCleared, setShowCleared] = useState(false);
   const data = home.data;
   const needs = data?.needs_you ?? [];
@@ -72,7 +74,7 @@ export function Home() {
         <div className="home-sections" aria-busy={home.isFetching || undefined}>
           <section aria-label="Needs you" className="home-section">
             <h2>
-              Needs you{count(data.counts.needs_you)}
+              Needs you{count(data.counts.needs_you + linearWaiting)}
             </h2>
             {needs.length === 0 && needsTasks.length === 0 && linearWaiting === 0 ? (
               <EmptyState
@@ -108,6 +110,7 @@ export function Home() {
               </>
             )}
             <LinearIssues filter="needs_you" />
+            <GitHubIssues filter="needs_you" /> {/* P2b Task 10 */}
           </section>
 
           <section aria-label="Moving" className="home-section">
