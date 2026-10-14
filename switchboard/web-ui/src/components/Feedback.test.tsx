@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/client";
-import { withUndo } from "../lib/undo";
+import { flushPendingUndo, withUndo } from "../lib/undo";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EmptyState } from "./EmptyState";
 import { ErrorNotice, Notice, resetNoticeMemory } from "./Notice";
@@ -228,4 +228,71 @@ test("withUndo deferred: nothing is applied until the 5 s window ends, and Undo 
     vi.advanceTimersByTime(6000);
   });
   expect(apply2).not.toHaveBeenCalled();
+});
+
+// P2e Task 2 fix round 1: a deferred action happens unless Undo is tapped.
+test("withUndo deferred: pagehide, a hidden tab and flushPendingUndo each run it now, once", async () => {
+  vi.spyOn(toast, "success").mockReturnValue("t1");
+  const a = vi.fn();
+  withUndo("one", a, vi.fn(), { deferred: true });
+  await act(async () => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  expect(a).toHaveBeenCalledWith(true); // flushing: the caller sends with keepalive
+  expect(a).toHaveBeenCalledTimes(1);
+
+  const b = vi.fn();
+  withUndo("two", b, vi.fn(), { deferred: true });
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(b).toHaveBeenCalledWith(true);
+
+  const c = vi.fn();
+  withUndo("three", c, vi.fn(), { deferred: true });
+  await act(async () => {
+    flushPendingUndo();
+    flushPendingUndo();
+  });
+  expect(c).toHaveBeenCalledTimes(1);
+});
+
+test("withUndo deferred: an undone action is not flushed", async () => {
+  const spy = vi.spyOn(toast, "success").mockReturnValue("t1");
+  const apply = vi.fn();
+  withUndo("x", apply, vi.fn(), { deferred: true });
+  (spy.mock.calls[0]?.[1] as unknown as { action: { onClick: () => void } }).action.onClick();
+  await act(async () => {
+    flushPendingUndo();
+  });
+  expect(apply).not.toHaveBeenCalled();
+});
+
+test("withUndo: a failed action is an error toast; a deferred success says it is done", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(toast, "success").mockReturnValue("t1");
+  const err = vi.spyOn(toast, "error").mockReturnValue("t2");
+  withUndo("x", () => Promise.reject(new ApiError(409, "Task is already closed.")), vi.fn(), { deferred: true });
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  expect(err).toHaveBeenCalledWith("Task is already closed.");
+  const ok = vi.spyOn(toast, "success");
+  withUndo("y", () => Promise.resolve(), vi.fn(), { deferred: true, doneLabel: "Task marked done" });
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  expect(ok).toHaveBeenCalledWith("Task marked done");
+});
+
+test("Cmd+Z does nothing while a dialog is open", async () => {
+  const revert = vi.fn();
+  vi.spyOn(toast, "success").mockReturnValue("t1");
+  withUndo("x", vi.fn(), revert);
+  render(<ConfirmDialog open onOpenChange={() => {}} title="t" consequence="c" confirmLabel="Go" onConfirm={() => {}} />);
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }));
+  });
+  expect(revert).not.toHaveBeenCalled();
 });

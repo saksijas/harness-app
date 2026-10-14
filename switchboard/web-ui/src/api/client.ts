@@ -73,3 +73,27 @@ export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
   }
   return data as T;
 }
+
+// P2e Task 2 fix round 1
+/** A JSON POST that survives the page going away (`keepalive`): for an action
+ * the person already chose, sent while the tab is closing or hidden. */
+export async function postKeepalive(path: string, body: unknown): Promise<void> {
+  const request = new Request(new URL(path, window.location.origin), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+    keepalive: true,
+  });
+  const response = await globalThis.fetch(request);
+  if (!response.ok) {
+    let detail: unknown = null;
+    try {
+      detail = ((await response.json()) as { detail?: unknown }).detail;
+    } catch {
+      /* no body */
+    }
+    throw new ApiError(response.status, detail);
+  }
+}
+// end P2e Task 2 fix round 1

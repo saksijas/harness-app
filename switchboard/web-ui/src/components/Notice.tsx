@@ -1,5 +1,8 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ApiError, refusalOf } from "../api/client";
+import { refusalOf } from "../api/client";
+import { plainError } from "../lib/plainError";
+
+export { plainError };
 
 // P2e Task 2 (U6): one notice for every message that is not a page. Errors and
 // warnings are announced at once (role alert); info and success wait (role status).
@@ -97,7 +100,6 @@ export function Notice({
           {dismissKey && (
             <button
               type="button"
-              aria-label="Dismiss"
               onClick={() => {
                 remember(dismissKey);
                 setGone(true);
@@ -110,14 +112,6 @@ export function Notice({
       )}
     </div>
   );
-}
-
-/** What a person should read for a failed request. */
-export function plainError(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof TypeError) return "Could not reach Switchboard. Check your connection and try again.";
-  if (error instanceof Error && error.message) return error.message;
-  return "Something went wrong. Try again.";
 }
 
 /**

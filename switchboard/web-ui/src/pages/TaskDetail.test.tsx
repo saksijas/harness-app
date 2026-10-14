@@ -280,3 +280,78 @@ test("run rows tell retries apart by relative time, absolute time in the title",
   expect(stamps[0]!.getAttribute("title")).not.toBe(stamps[1]!.getAttribute("title"));
 });
 // end repolish Task 7
+
+// P2e Task 2 fix round 1: Done happens unless Undo is tapped.
+// Ways it can fail, written first: a double tap sends two closes; leaving the
+// page loses the close; Done and Cancel race; a failure vanishes into an unmounted page.
+async function openWithDoneApi(post: () => Response | Promise<Response> = () => json(task({ status: "done" }))) {
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(detail),
+    "POST /api/tasks/t_1/close": post,
+  });
+  const view = renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("list", { name: "Runs" });
+  return { calls, view };
+}
+const posts = (calls: { method: string; body: unknown }[]) => calls.filter((c) => c.method === "POST");
+
+test("Done: neutral toast, a second tap sends nothing, Cancel and Queue are off while it waits", async () => {
+  const { calls } = await openWithDoneApi();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(toasted.mock.calls[0]?.[0]).toBe("Marking this task done in 5 s");
+  expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel task" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  vi.useRealTimers();
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+  expect(toasted).toHaveBeenCalledWith("Task marked done");
+});
+
+test("Done: Undo re-enables the buttons", async () => {
+  await openWithDoneApi();
+  const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  (toasted.mock.calls[0]?.[1] as unknown as { action: { onClick: () => void } }).action.onClick();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+});
+
+test("Done: pagehide sends the close at once with keepalive, once", async () => {
+  const { calls } = await openWithDoneApi();
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(posts(calls)).toHaveLength(0);
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+  expect(posts(calls)[0]?.body).toEqual({ status: "done" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(posts(calls)).toHaveLength(1);
+});
+
+test("Done: leaving the screen sends the close at once", async () => {
+  const { calls, view } = await openWithDoneApi();
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  view.unmount();
+  await waitFor(() => expect(posts(calls)).toHaveLength(1));
+});
+
+test("Done: a failed close is an error toast and the buttons come back", async () => {
+  await openWithDoneApi(() => json({ detail: "Task is already closed." }, 409));
+  vi.spyOn(toast, "success").mockReturnValue("t");
+  const failed = vi.spyOn(toast, "error").mockReturnValue("e");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await act(async () => {
+    vi.advanceTimersByTime(5100);
+  });
+  vi.useRealTimers();
+  await waitFor(() => expect(failed).toHaveBeenCalledWith("Task is already closed."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+});

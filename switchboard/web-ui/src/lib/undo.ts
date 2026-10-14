@@ -1,12 +1,19 @@
 import { toast } from "sonner";
+import { plainError } from "./plainError";
 
 // P2e Task 2 (U3): act at once, say so, and keep the way back open for 5 seconds.
 // A dialog is for what cannot be undone; everything else uses this.
+//
+// A deferred action (one with no way back) follows one rule: it happens unless
+// the person taps Undo. So it runs early, never not at all, when the page is
+// hidden or closing (`pagehide`, `visibilitychange`) or its screen unmounts.
 
 export const UNDO_MS = 5000;
 
 interface Pending {
   undo: () => void;
+  /** Deferred actions only: run now. */
+  flush?: () => void;
 }
 const pending: Pending[] = [];
 let listening = false;
@@ -19,16 +26,28 @@ function typing(target: EventTarget | null): boolean {
 function onKey(event: KeyboardEvent) {
   if (event.key.toLowerCase() !== "z" || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
   if (typing(event.target)) return; // a text field keeps its own undo
+  if (document.querySelector('[role="alertdialog"], [role="dialog"]')) return; // a dialog is asking something else
   const latest = pending[pending.length - 1];
   if (!latest) return;
   event.preventDefault();
   latest.undo();
 }
 
+/** Run every deferred action that is still waiting out its window. */
+export function flushPendingUndo() {
+  for (const entry of [...pending]) entry.flush?.();
+}
+
+function onHide() {
+  if (document.visibilityState === "hidden") flushPendingUndo();
+}
+
 function track(entry: Pending) {
   pending.push(entry);
   if (!listening) {
     window.addEventListener("keydown", onKey);
+    window.addEventListener("pagehide", flushPendingUndo);
+    document.addEventListener("visibilitychange", onHide);
     listening = true;
   }
 }
@@ -38,6 +57,8 @@ function untrack(entry: Pending) {
   if (at >= 0) pending.splice(at, 1);
   if (pending.length === 0 && listening) {
     window.removeEventListener("keydown", onKey);
+    window.removeEventListener("pagehide", flushPendingUndo);
+    document.removeEventListener("visibilitychange", onHide);
     listening = false;
   }
 }
@@ -46,20 +67,43 @@ export interface UndoOptions {
   /** For an action with no way back (closing a task): `apply` waits until the
    * 5 seconds end, and Undo simply stops it from ever running. */
   deferred?: boolean;
+  /** A success toast once a deferred action has really happened. */
+  doneLabel?: string;
 }
 
 /**
  * Run `apply` and show a 5-second toast with an Undo button (also Cmd or Ctrl+Z).
- * Undo runs `revert` once. `apply` may return a promise; a failure is the caller's.
+ * Undo runs `revert` once. `apply(flushing)` may return a promise; `flushing` is
+ * true when the page is going away, so it should send with `keepalive`. A failure
+ * becomes an error toast.
  */
 export function withUndo(
   label: string,
-  apply: () => unknown,
+  apply: (flushing: boolean) => unknown,
   revert: () => unknown,
   options: UndoOptions = {},
 ): void {
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = (flushing: boolean) => {
+    const failed = (error: unknown) => {
+      if (!flushing) toast.error(plainError(error));
+      else console.warn("undo: the early send failed", error);
+    };
+    // Called synchronously: while a page is closing, a later microtask may not get to send.
+    let result: unknown;
+    try {
+      result = apply(flushing);
+    } catch (error) {
+      failed(error);
+      return;
+    }
+    void Promise.resolve(result)
+      .then(() => {
+        if (options.deferred && options.doneLabel && !flushing) toast.success(options.doneLabel);
+      })
+      .catch(failed);
+  };
   const entry: Pending = {
     undo: () => {
       if (settled) return;
@@ -70,13 +114,23 @@ export function withUndo(
       void revert();
     },
   };
+  if (options.deferred) {
+    entry.flush = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      untrack(entry);
+      toast.dismiss(id);
+      run(true);
+    };
+  }
   const expire = () => {
     if (settled) return;
     settled = true;
     untrack(entry);
-    if (options.deferred) void apply();
+    if (options.deferred) run(false);
   };
-  if (!options.deferred) void apply();
+  if (!options.deferred) run(false);
   track(entry);
   timer = setTimeout(expire, UNDO_MS);
   const id = toast.success(label, {

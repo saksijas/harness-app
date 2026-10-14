@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { api, unwrap } from "../api/client";
+import { api, postKeepalive, unwrap } from "../api/client";
 import { keys, useActivity, useStackReview, useTask } from "../api/queries";
 import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
@@ -14,7 +15,7 @@ import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 import { useConfirm } from "../components/ConfirmDialog";
 import { ErrorNotice } from "../components/Notice";
-import { withUndo } from "../lib/undo";
+import { flushPendingUndo, withUndo } from "../lib/undo";
 import { CardSkeleton, ListSkeleton } from "../components/Skeleton";
 
 /** A task: its runs with the worker behind each, the newest run's activity,
@@ -45,6 +46,34 @@ export function TaskDetail() {
     onSettled: refresh,
   });
   const { confirm, dialog } = useConfirm();
+  // P2e Task 2 fix round 1: while a deferred Done waits out its Undo window nothing
+  // else may close or queue the task, and leaving the screen sends it at once.
+  const [closing, setClosing] = useState(false);
+  const closingNow = useRef(false);
+  useEffect(() => () => flushPendingUndo(), []);
+  const markDone = () => {
+    if (closingNow.current) return;
+    closingNow.current = true;
+    setClosing(true);
+    const reset = () => {
+      closingNow.current = false;
+      setClosing(false);
+    };
+    withUndo(
+      "Marking this task done in 5 s",
+      async (flushing) => {
+        try {
+          if (flushing) await postKeepalive(`/api/tasks/${taskId}/close`, { status: "done" });
+          else await close.mutateAsync("done");
+        } catch (error) {
+          reset();
+          throw error;
+        }
+      },
+      reset,
+      { deferred: true, doneLabel: "Task marked done" },
+    );
+  };
   // M4 Task 19: a draft delivery is started (admission checks again), never
   // queued (the workflow owns it).
   const startDelivery = useMutation({
@@ -62,7 +91,7 @@ export function TaskDetail() {
   if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
-  const busy = queue.isPending || close.isPending || startDelivery.isPending;
+  const busy = queue.isPending || close.isPending || startDelivery.isPending || closing;
   const error = queue.error ?? close.error;
   const newest = t.runs[0]; // the server lists runs newest first
   const delivery = t.delivery ?? null; // M4 Task 19
@@ -140,10 +169,7 @@ export function TaskDetail() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  // P2e Task 2: closing cannot be reversed, so it waits out the 5 s Undo window
-                  withUndo("Closing this task as done", () => close.mutate("done"), () => {}, { deferred: true });
-                }}
+                onClick={markDone}
               >
                 Done
               </button>

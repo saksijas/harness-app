@@ -13,7 +13,7 @@ import { PlanChecklist } from "../components/PlanChecklist";
 import { StatusRing } from "../components/StatusRing";
 import { Timeline } from "../components/Timeline";
 import { roleName, statusOf } from "../lib/status";
-import { ErrorNotice } from "../components/Notice";
+import { ErrorNotice, plainError } from "../components/Notice";
 import { CardSkeleton, ListSkeleton, Skeleton } from "../components/Skeleton";
 import { useConfirm } from "../components/ConfirmDialog";
 
@@ -86,7 +86,7 @@ interface Older {
 }
 
 function reason(error: Error): string {
-  return error instanceof ApiError ? error.message : "network error";
+  return error instanceof ApiError ? plainError(error) : "network error";
 }
 
 /** Events by id, oldest first: a page and a live event may overlap. */

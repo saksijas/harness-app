@@ -159,4 +159,38 @@ test("ConfirmDialog: focus stays inside, Escape closes without acting", async ({
   // nothing was cancelled: the plan bar is still there
   await expect(page.getByRole("toolbar", { name: "Plan decision" })).toBeVisible();
 });
+
+// P2e Task 2 fix round 1: Done happens unless Undo is tapped, even if the page goes away.
+test("Done sent during the Undo window survives leaving the page", async ({ page, request }, info) => {
+  for (const how of ["app link", "page hide"] as const) {
+    const created = await request.post("/api/tasks", {
+      data: { title: `Done survives ${how} ${info.project.name}`, repo: "app" },
+    });
+    expect(created.status()).toBe(201);
+    const id = (await created.json()).id as string;
+    await page.goto(`/app/tasks/${id}`);
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByText("Marking this task done in 5 s")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Done" })).toBeDisabled();
+    if (how === "app link") {
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox|Agents/ }).first().click();
+    } else {
+      // A synthetic pagehide: a real unload drops the test world's injected Tailscale header, so the
+      // server would refuse the request (production has it from tailscale serve).
+      await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    }
+    await expect.poll(async () => (await (await request.get(`/api/tasks/${id}`)).json()).status, { timeout: 4000 }).toBe("done");
+  }
+});
+
+test("Undo on Done leaves the task open", async ({ page, request }, info) => {
+  const created = await request.post("/api/tasks", { data: { title: `Undo keeps open ${info.project.name}`, repo: "app" } });
+  const id = (await created.json()).id as string;
+  await page.goto(`/app/tasks/${id}`);
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Done" })).toBeEnabled();
+  await page.waitForTimeout(5500);
+  expect((await (await request.get(`/api/tasks/${id}`)).json()).status).not.toBe("done");
+});
 // end P2e Task 2

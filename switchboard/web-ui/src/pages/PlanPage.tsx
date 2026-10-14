@@ -7,7 +7,7 @@ import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { useAnswer } from "../components/QuestionCard";
 import { Markdown } from "../lib/markdown";
-import { ErrorNotice } from "../components/Notice";
+import { ErrorNotice, plainError } from "../components/Notice";
 import { CardSkeleton } from "../components/Skeleton";
 import { useConfirm } from "../components/ConfirmDialog";
 
@@ -48,7 +48,7 @@ function staleOf(error: Error | null): { message: string; latest: string | null 
   const d = error.detail as { stale?: unknown; latest_plan_output_id?: unknown } | null;
   if (!d || typeof d !== "object" || d.stale !== true) return null;
   return {
-    message: error.message,
+    message: plainError(error),
     latest: typeof d.latest_plan_output_id === "string" ? d.latest_plan_output_id : null,
   };
 }

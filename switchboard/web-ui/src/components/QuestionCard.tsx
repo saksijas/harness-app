@@ -27,6 +27,7 @@ import {
   tokens,
 } from "../lib/m4r";
 import { useConfirm } from "./ConfirmDialog";
+import { plainError } from "./Notice";
 // end M4R Task 13
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -64,7 +65,7 @@ function str(value: unknown): string {
 
 /** The server's message, or a plain statement when the request never arrived. */
 export function answerErrorMessage(error: Error): string {
-  return error instanceof ApiError ? error.message : "Network error — not sent";
+  return error instanceof ApiError ? plainError(error) : "Network error — not sent";
 }
 
 /** A short name for the question: its title, else its tool, else its kind. */
