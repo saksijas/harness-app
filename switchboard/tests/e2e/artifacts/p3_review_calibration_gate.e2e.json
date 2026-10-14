@@ -1,20 +1,20 @@
 [
   {
     "calibration": {
-      "agreed": 16,
-      "agreement": 0.8,
-      "cost_usd": 0.02,
+      "agreed": 50,
+      "agreement": 0.8333,
+      "cost_usd": 0.06,
       "file_digest": "dig1",
       "model": "claude-haiku-5-5",
-      "pairs": 20,
+      "pairs": 60,
       "prompt_digest": "dig2",
-      "reason": "agreement 0.80 is below 0.85",
+      "reason": "agreement 0.83 is below 0.85",
       "status": "uncalibrated"
     },
     "report": [
       "## Review evals",
       "",
-      "- **judge uncalibrated** (agreement 0.80 is below 0.85): recall and false alarms are not reported",
+      "- **judge uncalibrated** (agreement 0.83 is below 0.85): recall and false alarms are not reported",
       "",
       "| PR task | Outcome | Counted | Findings | Recall (fixed) | False alarms | Dismissed matched | Cost |",
       "|---|---|---|---|---|---|---|---|",
@@ -30,14 +30,16 @@
       "false_alarm_rate": null,
       "false_alarms": null,
       "findings": 2,
+      "fixed_matched": null,
       "judge": {
-        "agreement": 0.8,
+        "agreement": 0.8333,
         "model": "claude-haiku-5-5",
         "status": "uncalibrated"
       },
       "judge_cost_usd": 0.0,
       "kind": "review",
       "matches": [],
+      "operator_questions": 0,
       "outcome": "reviewed",
       "recall_fixed": null,
       "references": {
@@ -49,7 +51,7 @@
       "unknown_matched": null,
       "verdict": "corrections_required"
     },
-    "step": "80% agreement: refused"
+    "step": "50 of 60 agree: refused"
   },
   {
     "calibration": {
@@ -73,5 +75,19 @@
       "| fixture-pr11-review | reviewed | yes | 2 | n/a | n/a | n/a | 0.10 |"
     ],
     "step": "no calibration file: refused"
+  },
+  {
+    "calibration": {
+      "agreed": 0,
+      "agreement": null,
+      "cost_usd": 0.0,
+      "file_digest": null,
+      "model": "claude-haiku-5-5",
+      "pairs": 0,
+      "prompt_digest": "dig2",
+      "reason": "review/calibration.jsonl has 59 pairs; at least 60",
+      "status": "uncalibrated"
+    },
+    "step": "59 pairs: too few"
   }
 ]

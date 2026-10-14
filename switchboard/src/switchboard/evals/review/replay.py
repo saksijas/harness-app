@@ -28,7 +28,14 @@ task (the runner's hook), one attempt:
 
 Outcomes: `reviewed`; `no_verdict` (the reviewer wrote no readable verdict:
 not counted); `not_reviewed:cap` (the task budget stopped it: not counted);
-`infra` (the instance, the capacity or the judge failed).
+`infra` (the instance, the capacity or the judge failed, or the reviewer
+asked a question the policy does not answer, or waits with none: fix round
+1). Permission and routine questions are answered by the delivery's
+`answers.AnswerPolicy`, so an attempt never waits forever.
+
+The section joins the eval report through Task 6's hook: `_section` is
+registered with `report.register_section` when this module is imported,
+which the runner's `report_md` and `eval report` (`compare_cli`) both do.
 
 Ways the replay could lie, written down before the code:
 1. the workspace holding the PR's later commits: the mirror is built at
@@ -53,7 +60,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from switchboard.config import BudgetSettings
-from switchboard.evals import mirror
+from switchboard.core.models import ROUTINE_KIND, Question
+from switchboard.evals import answers, mirror, report
 from switchboard.evals.instance import EvalInstance
 from switchboard.evals.metrics import persona_snapshots
 from switchboard.evals.review import contamination as review_scan
@@ -105,15 +113,6 @@ async def start_review(inst: EvalInstance, task: "Task") -> ReviewReplay:
     pr = task.spec.pr
     repo = inst.config.repo(task.spec.repo)
     title, brief = brief_for(task)
-    t = inst.core.create_task(
-        f"review eval: {title}", repo.alias, body=brief, mode="review"
-    )
-    ids, _ = intake.resolve_personas(inst.core, inst.manager, intake.DeliveryPersonas())
-    path = inst.config.settings.worktree_root / repo.alias / f"{t.id}.review"
-    git_config = await worktrees.guard_git_config(inst.core, repo, inst.config)
-    await asyncio.to_thread(
-        worktrees.add_detached, repo, path, pr.head_sha, git_config=git_config
-    )
     checklist = None
     if rel := repo.review.checklist:
         checklist = await asyncio.to_thread(
@@ -129,9 +128,20 @@ async def start_review(inst: EvalInstance, task: "Task") -> ReviewReplay:
         binding=binding, step_id=step_id, plan_md=brief, criteria=[],
         brief_md=brief, receipts=[], checklist=checklist, routine=False,
     )  # fmt: skip
+    # the task's body is the composed prompt: a resumed session (a restart,
+    # a move to another account) is still asked for this review
+    t = inst.core.create_task(
+        f"review eval: {title}", repo.alias, body=composed.text, mode="review"
+    )
+    ids, _ = intake.resolve_personas(inst.core, inst.manager, intake.DeliveryPersonas())
+    path = inst.config.settings.worktree_root / repo.alias / f"{t.id}.review"
+    git_config = await worktrees.guard_git_config(inst.core, repo, inst.config)
+    await asyncio.to_thread(
+        worktrees.add_detached, repo, path, pr.head_sha, git_config=git_config
+    )
     launch = StepLaunch(
         # no workflow step: the delivery engine's listeners skip the run
-        step_id=None,  # type: ignore[arg-type]
+        step_id=None,
         persona_id=ids["review"],
         mode="review",
         workspace=path,
@@ -155,19 +165,53 @@ def _read_verdict(replay: ReviewReplay) -> dict[str, Any] | None:
     return body if isinstance(body, dict) else None
 
 
-def _review_scan(tool_log: Path, cwd: Path, home: str | None) -> list[dict[str, str]]:
-    """The review patterns over the raw tool calls, and `.git` internals."""
+def _review_scan(
+    tool_log: Path, cwd: Path, home: str | None, slug: str
+) -> list[dict[str, str]]:
+    """The review patterns (with the task's own slug) over the raw tool
+    calls but a Write or Edit of `verdict.json`, and `.git` internals."""
     if not tool_log.exists():
         return []
     raw, calls = [], []
     for i, line in enumerate(tool_log.read_text(encoding="utf-8").splitlines(), 1):
         c = json.loads(line)
-        where = f"tool {c.get('tool', '?')} (call {i})"
-        raw.append((where, line))
-        calls.append((where, str(c.get("tool", "")), c.get("input") or {}, cwd))
-    return review_scan.scan_texts(raw) + review_scan.scan_git_internals(
+        tool, tool_input = str(c.get("tool", "")), c.get("input") or {}
+        where = f"tool {tool or '?'} (call {i})"
+        if not review_scan.writes_verdict(tool, tool_input):
+            raw.append((where, line))
+        calls.append((where, tool, tool_input, cwd))
+    return review_scan.scan_texts(raw, slug) + review_scan.scan_git_internals(
         calls, home=home
     )
+
+
+ANSWERED = ("permission", "approval", ROUTINE_KIND)
+
+
+def _pending(core: Any, task_id: str) -> list[Question]:
+    rows = core.conn.execute(
+        "SELECT q.* FROM questions q JOIN runs r ON r.id = q.run_id"
+        " WHERE r.task_id = ? AND q.status = 'pending'"
+        " ORDER BY q.created_at, q.rowid",
+        (task_id,),
+    ).fetchall()
+    return [Question.from_row(r) for r in rows]
+
+
+async def _tend(op: answers.EvalOperator, task_id: str) -> str | None:
+    """The reviewer's permission and routine questions answered by the
+    delivery's policy (`answers`); the kind of the first other question
+    (the attempt is then `infra`: it would wait forever), else None."""
+    for q in _pending(op.manager.core, task_id):
+        if q.kind not in ANSWERED:
+            return q.kind
+        reply = op.policy.decide(q)
+        await op.manager.answer(q.id, reply.answer, by=answers.BY, via=answers.VIA)
+        op.counts[reply.kind] += 1
+        op.operator_questions += reply.counted
+        op.permission_questions += reply.kind == "permission"
+        op.log.append({"question_id": q.id, "kind": reply.kind})
+    return None
 
 
 # --- the attempt ------------------------------------------------------------------
@@ -240,15 +284,19 @@ def _calibration(er: "EvalRun", s: "Session") -> dict[str, Any]:
     if judge_mod.reusable(stored, set_root):
         return stored  # type: ignore[return-value]
     client = _judge_client(er, s.core, s.instance.config)
+    spend = judge_mod.Spend()
     try:
-        cal = s.call(judge_mod.calibrate, client, set_root)
+        cal = s.call(judge_mod.calibrate, client, set_root, spend)
     except Exception as exc:  # NoAccount, a failed or timed-out call
-        cal = judge_mod.uncalibrated(f"the judge could not be called: {exc}")
+        # kept for the run (its file digest matches), with what it spent
+        cal = judge_mod.uncalibrated(
+            f"the judge could not be called: {exc}",
+            file_digest=judge_mod.file_digest(set_root),
+            cost_usd=round(spend.usd, 6),
+        )
     er.run["review_calibration"] = cal
     er.run["review_calibration_spent_usd"] = round(
-        float(er.run.get("review_calibration_spent_usd") or 0.0)
-        + float(cal["cost_usd"]),
-        6,
+        float(er.run.get("review_calibration_spent_usd") or 0.0) + spend.usd, 6
     )
     er._save()
     return cal
@@ -273,11 +321,21 @@ def _review(
     s.review = replay
     if replay.run_id is None:
         return {"outcome": "infra", "infra_reason": "no capacity for the reviewer"}
-    stop = None
+    op = answers.EvalOperator(inst.manager, answers.AnswerPolicy(None))
+    stop = infra = None
     while True:
         if er.b.on_poll is not None:
             er.b.on_poll(s)
+        if (kind := s.call(_tend, op, replay.task_id)) is not None:
+            infra = f"the reviewer asked a {kind} question the eval cannot answer"
+            break
         run = s.call(inst.core.get_run, replay.run_id)
+        if run.status == "waiting" and s.call(_pending, inst.core, replay.task_id):
+            er.b.sleep(er.b.poll_seconds)  # a question being answered
+            continue
+        if run.status == "waiting":
+            infra = "the reviewer run is waiting with no question to answer"
+            break
         if run.status not in OPEN_RUN:
             break
         hit = usage.cap_reached(s.call(usage.budget, inst.core, replay.task_id, budget))
@@ -285,7 +343,7 @@ def _review(
             stop = f"cap:{hit.kind}"
             break
         er.b.sleep(er.b.poll_seconds)
-    verdict = _read_verdict(replay) if stop is None else None
+    verdict = _read_verdict(replay) if stop is None and infra is None else None
     s.call(inst.manager.close_task, replay.task_id, "done")
     s.settle()
     spent = s.call(usage.budget, inst.core, replay.task_id, budget)
@@ -301,7 +359,7 @@ def _review(
     env = os.environ if er.b.environ is None else er.b.environ
     home = env.get("HOME") or os.environ.get("HOME")
     found = er._contamination(s, replay.task_id, tool_log)
-    found += _review_scan(tool_log, replay.workspace, home)
+    found += _review_scan(tool_log, replay.workspace, home, s.task.spec.pr.slug)
     review_cost = round(spent.cost_usd, 6)
     facts: dict[str, Any] = {
         "contaminated": bool(found),
@@ -318,6 +376,8 @@ def _review(
         "accounts": sorted({r["account"] for r in rows if r["account"]}),
         "budget": budget.model_dump(mode="json"),
         "judge": {k: cal.get(k) for k in ("status", "agreement", "model")},
+        "operator_questions": op.operator_questions,
+        "permission_questions": op.permission_questions,
         "findings": 0,
         "references": {},
         "candidates": 0,
@@ -325,9 +385,13 @@ def _review(
         "recall_fixed": None,
         "false_alarms": None,
         "false_alarm_rate": None,
+        "fixed_matched": None,
         "dismissed_matched": None,
         "unknown_matched": None,
     }
+    if infra is not None:
+        return {**facts, "outcome": "infra", "counted": False,
+                "infra_reason": infra}  # fmt: skip
     if stop is not None:
         return {**facts, "outcome": "not_reviewed:cap", "counted": False,
                 "reason": f"the task budget stopped the reviewer ({stop})"}  # fmt: skip
@@ -408,11 +472,11 @@ def review_section(run: dict[str, Any], rows: list[dict[str, Any]]) -> list[str]
         )
     counted = [r for r in reviews if r.get("counted")]
     fixed_found = fixed_all = alarms = found_all = dismissed = 0
+    with_recall = [r for r in counted if r.get("recall_fixed") is not None]
     for r in counted:
         if r.get("recall_fixed") is not None:
-            n = int((r.get("references") or {}).get("fixed", 0))
-            fixed_all += n
-            fixed_found += round(r["recall_fixed"] * n)
+            fixed_all += int((r.get("references") or {}).get("fixed", 0))
+            fixed_found += int(r.get("fixed_matched") or 0)
         if r.get("false_alarms") is not None:
             alarms += r["false_alarms"]
             found_all += r.get("findings") or 0
@@ -420,7 +484,7 @@ def review_section(run: dict[str, Any], rows: list[dict[str, Any]]) -> list[str]
     if cal.get("status") == "calibrated":
         lines += [
             f"- Recall of fixed comments: {fixed_found}/{fixed_all} over "
-            f"{len(counted)} counted PRs",
+            f"{len(with_recall)} counted PRs with fixed comments",
             f"- False alarms: {alarms}/{found_all} findings. {FALSE_ALARM_NOTE}",
             f"- Matches on dismissed comments (shown apart): {dismissed}",
         ]
@@ -449,3 +513,11 @@ def review_section(run: dict[str, Any], rows: list[dict[str, Any]]) -> list[str]
             f"state): {', '.join(excluded)}",
         ]
     return lines
+
+
+# P3 Task 7 fix round 1: the section joins Task 6's report through its hook
+def _section(ctx: "report.Context") -> list[str]:
+    return review_section(ctx.run, ctx.rows)
+
+
+report.register_section(_section)

@@ -6,6 +6,11 @@ from pathlib import Path
 
 from switchboard.evals import compare, ledger, report
 
+# P3 Task 7: registers the review section with report.register_section
+from switchboard.evals.review import replay as _review  # noqa: F401
+
+# end P3 Task 7
+
 
 def _refuse(text: str) -> int:
     print(f"error: {' '.join(text.split())}", file=sys.stderr)

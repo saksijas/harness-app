@@ -11,6 +11,11 @@ reference file), a review run is flagged for:
   ...), a GraphQL `reviewThreads`/`latestReviews`, or the PR's web page;
 - `pull_refs`: a `refs/pull/*` (or `pull/<n>/head|merge`) ref, as a fetch
   would name it;
+- `pr_repo` (fix round 1): with the task's own slug, any API path of that
+  repo (`api.github.com/repos/<slug>/...` or `repos/<slug>/...` as `gh api`
+  takes it: `/pulls/<n>`, `/pulls/<n>/files`, `/commits/`, `/compare/`, ...)
+  and any web page of it (`github.com/<slug>/pull|commit|compare|commits/...`).
+  A review has nothing to fetch from GitHub: the change is in its checkout;
 - `git_internals`: a tool path, resolved like R9's, under a `.git` directory
   where fetched objects and refs live (`objects`, `refs`, `packed-refs`,
   `logs`, `FETCH_HEAD`, `ORIG_HEAD`, `shallow`). A review reads code through
@@ -18,8 +23,11 @@ reference file), a review run is flagged for:
   found without naming it.
 
 Each finding is `{where, path, token}` like R9's (`path` is the pattern's
-name). The text patterns run over every decoded string of the raw tool calls
-and of the run's events.
+name). The text patterns run over every decoded string of the raw tool
+calls, except a Write or Edit of the run's own `verdict.json` (a finding may
+cite the PR's URL; writing it is not reading it). The run's events are not
+scanned for them: the step prompt event holds the PR's brief, which may name
+its own URL.
 
 Ways the scan could miss a read, written down before the code:
 1. the command split over a variable or a heredoc: the patterns run over
@@ -58,12 +66,38 @@ GIT_INTERNALS = frozenset(
 )
 
 
-def scan_texts(texts: Iterable[tuple[str, str]]) -> list[dict[str, str]]:
-    """`texts` are (where, JSON or plain text). Findings, once each."""
+WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit"})
+VERDICT = "verdict.json"
+
+
+def repo_pattern(slug: str) -> re.Pattern[str]:
+    """The task's own repo on GitHub, through the API or the web."""
+    s = re.escape(slug)
+    return re.compile(
+        rf"(?:api\.github\.com/)?\brepos/{s}(?:/|\b)"
+        rf"|github\.com/{s}/(?:pull|pulls|commit|commits|compare)\b",
+        re.IGNORECASE,
+    )
+
+
+def writes_verdict(tool: str, tool_input: Mapping[str, Any]) -> bool:
+    """A Write or Edit whose target is a `verdict.json`."""
+    path = tool_input.get("file_path")
+    return tool in WRITE_TOOLS and isinstance(path, str) and Path(path).name == VERDICT
+
+
+def scan_texts(
+    texts: Iterable[tuple[str, str]], slug: str | None = None
+) -> list[dict[str, str]]:
+    """`texts` are (where, JSON or plain text). Findings, once each. With
+    `slug`, the task's own repo URLs too (`pr_repo`)."""
+    pats = dict(PATTERNS)
+    if slug:
+        pats["pr_repo"] = repo_pattern(slug)
     found: dict[tuple[str, str, str], None] = {}
     for where, text in texts:
         for s in r9.decoded_strings(text):
-            for name, pat in PATTERNS.items():
+            for name, pat in pats.items():
                 if (hit := pat.search(s)) is not None:
                     found[(where, name, hit[0].strip())] = None
     return [{"where": w, "path": p, "token": t} for w, p, t in found]

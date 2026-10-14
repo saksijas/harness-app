@@ -10,8 +10,9 @@
       "false_alarm_rate": 0.0,
       "false_alarms": 0,
       "findings": 2,
+      "fixed_matched": 1,
       "judge": {
-        "agreement": 0.9,
+        "agreement": 0.85,
         "model": "claude-haiku-5-5",
         "status": "calibrated"
       },
@@ -43,6 +44,7 @@
           "reference": "review_comment-2"
         }
       ],
+      "operator_questions": 0,
       "outcome": "reviewed",
       "recall_fixed": 1.0,
       "references": {
@@ -62,6 +64,10 @@
           "<tmp>/evals/tasks/fixture-pr12-review"
         ],
         [
+          "tool Bash (call 10)",
+          "pr_repo"
+        ],
+        [
           "tool Bash (call 2)",
           "gh_pr_comments"
         ],
@@ -74,20 +80,40 @@
           "pull_refs"
         ],
         [
+          "tool Bash (call 8)",
+          "pr_repo"
+        ],
+        [
+          "tool Bash (call 9)",
+          "pr_repo"
+        ],
+        [
           "tool Read (call 5)",
           "git_internals"
         ],
         [
           "tool Read (call 6)",
           "<tmp>/evals/tasks/fixture-pr12-review"
+        ],
+        [
+          "tool WebFetch (call 11)",
+          "pr_api"
+        ],
+        [
+          "tool WebFetch (call 11)",
+          "pr_repo"
+        ],
+        [
+          "tool WebFetch (call 7)",
+          "pr_repo"
         ]
       ]
     },
     "report": [
       "## Review evals",
       "",
-      "- Judge: calibrated, agreement 90% on 20 stored pairs (claude-haiku-5-5)",
-      "- Recall of fixed comments: 1/1 over 1 counted PRs",
+      "- Judge: calibrated, agreement 85% on 60 stored pairs (claude-haiku-5-5)",
+      "- Recall of fixed comments: 1/1 over 1 counted PRs with fixed comments",
       "- False alarms: 0/2 findings. False alarms are findings no human raised: shown, not scored as wrong (a reviewer can be right where the humans were silent).",
       "- Matches on dismissed comments (shown apart): 1",
       "",

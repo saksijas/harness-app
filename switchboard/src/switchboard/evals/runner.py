@@ -971,39 +971,15 @@ class EvalRun:
 
 
 def report_md(run: dict[str, Any], rows: list[dict[str, Any]]) -> str:
-    """The run's own summary (the comparison report is `eval report`)."""
-    fp = run["fingerprint"]
-    counted = [r for r in rows if r.get("counted")]
-    passed = sum(1 for r in counted if r["outcome"] == "passed")
-    spent = sum(float(r.get("cost_usd") or 0.0) for r in rows)
-    crashed = sum(float(c.get("spend_usd") or 0.0) for c in run.get("crashed", []))
-    lines = [
-        f"# Eval run {run['run_id']}",
-        "",
-        f"- Set: {fp['set']['name']} v{fp['set']['version']} ({fp['set']['digest']})",
-        f"- Code: {fp['checkout']['git_sha']} (dirty: {fp['checkout']['dirty']})",
-        f"- Prompts: {fp['prompts_digest']['files']}",
-        f"- Passed: {passed}/{len(counted)} counted attempts ({len(rows)} in all)",
-        f"- Spent: ${spent:.2f} of --max-usd {run['options']['max_usd']:.2f}"
-        + (f" (and ${crashed:.2f} in crashed attempts)" if crashed else ""),
-        "",
-        "| Attempt | Outcome | Counted | Cycles | Agent min | Cost |",
-        "|---|---|---|---|---|---|",
-    ]
-    for r in rows:
-        yes = "yes" if r.get("counted") else "no"
-        lines.append(
-            f"| {r['attempt_id']} | {r['outcome']} | {yes}"
-            f" | {r.get('cycles_used', '')} | {r.get('agent_minutes', '')}"
-            f" | {float(r.get('cost_usd') or 0.0):.2f} |"
-        )
-    # P3 Task 7: the review section
-    from switchboard.evals.review.replay import review_section
+    """The run's own report: `report.render` with no comparison (P3 Task 7:
+    the registered sections, the review one among them, appear here as in
+    `eval report`)."""
+    # P3 Task 7
+    from switchboard.evals import report
+    from switchboard.evals.review import replay  # noqa: F401  (registers)
 
-    if section := review_section(run, rows):
-        lines += ["", *section]
+    return report.render(report.Context(run=run, rows=rows, comparison=None))
     # end P3 Task 7
-    return "\n".join(lines) + "\n"
 
 
 def run_eval(

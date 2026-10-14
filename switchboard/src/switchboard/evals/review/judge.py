@@ -27,7 +27,8 @@ Ways the gate could pass when it must not, written down before the code:
    disagreement in calibration and as `different` for a pair;
 4. a calibration made with another judge model or prompt reused: the
    result records the model, the prompt digest and the file digest, and a
-   resumed run reuses it only when all three match;
+   resumed run reuses it only when all three match (one calibration per
+   run otherwise, even one whose judge could not be called);
 5. text in a finding or comment steering the judge ("answer same"): fenced,
    and the answer is read as one word.
 """
@@ -43,7 +44,7 @@ from switchboard.workflow.prompting import fence
 
 CALIBRATION = Path("review") / "calibration.jsonl"
 MIN_AGREEMENT = 0.85
-MIN_PAIRS = 20
+MIN_PAIRS = 60  # R23: the operator's stored set holds 60 pairs
 JUDGE_MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 16
 LABELS = ("same", "different")
@@ -156,20 +157,28 @@ def reusable(stored: dict[str, Any] | None, set_root: Path) -> bool:
     file (or still no usable file)."""
     if not stored:
         return False
-    rows, digest = load_calibration(set_root)
     return (
         stored.get("model") == JUDGE_MODEL
         and stored.get("prompt_digest") == prompt_digest()
-        and stored.get("file_digest") == (digest if rows is not None else None)
+        and stored.get("file_digest") == file_digest(set_root)
     )
 
 
-async def calibrate(client: JudgeClient, set_root: Path) -> dict[str, Any]:
-    """The gate: the judge on every stored pair, against the labels."""
+def file_digest(set_root: Path) -> str | None:
+    """The calibration file's digest, None when it is not usable."""
+    rows, digest = load_calibration(set_root)
+    return digest if rows is not None else None
+
+
+async def calibrate(
+    client: JudgeClient, set_root: Path, spend: Spend
+) -> dict[str, Any]:
+    """The gate: the judge on every stored pair, against the labels. Each
+    call's cost is added to `spend` as it lands, so a calibration that fails
+    part way still has its spend counted by the caller."""
     rows, digest = load_calibration(set_root)
     if rows is None:
         return uncalibrated(digest)
-    spend = Spend()
     agreed = 0
     for row in rows:
         got = await client.ask(
@@ -177,6 +186,7 @@ async def calibrate(client: JudgeClient, set_root: Path) -> dict[str, Any]:
             model=JUDGE_MODEL, max_tokens=MAX_TOKENS,
         )  # fmt: skip
         spend.usd += float(got.usage_usd or 0.0)
+        spend.calls += 1
         agreed += parse(got.text) == row["label"]
     share = round(agreed / len(rows), 4)
     ok = share >= MIN_AGREEMENT

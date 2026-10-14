@@ -13,7 +13,7 @@
 
 Metrics per PR (`metrics`):
 - `recall_fixed`: of the `fixed` references, the share some finding matched
-  (None with no fixed reference);
+  (None with no fixed reference), and `fixed_matched`, the count;
 - `false_alarms` / `false_alarm_rate`: findings that matched no reference,
   i.e. that no human raised. Shown, never scored as wrong: a reviewer can be
   right where the humans were silent (rate None with no findings);
@@ -165,6 +165,7 @@ def metrics(
             if fixed
             else None
         ),
+        "fixed_matched": sum(1 for r in fixed if r.id in matched_r),
         "false_alarms": len(alarms),
         "false_alarm_rate": (
             round(len(alarms) / len(findings), 4) if findings else None

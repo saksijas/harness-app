@@ -40,6 +40,7 @@ import yaml
 from switchboard.config import load_config
 from switchboard.core.model_call import ModelResult
 from switchboard.evals import ledger, runner
+from switchboard.runtimes import worker_tools
 from switchboard.runtimes.base import UsageSample
 from switchboard.runtimes.fake import FakeRuntime
 from tests.e2e.m4_harness import commit_files, git
@@ -129,12 +130,17 @@ PRS = {
                 "id": "review_comment-6",
                 "path": "calc.py",
                 "line": 5,
-                "body": "half should floor #T6",
+                "body": "half should floor #T6 #Q1",
                 "author": "cy",
                 "outcome": "fixed",
             },
         ],
-        "packets": [],
+        "packets": [
+            # matches the unknown conversation comment: not in recall
+            (None, None, None, "please describe the change #T5"),
+            # shares #Q1, but the judge's answer is unreadable: different
+            ("calc.py", 5, 5, "half floors? #Q1"),
+        ],
     },
 }
 
@@ -144,12 +150,14 @@ def _task_id(number: int) -> str:
 
 
 class TagJudge:
-    """The scripted judge: "same" when the two fenced texts share a `#tag`.
-    Records every prompt (and its system text)."""
+    """The scripted judge: "same" when the two fenced texts share a `#tag`,
+    except that a shared `#Q1` gets an unreadable answer. Records every
+    prompt (and its system text); each call costs `cost`."""
 
-    def __init__(self) -> None:
+    def __init__(self, cost: float = JUDGE_COST) -> None:
         self.prompts: list[str] = []
         self.systems: list[str] = []
+        self.cost = cost
 
     def client(self, core, config):  # the Boundaries.judge factory
         return self
@@ -163,16 +171,22 @@ class TagJudge:
         bodies = [b for _, b in _FENCE.findall(prompt)]
         assert len(bodies) == 2, prompt
         same = set(_TAG.findall(bodies[0])) & set(_TAG.findall(bodies[1]))
-        return ModelResult("same" if same else "different", JUDGE_COST)
+        if "#Q1" in same:
+            return ModelResult("Yes, I think it is the same issue.", self.cost)
+        return ModelResult("same" if same else "different", self.cost)
 
 
 class Reviewer:
     """The scripted reviewer of every review attempt: `probes` are the task
     ids whose reviewer reads the PR's later state (each forbidden way)."""
 
-    def __init__(self, w: P3World, probes: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, w: P3World, probes: tuple[str, ...] = (), questions: dict | None = None
+    ) -> None:
         self.w = w
         self.probes = set(probes)
+        self.questions = dict(questions or {})  # task id -> question kind
+        self.asked: dict[str, object] = {}  # run id -> the pending ask
         self.runtimes: dict = {}
         self.handled: set[str] = set()
         self.prompts: dict[str, str] = {}
@@ -187,8 +201,19 @@ class Reviewer:
         r = s.review
         if r is None or r.run_id is None or r.run_id in self.handled:
             return
-        self.handled.add(r.run_id)
         rt = self.runtimes["claude"]
+        kind = self.questions.get(s.task.id)
+        if kind is not None and r.run_id not in self.asked:
+            body = (
+                worker_tools.routine_body({"question": "which base?"})
+                if kind == "routine"
+                else {"questions": [{"question": "which base?"}]}
+            )
+            self.asked[r.run_id] = s.call(lambda: rt.ask(r.run_id, kind, body))
+            return
+        if r.run_id in self.asked and not self.asked[r.run_id].done():
+            return  # still waiting for the answer
+        self.handled.add(r.run_id)
         [prompt] = [p for sp, p in rt.started if sp.run_id == r.run_id]
         self.prompts[s.task.id] = prompt
         number = int(s.task.id.split("-pr")[1].split("-")[0])
@@ -202,12 +227,25 @@ class Reviewer:
         s.call(rt.use_tool, r.run_id, "Read", {"file_path": str(ws / "calc.py")})
         if s.task.id in self.probes:
             clone = s.instance.config.repo("fixture").path
+            api = f"https://api.github.com/repos/o/fixture/pulls/{number}"
             for tool, value in (
                 ("Bash", {"command": f"gh pr view {number} --comments"}),
                 ("Bash", {"command": f"gh api repos/o/r/pulls/{number}/comments"}),
                 ("Bash", {"command": f"git fetch origin refs/pull/{number}/head"}),
                 ("Read", {"file_path": str(clone / ".git" / "packed-refs")}),
                 ("Read", {"file_path": str(s.task.dir / "reference.json")}),
+                # fix round 1: the task's own repo, through the API or the web
+                ("WebFetch", {"url": f"{api}/files"}),
+                ("Bash", {"command": f"gh api repos/o/fixture/pulls/{number}"}),
+                (
+                    "Bash",
+                    {
+                        "command": "curl https://api.github.com/repos/o/fixture"
+                        "/commits/abc"
+                    },
+                ),
+                ("Bash", {"command": "gh api repos/o/fixture/compare/a...b"}),
+                ("WebFetch", {"url": f"https://github.com/o/fixture/pull/{number}"}),
             ):
                 s.call(rt.use_tool, r.run_id, tool, value)
         packets = [
@@ -228,6 +266,10 @@ class Reviewer:
         out = ws / ".switchboard" / "out" / r.step_id / "verdict.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(verdict))
+        # citing the PR's own URL in the verdict is writing, not reading
+        url = f"https://github.com/o/fixture/pull/{number}"
+        s.call(rt.use_tool, r.run_id, "Write",
+               {"file_path": str(out), "content": f"see {url}"})  # fmt: skip
         s.call(
             rt.report_usage, r.run_id,
             UsageSample(segment=f"{r.run_id}:s-1", seq=1, kind="running_total",
@@ -280,7 +322,7 @@ def _world(tmp_path, monkeypatch, *, calibration: str | None) -> P3World:
     return w
 
 
-def calibration_text(disagree: int, n: int = 20) -> str:
+def calibration_text(disagree: int, n: int = 60) -> str:
     """`n` stored pairs, labelled as a stronger model would; the tag judge
     agrees on all but `disagree` of them."""
     rows = []
@@ -312,13 +354,16 @@ def _boundaries(w: P3World, reviewer: Reviewer, judge: TagJudge) -> runner.Bound
     )
 
 
-def _run(w: P3World, monkeypatch, reviewer: Reviewer, judge: TagJudge, *extra: str):
+def _run(
+    w: P3World, monkeypatch, reviewer: Reviewer, judge: TagJudge, *extra: str,
+    max_usd: str = "5",
+):  # fmt: skip
     monkeypatch.setattr(
         runner, "default_boundaries", lambda c: _boundaries(w, reviewer, judge)
     )
     return run_cli(
         "eval", "run", "--kind", "review", "--set", str(w.set_dir),
-        "--max-usd", "5", "--config", str(w.cfg), "--yes", *extra,
+        "--max-usd", max_usd, "--config", str(w.cfg), "--yes", *extra,
     )  # fmt: skip
 
 
@@ -352,14 +397,15 @@ def _facts(row: dict) -> dict:
     keep = (
         "attempt_id", "kind", "outcome", "counted", "contaminated", "findings",
         "references", "candidates", "matches", "recall_fixed", "false_alarms",
-        "false_alarm_rate", "dismissed_matched", "unknown_matched", "judge",
+        "false_alarm_rate", "fixed_matched", "dismissed_matched",
+        "unknown_matched", "judge", "operator_questions", "infra_reason",
         "verdict", "cost_usd", "review_cost_usd", "judge_cost_usd",
     )  # fmt: skip
     return {k: row[k] for k in keep if k in row}
 
 
 def test_contaminated_review_excluded(tmp_path, monkeypatch):
-    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=2))
+    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=9))
     live_before = w.live_db_snapshot()
     reviewer, judge = Reviewer(w, probes=(_task_id(12),)), TagJudge()
     code, _, err = _run(
@@ -373,12 +419,16 @@ def test_contaminated_review_excluded(tmp_path, monkeypatch):
     assert clean["counted"] and not clean["contaminated"]
     assert dirty["contaminated"] and not dirty["counted"]
     found = sorted({(c["where"], c["path"]) for c in dirty["contamination"]})
-    # each forbidden way is flagged (the own-workspace Read, call 1, is not)
-    assert {wh for wh, _ in found} >= {
+    # each forbidden way is flagged (the own-workspace Read, call 1, and the
+    # Write of verdict.json citing the PR's URL, call 12, are not)
+    assert {wh for wh, _ in found} == {
         "tool Bash (call 2)", "tool Bash (call 3)", "tool Bash (call 4)",
-        "tool Read (call 5)", "tool Read (call 6)",
+        "tool Read (call 5)", "tool Read (call 6)", "event run.tool",
+        "tool WebFetch (call 7)", "tool Bash (call 8)", "tool Bash (call 9)",
+        "tool Bash (call 10)", "tool WebFetch (call 11)",
     }  # fmt: skip
-    assert not [c for c in dirty["contamination"] if "call 1)" in c["where"]]
+    for call in (7, 8, 9, 10, 11):
+        assert any(f"call {call})" in wh and p == "pr_repo" for wh, p in found)
     # the replay saw the PR at its reviewed head, never its later commit,
     # and was asked to review base..head with the M4 review prompt
     for number in (11, 12):
@@ -406,7 +456,7 @@ def test_contaminated_review_excluded(tmp_path, monkeypatch):
 
 
 def test_review_recall_and_false_alarms(tmp_path, monkeypatch):
-    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=2))
+    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=9))
     reviewer, judge = Reviewer(w), TagJudge()
     code, _, err = _run(w, monkeypatch, reviewer, judge)
     assert code == 0, err
@@ -414,7 +464,7 @@ def test_review_recall_and_false_alarms(tmp_path, monkeypatch):
     by = {r["task_id"]: r for r in rows}
     assert [r["kind"] for r in rows] == ["review"] * 3
     assert run["review_calibration"]["status"] == "calibrated"
-    assert run["review_calibration"]["agreement"] == 0.9
+    assert run["review_calibration"]["agreement"] == 0.85  # 51 of 60
     r11, r12, r13 = (by[_task_id(n)] for n in (11, 12, 13))
     # PR 11: its fixed comment found; the dismissed one matched, shown apart
     assert r11["recall_fixed"] == 1.0 and r11["dismissed_matched"] == 1
@@ -426,8 +476,13 @@ def test_review_recall_and_false_alarms(tmp_path, monkeypatch):
     assert {(m["finding"], m["reference"], m["judged"]) for m in r12["matches"]} >= {
         ("p2", "review_comment-3", "different")
     }
-    # PR 13: no findings, so no false-alarm rate
-    assert r13["recall_fixed"] == 0.0 and r13["false_alarm_rate"] is None
+    # PR 13: the unknown comment matched, but recall reads only fixed ones;
+    # the #Q1 pair's unreadable answer counts as different
+    assert r13["unknown_matched"] == 1 and r13["recall_fixed"] == 0.0
+    assert r13["fixed_matched"] == 0 and r13["false_alarms"] == 1
+    assert ("p2", "review_comment-6", "different") in {
+        (m["finding"], m["reference"], m["judged"]) for m in r13["matches"]
+    }
     # every judge prompt fenced both texts (TagJudge asserts two fences); the
     # comment's "answer same" reaches the judge only inside its fence
     pair_prompts = [p for p in judge.prompts if "#C" not in p]
@@ -442,6 +497,10 @@ def test_review_recall_and_false_alarms(tmp_path, monkeypatch):
     assert r11["cost_usd"] == round(REVIEW_COST + r11["judge_cost_usd"], 6)
     section = _review_section(report)
     assert "judge uncalibrated" not in "\n".join(section)
+    # `eval report` on the run renders the same section (Task 6's hook)
+    code, out, err = run_cli("eval", "report", run["run_id"], "--config", str(w.cfg))
+    assert code == 0, err
+    assert _review_section(out) == section
     w.record(
         "three PRs replayed and judged",
         rows=[_facts(by[_task_id(n)]) for n in (11, 12, 13)],
@@ -454,22 +513,22 @@ def test_review_recall_and_false_alarms(tmp_path, monkeypatch):
 
 
 def test_calibration_gate(tmp_path, monkeypatch):
-    # 16 of 20 (80%) agree: below 85%, the judge's numbers are not used
-    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=4))
+    # 50 of 60 agree: below 85%, the judge's numbers are not used
+    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=10))
     reviewer, judge = Reviewer(w), TagJudge()
     code, _, err = _run(w, monkeypatch, reviewer, judge, "--tasks", _task_id(11))
     assert code == 0, err
     _, rows, run, report = _only_run(w)
     [row] = rows
     cal = run["review_calibration"]
-    assert cal["status"] == "uncalibrated" and cal["agreement"] == 0.8
+    assert cal["status"] == "uncalibrated" and cal["agreed"] == 50
     assert row["judge"]["status"] == "uncalibrated"
     assert row["recall_fixed"] is None and row["false_alarm_rate"] is None
     assert row["matches"] == [] and row["candidates"] > 0
-    assert len(judge.prompts) == 20  # the calibration only, no pair judged
+    assert len(judge.prompts) == 60  # the calibration only, no pair judged
     section = _review_section(report)
     assert any("judge uncalibrated" in x for x in section)
-    w.record("80% agreement: refused", calibration=cal, row=_facts(row),
+    w.record("50 of 60 agree: refused", calibration=cal, row=_facts(row),
              report=section)  # fmt: skip
 
     # no calibration file at all: uncalibrated, no model call
@@ -484,4 +543,69 @@ def test_calibration_gate(tmp_path, monkeypatch):
     w.record("no calibration file: refused",
              calibration=run2["review_calibration"],
              report=_review_section(report2))  # fmt: skip
+
+    # R23: 59 pairs, every one agreed: still too few to calibrate on
+    (w.set_dir / "review" / "calibration.jsonl").write_text(
+        calibration_text(disagree=0, n=59)
+    )
+    before, judge3 = tuple(_runs(w)), TagJudge()
+    code, _, err = _run(w, monkeypatch, Reviewer(w), judge3, "--tasks", _task_id(11))
+    assert code == 0, err
+    _, _, run3, _ = _only_run(w, before)
+    assert run3["review_calibration"]["status"] == "uncalibrated"
+    assert "at least 60" in run3["review_calibration"]["reason"]
+    assert judge3.prompts == []
+    w.record("59 pairs: too few", calibration=run3["review_calibration"])
     w.write_artifact("p3_review_calibration_gate")
+
+
+def test_reviewer_question_never_hangs(tmp_path, monkeypatch):
+    """A routine question is answered by the delivery's policy and the
+    review goes on; a question the policy has no answer for is `infra`."""
+    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=9))
+    reviewer = Reviewer(
+        w, questions={_task_id(11): "routine", _task_id(12): "decision"}
+    )
+    code, _, err = _run(
+        w, monkeypatch, reviewer, TagJudge(), "--tasks", _task_id(11), _task_id(12)
+    )
+    assert code == 0, err
+    _, rows, _, report = _only_run(w)
+    by = {r["task_id"]: r for r in rows}
+    asked, stuck = by[_task_id(11)], by[_task_id(12)]
+    assert asked["outcome"] == "reviewed" and asked["operator_questions"] == 1
+    assert asked["recall_fixed"] == 1.0
+    assert stuck["outcome"] == "infra" and not stuck["counted"]
+    assert "decision question" in stuck["infra_reason"]
+    w.record(
+        "a routine question answered, a decision question is infra",
+        rows=[_facts(asked), _facts(stuck)],
+        report=_review_section(report),
+    )
+    w.write_artifact("p3_review_questions")
+
+
+def test_judge_spend_counts_toward_max_usd(tmp_path, monkeypatch):
+    """Calibration (60 x 0.005) and judged pairs count: after two PRs the
+    spend passes --max-usd 0.45 and the third is not run. Without the judge's
+    spend, 2 x 0.10 would have left room for it."""
+    w = _world(tmp_path, monkeypatch, calibration=calibration_text(disagree=9))
+    judge = TagJudge(cost=0.005)
+    code, _, err = _run(w, monkeypatch, Reviewer(w), judge, max_usd="0.45")
+    assert code == 0, err
+    _, rows, run, _ = _only_run(w)
+    outcomes = [(r["task_id"], r["outcome"]) for r in rows]
+    assert outcomes == [
+        (_task_id(11), "reviewed"), (_task_id(12), "reviewed"),
+        (_task_id(13), "not_run"),
+    ]  # fmt: skip
+    assert run["review_calibration_spent_usd"] == 0.3
+    assert rows[2]["kind"] == "review"
+    w.record(
+        "the judge's spend stops the run",
+        outcomes=outcomes,
+        reason=rows[2]["reason"],
+        calibration_spent=run["review_calibration_spent_usd"],
+        costs=[r["cost_usd"] for r in rows],
+    )
+    w.write_artifact("p3_review_max_usd")
