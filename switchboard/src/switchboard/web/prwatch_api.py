@@ -17,6 +17,7 @@ from switchboard.prwatch import actions, poller, store
 from switchboard.web.models import PrWatchLineOut
 
 if TYPE_CHECKING:
+    from switchboard.web.stage_reads import StageReads  # P2e Task 5 fix round 1
     from switchboard.workflow.engine import DeliveryEngine
 
 
@@ -165,17 +166,23 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
     return router
 
 
-def watch_line(core: Core, task_id: str) -> PrWatchLineOut | None:
-    """The task card's one-line watch (None when the task has none)."""
-    w = store.watch_for_task(core.conn, task_id)
+def watch_line(
+    core: Core, task_id: str, reads: "StageReads | None" = None
+) -> PrWatchLineOut | None:
+    """The task card's one-line watch (None when the task has none). P2e Task 5
+    fix round 1: `reads` is a preloaded StageReads for a list of tasks."""
+    from switchboard.web.stage_reads import StageReads
+
+    rd = reads or StageReads(core)
+    w = rd.watch_for_task(task_id)
     if w is None:
         return None
     return PrWatchLineOut(
         id=w.id,
         state=w.state,
         checks=w.checks,
-        open_comments=store.open_comment_count(core.conn, w.id),
-        judge_error=actions.judge_note(core.conn, w.id),
+        open_comments=rd.open_comments(w.id),
+        judge_error=rd.judge_note(w.id),
         slug=w.slug,
         number=w.number,
         url=w.url,

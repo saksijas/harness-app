@@ -23,7 +23,9 @@ Ways this could lie, written down before the code:
    or act on a task id that does not exist (must be a 404);
 6. Moving is not in the operator's order: a pinned task is not first, and
    "move to top" does not put a task above the newer ones;
-7. capacity is missing from Home, or Home's counts disagree with its lists.
+7. capacity is missing from Home, or Home's counts disagree with its lists;
+8. (fix round 1) a task that needs you without an Inbox item (a watched
+   PR's failing checks) is missing from Home's Needs you.
 """
 
 from datetime import timedelta
@@ -31,8 +33,10 @@ from datetime import timedelta
 from tests.e2e.m4_harness import Agents, open_run, write_world_artifact
 from tests.e2e.p2_harness import P2World
 from tests.e2e.test_p2_fixup import deliver_original
+from tests.e2e.test_p2_poller import CHECK_FAIL
 
 ARTIFACT = "p2e_home"
+FAILED_CHECKS = {"required": [CHECK_FAIL], "all": [CHECK_FAIL]}
 
 
 def _sections(w) -> dict[str, list[str]]:
@@ -187,6 +191,34 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         assert w.api("POST", f"/api/task-list/{delivered}/undone").status_code == 200
         assert "Queue answers 409" in _sections(w)["moving"]
 
+        # fix round 1: Done on an open task is refused (it is closed through
+        # POST /api/tasks/{id}/close); a verb that changes nothing records
+        # nothing (no event, so no list refresh and no cache miss).
+        r = w.api("POST", f"/api/task-list/{moving}/done")
+        assert r.status_code == 409, r.text
+        before = w.call(w.core.last_event_id)
+        for verb in ("unpin", "wake", "undone"):
+            assert w.api("POST", f"/api/task-list/{moving}/{verb}").status_code == 200
+        assert w.call(w.core.last_event_id) == before
+
+        # fix round 1 (fail mode 8): the watched PR's checks turn failed. The
+        # task needs you with no Inbox item of its own: Home lists it under
+        # Needs you, counts it, and its "PR ready" item is not under Ready.
+        w.pr_read(1, checks=FAILED_CHECKS)
+        w.advance(5)
+        w.poll()
+        home = _home(w)
+        assert [t["title"] for t in home["needs_you_tasks"]] == ["Queue answers 409"]
+        assert home["needs_you_tasks"][0]["stage"]["reason"] == "checks_failing"
+        assert home["counts"]["needs_you"] == 2
+        assert home["ready"] == []
+        assert not [i for i in home["review"] if i["task_id"] == delivered]
+        w.record(
+            "checks failing",
+            needs_you_tasks=[t["title"] for t in home["needs_you_tasks"]],
+            counts=home["counts"],
+        )
+
         # Fail mode 4: the merge settles the delivery to Done.
         w.pr_read(1, state="MERGED", mergedAt="2026-10-05T10:00:00Z")
         w.advance(5)
@@ -196,6 +228,8 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         home = _home(w)
         assert home["ready"] == []
         assert home["counts"]["done"] == 2
+        # fix round 1: a merged delivery's "PR ready" item leaves Ready too
+        assert not [i for i in home["review"] if i["task_id"] == delivered]
         w.record("after merge", sections=sections, home=_summary(home))
         write_world_artifact(w, ARTIFACT, "home")
     finally:

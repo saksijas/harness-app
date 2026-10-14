@@ -24,10 +24,9 @@ from switchboard.core.models import (
     Task,
 )
 from switchboard.core.service import Core
-from switchboard.prwatch import store as watch_store
 from switchboard.web.models import NextActionOut, StageOut
+from switchboard.web.stage_reads import StageReads  # P2e Task 5 fix round 1
 from switchboard.workflow import questions as wq
-from switchboard.workflow import records
 from switchboard.workflow.records import OPEN_STATES, Step, Workflow
 
 STAGES = ("plan", "build", "check", "review", "pr")
@@ -45,36 +44,36 @@ _MANUAL_STAGE = {"plan": "plan", "code": "build", "review": "review"}
 _NONE = ("none", "", "")
 
 
-def task_out(core: Core, task: Task) -> dict[str, Any]:
+def task_out(
+    core: Core, task: Task, reads: StageReads | None = None
+) -> dict[str, Any]:
     """`asdict(task)` plus `stage` and `next_action`: the keyword arguments of
-    every TaskOut (and its subclasses)."""
-    stage, action = stage_of(core, task)
+    every TaskOut (and its subclasses). P2e Task 5: `reads` is a preloaded
+    `PreloadedReads` for a list of tasks (None: per-call reads)."""
+    stage, action = stage_of(core, task, reads)
     return {**asdict(task), "stage": stage, "next_action": action}
 
 
-def stage_of(core: Core, task: Task) -> tuple[StageOut, NextActionOut]:
-    wf = records.workflow_for_task(core, task.id)
+def stage_of(
+    core: Core, task: Task, reads: StageReads | None = None
+) -> tuple[StageOut, NextActionOut]:
+    rd = reads or StageReads(core)  # P2e Task 5 fix round 1
+    wf = rd.workflow_for_task(task.id)
     if wf is None:
-        return _manual(core, task)
+        return _manual(rd, task)
     if wf.kind == "review_stack":
-        return _stack(core, task, wf)
-    return _delivery(core, task, wf)
+        return _stack(core, rd, task, wf)
+    return _delivery(rd, task, wf)
 
 
 def _action(task: Task, kind: str, label: str, href: str) -> NextActionOut:
     return NextActionOut(kind=kind, label=label, href=href or f"/tasks/{task.id}")  # type: ignore[arg-type]
 
 
-def _run_question(core: Core, task_id: str) -> Question | None:
+def _run_question(rd: StageReads, task_id: str) -> Question | None:
     """The oldest pending question of one of the task's runs that waits for
     the operator (a routine question the orchestrator still owns does not)."""
-    rows = core.conn.execute(
-        "SELECT q.* FROM questions q JOIN runs r ON r.id = q.run_id"
-        " WHERE r.task_id = ? AND q.status = 'pending' ORDER BY q.created_at, q.rowid",
-        (task_id,),
-    ).fetchall()
-    for row in rows:
-        q = Question.from_row(row)
+    for q in rd.run_questions(task_id):
         body = q.body if isinstance(q.body, dict) else {}
         if q.kind == ROUTINE_KIND and body.get("escalated") is not True:
             continue
@@ -104,16 +103,16 @@ def _question(task: Task, q: Question) -> tuple[str, NextActionOut]:
 # --- a delivery ----------------------------------------------------------------
 
 
-def _outcome(core: Core, step: Step, stage: str) -> str:
+def _outcome(rd: StageReads, step: Step, stage: str) -> str:
     """A succeeded step's stage outcome: a validate step succeeds whether the
     checks passed or failed, a review step whatever its verdict."""
     if step.candidate_id is None:
         return "done"
     if stage == "check":
-        v = records.latest_validation(core, step.candidate_id)
+        v = rd.latest_validation(step.candidate_id)
         return "failed" if v is not None and v.status == "failed" else "done"
     if stage == "review":
-        vd = records.accepted_verdict(core, step.candidate_id)
+        vd = rd.accepted_verdict(step.candidate_id)
         return (
             "failed"
             if vd is not None and vd.verdict == "corrections_required"
@@ -123,7 +122,7 @@ def _outcome(core: Core, step: Step, stage: str) -> str:
 
 
 def _walk(
-    core: Core, steps: list[Step]
+    rd: StageReads, steps: list[Step]
 ) -> tuple[dict[str, str], str | None, Step | None]:
     """Stage states and the current stage from the steps in order, and the
     open step (None when nothing runs)."""
@@ -141,7 +140,7 @@ def _walk(
         if s.state in OPEN_STATES:
             states[stage], open_step = "current", s
         elif s.state == "succeeded":
-            states[stage] = _outcome(core, s, stage)
+            states[stage] = _outcome(rd, s, stage)
         elif s.state == "failed":
             states[stage] = "failed"
         elif states[stage] == "current":  # cancelled while it ran
@@ -169,19 +168,19 @@ def _working(step: Step) -> str:
 
 
 def _pr_stage(
-    core: Core, task: Task, wf: Workflow, states: dict[str, str]
+    rd: StageReads, task: Task, wf: Workflow, states: dict[str, str]
 ) -> tuple[str, NextActionOut]:
     """A delivered workflow's PR stage, from its PR receipt and its watch."""
     from switchboard.web.workflow_api import pr_of
 
-    pr = pr_of(records.ops_of(core, wf.id))
+    pr = pr_of(rd.ops_of(wf.id))
     url = pr.url if pr is not None else ""
     open_pr = (
         _action(task, "open_pr", "Open on GitHub", url)
         if url
         else _action(task, *_NONE)
     )
-    watch = watch_store.watch_for_task(core.conn, task.id)
+    watch = rd.watch_for_task(task.id)
     if watch is not None and watch.state == "stopped":
         if watch.stop_reason == "merged":
             states["pr"] = "done"
@@ -197,11 +196,13 @@ def _pr_stage(
     return ("watching" if watch is not None else "pr_open"), open_pr
 
 
-def _delivery(core: Core, task: Task, wf: Workflow) -> tuple[StageOut, NextActionOut]:
-    states, current, open_step = _walk(core, records.steps_of(core, wf.id))
+def _delivery(
+    rd: StageReads, task: Task, wf: Workflow
+) -> tuple[StageOut, NextActionOut]:
+    states, current, open_step = _walk(rd, rd.steps_of(wf.id))
     reason: str
     action = _action(task, *_NONE)
-    q = records.pending_question(core, wf.id) or _run_question(core, task.id)
+    q = rd.pending_question(wf.id) or _run_question(rd, task.id)
     if wf.status == "draft":
         current, reason = "plan", "draft"
     elif wf.status == "cancelled" or wf.status == "manual":
@@ -212,7 +213,7 @@ def _delivery(core: Core, task: Task, wf: Workflow) -> tuple[StageOut, NextActio
         current = current or "plan"
     elif wf.status == "delivered":
         current = "pr"
-        reason, action = _pr_stage(core, task, wf, states)
+        reason, action = _pr_stage(rd, task, wf, states)
     elif q is not None:
         reason, action = _question(task, q)
         current = current or "plan"
@@ -239,16 +240,16 @@ def _delivery(core: Core, task: Task, wf: Workflow) -> tuple[StageOut, NextActio
 # --- a manual task ---------------------------------------------------------------
 
 
-def _manual(core: Core, task: Task) -> tuple[StageOut, NextActionOut]:
+def _manual(rd: StageReads, task: Task) -> tuple[StageOut, NextActionOut]:
     stage = _MANUAL_STAGE.get(task.mode, "build")
-    runs: list[Run] = core.list_runs(task_id=task.id)  # newest first
+    runs: list[Run] = rd.runs_of_task(task.id)  # newest first
     newest = runs[0] if runs else None
     action = (
         _action(task, "open_run", "Open run", f"/runs/{newest.id}")
         if newest is not None
         else _action(task, *_NONE)
     )
-    q = _run_question(core, task.id) if task.status == "active" else None
+    q = _run_question(rd, task.id) if task.status == "active" else None
     state, reason = "waiting", "draft"
     if task.status == "queued":
         reason = "queued"
@@ -279,7 +280,9 @@ def _manual(core: Core, task: Task) -> tuple[StageOut, NextActionOut]:
 # --- a stack review --------------------------------------------------------------
 
 
-def _stack(core: Core, task: Task, wf: Workflow) -> tuple[StageOut, NextActionOut]:
+def _stack(
+    core: Core, rd: StageReads, task: Task, wf: Workflow
+) -> tuple[StageOut, NextActionOut]:
     from switchboard.workflow.stack import records as srec
 
     snap = srec.snapshot_for_workflow(core, wf.id)
@@ -289,7 +292,7 @@ def _stack(core: Core, task: Task, wf: Workflow) -> tuple[StageOut, NextActionOu
     states["stack"] = "waiting"
     current: str | None = None
     open_step: Step | None = None
-    for s in records.steps_of(core, wf.id):
+    for s in rd.steps_of(wf.id):
         if s.kind == "review_pr":
             n = s.input.get("pr_number") or by_pos.get(s.input.get("position"))
             key = f"pr:{n}" if n is not None else None
@@ -307,7 +310,7 @@ def _stack(core: Core, task: Task, wf: Workflow) -> tuple[StageOut, NextActionOu
         elif s.state == "failed":
             states[key] = "failed"
     action = _action(task, *_NONE)
-    q = records.pending_question(core, wf.id)
+    q = rd.pending_question(wf.id)
     if wf.status == "draft":
         reason = "draft"
     elif wf.status == "completed":

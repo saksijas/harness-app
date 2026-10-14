@@ -40,6 +40,7 @@ from switchboard.web.models import (
     TaskOut,
 )
 from switchboard.web.prwatch_api import watch_line
+from switchboard.web.stage_reads import PreloadedReads  # P2e Task 5 fix round 1
 from switchboard.web.task_stage import task_out
 
 CACHE_S = 5.0
@@ -74,6 +75,8 @@ class HomeCountsOut(BaseModel):
 
 class HomeOut(BaseModel):
     needs_you: list[InboxItemOut]
+    # fix round 1: tasks that need you with no Inbox item (a PR's failing checks)
+    needs_you_tasks: list[TaskOut]
     moving: list[TaskOut]
     ready: list[ReadyOut]
     # The Inbox's other items (a finished turn, a stack review, a delivery
@@ -115,13 +118,13 @@ def _when(text: str) -> datetime:
     return inbox._when(text)
 
 
-def _shelves(core: Core) -> dict[str, _Shelf]:
+def _shelves(core: Core, task_id: str | None = None) -> dict[str, _Shelf]:
     out: dict[str, _Shelf] = {}
-    rows = core.conn.execute(
-        "SELECT subject_id, kind, at, data_json FROM events"
-        " WHERE subject_type = ? ORDER BY id",
-        (SUBJECT,),
-    )
+    sql = "SELECT subject_id, kind, at, data_json FROM events WHERE subject_type = ?"
+    args: tuple[str, ...] = (SUBJECT,)
+    if task_id is not None:
+        sql, args = sql + " AND subject_id = ?", (SUBJECT, task_id)
+    rows = core.conn.execute(sql + " ORDER BY id", args)
     for row in rows:
         s = out.setdefault(row["subject_id"], _Shelf())
         kind = row["kind"]
@@ -160,34 +163,27 @@ class _Board:
             " WHERE w.task_id = t.id AND w.state != 'stopped') AS _watched"
             " FROM tasks t ORDER BY t.created_at DESC, t.rowid DESC"
         ).fetchall()
-        closed_total = 0
+        closed_seen = 0
         picked: list[tuple[Task, int]] = []
         for r in rows:
             data = {k: r[k] for k in r.keys() if not k.startswith("_")}  # noqa: SIM118
             closed = data["status"] in CLOSED_STATUSES
             if closed:
-                closed_total += 1
-                if not r["_watched"] and closed_total > DONE_MAX:
+                closed_seen += 1
+                if not r["_watched"] and closed_seen > DONE_MAX:
                     continue
             picked.append((Task(**data), r["_rowid"]))
         origins = core.task_origins([t.id for t, _ in picked])
+        reads = PreloadedReads(core)  # fix round 1: one query per table, not per task
         self.rows: list[TaskRowOut] = []
-        done_shown_closed = 0
-        done_open = 0
         for t, rowid in picked:
             t = replace(t, origin=origins.get(t.id))
-            out = TaskOut(**task_out(core, t))
+            out = TaskOut(**task_out(core, t, reads))
             shelf = shelves.get(t.id) or _Shelf()
             reason = out.stage.reason if out.stage else None
-            pr = watch_line(core, t.id)
+            pr = watch_line(core, t.id, reads)
             live_watch = pr is not None and pr.state != "stopped"
             section = self._section(t, reason, t.id in open_ids, shelf, live_watch)
-            closed = t.status in CLOSED_STATUSES
-            if section == "done":
-                if closed:
-                    done_shown_closed += 1
-                else:
-                    done_open += 1
             self.rows.append(
                 TaskRowOut(
                     task=out,
@@ -207,12 +203,6 @@ class _Board:
                 max(shelf.top_at or "", t.created_at),
                 rowid,
             )
-        closed_not_done = sum(
-            1
-            for r in self.rows
-            if r.task.status in CLOSED_STATUSES and r.section != "done"
-        )
-        self.done_total = closed_total - closed_not_done + done_open
         self.rows.sort(key=lambda r: self._key[r.task.id], reverse=True)
         done = [r for r in self.rows if r.section == "done"][:DONE_MAX]
         keep = {id(r) for r in done}
@@ -253,6 +243,30 @@ def _task_or_404(core: Core, task_id: str) -> None:
 # --- the router ----------------------------------------------------------------------
 
 
+def _done_count(core: Core, board: "_Board") -> int:
+    """Done, counted in SQL: every closed task, less the closed ones the board
+    put in another section (a delivery whose PR is open), plus the open ones
+    it settled (a merge before the task closed)."""
+    marks = ",".join("?" for _ in CLOSED_STATUSES)
+    closed = int(
+        core.conn.execute(
+            f"SELECT COUNT(*) AS n FROM tasks WHERE status IN ({marks})",
+            CLOSED_STATUSES,
+        ).fetchone()["n"]
+    )
+    elsewhere = sum(
+        1
+        for r in board.rows
+        if r.task.status in CLOSED_STATUSES and r.section != "done"
+    )
+    settled_open = sum(
+        1
+        for r in board.rows
+        if r.task.status not in CLOSED_STATUSES and r.section == "done"
+    )
+    return closed - elsewhere + settled_open
+
+
 def home_router(core: Core) -> APIRouter:
     router = APIRouter()
     cache: dict[str, Any] = {"event": None, "at": 0.0, "out": None}
@@ -271,29 +285,45 @@ def home_router(core: Core) -> APIRouter:
         ready_ids = {r.task.id for r in ready}
         moving = [r.task for r in board.section("moving") if r.task.id not in ready_ids]
         needs = [i for i in items if i.section == "needs_you"]
+        # fix round 1: a task that needs you with no Inbox item of its own
+        # (a PR whose checks fail) is on Home too, and counted.
+        asked = {i.task_id for i in needs if i.task_id}
+        needs_tasks = [
+            r.task for r in board.section("needs_you") if r.task.id not in asked
+        ]
+        # A delivery's "PR ready" item has no place once its task has a ready
+        # row, needs you, or is done (merged or closed).
+        placed = (
+            ready_ids
+            | {t.id for t in needs_tasks}
+            | {r.task.id for r in board.section("done")}
+        )
         review = [
             i
             for i in items
             if i.section != "needs_you"
-            and not (i.kind == "delivery" and i.task_id in ready_ids)
+            and not (i.kind == "delivery" and i.task_id in placed)
         ]
         return HomeOut(
             needs_you=[InboxItemOut(**asdict(i)) for i in needs],
+            needs_you_tasks=needs_tasks,
             moving=moving[:MOVING_TOP],
             ready=ready,
             review=[InboxItemOut(**asdict(i)) for i in review],
             capacity=capacity_dicts(core, now),  # type: ignore[arg-type]
             counts=HomeCountsOut(
-                needs_you=len(needs),
+                needs_you=len(needs) + len(needs_tasks),
                 moving=len(moving),
                 ready=len(ready) + len(review),
                 snoozed=len(board.section("snoozed")),
-                done=board.done_total,
+                done=_done_count(core, board),
             ),
         )
 
+    # fix round 1: the reads are synchronous SQLite; a plain `def` runs them in
+    # the threadpool instead of on the event loop.
     @router.get("/home")
-    async def home() -> HomeOut:
+    def home() -> HomeOut:
         event = core.last_event_id()
         fresh = time.monotonic() - cache["at"] < CACHE_S
         if cache["out"] is not None and cache["event"] == event and fresh:
@@ -303,9 +333,9 @@ def home_router(core: Core) -> APIRouter:
         return out
 
     @router.get("/task-list")
-    async def task_list() -> TaskListOut:
+    def task_list() -> TaskListOut:
         board = _Board(core, core.clock())
-        return TaskListOut(rows=board.rows, done_count=board.done_total)
+        return TaskListOut(rows=board.rows, done_count=_done_count(core, board))
 
     @router.post("/task-list/{task_id}/snooze")
     async def snooze(task_id: str, body: SnoozeIn) -> SnoozedOut:
@@ -317,10 +347,34 @@ def home_router(core: Core) -> APIRouter:
         core.record_event(SUBJECT, task_id, "tasklist.snoozed", until=until.isoformat())
         return SnoozedOut(until=until.isoformat())
 
+    def changes(kind: str, task_id: str) -> bool:
+        """Whether the verb changes anything (a no-op records nothing). A
+        manual Done is refused (409) unless the task is closed: an open task
+        is closed with POST /api/tasks/{id}/close."""
+        shelf = _shelves(core, task_id).get(task_id) or _Shelf()
+        if kind == "settled":
+            row = core.conn.execute(
+                "SELECT status FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+            if row["status"] not in CLOSED_STATUSES:
+                raise HTTPException(409, "This task is still open: close it instead.")
+            return not shelf.settled
+        if kind == "unsettled":
+            return shelf.settled
+        if kind == "pinned":
+            return shelf.pinned_at is None
+        if kind == "unpinned":
+            return shelf.pinned_at is not None
+        if kind == "woken":
+            until = shelf.snoozed_until
+            return until is not None and until > core.clock()
+        return True  # top: always moves it up
+
     def mark(kind: str):
         async def act(task_id: str) -> InboxOkOut:
             _task_or_404(core, task_id)
-            core.record_event(SUBJECT, task_id, f"tasklist.{kind}")
+            if changes(kind, task_id):
+                core.record_event(SUBJECT, task_id, f"tasklist.{kind}")
             return InboxOkOut(ok=True)
 
         return act
@@ -339,6 +393,9 @@ def home_router(core: Core) -> APIRouter:
             methods=["POST"],
             name=f"task_list_{verb}",
             response_model=InboxOkOut,
+            responses={409: {"description": "the task is still open"}}
+            if verb == "done"
+            else None,
         )
 
     return router

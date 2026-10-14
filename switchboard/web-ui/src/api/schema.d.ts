@@ -2164,6 +2164,8 @@ export interface components {
             moving: components["schemas"]["TaskOut"][];
             /** Needs You */
             needs_you: components["schemas"]["InboxItemOut"][];
+            /** Needs You Tasks */
+            needs_you_tasks: components["schemas"]["TaskOut"][];
             /** Ready */
             ready: components["schemas"]["ReadyOut"][];
             /** Review */
@@ -6264,6 +6266,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InboxOkOut"];
                 };
+            };
+            /** @description the task is still open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

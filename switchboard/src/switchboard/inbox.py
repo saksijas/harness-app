@@ -462,8 +462,10 @@ def restore(core: Core, key: str, *, now: datetime) -> None:
 
 # P2e Task 5
 def open_task_ids(core: Core, *, now: datetime) -> set[str]:
-    """Tasks with an open Needs-you item (an approval, a question or a stuck
-    run), snoozed in the Inbox or not: such a task never settles or sleeps."""
+    """Tasks with an open Needs-you item (a pending approval or question the
+    operator owns, or a failed run no failure question explains), whether the
+    Inbox item is snoozed or not. Such a task is never settled to Done; the
+    Tasks list can still snooze it until a time."""
     return {
         i.task_id
         for i in _all(core, now, needs_only=True)

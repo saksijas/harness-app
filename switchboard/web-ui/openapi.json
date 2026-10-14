@@ -2529,6 +2529,13 @@
             "title": "Needs You",
             "type": "array"
           },
+          "needs_you_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "title": "Needs You Tasks",
+            "type": "array"
+          },
           "ready": {
             "items": {
               "$ref": "#/components/schemas/ReadyOut"
@@ -2546,6 +2553,7 @@
         },
         "required": [
           "needs_you",
+          "needs_you_tasks",
           "moving",
           "ready",
           "review",
@@ -12226,6 +12234,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "the task is still open"
           },
           "422": {
             "content": {

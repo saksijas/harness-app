@@ -3082,3 +3082,11 @@ label.preset-choice { display: block; padding-block: 11px; }
 .decision-dock .action-card { border: 0; padding: 0; background: transparent; }
 .run .decision-dock { width: 100%; }
 /* end P2e Task 6 */
+
+/* P2e Task 5 fix round 1: Home's Needs-you decision cards swipe like the rows did */
+.decision-row { position: relative; min-width: 0; list-style: none; touch-action: pan-y; }
+.decision-row.selected > .action-card { border-color: var(--control-border); }
+.decision-row.swiping { transform: translateX(var(--dx)); transition: none; }
+.decision-row:not(.swiping) { transition: transform 150ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .decision-row:not(.swiping) { transition: none; } }
+/* end P2e Task 5 fix round 1 */

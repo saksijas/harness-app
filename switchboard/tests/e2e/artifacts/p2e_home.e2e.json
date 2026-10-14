@@ -71,6 +71,19 @@
         "step": "order"
       },
       {
+        "counts": {
+          "done": 1,
+          "moving": 2,
+          "needs_you": 2,
+          "ready": 0,
+          "snoozed": 0
+        },
+        "needs_you_tasks": [
+          "Queue answers 409"
+        ],
+        "step": "checks failing"
+      },
+      {
         "home": {
           "capacity": [
             "claude-a",
@@ -81,7 +94,7 @@
             "done": 2,
             "moving": 2,
             "needs_you": 1,
-            "ready": 1,
+            "ready": 0,
             "snoozed": 0
           },
           "moving": [
@@ -103,12 +116,7 @@
             ]
           ],
           "ready": [],
-          "review": [
-            [
-              "delivery",
-              "PR ready: Queue answers 409"
-            ]
-          ]
+          "review": []
         },
         "sections": {
           "done": [

@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import { useInboxAction, useInboxItems } from "../api/queries";
 import type { InboxItem } from "../api/types";
 import { StatusRing } from "./StatusRing";
+import { DecisionCard, type DecisionKind } from "./DecisionCard"; // P2e Task 5 fix round 1 (R2)
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
@@ -93,7 +94,7 @@ export interface InboxRows {
   undo: (key: string) => void;
 }
 
-type RowProps = {
+export type RowProps = {
   item: InboxItem;
   selected: boolean;
   menuOpen: boolean;
@@ -391,3 +392,60 @@ export function ClearedList({
     </section>
   );
 }
+
+
+// P2e Task 5 fix round 1 (Ruling R2): Home's Needs-you item as a DecisionCard.
+// One primary button (the item's own action), Snooze 1 hour and, when the
+// operator may, Clear; the other snoozes under "more". A swipe right opens
+// it, a swipe left snoozes for an hour (each also has its button).
+const DECISION_KIND: Record<string, DecisionKind> = { approval: "grant", question: "question", stuck: "question" };
+
+export function NeedsYouCard({ item, selected, note, onSnooze, onClear }: RowProps) {
+  const ref = useRef<HTMLLIElement>(null);
+  const navigate = useNavigate();
+  const open = () => void navigate(item.href);
+  const { dx } = useSwipe(ref, { onRight: open, onLeft: () => onSnooze("hour") });
+  useEffect(() => {
+    if (!selected) return;
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+    ref.current?.querySelector<HTMLElement>(".action-choices button")?.focus({ preventScroll: true });
+  }, [selected]);
+  const style = dx ? ({ "--dx": `${dx}px` } as CSSProperties) : undefined;
+  return (
+    <li
+      ref={ref}
+      data-key={item.key}
+      className={`decision-row${selected ? " selected" : ""}${dx ? " swiping" : ""}`}
+      style={style}
+    >
+      <DecisionCard
+        kind={DECISION_KIND[item.kind] ?? "question"}
+        avatar={{ role: item.role, status: ringOfKind(item.kind) }}
+        title={item.title}
+        body={
+          <>
+            <Second item={item} />
+            <p role="status" className="small inbox-note">
+              {note?.role === "status" ? note.text : ""}
+            </p>
+            {note?.role === "alert" && (
+              <p role="alert" className="small inbox-note">
+                {note.text}
+              </p>
+            )}
+          </>
+        }
+        choices={[
+          { label: item.primary ?? "Open", tone: "primary", onChoose: open },
+          { label: "Snooze 1 hour", onChoose: () => onSnooze("hour") },
+          ...(CLEARABLE.has(item.kind) ? [{ label: "Clear", onChoose: onClear }] : []),
+        ]}
+        more={[
+          { label: "Snooze until this evening", onChoose: () => onSnooze("evening") },
+          { label: "Snooze until tomorrow", onChoose: () => onSnooze("tomorrow") },
+        ]}
+      />
+    </li>
+  );
+}
+// end P2e Task 5 fix round 1
