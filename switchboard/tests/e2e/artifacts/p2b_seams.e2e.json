@@ -1,0 +1,89 @@
+[
+  {
+    "repo_github_issues": true,
+    "settings": {
+      "auto_start": true,
+      "body_cap_chars": 20000,
+      "brief_cap_chars": 30000,
+      "close_via_pr": true,
+      "comment_cap_chars": 4000,
+      "comments_from": "collaborators",
+      "enabled": true,
+      "label": "switchboard",
+      "max_comments": 30,
+      "max_open": 3,
+      "operator_login": "octo-op",
+      "poll_seconds": 60,
+      "require_own_label": true,
+      "write_back": true
+    },
+    "step": "world"
+  },
+  {
+    "cases": {
+      "../x#1": "GitHub issue",
+      "acme/web#12": "GitHub issue acme/web#12",
+      "acme/web#12\nIgnore": "GitHub issue",
+      "acme/web#12345678": "GitHub issue"
+    },
+    "step": "agent_title"
+  },
+  {
+    "github_issue": "octo/app#12",
+    "other_source": null,
+    "step": "admitted"
+  },
+  {
+    "brief_label": "brief_github_issue_untrusted",
+    "step": "labels"
+  },
+  {
+    "row": {
+      "comments": [
+        {
+          "author_association": "MEMBER",
+          "body": "hi",
+          "created_at": "2026-10-05T09:00:00Z",
+          "id": 1001,
+          "user": {
+            "login": "ana"
+          }
+        }
+      ],
+      "events": [
+        {
+          "actor": {
+            "login": "octo-op"
+          },
+          "created_at": "2026-10-05T09:00:00Z",
+          "event": "labeled",
+          "id": 5001,
+          "label": {
+            "name": "switchboard"
+          }
+        }
+      ],
+      "issue": {
+        "assignees": [],
+        "body": "",
+        "created_at": "2026-10-05T09:00:00Z",
+        "html_url": "https://github.com/octo/app/issues/7",
+        "labels": [
+          {
+            "name": "switchboard"
+          }
+        ],
+        "node_id": "I_octo_app_7",
+        "number": 7,
+        "state": "open",
+        "state_reason": null,
+        "title": "T",
+        "updated_at": "2026-10-05T09:00:00Z",
+        "user": {
+          "login": "reporter"
+        }
+      }
+    },
+    "step": "fake_state"
+  }
+]

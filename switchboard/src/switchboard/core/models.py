@@ -38,6 +38,9 @@ class Task:
     # M4 Task 1 (migration 4): 'manual' for every pre-M4 task.
     workflow: str = "manual"
     # end M4 Task 1
+    # P2b Task 1 (migration 17): "owner/repo#12" for a GitHub issue delivery.
+    github_issue: str | None = None
+    # end P2b Task 1
     # repolish Task 24: from the task.created event, not a column.
     origin: str | None = None
     # end repolish Task 24
@@ -61,6 +64,12 @@ PR_FIX_TITLE = "Fix review on PR"
 PR_FIX_TITLE_RE = re.compile(r"^Fix review on PR #[0-9]{1,9}$")
 # end P2 Task 6
 
+# P2b Task 1
+GITHUB_ISSUE_LABEL_RE = re.compile(
+    r"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}#[0-9]{1,7}$"
+)
+# end P2b Task 1
+
 
 def agent_title(task: Task, source: str | None = None) -> str:
     """The title an agent or a Telegram head shows for `task`: M4's
@@ -71,6 +80,14 @@ def agent_title(task: Task, source: str | None = None) -> str:
     if source == "pr_watch":
         return task.title if PR_FIX_TITLE_RE.fullmatch(task.title) else PR_FIX_TITLE
     # end P2 Task 6
+    # P2b Task 1: a GitHub issue's title is written by anyone; only the label
+    # (matched strictly) is shown.
+    if task.github_issue is not None or source == "github_issue":
+        label = task.github_issue or ""
+        if GITHUB_ISSUE_LABEL_RE.fullmatch(label):
+            return f"GitHub issue {label}"
+        return "GitHub issue"
+    # end P2b Task 1
     if task.linear_id is None and source != "linear":
         return task.title
     ident = task.linear_id or ""
