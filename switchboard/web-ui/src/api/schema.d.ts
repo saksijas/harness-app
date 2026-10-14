@@ -284,6 +284,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/improve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Improve */
+        get: operations["get_improve_api_improve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/improve/bucket": {
         parameters: {
             query?: never;
@@ -296,6 +313,40 @@ export interface paths {
         /** Put Bucket */
         put: operations["put_bucket_api_improve_bucket_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/findings/{finding_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Finding */
+        post: operations["dismiss_finding_api_improve_findings__finding_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/findings/{finding_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Finding */
+        post: operations["start_finding_api_improve_findings__finding_id__start_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2054,6 +2105,33 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** FindingOut */
+        FindingOut: {
+            /** Confirm Text */
+            confirm_text: string | null;
+            /** Detail */
+            detail: string;
+            /** Est Minutes Saved */
+            est_minutes_saved: number | null;
+            /** Est Usd Saved */
+            est_usd_saved: number | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Needs Confirmation */
+            needs_confirmation: boolean;
+            /** Source */
+            source: string;
+            /** State */
+            state: string;
+            /** Summary */
+            summary: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Title */
+            title: string;
+        };
         /** FixedOut */
         FixedOut: {
             /** Task Id */
@@ -2211,6 +2289,13 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HelperOut */
+        HelperOut: {
+            /** Last Run */
+            last_run: string | null;
+            /** Name */
+            name: string;
+        };
         /** HomeCountsOut */
         HomeCountsOut: {
             /** Done */
@@ -2281,6 +2366,16 @@ export interface components {
             started_at: string;
             /** Step Id */
             step_id: string | null;
+        };
+        /** ImproveOut */
+        ImproveOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
+            /** Helpers */
+            helpers: components["schemas"]["HelperOut"][];
+            spend: components["schemas"]["SpendOut"];
         };
         /** InboxItemOut */
         InboxItemOut: {
@@ -3346,6 +3441,13 @@ export interface components {
             /** Until */
             until: string;
         };
+        /** SpendOut */
+        SpendOut: {
+            /** Cap Usd */
+            cap_usd: number;
+            /** Week Usd */
+            week_usd: number;
+        };
         /** StackCombinedOut */
         StackCombinedOut: {
             /** Findings */
@@ -3676,6 +3778,19 @@ export interface components {
             step_id: string | null;
             /** Underlying */
             underlying: string | null;
+        };
+        /** StartIn */
+        StartIn: {
+            /**
+             * Confirm Unmeasured
+             * @default false
+             */
+            confirm_unmeasured: boolean;
+        };
+        /** StartOut */
+        StartOut: {
+            /** Task Id */
+            task_id: string;
         };
         /** StepOut */
         StepOut: {
@@ -4661,6 +4776,37 @@ export interface operations {
             };
         };
     };
+    get_improve_api_improve_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImproveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_bucket_api_improve_bucket_get: {
         parameters: {
             query?: never;
@@ -4724,6 +4870,104 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    dismiss_finding_api_improve_findings__finding_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description no such idea */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not dismissable now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_finding_api_improve_findings__finding_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartOut"];
+                };
+            };
+            /** @description no such idea */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not startable, or needs the second confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description admission refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

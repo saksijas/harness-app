@@ -3090,3 +3090,18 @@ label.preset-choice { display: block; padding-block: 11px; }
 .decision-row:not(.swiping) { transition: transform 150ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .decision-row:not(.swiping) { transition: none; } }
 /* end P2e Task 5 fix round 1 */
+
+/* P5a Task 8: the Improve page */
+.improve-box { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: var(--fs-md); min-height: 8em; resize: vertical; }
+.improve-group h3 { margin: var(--s4) 0 var(--s2); font-size: var(--fs-md); }
+.improve-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.improve-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.improve-card > * { max-width: 100%; margin: 0; }
+.improve-card h4 { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.improve-card p { overflow-wrap: anywhere; }
+.improve-detail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-family: var(--mono); font-size: var(--fs-sm); }
+.improve-meter { width: 100%; height: var(--s3); }
+.improve-helpers { list-style: none; margin: var(--s3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.improve-note { display: block; }
+.improve-refused { display: block; }
+/* end P5a Task 8 */

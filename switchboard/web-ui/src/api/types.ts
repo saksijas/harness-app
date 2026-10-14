@@ -131,3 +131,7 @@ export type ReadyRow = Schemas["ReadyOut"];
 export type TaskRowData = Schemas["TaskRowOut"];
 export type TaskList = Schemas["TaskListOut"];
 // end P2e Task 5
+
+// P5a Task 8: the Improve page (sb/web/improve_api.py)
+export type Idea = Schemas["FindingOut"];
+// end P5a Task 8

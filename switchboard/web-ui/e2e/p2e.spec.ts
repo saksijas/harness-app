@@ -713,16 +713,16 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
 // 4. a group scrolls sideways or fails axe in one theme.
 test("Settings groups: list on a phone, side nav on desktop, axe in both themes", async ({ page }, info) => {
   const phone = info.project.name === "phone";
-  const slugs = ["general", "repositories", "agents", "accounts", "connections", "advanced"];
+  const slugs = ["general", "repositories", "agents", "accounts", "connections", "improve", "advanced"]; // P5a Task 8: Improve
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/app/settings");
     if (phone) {
       await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(6);
+      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(7); // P5a Task 8: Improve
     } else {
       await expect(page.getByRole("heading", { level: 1, name: "General" })).toBeVisible();
-      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(6);
+      await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveCount(7); // P5a Task 8: Improve
     }
     await checkPage(page, `settings ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2e-t9-settings-${scheme}-${info.project.name}.png`, fullPage: true });
