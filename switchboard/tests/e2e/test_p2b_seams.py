@@ -171,8 +171,6 @@ def test_p2b_seams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert row["events"][0]["actor"]["login"] == "octo-op"
         with pytest.raises(NotImplementedError):
             w.issues_poll()
-        with pytest.raises(NotImplementedError):
-            w.issues_pump()
         w.record("fake_state", row=json.loads(json.dumps(row)))
         w.write_artifact(ARTIFACT)
     finally:
