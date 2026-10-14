@@ -359,7 +359,29 @@ def test_create_comment_lost_or_junk_answer_is_uncertain(res):
     assert "ghp_" not in str(e.value)
 
 
+@pytest.mark.parametrize(
+    "res",
+    [
+        CmdResult(1, "", "HTTP 502: Bad Gateway"),
+        CmdResult(1, "", f"connection reset {CANARY}"),
+    ],
+)
+def test_create_comment_plain_failure_is_uncertain(res):
+    api, _ = api_for(res)
+    with pytest.raises(a.Uncertain) as e:
+        run(api.create_comment(SLUG, 7, "hello"))
+    assert CANARY not in str(e.value)
+
+
 def test_create_comment_certain_failures_stay_typed():
+    api, _ = api_for(CmdResult(127, "", "gh: not found"))
+    with pytest.raises(ReadError) as e:
+        run(api.create_comment(SLUG, 7, "x"))
+    assert e.value.kind == "failed"
+    api, _ = api_for(CmdResult(1, "", "HTTP 404: Not Found"))
+    with pytest.raises(ReadError) as e:
+        run(api.create_comment(SLUG, 7, "x"))
+    assert e.value.kind == "not_found"
     api, _ = api_for(CmdResult(1, "", "HTTP 403: API rate limit exceeded"))
     with pytest.raises(RateLimited):
         run(api.create_comment(SLUG, 7, "x"))
@@ -601,7 +623,7 @@ def test_fake_serves_reads_and_one_post(fake):
 def test_fake_forbids_the_post_unless_issues_write(fake):
     api, load, put = fake
     put(issues_write=False)
-    with pytest.raises(ReadError):
+    with pytest.raises(a.Uncertain):
         run(api().create_comment(SLUG, 7, "x"))
     assert load()["forbidden"] and len(load()["issues"][f"{SLUG}#7"]["comments"]) == 1
 
@@ -640,7 +662,7 @@ def test_fake_post_faults(fake, monkeypatch):
     api, load, put = fake
     monkeypatch.setattr(a, "TIMEOUT_SECONDS", 1.0)
     put(fail={"endpoint": "post", "mode": "error"})
-    with pytest.raises(ReadError):
+    with pytest.raises(a.Uncertain):
         run(api().create_comment(SLUG, 7, "x"))
     assert len(load()["issues"][f"{SLUG}#7"]["comments"]) == 1
     put(fail={"endpoint": "post", "mode": "timeout_after_post"})

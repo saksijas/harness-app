@@ -41,6 +41,7 @@ from switchboard.github_issues.models import (
     RepoMeta,
 )
 from switchboard.prwatch.gh_reads import (
+    TIMEOUT_SECONDS,
     ReadError,
     _int,
     _json,
@@ -51,7 +52,6 @@ from switchboard.prwatch.gh_reads import (
     parse_ndjson,
 )
 
-TIMEOUT_SECONDS = 30.0
 PER_PAGE = 50
 ISSUE_PAGES = 4
 EVENT_PAGES = 3
@@ -109,8 +109,8 @@ _ALLOWED = (
     re.compile(r"^api users/[A-Za-z0-9-]{1,39} --jq JQ$"),
     # the one write
     re.compile(
-        rf"^api --method POST repos/{_S}/issues/[0-9]+/comments --input [^\s]+"
-        r" --jq JQ$"
+        rf"^api --method POST repos/{_S}/issues/[0-9]+/comments --input "
+        r"[^\s]*/sb-issue-comment-[A-Za-z0-9_]+\.json --jq JQ$"
     ),
 )
 
@@ -145,7 +145,9 @@ async def _run(auth: GitHubAuth, args: list[str], runner: Runner):
         raise ReadError("timeout", f"gh {args[0]} timed out")
     if res.code == 0:
         return res
-    raise classify_gh_failure(res.code, res.err)
+    err = classify_gh_failure(res.code, res.err)
+    err.code = res.code  # type: ignore[union-attr]  # 127: gh never started
+    raise err
 
 
 # --- parsing -------------------------------------------------------------------
@@ -333,7 +335,8 @@ class IssuesApi:
 
     async def create_comment(self, slug: str, number: int, body: str) -> GhComment:
         """POST one comment. A timeout or a junk answer means the comment may
-        exist: Uncertain. Rate limit, auth and not-found are certain failures."""
+        exist: Uncertain, as is a plain failure; rate limit, auth, not-found and
+        gh not starting (127) are certain failures."""
         slug, n = _slug(slug), _num(number)
         fd, name = tempfile.mkstemp(prefix="sb-issue-comment-", suffix=".json")
         try:
@@ -347,7 +350,12 @@ class IssuesApi:
                 res = await self._gh(args)
                 return _comment(_one(res.out), slug)
             except ReadError as exc:
-                if exc.kind in ("timeout", "junk"):
+                # a plain failure (5xx, dropped connection) may follow a created
+                # comment; only exit 127 (gh never started) is certainly unposted
+                spawned = getattr(exc, "code", None) != 127
+                if exc.kind in ("timeout", "junk") or (
+                    exc.kind == "failed" and spawned
+                ):
                     raise Uncertain(exc.kind, "comment outcome unknown") from None
                 raise
         finally:
