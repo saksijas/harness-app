@@ -52,10 +52,10 @@ Paths: `sb/` = `switchboard/src/switchboard/`, `tests/` = `switchboard/tests/`, 
 | --- | --- | --- |
 | 0 | Operator runs live checklists | none (checklists live in the execution records) |
 | 1 | Tasks 1–10 below | **this file** |
-| 2 | 2a: P2.1–P2.4 (built, Phase 2a PR) · 2b: P2.5 (010) · P2.6 moves to phase 4 | 2a: [PR watcher plan](2026-10-13-switchboard-p2-pr-watcher.md), built (Phase 2a PR; [execution record](2026-10-13-switchboard-p2-execution.md)); 2b: [GitHub issues plan](2026-10-14-switchboard-p2b-github-issues.md), not built; 2c: [helper agents plan](2026-10-14-switchboard-p2c-helper-agents.md), not built; 2d: [self-improvement plan](2026-10-14-switchboard-p2d-self-improvement.md), not built; 2e: [UI overhaul plan](2026-10-14-switchboard-p2e-ui-overhaul.md), not built |
+| 2 | 2a: P2.1–P2.4 (built, Phase 2a PR) · 2b: P2.5 (010) · P2.6 moves to phase 4 | 2a: [PR watcher plan](2026-10-13-switchboard-p2-pr-watcher.md), built (Phase 2a PR; [execution record](2026-10-13-switchboard-p2-execution.md)); 2b: [GitHub issues plan](2026-10-14-switchboard-p2b-github-issues.md), not built; 2c: [helper agents plan](2026-10-14-switchboard-p2c-helper-agents.md), not built; 2e: [UI overhaul plan](2026-10-14-switchboard-p2e-ui-overhaul.md), not built |
 | 3 | P3.1–P3.5 | written when phase 2 ships |
 | 4 | P4.1–P4.7 | written when phase 3 ships |
-| 5 | P5.1–P5.7 | written when phase 4 ships |
+| 5 | 5a: bucket list, Scout, Miner, UX reviewer, Improve page, CC6, 004 jobs · 5b: CC7, 009, 003, P5.7 | 5a: [learning loop stage A plan](2026-10-14-switchboard-p5a-learning-loop.md), starts after 2b and 2c merge; 5b: written when phase 3 ships |
 | 6 | P6.1–P6.5 (P6.1 can run any time) | written when due |
 | 7 | pulled item by item | one small plan per pulled item |
 
@@ -113,6 +113,9 @@ Controller gate after each wave: full `uv run pytest -q`, `uv run ruff check .`,
 - **P4.7 (016 review/builder salvage):** the test-selection and review rows from the salvage map.
 
 ### Phase 5: the learning loop
+
+Stage **5a** (no evals needed; the former "2d") covers P5.1, P5.2's mining, P5.3 and an early slice of P5.6, plus the bucket list, Scout, the UX reviewer and the Improve page: [plan](2026-10-14-switchboard-p5a-learning-loop.md). Stage **5b** (after phase 3) covers P5.2's instruction edits, P5.4, P5.5, the rest of P5.6 and P5.7.
+
 
 - **P5.1 (004 job catalogue):** scheduled self-maintenance jobs on Task 7's runner and backlog (security self-review, dependencies, flaky tests, dead code, docs drift).
 - **P5.2 (CC3 error mining):** cluster failed tool calls from 7 days of transcripts with wasted tokens; cheap-model labelling; size-capped instruction edits (≤ 40 lines added, file ≤ 120 lines) as a PR.
