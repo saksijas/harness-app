@@ -113,7 +113,8 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
     tasks = {t.id: t for t in core.list_tasks()}
     personas = persona_store.list_personas(core, include_archived=True)
     names = {p.id: p.name for p in personas}
-    active = [p for p in personas if not p.archived]
+    # P5a gate: Scout is started by Core on spare quota, never offered to the model
+    active = [p for p in personas if not p.archived and p.seed_key != "scout"]
     runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
     queue = core.list_tasks(("queued",))
     drafts = core.list_tasks(("draft",))

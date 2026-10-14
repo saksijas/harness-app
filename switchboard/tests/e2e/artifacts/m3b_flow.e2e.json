@@ -36,6 +36,14 @@
         "role": "review_stack",
         "runtime": "claude",
         "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Scout",
+        "role": "plan",
+        "runtime": "claude",
+        "warnings": []
       }
     ],
     "plugins": [
@@ -69,6 +77,7 @@
       "Builder",
       "Reviewer",
       "Stack Reviewer",
+      "Scout",
       "Fast Builder"
     ],
     "patched_effort": "xhigh",
@@ -271,6 +280,7 @@
       "Planner",
       "Reviewer",
       "Stack Reviewer",
+      "Scout",
       "Fast Builder"
     ],
     "named_run_persona": "Builder",

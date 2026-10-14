@@ -440,6 +440,7 @@ def test_build_seeds_the_persona_presets_once(config) -> None:
         "Builder",
         "Reviewer",
         "Stack Reviewer",
+        "Scout",
     ]
 
 

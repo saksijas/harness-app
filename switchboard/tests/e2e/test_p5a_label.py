@@ -36,16 +36,19 @@ def open_window(w: ImproveWorld) -> None:
 
 def seed(w: ImproveWorld, n: int) -> list[str]:
     fps = []
-    with w.core.tx():
+
+    def write(conn):
         for i in range(n):
             fp = f"miner:{i:016x}"
             fps.append(fp)
             store.upsert_finding_tx(
-                w.core.conn, source="miner", kind="idea", fingerprint=fp,
+                conn, source="miner", kind="idea", fingerprint=fp,
                 title=f"Raw title {i}", summary=f"git status --short {i}",
                 detail_md="Pattern", evidence={"shape": f"git status --short <n>{i}"},
                 now=w.clock(),
             )  # fmt: skip
+
+    w.in_tx(write)
     return fps
 
 
@@ -73,7 +76,7 @@ def answer(fps, **over):
 
 
 def last(w):
-    return w.core.get_kv(label.LAST_KEY)
+    return w.call(w.core.get_kv, label.LAST_KEY)
 
 
 def test_labels_applied(tmp_path, monkeypatch):
@@ -186,15 +189,11 @@ def test_waits_without_account_or_spare(tmp_path, monkeypatch):
         w.label_client.alias = "claude-a"
 
         # the weekly cap skips the call and says so
-        with w.core.tx():
-            store.record_spend_tx(
-                w.core.conn, source="scout", model="m", usd=5.0, now=w.clock()
-            )
+        w.add_spend("scout", 5.0)
         assert run(w) == 0 and w.model_calls == []
         assert last(w) == "skipped: weekly cap"
         w.record("2 weekly cap", result=last(w))
-        with w.core.tx():
-            w.core.conn.execute("DELETE FROM improve_spend")
+        w.clear_spend()
 
         # queued real work: no call
         w.call(w.core.create_task, "Real work", "app", queued=True)
@@ -219,13 +218,16 @@ def test_no_spare_quota_and_batch_limit(tmp_path, monkeypatch):
 
         open_window(w)
         # dismissed and non-miner findings are never sent
-        with w.core.tx():
-            store.set_state_tx(w.core.conn, store.findings(w.core.conn)[0]["id"],
+
+        def dismiss(conn):
+            store.set_state_tx(conn, store.findings(conn)[0]["id"],
                                "dismissed", now=w.clock())  # fmt: skip
             store.upsert_finding_tx(
-                w.core.conn, source="ux", kind="idea", fingerprint="ux:x", title="t",
+                conn, source="ux", kind="idea", fingerprint="ux:x", title="t",
                 summary="s", detail_md="", evidence={}, now=w.clock(),
             )  # fmt: skip
+
+        w.in_tx(dismiss)
         w.script_model("miner", answer(fps[1:21]))
         assert run(w) == 20
         prompt = w.model_calls[0][1]
