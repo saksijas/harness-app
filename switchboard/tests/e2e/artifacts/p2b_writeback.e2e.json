@@ -1,5 +1,29 @@
 {
   "worlds": {
+    "bad_read_does_not_block": [
+      {
+        "comments": [
+          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged."
+        ],
+        "ops": [
+          [
+            "plan_approved",
+            "uncertain",
+            2,
+            "GitHub read failed (failed)",
+            false
+          ],
+          [
+            "pr_opened",
+            "succeeded",
+            1,
+            null,
+            false
+          ]
+        ],
+        "step": "1 plan reconcile read failed: attempt counted, PR op sent"
+      }
+    ],
     "base_not_default": [
       {
         "comment": "**Switchboard** \u00b7 Pull request opened: #1; it targets `main`, not the default branch `develop`, so this issue will not close automatically.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->",
@@ -43,6 +67,22 @@
           ]
         ],
         "step": "1 foreign marker: failed, nothing posted"
+      },
+      {
+        "comments": [
+          "hi",
+          "**Switchboard** \u00b7 plan approved, building now"
+        ],
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            false
+          ]
+        ],
+        "step": "2 retry with the allowance: reconciled, a fresh comment"
       }
     ],
     "lost_answer_and_restart": [
@@ -55,7 +95,7 @@
             "plan_approved",
             "succeeded",
             1,
-            "outcome unknown (timeout)",
+            null,
             true
           ]
         ],
@@ -71,14 +111,14 @@
             "plan_approved",
             "succeeded",
             1,
-            "outcome unknown (timeout)",
+            null,
             true
           ],
           [
             "pr_opened",
             "succeeded",
             1,
-            "outcome unknown (timeout)",
+            null,
             true
           ]
         ],
@@ -194,6 +234,31 @@
           ]
         ],
         "step": "1 stopped while the plan comment was unsent: both skipped"
+      }
+    ],
+    "two_outboxes": [
+      {
+        "comments": [
+          "**Switchboard** \u00b7 plan approved, building now",
+          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged."
+        ],
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            false
+          ],
+          [
+            "pr_opened",
+            "succeeded",
+            1,
+            null,
+            false
+          ]
+        ],
+        "step": "1 two outboxes pumped together: one POST per milestone"
       }
     ],
     "write_back_off": [

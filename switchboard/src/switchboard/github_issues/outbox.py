@@ -4,6 +4,8 @@ Modelled on `linear/outbox.py` and M4's publication journal:
 
     pending ──► attempted ──► succeeded
                     ├──► uncertain   (sent, no definite answer; or a refusal to retry)
+                    ├──► <previous state>  (a certain refusal by rate limit or auth:
+                    │                       the attempt is given back, not counted)
                     ├──► failed      (gave up, a foreign marker, the issue is gone)
                     └──► skipped     (the delivery stopped before it was sent)
 
@@ -20,9 +22,13 @@ Modelled on `linear/outbox.py` and M4's publication journal:
   the default branch is read from GitHub just before the POST.
 - **Bounded**: backoff 1, 2, 4, 8, 16 minutes; after the 6th attempt the op is
   `failed` and only the operator's `retry` sends it again.
-- **Errors that belong to the poller** (auth, rate limit, an outage on a read)
-  propagate out of `pump`. An op whose POST was certainly refused for those
-  reasons goes back to `pending` with its attempt not counted.
+- **Errors that belong to the poller** (rate limit, auth, a timeout) propagate
+  out of `pump`. An op whose POST was certainly refused for rate limit or auth
+  goes back to the state it had, its attempt not counted. Any other read
+  trouble on an op's own target (a 404/410 is "gone", the rest counts an
+  attempt and backs off) is that op's problem: the pump goes on to the next op.
+- **One sender per op**: an op being run is skipped by a second outbox, and
+  `attempted` is a compare-and-set on the observed state and attempts.
 - **A stopped delivery** sends nothing of an earlier milestone: a pending op is
   `skipped`; one that may have been sent is reconciled, then skipped. The
   "stopped" comment is sent only when the plan comment is on GitHub.
@@ -42,6 +48,9 @@ from switchboard.github_issues import writeback
 from switchboard.github_issues.api import IssuesApi, Uncertain
 from switchboard.prwatch.gh_reads import RateLimited, ReadError
 from switchboard.workflow import records
+
+# Ops being run by some outbox in this process (a second pump skips them).
+_INFLIGHT: set[str] = set()
 
 MAX_ATTEMPTS = 6
 BACKOFF_MINUTES = (1, 2, 4, 8, 16)
@@ -221,6 +230,9 @@ class GhIssueOutbox:
         return None if r is None else str(r["state"])
 
     async def _run_one(self, api: IssuesApi, op: dict) -> bool:
+        if op["id"] in _INFLIGHT:
+            return False
+        _INFLIGHT.add(op["id"])
         try:
             return await self._run(api, op)
         except (RateLimited, ReadError, Uncertain):
@@ -229,6 +241,27 @@ class GhIssueOutbox:
             return self._finish(
                 op["id"], "failed", None, INTERNAL.format(type(exc).__name__)
             )
+        finally:
+            _INFLIGHT.discard(op["id"])
+
+    def _read_trouble(self, op: dict, exc: ReadError) -> bool:
+        """A failed read on the op's own target. Only the global conditions
+        (auth, timeout) escape to the poller; a missing issue or repo ends the
+        op; anything else counts an attempt and backs off. Always False."""
+        if exc.kind in ("auth", "timeout"):
+            raise exc
+        if exc.kind == "not_found" or getattr(exc, "status", None) in (404, 410):
+            return self._finish(op["id"], "failed", None, GONE)
+        if op["attempts"] + 1 >= MAX_ATTEMPTS:
+            return self._finish(
+                op["id"],
+                "failed",
+                None,
+                f"gave up after {MAX_ATTEMPTS} attempts: GitHub read failed",
+            )
+        to = "pending" if op["state"] == "pending" else "uncertain"
+        self._later(op["id"], to, f"GitHub read failed ({exc.kind})", count=True)
+        return False
 
     async def _run(self, api: IssuesApi, op: dict) -> bool:
         stopped = op["milestone"] != "stopped" and self._stopped(op["task_id"])
@@ -248,9 +281,7 @@ class GhIssueOutbox:
             try:
                 found = await self._reconcile(api, op, target)
             except ReadError as exc:
-                if exc.kind == "not_found":
-                    return self._finish(op["id"], "failed", None, GONE)
-                raise
+                return self._read_trouble(op, exc)
             if found == "foreign":
                 receipt = {"foreign_marker": True}
                 return self._finish(op["id"], "failed", receipt, FOREIGN)
@@ -272,7 +303,9 @@ class GhIssueOutbox:
             text = await self._render(api, op, target)
         except (KeyError, TypeError, ValueError):
             return self._finish(op["id"], "failed", None, BAD_REQUEST)
-        if not self._attempt(op["id"]):  # committed before the call
+        except ReadError as exc:
+            return self._read_trouble(op, exc)
+        if not self._attempt(op):  # committed before the call
             return False
         try:
             posted = await api.create_comment(target.slug, target.number, text)
@@ -281,7 +314,7 @@ class GhIssueOutbox:
             return False
         except (RateLimited, ReadError) as exc:
             if isinstance(exc, RateLimited) or exc.kind == "auth":
-                self._restore(op["id"])  # certainly refused: not an attempt
+                self._restore(op["id"], op["state"])  # not an attempt
                 raise
             if exc.kind == "not_found":
                 return self._finish(op["id"], "failed", None, GONE)
@@ -328,16 +361,19 @@ class GhIssueOutbox:
     # --- the operator --------------------------------------------------------
 
     def retry(self, op_id: str, *, by: str) -> dict:
-        """The operator's retry: `failed` → a fresh budget. An op that was ever
-        attempted is reconciled first (`uncertain`), never sent blind."""
+        """The operator's retry: `failed` → `uncertain` with a fresh budget, so
+        the next pass reconciles before it sends: never sent blind."""
         with self.core.tx():
             op = get_op(self.core, op_id)
-            to = "uncertain" if op["attempts"] > 0 else "pending"
+            old = op["receipt"] or {}
             receipt: dict = {"retried_by": by}
-            if (op["receipt"] or {}).get("foreign_marker"):
+            if old.get("foreign_marker"):
+                receipt["foreign_marker"] = True
+            if old.get("foreign_marker") or old.get("allow_foreign"):
                 receipt["allow_foreign"] = True  # the operator saw it
+            # Always reconcile first: one GET finds nothing for a never-sent op.
             if not self._cas_tx(
-                op_id, ("failed",), to, receipt=receipt, reset=True,
+                op_id, ("failed",), "uncertain", receipt=receipt, reset=True,
                 extra={"retried_by": by},
             ):  # fmt: skip
                 raise GhIssueConflict(
@@ -348,30 +384,38 @@ class GhIssueOutbox:
 
     # --- journal writes (compare-and-set, one transaction each) ------------------
 
-    def _attempt(self, op_id: str) -> bool:
+    def _attempt(self, op: dict) -> bool:
+        """`attempted`, only if the op is still as this pump saw it (state and
+        attempts): the loser of a race returns False and posts nothing."""
         with self.core.tx():
-            return self._cas_tx(op_id, _LIVE, "attempted", attempt=True)
+            return self._cas_tx(
+                op["id"], (op["state"],), "attempted", attempt=True,
+                expect_attempts=op["attempts"],
+            )  # fmt: skip
 
-    def _restore(self, op_id: str) -> None:
-        """Back to `pending` with the attempt not counted."""
+    def _restore(self, op_id: str, to: str) -> None:
+        """Back to the state the op had, the attempt not counted."""
         with self.core.tx():
             self.core.conn.execute(
-                "UPDATE gh_issue_ops SET state = 'pending', updated_at = ?,"
+                "UPDATE gh_issue_ops SET state = ?, updated_at = ?,"
                 " attempts = MAX(attempts - 1, 0) WHERE id = ? AND state = 'attempted'",
-                (self.core.now(), op_id),
+                (to, self.core.now(), op_id),
             )
 
-    def _later(self, op_id: str, to: str, error: str) -> None:
-        """`to` (`uncertain` or `pending`), due again after the op's backoff."""
+    def _later(self, op_id: str, to: str, error: str, *, count: bool = False) -> None:
+        """`to` (`uncertain` or `pending`), due again after the op's backoff;
+        `count` also counts an attempt (a read that failed)."""
         with self.core.tx():
             attempts = int(
                 self.core.conn.execute(
                     "SELECT attempts FROM gh_issue_ops WHERE id = ?", (op_id,)
                 ).fetchone()[0]
-            )
+            ) + (1 if count else 0)
             wait = BACKOFF_MINUTES[min(max(attempts, 1), len(BACKOFF_MINUTES)) - 1]
             at = iso(self.core.clock() + timedelta(minutes=wait))
-            self._cas_tx(op_id, _LIVE, to, error=error, next_attempt_at=at)
+            self._cas_tx(
+                op_id, _LIVE, to, error=error, next_attempt_at=at, attempt=count
+            )
 
     def _finish(
         self,
@@ -395,6 +439,7 @@ class GhIssueOutbox:
         next_attempt_at: str | None = None,
         reset: bool = False,
         extra: dict | None = None,
+        expect_attempts: int | None = None,
     ) -> bool:
         if to not in OP_STATES or not set(expect) <= set(OP_STATES):
             raise ValueError(f"bad GitHub issue op transition {expect!r} -> {to!r}")
@@ -412,11 +457,21 @@ class GhIssueOutbox:
         if error is not None:
             sets.append("error = ?")
             args.append(error[:500])
+        elif to == "succeeded":
+            sets.append("error = NULL")  # no stale trouble on a sent comment
         marks = ",".join("?" * len(expect))
+        guard = ""
+        if expect_attempts is not None:
+            guard = " AND attempts = ?"
         cur = self.core.conn.execute(
             f"UPDATE gh_issue_ops SET {', '.join(sets)} WHERE id = ?"
-            f" AND state IN ({marks})",
-            (*args, op_id, *expect),
+            f" AND state IN ({marks}){guard}",
+            (
+                *args,
+                op_id,
+                *expect,
+                *([] if expect_attempts is None else [expect_attempts]),
+            ),
         )
         if cur.rowcount != 1:
             return False

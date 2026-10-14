@@ -19,10 +19,14 @@ Ways it can fail, written down before the code (each is pinned below):
 Each scenario is one world of `artifacts/p2b_writeback.e2e.json`.
 """
 
+import asyncio
+
 import pytest
 
+from switchboard.core.github import github_auth, run_cmd
 from switchboard.github_issues import api as issues_api
 from switchboard.github_issues import writeback
+from switchboard.github_issues.api import IssuesApi
 from switchboard.github_issues.outbox import (
     GhIssueConflict,
     GhIssueOutbox,
@@ -237,7 +241,7 @@ def test_lost_answer_and_restart_post_once(tmp_path, monkeypatch):
         assert w.issues_pump() == 1
         assert w.issues_pump() == 0
         assert len(comments(w)) == 1
-        assert ops(w, tid)[0][1:] == ["succeeded", 1, "outcome unknown (timeout)", True]
+        assert ops(w, tid)[0][1:] == ["succeeded", 1, None, True]
         w.record("1 lost answer: adopted, one comment", ops=ops(w, tid),
                  comments=comments(w))  # fmt: skip
 
@@ -286,8 +290,23 @@ def test_foreign_marker_fails_the_op(tmp_path, monkeypatch):
                                 "marker on a foreign comment", False]]  # fmt: skip
         assert len(comments(w)) == 1  # nothing of ours was posted
         w.record("1 foreign marker: failed, nothing posted", ops=ops(w, tid))
-        check_clean_foreign = w.gh_state().get("forbidden", [])
-        assert check_clean_foreign == []
+
+        # The operator saw it and retries: reconciled first, the foreign
+        # comment is not ours, a fresh comment is posted; a second retry of the
+        # same kind of failure keeps the allowance.
+        op = w.call(ops_for_task, w.core, tid)[0]
+        retried = w.call(GhIssueOutbox(w.core, w.config).retry, op["id"], by="me")
+        assert retried["state"] == "uncertain"
+        assert (
+            retried["receipt"]["allow_foreign"] and retried["receipt"]["foreign_marker"]
+        )
+        assert w.issues_pump() == 1
+        assert len(comments(w)) == 2
+        assert comments(w)[1].split("\n")[-1] == marker_of(node, "plan_approved")
+        assert ops(w, tid) == [["plan_approved", "succeeded", 1, None, False]]
+        w.record("2 retry with the allowance: reconciled, a fresh comment",
+                 ops=ops(w, tid), comments=heads(w))  # fmt: skip
+        assert w.gh_state().get("forbidden", []) == []
         write_world_artifact(w, ARTIFACT, "foreign_marker")
     finally:
         w.stop()
@@ -392,5 +411,62 @@ def test_rate_limit_stops_the_pump_and_costs_no_attempt(tmp_path, monkeypatch):
         w.record("1 rate limited, then sent once", ops=ops(w, tid), comments=heads(w))
         check_clean(w)
         write_world_artifact(w, ARTIFACT, "rate_limited")
+    finally:
+        w.stop()
+
+
+def test_one_bad_read_does_not_block_the_next_op(tmp_path, monkeypatch):
+    w = IssuesWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid, _ = seed(w)
+        approve_plan(w, a, seen)
+        w.set_gh(fail={"endpoint": "post", "mode": "error"})
+        w.issues_pump()  # the plan comment: uncertain
+        w.set_gh(fail=None)
+        deliver(w, a, seen)
+        # Listing comments fails (the plan op's reconcile); the PR op is
+        # pending, needs no listing, and still posts.
+        w.set_gh(fail={"endpoint": "comments", "mode": "error"})
+        w.advance(1)
+        assert w.issues_pump() == 1
+        assert [o[:3] for o in ops(w, tid)] == [
+            ["plan_approved", "uncertain", 2],
+            ["pr_opened", "succeeded", 1],
+        ]
+        assert len(comments(w)) == 1
+        w.record("1 plan reconcile read failed: attempt counted, PR op sent",
+                 ops=ops(w, tid), comments=heads(w))  # fmt: skip
+        check_clean(w)
+        write_world_artifact(w, ARTIFACT, "bad_read_does_not_block")
+    finally:
+        w.stop()
+
+
+def test_two_outboxes_post_once(tmp_path, monkeypatch):
+    w = IssuesWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid, _ = seed(w)
+        approve_plan(w, a, seen)
+        deliver(w, a, seen)
+        w.set_gh(now=w._now())
+        api = IssuesApi(github_auth(w.config), run_cmd)
+        first = GhIssueOutbox(w.core, w.config)
+        second = GhIssueOutbox(w.core, w.config)
+
+        async def both():
+            return await asyncio.gather(first.pump(api), second.pump(api))
+
+        w.call(both)
+        posts = [c for c in w.gh_state()["calls"] if "POST" in c]
+        assert len(posts) == 2 and len(comments(w)) == 2
+        assert [o[1:3] for o in ops(w, tid)] == [["succeeded", 1], ["succeeded", 1]]
+        w.record("1 two outboxes pumped together: one POST per milestone",
+                 ops=ops(w, tid), comments=heads(w))  # fmt: skip
+        check_clean(w)
+        write_world_artifact(w, ARTIFACT, "two_outboxes")
     finally:
         w.stop()
