@@ -198,6 +198,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/github-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_github_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliver
+         * @description The manual pick: `owner/repo#N`, `alias#N` or the issue URL of a
+         *     repo with `github_issues: true` (label and assignee not required).
+         */
+        post: operations["deliver_api_github_issues_deliver_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Issues */
+        get: operations["issues_api_github_issues_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/issues/{node_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description Start a `needs_confirmation` issue (the operator confirms).
+         */
+        post: operations["start_api_github_issues_issues__node_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/ops/{op_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry
+         * @description A `failed` comment op goes back to `uncertain` with a fresh budget
+         *     (reconciled before it is sent); the job is kicked to run it.
+         */
+        post: operations["retry_api_github_issues_ops__op_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Poll
+         * @description Poll now (through a backoff, not a rejected login's pause). 409
+         *     while a poll, Start or pick holds the lock: never two at once.
+         */
+        post: operations["poll_api_github_issues_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/github/repos": {
         parameters: {
             query?: never;
@@ -1837,6 +1954,148 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** GhLineOut */
+        GhLineOut: {
+            /** Detail */
+            detail: string;
+            /** Level */
+            level: string;
+            /** Name */
+            name: string;
+        };
+        /** GitHubDeliverIn */
+        GitHubDeliverIn: {
+            /** Issue */
+            issue: string;
+            /**
+             * Start
+             * @default true
+             */
+            start: boolean;
+        };
+        /** GitHubIssueLinkOut */
+        GitHubIssueLinkOut: {
+            /** Changed At */
+            changed_at: string | null;
+            /** Changes */
+            changes: string[];
+            /** Detached */
+            detached: string | null;
+            /** Intake */
+            intake: string;
+            /** Ops */
+            ops: components["schemas"]["GitHubIssueOpOut"][];
+            /** Ref */
+            ref: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * GitHubIssueOpOut
+         * @description A comment op; never its request or receipt.
+         */
+        GitHubIssueOpOut: {
+            /** Adopted */
+            adopted: boolean;
+            /** Attempts */
+            attempts: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Milestone */
+            milestone: string;
+            /** Next Attempt At */
+            next_attempt_at: string | null;
+            /** State */
+            state: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** GitHubIssueOut */
+        GitHubIssueOut: {
+            /** Agent Title */
+            agent_title: string;
+            /** Changed At */
+            changed_at: string | null;
+            /** Changes */
+            changes: string[];
+            /** Detached */
+            detached: string | null;
+            /** First Seen At */
+            first_seen_at: string;
+            /** Fix */
+            fix: string | null;
+            /** Intake */
+            intake: string;
+            /** Node Id */
+            node_id: string;
+            /** Number */
+            number: number;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Ref */
+            ref: string;
+            /** Repo */
+            repo: string;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Workflow Status */
+            workflow_status: string | null;
+        };
+        /** GitHubIssuesStatusOut */
+        GitHubIssuesStatusOut: {
+            /** Backoff Until */
+            backoff_until: string | null;
+            /** Failures */
+            failures: number;
+            /** Fix */
+            fix: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Poll At */
+            last_poll_at: string | null;
+            /** Lines */
+            lines: components["schemas"]["GhLineOut"][];
+            /** Max Open */
+            max_open: number;
+            /** Needs Confirmation */
+            needs_confirmation: number;
+            /** Next Poll At */
+            next_poll_at: string | null;
+            /** On */
+            on: boolean;
+            /** Open */
+            open: number;
+            /** Operator Login */
+            operator_login: string | null;
+            /** Paused */
+            paused: boolean;
+            /** Problem */
+            problem: string | null;
+            /** Repo Errors */
+            repo_errors: {
+                [key: string]: string;
+            };
+            /** Repos */
+            repos: string[];
+            /** Waiting */
+            waiting: number;
+        };
         /** GithubRepoOut */
         GithubRepoOut: {
             /** Alias */
@@ -3401,6 +3660,7 @@ export interface components {
             events: {
                 [key: string]: unknown;
             }[];
+            github_issue?: components["schemas"]["GitHubIssueLinkOut"] | null;
             /** Id */
             id: string;
             linear?: components["schemas"]["LinearLinkOut"] | null;
@@ -4039,6 +4299,247 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GithubStatusOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_api_github_issues_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssuesStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deliver_api_github_issues_deliver_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitHubDeliverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    issues_api_github_issues_issues_get: {
+        parameters: {
+            query?: {
+                intake?: string[] | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssueOut"][];
+                };
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_github_issues_issues__node_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description no such GitHub issue row */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retry_api_github_issues_ops__op_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssueOpOut"];
+                };
+            };
+            /** @description no such GitHub issue op */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    poll_api_github_issues_poll_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssuesStatusOut"];
+                };
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
