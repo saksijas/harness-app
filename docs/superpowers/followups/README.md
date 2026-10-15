@@ -19,7 +19,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | --- | --- | --- | --- | --- |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2c (2a, 2b and 2e shipped) | M | 2c shipping in the Phase 2c PR |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8, 028, 029, 030 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 idea |
@@ -200,6 +200,9 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 (shipped) for W5 |
 | [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 (shipped) to judge it |
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
+| [028](#028--failures-classified-against-the-base-commit) | Failures classified against the base commit (inherited, regression, flaky, broken) | idea | M | none |
+| [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
+| [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -278,7 +281,7 @@ The five `config/*.yaml` reference copies were first saved empty by mistake and 
 If only one slice is picked up, take **W1 and W3 together**: they change only the Builder's prompts and are the cheapest cut in correction cycles.
 
 **Watch list (not now).**
-- **Baseline receipts** (contract doc section 6, "A baseline is evidence, never a skip or xfail list"): Core runs the required commands once at `base_sha`, keeps counts and failure signatures, and shows the reviewer which failures are new; makes "never lower the E2E pass count" mechanical. Size L. Wait for evidence that red-on-base or lowered counts happen. Required receipts stay required.
+- **Baseline receipts** (contract doc section 6, "A baseline is evidence, never a skip or xfail list"): Core runs the required commands once at `base_sha`, keeps counts and failure signatures, and shows the reviewer which failures are new; makes "never lower the E2E pass count" mechanical. Size L. Wait for evidence that red-on-base or lowered counts happen. Required receipts stay required. The cheaper half, re-running only failures at `base_sha`, is now item [028](#028--failures-classified-against-the-base-commit).
 - **Reviewer-fix** stays deferred (002a).
 - **Aggregate ordering rules** ("designate, then each member's submit-review, then integrate ... then finalize ... merge"; cumulative heads, leased push, `exclude` returns a member as a correction, an idempotent `reconcile`): input to 013's integration branch.
 - **Heavy-command permit** (`command-permit run --class heavy`, at most two per seat, a host-wide typecheck lock): input to 013.
@@ -315,6 +318,60 @@ Fits on top of 015 W2 (the starter checklist) and the verdict schema in `workflo
 **Status:** idea. **Value:** medium. **Effort:** S. **Source:** control-center `scripts/hooks/stop-reeval-guard.py`.
 
 If an agent's turn ends with "shall I...?" or a recommendation it did not carry out, block the stop once and make the agent decide. Nudge harder in an away-from-keyboard window. For Switchboard this is a hook in the Builder's turn discipline (015 W3) and must respect the rule that agents never register hooks (hooks live in operator config behind the agent-config gate).
+
+---
+
+### 028 — Failures classified against the base commit
+
+**Status:** idea. **Value:** high. **Effort:** M. **Added:** 2026-10-15. **Source:** agentico `internal/agent/verification_executor.go`, `testing_contract_baseline.go` ([review](../research/reports/2026-10-15-agentico-review.md)).
+
+**Problem.** When a required validation command fails, Core cannot tell whether the candidate broke it or `main` was already red. The Builder then spends correction cycles on failures it did not cause, and the reviewer sees noise.
+
+**Idea.** On a failed required command, Core re-runs that command once at `base_sha`, in the same offline validation sandbox on a detached checkout, and classifies each failure:
+- **inherited:** it fails the same way at base;
+- **regression:** base passes, and a confirming re-run of the candidate fails again;
+- **flaky:** base passes and the confirming re-run passes;
+- **broken command:** it cannot run at either commit (a missing tool, a bad argv).
+
+Only regressions go into the correction prompt and block the review. Inherited and flaky failures are shown to the reviewer and the operator as notes, never as a skip or xfail list. A broken command is the operator's to fix in `repos.yaml`.
+
+**Done looks like.** A delivery on a repo whose `main` is red goes through review with "inherited: N failures" on the task page, and corrections only ever name regressions. The receipts record the class and the base result.
+
+**Open questions.**
+- Is a failure signature (test ids) enough to call two failures "the same way", or are exit codes enough at first?
+- Should an inherited failure be raised to the operator once per repo (main is red), rather than once per delivery?
+
+---
+
+### 029 — A pass that admits a failure is not a pass
+
+**Status:** idea. **Value:** medium. **Effort:** S. **Added:** 2026-10-15. **Source:** agentico `internal/agent/report_integrity.go` ([review](../research/reports/2026-10-15-agentico-review.md)).
+
+**Problem.** A reviewer may approve while its own text says it "could not verify" something, or that a failure is "pre-existing". A Builder summary may say "all tests pass" next to "fails on CI". Today nothing reads the two together.
+
+**Idea.** Before Core accepts an approving `switchboard.review/1` verdict, it scans the verdict's text for admissions: "could not verify", "cannot be verified", "pre-existing bug", "fails on", "caveat", "skipped". An approval that admits a failure goes back to the same review session once, with the matched line quoted, for a verdict that either lists it as a finding or explains it. Builder summaries get the same check, shown as a note to the reviewer. The phrase list is Core text, versioned with the prompts.
+
+**Done looks like.** A fixture verdict that says "approve" plus "could not verify the migration" never reaches the operator as a clean approval.
+
+**Open questions.**
+- Fits CC4's post-filter. Land it there, or alone first, as the cheaper step?
+- Measure the false positives on Phase 3's review evals before turning it on.
+
+---
+
+### 030 — Context hand-off before auto-compact
+
+**Status:** idea. **Value:** medium. **Effort:** S to M. **Added:** 2026-10-15. **Source:** agentico `internal/agent/implement.go` (the hand-off at 60% context use) ([review](../research/reports/2026-10-15-agentico-review.md)).
+
+**Problem.** Long build turns reach the model's auto-compact. A compacted session loses detail in the middle of the work, and the summary is the model's own, not the Builder's notes.
+
+**Idea.** Core watches each build run's context use, which the runtime reports per turn. Past a threshold (60% by default, below the auto-compact point), Core tells the Builder in its next message to commit what exists, write the resume note from 015 W3 (what is unfinished, and the command that resumes it), and end the turn. Core then continues in a fresh session of the same persona, with the plan, the resume note and the diff so far. The run's caps and the heartbeat carry over, and a hand-off is a task event.
+
+**Done looks like.** A fake runtime that reports rising context use gets exactly one hand-off message, and the fresh session starts with the note. A real long build (Phase 0 style live check) finishes without an auto-compact.
+
+**Open questions.**
+- Codex reports context use differently. Should it be Claude only at first?
+- Should the threshold be a per-persona setting, or one setting in `delivery:`?
 
 ---
 
