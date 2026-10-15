@@ -239,7 +239,7 @@ You can hand Switchboard work by labelling a GitHub issue. It then runs the same
 
 **Provenance.** The task remembers which issue it came from, who labelled it and when. An edit, a close or an unlabel after the brief was captured never changes a running delivery; it shows as a note on the task.
 
-**What Switchboard says back.** Switchboard posts comments on the issue, and nothing else: it never closes, edits or labels an issue.
+**What Switchboard says back.** Switchboard posts comments on the issue, and nothing else: it never closes, edits or labels an issue. The comments do not link to your dashboard unless you set `github_issues.comment_dashboard_link: true`, because the link names your private host and the issue may be public.
 
 | When | The comment |
 | --- | --- |
