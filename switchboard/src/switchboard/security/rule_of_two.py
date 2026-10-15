@@ -859,7 +859,9 @@ def external_of(
 
 def _sensitive(f: RunFacts) -> tuple[str, ...]:
     # P5a final (ruling R15): a Claude Scout with only web tools reads no file
-    # (no Read, no Bash, no MCP server) and writes nothing.
+    # (no Read, no Bash, no MCP server) and writes nothing. Yolo does not
+    # change that: grants only turn an ask into an allow, and the policy
+    # denies every tool outside Scout's profile before any ask.
     if (
         f.role == "scout"
         and f.runtime == "claude"
@@ -867,7 +869,6 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
         and f.tools <= WEB_TOOLS
         and not f.mcp_servers
         and not f.writes_worktree
-        and not f.yolo
     ):
         return ()
     # end P5a final

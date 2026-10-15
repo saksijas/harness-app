@@ -87,3 +87,34 @@ async def test_without_yolo_nothing_changes(tmp_path) -> None:
     assert v.facts.yolo is False
     assert "bash_unasked" not in v.legs.sensitive_access
     assert "operator_answers_asked_calls" in v.legs.human_gate
+
+
+# Scout on a yolo repo (doctor FAIL on a laptop whose first repo is yolo).
+# Failure modes: 8. yolo drops Scout's no-B exemption, so its web tools count
+# as C and the doctor reports all three legs, though Scout has no Bash for
+# yolo to unask; 9. yolo or a grant actually widens Scout (the exemption
+# would then hide a real B): its deny must come before any grant.
+async def test_yolo_scout_still_holds_no_sensitive_leg(tmp_path) -> None:
+    v = await one(yolo_config(tmp_path), tmp_path, "scout")
+    assert v.facts.yolo is True
+    assert v.legs.sensitive_access == ()
+    assert v.legs.external == () and not v.violates()
+
+
+def test_no_grant_widens_scout(tmp_path) -> None:
+    from switchboard.runtimes import policy
+    from switchboard.runtimes.tool_profiles import SCOUT_TOOLS
+
+    for tool, inp in (
+        ("Bash", {"command": "cat README.md"}),
+        ("Read", {"file_path": str(tmp_path / "README.md")}),
+        ("Edit", {"file_path": str(tmp_path / "x"), "old_string": "a"}),
+        ("mcp__repo__tool", {}),
+    ):
+        d = policy.decide(
+            tool, inp, tmp_path, (), "read_only",
+            granted=lambda kind: "gr_all",
+            unsandboxed=frozenset(),
+            allowed_tools=tuple(SCOUT_TOOLS),
+        )  # fmt: skip
+        assert d.kind == "deny", (tool, d)
