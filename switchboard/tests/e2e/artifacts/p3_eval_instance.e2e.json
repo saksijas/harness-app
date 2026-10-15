@@ -32,6 +32,14 @@
         30999
       ],
       "event_hooks": 0,
+      "github_issues_enabled": false,
+      "github_issues_from_live_on": {
+        "enabled": false,
+        "repos": [
+          false,
+          false
+        ]
+      },
       "laptop_only": {
         "holds_live_db": "the eval state dir <tmp> holds the live database",
         "in_live_repo": "the eval state dir <tmp>/eval-repos/fixture/eval is inside or holds the live repo fixture",
@@ -51,6 +59,9 @@
       "pr_judge": false,
       "pr_watch_auto_watch": false,
       "pr_watch_enabled": false,
+      "repo_github_issues": [
+        false
+      ],
       "repos": [
         [
           "fixture",

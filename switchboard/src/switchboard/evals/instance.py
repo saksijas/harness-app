@@ -183,10 +183,17 @@ def eval_config(
             "merge_next_enabled": False,
         },
         delivery={**data["delivery"], "validation_log_dir": None, "graph_saves": None},
+        # P2b x P3 (ruling P3-R6): an eval instance never polls or comments on
+        # GitHub issues, globally or per repo.
+        github_issues={**data["github_issues"], "enabled": False},
+        # end P2b x P3
     )
     if budget is not None:
         data["budget"] = budget.model_dump()
     settings = Settings.model_validate(data)
+    # P2b x P3
+    repos = [r.model_copy(update={"github_issues": False}) for r in repos]
+    # end P2b x P3
     return Config(settings=settings, accounts=list(live.accounts), repos=list(repos))
 
 
