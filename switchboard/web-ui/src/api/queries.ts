@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
-import type { Account, AddRepoStatus, Capacity, GithubRepos, LinearStatus, NewRepo } from "./types";
+import type { Account, AddRepoStatus, Capacity, GithubRepos, GitHubIssuesStatus, LinearStatus, NewRepo } from "./types"; // P2b Task 10
 import type { NewStackReview, StackReview } from "./types"; // M4b Task 16
 
 /** Query keys; LiveEvents invalidates them as events arrive. */
@@ -409,6 +409,99 @@ export const useRetryLinearOp = () => {
 };
 // end M4L Task 12
 
+// P2b Task 10: GitHub issues. Every query starts with `ghIssueKeys.all`, so a
+// live `gh_issue.*` event refreshes them together (LiveEvents).
+export const ghIssueKeys = {
+  all: ["github-issues"] as const,
+  status: ["github-issues", "status"] as const,
+  issuesAll: ["github-issues", "issues"] as const,
+  issues: (intake: readonly string[]) => ["github-issues", "issues", ...intake] as const,
+};
+
+/** The intake states that wait on the operator: Start, or a refusal to read. */
+export const GH_NEEDS_YOU = ["needs_confirmation", "refused"] as const;
+
+/** Never an error: GitHub issues off is `on` false with the problem and fix. */
+export const useGitHubIssuesStatus = () =>
+  useQuery({
+    queryKey: ghIssueKeys.status,
+    queryFn: () => unwrap(api.GET("/api/github-issues")),
+    staleTime: 30_000,
+  });
+
+export const githubIssuesOn = (status: GitHubIssuesStatus | undefined): boolean =>
+  status !== undefined && status.on;
+
+/** A 409 here means the intake is off: not retried, shown as nothing. */
+export const useGitHubIssues = (intake: readonly string[]) =>
+  useQuery({
+    queryKey: ghIssueKeys.issues(intake),
+    queryFn: () =>
+      unwrap(api.GET("/api/github-issues/issues", { params: { query: { intake: [...intake] } } })),
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+
+function useGitHubIssuesRefresh() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ghIssueKeys.all });
+    void client.invalidateQueries({ queryKey: keys.tasks });
+    void client.invalidateQueries({ queryKey: keys.inbox });
+    void client.invalidateQueries({ queryKey: keys.overview });
+  };
+}
+
+/** Start a `needs_confirmation` issue. */
+export const useStartGitHubIssue = () => {
+  const refresh = useGitHubIssuesRefresh();
+  return useMutation({
+    mutationFn: (nodeId: string) =>
+      unwrap(
+        api.POST("/api/github-issues/issues/{node_id}/start", {
+          params: { path: { node_id: nodeId } },
+        }),
+      ),
+    onSettled: refresh,
+  });
+};
+
+/** The manual pick: owner/repo#N, alias#N or the issue URL. */
+export const useDeliverGitHubIssue = () => {
+  const refresh = useGitHubIssuesRefresh();
+  return useMutation({
+    mutationFn: (body: { issue: string; start: boolean }) =>
+      unwrap(api.POST("/api/github-issues/deliver", { body })),
+    onSettled: refresh,
+  });
+};
+
+/** Poll now; the answer is the new status (kept, not refetched). */
+export const usePollGitHubIssues = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/github-issues/poll")),
+    onSuccess: (status: GitHubIssuesStatus) => client.setQueryData(ghIssueKeys.status, status),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ghIssueKeys.issuesAll });
+      void client.invalidateQueries({ queryKey: keys.inbox });
+    },
+  });
+};
+
+/** A failed comment op back to pending; the task page refreshes. */
+export const useRetryGitHubIssueOp = () => {
+  const refresh = useGitHubIssuesRefresh();
+  return useMutation({
+    mutationFn: (opId: string) =>
+      unwrap(
+        api.POST("/api/github-issues/ops/{op_id}/retry", { params: { path: { op_id: opId } } }),
+      ),
+    onSettled: refresh,
+  });
+};
+// end P2b Task 10
+
 // M4b Task 16: stack reviews. Every stack query starts with `stackKeys.all`,
 // so a live `stack_review` event refreshes them together (LiveEvents).
 export const stackKeys = {
@@ -699,3 +792,82 @@ export function useTaskShelf(): {
   };
 }
 // end P2e Task 5
+
+// P2c Task 7: helper agents. The list is part of the task (`TaskDetail.helpers`);
+// the brief and the result are text an agent wrote, fetched only when asked for.
+export const helperTextKey = (id: string) => ["helper-text", id] as const;
+
+export const useHelperText = (helperId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: helperTextKey(helperId),
+    queryFn: () =>
+      unwrap(api.GET("/api/helpers/{helper_id}/text", { params: { path: { helper_id: helperId } } })),
+    enabled,
+  });
+
+/** Start or dismiss an `implement` proposal (its draft task). Each rejects with
+ * the ApiError (a 409 says why in plain words); either way every view refetches. */
+export function useProposalAction(): {
+  start: (helperId: string) => Promise<unknown>;
+  dismiss: (helperId: string) => Promise<unknown>;
+} {
+  const client = useQueryClient();
+  const settle = <T,>(call: Promise<T>): Promise<T> =>
+    call.finally(() => {
+      for (const queryKey of [keys.inbox, keys.overview, keys.home, keys.taskList, keys.tasks])
+        void client.invalidateQueries({ queryKey });
+    });
+  const path = (helper_id: string) => ({ params: { path: { helper_id } } });
+  return {
+    start: (id) => settle(unwrap(api.POST("/api/helpers/{helper_id}/start", path(id)))),
+    dismiss: (id) => settle(unwrap(api.POST("/api/helpers/{helper_id}/dismiss", path(id)))),
+  };
+}
+// end P2c Task 7
+
+// P5a Task 8: the Improve page
+export const improveKeys = {
+  page: ["improve"] as const,
+  bucket: ["improve", "bucket"] as const,
+};
+
+export const useImprove = () =>
+  useQuery({ queryKey: improveKeys.page, queryFn: () => unwrap(api.GET("/api/improve")) });
+
+export const useBucket = () =>
+  useQuery({ queryKey: improveKeys.bucket, queryFn: () => unwrap(api.GET("/api/improve/bucket")) });
+
+export const useSaveBucket = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { text: string; etag: string }) => unwrap(api.PUT("/api/improve/bucket", { body })),
+    onSuccess: (saved) => client.setQueryData(improveKeys.bucket, saved),
+  });
+};
+
+export const usePasteIdeas = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => unwrap(api.POST("/api/improve/paste", { body: { text } })),
+    onSettled: () => client.invalidateQueries({ queryKey: improveKeys.page }),
+  });
+};
+
+/** `confirmUnmeasured` is the second, separate yes; it is never sent as true by default. */
+export const useStartIdea = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, confirmUnmeasured }: { id: string; confirmUnmeasured: boolean }) =>
+      unwrap(
+        api.POST("/api/improve/findings/{finding_id}/start", {
+          params: { path: { finding_id: id } },
+          body: { confirm_unmeasured: confirmUnmeasured },
+        }),
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: improveKeys.page }),
+  });
+};
+
+export const dismissIdea = (id: string) =>
+  unwrap(api.POST("/api/improve/findings/{finding_id}/dismiss", { params: { path: { finding_id: id } } }));
+// end P5a Task 8

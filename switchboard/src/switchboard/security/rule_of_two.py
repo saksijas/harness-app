@@ -72,6 +72,12 @@ ROLES = ("planner", "builder", "reviewer", "stack_reviewer", "orchestrator")
 # and hold no credential (spec §5.7, Task 9).
 ROLES = (*ROLES, "validation")
 # end M4S final fix A
+# P5a final (ruling R15): Scout reads untrusted web pages (A) with the web
+# tools the operator chose for it (plan decision I4: not C), and no file tool,
+# command or MCP server (no B). Anything else it gained is C.
+ROLES = (*ROLES, "scout")
+SCOUT_CHOSEN = frozenset(f"tool:{t}" for t in WEB_TOOLS)
+# end P5a final
 
 # A: what each role reads that nobody vetted. Fence labels are the ones the
 # composers write (workflow/prompting.py, workflow/stack/prompts.py: pinned
@@ -82,6 +88,7 @@ ROLES = (*ROLES, "validation")
 ROLE_INPUTS: dict[str, tuple[str, ...]] = {
     "planner": (
         "brief",
+        "brief_pr_review_untrusted",  # P2a, found at the P2c final review (R14)
         "brief_linear_issue_untrusted",
         "brief_untrusted",
         "previous_plan",
@@ -92,6 +99,7 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "builder": (
         "brief",
+        "brief_pr_review_untrusted",
         "brief_linear_issue_untrusted",
         "brief_untrusted",
         "plan",
@@ -106,6 +114,7 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
     ),
     "reviewer": (
         "brief",
+        "brief_pr_review_untrusted",
         "brief_linear_issue_untrusted",
         "brief_untrusted",
         "plan",
@@ -148,7 +157,41 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
 for _role in ("planner", "builder", "reviewer", "stack_reviewer"):
     ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "repo_instructions_untrusted")
 # end M4S Task 19
+# P2c Task 5 fix round 1: an `implement` proposal's delivery brief (a
+# worker's words) reaches every delivery role under its own label.
+for _role in ("planner", "builder", "reviewer"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "brief_helper_untrusted")
+# end P2c Task 5
+# P2c x P2b: a GitHub issue delivery's brief (the issue's author and
+# commenters wrote it) reaches every delivery role under its own label; the
+# R14 guard test requires every BRIEF_LABELS label here.
+for _role in ("planner", "builder", "reviewer"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "brief_github_issue_untrusted")
+# end P2c x P2b
+# P2c final fix (Ruling R14): labels that reach a role nested inside another
+# fence or as a tool result. `pr_review_untrusted` (P2a PR-watch comments) and
+# `helper_brief_untrusted` (an implement proposal's quoted brief) sit inside
+# the delivery brief; `helper_result_untrusted` is a helper's answer, returned
+# to the asking planner/builder (reviewers never get request_agent, R3).
+NESTED_INPUTS: dict[str, tuple[str, ...]] = {
+    "planner": (
+        "pr_review_untrusted",
+        "helper_brief_untrusted",
+        "helper_result_untrusted",
+    ),
+    "builder": (
+        "pr_review_untrusted",
+        "helper_brief_untrusted",
+        "helper_result_untrusted",
+    ),
+    "reviewer": ("pr_review_untrusted", "helper_brief_untrusted"),
+}
+for _role, _extra in NESTED_INPUTS.items():
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], *_extra)
+# end P2c final fix
 ROLE_INPUTS["validation"] = ("repo",)  # M4S final fix A: the candidate's code
+# P5a final: the pages it opens and the search results it reads.
+ROLE_INPUTS["scout"] = ("web_pages",)
 # Inputs that are not a composer's fence label.
 UNFENCED_INPUTS = frozenset(
     {
@@ -161,6 +204,7 @@ UNFENCED_INPUTS = frozenset(
         "routine_question",
         "events",
         "status_snapshot",
+        "web_pages",  # P5a final: Scout's
     }
 )
 # Fence labels whose text is the operator's own.
@@ -177,6 +221,7 @@ HUMAN_GATES: dict[str, tuple[str, ...]] = {
     "stack_reviewer": ("export_pasted_by_hand",),
     "orchestrator": ("user_message_wake",),
     "validation": (),  # M4S final fix A
+    "scout": ("operator_starts_findings",),  # P5a final
 }
 # M4S final fix A (C1): where Core publishes each role's agent text with no
 # human reading it first. A channel whose gate (the secret-class scan and
@@ -194,6 +239,10 @@ ROLE_CHANNELS: dict[str, tuple[str, ...]] = {
     "stack_reviewer": ("stack_export", "telegram"),
     "orchestrator": ("telegram",),  # its replies
     "validation": ("telegram",),  # output tails in failure questions
+    # P5a final (ruling R17): its answer is read on the Improve page only, as
+    # plain-text findings and a draft the operator starts; it never wakes the
+    # orchestrator, so it reaches no channel.
+    "scout": (),
 }
 # end M4S final fix A
 # Switchboard's own in-process MCP server per role: exempt only while it is
@@ -201,6 +250,13 @@ ROLE_CHANNELS: dict[str, tuple[str, ...]] = {
 OWN_SERVERS = {"orchestrator": "switchboard"}
 WORKER_SERVER = "switchboard_worker"  # runtimes/worker_tools.SERVER
 ROUTINE_TOOL = "ask_orchestrator"  # runtimes/worker_tools.TOOL (Codex dynamic)
+# P2c Task 2: runtimes/worker_tools.HELPER_TOOL, the other Codex dynamic tool.
+HELPER_TOOL = "request_agent"
+WORKER_DYNAMIC_TOOLS = frozenset({ROUTINE_TOOL, HELPER_TOOL})
+# Fix round 1 (ruling R3): reviewers are never served request_agent, so on a
+# reviewer it is a widening like any unknown tool.
+REVIEWER_ROLES = frozenset({"reviewer", "stack_reviewer"})
+# end P2c Task 2
 CODEX_SANDBOXES = frozenset({"read-only", "workspace-write"})
 CODEX_POLICIES = frozenset({"readOnly", "workspaceWrite"})
 CREDENTIAL_RESET = ("credential.helper", "")  # core/worktrees.BUILD_GIT_CONFIG
@@ -667,7 +723,10 @@ def effective_codex(
         widen.append("mcp:skill_install")
     for tool in thread_params.get("dynamicTools") or ():
         name = tool.get("name") if isinstance(tool, dict) else tool
-        if name != ROUTINE_TOOL:
+        allowed = (
+            {ROUTINE_TOOL} if role in REVIEWER_ROLES else WORKER_DYNAMIC_TOOLS
+        )  # P2c Task 2 (fix round 1: R3)
+        if name not in allowed:  # P2c Task 2
             widen.append(f"dynamic_tool:{name}")
     writable = [str(r) for r in (policy.get("writableRoots") or ())] if kind else []
     surface = secrets or SecretSurface((), ())
@@ -799,6 +858,19 @@ def external_of(
 
 
 def _sensitive(f: RunFacts) -> tuple[str, ...]:
+    # P5a final (ruling R15): a Claude Scout with only web tools reads no file
+    # (no Read, no Bash, no MCP server) and writes nothing.
+    if (
+        f.role == "scout"
+        and f.runtime == "claude"
+        and f.tools is not None
+        and f.tools <= WEB_TOOLS
+        and not f.mcp_servers
+        and not f.writes_worktree
+        and not f.yolo
+    ):
+        return ()
+    # end P5a final
     out = ["reads_repo"]
     if f.writes_worktree:
         out += ["writes_worktree", "shared_git"]
@@ -849,11 +921,16 @@ def evaluate(
 ) -> Legs:
     """The legs of one worker run. An unknown role reads untrusted input
     (fail closed)."""
+    sensitive = _sensitive(f)
+    # P5a final (R15, fix round 2): Scout's web tools are the operator's
+    # choice (I4) only while it holds no B; a Scout that regained a file tool
+    # (or MCP, or writes) counts them as C again.
+    chosen = SCOUT_CHOSEN if f.role == "scout" and not sensitive else frozenset()
     return Legs(
         untrusted_input=ROLE_INPUTS.get(f.role, ("unknown_role",)),
-        sensitive_access=_sensitive(f),
+        sensitive_access=sensitive,
         external=(
-            *external_of(f, model_hosts, repo_hosts),
+            *(e for e in external_of(f, model_hosts, repo_hosts) if e not in chosen),
             *published_external(f.role, gated),  # M4S final fix A
         ),
         human_gate=_human_gate(f),  # yolo mode

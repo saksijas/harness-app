@@ -26,6 +26,7 @@ Method, per transcript file (streamed line by line, never loaded whole):
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -102,7 +103,9 @@ def is_subagent(path: Path) -> bool:
     return "subagents" in path.parts or path.name.startswith("agent-")
 
 
-def _stamp(value: Any) -> datetime | None:
+# P5a Task 3: `stamp`, `call_cost` and `input_cost` are public for the Miner;
+# the old private names stay as aliases.
+def stamp(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
@@ -126,7 +129,7 @@ def _calls(path: Path, since: datetime):
             msg = rec.get("message")
             if rec.get("type") != "assistant" or not isinstance(msg, dict):
                 continue
-            usage, at = msg.get("usage"), _stamp(rec.get("timestamp"))
+            usage, at = msg.get("usage"), stamp(rec.get("timestamp"))
             if not isinstance(usage, dict) or at is None or at < since:
                 continue
             key = msg.get("id")
@@ -141,7 +144,7 @@ def _int(value: Any) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
-def _call_cost(usage: dict[str, Any], model: str) -> tuple[int, int, int, int]:
+def call_cost(usage: dict[str, Any], model: str) -> tuple[int, int, int, int]:
     """(plain input, 5m writes, 1h writes, reads) of one call."""
     created = _int(usage.get("cache_creation_input_tokens"))
     split = usage.get("cache_creation")
@@ -158,13 +161,31 @@ def _call_cost(usage: dict[str, Any], model: str) -> tuple[int, int, int, int]:
     )
 
 
+def input_cost(
+    usage: dict[str, Any],
+    model: str,
+    prices: Callable[[str, int], tuple[float, float]] = price,
+) -> tuple[int, float]:
+    """(input-side tokens, list-price USD) of one call."""
+    plain, w5, w1, reads = call_cost(usage, model)
+    tokens = plain + w5 + w1 + reads
+    base, read = prices(model, tokens)
+    usd = (plain * base + w5 * base * WRITE_5M + w1 * base * WRITE_1H
+           + reads * read) / 1e6  # fmt: skip
+    return tokens, usd
+
+
+_stamp, _call_cost = stamp, call_cost
+# end P5a Task 3
+
+
 def _read_file(path: Path, since: datetime, sub: bool, groups: dict[str, GroupCost]):
     last: datetime | None = None
     last_prompt = 0
     n = 0
     for at, model, usage in _calls(path, since):
         n += 1
-        plain, w5, w1, reads = _call_cost(usage, model)
+        plain, w5, w1, reads = call_cost(usage, model)
         written = w5 + w1
         prompt = plain + reads + written
         p_in, p_read = price(model, prompt)

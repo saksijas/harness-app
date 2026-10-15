@@ -14,6 +14,9 @@ from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
 # tests/test_routine.py) so the policy never imports the Claude SDK.
 WORKER_TOOL_ID = "mcp__switchboard_worker__ask_orchestrator"
 # end M4 Task 13a
+# P2c Task 2: runtimes/worker_tools.HELPER_TOOL_ID, spelled out the same way.
+HELPER_TOOL_ID = "mcp__switchboard_worker__request_agent"
+# end P2c Task 2
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -207,6 +210,16 @@ _GLOB = set("*?[{")  # unquoted, these can expand to `..` (`cat .*/x`)
 _PLAIN = set(string.ascii_letters + string.digits + "._/:@%+,=- ")
 _UNSAFE_QUOTED = set("$`()!\\")
 DENY_WEB = "web tools are off for Switchboard workers (M4S)"  # M4S Task 5
+DENY_SCOUT = "Scout may only search the web and open pages (P5a)"  # P5a final
+# P2c Task 3 fix round 1 (ruling R5)
+DENY_HELPER_EDIT = "this is a helper agent: it writes no files; answer in your message"
+DENY_HELPER_BASH = (
+    "this is a helper agent: only read-only commands run; this one may write"
+)
+DENY_HELPER_TOOL = (
+    "this is a helper agent: it may only read; this tool is not available to it"
+)
+# end P2c Task 3
 DENY_EDIT = (
     "this is a read-only role: it may only write files under "
     f"{ARTIFACTS_DIR}/ in the worktree"
@@ -413,7 +426,9 @@ def _skills_changed(cwd: Path) -> bool:
 REQUEST_KINDS = ("bash", "edit_in_worktree", "read", "other_tool", "bash_read")
 GRANT_ALLOWED = "grant:"  # Decision.reason prefix of a grant's allow
 BASH_TOOLS = frozenset({"Bash", "BashOutput", "KillShell"})
-NEVER_GRANTED = frozenset({"Skill", "AskUserQuestion", WORKER_TOOL_ID, *WEB_TOOLS})
+NEVER_GRANTED = frozenset(
+    {"Skill", "AskUserQuestion", WORKER_TOOL_ID, HELPER_TOOL_ID, *WEB_TOOLS}  # P2c T2
+)
 ASK_UNSANDBOXED = (
     "no permission grant covers this command: it would run outside the Claude"
     " Bash sandbox (sandbox off, an excluded command, or an escape flag)"
@@ -551,8 +566,11 @@ def decide(
     *,
     allow_git: bool = True,
     worker_tool: bool = False,  # M4 Task 13a
+    helper_tool: bool = False,  # P2c Task 2
+    helper: bool = False,  # P2c Task 3 fix round 1 (ruling R5)
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
+    allowed_tools: tuple[str, ...] = (),  # P5a Task 5: the run's frozen profile
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -561,6 +579,10 @@ def decide(
     repo's real config (see core.worktrees.readonly_git_env), so no `git`
     command is auto-allowed. `worker_tool=True`: the run was given
     Switchboard's own `ask_orchestrator` server (RunSpec.routine_tool).
+    `helper_tool=True` (P2c Task 2): it was given `request_agent` on that
+    server (RunSpec.helper_tool). `helper=True` (P2c Task 3, ruling R5):
+    the run is a helper child (RunSpec.helper): every edit and every command
+    `_readonly_bash` does not allow is denied, never asked.
     `granted` (yolo mode): the run's permission grants, asked with the
     request kind of an `ask` (`request_kind`); a grant id turns it into an
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
@@ -570,6 +592,9 @@ def decide(
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,
         allow_git=allow_git, worker_tool=worker_tool,
+        allowed_tools=allowed_tools,
+        helper_tool=helper_tool,  # P2c Task 2
+        helper=helper,  # P2c Task 3 fix round 1
     )  # fmt: skip
     if granted is None or d.kind != "ask":
         return d
@@ -595,15 +620,36 @@ def _decide(
     *,
     allow_git: bool,
     worker_tool: bool,
+    allowed_tools: tuple[str, ...] = (),  # P5a Task 5
+    helper_tool: bool = False,  # P2c Task 2
+    helper: bool = False,  # P2c Task 3 fix round 1
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
+    # P5a final (ruling R15): a Scout run (its frozen profile holds a web
+    # tool; never a build run) uses only what that profile lists. Anything
+    # else (Read, a file tool, Bash, AskUserQuestion) is denied before any
+    # rule that could allow or ask: never the operator's per-call choice.
+    if (
+        capability != "build"
+        and WEB_TOOLS & set(allowed_tools)
+        and tool_name not in allowed_tools
+    ):
+        return Decision("deny", DENY_SCOUT)
+    # end P5a final
+    if helper and tool_name == "AskUserQuestion":
+        return Decision("deny", DENY_HELPER_TOOL)  # P2c final fix: no one to ask
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
     # M4S Task 5: the web tools are off for every role (spec §4), before any
     # rule that could allow or ask: never the operator's per-call choice.
+    # P5a Task 5: Scout alone has them (its frozen profile lists them); never
+    # a build run, whatever the profile says.
     if tool_name in WEB_TOOLS:
+        if capability != "build" and tool_name in allowed_tools:
+            return Decision("allow")
         return Decision("deny", DENY_WEB)
+    # end P5a Task 5
     # end M4S Task 5
     # M4 Task 13a: the worker tool only raises a routine question (spec
     # §10.2); both capabilities, so asking never needs a permission. Only
@@ -612,6 +658,11 @@ def _decide(
     if tool_name == WORKER_TOOL_ID and worker_tool:
         return Decision("allow")
     # end M4 Task 13a
+    # P2c Task 2: `request_agent` only asks Core (which decides); the same
+    # rule: allowed only when Switchboard served it, never a repo server's.
+    if tool_name == HELPER_TOOL_ID and helper_tool:
+        return Decision("allow")
+    # end P2c Task 2
     if tool_name == "Skill":
         skill = tool_input.get("skill") if isinstance(tool_input, dict) else None
         ok = isinstance(skill, str) and SKILL_NAME.fullmatch(skill) is not None
@@ -624,6 +675,24 @@ def _decide(
         return Decision("allow") if ok else Decision("ask")
     if not isinstance(tool_input, dict):
         tool_input = {}
+    # P2c Task 3 fix round 1 (ruling R5): a helper never writes. A deny, not
+    # an ask: no operator tap and no grant can turn it into a write.
+    if helper and tool_name in EDIT_TOOLS:
+        return Decision("deny", DENY_HELPER_EDIT)
+    if helper and tool_name == "Bash":
+        command = tool_input.get("command")
+        if isinstance(command, str) and _readonly_bash(
+            command.strip(), cwd, allow_git=allow_git
+        ):
+            return Decision("allow")
+        return Decision("deny", DENY_HELPER_BASH)
+    # P2c final fix: deny by default. A helper's pinned repo MCP tools (and any
+    # other tool) are denied, so no operator tap or grant can allow them.
+    if helper:
+        if tool_name in READ_TOOLS and is_auto_allowed(tool_name, tool_input, cwd, ()):
+            return Decision("allow")
+        return Decision("deny", DENY_HELPER_TOOL)
+    # end P2c Task 3
     if capability == "build":
         ok = is_auto_allowed(tool_name, tool_input, cwd, commands)
         return Decision("allow") if ok else Decision("ask")

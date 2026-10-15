@@ -136,9 +136,20 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
-    # P3 Task 3: "eval" (evals.instance.EvalSource)
-    source: Literal["conversation", "form", "linear", "pr_watch", "eval"]
-    # end P3 Task 3
+    # P2 Task 6: pr_watch. P2c Task 5: helper (an `implement` proposal,
+    # helpers/proposals.py; its request is Core's text, the brief fenced).
+    # P2b Task 1: "github_issue" joins the sources. P3 Task 3: "eval"
+    # (evals.instance.EvalSource).
+    source: Literal[
+        "conversation",
+        "form",
+        "linear",
+        "pr_watch",
+        "github_issue",
+        "eval",
+        "helper",
+    ]
+    # end P2b Task 1 / end P3 Task 3
     external_ref: str | None
     title: str
     request: str
@@ -192,6 +203,33 @@ class Brief:
 
     # end M4L Task 1
 
+    # P2b Final: a GitHub issue brief names its authors.
+    def _github_markdown(self) -> list[str]:
+        """The GitHub issue as `tasks.body` lines, laid out like the Linear
+        one: issue line, description, then each comment with its author
+        (for example "alice (member)", "op (you)"). Notes are italic. All of
+        it is untrusted and shown to agents only inside the brief fence."""
+        parts = [
+            f"# GitHub issue {self.external_label} — {self.title}",
+            "",
+            "## Issue",
+            "",
+            self.request,
+            "",
+        ]
+        for m in self.transcript:
+            if m.id == "" or m.direction == "note":
+                parts += [f"_{m.text}_", ""]
+            elif m.direction == "github_issue_body":
+                parts += ["### Description", "", m.text, ""]
+            else:
+                when = m.at[:16].replace("T", " ")
+                parts += [f"### Comment by {m.author or 'someone'}, {when}", ""]
+                parts += [m.text, ""]
+        return parts
+
+    # end P2b Final
+
     def markdown(self) -> str:
         """`tasks.body`: the request (for a conversation labelled as the
         orchestrator's summary), then the transcript with the operator's
@@ -204,6 +242,13 @@ class Brief:
                 text = text[: BODY_BUDGET - len(CUT)] + CUT
             return text
         # end M4L Task 1
+        # P2b Final
+        if self.source == "github_issue":
+            text = "\n".join(self._github_markdown()).rstrip() + "\n"
+            if len(text) > BODY_BUDGET:
+                text = text[: BODY_BUDGET - len(CUT)] + CUT
+            return text
+        # end P2b Final
         parts = [f"# {self.title}", ""]
         if self.source == "conversation":
             parts += [
@@ -219,7 +264,8 @@ class Brief:
             ]
         # P2 Task 6: a fix delivery's request is Core's text with the review
         # comments fenced inside it; it has no transcript.
-        elif self.source == "pr_watch":
+        # P2c Task 5: a proposal's (`helper`) likewise.
+        elif self.source in ("pr_watch", "helper"):  # P2c Task 5: helper
             parts += ["## Request", "", self.request, ""]
         # end P2 Task 6
         else:
@@ -697,7 +743,7 @@ async def admit_delivery(
     brief: Brief,
     *,
     personas: DeliveryPersonas,
-    admitted_by: Literal["operator", "orchestrator"],
+    admitted_by: Literal["operator", "orchestrator", "improve"],  # P5a Task 5
     via: str,
     start: bool,
     message_id: str | None = None,
@@ -735,6 +781,11 @@ async def admit_delivery(
             # M4L Task 1: a Linear delivery records its issue's identifier.
             linear_id=brief.external_label if brief.source == "linear" else None,
             # end M4L Task 1
+            # P2b Task 1
+            github_issue=(
+                brief.external_label if brief.source == "github_issue" else None
+            ),
+            # end P2b Task 1
             runtime=adm.runtimes["build"],
             queued=False,
             mode="deliver",

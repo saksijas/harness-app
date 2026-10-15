@@ -366,7 +366,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await page.goto("/app/settings/connections"); // repolish Task 21
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
-  const githubSection = page.getByRole("region", { name: "GitHub" });
+  const githubSection = page.getByRole("region", { name: "GitHub", exact: true }); // P2b gate: "GitHub issues" also matches
   await expect(githubSection.getByText(/^GitHub isn't set up yet\./)).toBeVisible(); // repolish Task 22
   await githubSection.getByText("Set up manually").click(); // repolish Task 22
   const githubCommand = await githubSection.locator("pre.command").innerText();

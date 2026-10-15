@@ -36,6 +36,30 @@
         "role": "review_stack",
         "runtime": "claude",
         "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Helper Reviewer",
+        "role": "review",
+        "runtime": "claude",
+        "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Helper Researcher",
+        "role": "plan",
+        "runtime": "claude",
+        "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Scout",
+        "role": "plan",
+        "runtime": "claude",
+        "warnings": []
       }
     ],
     "plugins": [
@@ -69,6 +93,9 @@
       "Builder",
       "Reviewer",
       "Stack Reviewer",
+      "Helper Reviewer",
+      "Helper Researcher",
+      "Scout",
       "Fast Builder"
     ],
     "patched_effort": "xhigh",
@@ -271,6 +298,9 @@
       "Planner",
       "Reviewer",
       "Stack Reviewer",
+      "Helper Reviewer",
+      "Helper Researcher",
+      "Scout",
       "Fast Builder"
     ],
     "named_run_persona": "Builder",
@@ -289,9 +319,9 @@
   },
   {
     "archived_is_error": true,
-    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Fast Builder",
+    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Fast Builder",
     "bad_is_error": true,
-    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Fast Builder",
+    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Fast Builder",
     "ok": {
       "mode": "plan",
       "persona": "Planner",

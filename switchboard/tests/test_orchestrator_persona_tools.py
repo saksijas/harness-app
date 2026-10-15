@@ -74,6 +74,8 @@ def test_the_status_snapshot_lists_active_personas(seeded) -> None:
         "Builder",
         "Reviewer",
         "Stack Reviewer",
+        "Helper Reviewer",  # P2c Task 3
+        "Helper Researcher",  # P2c Task 3
     ]
     assert rows[0] == {
         "name": "Planner",
@@ -103,7 +105,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # M4L Task 10, a deliberate change: + deliver_linear_issue.
     # M4b Task 13, a deliberate change: + create/rerun_stack_review.
     # yolo mode, a deliberate change: + propose_grant.
-    assert len(TOOL_SPECS) == 18  # M4 Task 16: + the three delivery tools
+    # P2b Task 8, a deliberate change: + deliver_github_issue.
+    assert len(TOOL_SPECS) == 19  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 
@@ -333,9 +336,10 @@ async def test_the_unknown_persona_error_lists_at_most_20_names(seeded) -> None:
     text = error_text(await seeded.tools.create_task(new_task(persona="Wizard")))
     names = text.split("personas: ", 1)[1]
     assert names.count(", ") == 19  # 20 names
-    assert "Planner" in names and "Builder 15" in names
-    assert "Builder 16" not in names
-    assert names.endswith("…and 9 more")  # 29 active personas
+    # P2c Task 3: six presets now (the two helper personas)
+    assert "Planner" in names and "Builder 13" in names
+    assert "Builder 14" not in names
+    assert names.endswith("…and 11 more")  # 31 active personas
 
 
 # M3b final review P7: the snapshot says what each queued task and run is
@@ -358,7 +362,7 @@ async def test_the_snapshot_shows_mode_and_persona_of_queue_and_runs(
         "Builder",
     )
     assert (queue[old.id]["mode"], queue[old.id]["persona"]) == ("code", None)
-    assert snap["personas_total"] == 4
+    assert snap["personas_total"] == 6  # P2c Task 3: the helper personas
 
 
 def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
@@ -378,6 +382,6 @@ def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
         )
     snap = status_snapshot(seeded.core)
     assert len(snap["personas"]) == LIST_CAP
-    assert snap["personas_total"] == LIST_CAP + 4
+    assert snap["personas_total"] == LIST_CAP + 6  # P2c Task 3
     text = " ".join(system_prompt([]).split())
     assert f"at most {LIST_CAP} personas" in text and "personas_total" in text

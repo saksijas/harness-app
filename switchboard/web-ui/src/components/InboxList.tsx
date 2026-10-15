@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ApiError } from "../api/client";
-import { useInboxAction, useInboxItems } from "../api/queries";
+import { useInboxAction, useInboxItems, useProposalAction } from "../api/queries"; // P2c Task 7
 import type { InboxItem } from "../api/types";
 import { StatusRing } from "./StatusRing";
 import { DecisionCard, type DecisionKind } from "./DecisionCard"; // P2e Task 5 fix round 1 (R2)
@@ -10,6 +10,7 @@ import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
 import { useSwipe } from "../lib/useSwipe";
+import { useConfirm } from "./ConfirmDialog"; // P2c Task 7
 import { ErrorNotice, plainError } from "./Notice";
 import { ListSkeleton } from "./Skeleton";
 
@@ -40,6 +41,7 @@ export function ringOfKind(kind: string): Status {
   switch (kind) {
     case "approval":
     case "question":
+    case "proposal": // P2c Task 7
       return "needs_you";
     case "stuck":
       return "stuck";
@@ -449,3 +451,85 @@ export function NeedsYouCard({ item, selected, note, onSnooze, onClear }: RowPro
   );
 }
 // end P2e Task 5 fix round 1
+
+// P2c Task 7: an `implement` helper's proposal as a decision. Start runs the
+// draft delivery, Dismiss cancels the draft (asked first: it cannot be undone);
+// both are the same actions as the Telegram buttons. Start asks first too (R10),
+// and selecting the card (j/k) never focuses it. The card never shows the
+// agent's brief: the title and detail are Core's words, the draft has the rest.
+const helperIdOf = (key: string) => key.slice(key.indexOf(":") + 1);
+
+export function ProposalCard({ item, selected }: Pick<RowProps, "item" | "selected">) {
+  const ref = useRef<HTMLLIElement>(null);
+  const navigate = useNavigate();
+  const actions = useProposalAction();
+  const { confirm, dialog } = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!selected) return;
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+    // Ruling R10: selecting never lands on Start; the card itself takes the focus
+    ref.current?.focus({ preventScroll: true });
+  }, [selected]);
+  const run = (act: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    act()
+      .catch((e: unknown) => setError(plainError(e)))
+      .finally(() => setBusy(false));
+  };
+  const id = helperIdOf(item.key);
+  return (
+    <li ref={ref} tabIndex={-1} data-key={item.key} className={`decision-row${selected ? " selected" : ""}`}>
+      <DecisionCard
+        kind="task_draft"
+        avatar={{ role: item.role, status: ringOfKind(item.kind) }}
+        title={item.title}
+        body={
+          <>
+            <Second item={item} />
+            <p role="status" className="small inbox-note">
+              {busy ? "Working on it…" : ""}
+            </p>
+            {error && (
+              <p role="alert" className="small inbox-note">
+                {error}
+              </p>
+            )}
+            {dialog}
+          </>
+        }
+        choices={[
+          {
+            label: "Start",
+            tone: "primary",
+            onChoose: () => {
+              if (busy) return;
+              // Ruling R10: starting work is a deliberate choice, asked first
+              void confirm({
+                title: "Start this task?",
+                consequence: "It begins work now.",
+                confirmLabel: "Start",
+                cancelLabel: "Not yet",
+              }).then((ok) => ok && run(() => actions.start(id)));
+            },
+          },
+          {
+            label: "Dismiss",
+            onChoose: () => {
+              if (busy) return;
+              void confirm({
+                title: "Dismiss this proposal?",
+                consequence: "The draft task is cancelled and cannot be started afterwards.",
+                confirmLabel: "Dismiss",
+              }).then((ok) => ok && run(() => actions.dismiss(id)));
+            },
+          },
+        ]}
+        more={[{ label: "Open the draft", onChoose: () => void navigate(item.href) }]}
+      />
+    </li>
+  );
+}
+// end P2c Task 7

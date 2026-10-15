@@ -19,6 +19,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     hook_guard,
     mcp_pins,  # M4S Task 12
     persona_resolve,
+    persona_store,  # P5a final
     plan_keep,
     port_lease,  # P1 Task 2
     session_move,
@@ -60,6 +61,7 @@ from switchboard.runtimes.base import (
     WorkerRuntime,
 )
 from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
+from switchboard.runtimes.tool_profiles import HELPER_TOOLS  # P2c Task 3
 from switchboard.steps import plan_items  # repolish Task 9
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
@@ -137,10 +139,12 @@ class RuntimeLocked(RuntimeUnavailable):
 # M4 Task 8
 @dataclass(frozen=True)
 class StepLaunch:
-    """One agent step attempt of a delivery workflow (Task 11b builds these)."""
+    """One agent step attempt of a delivery workflow (Task 11b builds these).
+    P2c Task 3: a helper child's start is a launch too (`helper`, no step)."""
 
     # P3 Task 7: None for a run outside any workflow (a review eval's
     # replayed review): the delivery engine's listeners skip it
+    # (P2c Task 3: None for a helper launch too)
     step_id: str | None
     # end P3 Task 7
     persona_id: str  # the workflow's persona for this step (no substitution)
@@ -153,6 +157,10 @@ class StepLaunch:
     handoff_prompt: str | None = None  # used instead when it lands elsewhere
     preferred_accounts: tuple[str, ...] = ()
     exclude_accounts: frozenset[str] = frozenset()  # independence (spec §6.8)
+    # P2c Task 3: a helper child's run (helpers/start.py): no capacity leaves
+    # its task unqueued (the helper tick retries it).
+    helper: bool = False
+    # end P2c Task 3
 
 
 class WorkflowOwned(RuntimeUnavailable):
@@ -323,6 +331,39 @@ def _declares_worker_server(path: Path) -> bool:
 # end M4 final security review (M6)
 
 
+# P2c Task 2: `request_agent` (runtimes/worker_tools), the parent's side.
+HELPERS_UNAVAILABLE = "helpers are not available yet"  # P2c Task 3: Tasks 4, 5
+HELPER_NOT_ALLOWED = "request_agent is not available for this run"
+HELPER_BRIEF_TOO_LONG = (  # P2c Task 7 fix round 1
+    "Your brief is over {cap} characters; shorten it and ask again."
+)
+HELPER_QUESTION_PENDING = "a question to the operator is already pending for this run"
+# Fix round 1 (ruling R3): manual runs of these roles are reviewers too.
+HELPER_REVIEW_ROLES = ("review", "review_stack")
+HELPER_WAITING_ON = "helper:"  # + the request id: the run.status event's waiting_on
+HELPER_RESTATED = "helpers.restated."  # + the request id: the kv key, set once
+HELPER_EVENT = "run.runtime.helper_tool"  # runtimes/codex.HELPER_EVENT
+HELPER_SHADOWED = (
+    "[switchboard] the repo's .mcp.json declares a server named "
+    "switchboard_worker (or cannot be read): request_agent is off for this run"
+)
+
+
+@dataclass(frozen=True)
+class HelperRequestHandle:
+    """A parked `request_agent` call: the request id, and an awaitable that
+    `RunManager.resolve_helper` resolves with the text the worker is told."""
+
+    id: str
+    future: "asyncio.Future[str]"
+
+    def __await__(self) -> Any:
+        return self.future.__await__()
+
+
+# end P2c Task 2
+
+
 class RunManager:
     def __init__(
         self, core: Core, config: Config, runtimes: dict[str, WorkerRuntime]
@@ -336,6 +377,16 @@ class RunManager:
         # A run has at most one pending question; parallel tool-permission
         # requests from one session queue here instead of hitting that index.
         self._question_locks: dict[str, asyncio.Lock] = {}
+        # P2c Task 2: the live `request_agent` calls, by helper request id.
+        self._helper_waiters: dict[str, asyncio.Future[str]] = {}
+        # P2c Task 3: helper requests whose child run is being started, and
+        # background helper work when no delivery engine runs it.
+        self._helper_starting: set[str] = set()
+        self._helper_tasks: set[asyncio.Task[Any]] = set()
+        # Fix round 1: a child turn that ended before its request was
+        # `running` (its final text, by run id), finished after the move.
+        self._helper_early: dict[str, str] = {}
+        # end P2c Task 3
         # M3c Task 4: probes a rate-limited account (auth vs limit, and for
         # Codex the exhausted window's reset time); None: text only.
         self.health: HealthMonitor | None = None
@@ -480,8 +531,62 @@ class RunManager:
 
     # end M4 final security review (M2, M6)
 
+    # P2c Task 2
+    def _helper_allowed(self, run: Run) -> bool:
+        """Whether the run may request helpers (Core's rule, decision H1):
+        `helpers.enabled`, a task with no parent (depth 1: a helper never
+        requests helpers), and a plain task run or a `plan`/`build` step
+        run (correction builds included). Never a review step of any kind,
+        re-reviews included: reviewer independence (M4), and never a manual
+        run of a review role (ruling R3)."""
+        if not self.config.settings.helpers.enabled:
+            return False
+        # P5a x P2c: never Scout (an Improve-only, web-only run; ruling R15).
+        # Its frozen persona, else its task's persona, is a Scout persona.
+        scouts = persona_store.scout_persona_ids(self.core)
+        if self._snapshot(run).persona_id in scouts or persona_store.is_scout_task(
+            self.core, self.core.get_task(run.task_id)
+        ):
+            return False
+        # end P5a x P2c
+        if self.core.get_task(run.task_id).parent_id is not None:
+            return False
+        if run.step_id is None:
+            return run.role not in HELPER_REVIEW_ROLES  # ruling R3
+        row = self.core.conn.execute(
+            "SELECT kind FROM workflow_steps WHERE id = ?", (run.step_id,)
+        ).fetchone()
+        return row is not None and row["kind"] in ("plan", "build")
+
+    def _helper_server_ours(self, run: Run, eff: EffectiveSetup | None) -> bool:
+        """`_routine_allowed`'s M6 rule for `request_agent`: a Claude run whose
+        allowed repo MCP config declares `switchboard_worker` (or cannot be
+        read) gets no worker server tool, with a run note."""
+        if run.runtime != "claude" or not (eff.allow_mcp if eff else True):
+            return True
+        if not _declares_worker_server(Path(run.worktree or "") / ".mcp.json"):
+            return True
+        self.core.record_run_message(run.id, HELPER_SHADOWED)
+        return False
+
+    def _thread_registered(self, thread_id: str | None, event_kind: str) -> bool:
+        """`_thread_has_routine_tool` for any `run.runtime.*_tool` event."""
+        if not thread_id:
+            return False
+        row = self.core.conn.execute(
+            "SELECT json_extract(data_json, '$.registered') FROM events"
+            " WHERE subject_type = 'run' AND kind = ?"
+            " AND json_extract(data_json, '$.thread') = ?"
+            " ORDER BY id DESC LIMIT 1",
+            (event_kind, thread_id),
+        ).fetchone()
+        return row is not None and row[0] == 1
+
+    # end P2c Task 2
+
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
+        helper = self._is_helper_child(task)  # P2c Task 3 fix round 1
         snap = self._snapshot(run)
         account = next(
             (a for a in self.config.accounts if a.alias == run.account), None
@@ -494,16 +599,29 @@ class RunManager:
         # the bare persona text, no plugins, repo MCP servers as the CLI loads
         # them.
         eff = EffectiveSetup.from_json(run.setup_json) if run.setup_json else None
+        # P5a final (ruling R16): a Scout session runs on the capped model and
+        # effort of `improve` and carries the SDK's hard budget.
+        model = snap.model or self.config.settings.default_model(run.runtime)
+        effort, budget = snap.effort, None
+        scout_run = snap.persona_id in persona_store.scout_persona_ids(self.core)
+        if scout_run:
+            from switchboard.improve import scout
+
+            improve = self.config.settings.improve
+            model, effort = improve.scout_model, improve.scout_effort
+            budget = scout.run_budget(self.core, self.config.settings, run.task_id)
+        # end P5a final
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
-            model=snap.model or self.config.settings.default_model(run.runtime),
+            model=model,  # P5a final
             session_id=run.session_id,
             auto_allow_commands=tuple(repo.auto_allow_commands),
             git_dir=repo.path / ".git",
             runtime=run.runtime,
-            effort=snap.effort,
+            effort=effort,  # P5a final
+            max_budget_usd=budget,  # P5a final (ruling R16)
             instructions=eff.instructions if eff else snap.instructions,
             skills=eff.listed_skills if eff else snap.skills,
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
@@ -518,15 +636,19 @@ class RunManager:
                 )
             ),
             # end P1 Task 1
-            tools=snap.tools,  # M4S Task 5
+            # M4S Task 5; P2c Task 3 fix round 1 (ruling R5): a helper child
+            # gets no write tool at all.
+            tools=HELPER_TOOLS if helper else snap.tools,
+            helper=helper,  # P2c Task 3 fix round 1
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies
             # to the next start or resume); none while MCP is off.
+            # P5a final (R15): never for Scout (no MCP server: no B)
             mcp_pins=mcp_pins.pin_set(self.core, self.config, repo.alias, run.runtime)
-            if (eff.allow_mcp if eff else True)
+            if (eff.allow_mcp if eff else True) and not scout_run
             else None,
             # end M4S Task 12
-            allow_mcp=eff.allow_mcp if eff else True,
+            allow_mcp=(eff.allow_mcp if eff else True) and not scout_run,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,
             # M4 Task 13a: step runs only (D-list "routine tool for step runs
@@ -544,6 +666,21 @@ class RunManager:
                 )
             ),
             # end M4 Task 13a
+            # P2c Task 2: Codex behind the same switch as the routine tool (the
+            # experimental API); a resumed thread only if its start had it.
+            helper_tool=self._helper_allowed(run)
+            and self._helper_server_ours(run, eff)
+            and (
+                run.runtime == "claude"
+                or (
+                    self.config.settings.delivery.codex_routine_tool
+                    and (
+                        not resuming
+                        or self._thread_registered(run.session_id, HELPER_EVENT)
+                    )
+                )
+            ),
+            # end P2c Task 2
         )
 
     def _usable_plugins(self, run_id: str, paths: tuple[str, ...]) -> tuple[str, ...]:
@@ -838,6 +975,7 @@ class RunManager:
                     await self.failed(run.id, "crash", f"recovery failed: {exc}")
                 except Exception:
                     log.exception("could not mark run %s failed", run.id)
+        await self._recover_helpers()  # P2c Task 2
 
     # --- starting --------------------------------------------------------
 
@@ -1026,16 +1164,22 @@ class RunManager:
                 preferred,
                 skip_percent=self.config.settings.usage_skip_percent,
                 exclude=excluded,
+                # P2c final fix (R13)
+                lent_runs=self._parent_run_lent_to(task_id, launch),
             )
             # end M4 Task 8
             account = selection.alias
             full = not capacity.has_global_slot(
-                self.core, self.config.settings.max_concurrent_runs
+                self.core,
+                self.config.settings.max_concurrent_runs
+                + self._lent_slots(),  # P2c Task 3 (H6)
             )
             if account is None or full:
                 self._record_no_capacity(task_id, runtime, selection, not full)
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
-                if task.status != "queued":
+                # P2c Task 3: a helper child is never queued (the tick retries)
+                helper = launch is not None and launch.helper
+                if task.status != "queued" and not helper:
                     self.core.queue_task(task_id)
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
@@ -1696,10 +1840,265 @@ class RunManager:
             finally:
                 self._waiters.pop(q.id, None)
 
+    # P2c Task 2: `request_agent`, the same plumbing as `question`: a row plus
+    # an in-memory future, the run `waiting` meanwhile (the heartbeat keeps a
+    # waiting run, never judges it); after a restart the future is gone and
+    # `resolve_helper` restates the outcome, once.
+    async def request_agent(self, run_id: str, kind: str, brief: str) -> str:
+        """RuntimeCallbacks: a worker's `request_agent {kind, brief}`; the text
+        it is told. Core re-checks who may ask (the tool is only served where
+        `_helper_allowed` holds). The run's question lock is held until the
+        answer, so a parallel call or question waits its turn."""
+        from switchboard.runtimes.worker_tools import HELPER_KINDS
+
+        if kind not in HELPER_KINDS or not brief.strip():
+            raise ValueError("request_agent needs a known kind and a brief")
+        if not self._helper_allowed(self.core.get_run(run_id)):
+            return HELPER_NOT_ALLOWED
+        # P2c Task 7 fix round 1: the configured cap (the tool's schema holds
+        # the fixed 4000 too; the smaller of the two wins)
+        cap = self.config.settings.helpers.brief_cap_chars
+        if len(brief.strip()) > cap:
+            return HELPER_BRIEF_TOO_LONG.format(cap=cap)
+        # end P2c Task 7 fix round 1
+        # A pending question holds the lock until it is answered: say so
+        # plainly instead of waiting on it (re-checked under the lock).
+        if self.core.pending_question_for(run_id):
+            return HELPER_QUESTION_PENDING
+        lock = self._question_locks.setdefault(run_id, asyncio.Lock())
+        async with lock:
+            if self._closed(run_id):
+                raise RunClosed(run_id)
+            if self.core.pending_question_for(run_id):
+                return HELPER_QUESTION_PENDING
+            handle = self.request_helper(run_id, kind, brief)
+            try:
+                await self._dispatch_helper(handle.id)
+                return await handle
+            finally:
+                self._helper_waiters.pop(handle.id, None)
+
+    def request_helper(self, run_id: str, kind: str, brief: str) -> HelperRequestHandle:
+        """Write the request row and park the run `waiting` on it (one
+        transaction; the run.status event says `waiting_on: helper:<id>`).
+        The handle resolves through `resolve_helper`."""
+        from switchboard.helpers import store as helper_store
+
+        run = self.core.get_run(run_id)
+        # P2c Task 7 fix round 1: a brief past the cap is cut (request_agent
+        # refuses one first)
+        brief = brief[: self.config.settings.helpers.brief_cap_chars]
+        with self.core.tx() as conn:
+            row = helper_store.new_request_tx(
+                conn,
+                parent_task_id=run.task_id,
+                parent_run_id=run_id,
+                kind=kind,
+                brief=brief,
+                now=self.core.clock(),
+            )
+            self.core._set_run_status_tx(
+                run_id, "waiting", waiting_on=HELPER_WAITING_ON + row.id
+            )
+        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self._helper_waiters[row.id] = future
+        return HelperRequestHandle(row.id, future)
+
+    async def _dispatch_helper(self, helper_id: str) -> None:
+        """What becomes of a new request (P2c Task 3): Core decides, then the
+        helper starts or the parent is told why not (helpers/start.py)."""
+        from switchboard.helpers import start as helper_start
+
+        await helper_start.dispatch(self, helper_id)
+
+    def _waiting_on(self, run_id: str) -> str | None:
+        """What a `waiting` run waits on, from its latest run.status event.
+        Invariant: every `waiting` run.status event of a helper request
+        carries `waiting_on: helper:<id>` (`request_helper` writes it), so a
+        run waiting on a question or anything else never matches one."""
+        row = self.core.conn.execute(
+            "SELECT json_extract(data_json, '$.status'),"
+            " json_extract(data_json, '$.waiting_on') FROM events"
+            " WHERE subject_type = 'run' AND subject_id = ? AND kind = 'run.status'"
+            " ORDER BY id DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        return row[1] if row is not None and row[0] == "waiting" else None
+
+    def _helper_back_tx(self, row: Any, *, restated: bool) -> bool:
+        """Inside a transaction: the parent run `waiting` on this request goes
+        `running` (a compare-and-set; False when it no longer waits on it).
+        `restated`: the restart path, recorded in kv once (False if it was)."""
+        key = HELPER_RESTATED + row.id
+        if restated and self.core.get_kv(key) is not None:
+            return False
+        run = self.core.get_run(row.parent_run_id)
+        if run.status != "waiting" or self._waiting_on(run.id) != (
+            HELPER_WAITING_ON + row.id
+        ):
+            return False
+        self.core._set_run_status_tx(run.id, "running", helper_id=row.id)
+        if restated:
+            self.core.set_kv_tx(key, self.core.now())
+        return True
+
+    async def resolve_helper(self, helper_id: str, text: str) -> bool:
+        """The request's outcome reaches its parent: the live call returns
+        `text`; with no live call (the daemon restarted) the waiting parent
+        resumes with the outcome restated, at most once ever (kv
+        `helpers.restated.<id>`). True when the parent was told now."""
+        from switchboard.helpers import store as helper_store
+        from switchboard.workflow.prompting import fence
+
+        row = helper_store.get(self.core.conn, helper_id)
+        if row is None:
+            raise KeyError(helper_id)
+        waiter = self._helper_waiters.get(helper_id)
+        live = waiter is not None and not waiter.done()
+        with self.core.tx():
+            moved = self._helper_back_tx(row, restated=not live)
+        if live:
+            assert waiter is not None
+            waiter.set_result(text)
+            return True
+        if not moved:
+            return False
+        await self._deliver(
+            self.core.get_run(row.parent_run_id),
+            f"Before an interruption you asked for a {row.kind} helper:\n"
+            f"{fence('helper_brief_untrusted', row.brief)}\n\n"
+            f"Its outcome:\n{text}\n\nContinue from there.",
+        )
+        return True
+
+    def helper_outcome(self, row: Any) -> str:
+        """The outcome of a request that ended, from its row (the restart
+        path has no live text): P2c Task 3's `decide.outcome_text`, the
+        same words the live call gets."""
+        from switchboard.helpers.decide import outcome_text
+
+        return outcome_text(row, self.config.settings.helpers)  # P2c Task 3
+
+    async def _recover_helpers(self) -> None:
+        """Restart: each parent still `waiting` on a request that has ended
+        resumes with the outcome restated (once; `resolve_helper`)."""
+        from switchboard.helpers import store as helper_store
+
+        # Ruling R4: a request never dispatched (the daemon died between the
+        # row and the dispatch) has nothing that will ever end it.
+        with self.core.tx() as conn:
+            for (helper_id,) in conn.execute(
+                "SELECT id FROM helper_requests WHERE state = 'requested'"
+            ).fetchall():
+                helper_store.set_state_tx(
+                    conn,
+                    helper_id,
+                    "refused",
+                    now=self.core.clock(),
+                    reason="interrupted",
+                )
+        # P2c Task 4: a `test` request's checks died with the daemon
+        from switchboard.helpers import start as helper_start
+
+        await helper_start.recover_tests(self)
+        # end P2c Task 4
+        # P2c Task 5 fix round 1: a helper draft of a refused request is
+        # cancelled (no orphan drafts).
+        from switchboard.helpers import proposals as helper_proposals
+
+        try:
+            await helper_proposals.cancel_orphans(self)
+        except Exception:
+            log.exception("cancelling orphan helper drafts failed")
+        # P2c Task 5: a proposal answers its parent at once, so a parent
+        # still waiting on one (the daemon died before telling it) hears it.
+        told = (*helper_store.TERMINAL_STATES, helper_store.PROPOSED)
+        marks = ",".join("?" * len(told))
+        rows = self.core.conn.execute(
+            "SELECT h.id FROM helper_requests h JOIN runs r ON r.id = h.parent_run_id"
+            f" WHERE r.status = 'waiting' AND h.state IN ({marks})"
+            " ORDER BY h.created_at, h.rowid",
+            told,
+        ).fetchall()
+        # end P2c Task 5
+        for (helper_id,) in rows:
+            row = helper_store.get(self.core.conn, helper_id)
+            assert row is not None
+            try:
+                await self.resolve_helper(helper_id, self.helper_outcome(row))
+            except Exception:
+                log.exception("restating helper %s failed", helper_id)
+
+    # end P2c Task 2
+
+    # P2c Task 3: slot lending (H6), background work, the tick.
+    def _is_helper_child(self, task: Any) -> bool:
+        """The task is a read-only helper's child task (a `review`,
+        `research` or `test` request's); an `implement` proposal's child is
+        an ordinary task (Task 5)."""
+        if task.parent_id is None:
+            return False
+        row = self.core.conn.execute(
+            "SELECT 1 FROM helper_requests WHERE child_task_id = ?"
+            " AND kind IN ('review', 'research', 'test')",
+            (task.id,),
+        ).fetchone()
+        return row is not None
+
+    def _parent_run_lent_to(self, task_id: str, launch: Any) -> tuple[str, ...]:
+        """R13: the waiting run that asked for this helper child lends its
+        account to it (it is idle while it waits). Only that parent, only for
+        its own helper's launch."""
+        if launch is None or not launch.helper:
+            return ()
+        row = self.core.conn.execute(
+            "SELECT h.parent_run_id FROM helper_requests h JOIN runs r"
+            " ON r.id = h.parent_run_id WHERE h.child_task_id = ?"
+            " AND r.status = 'waiting'",
+            (task_id,),
+        ).fetchone()
+        return (row[0],) if row and row[0] else ()
+
+    def _lent_slots(self) -> int:
+        """Run slots lent by waiting parents: a run `waiting` on its own open
+        helper request does not count toward max_concurrent_runs."""
+        row = self.core.conn.execute(
+            "SELECT COUNT(DISTINCT r.id) FROM runs r JOIN helper_requests h"
+            " ON h.parent_run_id = r.id WHERE r.status = 'waiting'"
+            " AND h.state IN ('requested', 'waiting_capacity', 'running')"
+        ).fetchone()
+        return int(row[0])
+
+    def _spawn_helper(self, coro: Any) -> None:
+        """Helper work that must not run inside a runtime callback (it closes
+        that runtime's session): on the delivery engine's task set when one
+        runs (its `settle` waits for it), else on our own."""
+        spawn = getattr(self.workflow_guard, "_spawn", None)
+        if spawn is not None:
+            spawn(coro)
+            return
+        task = asyncio.get_running_loop().create_task(coro)
+        self._helper_tasks.add(task)
+        task.add_done_callback(self._helper_tasks.discard)
+
+    async def tick_helpers(self) -> None:
+        """The daemon's tick: retry, time out (helpers/start.tick)."""
+        from switchboard.helpers import start as helper_start
+
+        await helper_start.tick(self)
+
+    # end P2c Task 3
+
     async def turn_finished(self, run_id: str, summary: str) -> None:
         if self._closed(run_id):
             return
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
+        # P2c Task 3: a helper child's turn is its result (the whole text).
+        from switchboard.helpers import start as helper_start
+
+        if helper_start.child_row(self.core, run_id) is not None:
+            self._spawn_helper(helper_start.child_finished(self, run_id, summary))
+        # end P2c Task 3
         await self._notify("run_idle", {"run_id": run_id})
         await self.pump_queue()
 
@@ -1770,6 +2169,19 @@ class RunManager:
             waiter = self._waiters.get(pending.id)
             if waiter is not None and not waiter.done():
                 waiter.cancel()
+        # P2c Task 3: a helper child's failure ends its request (the parent
+        # continues); the operator gets no failure question for it.
+        from switchboard.helpers import start as helper_start
+
+        if helper_start.child_row(self.core, run_id) is not None:
+            self._spawn_helper(helper_start.child_failed(self, run_id, error_kind))
+            return
+        # Fix round 1: a failed parent ends its open requests too.
+        if helper_start.open_requests_of(self.core, run_id):
+            self._spawn_helper(
+                helper_start.end_parent_requests(self, run_id, "parent_failed")
+            )
+        # end P2c Task 3
         body: dict[str, Any] = {
             "error_kind": error_kind,
             "detail": detail[:2000],
@@ -2893,6 +3305,15 @@ class RunManager:
             stopped_data["reason"] = reason
         await self._notify("run_stopped", stopped_data)
         # end M4 Task 8
+        # P2c Task 3: a stopped parent ends its helpers; a helper child
+        # stopped by anyone else fails its request.
+        from switchboard.helpers import start as helper_start
+
+        try:
+            await helper_start.after_stop(self, run_id)
+        except Exception:
+            log.exception("ending the helpers of run %s failed", run_id)
+        # end P2c Task 3
         return stopped
 
     async def close_task(

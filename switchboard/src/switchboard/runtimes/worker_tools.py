@@ -77,11 +77,23 @@ def _handler(ask: Ask) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
     return handler
 
 
-def build_worker_server(ask: Ask) -> McpSdkServerConfig:
-    """The in-process server with exactly one tool, `ask_orchestrator`."""
-    return create_sdk_mcp_server(
-        SERVER, tools=[tool(TOOL, DESCRIPTION, INPUT_SCHEMA)(_handler(ask))]
-    )
+def build_worker_server(
+    ask: Ask | None,
+    request: "Request | None" = None,  # P2c Task 2
+) -> McpSdkServerConfig:
+    """The in-process server: `ask_orchestrator` when `ask` is given and
+    (P2c Task 2) `request_agent` when `request` is; at least one."""
+    tools = []
+    if ask is not None:
+        tools.append(tool(TOOL, DESCRIPTION, INPUT_SCHEMA)(_handler(ask)))
+    # P2c Task 2
+    if request is not None:
+        helper = tool(HELPER_TOOL, HELPER_DESCRIPTION, HELPER_SCHEMA)
+        tools.append(helper(_helper_handler(request)))
+    if not tools:
+        raise ValueError("the worker server needs at least one tool")
+    # end P2c Task 2
+    return create_sdk_mcp_server(SERVER, tools=tools)
 
 
 def codex_dynamic_tool() -> dict[str, Any]:
@@ -92,3 +104,74 @@ def codex_dynamic_tool() -> dict[str, Any]:
         "description": DESCRIPTION,
         "inputSchema": INPUT_SCHEMA,
     }
+
+
+# P2c Task 2: `request_agent`, a worker asks Core for a helper agent. Core
+# decides (kind allowlist, depth 1, caps, budget: core/runs.RunManager), never
+# the orchestrator; the tool only carries the call. Served from the same
+# server (Claude) and as a Codex dynamic tool twin.
+HELPER_TOOL = "request_agent"
+HELPER_TOOL_ID = f"mcp__{SERVER}__{HELPER_TOOL}"
+HELPER_KINDS = ("review", "research", "test", "implement")
+HELPER_BRIEF_MAX = 4000
+HELPER_DESCRIPTION = (
+    "Ask Switchboard for a helper: review (a second read of your committed work), "
+    "research (read-only investigation of the repository), test (run the "
+    "repository's checks on your latest commit), implement (propose a separate "
+    "task to the operator). Commit your work first: helpers see your latest "
+    "commit only. Returns the helper's result as data."
+)
+HELPER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "kind": {"type": "string", "enum": list(HELPER_KINDS)},
+        "brief": {"type": "string", "minLength": 1, "maxLength": HELPER_BRIEF_MAX},
+    },
+    "required": ["kind", "brief"],
+    "additionalProperties": False,
+}
+# (kind, brief) -> the text the worker is told.
+Request = Callable[[str, str], Awaitable[str]]
+
+
+def helper_body(args: Any) -> tuple[str, str]:
+    """(kind, brief) of a `request_agent` call; ValueError on anything else."""
+    if not isinstance(args, dict) or set(args) != {"kind", "brief"}:
+        raise ValueError("arguments must be an object with exactly kind and brief")
+    kind, brief = args["kind"], args["brief"]
+    if kind not in HELPER_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(HELPER_KINDS)}")
+    if not isinstance(brief, str) or not brief.strip():
+        raise ValueError("brief must be 1..4000 characters")
+    if len(brief) > HELPER_BRIEF_MAX:
+        raise ValueError("brief must be 1..4000 characters")
+    return kind, brief.strip()
+
+
+def _helper_handler(
+    request: Request,
+) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
+    async def handler(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            kind, brief = helper_body(args)
+        except ValueError as exc:
+            return {
+                "content": [{"type": "text", "text": f"invalid request: {exc}"}],
+                "is_error": True,
+            }
+        return {"content": [{"type": "text", "text": await request(kind, brief)}]}
+
+    return handler
+
+
+def codex_helper_tool() -> dict[str, Any]:
+    """The Codex `DynamicToolSpec` of `request_agent`."""
+    return {
+        "type": "function",
+        "name": HELPER_TOOL,
+        "description": HELPER_DESCRIPTION,
+        "inputSchema": HELPER_SCHEMA,
+    }
+
+
+# end P2c Task 2

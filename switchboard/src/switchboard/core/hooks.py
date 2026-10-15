@@ -332,7 +332,7 @@ class WorkspaceHookRunner:
         t0 = self.monotonic()
         # The validation preflight: the sandbox proves it works (server: the
         # wrapper's `hook` mode running /bin/true; an older wrapper refuses).
-        reason = await validation._preflight(
+        reason = await validation.preflight(
             runner, workspace, spec, self.log_dir, hr_id
         )
         ran: validation.Ran | None = None

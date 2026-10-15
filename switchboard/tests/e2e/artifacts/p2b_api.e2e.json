@@ -1,0 +1,271 @@
+{
+  "worlds": {
+    "deliver": [
+      {
+        "detail": {
+          "fix": "paste an issue like owner/repo#12 or its github.com issue URL",
+          "message": "not a GitHub issue reference; fix: paste an issue like owner/repo#12 or its github.com issue URL",
+          "reason": "not a GitHub issue reference"
+        },
+        "step": "1 refused nope"
+      },
+      {
+        "detail": {
+          "fix": "set `github_issues: true` on the repo",
+          "message": "other/repo is not a repo Switchboard takes GitHub issues from; fix: set `github_issues: true` on the repo",
+          "reason": "other/repo is not a repo Switchboard takes GitHub issues from"
+        },
+        "step": "1 refused other/repo#4"
+      },
+      {
+        "detail": {
+          "fix": "paste an issue like owner/repo#12 or its github.com issue URL",
+          "message": "not a GitHub issue reference; fix: paste an issue like owner/repo#12 or its github.com issue URL",
+          "reason": "not a GitHub issue reference"
+        },
+        "step": "1 refused app#0"
+      },
+      {
+        "again": "octo/app#9 was already delivered as task t1",
+        "step": "2 a pick: one task; the same pick again 409"
+      }
+    ],
+    "guards_and_off": [
+      {
+        "status": {
+          "backoff_until": null,
+          "failures": 0,
+          "fix": "set github_issues.enabled: true in switchboard.yaml and restart the daemon",
+          "last_error": null,
+          "last_ok_at": null,
+          "last_poll_at": null,
+          "lines": [],
+          "max_open": 0,
+          "needs_confirmation": 0,
+          "next_poll_at": null,
+          "on": false,
+          "open": 0,
+          "operator_login": null,
+          "paused": false,
+          "problem": "GitHub issues are off (github_issues.enabled is not set)",
+          "repo_errors": {},
+          "repos": [],
+          "waiting": 0
+        },
+        "step": "1 off: status says so with the fix"
+      },
+      {
+        "step": "2 off: every other route is a 409"
+      },
+      {
+        "step": "3 a cross-site page is refused on a read and a write"
+      }
+    ],
+    "no_secret_or_issue_text": [
+      {
+        "status": {
+          "backoff_until": null,
+          "failures": 0,
+          "fix": null,
+          "last_error": null,
+          "last_ok_at": "2026-10-05T09:00:00+00:00",
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "lines": [
+            {
+              "detail": "2026-10-05T09:00:00+00:00 (last ok: 2026-10-05T09:00:00+00:00)",
+              "level": "ok",
+              "name": "github issues last poll"
+            },
+            {
+              "detail": "none",
+              "level": "ok",
+              "name": "github issues backoff"
+            },
+            {
+              "detail": "no",
+              "level": "ok",
+              "name": "github issues paused"
+            },
+            {
+              "detail": "0",
+              "level": "ok",
+              "name": "github issues failed ops"
+            }
+          ],
+          "max_open": 3,
+          "needs_confirmation": 0,
+          "next_poll_at": "2026-10-05T09:01:00+00:00",
+          "on": true,
+          "open": 1,
+          "operator_login": "octo-op",
+          "paused": false,
+          "problem": null,
+          "repo_errors": {},
+          "repos": [
+            "app"
+          ],
+          "waiting": 0
+        },
+        "step": "1 status"
+      },
+      {
+        "issues": [
+          {
+            "agent_title": "GitHub issue octo/app#1",
+            "changed_at": null,
+            "changes": [],
+            "detached": null,
+            "first_seen_at": "2026-10-05T09:00:00+00:00",
+            "fix": null,
+            "intake": "admitted",
+            "node_id": "I_octo_app_1",
+            "number": 1,
+            "pr_url": null,
+            "reason": null,
+            "ref": "octo/app#1",
+            "repo": "app",
+            "slug": "octo/app",
+            "state": "open",
+            "task_id": "t1",
+            "title": "Refuse queueing a locked task",
+            "url": "https://github.com/octo/app/issues/1",
+            "workflow_status": "active"
+          }
+        ],
+        "step": "2 issues: only the allowed fields"
+      },
+      {
+        "bad": 422,
+        "refused": [],
+        "step": "3 the intake filter"
+      },
+      {
+        "responses": 5,
+        "step": "4 no canary in any response"
+      }
+    ],
+    "poll": [
+      {
+        "status": {
+          "backoff_until": null,
+          "failures": 0,
+          "fix": null,
+          "last_error": null,
+          "last_ok_at": "2026-10-05T09:00:00+00:00",
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "lines": [
+            {
+              "detail": "2026-10-05T09:00:00+00:00 (last ok: 2026-10-05T09:00:00+00:00)",
+              "level": "ok",
+              "name": "github issues last poll"
+            },
+            {
+              "detail": "none",
+              "level": "ok",
+              "name": "github issues backoff"
+            },
+            {
+              "detail": "no",
+              "level": "ok",
+              "name": "github issues paused"
+            },
+            {
+              "detail": "0",
+              "level": "ok",
+              "name": "github issues failed ops"
+            }
+          ],
+          "max_open": 3,
+          "needs_confirmation": 0,
+          "next_poll_at": "2026-10-05T09:01:00+00:00",
+          "on": true,
+          "open": 1,
+          "operator_login": "octo-op",
+          "paused": false,
+          "problem": null,
+          "repo_errors": {},
+          "repos": [
+            "app"
+          ],
+          "waiting": 0
+        },
+        "step": "1 Poll now: the issue is read"
+      },
+      {
+        "detail": "a GitHub issues poll is running; try again shortly",
+        "step": "2 a poll running: 409"
+      }
+    ],
+    "retry_and_task_detail": [
+      {
+        "block": {
+          "changed_at": null,
+          "changes": [],
+          "detached": null,
+          "intake": "started",
+          "ops": [
+            {
+              "adopted": false,
+              "attempts": 6,
+              "error": "gave up after 6 attempts: outcome unknown (failed)",
+              "id": "go1",
+              "kind": "comment",
+              "milestone": "plan_approved",
+              "next_attempt_at": null,
+              "state": "failed",
+              "updated_at": "2026-10-05T09:47:00+00:00"
+            }
+          ],
+          "ref": "octo/app#7",
+          "url": "https://github.com/octo/app/issues/7"
+        },
+        "step": "1 task detail: the failed op, no request or receipt"
+      },
+      {
+        "again": "GitHub issue op go1 is uncertain; only a failed op is retried",
+        "retried": {
+          "adopted": false,
+          "attempts": 0,
+          "error": null,
+          "id": "go1",
+          "kind": "comment",
+          "milestone": "plan_approved",
+          "next_attempt_at": null,
+          "state": "uncertain",
+          "updated_at": "2026-10-05T09:47:00+00:00"
+        },
+        "step": "2 retry: uncertain, not sent blind; a second retry 409"
+      },
+      {
+        "ops": [
+          [
+            "plan_approved",
+            "succeeded",
+            1,
+            null,
+            false
+          ]
+        ],
+        "step": "3 the next pass reconciles and sends once"
+      },
+      {
+        "status": "delivered",
+        "step": "4 a delivered issue shows its workflow and PR"
+      }
+    ],
+    "start": [
+      {
+        "detail": "2 GitHub issue deliveries are open",
+        "step": "1 no free slot: 409"
+      },
+      {
+        "step": "2 wrong state 409, unknown row 404"
+      },
+      {
+        "again": "octo/app#2 is not waiting for confirmation (admitted)",
+        "step": "3 Start after the slot frees: one task, a second Start 409",
+        "title": "Issue 2"
+      }
+    ]
+  }
+}

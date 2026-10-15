@@ -971,6 +971,44 @@ def other_linear_refs(
 # end M4L wave-1 fixes (7a)
 
 
+# P2b Task 5: GitHub closes an issue named after a closing word in a commit
+# message that reaches the default branch (any delivery, not only issue ones).
+_CLOSING = re.compile(
+    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(?::\s*|\s*)"
+    r"((?:[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})?#[0-9]{1,7}"
+    r"|gh-[0-9]{1,7}"
+    r"|https?://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}/issues/[0-9]{1,7})"
+    r"(?![0-9A-Za-z])"
+)
+_CLOSING_URL = re.compile(r"(?i)github\.com/([^/]+/[^/]+)/issues/([0-9]+)")
+
+
+def commit_count(repo: RepoConfig, base: str, head: str) -> int:
+    """How many commits base..head holds (pinned local read)."""
+    return int(_read(repo, "rev-list", "--count", f"{_sha(base)}..{_sha(head)}"))
+
+
+def github_closes(text: str, *, slug: str | None) -> list[str]:
+    """Every issue `text` closes, as `slug#n` (a bare `#n` or `GH-n` takes
+    `slug`; with no slug it stays `#n`). Sorted, unique. The delivery's own
+    issue counts too (R9): only Switchboard's PR-body line may close it."""
+    found: set[str] = set()
+    for m in _CLOSING.finditer(text):
+        ref = m.group(1)
+        if (u := _CLOSING_URL.search(ref)) is not None:
+            repo, number = u.group(1), u.group(2)
+        elif ref.lower().startswith("gh-"):
+            repo, number = slug or "", ref[3:]
+        else:
+            repo, _, number = ref.partition("#")
+            repo = repo or slug or ""
+        found.add(f"{repo}#{int(number)}")
+    return sorted(found)
+
+
+# end P2b Task 5
+
+
 def delta_files(repo: RepoConfig, prev_sha: str, new_sha: str) -> list[str]:
     out = _read(
         repo,

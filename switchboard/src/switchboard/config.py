@@ -700,9 +700,21 @@ class RepoConfig(BaseModel):
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
     concurrency: Literal["parallel", "serial"] = "parallel"
     # end P1 Task 3
+    # P2b Task 1: poll this repo's GitHub issues (needs `github`).
+    github_issues: bool = False
+    # end P2b Task 1
     # P3 Task 2: `switchboard eval harvest` (None: the repo cannot be harvested)
     eval_harvest: EvalHarvestConfig | None = None
     # end P3 Task 2
+
+    # P2b Task 1
+    @model_validator(mode="after")
+    def _github_issues_needs_slug(self) -> Self:
+        if self.github_issues and self.github is None:
+            raise ValueError("github_issues: true needs github (owner/name)")
+        return self
+
+    # end P2b Task 1
 
     @field_validator("github")
     @classmethod
@@ -871,6 +883,91 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# P2b Task 1: GitHub issues intake (sb/github_issues).
+class GitHubIssuesSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    label: str = "switchboard"
+    operator_login: str | None = None
+    poll_seconds: int = Field(default=60, ge=15, le=3600)
+    auto_start: bool = True
+    require_own_label: bool = True
+    max_open: int = Field(default=3, ge=1, le=20)
+    max_comments: int = Field(default=30, ge=0, le=100)
+    comments_from: Literal["collaborators", "all"] = "collaborators"
+    write_back: bool = True
+    close_via_pr: bool = True
+    body_cap_chars: int = Field(default=20000, ge=200)
+    comment_cap_chars: int = Field(default=4000, ge=200)
+    brief_cap_chars: int = Field(default=30000, ge=200)
+    # P2b Final (ruling R28): the dashboard link in a public issue comment is
+    # opt-in, so the operator's private hostname is not published.
+    comment_dashboard_link: bool = False
+    # end P2b Final
+
+
+# end P2b Task 1
+# P2c Task 1: helper agents (sb/helpers). All defaults per the Phase 2c plan.
+class HelperSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_per_task: int = Field(default=3, ge=0, le=10)
+    max_open_per_task: int = Field(default=1, ge=1, le=3)
+    timeout_minutes: int = Field(default=30, ge=5, le=240)
+    wait_minutes: int = Field(default=10, ge=1, le=60)
+    result_cap_chars: int = Field(default=8000, ge=1000, le=30000)
+    brief_cap_chars: int = Field(default=4000, ge=200, le=20000)
+
+
+# end P2c Task 1
+
+
+# P5a Task 1: self-improvement on spare quota (sb/improve).
+class ImproveSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_usd_per_week: float = Field(default=5.0, ge=0, le=100)
+    miner_every_days: int = Field(default=7, ge=1)
+    scout_every_days: int = Field(default=7, ge=1)
+    ux_every_days: int = Field(default=30, ge=1)
+    label_model: str = "claude-haiku-5-5"
+    ux_model: str = "claude-sonnet-5-5"
+    transcript_days: int = Field(default=14, ge=1, le=90)
+    bucket_max_line: int = Field(default=500, ge=1)
+    scout_max_minutes: int = Field(default=30, ge=1)  # P5a Task 5
+    # P5a final (ruling R16): Scout's model and effort, whatever its persona
+    # says (never the maximum effort), and its runs carry an SDK hard budget.
+    scout_model: str = Field(default="claude-sonnet-5-5", min_length=1)
+    scout_effort: Literal["low", "medium", "high"] = "medium"
+    # end P5a final
+    # P5a Task 6: the pages the UX reviewer screenshots, as routes; `{task}`
+    # is the demo world's task. New pages are added here, not in code.
+    ux_routes: list[str] = Field(
+        # P5a final: the 2e navigation (Home, Tasks, Chat, Settings; Improve
+        # is a Settings group).
+        default_factory=lambda: [
+            "/",
+            "/tasks",
+            "/chat",
+            "/tasks/{task}",
+            "/settings",
+            "/settings/improve",
+        ],
+        min_length=1,
+    )
+    # end P5a Task 6
+    # P5a Task 7: the repo alias a started finding is delivered on.
+    # P5a final: None = the first configured repo (as the bucket list).
+    repo: str | None = None
+    # end P5a Task 7
+
+
+# end P5a Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -881,6 +978,11 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    # P2b Task 1
+    github_issues: GitHubIssuesSettings = Field(default_factory=GitHubIssuesSettings)
+    # end P2b Task 1
+    helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
+    improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1101,6 +1203,18 @@ class Settings(BaseModel):
         if self.worker_user and self.worker_cli is None:
             raise ValueError("worker_cli is required when worker_user is set")
         return self
+
+    # P2b Task 1
+    @model_validator(mode="after")
+    def _github_issues_needs_gh(self) -> Self:
+        if self.github_issues.enabled and self.gh_config_dir is None:
+            raise ValueError(
+                "github_issues.enabled needs gh_config_dir "
+                "(set gh_config_dir (switchboard github login))"
+            )
+        return self
+
+    # end P2b Task 1
 
     # M5 Task 2 (spec S5): the graph saves file lives in the state dir (0700,
     # denied to sandboxed commands), never where an agent could write it.

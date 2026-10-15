@@ -16,6 +16,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -23,7 +24,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -48,6 +54,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -55,7 +62,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -79,6 +91,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -90,7 +103,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -119,6 +137,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -130,7 +149,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -150,6 +174,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -162,7 +187,11 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -187,6 +216,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -199,7 +229,11 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -281,6 +315,23 @@
             "repo": "platform",
             "role": "validation",
             "runtime": "check",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_starts_findings"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "web_pages"
+              ]
+            },
+            "repo": "platform",
+            "role": "scout",
+            "runtime": "claude",
             "violates": false
           },
           {
@@ -343,6 +394,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -350,7 +402,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -371,6 +428,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -378,7 +436,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -402,6 +465,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -413,7 +477,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -438,6 +507,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -449,7 +519,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -469,6 +544,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -481,7 +557,11 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -502,6 +582,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -514,7 +595,11 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -592,6 +677,23 @@
             "repo": "platform",
             "role": "validation",
             "runtime": "check",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_starts_findings"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "web_pages"
+              ]
+            },
+            "repo": "platform",
+            "role": "scout",
+            "runtime": "claude",
             "violates": false
           },
           {
@@ -758,6 +860,24 @@
             "policy_hook": true,
             "sandbox_domains": []
           },
+          "scout/claude": {
+            "capability": "read_only",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
           "stack_reviewer/claude": {
             "capability": "read_only",
             "codex_web_search": null,
@@ -814,6 +934,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -821,7 +942,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -842,6 +968,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "previous_plan",
@@ -849,7 +976,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -873,6 +1005,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -884,7 +1017,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -909,6 +1047,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -920,7 +1059,12 @@
                 "task_body",
                 "routine_answer",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted",
+                "helper_result_untrusted"
               ]
             },
             "repo": "platform",
@@ -940,6 +1084,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -952,7 +1097,11 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -973,6 +1122,7 @@
               ],
               "untrusted_input": [
                 "brief",
+                "brief_pr_review_untrusted",
                 "brief_linear_issue_untrusted",
                 "brief_untrusted",
                 "plan",
@@ -985,7 +1135,11 @@
                 "problems",
                 "task_body",
                 "repo",
-                "repo_instructions_untrusted"
+                "repo_instructions_untrusted",
+                "brief_helper_untrusted",
+                "brief_github_issue_untrusted",
+                "pr_review_untrusted",
+                "helper_brief_untrusted"
               ]
             },
             "repo": "platform",
@@ -1063,6 +1217,23 @@
             "repo": "platform",
             "role": "validation",
             "runtime": "check",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_starts_findings"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "web_pages"
+              ]
+            },
+            "repo": "platform",
+            "role": "scout",
+            "runtime": "claude",
             "violates": false
           },
           {
@@ -1144,6 +1315,9 @@
                 "host:github.com"
               ],
               "reviewer/codex": [
+                "host:github.com"
+              ],
+              "scout/claude": [
                 "host:github.com"
               ],
               "stack_reviewer/claude": [

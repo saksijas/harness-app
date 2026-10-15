@@ -443,3 +443,27 @@ test("a failed refetch keeps the task on screen under an error notice with Retry
   expect(screen.getByRole("heading", { level: 1, name: "Fix the README" })).toBeInTheDocument();
   expect(screen.getByRole("list", { name: "Runs" })).toBeInTheDocument();
 });
+
+// P2c Task 7: helpers under the parent; a child names its parent
+test("a parent lists its helpers and a child says whose helper it is", async () => {
+  mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({
+        ...detail,
+        helpers: [
+          {
+            id: "h_aaaaaaaaaaaa", kind: "review", state: "done", reason: null, child_task_id: "t_9",
+            child_title: "Helper review for Fix the README", seen_sha7: "abc1234", created_at: "2026-10-01T12:00:00+00:00",
+          },
+        ],
+      }),
+    "GET /api/tasks/t_9": () =>
+      json({ ...task({ id: "t_9", title: "Helper review for Fix the README", parent_id: "t_1", status: "done" }), runs: [], events: [], helper_of: { parent_id: "t_1", parent_title: "Fix the README", kind: "review" } }),
+  });
+  const first = renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  const card = await screen.findByTestId("helpers");
+  expect(within(card).getByRole("link", { name: "Open review helper" })).toHaveAttribute("href", "/tasks/t_9");
+  first.unmount();
+  renderPage(<TaskDetail />, { path: "/tasks/t_9", route: "/tasks/:taskId" });
+  expect(await screen.findByTestId("helper-of")).toHaveTextContent("Review helper of Fix the README");
+});

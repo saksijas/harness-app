@@ -984,6 +984,45 @@ def add_detached(
 # end M4 Task 4
 
 
+# P2c Task 3: a helper's checkout. The head is read from the main repo's ref
+# store (pinned, no global config), never through the parent's worktree; the
+# checkout is detached at that SHA, so the helper has no branch to commit to
+# or push.
+_HELPER_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+
+
+def branch_head(repo: RepoConfig, branch: str) -> str | None:
+    """The commit `refs/heads/<branch>` points at, or None (no such branch,
+    an unsafe name, or git refused). Blocking."""
+    if not _HELPER_BRANCH.fullmatch(branch) or ".." in branch:
+        return None
+    try:
+        out = _quiet(repo, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}")
+    except WorktreeError:
+        return None
+    return out if _HEX40.fullmatch(out) else None
+
+
+def helper_checkout(
+    repo: RepoConfig,
+    root: Path,
+    task_id: str,
+    sha: str,
+    *,
+    git_config: str | None = None,
+) -> Path:
+    """The helper child task's detached, read-only checkout of `sha` at
+    `<root>/<repo>/<task_id>` (where its task's worktree would be, so closing
+    the task removes it). A path that exists is refused (add_detached).
+    Blocking."""
+    if not _TASK_ID.fullmatch(task_id):
+        raise WorktreeError(f"bad task id {task_id!r}")
+    return add_detached(repo, root / repo.alias / task_id, sha, git_config=git_config)
+
+
+# end P2c Task 3
+
+
 # M4S Task 13
 # The laptop .git/config guard (M4S spec §8, S16). On a laptop (no
 # worker_user) a worker may be able to write the repo's .git/config (a Codex

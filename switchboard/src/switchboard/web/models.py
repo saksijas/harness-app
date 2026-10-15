@@ -234,6 +234,21 @@ class TaskDetailOut(TaskOut):
         default=None, exclude_if=lambda v: v is None
     )
     # end P2 Task 4
+    # P2b Task 9: the GitHub issue of a GitHub delivery. Left out of the JSON
+    # when None, like `linear`. (Not the task's own `github_issue` label.)
+    github_issue: "GitHubIssueLinkOut | None" = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    # end P2b Task 9
+    # P2c Task 7: this task's helper requests, and whose helper this task is
+    # (both left out of the JSON when empty, so other tasks keep their shape).
+    helpers: "list[HelperOut]" = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    helper_of: "HelperOfOut | None" = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    # end P2c Task 7
 
 
 class RunDetailOut(RunOut):
@@ -426,6 +441,9 @@ class PersonaOut(BaseModel):
     preferred_accounts: list[str]
     archived: bool
     preset: bool
+    # P5a final: Scout, started by Core on spare quota (Improve) only: never a
+    # task's or a delivery's persona choice in the dashboard.
+    improve_only: bool = False
     created_at: str
     updated_at: str
     available: bool
@@ -895,6 +913,34 @@ class LinearLinkOut(BaseModel):
     ops: list[LinearOpOut]
 
 
+# P2b Task 9
+class GitHubIssueOpOut(BaseModel):
+    """A comment op; never its request or receipt."""
+
+    id: str
+    kind: str
+    milestone: str
+    state: str
+    attempts: int
+    next_attempt_at: str | None
+    error: str | None
+    adopted: bool
+    updated_at: str
+
+
+class GitHubIssueLinkOut(BaseModel):
+    ref: str  # owner/repo#N
+    intake: str
+    url: str
+    changed_at: str | None
+    changes: list[str]
+    detached: str | None
+    ops: list[GitHubIssueOpOut]
+
+
+# end P2b Task 9
+
+
 class LinearDeliverIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issue: str = Field(min_length=1, max_length=300)
@@ -1067,6 +1113,43 @@ class ExecutorStatusOut(BaseModel):
     saves_bytes: int | None = None
 
 
+# P2c Task 7
+class HelperOut(BaseModel):
+    """One helper request. Never the brief or the result: both are text an
+    agent wrote (`HelperTextOut`, fetched on request, shown as plain text)."""
+
+    id: str
+    kind: Literal["review", "research", "test", "implement"]
+    state: str
+    reason: str | None
+    child_task_id: str | None
+    child_title: str | None
+    seen_sha7: str | None
+    created_at: str
+
+
+class HelperOfOut(BaseModel):
+    parent_id: str
+    parent_title: str
+    kind: Literal["review", "research", "test", "implement"]
+
+
+class HelperTextOut(BaseModel):
+    """Untrusted: the parent's brief and the helper's result (capped)."""
+
+    id: str
+    brief: str
+    result: str | None
+
+
+class HelperActedOut(BaseModel):
+    note: str
+    state: str
+
+
+# end P2c Task 7
+
+
 DeliveryOut.model_rebuild()
 # end M5 Task 9
 
@@ -1091,6 +1174,7 @@ class InboxItemOut(BaseModel):
         "stack_review",
         "finished",
         "paused",
+        "proposal",  # P2c Task 7
     ]
     section: Literal["needs_you", "ready", "heads_up"]
     title: str

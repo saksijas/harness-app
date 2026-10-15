@@ -72,6 +72,14 @@ class RunSpec:
     # with `delivery.codex_routine_tool` on (plan review I7; RunManager._spec).
     routine_tool: bool = False
     # end M4 Task 13a
+    # P2c Task 2: the `request_agent` worker tool on the same server (Claude)
+    # or as a Codex dynamic tool: plan and build step runs and plain task runs
+    # of a task with no parent, while `helpers.enabled` (RunManager._spec).
+    helper_tool: bool = False
+    # end P2c Task 2
+    # P2c Task 3 fix round 1 (ruling R5): the run is a helper child: the
+    # policy denies every write and every command that may write.
+    helper: bool = False
     # M4S Task 5: the Claude tool profile from the persona snapshot
     # (runtimes/tool_profiles); () = the capability's profile.
     tools: tuple[str, ...] = ()
@@ -89,6 +97,11 @@ class RunSpec:
     # session flags, unless allow_mcp and the server is pinned.
     mcp_pins: Any = None
     # end M4S Task 12
+    # P5a final (ruling R16): the SDK's hard spend limit for this session
+    # (`ClaudeAgentOptions.max_budget_usd`); None = no limit. Only Scout's
+    # runs carry one: what is left of its weekly budget.
+    max_budget_usd: float | None = None
+    # end P5a final
 
 
 # M4S Task 11
@@ -145,6 +158,12 @@ class RuntimeCallbacks(Protocol):
     ) -> None: ...
 
     # end M4 Task 13a
+
+    # P2c Task 2: a `request_agent` call; the text the worker is told (Core
+    # decides; the call blocks while the run is `waiting` on the helper).
+    async def request_agent(self, run_id: str, kind: str, brief: str) -> str: ...
+
+    # end P2c Task 2
     # M4R Task 1: tool open/close and usage (spec §2.3). Both never raise.
     # `tool_use` stays as it is (M4's timeline); `tool_state` carries the
     # runtime's own tool id (Claude ToolUseBlock.id, Codex item id), and a

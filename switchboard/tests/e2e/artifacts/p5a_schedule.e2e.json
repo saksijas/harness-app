@@ -1,0 +1,92 @@
+{
+  "worlds": {
+    "bucket": [
+      {
+        "items": 2,
+        "step": "5 bucket list: on change, and every ten minutes"
+      }
+    ],
+    "due_only": [
+      {
+        "mined": 2,
+        "step": "1 the miner runs when its 7 days are due"
+      },
+      {
+        "axe": [
+          "Text needs more contrast (/inbox)"
+        ],
+        "captures": 3,
+        "judged": 2,
+        "step": "2 ux: code first, model in the next window, then monthly"
+      }
+    ],
+    "no_account": [
+      {
+        "spend": 0,
+        "step": "6 a lost account writes nothing"
+      }
+    ],
+    "overlap": [
+      {
+        "captures": 1,
+        "step": "8 a job in flight is not started a second time"
+      }
+    ],
+    "recovery": [
+      {
+        "states": {
+          "dismissed": "dismissed",
+          "new": "new",
+          "started": "started",
+          "starting": "new"
+        },
+        "step": "4 only starting findings are reset at boot"
+      }
+    ],
+    "recovery_by_delivery": [
+      {
+        "states": {
+          "dead": "new",
+          "delivered": "done",
+          "live": "started",
+          "none": "new"
+        },
+        "step": "4b starting follows its delivery at boot"
+      }
+    ],
+    "scout_gate": [
+      {
+        "step": "7 a Scout start that crosses the cap with its estimate waits"
+      }
+    ],
+    "scout_tick": [
+      {
+        "findings": 1,
+        "runs": 2,
+        "step": "3 the scout job collects on every tick, past its time too"
+      }
+    ],
+    "spare_and_cap": [
+      {
+        "findings": 5,
+        "last": "skipped: no spare quota",
+        "model_calls": 0,
+        "step": "1 closed window: mined, no model call"
+      },
+      {
+        "last": "skipped: delivery waiting",
+        "step": "2 a delivery waits: no model call"
+      },
+      {
+        "ok": false,
+        "step": "3 recorded and live Scout spend reach the cap",
+        "why": "weekly cap"
+      },
+      {
+        "model_calls": 1,
+        "spend": 1,
+        "step": "4 the skipped step ran in the next window, once"
+      }
+    ]
+  }
+}

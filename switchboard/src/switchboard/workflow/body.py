@@ -25,6 +25,7 @@ Only text Switchboard writes renders as Markdown.
 import html
 import re
 from dataclasses import dataclass, field
+from typing import Any, Literal
 
 MAX_BODY = 60_000
 FIELD_CAPS = {"summary": 4000, "subject": 200, "note": 1000, "packet": 1000}
@@ -170,6 +171,10 @@ class BodyInputs:
     # M4L final fixes (7, 12): a Linear delivery's team keys (configured
     # ones plus its own); empty for every other delivery.
     linear_keys: tuple[str, ...] = ()
+    # P2b Task 5: a GitHub-issue delivery's own closing line, Switchboard's
+    # words (`Closes` only for approved work), written first and raw.
+    closes: tuple[Literal["Closes", "Refs"], int] | None = None
+    # end P2b Task 5
 
 
 def neutralise(
@@ -230,6 +235,15 @@ def _fenced(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     longest = max((len(m) for m in _BACKTICKS.findall(body)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}text\n{body}\n{fence}"
+
+
+# P2b Task 1
+def fenced(text: str, cap: int, **kw: Any) -> str:
+    """Public wrapper of `_fenced` (GitHub issue write-back comments)."""
+    return _fenced(text, cap, **kw)
+
+
+# end P2b Task 1
 
 
 def _cell(text: str) -> str:
@@ -441,6 +455,11 @@ def _cut(text: str, room: int) -> str:
 
 def render(i: BodyInputs) -> str:
     parts: list[str] = []
+    # P2b Task 5
+    if i.closes is not None:
+        word, number = i.closes
+        parts.append(f"{word} #{number}")
+    # end P2b Task 5
     if i.not_approved is not None:
         parts.append(_not_approved(i.not_approved, i.head_sha, i.linear_keys))
     parts.append(

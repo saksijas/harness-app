@@ -19,7 +19,7 @@ import { executorStatus } from "../../test/m5Fixtures";
 import { json, mockApi, mockMatchMedia, renderPage } from "../../test/utils";
 import { SETTINGS_PAGES } from "./SettingsLayout";
 
-const ORDER = ["General", "Repositories", "Agents", "Accounts", "Connections", "Advanced"];
+const ORDER = ["General", "Repositories", "Agents", "Accounts", "Connections", "Improve", "Advanced"]; // P5a Task 8: Improve
 
 function api() {
   mockApi({
@@ -46,7 +46,7 @@ function renderApp(route: string) {
   return renderPage(<App />, { path: route, route: "/*" });
 }
 
-test("the groups are the six, in order", () => {
+test("the groups are in order (the six and Improve)", () => {
   expect(SETTINGS_PAGES.map((p) => p.label)).toEqual(ORDER);
 });
 
@@ -98,10 +98,11 @@ test("an unknown settings page says Not found. inside the layout", async () => {
 
 const CARDS: Record<string, string[]> = {
   general: ["Account", "Appearance", "Notifications"],
-  connections: ["GitHub", "Linear"],
+  connections: ["GitHub", "Linear", "GitHub issues"],
   repositories: ["Configured repositories", "Permission presets", "Permission grants"],
   agents: ["Personas"],
   accounts: ["Accounts"],
+  improve: ["Your bucket list", "Ideas found", "Paste ideas", "This week"], // P5a Task 8
   advanced: ["Workflow engine"],
 };
 

@@ -373,6 +373,8 @@ runpy.run_path({server!r}, run_name="__main__")
 class World:
     """One daemon's world on disk (see the module docstring)."""
 
+    improve_enabled = False  # P5a Task 9: ImproveWorld turns it on
+
     def __init__(
         self,
         tmp_path: Path,
@@ -518,6 +520,10 @@ class World:
             "telegram_chat_id": CHAT,
             "web_base_url": BASE_URL,
             "orchestrator_enabled": orchestrator,
+            # P5a Task 9: no improvement job (a real browser capture, model
+            # calls) runs in a world that is not about them.
+            "improve": {"enabled": self.improve_enabled},
+            # end P5a Task 9
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),

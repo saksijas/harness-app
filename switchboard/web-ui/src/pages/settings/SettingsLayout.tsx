@@ -11,6 +11,7 @@ export const SETTINGS_PAGES: { slug: string; label: string; icon: IconName; hint
   { slug: "agents", label: "Agents", icon: "agents", hint: "Personas" },
   { slug: "accounts", label: "Accounts", icon: "hand", hint: "Capacity and health" },
   { slug: "connections", label: "Connections", icon: "web", hint: "GitHub and Linear" },
+  { slug: "improve", label: "Improve", icon: "helper", hint: "Ideas and your bucket list" }, // P5a Task 8
   { slug: "advanced", label: "Advanced", icon: "tool", hint: "Rarely needed" },
 ];
 

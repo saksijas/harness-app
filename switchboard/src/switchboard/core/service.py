@@ -184,6 +184,7 @@ class Core:
         persona_id: str | None,
         workflow: str,
         origin: str | None = None,  # repolish Task 24
+        github_issue: str | None = None,  # P2b Task 1
     ) -> None:
         """Inside a transaction (intake writes the task, its workflow and its
         brief in one). Same row and event as create_task always wrote."""
@@ -198,26 +199,33 @@ class Core:
                 f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
             )
         pos = self._next_queue_pos() if queued else None
+        cols = (
+            "id, title, body, repo, linear_id, status, queue_pos, "
+            "phase, default_runtime, created_at, mode, persona_id, workflow"
+        )
+        vals: tuple[Any, ...] = (
+            task_id,
+            title,
+            body,
+            repo,
+            linear_id,
+            "queued" if queued else "draft",
+            pos,
+            "brainstorm",
+            runtime,
+            self.now(),
+            mode,
+            persona_id,
+            workflow,
+        )
+        # P2b Task 1: the column exists from migration 17; written only when set
+        if github_issue is not None:
+            cols += ", github_issue"
+            vals += (github_issue,)
+        # end P2b Task 1
         self.conn.execute(
-            "INSERT INTO tasks "
-            "(id, title, body, repo, linear_id, status, queue_pos, "
-            "phase, default_runtime, created_at, mode, persona_id, workflow) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                task_id,
-                title,
-                body,
-                repo,
-                linear_id,
-                "queued" if queued else "draft",
-                pos,
-                "brainstorm",
-                runtime,
-                self.now(),
-                mode,
-                persona_id,
-                workflow,
-            ),
+            f"INSERT INTO tasks ({cols}) VALUES ({', '.join('?' * len(vals))})",
+            vals,
         )
         self._event(
             "task",
@@ -1096,15 +1104,23 @@ class Core:
 
     def set_kv(self, key: str, value: str | None) -> None:
         with self.tx():
-            if value is None:
-                self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
-            else:
-                self.conn.execute(
-                    "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
-                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
-                    " updated_at = excluded.updated_at",
-                    (key, value, self.now()),
-                )
+            self.set_kv_tx(key, value)  # P2c Task 2
+
+    # P2c Task 2: the same write inside a caller's transaction.
+    def set_kv_tx(self, key: str, value: str | None) -> None:
+        if not self.conn.in_transaction:
+            raise AssertionError("set_kv_tx needs core.tx()")
+        if value is None:
+            self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+        else:
+            self.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (key, value, self.now()),
+            )
+
+    # end P2c Task 2
 
     # --- dashboard reads ---------------------------------------------------
 

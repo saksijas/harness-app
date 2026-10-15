@@ -225,6 +225,11 @@ def main(argv: list[str] | None = None) -> int:
 
     backlog_module.add_parsers(sub)
     # end P1 Task 7
+    # P5a Task 2: improve bucket show|edit|sync (improve/bucket_cli.py).
+    from switchboard.improve import bucket_cli
+
+    bucket_cli.add_parsers(sub)
+    # end P5a Task 2
     # P1 Task 8: cache-ttl [--root DIR ...] [--json] (tools/cache_ttl.py).
     cache_ttl_cmd = sub.add_parser(
         "cache-ttl", help="what a 1h subagent prompt-cache TTL would save"
@@ -273,6 +278,11 @@ def main(argv: list[str] | None = None) -> int:
 
     eval_cli.add_parsers(sub)
     # end P3 Task 1
+    # P2c Task 7: helpers [--task <id>] (helpers/cli.py).
+    from switchboard.helpers import cli as helpers_cli
+
+    helpers_cli.add_parsers(sub)
+    # end P2c Task 7
     # P1 Task 10: report <task>; digest [--since --until --format].
     report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
     report_cmd.add_argument("task")
@@ -489,6 +499,11 @@ def main(argv: list[str] | None = None) -> int:
         return backlog_module.run(args, config)
     # end P1 Task 7
 
+    # P5a Task 2
+    if args.command == "improve":
+        return bucket_cli.run(args, config)
+    # end P5a Task 2
+
     # P1 Task 8
     if args.command == "cache-ttl":
         import json
@@ -525,6 +540,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eval":
         return eval_cli.run(args, config)
     # end P3 Task 1
+    # P2c Task 7
+    if args.command == "helpers":
+        return helpers_cli.run(args, config)
+    # end P2c Task 7
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.

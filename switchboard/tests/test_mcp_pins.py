@@ -755,7 +755,8 @@ async def test_an_unpinned_server_fails_the_run_as_mcp_until_it_is_pinned(
     mp.pin(w.core, "app", "claude", defs, "cli", roots=roots, base=repo.path)
     await w.manager.answer(q.id, {"action": "retry"}, via="web")
     [client] = FakeClient.instances
-    assert set(client.options.mcp_servers) == {"db"}
+    # P2c Task 2: a plain task run also gets Switchboard's worker server
+    assert set(client.options.mcp_servers) == {"db", wt.SERVER}
     assert client.options.strict_mcp_config is True
     assert w.core.get_run(run.id).status == "running"
     await w.rt.close(run.id)

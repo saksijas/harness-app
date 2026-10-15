@@ -1,0 +1,18 @@
+[
+  {
+    "results": {
+      "duplicate fingerprint": "discarded: bad answer",
+      "json object": "discarded: bad answer",
+      "kind not a string": "discarded: bad answer",
+      "no title": "discarded: bad answer",
+      "prose": "discarded: bad answer",
+      "unknown fingerprint": "discarded: bad answer"
+    },
+    "spend_rows": 6,
+    "step": "1 bad answers change nothing"
+  },
+  {
+    "result": "failed: TimeoutError",
+    "step": "2 failed call"
+  }
+]

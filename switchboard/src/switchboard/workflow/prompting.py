@@ -15,9 +15,12 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 from string import Template as _T
-from typing import Protocol  # M4R Task 6
+from typing import Any, Protocol  # M4R Task 6; P2c Task 3: Any
 
-from switchboard.core.models import LINEAR_TITLE_RE  # M4L Task 6
+from switchboard.core.models import (  # M4L Task 6
+    GITHUB_ISSUE_LABEL_RE,  # P2b Final
+    LINEAR_TITLE_RE,
+)
 
 try:
     from switchboard.workflow.outputs import out_dir_rel
@@ -30,7 +33,8 @@ except ImportError:  # UNUSED: M4 Task 3 is merged, so the import above succeeds
 MAX_DATA = 120_000
 TITLE_MAX = 200
 LABEL_RE = re.compile(r"^[a-z_]{1,32}$")
-NAME_RE = re.compile(r"^[a-z]+-v[0-9]+$")
+# P2c Task 3: one inner hyphen too (helper-review-v1, helper-research-v1)
+NAME_RE = re.compile(r"^[a-z]+(-[a-z]+)?-v[0-9]+$")
 ID_RE = re.compile(r"^[a-z]{1,8}_[A-Za-z0-9_]{1,64}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -114,6 +118,17 @@ FIXUP_KINDS["linear_refs"] = (
     "and leave the task branch checked out with a clean tree."
 )
 # end M4L wave-1 fixes (7a)
+# P2b Task 5: a commit message closes a GitHub issue other than this
+# delivery's own (gitops.github_closes); the reason lists them.
+FIXUP_KINDS["github_refs"] = (
+    "Commit messages must not close GitHub issues: GitHub closes an issue "
+    "named after a closing word (close, fix, resolve) when the commit lands "
+    "on the default branch. Reword the task's commits so no message uses a "
+    "closing word with an issue reference (the issues are listed in the "
+    "reason; plain mentions such as 'see #7' are fine), keeping the changes "
+    "the same, and leave the task branch checked out with a clean tree."
+)
+# end P2b Task 5
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
@@ -223,6 +238,11 @@ BRIEF_LABELS = {
     # PR_REVIEW_LABEL fence inside it.
     "pr_watch": "brief_pr_review_untrusted",
     # end P2 Task 6
+    "github_issue": "brief_github_issue_untrusted",  # P2b Task 1
+    # P2c Task 5 fix round 1: an `implement` proposal's delivery; its
+    # request quotes a worker's brief (inside `helper_brief_untrusted`).
+    "helper": "brief_helper_untrusted",
+    # end P2c Task 5
 }
 PR_REVIEW_LABEL = "pr_review_untrusted"  # P2 Task 6
 
@@ -239,6 +259,16 @@ def _source_title(title: str, brief_source: str) -> str:
     raw title by mistake."""
     if brief_source == "linear" and not LINEAR_TITLE_RE.fullmatch(title):
         raise ValueError("a Linear prompt's title must be Switchboard's own")
+    # P2b Final: a GitHub issue's title is the same Switchboard-made one.
+    if brief_source == "github_issue" and not (
+        title == "GitHub issue"
+        or (
+            title.startswith("GitHub issue ")
+            and GITHUB_ISSUE_LABEL_RE.fullmatch(title[len("GitHub issue ") :])
+        )
+    ):
+        raise ValueError("a GitHub issue prompt's title must be Switchboard's own")
+    # end P2b Final
     return _title(title)
 
 
@@ -962,3 +992,51 @@ STALL_ADVICE["budget"] = (
     "as little output as it needs."
 )
 # end M4R Task 12
+
+
+# P2c Task 3: helper agents. The parent's brief to its helper and the
+# helper's result are both another agent's text: each crosses a fence.
+HELPER_BRIEF_LABEL = "helper_brief_untrusted"
+HELPER_RESULT_LABEL = "helper_result_untrusted"
+HELPER_TEMPLATES = {"review": "helper-review-v1", "research": "helper-research-v1"}
+
+
+def helper_prompt(
+    kind: str,
+    *,
+    title: str,
+    repo: str,
+    task_id: str,
+    seen_sha: str,
+    brief: str,
+    result_cap: int,
+    repo_instructions: str | None = None,
+) -> Composed:
+    """A `review` or `research` helper's prompt: Core's rules (its slots Core
+    values: the parent's flattened title, the child task, the commit it
+    sees, the result cap), then the parent's brief fenced, then the
+    repository's instructions fenced (none: no section)."""
+    if kind not in HELPER_TEMPLATES:
+        raise ValueError(f"no helper prompt for kind {kind!r}")
+    return compose(
+        HELPER_TEMPLATES[kind],
+        {
+            "title": _title(title),
+            "repo": _check(repo, REF_RE, "repo"),
+            "task_id": _check(task_id, ID_RE, "task_id"),
+            "sha": _check(seen_sha, SHA_RE, "seen_sha"),
+            "cap": str(int(result_cap)),
+        },
+        _repo([(HELPER_BRIEF_LABEL, brief)], repo_instructions),
+    )
+
+
+def helper_review_prompt(**kw: Any) -> Composed:
+    return helper_prompt("review", **kw)
+
+
+def helper_research_prompt(**kw: Any) -> Composed:
+    return helper_prompt("research", **kw)
+
+
+# end P2c Task 3
