@@ -143,6 +143,7 @@ def test_plan_and_pr_comments_once_each(tmp_path, monkeypatch):
         assert w.issues_pump() == 1
         assert w.issues_pump() == 0  # re-derivation and a second pass add nothing
         (plan,) = comments(w)
+        assert "/app/tasks/" not in plan  # P2b Final (R28): link is opt-in
         assert plan.split("\n")[0] == "**Switchboard** · plan approved, building now"
         assert plan.split("\n")[-1] == marker_of(node, "plan_approved")
         w.record("2 plan approved: one comment with its marker", ops=ops(w, tid),
@@ -533,5 +534,25 @@ def test_two_outboxes_post_once(tmp_path, monkeypatch):
                  ops=ops(w, tid), comments=heads(w))  # fmt: skip
         check_clean(w)
         write_world_artifact(w, ARTIFACT, "two_outboxes")
+    finally:
+        w.stop()
+
+
+def test_dashboard_link_is_opt_in(tmp_path, monkeypatch):
+    """R28: off by default (the earlier scenario asserts that); on, the plan
+    comment carries the task's dashboard link."""
+    w = IssuesWorld(
+        tmp_path, monkeypatch, github_issues={"comment_dashboard_link": True}
+    )
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        tid, _node = seed(w)
+        approve_plan(w, a, seen)
+        assert w.issues_pump() == 1
+        (plan,) = comments(w)
+        assert f"/app/tasks/{tid}" in plan
+        w.record("link on", has_link=True)
+        write_world_artifact(w, ARTIFACT, "dashboard_link_is_opt_in")
     finally:
         w.stop()

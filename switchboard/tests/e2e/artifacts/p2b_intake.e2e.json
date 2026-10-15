@@ -187,6 +187,22 @@
       "step": "auth pause"
     }
   ],
+  "refused_row_backs_off": [
+    {
+      "attempts": 4,
+      "row": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ]
+      ],
+      "step": "backoff"
+    }
+  ],
   "replay_and_race_make_one_task": [
     {
       "rows": [

@@ -7,6 +7,7 @@
       "brief_cap_chars": 30000,
       "close_via_pr": true,
       "comment_cap_chars": 4000,
+      "comment_dashboard_link": false,
       "comments_from": "collaborators",
       "enabled": true,
       "label": "switchboard",

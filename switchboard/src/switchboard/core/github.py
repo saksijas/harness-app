@@ -81,7 +81,12 @@ def daemon_hop(runner: "Runner", daemon_user: str) -> "Runner":
     async def hopped(
         argv: Sequence[str], env: Mapping[str, str], timeout: float
     ) -> CmdResult:
-        kv = [f"{k}={v}" for k, v in env.items() if k not in TOKEN_ENVS]
+        # P2b Final: gh gets its config dir and PATH, nothing else.
+        kv = [
+            f"{k}={v}"
+            for k, v in env.items()
+            if k == "GH_CONFIG_DIR" and k not in TOKEN_ENVS
+        ]
         return await runner(
             [SUDO, "-n", "-u", daemon_user, "--", "env", *unset, *kv, *argv],
             {"PATH": env.get("PATH", "/usr/bin:/bin")},

@@ -858,9 +858,13 @@ class GitHubIssuesSettings(BaseModel):
     comments_from: Literal["collaborators", "all"] = "collaborators"
     write_back: bool = True
     close_via_pr: bool = True
-    body_cap_chars: int = 20000
-    comment_cap_chars: int = 4000
-    brief_cap_chars: int = 30000
+    body_cap_chars: int = Field(default=20000, ge=200)
+    comment_cap_chars: int = Field(default=4000, ge=200)
+    brief_cap_chars: int = Field(default=30000, ge=200)
+    # P2b Final (ruling R28): the dashboard link in a public issue comment is
+    # opt-in, so the operator's private hostname is not published.
+    comment_dashboard_link: bool = False
+    # end P2b Final
 
 
 # end P2b Task 1
