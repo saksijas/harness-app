@@ -39,10 +39,13 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
-from switchboard.steps import step_dict  # repolish Task 8
+from switchboard.steps import mark_failed_tools, step_dict  # repolish Task 8
 from switchboard.web import executor_api as xapi  # M5 Task 9
 from switchboard.web import health_api as hapi  # M4R Task 13
-from switchboard.web import linear_api  # M4L Task 11
+from switchboard.web import (
+    helpers_api,  # P2c Task 7
+    linear_api,  # M4L Task 11
+)
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.auth import (
@@ -51,6 +54,7 @@ from switchboard.web.auth import (
     require_same_origin,
 )
 from switchboard.web.github_api import RepoAdds, add_routes  # M3c Task 10
+from switchboard.web.github_issues_api import link_out as github_link  # P2b Task 9
 from switchboard.web.models import (
     AccountOut,
     ActiveRunOut,
@@ -453,6 +457,11 @@ def api_router(
     @router.get("/tasks/{task_id}")
     async def task(task_id: str) -> TaskDetailOut:
         t = found(core.get_task, task_id)
+        # P2b Task 9: the task's own `github_issue` label is not the detail's
+        # `github_issue` block (below); the block replaces it.
+        # P2e Task 3: task_out adds stage and next_action.
+        fields = {**task_out(core, t), "github_issue": None}
+        # end P2b Task 9
         # M4 Task 17: a delivery adds its read model and its workflow's
         # events; a manual task is unchanged (delivery: null).
         wf = wf_records.workflow_for_task(core, task_id)
@@ -464,26 +473,30 @@ def api_router(
 
             review = srec.review_for_task(core, task_id)
             return TaskDetailOut(
-                **task_out(core, t),  # P2e Task 3
+                **fields,
                 runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
                 events=wapi.task_events(core, t, wf),
                 stack_review_id=review.id if review else None,
+                **helpers_api.detail_extras(core, task_id),  # P2c Task 7
             )
         # end M4b Task 12
         if wf is not None:
             return TaskDetailOut(
-                **task_out(core, t),  # P2e Task 3
+                **{k: v for k, v in fields.items() if k != "github_issue"},
                 runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
                 events=wapi.task_events(core, t, wf),
                 delivery=wapi.delivery_out(core, engine, wf),
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
                 pr_watch=prwatch_line(core, task_id),  # P2 Task 4
+                github_issue=github_link(core, task_id),  # P2b Task 9
+                **helpers_api.detail_extras(core, task_id),  # P2c Task 7
             )
         # end M4 Task 17
         return TaskDetailOut(
-            **task_out(core, t),  # P2e Task 3
+            **fields,
             runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
             events=core.events_for("task", task_id),
+            **helpers_api.detail_extras(core, task_id),  # P2c Task 7
         )
 
     @router.post("/tasks/{task_id}/queue")
@@ -620,7 +633,7 @@ def api_router(
         events = core.run_events(run_id, before=before, limit=limit)
         older = len(events) == limit and events
         return ActivityPage(
-            events=[event_out(e) for e in events],
+            events=[event_out(e) for e in mark_failed_tools(events)],
             next_before=events[0].id if older else None,
         )
 
@@ -886,6 +899,19 @@ def api_router(
         prwatch_router(core, engine, lambda: manager.config.settings.pr_watch)
     )
     # end P2 Task 4
+    # P2b Task 9: the GitHub issues intake's API (its intake is read per
+    # request from `app.state.github_issues`; 409 while it is off).
+    from switchboard.web.github_issues_api import github_issues_router
+
+    router.include_router(github_issues_router(core, manager.config))
+    # end P2b Task 9
+    # P2c Task 7: helper requests on the task page, proposals' Start/Dismiss.
+    router.include_router(
+        helpers_api.helpers_router(
+            core, engine, lambda: manager.config.settings.helpers
+        )
+    )
+    # end P2c Task 7
     # P5a Task 2: the bucket list.
     from switchboard.web.improve_api import improve_router
 

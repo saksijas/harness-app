@@ -278,7 +278,11 @@ def test_m3b_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             plugins=plugin_scan,
         )
         names = [p["name"] for p in listed]
-        assert names == ["Planner", "Builder", "Reviewer", "Stack Reviewer", "Scout"]
+        assert names == [
+            "Planner", "Builder", "Reviewer", "Stack Reviewer",
+            "Helper Reviewer", "Helper Researcher",  # P2c Task 3
+            "Scout",  # P5a Task 5
+        ]  # fmt: skip
         assert all(p["available"] for p in listed)  # a codex runtime is registered
         assert plugin_scan[0]["name"] == "superpowers"
         assert plugin_scan[0]["usable"] is False

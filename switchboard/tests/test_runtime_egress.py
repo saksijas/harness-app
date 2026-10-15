@@ -268,7 +268,9 @@ class Callbacks:
     async def message(self, run_id: str, text: str) -> None:
         self.events.append(("message", text))
 
-    async def tool_use(self, run_id: str, tool: str, tool_input: Any) -> None: ...
+    async def tool_use(
+        self, run_id: str, tool: str, tool_input: Any, tool_id=None
+    ) -> None: ...
 
     async def question(self, run_id: str, kind: str, body: Any) -> Any:
         return {}

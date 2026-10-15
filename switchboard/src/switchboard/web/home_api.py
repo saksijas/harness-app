@@ -32,6 +32,7 @@ from switchboard.core.models import Task
 from switchboard.core.service import Core
 from switchboard.web.models import (
     AccountCapacityOut,
+    HelperOfOut,  # P2c Task 7 fix round 1
     InboxItemOut,
     InboxOkOut,
     PrWatchLineOut,
@@ -88,6 +89,11 @@ class HomeOut(BaseModel):
 
 class TaskRowOut(BaseModel):
     task: TaskOut
+    # P2c Task 7 fix round 1 (Ruling R11): set for a helper's child task that
+    # is collapsed under its parent (a review, research or test helper, or an
+    # implement draft that has not started); the Tasks list nests it and Home
+    # leaves it out. A started implement delivery has none: it shows normally.
+    helper_of: HelperOfOut | None = None
     section: Section
     pinned: bool
     snoozed_until: str | None
@@ -144,6 +150,35 @@ def _shelves(core: Core, task_id: str | None = None) -> dict[str, _Shelf]:
     return out
 
 
+# P2c Task 7 fix round 1 (Ruling R11)
+# The children that are not top-level tasks: every read-only helper's task, and
+# an implement draft until the operator starts it (or after it was dismissed).
+HELPER_CHILD_SQL = (
+    "SELECT h.child_task_id FROM helper_requests h"
+    " LEFT JOIN tasks t ON t.id = h.child_task_id"
+    " WHERE h.child_task_id IS NOT NULL"
+    " AND (h.kind != 'implement' OR h.state IN ('dismissed', 'refused')"
+    # P2c final fix: keyed on the draft task's own status, so a draft started
+    # from its own page (the request still `proposed`) is a normal task.
+    "      OR t.status IN ('draft', 'cancelled'))"
+)
+
+
+def helper_children(core: Core) -> dict[str, HelperOfOut]:
+    """child task id -> whose helper it is, for the collapsed children."""
+    from switchboard.web.helpers_api import helper_of
+
+    out: dict[str, HelperOfOut] = {}
+    for r in core.conn.execute(HELPER_CHILD_SQL).fetchall():
+        of = helper_of(core, r["child_task_id"])
+        if of is not None:
+            out[r["child_task_id"]] = of
+    return out
+
+
+# end P2c Task 7 fix round 1
+
+
 # --- sections ------------------------------------------------------------------------
 
 
@@ -179,6 +214,7 @@ class _Board:
         # the rows of the picked tasks
         reads = PreloadedReads(core, [t.id for t, _ in picked])
         self.rows: list[TaskRowOut] = []
+        collapsed = helper_children(core)  # P2c Task 7 fix round 1 (R11)
         for t, rowid in picked:
             t = replace(t, origin=origins.get(t.id))
             out = TaskOut(**task_out(core, t, reads))
@@ -190,6 +226,7 @@ class _Board:
             self.rows.append(
                 TaskRowOut(
                     task=out,
+                    helper_of=collapsed.get(t.id),  # P2c Task 7 fix round 1 (R11)
                     section=section,
                     pinned=shelf.pinned_at is not None,
                     snoozed_until=(
@@ -237,6 +274,11 @@ class _Board:
         return [r for r in self.rows if r.section == name]
 
 
+def _manual(task: TaskOut) -> bool:
+    """A task with no workflow: its run's turn ending waits on the operator."""
+    return task.stage is not None and task.stage.kind == "manual"
+
+
 def _task_or_404(core: Core, task_id: str) -> None:
     row = core.conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
@@ -253,19 +295,24 @@ def _done_count(core: Core, board: "_Board") -> int:
     marks = ",".join("?" for _ in CLOSED_STATUSES)
     closed = int(
         core.conn.execute(
-            f"SELECT COUNT(*) AS n FROM tasks WHERE status IN ({marks})",
+            f"SELECT COUNT(*) AS n FROM tasks WHERE status IN ({marks})"
+            f" AND id NOT IN ({HELPER_CHILD_SQL})",  # P2c Task 7 fix round 1 (R11)
             CLOSED_STATUSES,
         ).fetchone()["n"]
     )
     elsewhere = sum(
         1
         for r in board.rows
-        if r.task.status in CLOSED_STATUSES and r.section != "done"
+        if r.task.status in CLOSED_STATUSES
+        and r.section != "done"
+        and r.helper_of is None
     )
     settled_open = sum(
         1
         for r in board.rows
-        if r.task.status not in CLOSED_STATUSES and r.section == "done"
+        if r.task.status not in CLOSED_STATUSES
+        and r.section == "done"
+        and r.helper_of is None
     )
     return closed - elsewhere + settled_open
 
@@ -278,15 +325,35 @@ def home_router(core: Core) -> APIRouter:
         now = core.clock()
         items = inbox.inbox_items(core, now=now)
         board = _Board(core, now)
+        # P2c Task 7 fix round 1 (R11): collapsed helper children are no
+        # top-level row on Home (a pending draft is a Needs-you decision)
+        top = [r for r in board.rows if r.helper_of is None]
         ready = [
             ReadyOut(task=r.task, pr=r.pr)
-            for r in board.section("moving")
-            if r.pr is not None
+            for r in top
+            if r.section == "moving"
+            and r.pr is not None
             and r.task.stage is not None
             and r.task.stage.reason in READY
         ]
         ready_ids = {r.task.id for r in ready}
-        moving = [r.task for r in board.section("moving") if r.task.id not in ready_ids]
+        # P2e final fix: a manual task whose run finished its turn is listed
+        # once, under Ready (its "finished" item), not under Moving as well. A
+        # workflow task keeps moving (the engine starts its next step).
+        finished = {
+            i.task_id
+            for i in items
+            if i.kind == "finished" and i.section != "needs_you" and i.task_id
+        }
+        # P2c x P2e: over `top` (R11: no collapsed helper children)
+        moving = [
+            r.task
+            for r in top
+            if r.section == "moving"
+            and r.task.id not in ready_ids
+            and not (r.task.id in finished and _manual(r.task))
+        ]
+        # end P2e final fix
         needs = [i for i in items if i.section == "needs_you"]
         # fix round 1: a task that needs you with no Inbox item of its own
         # (a PR whose checks fail) is on Home too, and counted.
@@ -294,14 +361,16 @@ def home_router(core: Core) -> APIRouter:
         # cleared) is the Inbox's to show; never a second row for it here.
         asked = {i.task_id for i in needs if i.task_id} | board.open_ids
         needs_tasks = [
-            r.task for r in board.section("needs_you") if r.task.id not in asked
+            r.task
+            for r in top
+            if r.section == "needs_you" and r.task.id not in asked
         ]
         # A delivery's "PR ready" item has no place once its task has a ready
         # row, needs you, or is done (merged or closed).
         placed = (
             ready_ids
             | {t.id for t in needs_tasks}
-            | {r.task.id for r in board.section("done")}
+            | {r.task.id for r in top if r.section == "done"}
         )
         review = [
             i
@@ -320,7 +389,7 @@ def home_router(core: Core) -> APIRouter:
                 needs_you=len(needs) + len(needs_tasks),
                 moving=len(moving),
                 ready=len(ready) + len(review),
-                snoozed=len(board.section("snoozed")),
+                snoozed=len([r for r in top if r.section == "snoozed"]),
                 done=_done_count(core, board),
             ),
         )

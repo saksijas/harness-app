@@ -484,13 +484,14 @@ async def test_raising_callbacks_are_logged_and_the_turn_goes_on(
         _fake, _rt, cb = await run_turn(tmp_path, steps, cb)
     assert [e[0] for e in cb.only("state", "usage", "runtime_event")] == [
         "state",
+        "runtime_event",  # P2e Task 8 fix round 1: the tool result
         "state",
         "usage",
         "runtime_event",
     ]
     assert cb.kinds("finished") == [("finished", "still here")]
     logged = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert len(logged) == 4 and all("r1" in m for m in logged)
+    assert len(logged) == 5 and all("r1" in m for m in logged)
 
 
 async def test_callbacks_from_before_m4r_see_the_same_run(tmp_path, caplog) -> None:
@@ -687,3 +688,39 @@ async def test_hang_sends_nothing_more_but_still_answers(tmp_path) -> None:
     await conn.close()
     # ...and the turn never went on, not even after the interrupt
     assert [m for m, _ in sink.notes] == ["item/started"]
+
+
+# --- P2e Task 8 fix round 1: a failing tool is recorded -----------------------
+# Ways it can fail, written first: a non-zero exit or a failed status reads as a
+# success; a zero exit reads as a failure; a message item is called a tool result.
+@pytest.mark.parametrize(
+    ("exit_code", "failed"), [(2, True), (0, False)], ids=["non-zero", "zero"]
+)
+async def test_a_command_result_says_whether_it_failed(
+    tmp_path, exit_code, failed
+) -> None:
+    steps = [
+        {"command_started": {"id": "c1", "command": "make"}},
+        {"command_done": {"id": "c1", "exit": exit_code}},
+        say("done"),
+        {"complete": {"status": "completed"}},
+    ]
+    _fake, _rt, cb = await run_turn(tmp_path, steps)
+    assert cb.only("runtime_event") == [
+        (
+            "runtime_event",
+            "run.runtime.tool_result",
+            {"tool_id": "c1", "is_error": failed},
+        )
+    ]  # the agent's message is no tool result
+
+
+def test_item_failed_reads_status_and_exit_code_only() -> None:
+    from switchboard.runtimes.codex_signals import item_failed
+
+    assert item_failed({"status": "failed"}) is True
+    assert item_failed({"exitCode": 1}) is True
+    assert item_failed({"status": "completed", "exitCode": 0}) is False
+    assert item_failed({"exitCode": True}) is False  # a boolean is no exit code
+    assert item_failed({"exitCode": None}) is False
+    assert item_failed(None) is False

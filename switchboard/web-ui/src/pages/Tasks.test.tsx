@@ -125,6 +125,54 @@ describe("Tasks (P2e Task 5)", () => {
     );
   });
 
+  // P2e final fix: the moved row re-rendered and focus fell to <body>.
+  it("after a snooze moves the row, focus follows it to its new section", async () => {
+    mockMatchMedia(true);
+    let snoozed = false;
+    renderApp(<App />, {
+      route: "/tasks",
+      routes: {
+        ...shelf,
+        "POST /api/task-list/t_build/snooze": () => {
+          snoozed = true;
+          return json({ until: "2026-10-01T13:00:00+00:00" });
+        },
+        "GET /api/task-list": () =>
+          json({
+            rows: rows.map((r) =>
+              snoozed && r.task.id === "t_build"
+                ? { ...r, section: "snoozed", snoozed_until: "2026-10-01T13:00:00+00:00" }
+                : r,
+            ),
+            done_count: 1,
+          }),
+      },
+    });
+    await screen.findByText("Search filters");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Search filters" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Snooze 1 hour" }));
+    const snoozedRegion = screen.getByRole("region", { name: "Snoozed" });
+    await waitFor(() => expect(within(snoozedRegion).getByText("Search filters")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.closest('[data-task="t_build"]')).not.toBeNull();
+    });
+  });
+
+  // P2e final fix: Done from the row menu has an in-flight guard.
+  it("Done twice from the row menu inside its Undo window starts one close", async () => {
+    mockMatchMedia(true);
+    const success = vi.spyOn(toast, "success");
+    renderApp(<App />, { route: "/tasks", taskRows: rows, routes: shelf });
+    await screen.findByText("Search filters");
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Search filters" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Done" }));
+    }
+    expect(success.mock.calls.filter(([label]) => String(label).includes("done in 5 s"))).toHaveLength(1);
+    success.mockRestore();
+  });
+
   // fix round 1: a failed shelf action is said, not swallowed
   it("a failed pin, snooze or wake shows an error toast", async () => {
     mockMatchMedia(true);
@@ -161,5 +209,33 @@ describe("Tasks (P2e Task 5)", () => {
     await waitFor(() => expect(posts(calls)).toContain("/api/task-list/t_build/wake"));
     swipe(120);
     await waitFor(() => expect(router.location.pathname).toBe("/runs/r_9"));
+  });
+
+  // P2c Task 7 fix round 1 (Ruling R11)
+  it("nests a helper's task under its parent; an orphan is its own row, tagged", async () => {
+    mockMatchMedia(true);
+    const helper = { ...tasks.merged, id: "t_help", title: "Helper review for Search filters", short_title: "Helper review" };
+    const orphan = { ...tasks.merged, id: "t_orphan", title: "Helper research for Gone", short_title: "Research for Gone" };
+    renderApp(<App />, {
+      route: "/tasks",
+      routes: shelf,
+      taskRows: [
+        taskRow({ task: tasks.building, section: "moving" }),
+        taskRow({ task: helper, section: "done", helper_of: { parent_id: tasks.building.id, parent_title: "Search filters", kind: "review" } }),
+        taskRow({ task: orphan, section: "done", helper_of: { parent_id: "t_gone", parent_title: "Gone", kind: "research" } }),
+      ],
+    });
+    await screen.findByText("Search filters");
+    expect(screen.queryByText("Helper review")).toBeNull(); // collapsed
+    const toggle = screen.getByRole("button", { name: "1 helper task" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const done = screen.getByRole("region", { name: "Done" });
+    expect(within(done).getByText("Research for Gone")).toBeInTheDocument();
+    expect(within(done).getByText("Helper")).toHaveClass("task-row-tag");
+    expect(within(done).queryByText("Helper review")).toBeNull();
+    await userEvent.click(toggle);
+    const nested = screen.getByRole("list", { name: /Helper tasks of/ });
+    expect(within(nested).getByText("Helper review")).toBeInTheDocument();
+    expect(within(nested).getByText("Helper")).toBeInTheDocument();
   });
 });

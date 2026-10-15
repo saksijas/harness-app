@@ -121,7 +121,7 @@ test("plan page: the changed banner above the plan, without the ops", async () =
   const linear = await screen.findByRole("region", { name: "Linear" });
   expect(within(linear).getByRole("status")).toHaveTextContent("(description, 2 new comments)");
   expect(within(linear).queryByRole("button")).toBeNull();
-  expect(await screen.findByRole("toolbar", { name: "Plan decision" })).toBeInTheDocument();
+  expect(await screen.findByRole("group", { name: "Plan decision" })).toBeInTheDocument();
 });
 
 const newTaskRoutes = {

@@ -1,0 +1,104 @@
+{
+  "worlds": {
+    "helper_usage": [
+      {
+        "helper_state": "running",
+        "parent_budget_tokens": 8000,
+        "step": "parent 3k + helper 5k is under the 10k cap: nothing stops"
+      },
+      {
+        "answer": "Helper review ended failed (parent budget reached); continue without it.",
+        "child_own_numbers": {
+          "cost_usd": 0.08,
+          "tokens": 8000
+        },
+        "child_run": "stopped",
+        "parent_budget_tokens": 11000,
+        "parent_own_numbers": {
+          "cost_usd": 0.03,
+          "tokens": 3000
+        },
+        "row": {
+          "reason": "parent budget reached",
+          "state": "failed"
+        },
+        "step": "11k together passes the cap: helper stopped first, parent told"
+      },
+      {
+        "actions": [
+          "retry",
+          "stop"
+        ],
+        "cap": {
+          "cap": 10000,
+          "kind": "tokens",
+          "used": 11000
+        },
+        "step": "the parent's own cap question follows, once, counting the helper",
+        "top_runs_step_kinds": [
+          "helper:review",
+          null
+        ],
+        "top_runs_tokens": [
+          8000,
+          3000
+        ]
+      }
+    ],
+    "no_own_question": [
+      {
+        "helper_questions": 0,
+        "helper_state": "running",
+        "parent_cap": 15000,
+        "parent_used": 13000,
+        "step": "extended parent: a helper over the base cap runs on, no own question"
+      },
+      {
+        "reason": "parent budget reached",
+        "state": "failed",
+        "step": "past the parent's rolled-up cap the helper is stopped"
+      }
+    ],
+    "no_usage": [
+      {
+        "helper_state": "running",
+        "step": "a helper with no usage leaves the parent's tokens and cost as they were",
+        "tokens": [
+          9000,
+          9000
+        ]
+      }
+    ],
+    "refused_over_cap": [
+      {
+        "answer": "The task is at its budget cap; continue without a helper.",
+        "new_runs": 0,
+        "new_tasks": 0,
+        "new_usage_rows": 0,
+        "rows": [
+          [
+            "review",
+            "refused",
+            "parent_budget"
+          ],
+          [
+            "research",
+            "refused",
+            "parent_budget"
+          ],
+          [
+            "test",
+            "refused",
+            "parent_budget"
+          ],
+          [
+            "implement",
+            "refused",
+            "parent_budget"
+          ]
+        ],
+        "step": "a parent over its cap is refused for every kind: no child, run or spend"
+      }
+    ]
+  }
+}

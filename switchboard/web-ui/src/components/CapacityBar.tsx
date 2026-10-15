@@ -11,8 +11,9 @@
 //     time. A reading older than USAGE_FRESH_S is dimmed and says how old it
 //     is. No cost, no prices.
 //
-//   <CapacityStrip rows={rows} />      one line per account, tightest first.
-//     rows     the same `capacity[]` array. Renders nothing when it is empty.
+//   <CapacityStrip rows={rows} />      one line per account: an account that cannot
+//     take work (cooling, needs login, ...) first with its state word, then the
+//     tightest. rows: the same `capacity[]` array. Renders nothing when it is empty.
 import type { Capacity } from "../api/types";
 
 export type CapacityAccount = Capacity["capacity"][number];
@@ -57,14 +58,18 @@ export function paceOf(w: Pick<Win, "kind" | "used_percent" | "resets_at">, now:
   return { word, passed };
 }
 
-/** "resets 11:00 PM" for a session, "resets Wed 11:00 PM" for a longer window, in local time. */
-export function formatReset(kind: string, iso: string | null | undefined, now: Date): string | null {
+/** "resets 11:00 PM" today, "resets tomorrow 11:00 PM" the next day, "resets Wed 11:00 PM"
+ * later, and "has reset" once the time has passed (the reading predates it), in local time. */
+export function formatReset(iso: string | null | undefined, now: Date): string | null {
   const t = time(iso);
   if (t === null) return null;
+  if (t <= now.getTime()) return "has reset";
   const d = new Date(t);
   const clock = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const sameDay = d.toDateString() === now.toDateString();
-  if (kind === "session" || sameDay) return `resets ${clock}`;
+  if (d.toDateString() === now.toDateString()) return `resets ${clock}`;
+  const next = new Date(now);
+  next.setDate(next.getDate() + 1);
+  if (d.toDateString() === next.toDateString()) return `resets tomorrow ${clock}`;
   return `resets ${d.toLocaleDateString([], { weekday: "short" })} ${clock}`;
 }
 
@@ -73,6 +78,23 @@ export function ageText(seconds: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
   return `${Math.floor(seconds / 86_400)} d ago`;
+}
+
+// P2e final fix: the account's state, not only its share left (a cooling account
+// with 58% left cannot take work).
+/** The account's state in a word or two ("cooling", "needs login"), or null when it can take work. */
+export function stateWord(state: string): string | null {
+  if (state === "ready" || state === "not checked") return null;
+  if (state.startsWith("cooling")) return "cooling"; // the server's "cooling (kind) until <UTC>"
+  return state;
+}
+
+/** The state word, with a cooldown's end in local time ("cooling until 23:00"). */
+export function stateText(a: Pick<CapacityAccount, "state" | "cooldown_until">, now: Date): string | null {
+  const word = stateWord(a.state);
+  if (word !== "cooling") return word;
+  const reset = formatReset(a.cooldown_until, now);
+  return reset && reset.startsWith("resets ") ? `cooling until ${reset.slice("resets ".length)}` : word;
 }
 
 const left = (w: Win): number | null =>
@@ -91,9 +113,11 @@ function WindowRow({ account, w, stale, now }: { account: string; w: Win; stale:
     );
   }
   const pace = stale ? null : paceOf(w, now);
-  const reset = formatReset(w.kind, w.resets_at, now);
+  const reset = formatReset(w.resets_at, now);
   const passed = pace ? Math.round(pace.passed * 100) : null;
-  const text = [`${share}% left`, pace?.word, reset].filter(Boolean).join(", ");
+  const text = [`${share}% left`, pace?.word, reset, stale && w.age_s != null ? `updated ${ageText(w.age_s)}` : null]
+    .filter(Boolean)
+    .join(", ");
   return (
     <div className="capacity-window" data-kind={w.kind} data-level={share <= LOW_LEFT ? "low" : "ok"}>
       <div className="capacity-line">
@@ -134,7 +158,7 @@ export function CapacityBar({
   const stale = !none && account.windows.some(isStale);
   const age = stale ? Math.max(...account.windows.map((w) => w.age_s ?? 0)) : null;
   const lowest = Math.min(100, ...account.windows.map((w) => left(w) ?? 100));
-  const showState = account.state !== "ready" && account.state !== "not checked";
+  const state = stateText(account, now); // P2e final fix: a word, with local time
   return (
     <div
       className="capacity-bar"
@@ -146,7 +170,7 @@ export function CapacityBar({
         {showName && <strong className="nowrap">{account.alias}</strong>}
         <span className="muted small">
           {showName && account.runtime}
-          {showState && <>{showName && " · "}<span>{account.state}</span></>}
+          {state && <>{showName && " · "}<span className="capacity-state">{state}</span></>}
         </span>
         {age !== null && <span className="capacity-age small">updated {ageText(age)}</span>}
       </div>
@@ -169,20 +193,31 @@ function tightest(a: CapacityAccount): number | null {
   return shares.length ? Math.min(...shares) : null;
 }
 
-/** One line per account, tightest first (for Home). */
-export function CapacityStrip({ rows }: { rows: CapacityAccount[] }) {
+/** One line per account for Home: accounts that cannot take work first, then the tightest. */
+export function CapacityStrip({ rows, now = new Date() }: { rows: CapacityAccount[]; now?: Date }) {
   if (rows.length === 0) return null;
-  const sorted = [...rows].sort((a, b) => (tightest(a) ?? 101) - (tightest(b) ?? 101));
+  const blocked = (a: CapacityAccount) => (stateWord(a.state) ? 0 : 1);
+  const sorted = [...rows].sort(
+    (a, b) => blocked(a) - blocked(b) || (tightest(a) ?? 101) - (tightest(b) ?? 101),
+  );
   return (
     <ul className="capacity-strip" aria-label="Account capacity">
       {sorted.map((a) => {
         const share = tightest(a);
         const stale = a.windows.some(isStale);
         const age = stale ? Math.max(...a.windows.map((w) => w.age_s ?? 0)) : null;
-        const text =
+        const usage =
           age !== null ? `updated ${ageText(age)}` : share === null ? "no usage yet" : `${share}% left`;
+        const state = stateText(a, now);
+        const text = state ? `${state} · ${usage}` : usage;
+        const low = state !== null || (share !== null && share <= LOW_LEFT && !stale);
         return (
-          <li key={a.alias} data-stale={stale ? "true" : "false"} data-level={share !== null && share <= LOW_LEFT && !stale ? "low" : "ok"}>
+          <li
+            key={a.alias}
+            data-stale={stale ? "true" : "false"}
+            data-state={state ? "blocked" : "ready"}
+            data-level={low ? "low" : "ok"}
+          >
             <strong className="nowrap">{a.alias}</strong>
             <span className="muted small"> {text}</span>
           </li>

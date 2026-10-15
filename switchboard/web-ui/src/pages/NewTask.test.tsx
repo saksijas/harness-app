@@ -420,3 +420,24 @@ test("deliver mode: created but not started says so and links the task", async (
   expect(status).toHaveTextContent("Created, but not started: GitHub login check failed");
   expect(screen.getByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/tasks/t_new");
 });
+
+// P2e final fix: Deliver is the default, so Enter in the title started a delivery.
+test("Enter in the title or on a mode choice starts nothing; only the button does", async () => {
+  const calls = mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+    "POST /api/tasks": () => json(task({ id: "t_new", status: "queued" }), 201),
+  });
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "Add a changelog{Enter}");
+  await userEvent.type(screen.getByLabelText("What should the agent do?"), "Keep a Changelog");
+  screen.getByLabelText("Title").focus();
+  await userEvent.keyboard("{Enter}");
+  screen.getAllByRole("radio")[0]!.focus();
+  await userEvent.keyboard("{Enter}");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+});

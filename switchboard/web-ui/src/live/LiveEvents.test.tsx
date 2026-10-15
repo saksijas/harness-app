@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import { keys, stackKeys } from "../api/queries";
+import { keys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 import { event } from "../test/fixtures";
 import { FakeEventSource, latestSource } from "../test/utils";
@@ -65,6 +65,15 @@ describe("keysFor", () => {
       keys.githubRepos,
       keys.repoAdd("app"),
     ]);
+    // P2e final fix: a PR watch event refreshes the watch list, Home, the Tasks list and task pages
+    for (const kind of ["pr_watch.checks", "pr_watch.stopped", "pr_watch.merged"]) {
+      expect(keysFor(event({ subject_type: "pr_watch", subject_id: "pw_1", kind }))).toEqual([
+        prWatchKeys.all,
+        keys.home,
+        keys.taskList,
+        keys.tasks,
+      ]);
+    }
     // P2e Task 5: a snooze, pin or top on the Tasks list
     expect(keysFor(event({ subject_type: "tasklist", subject_id: "t_1", kind: "tasklist.pinned" }))).toEqual([
       keys.home,

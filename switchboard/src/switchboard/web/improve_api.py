@@ -66,7 +66,9 @@ class SpendOut(BaseModel):
     cap_usd: float
 
 
-class HelperOut(BaseModel):
+# P5a x P2c: named apart from web/models.HelperOut (a helper agent row), so
+# the OpenAPI schema keeps one `HelperOut`.
+class ImproveHelperOut(BaseModel):
     name: str  # miner | scout | ux
     last_run: datetime | None
 
@@ -74,7 +76,7 @@ class HelperOut(BaseModel):
 class ImproveOut(BaseModel):
     findings: list[FindingOut]
     spend: SpendOut
-    helpers: list[HelperOut]
+    helpers: list[ImproveHelperOut]
     enabled: bool
 
 
@@ -166,7 +168,7 @@ def improve_router(manager: RunManager) -> APIRouter:
                 last = datetime.fromisoformat(stamp) if stamp else None
             except ValueError:
                 last = None
-            helpers.append(HelperOut(name=name, last_run=last))
+            helpers.append(ImproveHelperOut(name=name, last_run=last))
         return ImproveOut(
             findings=[finding_out(r) for r in rows],
             spend=SpendOut(

@@ -508,6 +508,63 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end P2 Task 2
+    # P2b Task 1: GitHub issues intake (sb/github_issues).
+    (
+        17,
+        (
+            "ALTER TABLE tasks ADD COLUMN github_issue TEXT",
+            "CREATE TABLE gh_issues ("
+            " node_id TEXT PRIMARY KEY, repo TEXT NOT NULL, slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL,"
+            " state TEXT NOT NULL, state_reason TEXT,"
+            " assigned_to_operator INTEGER NOT NULL, labelled INTEGER NOT NULL,"
+            " label_added_by_operator INTEGER, label_event_id TEXT,"
+            " label_actor TEXT, intake TEXT NOT NULL, reason TEXT, fix TEXT,"
+            " task_id TEXT REFERENCES tasks(id),"
+            " gh_updated_at TEXT NOT NULL, captured_json TEXT,"
+            " content_sha256 TEXT, changed_at TEXT,"
+            " changes_json TEXT NOT NULL DEFAULT '[]', detached TEXT,"
+            " notified_json TEXT NOT NULL DEFAULT '[]',"
+            " first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX gh_issue_task ON gh_issues(task_id)"
+            " WHERE task_id IS NOT NULL",
+            "CREATE INDEX gh_issues_intake ON gh_issues(intake, first_seen_at)",
+            "CREATE INDEX gh_issues_slug ON gh_issues(slug, number)",
+            "CREATE TABLE gh_issue_ops ("
+            " id TEXT PRIMARY KEY,"
+            " node_id TEXT NOT NULL REFERENCES gh_issues(node_id),"
+            " task_id TEXT NOT NULL REFERENCES tasks(id), kind TEXT NOT NULL,"
+            " milestone TEXT NOT NULL, op_key TEXT NOT NULL UNIQUE,"
+            " state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,"
+            " next_attempt_at TEXT, request_json TEXT NOT NULL,"
+            " receipt_json TEXT, error TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX gh_issue_ops_due ON gh_issue_ops(state, next_attempt_at)",
+        ),
+    ),
+    # end P2b Task 1
+    # P2c Task 1: helper requests (agents request helper agents)
+    (
+        18,
+        (
+            "CREATE TABLE helper_requests(id TEXT PRIMARY KEY,"
+            " parent_task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " parent_run_id TEXT NOT NULL,"
+            " kind TEXT NOT NULL CHECK(kind IN"
+            " ('review','research','test','implement')),"
+            " brief TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN"
+            " ('requested','waiting_capacity','running','done',"
+            "'failed','timed_out','refused','proposed','dismissed','started')),"
+            " reason TEXT, child_task_id TEXT REFERENCES tasks(id),"
+            " seen_sha TEXT, result TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX helper_requests_parent"
+            " ON helper_requests(parent_task_id, state)",
+            "CREATE UNIQUE INDEX helper_requests_child"
+            " ON helper_requests(child_task_id) WHERE child_task_id IS NOT NULL",
+        ),
+    ),
+    # end P2c Task 1
     # P5a Task 1: the self-improvement tables (sb/improve/store.py).
     (
         19,

@@ -183,7 +183,39 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         "accounts": capacity_dicts(core, core.clock()),
         # end P1 Task 5
         **_pr_watches(core),  # P2 Task 4
+        **_github_issues(core),  # P2b Task 8
+        **_helpers(core),  # P2c Task 7
     }
+
+
+# P2c Task 7
+def _helpers(core: Core) -> dict[str, Any]:
+    """Helper counts per parent task (the key is left out when no task has a
+    request): `open` is requested, waiting for capacity or running (a
+    proposal waits for the operator and is not open); `total` is every
+    request. Counts only: the brief and the result never reach a session."""
+    from switchboard.helpers.store import OPEN_STATES
+
+    marks = ",".join("?" * len(OPEN_STATES))
+    rows = core.conn.execute(
+        f"SELECT parent_task_id AS task_id,"
+        f" SUM(state IN ({marks})) AS open, COUNT(*) AS total"
+        " FROM helper_requests GROUP BY parent_task_id"
+        " ORDER BY MAX(created_at) DESC, parent_task_id",
+        OPEN_STATES,
+    ).fetchall()
+    if not rows:
+        return {}
+    return {
+        "helpers": [
+            {"task_id": r["task_id"], "open": int(r["open"]), "total": int(r["total"])}
+            for r in rows[:LIST_CAP]
+        ],
+        "helpers_total": len(rows),
+    }
+
+
+# end P2c Task 7
 
 
 # P2 Task 4
@@ -216,6 +248,43 @@ def _pr_watches(core: Core) -> dict[str, Any]:
 
 
 # end P2 Task 4
+
+
+# P2b Task 8
+def _github_issues(core: Core) -> dict[str, Any]:
+    """GitHub issues intake for the orchestrator, only while it is on (the
+    key is left out otherwise, so a snapshot without it keeps its exact
+    shape): the open count and slot limit, and the `owner/repo#N` labels of
+    issues waiting for a slot or for the operator. Labels only: an issue's
+    title and text never reach the orchestrator this way."""
+    from switchboard.core.models import GITHUB_ISSUE_LABEL_RE
+    from switchboard.github_issues import records as grecords
+    from switchboard.github_issues.intake import POLL_KEY, PollStatus, open_count
+
+    st = PollStatus.from_json(core.get_kv(POLL_KEY))
+    if not st.on:
+        return {}
+
+    def labels(state: str) -> list[str]:
+        rows = grecords.issues(core, intake=(state,))
+        return [
+            r.label
+            for r in rows
+            if r.task_id is None and GITHUB_ISSUE_LABEL_RE.fullmatch(r.label)
+        ]
+
+    waiting, needs_you = labels("waiting_slot"), labels("needs_confirmation")
+    return {
+        "github_issues": {
+            "open": open_count(core),
+            "max_open": st.max_open,
+            "waiting": waiting[:LIST_CAP],
+            "needs_you": needs_you[:LIST_CAP],
+        }
+    }
+
+
+# end P2b Task 8
 
 
 # M4L Task 10

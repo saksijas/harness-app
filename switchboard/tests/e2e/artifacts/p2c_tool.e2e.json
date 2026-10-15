@@ -1,0 +1,188 @@
+{
+  "worlds": {
+    "call": [
+      {
+        "answer": "Commit first: a helper sees your branch's latest commit, and your branch has no commit yet. Commit your work, then ask again.",
+        "malformed": [
+          "invalid request: kind must be one of review, research, test, implement",
+          "invalid request: brief must be 1..4000 characters",
+          "invalid request: brief must be 1..4000 characters",
+          "invalid request: arguments must be an object with exactly kind and brief",
+          "invalid request: arguments must be an object with exactly kind and brief"
+        ],
+        "restated_after_restart": false,
+        "row": {
+          "brief": "Where are the queue tests?",
+          "kind": "research",
+          "reason": "no_commit",
+          "state": "refused"
+        },
+        "statuses": [
+          [
+            "running",
+            false
+          ],
+          [
+            "waiting",
+            true
+          ],
+          [
+            "running",
+            true
+          ],
+          [
+            "running",
+            false
+          ]
+        ],
+        "step": "1 a call parks the run waiting, the stub answer resumes it"
+      },
+      {
+        "answer": "a question to the operator is already pending for this run",
+        "rows": 1,
+        "step": "2 a pending question"
+      }
+    ],
+    "codex": [
+      {
+        "dynamic_tools": [
+          "ask_orchestrator",
+          "request_agent"
+        ],
+        "helper_tool_events": [
+          true
+        ],
+        "reply": {
+          "contentItems": [
+            {
+              "text": "Helper limit reached for this task (a few helpers in all, one at a time); continue without one.",
+              "type": "inputText"
+            }
+          ],
+          "success": true
+        },
+        "row": {
+          "kind": "research",
+          "state": "refused"
+        },
+        "rule_of_two_dynamic_widenings": [],
+        "step": "Codex: request_agent next to ask_orchestrator; rule of two passes",
+        "unknown_tool_still_flagged": true
+      }
+    ],
+    "gating": [
+      {
+        "build": {
+          "helper_tool": true,
+          "routine_tool": true
+        },
+        "correction": {
+          "helper_tool": true,
+          "routine_tool": true
+        },
+        "plan": {
+          "helper_tool": true,
+          "routine_tool": true
+        },
+        "rereview": {
+          "helper_tool": false,
+          "routine_tool": false
+        },
+        "review": {
+          "helper_tool": false,
+          "routine_tool": false
+        },
+        "step": "1 delivery steps: planner, builder and correction get request_agent; review and re-review get neither tool"
+      },
+      {
+        "claude_mcp_servers": [
+          "switchboard_worker"
+        ],
+        "decide": {
+          "ask_orchestrator_without_its_flag": "ask",
+          "not_served": "ask",
+          "repo_server_same_name": "ask",
+          "served": "allow"
+        },
+        "never_granted": true,
+        "plain": {
+          "helper_tool": true,
+          "routine_tool": false
+        },
+        "step": "2 a plain task run gets request_agent, not ask_orchestrator"
+      },
+      {
+        "answer": "request_agent is not available for this run",
+        "child": {
+          "helper_tool": false,
+          "routine_tool": false
+        },
+        "rows": 0,
+        "step": "3 a helper child gets neither tool; Core refuses its call"
+      },
+      {
+        "answer": "request_agent is not available for this run",
+        "run": {
+          "helper_tool": false,
+          "routine_tool": false
+        },
+        "step": "4 helpers.enabled false"
+      }
+    ],
+    "interrupted": [
+      {
+        "outcome": "Helper test was interrupted: the daemon restarted before it started. Continue without it, or ask again.",
+        "restates": 1,
+        "row": {
+          "kind": "test",
+          "reason": "interrupted",
+          "state": "refused"
+        },
+        "run_status": "running",
+        "step": "an undispatched request at restart: refused interrupted, told once"
+      }
+    ],
+    "restart": [
+      {
+        "first_resolve": true,
+        "kv": "helpers.restated.<id>",
+        "restates": 1,
+        "second_resolve": false,
+        "step": "A restart while waiting, then the request ends: restated once",
+        "waiting_across_restart": true
+      },
+      {
+        "fenced_labels": [
+          "helper_brief_untrusted",
+          "helper_result_untrusted"
+        ],
+        "restates": 2,
+        "states": [
+          "done",
+          "done"
+        ],
+        "step": "B the request ended while down: recover restates it once, fenced"
+      }
+    ],
+    "reviewer": [
+      {
+        "answer": "request_agent is not available for this run",
+        "rule_of_two": {
+          "builder": [],
+          "planner": [],
+          "reviewer": [
+            "dynamic_tool:request_agent"
+          ],
+          "stack_reviewer": [
+            "dynamic_tool:request_agent"
+          ]
+        },
+        "run": {
+          "helper_tool": false,
+          "routine_tool": false
+        },
+        "step": "a manual review run: no tool, Core refuses; rule of two flags it"
+      }
+    ]
+  }
+}

@@ -19,7 +19,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { keys } from "../api/queries";
 import type { Home } from "../api/types";
-import { home, inboxItem, prLine, tasks } from "../test/fixtures";
+import { home, inboxItem, linearIssue, prLine, tasks } from "../test/fixtures";
 import { json, mockMatchMedia, renderApp } from "../test/utils";
 
 beforeAll(() => {
@@ -170,4 +170,44 @@ describe("Home (P2e Task 5)", () => {
     expect(await screen.findByRole("region", { name: "Capacity" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument();
   });
+
+  // P2e final fix: the count leaves out the "From Linear" rows it lists.
+  it("Needs you counts every row it lists, the From Linear rows too", async () => {
+    mockMatchMedia(false);
+    renderApp(<App />, {
+      route: "/",
+      inboxItems: [gate],
+      home: full,
+      routes: {
+        "GET /api/linear/issues": () =>
+          json([linearIssue(), linearIssue({ issue_id: "uuid-2", identifier: "ENG-2", title: "Second" })]),
+      },
+    });
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    const linear = await within(needs).findByRole("region", { name: "From Linear" });
+    const shown =
+      within(needs).getAllByRole("article").length + within(linear).getAllByRole("listitem").length;
+    expect(shown).toBe(3);
+    await waitFor(() =>
+      expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 3"),
+    );
+  });
+
+  // P2c Task 7: an implement helper's proposal is a decision with Start and Dismiss
+  it("shows a pending proposal as a decision card with Start and Dismiss", async () => {
+    mockMatchMedia(false);
+    const proposal = inboxItem({
+      key: "proposal:h_bbbbbbbbbbbb", kind: "proposal", title: "A separate task is proposed",
+      detail: "Implement for Queue fix", href: "/tasks/t_draft", primary: "Start", role: null,
+      run_id: null, question_id: null, task_id: "t_draft",
+    });
+    renderApp(<App />, { route: "/", inboxItems: [proposal], home: full });
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    const card = await within(needs).findByRole("article", { name: "Task draft" });
+    expect(within(card).getByRole("heading", { name: "A separate task is proposed" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Start" })).toHaveClass("primary");
+    expect(within(card).getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Answer" })).toBeNull();
+  });
+  // end P2c Task 7
 });

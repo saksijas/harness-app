@@ -625,6 +625,43 @@ class ExfilScanConfig(BaseModel):
 # end M4S Task 20
 
 
+# P3 Task 2: how `switchboard eval harvest` runs a repo's tests over the
+# hidden test files of a merged PR (argv; the files' repo-root paths are
+# appended to `test_runner`). `setup` runs first, offline, at each commit
+# (an offline dependency install); its failure rejects the PR as
+# `offline_install_failed`.
+class EvalHarvestConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    test_runner: list[str] = Field(min_length=1, max_length=64)
+    setup: list[list[str]] = Field(default_factory=list, max_length=10)
+    timeout_seconds: int = Field(default=600, ge=1, le=7200)
+    # P3 Task 4: each scored accept command's own limit (None: timeout_seconds)
+    accept_timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    # end P3 Task 4
+
+    @field_validator("test_runner")
+    @classmethod
+    def _runner(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("setup")
+    @classmethod
+    def _setup(cls, v: list[list[str]]) -> list[list[str]]:
+        for argv in v:
+            if not argv or len(argv) > 64:
+                raise ValueError("each setup command is an argv of 1..64 words")
+            if any(not w or len(w) > 1000 or "\0" in w for w in argv):
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+
+# end P3 Task 2
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -663,6 +700,21 @@ class RepoConfig(BaseModel):
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
     concurrency: Literal["parallel", "serial"] = "parallel"
     # end P1 Task 3
+    # P2b Task 1: poll this repo's GitHub issues (needs `github`).
+    github_issues: bool = False
+    # end P2b Task 1
+    # P3 Task 2: `switchboard eval harvest` (None: the repo cannot be harvested)
+    eval_harvest: EvalHarvestConfig | None = None
+    # end P3 Task 2
+
+    # P2b Task 1
+    @model_validator(mode="after")
+    def _github_issues_needs_slug(self) -> Self:
+        if self.github_issues and self.github is None:
+            raise ValueError("github_issues: true needs github (owner/name)")
+        return self
+
+    # end P2b Task 1
 
     @field_validator("github")
     @classmethod
@@ -831,6 +883,47 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# P2b Task 1: GitHub issues intake (sb/github_issues).
+class GitHubIssuesSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    label: str = "switchboard"
+    operator_login: str | None = None
+    poll_seconds: int = Field(default=60, ge=15, le=3600)
+    auto_start: bool = True
+    require_own_label: bool = True
+    max_open: int = Field(default=3, ge=1, le=20)
+    max_comments: int = Field(default=30, ge=0, le=100)
+    comments_from: Literal["collaborators", "all"] = "collaborators"
+    write_back: bool = True
+    close_via_pr: bool = True
+    body_cap_chars: int = Field(default=20000, ge=200)
+    comment_cap_chars: int = Field(default=4000, ge=200)
+    brief_cap_chars: int = Field(default=30000, ge=200)
+    # P2b Final (ruling R28): the dashboard link in a public issue comment is
+    # opt-in, so the operator's private hostname is not published.
+    comment_dashboard_link: bool = False
+    # end P2b Final
+
+
+# end P2b Task 1
+# P2c Task 1: helper agents (sb/helpers). All defaults per the Phase 2c plan.
+class HelperSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_per_task: int = Field(default=3, ge=0, le=10)
+    max_open_per_task: int = Field(default=1, ge=1, le=3)
+    timeout_minutes: int = Field(default=30, ge=5, le=240)
+    wait_minutes: int = Field(default=10, ge=1, le=60)
+    result_cap_chars: int = Field(default=8000, ge=1000, le=30000)
+    brief_cap_chars: int = Field(default=4000, ge=200, le=20000)
+
+
+# end P2c Task 1
+
+
 # P5a Task 1: self-improvement on spare quota (sb/improve).
 class ImproveSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -885,6 +978,10 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    # P2b Task 1
+    github_issues: GitHubIssuesSettings = Field(default_factory=GitHubIssuesSettings)
+    # end P2b Task 1
+    helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
 
     @model_validator(mode="after")
@@ -1056,6 +1153,44 @@ class Settings(BaseModel):
 
     # end M3c Task 9 fixes
 
+    # P3 Task 1: where eval results and the held-out freeze record live;
+    # None means <db dir>/evals.
+    eval_dir: Path | None = None
+
+    @field_validator("eval_dir")
+    @classmethod
+    def _eval_dir_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("eval_dir must be an absolute path")
+        return value
+
+    # end P3 Task 1
+
+    # P3 Task 3: the ports an eval instance leases (its port_range). It has
+    # its own database, so it cannot see the live daemon's leases: the two
+    # ranges must never overlap.
+    eval_port_range: tuple[int, int] = (30000, 30999)
+
+    # P3 final review: one eval attempt that runs longer than this many
+    # wall-clock minutes is recorded `infra` (a hung agent cannot hold a run).
+    eval_attempt_max_minutes: float = Field(default=120.0, gt=0)
+
+    @model_validator(mode="after")
+    def _eval_ports_apart(self) -> Self:
+        lo, hi = self.eval_port_range
+        if lo < 1024 or hi > 65535 or hi - lo + 1 < self.port_block:
+            raise ValueError(
+                "eval_port_range must lie within 1024-65535 and hold one port_block"
+            )
+        live_lo, live_hi = self.port_range
+        if lo <= live_hi and live_lo <= hi:
+            raise ValueError(
+                f"eval_port_range {lo}-{hi} overlaps port_range {live_lo}-{live_hi}"
+            )
+        return self
+
+    # end P3 Task 3
+
     @field_validator("plugin_dir")
     @classmethod
     def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:
@@ -1068,6 +1203,18 @@ class Settings(BaseModel):
         if self.worker_user and self.worker_cli is None:
             raise ValueError("worker_cli is required when worker_user is set")
         return self
+
+    # P2b Task 1
+    @model_validator(mode="after")
+    def _github_issues_needs_gh(self) -> Self:
+        if self.github_issues.enabled and self.gh_config_dir is None:
+            raise ValueError(
+                "github_issues.enabled needs gh_config_dir "
+                "(set gh_config_dir (switchboard github login))"
+            )
+        return self
+
+    # end P2b Task 1
 
     # M5 Task 2 (spec S5): the graph saves file lives in the state dir (0700,
     # denied to sandboxed commands), never where an agent could write it.

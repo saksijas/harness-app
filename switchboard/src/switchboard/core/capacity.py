@@ -217,6 +217,7 @@ def select_account(
     skip_percent: int = 90,
     exclude: Collection[str] = (),
     ignore_busy: bool = False,  # orchestrator failover: it takes no run slot
+    lent_runs: Collection[str] = (),  # P2c final fix (R13)
 ) -> Selection:
     """The account a new `provider` run should use, and why the others
     cannot. Per account, in order: operator-disabled, not usable, flagged
@@ -226,7 +227,8 @@ def select_account(
     by alias. Over-limit accounts run only when no other account can. An
     `exclude`d alias is skipped without a refusal row (Task 7).
     `ignore_busy` leaves max_runs out of the checks (the orchestrator takes
-    no run slot)."""
+    no run slot). `lent_runs` are waiting parents lending their account to
+    their own helper (R13): they are idle, so they are not counted."""
     now = core.clock()
     counts = {
         r["account"]: int(r["n"])
@@ -235,6 +237,15 @@ def select_account(
             " GROUP BY account"
         )
     }
+    # P2c final fix (R13)
+    for run_id in lent_runs:
+        row = core.conn.execute(
+            f"SELECT account FROM runs WHERE id = ? AND status IN ({_ACTIVE})",
+            (run_id,),
+        ).fetchone()
+        if row is not None and counts.get(row["account"], 0) > 0:
+            counts[row["account"]] -= 1
+    # end P2c final fix
     refusals: list[Refusal] = []
     cool: list[tuple[str, int]] = []
     hot: dict[str, tuple[int, Refusal]] = {}

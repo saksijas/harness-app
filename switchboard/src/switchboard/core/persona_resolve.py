@@ -30,6 +30,12 @@ def _frozen_tools(capability: str, seed_key: str | None = None) -> dict[str, Any
 # end M4S Task 5
 
 
+# P2c Task 3: the helper personas (personas_seed.yaml) serve helper requests
+# only: never a mode's default, so a review or plan task never lands on one.
+HELPER_SEED_KEYS = ("helper-reviewer", "helper-researcher")
+# end P2c Task 3
+
+
 class PersonaMismatch(ValueError):
     """The persona cannot serve this mode/runtime (shown to the operator)."""
 
@@ -64,8 +70,9 @@ def default_persona(
         p
         for p in persona_store.list_personas(core)
         if compatible(mode, p)
-        and p.seed_key != "scout"  # P5a Task 5: Scout is never a default
         and (runtime is None or p.runtime == runtime)
+        and p.seed_key not in HELPER_SEED_KEYS  # P2c Task 3
+        and p.seed_key != "scout"  # P5a Task 5: Scout is never a default
     ]
     if available is not None:
         preferred = [p for p in fits if p.runtime in available]

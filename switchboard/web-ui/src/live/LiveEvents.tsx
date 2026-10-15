@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { keys, linearKeys, stackKeys } from "../api/queries";
+import { ghIssueKeys, keys, linearKeys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
 export type LiveStatus = "connecting" | "live" | "offline";
@@ -26,6 +26,9 @@ export function keysFor(event: ApiEvent): QueryKey[] {
   // P2e Task 5: Home and the Tasks list are built from the same rows as the
   // overview, the inbox and the task views; the shelf's own events refresh them.
   if (event.subject_type === "tasklist") return [keys.home, keys.taskList];
+  // P2e final fix: a PR watch moved (checks, comments, merged, stopped): the watch
+  // list, Home, the Tasks list and every open task page show it.
+  if (event.subject_type === "pr_watch") return [prWatchKeys.all, keys.home, keys.taskList, keys.tasks];
   const stale = baseKeysFor(event);
   const touched = [keys.overview, keys.inbox, keys.tasks].some((k) => stale.some((s) => s[0] === k[0]));
   return touched ? [...stale, keys.home, keys.taskList] : stale;
@@ -84,6 +87,11 @@ function baseKeysFor(event: ApiEvent): QueryKey[] {
     case "linear":
       return [linearKeys.all, keys.inbox, keys.overview, keys.tasks];
     // end M4L Task 12
+    // P2b Task 10: every GitHub issue event (rows and comment ops) has subject
+    // gh_issue and the issue's node id, as Linear's.
+    case "gh_issue":
+      return [ghIssueKeys.all, keys.inbox, keys.overview, keys.tasks];
+    // end P2b Task 10
     // M4b Task 16: stack.created/draft_task/findings/freshness/superseded.
     case "stack_review":
       return [stackKeys.all, keys.inbox];

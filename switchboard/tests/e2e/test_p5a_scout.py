@@ -73,7 +73,8 @@ def test_scout_output_is_data(tmp_path, monkeypatch):
         assert set(spec.tools) == set(SCOUT_TOOLS) and not WRITE_TOOLS & set(spec.tools)
         assert spec.capability == "read_only"
         assert "You are Scout" in prompt and "research scout" in prompt
-        assert "Roadmap items already planned" in prompt and "- 010" in prompt
+        # P5a x P2b: 010 shipped (Phase 2b) and left the roadmap; 009 is planned
+        assert "Roadmap items already planned" in prompt and "- 009" in prompt
         assert run_scout(w) is None  # one scout at a time
         before = w.rows("SELECT id FROM tasks")
         finish(w, task_id, HOSTILE)
@@ -447,3 +448,38 @@ def test_scout_budget_shrinks_with_spend(tmp_path, monkeypatch):
         assert w.call(w.manager._spec, run).max_budget_usd == 2.25
     finally:
         w.stop()
+
+
+# P5a x P2c: Scout never requests helpers.
+#
+# Ways it can fail, written before the code:
+# 1. `_helper_allowed` passes Scout (a plain `plan` task run, no parent, no
+#    review role), so its session gets the `switchboard_worker` server and
+#    `request_agent`: web text could then start a helper;
+# 2. the policy lets `request_agent` through for a Scout run that somehow
+#    holds the tool (it must stay outside Scout's frozen web-only profile).
+def test_scout_never_gets_request_agent(tmp_path, monkeypatch):
+    from switchboard.runtimes import worker_tools as wt
+
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        assert w.config.settings.helpers.enabled  # on, yet Scout gets none
+        task_id = start_scout(w)
+        spec, _prompt = w.runtimes["claude"].started[-1]
+        assert (spec.helper_tool, spec.routine_tool) == (False, False)  # no server
+        assert not {wt.TOOL_ID, wt.HELPER_TOOL_ID} & set(spec.tools)
+        [run] = w.call(w.core.list_runs, task_id=task_id)
+        assert w.call(w.manager._helper_allowed, run) is False
+        assert w.call(w.manager._spec, run).helper_tool is False
+        cwd = spec.cwd
+        for helper_tool in (False, True):
+            d = policy.decide(wt.HELPER_TOOL_ID, {"kind": "review", "brief": "x"},
+                              cwd, (), "read_only", allowed_tools=SCOUT_TOOLS,
+                              helper_tool=helper_tool)  # fmt: skip
+            assert d.kind == "deny" and d.reason == policy.DENY_SCOUT
+    finally:
+        w.stop()
+
+
+# end P5a x P2c

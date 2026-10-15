@@ -157,7 +157,7 @@ test("ConfirmDialog: focus stays inside, Escape closes without acting", async ({
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
   // nothing was cancelled: the plan bar is still there
-  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Plan decision" })).toBeVisible();
 });
 
 // P2e Task 2 fix round 1: Done happens unless Undo is tapped, even if the page goes away.
@@ -314,12 +314,12 @@ test("the plan gate: buttons in the card on a desktop, a bar above the tab bar o
   const plan = page.getByTestId("stage-plan");
   await expect(plan.getByText("A CSV per invoice")).toBeVisible();
   if (info.project.name === "phone") {
-    const bar = page.getByRole("toolbar", { name: "Plan decision" });
+    const bar = page.getByRole("group", { name: "Plan decision" });
     await expect(bar.getByRole("button", { name: "Approve plan" })).toBeVisible();
     await expect(plan.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
     for (const path of [`/app/tasks/${ids.plan_gate}`, `/app/tasks/${seeded.gate}/plan`]) {
       await page.goto(path);
-      const toolbar = page.getByRole("toolbar", { name: "Plan decision" });
+      const toolbar = page.getByRole("group", { name: "Plan decision" });
       await expect(toolbar).toBeVisible();
       expect(await onFirstScreen(page, await toolbar.boundingBox()), `${path}: the bar is under the tab bar`).toBe(true);
       // the button is what a tap there hits (nothing covers it)
@@ -331,7 +331,7 @@ test("the plan gate: buttons in the card on a desktop, a bar above the tab bar o
     }
   } else {
     await expect(plan.getByRole("button", { name: "Approve plan" })).toBeVisible();
-    await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+    await expect(page.getByTestId("sticky-bar")).toHaveCount(0); // P2e final fix: the card is a "Plan decision" group too
   }
   await page.goto(`/app/tasks/${ids.plan_gate}`);
   await checkPage(page, "plan gate");
@@ -341,7 +341,7 @@ test("the PR card is a PR row; the brief is plain text", async ({ page, request 
   const ids = await taskStates(request);
   await page.goto(`/app/tasks/${ids.pr_failing_checks}`);
   const row = page.getByTestId("stage-pr").getByTestId("pr-row");
-  await expect(row).toContainText("Open");
+  await expect(row.locator(".pr-state")).toHaveText("Open");
   await expect(row).toContainText("#41");
   await expect(row).toContainText("1 failing");
   await expect(row).toContainText("0 open comments");
@@ -460,7 +460,10 @@ test("home answers the four questions", async ({ page, request }, info) => {
         moving_order: await movingOrder(request, ids),
         ready: await worldRows(ready, ids),
         ready_pr: (await readyRow.getByTestId("pr-row").innerText()).replace(/\s+/g, " ").trim(),
-        capacity: (await capacity.locator("li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
+        // P2e final fix: a cooling account says so; its end is the clock's, so the artifact holds "<time>"
+        capacity: (await capacity.locator("li").allInnerTexts()).map((t) =>
+          t.replace(/\s+/g, " ").trim().replace(/cooling until [^·]*·/, "cooling until <time> ·"),
+        ),
       });
     }
   }
@@ -771,3 +774,171 @@ test("the Appearance choice saves and paints before the page, with no flash", as
   await checkPage(page, "general dark");
 });
 // end P2e Task 9
+
+// P2e Task 8: the palette finds work. Ways it can fail, written first:
+// 1. a task or PR visible on Home cannot be found by its title or number;
+// 2. the palette fails axe or scrolls the page sideways, in either theme;
+// 3. on a phone it cannot be opened (no keyboard), or its list runs off the screen;
+// 4. key hints show on a touch screen, or are missing with a mouse.
+test("palette finds a task by title and a PR by number, with axe in both themes", async ({ page, request }, info) => {
+  await homeWorld(request);
+  const home = (await (await request.get("/api/home")).json()) as {
+    ready: { task: { id: string; title: string; short_title: string }; pr: { number: number } }[];
+  };
+  const ready = home.ready[0]!;
+  const title = ready.task.short_title || ready.task.title;
+  const phone = info.project.name === "phone";
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    if (phone) await page.getByRole("button", { name: "Search" }).click();
+    else await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    await expect(dialog).toBeVisible();
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    // key hints: a mouse has keys, a touch screen has none
+    const hint = dialog.getByRole("option", { name: "Tasks" }).locator("kbd").first();
+    if (phone) await expect(hint).toBeHidden();
+    else await expect(hint).toBeVisible();
+    await expect(dialog.getByRole("option", { name: /New delivery/ })).toBeVisible();
+    await checkPage(page, `palette ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t8-palette-${scheme}-${info.project.name}.png` });
+    await dialog.getByRole("combobox").fill(`#${ready.pr.number}`);
+    await expect(dialog.getByRole("option", { name: new RegExp(`PR #${ready.pr.number}`) }).first()).toBeVisible();
+    await dialog.getByRole("combobox").fill(title);
+    // a run can share the task's title: look in the Tasks group
+    const tasksGroup = dialog
+      .locator("[cmdk-group]")
+      .filter({ has: page.locator("[cmdk-group-heading]", { hasText: /^Tasks$/ }) });
+    // other tests leave tasks with the same title: pick by the id in the item's value
+    await tasksGroup.locator(`[role="option"][data-value$="${ready.task.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/app/tasks/${ready.task.id}$`));
+  }
+});
+// P2e Task 8 fix round 1 (R10): "Approve plan of…" asks before it approves.
+// Ways it can fail: Enter, Enter approves; the confirm view fails axe or
+// scrolls sideways; the list is empty although a plan waits at its gate.
+test("Approve plan of…: pick a task, confirm on Cancel, nothing is approved by Enter", async ({ page, request }, info) => {
+  await homeWorld(request);
+  const phone = info.project.name === "phone";
+  const posted: string[] = [];
+  await page.route("**/api/questions/*/answer", (route) => {
+    posted.push(route.request().url());
+    return route.abort();
+  });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    if (phone) await page.getByRole("button", { name: "Search" }).click();
+    else await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    await dialog.getByRole("option", { name: /Approve plan of…/ }).click();
+    const first = dialog.getByRole("option").first();
+    await expect(first).toHaveAttribute("aria-selected", "true");
+    await checkPage(page, `approve list ${scheme}`);
+    await first.click();
+    await expect(dialog.locator("[cmdk-group-heading]")).toContainText(/^Approve plan of .+\?$/);
+    await expect(dialog.getByRole("option", { name: "Cancel" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("option").nth(1)).toHaveText("Approve");
+    await checkPage(page, `approve confirm ${scheme}`);
+    await page.screenshot({ path: `e2e/screens/p2e-t8-approve-confirm-${scheme}-${info.project.name}.png` });
+    await dialog.getByRole("combobox").focus();
+    await page.keyboard.press("Enter"); // Cancel: back to the list, nothing sent
+    await expect(dialog.locator("[cmdk-group-heading]")).toHaveText("Approve plan of");
+    expect(posted).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+});
+// end P2e Task 8
+
+// P2e Task 10: every route, light and dark, phone and desktop.
+// Ways it can fail, written first:
+// 1. a page has no <h1>, or two (the title in the header and another in the body);
+// 2. a page scrolls sideways, or axe finds a serious or critical problem in one theme;
+// 3. an internal word (phase, cycle, executor, run_id, sha256) shows on the first screen
+//    outside Details;
+// 4. a page shows "Not found." or a blank body;
+// 5. the docs' screenshots (HOW-IT-WORKS "The dashboard") go stale: they are taken here.
+const INTERNAL_WORDS = /\b(phase|cycle|executor|run_id|sha256)\b/i;
+// the screenshots HOW-IT-WORKS "The dashboard" shows (name-project)
+const DOC_SHOTS = new Set(["home-phone", "home-desktop", "tasks-phone", "task-plan-gate-phone", "task-pr-open-desktop"]);
+test("every route: one h1, no sideways scroll, axe clean, no internal words, light and dark", async ({ page, request }, info) => {
+  const ids = await homeWorld(request);
+  const states = await taskStates(request);
+  const task = await (await request.get(`/api/tasks/${ids.build_round_2}`)).json();
+  const runId = task.runs[0].id as string;
+  // a run question's deep link, the report page, a stack review and the New task sheet (fix round 1)
+  const items = await (await request.get("/api/inbox/items")).json();
+  const asked = items.items.find((i: { href: string }) => i.href.startsWith("/questions/"));
+  expect(asked, "the world has a pending question").toBeTruthy();
+  const { id: stackId } = await control(request, "/_test/stack_review", {});
+  const routes: [string, string][] = [
+    ["home", "/app/"],
+    ["new-task", "/app/tasks/new"],
+    ["question", `/app${asked.href}`],
+    ["report", `/app/tasks/${states.pr_failing_checks}/report`],
+    ["stack-review", `/app/stack-reviews/${stackId}`],
+    ["task-draft", `/app/tasks/${states.draft}`],
+    ["task-checks-failed", `/app/tasks/${states.checks_failed}`],
+    ["task-review-changes", `/app/tasks/${states.review_changes}`],
+    ["task-cancelled", `/app/tasks/${states.cancelled}`],
+    ["task-capacity-blocked", `/app/tasks/${states.capacity_blocked}`],
+    ["tasks", "/app/tasks"],
+    ["tasks-moving", "/app/tasks?view=moving"],
+    ["task-plan-gate", `/app/tasks/${ids.plan_gate}`],
+    ["task-building", `/app/tasks/${ids.build_round_2}`],
+    ["task-pr-open", `/app/tasks/${states.pr_failing_checks}`], // the Failed pill: the PR's checks fail
+    ["task-merged", `/app/tasks/${states.merged}`],
+    ["task-stuck", `/app/tasks/${states.stuck}`],
+    ["plan", `/app/tasks/${ids.plan_gate}/plan`],
+    ["run", `/app/runs/${runId}`],
+    ["chat", "/app/chat"],
+    ["settings", "/app/settings"],
+    ...["general", "repositories", "agents", "accounts", "connections", "advanced"].map(
+      (s): [string, string] => [`settings-${s}`, `/app/settings/${s}`],
+    ),
+  ];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [name, url] of routes) {
+      const label = `${name} ${scheme} ${info.project.name}`;
+      await page.goto(url);
+      await expect(page.locator("h1:visible").first(), label).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(await page.locator("h1:visible").count(), `${label}: h1 count`).toBe(1);
+      await expect(page.getByText("Not found."), label).toHaveCount(0);
+      const firstScreen = await page.evaluate(() => {
+        const main = document.querySelector("main") ?? document.body;
+        const copy = main.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll(".details-panel, details, pre, code").forEach((n) => n.remove());
+        return copy.innerText;
+      });
+      expect(firstScreen.match(INTERNAL_WORDS)?.[0] ?? null, `${label}: internal word`).toBeNull();
+      await checkPage(page, label);
+      if (scheme === "light" && DOC_SHOTS.has(`${name}-${info.project.name}`)) {
+        await page.screenshot({ path: `e2e/screens/p2e-t10-${name}-${info.project.name}.png` });
+      }
+    }
+  }
+});
+
+// P2e Task 10 fix round 1: the breakpoint is exact. At 1024px wide the desktop layout
+// applies (Details is a column); at 1023px the phone layout does (Details is a button).
+// Before: a `max-width: 1024px` query also matched at 1024, so both layouts' rules applied.
+test("1024px is the desktop layout and 1023px is the phone layout", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "desktop", "sets its own viewport");
+  const ids = await homeWorld(request);
+  for (const [width, desktop] of [[1024, true], [1023, false]] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/app/tasks/${ids.plan_gate}`);
+    await page.locator("main h1").waitFor();
+    await expect(page.getByRole("region", { name: "Details" }), `${width}: Details column`).toHaveCount(desktop ? 1 : 0);
+    await expect(page.getByRole("button", { name: "Details", exact: true }), `${width}: Details button`).toHaveCount(desktop ? 0 : 1);
+    await checkPage(page, `task ${width}`);
+  }
+});
+// end P2e Task 10

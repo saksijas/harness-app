@@ -1,0 +1,59 @@
+[
+  {
+    "again": {
+      "cached": true,
+      "lock_sha256": "dig1",
+      "ran": true,
+      "reference_lock_sha256": null,
+      "source": "uv sync --frozen",
+      "steps": [
+        {
+          "argv": [
+            "uv",
+            "sync",
+            "--frozen",
+            "--offline"
+          ],
+          "exit_code": 1,
+          "set": "start",
+          "superseded": true
+        },
+        {
+          "argv": [
+            "uv",
+            "sync",
+            "--frozen"
+          ],
+          "exit_code": 0,
+          "set": "start",
+          "superseded": false
+        }
+      ]
+    },
+    "first": {
+      "cached": false,
+      "lock_sha256": "dig1",
+      "ran": true,
+      "reference_lock_sha256": null,
+      "source": "uv sync --frozen",
+      "steps": [
+        {
+          "argv": [
+            "uv",
+            "sync",
+            "--frozen"
+          ],
+          "exit_code": 0,
+          "set": "start",
+          "superseded": false
+        }
+      ]
+    },
+    "logs": [
+      "warm-start-1-offline.log",
+      "warm-start-1.log"
+    ],
+    "step": "offline fallback",
+    "warmed": true
+  }
+]

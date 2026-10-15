@@ -17,7 +17,12 @@ from switchboard.core.persona_seed import SEED_PATH, load_seed, seed_personas
 from switchboard.core.personas import PersonaSpec
 from switchboard.core.service import Core
 
-PRESETS = ["Planner", "Builder", "Reviewer", "Stack Reviewer", "Scout"]
+PRESETS = ["Planner", "Builder", "Reviewer", "Stack Reviewer"]
+# P2c Task 3: the two helper personas (decision H7), seeded after the four.
+HELPERS = ["Helper Reviewer", "Helper Researcher"]
+PRESETS = [*PRESETS, *HELPERS]
+# end P2c Task 3
+PRESETS = [*PRESETS, "Scout"]  # P5a Task 5: Scout, seeded last
 
 
 def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
@@ -31,19 +36,30 @@ def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
     assert by_key["stack_reviewer"].role == "review_stack"
     assert all(s.model is None for s in by_key.values())  # runtime default
     assert all(s.instructions for s in by_key.values())
+    # P2c Task 3
+    assert (by_key["helper-reviewer"].role, by_key["helper-researcher"].role) == (
+        "review",
+        "plan",
+    )
+    assert {by_key[k].capability for k in ("helper-reviewer", "helper-researcher")} == {
+        "read_only"
+    }
+    # end P2c Task 3
 
 
 def test_seeding_is_idempotent(core: Core) -> None:
     assert seed_personas(core) == PRESETS
     assert seed_personas(core) == []
     personas = persona_store.list_personas(core)
-    assert len(personas) == 5
+    assert len(personas) == 7  # P2c Task 3; P5a Task 5: Scout
     assert {p.seed_key for p in personas} == {
         "planner",
         "builder",
         "reviewer",
         "stack_reviewer",
-        "scout",
+        "helper-reviewer",  # P2c Task 3
+        "helper-researcher",  # P2c Task 3
+        "scout",  # P5a Task 5
     }
 
 
@@ -59,7 +75,10 @@ def test_operator_edits_renames_and_archives_survive_reseeding(core: Core) -> No
     names = {
         p.name: p for p in persona_store.list_personas(core, include_archived=True)
     }
-    assert set(names) == {"Architect", "Builder", "Reviewer", "Stack Reviewer", "Scout"}
+    assert set(names) == {
+        "Architect", "Builder", "Reviewer", "Stack Reviewer", *HELPERS,  # P2c T3
+        "Scout",  # P5a Task 5
+    }  # fmt: skip
     assert names["Architect"].effort == "low" and names["Builder"].archived
 
 
@@ -154,7 +173,9 @@ def test_a_concurrent_seeder_does_not_crash_startup(
     monkeypatch.setattr(persona_store, "create_persona", racing_create)
     created = seed_personas(core)
     assert raced == ["planner"]
-    assert created == ["Builder", "Reviewer", "Stack Reviewer", "Scout"]
+    assert created == [
+        "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout"  # P2c T3; P5a
+    ]  # fmt: skip
     planners = [p for p in persona_store.list_personas(core) if p.seed_key == "planner"]
     assert [p.id for p in planners] == ["p_other"]
     assert seed_personas(core) == []
@@ -173,6 +194,8 @@ def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
             ),
         )
     with caplog.at_level("WARNING"):
-        assert seed_personas(core) == ["Builder", "Reviewer", "Stack Reviewer", "Scout"]
+        assert seed_personas(core) == [  # P2c Task 3: *HELPERS
+            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout"  # P5a
+        ]  # fmt: skip
     assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
     assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))

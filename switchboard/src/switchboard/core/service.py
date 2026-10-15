@@ -184,6 +184,7 @@ class Core:
         persona_id: str | None,
         workflow: str,
         origin: str | None = None,  # repolish Task 24
+        github_issue: str | None = None,  # P2b Task 1
     ) -> None:
         """Inside a transaction (intake writes the task, its workflow and its
         brief in one). Same row and event as create_task always wrote."""
@@ -198,26 +199,33 @@ class Core:
                 f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
             )
         pos = self._next_queue_pos() if queued else None
+        cols = (
+            "id, title, body, repo, linear_id, status, queue_pos, "
+            "phase, default_runtime, created_at, mode, persona_id, workflow"
+        )
+        vals: tuple[Any, ...] = (
+            task_id,
+            title,
+            body,
+            repo,
+            linear_id,
+            "queued" if queued else "draft",
+            pos,
+            "brainstorm",
+            runtime,
+            self.now(),
+            mode,
+            persona_id,
+            workflow,
+        )
+        # P2b Task 1: the column exists from migration 17; written only when set
+        if github_issue is not None:
+            cols += ", github_issue"
+            vals += (github_issue,)
+        # end P2b Task 1
         self.conn.execute(
-            "INSERT INTO tasks "
-            "(id, title, body, repo, linear_id, status, queue_pos, "
-            "phase, default_runtime, created_at, mode, persona_id, workflow) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                task_id,
-                title,
-                body,
-                repo,
-                linear_id,
-                "queued" if queued else "draft",
-                pos,
-                "brainstorm",
-                runtime,
-                self.now(),
-                mode,
-                persona_id,
-                workflow,
-            ),
+            f"INSERT INTO tasks ({cols}) VALUES ({', '.join('?' * len(vals))})",
+            vals,
         )
         self._event(
             "task",
@@ -398,6 +406,8 @@ class Core:
         persona_json: str | None = None,
         setup_json: str | None = None,
         step_id: str | None = None,  # M4 Task 1
+        prompt_digest: str | None = None,  # P3 Task 8
+        persona_digest: str | None = None,  # P3 Task 8
     ) -> Run:
         _refuse_closed(self.get_task(task_id))  # M4 Task 11a fixes
         run_id = new_id("r")
@@ -439,6 +449,13 @@ class Core:
             # M4 Task 1: step_id only when set, so manual runs' events (and
             # the artifacts that snapshot them) stay byte-stable.
             step = {} if step_id is None else {"step_id": step_id}
+            # P3 Task 8: the prompt labels, only when given (events of runs
+            # made without them stay byte-stable).
+            if prompt_digest is not None:
+                step["prompt_digest"] = prompt_digest
+            if persona_digest is not None:
+                step["persona_digest"] = persona_digest
+            # end P3 Task 8
             self._event(
                 "run",
                 run_id,
@@ -594,7 +611,9 @@ class Core:
             )
             self._event("run", run_id, "run.message", text=text)
 
-    def record_run_tool(self, run_id: str, tool: str, summary: str) -> None:
+    def record_run_tool(
+        self, run_id: str, tool: str, summary: str, tool_id: str | None = None
+    ) -> None:
         """A tool call by the run's agent; `summary` is already bounded and
         redacted (switchboard.activity.summarize_tool)."""
         with self.tx():
@@ -602,7 +621,9 @@ class Core:
                 "UPDATE runs SET last_activity_at = ? WHERE id = ?",
                 (self.now(), run_id),
             )
-            self._event("run", run_id, "run.tool", tool=tool, summary=summary)
+            # P2e Task 8 fix round 1: the runtime's id, when it has one
+            extra = {"tool_id": tool_id[:200]} if tool_id else {}
+            self._event("run", run_id, "run.tool", tool=tool, summary=summary, **extra)
 
     # repolish Task 9
     def record_run_plan(self, run_id: str, items: list[dict[str, str]]) -> None:
@@ -1083,15 +1104,23 @@ class Core:
 
     def set_kv(self, key: str, value: str | None) -> None:
         with self.tx():
-            if value is None:
-                self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
-            else:
-                self.conn.execute(
-                    "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
-                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
-                    " updated_at = excluded.updated_at",
-                    (key, value, self.now()),
-                )
+            self.set_kv_tx(key, value)  # P2c Task 2
+
+    # P2c Task 2: the same write inside a caller's transaction.
+    def set_kv_tx(self, key: str, value: str | None) -> None:
+        if not self.conn.in_transaction:
+            raise AssertionError("set_kv_tx needs core.tx()")
+        if value is None:
+            self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+        else:
+            self.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (key, value, self.now()),
+            )
+
+    # end P2c Task 2
 
     # --- dashboard reads ---------------------------------------------------
 

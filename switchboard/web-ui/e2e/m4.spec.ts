@@ -186,7 +186,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
   const markdown = page.locator(".markdown");
   await expect(markdown).toContainText("onerror=");
-  const bar = page.getByRole("toolbar", { name: "Plan decision" });
+  const bar = page.getByRole("group", { name: "Plan decision" });
   await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
   const barBox = await bar.boundingBox();
@@ -220,7 +220,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   const approveResponse = await approved;
   expect(approveResponse.status()).toBe(200);
   const approveBody = JSON.parse(approveResponse.request().postData() ?? "{}");
-  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Plan decision" })).toHaveCount(0);
   await expect(page.locator("#plan-heading + p")).toContainText("Approved");
   steps.push({
     step: "3 the plan renders as text; edited to v2 and v2 approved",
@@ -349,7 +349,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   await checkPage(page, "inbox delivered", pages);
   await shot(page, "m4-pr");
   // fix round 1: the row's detail carries the PR's state again
-  await expect(deliveryRow.getByTestId("pr-row")).toContainText("Open"); // P2e Task 5: the PR row says its state
+  await expect(deliveryRow.getByTestId("pr-row").locator(".pr-state")).toHaveText("Open"); // P2e Task 5: the PR row says its state
   const deliveryHref = await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.getAttribute("href");
   const deliveryTitles = await group(page, "Ready") /* P2e Task 5 */;
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox

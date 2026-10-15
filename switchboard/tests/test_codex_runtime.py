@@ -27,7 +27,7 @@ class Callbacks:
     async def message(self, run_id, text):
         self.events.append(("message", text))
 
-    async def tool_use(self, run_id, tool, tool_input):
+    async def tool_use(self, run_id, tool, tool_input, tool_id=None):
         self.events.append(("tool", tool, tool_input))
 
     async def turn_finished(self, run_id, summary):

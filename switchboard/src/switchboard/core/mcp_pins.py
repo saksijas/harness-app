@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 
 RUNTIMES = ("claude", "codex")
 # runtimes/worker_tools.SERVER: Switchboard's in-process server for Claude.
+# P2c Task 2: it serves `request_agent` too, so a repo server of this name
+# would shadow both worker tools (still refused by the name alone).
 RESERVED_NAMES = frozenset({"switchboard_worker"})
 # Launchers that download (or resolve) code at run time: what runs is not
 # what was hashed. Refused as the command, as the command's real name behind

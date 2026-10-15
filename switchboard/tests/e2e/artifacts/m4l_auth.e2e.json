@@ -86,6 +86,8 @@
           "effort",
           "env",
           "git_dir",
+          "helper",
+          "helper_tool",
           "instructions",
           "legacy_setup",
           "max_budget_usd",

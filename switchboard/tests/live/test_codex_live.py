@@ -48,7 +48,11 @@ class Recorder:
         self.session = session_id
 
     async def tool_use(
-        self, run_id: str, tool: str, tool_input: dict[str, Any]
+        self,
+        run_id: str,
+        tool: str,
+        tool_input: dict[str, Any],
+        tool_id: str | None = None,
     ) -> None:
         self.tools.append(tool)
 

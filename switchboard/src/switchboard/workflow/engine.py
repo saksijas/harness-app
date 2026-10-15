@@ -2429,6 +2429,17 @@ class DeliveryEngine:
         for task_id, run_id in newest.items():
             if task_id in self._capping:
                 continue
+            # P2c Task 6: a helper whose parent's budget (its own usage plus
+            # its helpers') is reached stops first; the parent's usual cap
+            # path runs on a later tick, once the parent runs again.
+            if await self._parent_budget_reached(task_id, run_id, settings):
+                acted.append(task_id)
+                continue
+            # A helper never raises a cap question of its own: only its
+            # parent's rolled-up cap stops it.
+            if self.manager._is_helper_child(self.core.get_task(task_id)):
+                continue
+            # end P2c Task 6
             b = usage.budget(self.core, task_id, settings)
             if usage.cap_reached(b) is None or caps.question_pending(self.core, b):
                 continue
@@ -2436,6 +2447,40 @@ class DeliveryEngine:
             acted.append(task_id)
             self._spawn(self._cap_running(task_id, run_id))
         return acted
+
+    # P2c Task 6
+    async def _parent_budget_reached(
+        self, task_id: str, run_id: str, settings: Any
+    ) -> bool:
+        """True when `run_id` is a running helper child whose parent task is
+        at a cap: the helper's request fails with `parent budget reached`
+        (in the background; the parent is told by `helpers.start.end`)."""
+        from switchboard.helpers import start as helper_start
+
+        row = helper_start.child_row(self.core, run_id)
+        if row is None or row.state != "running":
+            return False
+        if (
+            usage.cap_reached(usage.budget(self.core, row.parent_task_id, settings))
+            is None
+        ):
+            return False
+        self._capping.add(task_id)
+
+        async def stop() -> None:
+            try:
+                await helper_start.end(
+                    self.manager, row.id, "failed", reason=helper_start.PARENT_BUDGET
+                )
+            except Exception:
+                log.exception("stopping helper %s at its parent's cap failed", row.id)
+            finally:
+                self._capping.discard(task_id)
+
+        self._spawn(stop())
+        return True
+
+    # end P2c Task 6
 
     async def _cap_running(self, task_id: str, run_id: str) -> None:
         """One task's cap stop: a manual run's (RunManager: a run question),

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, closeTaskPath, postKeepalive, unwrap } from "../api/client";
 import { keys, useActivity, useStackReview, useTask } from "../api/queries";
@@ -8,13 +8,14 @@ import type { Run, Stage, TaskDetail as Task } from "../api/types";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { pillOf, roleName, sentenceOfTask, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7, P2e Task 3
 import { StatusPill } from "../components/StatusPill"; // P2e Task 3
+import { GitHubIssueBadge } from "../components/GitHubIssueBadge"; // P2b Task 10
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 import { useConfirm } from "../components/ConfirmDialog";
 import { ErrorNotice, Notice } from "../components/Notice";
-import { flushPendingUndo, withUndo } from "../lib/undo";
+import { useUndoScope, withUndo } from "../lib/undo";
 import { CardSkeleton, ListSkeleton } from "../components/Skeleton";
 // P2e Task 4: the task page (UI review U4, U10, U11; §3.6–3.7)
 import { useIsDesktop } from "../components/AppShell";
@@ -29,6 +30,7 @@ import { Fold, StageCard } from "../components/StageCard";
 import { StageStepper } from "../components/StageStepper";
 import { StickyActionBar } from "../components/StickyActionBar";
 import { Timeline } from "../components/Timeline";
+import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -66,7 +68,7 @@ export function TaskDetail() {
   // else may close or queue the task, and leaving the screen sends it at once.
   const [closing, setClosing] = useState(false);
   const closingNow = useRef(false);
-  useEffect(() => () => flushPendingUndo(), []);
+  const own = useUndoScope(); // P2e final fix: unmounting sends this page's Done only
   const markDone = () => {
     if (closingNow.current) return;
     closingNow.current = true;
@@ -76,7 +78,7 @@ export function TaskDetail() {
       closingNow.current = false;
       setClosing(false);
     };
-    withUndo(
+    own(withUndo(
       "Marking this task done in 5 s",
       async (flushing) => {
         try {
@@ -92,7 +94,7 @@ export function TaskDetail() {
       },
       reset,
       { deferred: true, doneLabel: "Task marked done" },
-    );
+    ));
   };
   // M4 Task 19: a draft delivery is started (admission checks again), never
   // queued (the workflow owns it).
@@ -108,7 +110,8 @@ export function TaskDetail() {
   // end M4 Task 19
 
   if (task.isPending) return <CardSkeleton />;
-  if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
+  // P2e final fix: a failed refetch keeps the task on screen with a notice above it
+  if (!task.data) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
   const busy = queue.isPending || close.isPending || startDelivery.isPending || closing;
@@ -163,6 +166,9 @@ export function TaskDetail() {
           action={primary}
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
+        {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
+        {/* P2c Task 7: whose helper this task is */}
+        {t.helper_of && <HelperOfLine of={t.helper_of} />}
         {lastError && <Notice tone="error">{lastError}</Notice>}
         {error && <ErrorNotice error={error} />}
         {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
@@ -182,6 +188,8 @@ export function TaskDetail() {
             <p className="brief-text">{t.body}</p>
           </Fold>
         )}
+        {/* P2c Task 7: the helpers this task asked for */}
+        <HelpersList helpers={t.helpers ?? []} />
         <Activity task={t} />
       </div>
       <DetailsPanel desktop={desktop} open={detailsOpen} onOpenChange={setDetailsOpen}>
@@ -189,6 +197,9 @@ export function TaskDetail() {
         {/* M4L Task 12 */}
         {t.linear && <LinearBadge link={t.linear} />}
         {/* end M4L Task 12 */}
+        {/* P2b Task 10 */}
+        {t.github_issue && <GitHubIssueBadge link={t.github_issue} />}
+        {/* end P2b Task 10 */}
         {/* P1 Task 10 */}
         <p>
           <Link to={`/tasks/${t.id}/report`}>Work report ›</Link>
@@ -266,7 +277,7 @@ function describeTaskEvent(event: Record<string, unknown>): string {
 
 // --- Details ------------------------------------------------------------------------
 
-/** Repo, branch (with a copy button), ids, accounts, phase. */
+/** Repo, branch (with a copy button), ids, accounts. */
 function TaskFacts({ task }: { task: Task }) {
   const accounts = [...new Set(task.runs.map((r) => r.account).filter(Boolean))];
   const branch = task.delivery?.branch ?? task.branch;
@@ -302,10 +313,6 @@ function TaskFacts({ task }: { task: Task }) {
       <div>
         <dt>Accounts</dt>
         <dd>{accounts.length ? accounts.join(", ") : "none yet"}</dd>
-      </div>
-      <div>
-        <dt>Phase</dt>
-        <dd>{task.phase}</dd>
       </div>
       <div>
         <dt>Created</dt>

@@ -11,7 +11,7 @@ proxies on a server, offline validation, CI config behind the operator's allow, 
 MCP servers, fixed tool profiles, repo instructions as data from a trusted commit, a pre-PR
 exfiltration scan; see [Security](#security)), on top of M4b's read-only review of an existing stack of GitHub PRs (see
 [Stack review](#stack-review-m4b)), M4L's Linear issues as delivery briefs,
-with journaled write-back (see [Linear intake](#linear-intake-m4l)), M4's automatic delivery (a chat
+with journaled write-back (see [Linear intake](#linear-intake-m4l)), Phase 2b's GitHub issues the same way (see [GitHub issues intake](#github-issues-intake-phase-2b)), M4's automatic delivery (a chat
 request becomes a planned, approved, built, validated, independently reviewed pull
 request; see [Deliveries](#deliveries-m4)), M3c's account login, health checks, cooldowns,
 "retry on another account", GitHub repo registration and laptop home read confinement,
@@ -101,7 +101,7 @@ orchestrator only has to agree with it. The M1 `/new` page starts Claude tasks.
   auto-allowed: `auto_allow_commands` applies to Claude only. File changes inside the
   worktree are auto-allowed like Claude's; network and sandbox-widening requests are
   always declined; an approval Codex withdraws (`serverRequest/resolved`) is cancelled
-  in the inbox.
+  on Home.
 
 Both runtimes produce the same callbacks (`runtimes/base.py`: `RunSpec` in,
 `RuntimeCallbacks` out), so questions, activity and stall detection do not care which
@@ -448,8 +448,8 @@ for delivery steps either; its status snapshot lists deliveries.
 phases, cycle *n* of *cap*, plan versions, each candidate with its validation receipts
 and verdicts (packets with `summary_plain` and `file:line`), publication operations,
 the PR receipt with draft and not-approved badges, the waiting reason (for example an
-account cooling until a time), and its questions. The plan page is above. The inbox has a
-**Delivered** section with PR links; Questions renders the workflow questions (the
+account cooling until a time), and its questions. The plan page is above. Home has a
+**Ready to review** section with PR links; Questions renders the workflow questions (the
 publish-draft action asks for confirmation); Settings shows each repo's delivery
 settings read-only. The API behind it:
 
@@ -511,7 +511,7 @@ open issues **assigned to the key's user** that carry the label **`switchboard`*
   by itself (`linear.auto_start`). Planning is read-only and the plan gate always asks,
   so this costs tokens, never code.
 - someone else added it, or the history cannot tell (too long, renamed label) →
-  **needs you**: a **Start** button in the dashboard inbox and one Telegram notice. With
+  **needs you**: a **Start** button on Home and one Telegram notice. With
   `linear.require_own_label: false` any labelled, assigned issue starts (weaker: anyone
   who can label and assign in your workspace starts planning).
 - at most `linear.max_open` (3) Linear deliveries are open at once (draft, active or
@@ -587,7 +587,7 @@ earlier than Linear's reset time). "PR opened" for a Linear delivery names the i
 
 **Dashboard and API.** Settings has a **Linear** card ("Linear: signed in as …", the
 last and next poll and backoff, the issues waiting for a slot, the repo → team (project)
-mapping table, **Poll now**, or the login command when off); the inbox's *Needs you* has
+mapping table, **Poll now**, or the login command when off); Home's *Needs you* has
 **From Linear** (Start, and the reasons issues cannot start), and a Linear delivery's
 plan gate there is "Linear issue ENG-123"; a Linear task's
 page shows "From Linear ENG-123", the changed/detached banners and its write-back rows;
@@ -608,6 +608,114 @@ identifiers only (open, waiting, needs you).
   `linear_project`
 
 With Linear off every route but `GET /api/linear` is 409 "Linear is off".
+
+## GitHub issues intake (Phase 2b)
+
+GitHub issues become deliveries: the same pipeline as above (plan, plan gate, build,
+validation, review, one PR), started from an issue instead of a chat message or a Linear
+issue. The code is `src/switchboard/github_issues/` (migration 17: `gh_issues`,
+`gh_issue_ops`, `tasks.github_issue`). It talks to GitHub only through the daemon's `gh`
+login: every call is a read through an allowlist, plus one write, **posting an issue
+comment**. Switchboard never closes, edits or labels an issue.
+
+**Setup.** It is off until you turn it on in `switchboard.yaml` and per repo:
+
+```
+switchboard github login --config DIR     # the daemon's gh login; sets gh_config_dir
+# switchboard.yaml
+github_issues:
+  enabled: true
+# repos.yaml, on each repo that takes issues (it also needs `github: owner/name`)
+github_issues: true
+switchboard github issues status --config DIR   # is the intake healthy (reads only)
+```
+
+`switchboard github issues status` prints the same lines as doctor's `github issues`
+checks (Issues turned on, the label, the operator login, push permission, the base
+branch), the last poll, any backoff or pause and failed comment ops. Exit 0 means nothing
+is failing (a WARN is not); exit 1 means a FAIL line or a pause. Every WARN or FAIL ends
+with `; fix: ...`. `github_issues.enabled` without `gh_config_dir` is refused at startup.
+
+**What is picked up.** Every `github_issues.poll_seconds` (60) Switchboard lists the open
+issues of each enabled repo that carry `github_issues.label` (`switchboard`) and are
+assigned to the operator (`operator_login`, default: the gh login). Pull requests are
+dropped. Then:
+
+- the label's actor is read from the issue's events. If the operator added it, planning
+  starts by itself (`auto_start`). If someone else did, or the history is unclear or too
+  long, the issue waits for you (`require_own_label`); press Start;
+- at most `max_open` (3) GitHub deliveries are open at once; more issues wait for a slot;
+- one issue is never delivered twice: a replayed poll or a Start racing a poll adopts the
+  existing task;
+- an issue closed, unassigned, unlabelled or edited after the brief was captured never
+  changes the running delivery. It shows as a note on the task;
+- or name an issue yourself: `owner/repo#12`, `alias#12` or an issue URL, through the
+  API (`POST /api/github-issues/deliver`) or in chat (the orchestrator's
+  `deliver_github_issue`, which works only while it handles your message; in any other
+  wake it refuses and creates nothing).
+
+**What agents read.** The issue title, body, comments, labels and logins are written by
+anyone who can touch the repo, so they reach agents only inside a
+`brief_github_issue_untrusted` fence, never as instructions. Hidden HTML comments are
+removed (with a note), the fence's own delimiters are neutralised and the caps apply
+(`body_cap_chars`, `comment_cap_chars`, `brief_cap_chars`). Only the newest
+`max_comments` (30) comments from collaborators are included (`comments_from`), with a
+note of how many were left out. The orchestrator and Telegram see only the fixed label
+`GitHub issue owner/repo#12` (the task's `agent_title`), never the issue's own title. The
+dashboard shows the captured brief to you as plain text, never rendered as markdown or HTML.
+
+**What Switchboard writes back.** With `write_back` on (default), one comment per
+milestone, each carrying a hidden marker so a retry or a restart never posts it twice:
+
+| Milestone | Comment |
+| --- | --- |
+| plan approved | the plan summary and up to 10 acceptance criteria, in code blocks |
+| PR opened | the PR link, and whether merging closes the issue |
+| stopped (after a plan comment was sent) | one line: no pull request will follow |
+
+A lost answer is checked against the marker before posting again. After 6 failed
+attempts (about 31 minutes of GitHub trouble) a comment is `failed` and waits for you:
+`POST /api/github-issues/ops/<id>/retry`. A delivery never waits for GitHub: it ends with
+its PR, and pending comments follow when GitHub answers. A rate limit waits (a secondary
+limit with no stated wait: 15 minutes); a rejected gh login pauses polling and comments
+with one notice until the login changes (`switchboard github login`).
+
+**Closing the issue.** The PR body carries one line written by Switchboard, `Closes #N`
+(`Refs #N` for a draft that review did not approve, or with `close_via_pr: false`), so
+merging closes the issue. GitHub closes only on a merge to the default branch; when the PR
+targets another base, the "PR opened" comment says the issue will not close
+automatically. No agent
+text can close anything: closing words, `#N` and `@login` in agent text are broken, and
+**every delivery's commit messages are refused at the freeze** (reason `github_refs`) if
+they close any issue, including the delivery's own. Above 1,000 commits the check
+refuses too ("squash the branch"). The builder is sent back to reword.
+
+**Settings** (`github_issues:` in `switchboard.yaml`; per repo `github_issues: true`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | false | the intake runs |
+| `label` | `switchboard` | the opt-in label |
+| `operator_login` | the gh login | who must be assigned and add the label |
+| `poll_seconds` | 60 | poll interval (15 to 3600) |
+| `auto_start` | true | start planning without a tap |
+| `require_own_label` | true | auto-start only when the operator added the label |
+| `max_open` | 3 | open GitHub deliveries at once (1 to 20) |
+| `max_comments` | 30 | newest comments in the brief (0 to 100) |
+| `comments_from` | `collaborators` | `collaborators` or `all` |
+| `write_back` | true | post the milestone comments |
+| `comment_dashboard_link` | false | add the task's dashboard link to each comment (it names your private host, so it is off by default) |
+| `close_via_pr` | true | `Closes #N` in the PR body |
+| `body_cap_chars` | 20000 | cap on the issue body (at least 200) |
+| `comment_cap_chars` | 4000 | cap on one comment (at least 200) |
+| `brief_cap_chars` | 30000 | cap on the whole brief (at least 200) |
+
+**API.** `GET /api/github-issues` (on or off, with the fix, last and next poll, backoff or
+pause), `GET /api/github-issues/issues`, `POST /api/github-issues/issues/<node_id>/start`,
+`POST /api/github-issues/deliver` (`{issue, start}`), `POST /api/github-issues/poll`,
+`POST /api/github-issues/ops/<id>/retry`. With the intake off every route but the first
+is 409 "GitHub issues are off". Live checks: `tests/live/test_p2b_live.py` (L1 to L6,
+needs a scratch repo; see the roadmap's L-P2b).
 
 ## Stack review (M4b)
 
@@ -686,8 +794,8 @@ the freshness badge, **Check now**, **Rerun** and **Export**; progress and any p
 question; one card per PR ("No blocking findings" or "Changes suggested: …") with its
 commits, files and findings; the whole-stack card; History (earlier snapshots). All
 GitHub and agent text is plain text; the only links are Switchboard-built
-`https://github.com/` links. Completed reviews appear under the inbox's *Ready to
-inspect* for 7 days, and a stack task's page links "Open stack review". Telegram gets
+`https://github.com/` links. Completed reviews appear under Home's *Ready to
+review* for 7 days, and a stack task's page links "Open stack review". Telegram gets
 one message when a review (or a rerun) finishes, "Stack review ready: octo/app #11, #12, #13 — 1 critical, 2
 important, 1 cross-stack. <link>" (or "… changed during it: the results are stale.
 Rerun: <link>"), plus only the questions that block it (the agent-config gate, step
@@ -1011,17 +1119,45 @@ reaches Telegram"). M4b adds one message when a stack review finishes ("ready" o
 
 ## Dashboard
 
-The dashboard (`/app/`; `/` redirects there once it is built) is dark only: one near-black
-palette, no light mode and no theme switch. It has **four tabs**: Chat, Inbox, Agents and
-Settings (a tab bar on phones, a rail on a laptop). The old links still work: `/chat` goes to
-Chat (`/`), `/questions` to Inbox (`/inbox`), `/personas` to Settings > Agents & personas
-(`/settings/agents`), and a redirect keeps the query string and the hash. Everything shows a
-task by its **short title** (at most 28 characters, made from the full title; the task and run
-pages keep the full one) and one status vocabulary: Up next, Starting, Working, Waiting, Needs you, Quiet (no output for 10
-minutes), Stuck, Ready to review and Done. Nothing puts a
-raw id in primary text; ids live under **Details**.
+The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
+dark setting (Settings > General > Appearance can force one, and the choice is kept on that
+device). It has **four places**: Home, Tasks, Chat and Settings (a tab bar on phones, a rail on
+a laptop), and a **+ New** button that starts a task. [HOW-IT-WORKS "The dashboard"](../HOW-IT-WORKS.md#the-dashboard)
+describes the layout in plain words, with screenshots. The old links still work: `/inbox` and
+`/questions` go to Home (`/app/`), `/agents` to Tasks with the *Moving* view
+(`/tasks?view=moving`), `/personas` to Settings > Agents (`/settings/agents`), and a redirect keeps
+the query string and the hash. Everything shows a task by its **short title** (at most 28
+characters, made from the full title; the task and run pages keep the full one) and one status
+vocabulary: Needs you, Working, Waiting, Stuck, Failed, Done and Cancelled (plus Draft).
+Nothing puts a raw id in primary text; ids live under **Details**.
 
-- **Chat** (`/app/`): the orchestrator conversation, Telegram and dashboard messages alike;
+- **Home** (`/app/`): four answers, top to bottom. *Needs you* (approvals, questions, failures,
+  stuck runs, a PR whose checks fail, issues From Linear; its count is every row listed under it),
+  *Moving* (tasks being worked on), *Ready* (PRs being watched, deliveries, finished runs, stack
+  reviews; a task is listed once, under Moving or under Ready) and a capacity strip: how much each
+  account has left, and its state in a word when it cannot take work ("cooling until 11:00 PM",
+  "needs login"), those accounts first. The tab badge counts *Needs you*. It reads `GET /api/home`
+  and `GET /api/inbox/items`, and only links and opens; a row's primary button opens the page
+  where you answer. It refreshes live, a PR watch's checks and comments too.
+  - **Snooze** an item for an hour, until this evening or until tomorrow morning (a snooze lasts
+    at most 7 days and ends early when the item has new activity). **Clear** removes a delivery, a
+    stack review, a finished run or a paused run (a question or a failure cannot be cleared; a
+    clear also ends on new activity). Both show a toast with **Undo**.
+  - By touch, swipe a row right to open it and left to snooze it for an hour. By keyboard, `j`
+    and `k` select, `Enter` opens, `e` clears, `h` snoozes for an hour and `u` undoes.
+- **Tasks** (`/app/tasks`): every task in one section, with its status pill and one next step:
+  *Needs you*, *Moving* (with *Up next*, the queue, inside it; folded on a phone), *Snoozed* and
+  *Done* (the newest 50, with the full count). A task leaves for *Done* only by **Done** or
+  Cancel, or when its PR merges or closes. The queue reorders by drag handle on a laptop,
+  long-press on a phone, or its row menu. Filter with `/`, by repository, or *Watching PRs* (the
+  PR watches, each with **Stop**).
+  - A row's **⋯** menu: **Pin** (pinned tasks come first) or Unpin, **Move to top**, **Snooze**
+    for an hour, until this evening or until tomorrow, and **Done**; a snoozed task offers
+    **Wake**. Snooze, pin and top are kept on the server, so every device sees them.
+  - **Done** waits out a 5-second **Undo** before it closes the task (leaving the page sends it
+    at once); a delivery already closed when its PR opened moves to *Done* at once, with Undo.
+  - By touch, swipe a row right to open it and left to snooze it for an hour.
+- **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard messages alike;
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a
     status ring and a one-line note; tapping an agent opens its run, or the question it waits on.
@@ -1038,26 +1174,9 @@ raw id in primary text; ids live under **Details**.
     tool, never a command) and "Worked for ..." once the orchestrator replies. Replies open with a
     one-sentence summary.
   - The composer's **+** opens **New task** as a sheet (full height on phones, a side sheet on a
-    laptop). `/app/tasks/new` shows Chat with the sheet open. New task has template chips
+    laptop). `/app/tasks/new` shows Home with the sheet open. New task has template chips
     (while title and description are empty), a Mode select, a Persona select and the repository;
     start now, queue, or save as a draft.
-- **Inbox** (`/app/inbox`): the one list of what waits on you, from the server
-  (`GET /api/inbox/items`), in three sections: *Needs you* (approvals, questions, failures,
-  stuck runs, issues From Linear), *Ready to review* (deliveries, finished runs, stack
-  reviews) and *Heads up* (paused runs: rate limits). The tab badge and the page title count
-  *Needs you*. The inbox only links and opens; a row's primary button opens the page where you
-  answer.
-  - **Snooze** an item for an hour, until this evening or until tomorrow morning (a snooze lasts
-    at most 7 days and ends early when the item has new activity). **Clear** removes a delivery, a
-    stack review, a finished run or a paused run (a question or a failure cannot be cleared; a
-    clear also ends on new activity). Both show a toast with **Undo**; the *Cleared items*
-    toggle lists what you cleared in the last 7 days with Restore.
-  - By touch, swipe a row right to open it and left to open its menu. By keyboard, `j` and `k`
-    select, `Enter` opens, `e` clears, `h` snoozes and `u` undoes. Nothing is selected until you
-    press a key, and when the selected item goes away the selection is cleared.
-- **Agents** (`/app/agents`): every agent by status: *Needs you*, *Working* (including Quiet for
-  N min), *Up next* (the queue: drag the handle on a laptop, long-press on a phone, a row menu
-  for the rest), *Done today* and *Drafts*. Filter with `/`.
 - **Run page** (`/app/runs/<id>`) reads as a story: a header with a status sentence ("Builder needs
   you.", "Builder - editing the config. Started 4 min ago."), then the **Plan** (a checklist from the agent's
   own to-do list, with "Step k of n"), then the **Work** (a grouped plain-English timeline, newest
@@ -1071,41 +1190,47 @@ raw id in primary text; ids live under **Details**.
   deny the open permission or approval; an answer that no longer counts (409) leaves a notice
   naming the question until you dismiss it.
 - **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each, the newest
-  run's activity, and its phase and status history.
-- **Settings** (`/app/settings`) is six pages: a grouped list on a phone, a sub-nav on a laptop.
-  - *General*: who you are signed in as (via Tailscale) and the build version.
-  - *Connections*: GitHub and Linear.
+  run's activity, and its status history.
+- **Settings** (`/app/settings`) is six pages, General, Repositories, Agents, Accounts,
+  Connections and Advanced: a grouped list on a phone, a sub-nav on a laptop.
+  - *General*: who you are signed in as (via Tailscale), the build version and **Appearance**
+    (System, Light or Dark, kept on this device).
   - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
     sees, or a typed `owner/name`), follows the clone, and shows the root `chattr +i` lines when
     the server needs them; each repo's delivery settings.
-  - *Agents & personas*: the accounts (health in plain words, a usage meter ("72% of weekly
-    limit used, resets Mon"), the fix line and **Check now**; a press within 30 seconds of the
-    last probe answers from it; enable, disable and login stay on the CLI), and list, create,
-    edit, archive and restore personas (see [Personas](#personas-modes-and-repo-native-setup)).
-  - *Permissions*: a **preset** per repository over the grants below it: *Ask me first* (no
+  - *Agents*: list, create, edit, archive and restore personas (see
+    [Personas](#personas-modes-and-repo-native-setup)).
+  - *Accounts* (Settings › Accounts, `/app/settings/accounts`): each account's health in plain
+    words, a capacity bar per usage window ("58% left", a pace word, when it resets), its state
+    when it cannot take work, the fix line and **Check now** (a press within 30 seconds of the
+    last probe answers from it; enable, disable and login stay on the CLI).
+  - *Repositories* also holds the permission presets: a **preset** per repository over the grants below it: *Ask me first* (no
     standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
     and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
     creates ordinary grants, shown as chips with "n min left" and Revoke; it never touches an
     all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
     disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
     per-role grant editor.
-  - *Advanced*: the workflow executor settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
+  - *Connections*: GitHub and Linear.
+  - *Advanced*: the workflow engine settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
 - **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
-  an agent or an Inbox item, or to run an action such as starting a task. It never stops, pauses or
-  grants anything. `?` opens the keyboard map; both read one registry, so the map always lists
-  the keys that work.
+  a task or a PR, or to run an action: start a task or a delivery, **stop watching** a PR (with
+  the same 5-second Undo as the PR row; the stop is sent when it ends) and **approve a plan**
+  (it asks first, inside the palette, with Cancel selected, so Enter twice approves nothing). It
+  never pauses or stops a run and never grants a permission. `?` opens the keyboard map; both
+  read one registry, so the map always lists the keys that work.
 - **Failure questions** offer "Retry on another account" after a rate limit or a login
   failure: the button opens one button per account that can take the run.
 - **Deliveries** (M4): the delivery timeline on the task page, the plan page
   (`/app/tasks/<id>/plan`: approve, request changes, edit), delivery cards in the
-  chat and the Inbox's *Ready to review* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
+  chat and Home's *Ready* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
   repo's delivery settings under Settings (see [Deliveries](#deliveries-m4)).
-- **Linear** (M4L): the Linear card under Settings, *From Linear* in the Inbox's *Needs
+- **Linear** (M4L): the Linear card under Settings, *From Linear* in Home's *Needs
   you* (Start), the Linear badge, banners and write-back rows on a Linear task's page
   and plan page, and New task's From Linear (see [Linear intake](#linear-intake-m4l)).
 - **Stack reviews** (M4b): New task's **Review stack** mode (the PR-link request), the
   review page (`/app/stack-reviews/<id>`: per-PR and whole-stack findings, freshness,
-  Check now, Rerun, Export, History), completed reviews under *Ready to review*, and
+  Check now, Rerun, Export, History), completed reviews under Home's *Ready*, and
   "Open stack review" on a stack task's page (see [Stack review](#stack-review-m4b)).
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
   service worker caches the app shell only and never answers `/api` requests. There is
@@ -1645,7 +1770,7 @@ pnpm run e2e                        # build, then the browser flow against the r
 ```
 
 `pnpm run e2e` starts `tests/e2e/m2b_server.py` (the real app; fakes only for the agent
-runtime and the orchestrator's model) and drives the dashboard in Chromium: the inbox,
+runtime and the orchestrator's model) and drives the dashboard in Chromium: Home,
 a new task, the agent's live activity, a question answered from the keyboard, the idle
 run under Ready to review, the chat, and queue reordering on a phone-sized screen. It
 compares the transcript with `tests/e2e/artifacts/m2b_flow.e2e.json`

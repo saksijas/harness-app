@@ -160,7 +160,7 @@ describe("the plan gate", () => {
     expect(await within(plan).findByText("a CSV per invoice")).toBeInTheDocument();
     expect(within(plan).getByRole("link", { name: "Read full plan ›" })).toHaveAttribute("href", "/tasks/t_1/plan");
     expect(within(plan).getByRole("link", { name: "Request changes" })).toHaveAttribute("href", "/tasks/t_1/plan?changes=1");
-    expect(screen.queryByRole("toolbar", { name: "Plan decision" })).toBeNull();
+    expect(screen.queryByTestId("sticky-bar")).toBeNull(); // the card's own group is the decision here
     await userEvent.click(within(plan).getByRole("button", { name: "Approve plan" }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === "POST")?.body).toEqual({ answer: { action: "approve", plan_output_id: "so_1" } }),
@@ -171,9 +171,29 @@ describe("the plan gate", () => {
     mockMatchMedia(false);
     serve(gated(), { "GET /api/workflows/wf_1/outputs/so_1": () => json(output({ id: "so_1" })) });
     open();
-    const bar = await screen.findByRole("toolbar", { name: "Plan decision" });
+    const bar = await screen.findByRole("group", { name: "Plan decision" });
     expect(within(bar).getByRole("button", { name: "Approve plan" })).toBeInTheDocument();
     expect(within(screen.getByTestId("stage-plan")).queryByRole("button", { name: "Approve plan" })).toBeNull();
+  });
+
+  // P2e final fix: Approve on the bar removed the bar and dropped focus on <body>.
+  test("phone: after Approve the bar leaves and focus lands on the page heading", async () => {
+    mockMatchMedia(false);
+    let answered = false;
+    mockApi({
+      "GET /api/tasks/t_1": () => json(answered ? detailOf("build_round_2") : gated()),
+      "GET /api/workflows/wf_1/candidates": () => json([]),
+      "GET /api/workflows/wf_1/outputs/so_1": () => json(output({ id: "so_1" })),
+      "POST /api/questions/q_gate/answer": () => {
+        answered = true;
+        return json({ status: "answered" });
+      },
+    });
+    open();
+    const bar = await screen.findByRole("group", { name: "Plan decision" });
+    await userEvent.click(within(bar).getByRole("button", { name: "Approve plan" }));
+    await waitFor(() => expect(screen.queryByTestId("sticky-bar")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
   });
 });
 

@@ -250,7 +250,8 @@ function RunView({ runId }: { runId: string }) {
   // end repolish Task 11
 
   if (run.isPending) return <CardSkeleton />;
-  if (run.isError) return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
+  // P2e final fix: a failed refetch keeps the run on screen with a notice above it
+  if (!run.data) return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const r = run.data;
   const closed = r.status === "done" || r.status === "stopped";
   const busy = send.isPending || interrupt.isPending || stop.isPending;
@@ -270,6 +271,7 @@ function RunView({ runId }: { runId: string }) {
 
   return (
     <article className="run" data-run-id={r.id}>
+      {run.isError && <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />}
       <header className="run-head">
         <StatusRing
           status={status}

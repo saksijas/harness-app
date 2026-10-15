@@ -1,0 +1,32 @@
+[
+  {
+    "budget": [
+      "settings_digest",
+      "task_budget"
+    ],
+    "checkout_dirty": [
+      false,
+      true
+    ],
+    "code_file": [
+      "code_digest"
+    ],
+    "format": 1,
+    "parts": [
+      "code_digest",
+      "format",
+      "prompts_digest",
+      "runtimes",
+      "set",
+      "settings_digest",
+      "switchboard_version",
+      "task_budget",
+      "task_budget_overrides",
+      "warm"
+    ],
+    "prompt_file": [
+      "prompts_digest"
+    ],
+    "step": "fingerprint parts moved by one change each"
+  }
+]

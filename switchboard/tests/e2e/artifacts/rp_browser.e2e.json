@@ -101,15 +101,17 @@
     },
     {
       "actions": [
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "Home",
-        "Tasks",
-        "Chat",
+        "HomeGH",
+        "TasksGT",
+        "ChatGC",
         "GeneralSettings",
         "RepositoriesSettings",
         "AgentsSettings",
@@ -125,8 +127,18 @@
         "Builder wants to run a commandPush the branch",
         "Builder has a questionPick a name",
         "Builder stopped after an errorCrash on start",
+        "Tidy the changelog",
+        "Run the tests",
+        "Queue answers 409",
+        "Fix the docs link",
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "PR #1Fix the docs link",
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "project": "desktop",
       "step": "palette",
@@ -280,15 +292,17 @@
     },
     {
       "actions": [
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "Home",
-        "Tasks",
-        "Chat",
+        "HomeGH",
+        "TasksGT",
+        "ChatGC",
         "GeneralSettings",
         "RepositoriesSettings",
         "AgentsSettings",
@@ -304,8 +318,18 @@
         "Builder wants to run a commandPush the branch",
         "Builder has a questionPick a name",
         "Builder stopped after an errorCrash on start",
+        "Tidy the changelog",
+        "Run the tests",
+        "Queue answers 409",
+        "Fix the docs link",
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "PR #1Fix the docs link",
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "project": "phone",
       "step": "palette",
@@ -426,9 +450,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
       "groups": [
-        " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
         " Edited 2 files \u00b7 visited 1 page"
       ],
       "lastRowClearOfTabBar": null,
@@ -687,9 +711,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
       "groups": [
-        " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
         " Edited 2 files \u00b7 visited 1 page"
       ],
       "lastRowClearOfTabBar": true,

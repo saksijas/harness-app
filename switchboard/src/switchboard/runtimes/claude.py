@@ -193,6 +193,8 @@ def _capability_hooks(
             allow_git=allow_git,
             worker_tool=spec.routine_tool,  # M4 Task 13a
             allowed_tools=tuple(spec.tools),  # P5a Task 5
+            helper_tool=spec.helper_tool,  # P2c Task 2
+            helper=spec.helper,  # P2c Task 3 fix round 1
         )
         if d.kind == "allow":
             return {}
@@ -427,12 +429,15 @@ class ClaudeRuntime:
         # in-process `switchboard_worker` (spec §10.2). strict_mcp_config below
         # is unchanged, so with it on only this server loads (repo .mcp.json,
         # user and plugin MCP config stay ignored).
-        if spec.routine_tool:
+        # P2c Task 2: `request_agent` on the same server.
+        if spec.routine_tool or spec.helper_tool:
             extra["mcp_servers"] = {
                 worker_tools.SERVER: worker_tools.build_worker_server(
-                    partial(self._routine, spec)
+                    partial(self._routine, spec) if spec.routine_tool else None,
+                    partial(self._request_agent, spec) if spec.helper_tool else None,
                 )
             }
+        # end P2c Task 2
         # end M4 Task 13a
         # M4S Task 12: with allow_mcp, the worktree's .mcp.json servers load
         # only when each matches its pin (definition, env hash, command and
@@ -549,7 +554,7 @@ class ClaudeRuntime:
     async def _report_tool(cb: Any, run_id: str, block: ToolUseBlock) -> None:
         """Activity reporting must never break the agent's stream."""
         try:
-            await cb.tool_use(run_id, block.name, block.input)
+            await cb.tool_use(run_id, block.name, block.input, tool_id=block.id)
         except Exception:
             log.exception("could not record a tool call for %s", run_id)
 
@@ -582,6 +587,23 @@ class ClaudeRuntime:
         return str(answer.get("text", ""))
 
     # end M4 Task 13a
+
+    # P2c Task 2
+    async def _request_agent(self, spec: RunSpec, kind: str, brief: str) -> str:
+        """The `request_agent` handler: Core decides (`RunManager.request_agent`);
+        its text, or STOPPED when the run stopped while it waited."""
+        assert self.callbacks
+        try:
+            return await self.callbacks.request_agent(spec.run_id, kind, brief)
+        except RunClosed:
+            return worker_tools.STOPPED
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return worker_tools.STOPPED
+
+    # end P2c Task 2
 
     # yolo mode
     def _unsandboxed(self) -> frozenset[str] | None:
@@ -652,6 +674,8 @@ class ClaudeRuntime:
             allow_git=allow_git,
             worker_tool=spec.routine_tool,  # M4 Task 13a
             allowed_tools=tuple(spec.tools),  # P5a Task 5
+            helper_tool=spec.helper_tool,  # P2c Task 2
+            helper=spec.helper,  # P2c Task 3 fix round 1
             granted=self._granted(spec),  # yolo mode
             unsandboxed=self._unsandboxed(),  # yolo mode
         )

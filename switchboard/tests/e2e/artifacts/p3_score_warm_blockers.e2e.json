@@ -1,0 +1,15 @@
+[
+  {
+    "exit_codes": [
+      1
+    ],
+    "outcome": "failed_acceptance",
+    "removed": [
+      ".venv/bin/x",
+      ".venv/lib/<pythonX.Y>/site-packages/evil-0.dist-info/METADATA",
+      ".venv/lib/<pythonX.Y>/site-packages/evil-0.dist-info/entry_points.txt",
+      ".venv/lib/<pythonX.Y>/site-packages/evil_plugin.py"
+    ],
+    "step": "planted in the venv"
+  }
+]

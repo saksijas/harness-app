@@ -133,6 +133,38 @@
         },
         "step": "after merge"
       }
+    ],
+    "idle manual": [
+      {
+        "counts": {
+          "done": 0,
+          "moving": 1,
+          "needs_you": 0,
+          "ready": 0,
+          "snoozed": 0
+        },
+        "moving": [
+          "Manual"
+        ],
+        "step": "running"
+      },
+      {
+        "counts": {
+          "done": 0,
+          "moving": 0,
+          "needs_you": 0,
+          "ready": 1,
+          "snoozed": 0
+        },
+        "moving": [],
+        "review": [
+          [
+            "finished",
+            "Builder finished its turn"
+          ]
+        ],
+        "step": "idle"
+      }
     ]
   }
 }
