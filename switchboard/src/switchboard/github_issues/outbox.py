@@ -55,7 +55,7 @@ _INFLIGHT: set[str] = set()
 MAX_ATTEMPTS = 6
 BACKOFF_MINUTES = (1, 2, 4, 8, 16)
 PUMP_LIMIT = 20
-RECONCILE_LEAD = timedelta(minutes=1)
+RECONCILE_LEAD = timedelta(minutes=10)  # P2b Final
 
 OP_STATES = ("pending", "attempted", "uncertain", "succeeded", "failed", "skipped")
 _LIVE = ("pending", "attempted", "uncertain")
@@ -346,7 +346,12 @@ class GhIssueOutbox:
             **{k: v for k, v in req.items() if k != "task_id"},
             task_id=str(req["task_id"]),
             default_branch=default,
-            dashboard_url=f"{self.config.settings.base_url}/app/tasks/{req['task_id']}",
+            # P2b Final (R28): opt-in
+            dashboard_url=(
+                f"{self.config.settings.base_url}/app/tasks/{req['task_id']}"
+                if self.config.settings.github_issues.comment_dashboard_link
+                else None
+            ),
             op_key=op["op_key"],
         )
 

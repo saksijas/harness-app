@@ -26,15 +26,15 @@
     ],
     "base_not_default": [
       {
-        "comment": "**Switchboard** \u00b7 Pull request opened: #1; it targets `main`, not the default branch `develop`, so this issue will not close automatically.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->",
+        "comment": "**Switchboard** \u00b7 Pull request opened: #1; it targets `main`, not the default branch `develop`, so this issue will not close automatically.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->",
         "step": "1 PR base is not the default branch"
       }
     ],
     "cancel_after_approval": [
       {
         "comments": [
-          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->",
-          "**Switchboard** \u00b7 delivery stopped; no pull request will follow.\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:stopped -->"
+          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->",
+          "**Switchboard** \u00b7 delivery stopped; no pull request will follow.\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:stopped -->"
         ],
         "ops": [
           [
@@ -53,6 +53,12 @@
           ]
         ],
         "step": "1 cancelled after approval: one stopped comment"
+      }
+    ],
+    "dashboard_link_is_opt_in": [
+      {
+        "has_link": true,
+        "step": "link on"
       }
     ],
     "foreign_marker": [
@@ -88,7 +94,7 @@
     "lost_answer_and_restart": [
       {
         "comments": [
-          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->"
+          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->"
         ],
         "ops": [
           [
@@ -103,8 +109,8 @@
       },
       {
         "comments": [
-          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->",
-          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->"
+          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->",
+          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->"
         ],
         "ops": [
           [
@@ -153,7 +159,7 @@
       },
       {
         "comments": [
-          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->"
+          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->"
         ],
         "ops": [
           [
@@ -168,8 +174,8 @@
       },
       {
         "comments": [
-          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->",
-          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1` \u00b7 https://box.ts.net/app/tasks/t1\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->"
+          "**Switchboard** \u00b7 plan approved, building now\n\n```text\nMake POST /queue answer 409 for a locked task.\n```\n\nAcceptance criteria:\n\n```text\n- POST /queue answers 409\n```\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:plan_approved -->",
+          "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged.\n\nhttps://github.com/octo/app/pull/1\n\nTask `t1`\n\n<!-- switchboard:op comment:I_octo_app_7:pr_opened -->"
         ],
         "ops": [
           [

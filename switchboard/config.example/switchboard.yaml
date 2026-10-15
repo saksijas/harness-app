@@ -288,6 +288,9 @@ sandbox:
 #   # Post a comment at plan approved, at PR opened and when a delivery stops.
 #   # false: Switchboard writes nothing to GitHub.
 #   write_back: true
+#   # Add the task's dashboard link to each comment. Off: the link names your
+#   # private host and the issue may be public.
+#   comment_dashboard_link: false
 #   # The PR body says `Closes #N`, so merging closes the issue. false (or a
 #   # draft review did not approve): `Refs #N`, the issue stays open.
 #   close_via_pr: true

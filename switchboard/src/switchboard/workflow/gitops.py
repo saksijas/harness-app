@@ -974,7 +974,7 @@ def other_linear_refs(
 # P2b Task 5: GitHub closes an issue named after a closing word in a commit
 # message that reaches the default branch (any delivery, not only issue ones).
 _CLOSING = re.compile(
-    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+"
+    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(?::\s*|\s*)"
     r"((?:[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})?#[0-9]{1,7}"
     r"|gh-[0-9]{1,7}"
     r"|https?://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}/issues/[0-9]{1,7})"

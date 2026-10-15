@@ -129,7 +129,10 @@ def _short(text: str, n: int) -> str:
 def _cap(text: str, n: int) -> str:
     if len(text) <= n:
         return text
-    return text[: n - CUT_RESERVE] + f"\n… (cut at {n} characters by Switchboard)"
+    note = f"\n… (cut at {n} characters by Switchboard)"
+    if n <= len(note):  # P2b Final: never longer than the cap
+        return text[:n]
+    return text[: n - len(note)] + note
 
 
 def _login(name: str) -> str:

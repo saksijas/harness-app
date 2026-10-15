@@ -74,11 +74,12 @@ def test_settings_defaults_and_validators() -> None:
         "max_open": 3, "max_comments": 30, "comments_from": "collaborators",
         "write_back": True, "close_via_pr": True, "body_cap_chars": 20000,
         "comment_cap_chars": 4000, "brief_cap_chars": 30000,
+        "comment_dashboard_link": False,
     }  # fmt: skip
     for bad in (
         {"poll_seconds": 14}, {"poll_seconds": 3601}, {"max_open": 0},
         {"max_open": 21}, {"max_comments": -1}, {"max_comments": 101},
-        {"comments_from": "anyone"}, {"typo": 1},
+        {"comments_from": "anyone"}, {"typo": 1}, {"body_cap_chars": 199},
     ):  # fmt: skip
         with pytest.raises(ValidationError):
             GitHubIssuesSettings(**bad)

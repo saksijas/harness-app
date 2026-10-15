@@ -17,7 +17,10 @@ from importlib import resources
 from string import Template as _T
 from typing import Protocol  # M4R Task 6
 
-from switchboard.core.models import LINEAR_TITLE_RE  # M4L Task 6
+from switchboard.core.models import (  # M4L Task 6
+    GITHUB_ISSUE_LABEL_RE,  # P2b Final
+    LINEAR_TITLE_RE,
+)
 
 try:
     from switchboard.workflow.outputs import out_dir_rel
@@ -251,6 +254,16 @@ def _source_title(title: str, brief_source: str) -> str:
     raw title by mistake."""
     if brief_source == "linear" and not LINEAR_TITLE_RE.fullmatch(title):
         raise ValueError("a Linear prompt's title must be Switchboard's own")
+    # P2b Final: a GitHub issue's title is the same Switchboard-made one.
+    if brief_source == "github_issue" and not (
+        title == "GitHub issue"
+        or (
+            title.startswith("GitHub issue ")
+            and GITHUB_ISSUE_LABEL_RE.fullmatch(title[len("GitHub issue ") :])
+        )
+    ):
+        raise ValueError("a GitHub issue prompt's title must be Switchboard's own")
+    # end P2b Final
     return _title(title)
 
 

@@ -704,17 +704,18 @@ refuses too ("squash the branch"). The builder is sent back to reword.
 | `max_comments` | 30 | newest comments in the brief (0 to 100) |
 | `comments_from` | `collaborators` | `collaborators` or `all` |
 | `write_back` | true | post the milestone comments |
+| `comment_dashboard_link` | false | add the task's dashboard link to each comment (it names your private host, so it is off by default) |
 | `close_via_pr` | true | `Closes #N` in the PR body |
-| `body_cap_chars` | 20000 | cap on the issue body |
-| `comment_cap_chars` | 4000 | cap on one comment |
-| `brief_cap_chars` | 30000 | cap on the whole brief |
+| `body_cap_chars` | 20000 | cap on the issue body (at least 200) |
+| `comment_cap_chars` | 4000 | cap on one comment (at least 200) |
+| `brief_cap_chars` | 30000 | cap on the whole brief (at least 200) |
 
 **API.** `GET /api/github-issues` (on or off, with the fix, last and next poll, backoff or
 pause), `GET /api/github-issues/issues`, `POST /api/github-issues/issues/<node_id>/start`,
 `POST /api/github-issues/deliver` (`{issue, start}`), `POST /api/github-issues/poll`,
 `POST /api/github-issues/ops/<id>/retry`. With the intake off every route but the first
 is 409 "GitHub issues are off". Live checks: `tests/live/test_p2b_live.py` (L1 to L6,
-needs a scratch repo; see the roadmap's L-P2b). The dashboard section is not built yet.
+needs a scratch repo; see the roadmap's L-P2b).
 
 ## Stack review (M4b)
 

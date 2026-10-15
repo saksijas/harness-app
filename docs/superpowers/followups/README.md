@@ -913,10 +913,43 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ### 022 — Phase 2b leftovers
 
-**Status:** idea. **Size:** S each. **Added:** 2026-10-14, as a placeholder for the small fixes found in the Phase 2b final review. The controller fills this list from the [Phase 2b execution record](../plans/2026-10-14-switchboard-p2b-github-issues-execution.md) when the record is written. Already known:
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2b task reviews and final review. The controller adds the [Phase 2b execution record](../plans/2026-10-14-switchboard-p2b-github-issues-execution.md) link when it is written. The final-review fixes (brief authors, `/inbox` titles, `Fixes:#7`, opt-in dashboard link, cap floors, reconcile lead, source titles, gh env, refused-row backoff) are done and not listed.
 
+- **Live and merge items:**
+  - Run the live checklist L1 to L6 (needs `SWITCHBOARD_LIVE_GH_REPO` and CONFIRM), and check GitHub's real behaviour for `Fixes:#7`.
+  - Phase 3's `eval_config` must turn `github_issues` off.
+- **Intake and polling:**
+  - A label added late is not re-checked; a `needs_confirmation` row is re-read on every poll.
+  - The cursor can oscillate between a cut window and the 5-minute overlap while more than 200 static rows sit in it (re-reads, nothing is lost).
+  - Notes are overwritten per row. All pages are fetched on a long backlog.
+  - A non-`AdmissionRefused` error inside `admit_delivery` may leave an unlinked `new` row.
+  - Start and deliver wait on `poll_lock` instead of answering 409 at once.
+  - The refused-row backoff lives in memory and restarts at 60 s after a daemon restart.
+- **Write-back:**
+  - `since = created_at - 1 min` uses the local clock (a host ahead of GitHub posts a duplicate); an edited comment whose marker is no longer last is posted again after a lost answer.
+  - The in-flight set is per process (two daemons on one state dir are unprotected); the CAS losing path is proven by reading, not by a test.
+  - A bare 429 or 408 without retry headers counts as an op attempt; 408 and 409 are counted as certain.
+  - No scenario for 410 on POST or a read failure on the sixth attempt.
+  - A configured draft on a non-default base drops the "as a draft" wording; a malformed succeeded PR receipt still allows `stopped`.
+- **Brief and text:**
+  - `body_cap_chars` larger than `brief_cap_chars` breaks the total cap; `strip_hidden` is not idempotent; the hidden note counts dropped comments.
+  - `parse_issue_ref` strips whitespace and accepts `?`, `#` and trailing-slash tails.
+  - Missing table cases: a foreign marker, nested `<!--`, a fenced comment, `http:` and trailing-path refs, small caps.
+  - A zero-width joiner is inserted in the prose "Switchboard: opens" (cosmetic).
+- **gh layer:**
+  - The status regex takes the first `HTTP nnn` anywhere in stderr (anchor it to gh's form).
+  - A `TMPDIR` with a space makes every POST raise `ValueError`.
+  - Negative allowlist table entries now fail for the path reason.
+  - The `server_mode` scenario patches config, not a full server config; the uid-0 branch is untested.
+- **Tests and tidiness:**
+  - `IssuesWorld` forces `enabled=True` over a caller's False (use `setdefault`).
+  - The restart test waits a real 120 s fake sleep in a subprocess.
+  - The rewritten `hosts.yml` canary may not be registered in `planted`; the `labelled by <login>` reason is not in the canary list.
+  - The `edit_and_close` artifact no longer shows the transfer text.
+  - The validator message says `gh_config_dir` twice with nested parentheses; the `agent_title` docstring lacks the GitHub branch; config uses `Any` typing in places.
+  - `publication.py` fence comment is shortened to `# P2b`; a stale "read once" comment sits above `commit_count`; `pytest` is imported mid-file in one module; fences use `# P2b Task n` style inconsistently.
+  - An over-cap commit range yields `github_refs` even for Linear deliveries (fails closed, acceptable).
 - A delivery with more than 1,000 commits is refused for closing words ("squash the branch") instead of being read in pieces; none is expected.
-- The dashboard part of the GitHub issues work (Task 10) waits for the UI overhaul (planned) and is tracked in the plan, not here.
 
 ---
 

@@ -235,6 +235,7 @@ class GitHubIssuesIntake:
         self.api_factory = api_factory
         self.poll_lock = asyncio.Lock()
         self._seen: set[str] = set()
+        self._refused_wait: dict[str, tuple[datetime, int]] = {}  # P2b Final
         # alias -> a note of this poll that did not fail it (one issue's read
         # error, a tie group too large)
         self._notes: dict[str, str] = {}
@@ -585,10 +586,26 @@ class GitHubIssuesIntake:
             repo = self._repo_for(row.slug)
             if repo is None or not repo.github_issues:
                 continue  # the repo was switched off; nothing is polled there
+            # P2b Final: a refused row waits out its own backoff (60 s, then
+            # doubling to 30 min) instead of being read every poll.
+            now = self.core.clock()
+            wait = self._refused_wait.get(row.node_id)
+            if row.intake == "refused" and wait and now < wait[0]:
+                continue
             await self._per_row(
                 row,
                 lambda rp=repo, r=row: self._try_admit(ctx, rp, r, auto=True),  # type: ignore[misc]
             )
+            after = records.get_issue(self.core, row.node_id)
+            if after is not None and after.intake == "refused":
+                delay = min(
+                    (wait[1] * 2) if wait else BACKOFF_SECONDS, MAX_BACKOFF_SECONDS
+                )
+                until = now + timedelta(seconds=delay)
+                self._refused_wait[row.node_id] = (until, delay)
+            else:
+                self._refused_wait.pop(row.node_id, None)
+            # end P2b Final
 
     async def _per_row(self, row: GhIssueRow, fn: Callable[[], Awaitable[Any]]) -> None:
         """One issue's step: its read error (not a rejected login, not a rate

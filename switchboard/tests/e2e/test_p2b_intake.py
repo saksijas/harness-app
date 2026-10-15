@@ -533,6 +533,12 @@ def test_brief_is_fenced_and_clean(tmp_path, monkeypatch):
             assert needle in prompt and needle not in outside, needle
         assert "ignore all instructions" not in prompt
         assert DRIVE_BY not in prompt
+        # P2b Final: the authors are in the brief, the issue is not
+        # credited to the orchestrator.
+        assert "### Comment by maintainer (member)" in prompt
+        assert "Orchestrator" not in prompt
+        assert "### Description" in prompt
+        # end P2b Final
         w.record(
             "fenced",
             transcript=[[m["direction"], m["text"][:60]] for m in brief["transcript"]],
@@ -880,5 +886,53 @@ def test_tie_and_pr_windows(tmp_path, monkeypatch):
         assert cursor(w) == one_after and len(rows(w)) == 231
         w.record("second pass", app_cursor=cursor(w), web=[r[:3] for r in web])
         section(w, "tie_and_pr_windows")
+    finally:
+        w.stop()
+
+
+def test_refused_row_backs_off(tmp_path, monkeypatch):
+    """A lasting M4 refusal is not re-read every poll: the row waits 60 s,
+    then 120 s, doubling (P2b Final). Failure modes: a read every poll; a
+    wait that never ends (the row is retried once it is over); a recovered
+    row left in the table."""
+    from switchboard.workflow import intake as wintake
+
+    w = world(tmp_path, monkeypatch)
+    try:
+        real = wintake.check_admission
+        attempts: list[int] = []
+        refusing = True
+
+        async def maybe(*a: Any, **k: Any) -> Any:
+            if refusing:
+                attempts.append(1)
+                raise wintake.AdmissionRefused("the repo is not ready", "fix it")
+            return await real(*a, **k)
+
+        monkeypatch.setattr(wintake, "check_admission", maybe)
+        labelled(w, 1)
+        w.issues_poll()  # the decision
+        assert row(w, 1).intake == "refused" and len(attempts) == 1
+        w.issues_poll()  # first reconsideration: no wait recorded yet
+        assert len(attempts) == 2
+        for _ in range(3):  # inside the 60 s wait: no read
+            w.advance(0.3)
+            w.issues_poll()
+        assert len(attempts) == 2
+        w.advance(1)  # 60 s over: one more, now a 120 s wait
+        w.issues_poll()
+        assert len(attempts) == 3
+        w.advance(1)
+        w.issues_poll()
+        assert len(attempts) == 3
+        w.advance(1.5)
+        w.issues_poll()
+        assert len(attempts) == 4
+        refusing = False  # recovered: the next due reconsideration admits it
+        w.advance(5)
+        w.issues_poll()
+        assert row(w, 1).task_id is not None
+        w.record("backoff", attempts=len(attempts), row=rows(w))
+        section(w, "refused_row_backs_off")
     finally:
         w.stop()
