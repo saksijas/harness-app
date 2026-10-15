@@ -68,7 +68,7 @@
     ],
     "step": "4 build #1 -> candidate c1 -> validation \u2713 -> review r1 starts",
     "validation": [
-      "succeeded",
+      "Done",
       "\u2713 1/1",
       "evidence dig1:12"
     ]
@@ -92,7 +92,7 @@
         "Important tests/test_queue.py:4-6"
       ]
     ],
-    "r1_badge": "succeeded",
+    "r1_badge": "Done",
     "r1_summary": [
       "Two findings before this can merge. <img src=x onerror=\"window.sbPwned='verdict'\">"
     ],
@@ -113,7 +113,7 @@
       "open": null,
       "workflow": "delivered"
     },
-    "delivery": "Delivery delivered",
+    "delivery": "Delivery \nReady to review",
     "headings": [
       "Brief",
       "Plan v1",
@@ -162,9 +162,9 @@
     "delivery_href_is_task": true,
     "needs_you": [],
     "pr_href": "https://github.com/octo/app/pull/1",
-    "pr_line": "PR #1 \u00b7 ready for review",
+    "pr_line": "Open #1 Checks not read yet 0 open comments Stop Open on GitHub",
     "ready_to_review": [
-      "PR ready: Make queueing a locked\u2026"
+      "Make queueing a locked\u2026"
     ],
     "step": "7 the inbox lists the PR under Ready to review; Review opens it"
   },

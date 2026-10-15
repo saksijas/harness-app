@@ -6,7 +6,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## How it works
 
-- **Items are sections inside phases.** A heading like `### 010 — GitHub Issues intake` is the item. Grep for the ID.
+- **Items are sections inside phases.** A heading like `### 023 — A shared tracker base for Linear and GitHub issues` is the item. Grep for the ID.
 - **IDs are never reused.** Old IDs 001 to 018 keep their numbers. Ideas taken from another project carry a `CC` number (CC1 to CC11, from the [control-center review](../research/reports/2026-10-13-control-center-review.md)).
 - **New ideas** get the next number (019 and up) and go into the right phase. Write the problem in the operator's words, what "done" looks like, and the open questions.
 - **Status** is one of: `idea` (written down only), `ready` (clear enough to plan), `planned (Mx)` (in a milestone's spec and plan), `in progress`. **Size** is S (a task or less), M (a few tasks), L (a milestone).
@@ -17,12 +17,12 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P3 | S (spends quota) | pending the operator |
-| [2](#phase-2-the-pr-loop) | The PR loop | 010 (Phase 2a shipped) | M | 2a built; 010 idea |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
+| [2](#phase-2-the-pr-loop) | The PR loop | 2c (2a, 2b and 2e shipped) | M | 2c shipping in the Phase 2c PR |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
-| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
+| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 026 | S each | 016 ready; 002c, 019, 020, 021, 026 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 idea |
 
 ## Old file to new place
 
@@ -37,7 +37,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 007 quota scheduler | shipped (Phase 1); removed, see Done |
 | 008 private evals | shipped (Phase 3); removed, see Done |
 | 009 improvement lane | [009](#009--improvement-lane), phase 5 |
-| 010 GitHub Issues intake | [010](#010--github-issues-intake), phase 2 |
+| 010 GitHub Issues intake | shipped (Phase 2b PR #63); removed, see Done |
 | 011 Symphony lifecycle | folded into M4S, M4R and 010; open gaps kept in [002c](#leftovers-from-002-and-011); removed, see Done |
 | 012 tool gateway | [012](#012--tool-gateway), phase 6 |
 | 013 parallel plan execution | [013](#013--parallel-plan-execution), phase 4 |
@@ -50,8 +50,8 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 ## Order
 
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
-2. **Phase 1** has shipped (isolation, capacity, cost check and the work report). Start at **phase 2**.
-3. **Phase 2** then **phase 3**: one correct PR watcher, then the measuring stick. Phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
+2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
+3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
 4. **Phase 4**, then **phase 5** (learning loop on spare quota and measured evals).
 5. **Phase 6** whenever security work is due; run CC11 (a small audit) early. **Phase 7** is pulled from as needed.
 
@@ -82,6 +82,10 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | L-M5 | M5 live checklist, L1 to L5 | pending the operator | S | a server, LangGraph opt-in on |
 | L-P1 | Phase 1 live checks (from the Phase 1 build) | pending the operator | S | a server with real accounts |
 | L-P2 | Phase 2a live checks (the PR watcher) | pending the operator | S | a server with real accounts and a real repo |
+| L-P2b | Phase 2b live checks (GitHub issues intake) | pending the operator | S | a scratch GitHub repo you own and the daemon's gh login |
+| L-P2e | Phase 2e live check (the new dashboard, on a phone) | pending the operator | S | a server with real accounts, a phone |
+| L-P2c | Phase 2c live checks (helper agents) | pending the operator | S | a server with real accounts, Telegram and a real repo |
+| L-P5a | Phase 5a live checks (the learning loop) | pending the operator | S | a server with real accounts, a browser |
 
 ### L-M4S: security hardening, L1 to L28
 
@@ -120,6 +124,28 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - The live judge call: `uv run pytest -m live tests/live/test_p2_judge_live.py` from `switchboard/`, with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set. Run it on the server too, where the CLI runs as `worker_cli`.
   - `switchboard audit pr-watchers` run once, with its report committed under [`docs/superpowers/research/reports/`](../research/reports/).
 
+### L-P2b: Phase 2b live checks (GitHub issues intake)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "GitHub issues"; the live test is `switchboard/tests/live/test_p2b_live.py`.
+- **Record:** [Phase 2b execution record](../plans/2026-10-14-switchboard-p2b-github-issues-execution.md).
+- **How to run:** from `switchboard/`, `SWITCHBOARD_LIVE_GH_REPO=owner/scratch SWITCHBOARD_LIVE_GH_CONFIRM=owner/scratch uv run pytest -m live tests/live/test_p2b_live.py -s -rs`. Use a **scratch** repo you own: the test creates and closes issues, pushes branches and merges PRs, and its `sb-live/*.txt` files stay on the default branch. Each item prints one `LIVE-RECORD {json}` line for the execution record. A result that differs from what the code assumes becomes a fix or an open item, never a quietly adjusted fake.
+- **Items:**
+  - **L1:** the real stderr of a 404 and a 401 is classified right (`classify_gh_failure`). L1c, the rate limit, cannot be provoked without spending quota: record it from a real log when it happens, and with it the secondary limit's 15-minute default wait (a real run should show whether GitHub's own wait is longer).
+  - **L2:** the `since`, `assignee` and `labels` filters of the issues list.
+  - **L3:** label events (`labeled`) carry the actor, which is what provenance rests on.
+  - **L4:** the comment POST through `--input`, then listed back.
+  - **L5:** `Closes #N` closes the issue on a merge to the default branch and does not on a merge to another base.
+  - **L6:** whether `Fixes:#N` (no space) closes an issue, so the closing-words check matches what GitHub matches.
+  - Beyond the test file, by hand: label and assign one real issue, see it picked up, approve the plan, and check the two comments (plan approved, PR opened) and that the merge closes it.
+
+### L-P2e: Phase 2e live check (the new dashboard)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "The dashboard".
+- **Record:** [Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md).
+- **Items:**
+  - Open the dashboard on your phone in daylight, in the light theme. Home says in words what needs you, with one button each, and every line is readable.
+  - Do one delivery from start to finish from Home: New task, approve the plan, follow it on the task page, open the PR. Nothing needs a trip to Chat or Settings.
+
 ### L-P3: Phase 3 live checks (the first eval set)
 
 - **Where:** [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Evals".
@@ -129,6 +155,26 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - Label at least 60 pairs for `review/calibration.jsonl` so the review judge can pass its gate.
   - One dev run on `main` (`eval run --yes`), then an A/A rerun. Both spend real quota.
   - Done when a baseline exists and `eval report` on the A/A pair reads "no clear change". Write the baseline and its noise floor into the execution record.
+
+### L-P2c: Phase 2c live checks (helper agents)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Helpers".
+- **Plan:** [Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md).
+- **Items:**
+  - A real builder asks for a `review` helper on a real task: the helper starts by itself, sees the builder's latest commit, and its result reaches the builder as fenced text. The task page and `switchboard helpers --task <id>` show the request.
+  - A real `implement` proposal arrives on Telegram with Start and Dismiss. Tap Start: a normal delivery begins. Tap Dismiss on another: the draft is cancelled. The orchestrator cannot start either one.
+  - A `test` helper runs the repo's own checks with no model and no tokens charged.
+  - Restart the daemon while a helper runs: the asking run is told once that it was interrupted.
+
+### L-P5a: Phase 5a live checks (the learning loop)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Improve".
+- **Record:** [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md) (its execution record is added when 5a merges).
+- **Items:**
+  - A real Scout run: it starts on spare quota, finds items, and its report arrives as a draft you can start. On a server, Scout's network stays closed until the operator sets up an allowed route out for it, so do that first.
+  - A real Miner report on this machine: the findings come from your real transcripts, show only redacted shapes (no tokens, `~` for your home) and your own bucket list items appear as backlog items.
+  - A UX run with a real browser (Node, Playwright and a built dashboard): axe findings appear on Improve. The model step is not switched on yet (see 024), so only accessibility findings are expected.
+  - Start one finding, dismiss one, and check the weekly notice arrives once.
 
 ### Done looks like
 
@@ -141,25 +187,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Phase 2: the PR loop
 
-**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **Phase 2a (the watcher) has shipped; what is left is 010: [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built). Added 2026-10-14 by the operator: **2c, agents request helper agents** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; 8 tasks, migration 18, merges after 2b), and **2e, the UI overhaul** ([Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) from the [UI review](../research/reports/2026-10-14-ui-review.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark, one component baseline; 10 tasks, no migration; the UI tasks of 2b, 2c and 5a wait for its Tasks 1–5). The self-improvement loop first planned as "2d" moved into [Phase 5](#phase-5-the-learning-loop) as stage 5a.**
-
-| ID | Item | Status | Size | Depends on |
-| --- | --- | --- | --- | --- |
-| [010](#010--github-issues-intake) | GitHub Issues intake | idea | M | Phase 2a (shipped); reuses its reader |
-
----
-
-### 010 — GitHub Issues intake
-
-**Status:** idea. **Added:** 2026-10-05, by the operator ("same path as Linear, so Symphony doesn't own that surface").
-
-**Done looks like.**
-- **Intake.** A `GitHubIssuesSource` behind M4's `IntakeSource` seam, mirroring M4L: label plus assignee pickup, with label provenance checked from the issue timeline; needs-confirmation for issues labelled by someone else; a fenced brief and a Switchboard-made title for agents.
-- **Write-back.** A journaled outbox for comments, a "PR opened" link and closing via the PR. Magic-word breaking is applied to other issues.
-- **Token on the host.** The gh token stays on the host and agents never hold it, as today.
-- **Reuse.** M4L's poller, outbox and E2E patterns. Also reuse Symphony's two-read adapter contract (`fetch_issues_by_states`, `fetch_issues_by_ids`) and refresh running tasks with full snapshots, not only a state string (`SPEC.md:1186-1228`) (S, inside this item).
-
-**Plans:** [draft](../plans/followups/2026-10-07-followup-010-github-issues-intake-draft.md) · [delivery plan](../plans/followups/2026-10-07-followup-010-delivery-plan.md) · [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (12 tasks, migration 17; not built).
+**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **2a (the PR watcher), 2b (GitHub Issues intake, 010) and 2e (the UI overhaul, Phase 2e PR #61) have shipped.** 2e followed the [Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) from the [UI review](../research/reports/2026-10-14-ui-review.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark, one component baseline. **2c, agents request helper agents, ships in the Phase 2c PR** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; 8 tasks, migration 18 after 2b's 17; [execution record](../plans/2026-10-14-switchboard-p2c-helper-agents-execution.md)). The self-improvement loop first planned as "2d" moved into [Phase 5](#phase-5-the-learning-loop) as stage 5a.
 
 ---
 
@@ -375,11 +403,11 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
 | [004](#004--self-review-cleanup-and-maintenance) | Self-review, cleanup and maintenance jobs (**5a**, job catalogue) | idea | L | a job table (016), CC2 |
-| [CC3](#cc3--error-mining) | Error mining (**5a** Miner; instruction edits in 5b) | planned (5a) | M | CC2, 004 job table |
+| [CC3](#cc3--error-mining) | Error mining (**5a** Miner; instruction edits in 5b) | mining part built in 5a | M | CC2, 004 job table |
 | [CC6](#cc6--send_feedback-tool-for-agents) | `send_feedback` tool for agents (**5a**) | idea | S to M | none |
 | [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 (shipped) to judge it |
-| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**) | idea | M | 008 (shipped), CC3 |
-| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
+| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**; early slice built in 5a) | idea | M | 008 (shipped), CC3 |
+| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice built in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
 
 ---
 
@@ -424,7 +452,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### CC3 — Error mining
 
-**Status:** idea. **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/bucket/error-mining/` ([review](../research/reports/2026-10-13-control-center-review.md)). The first concrete piece of 003.
+**Status:** mining part built in 5a (the Miner clusters failed tool calls by error class; no instruction edits yet, those are 5b). **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/bucket/error-mining/` ([review](../research/reports/2026-10-13-control-center-review.md)). The first concrete piece of 003.
 
 - **Code scans** 7 days of transcripts for failed tool calls, clusters the error lines, and counts the tokens wasted per cluster.
 - **A cheap model (Haiku) labels** each cluster: fixable by instruction / environment / noise.
@@ -459,7 +487,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### 009 — Improvement lane
 
-**Status:** idea. The first, narrow step of 003. **Added:** 2026-10-05, by the operator.
+**Status:** idea (early slice built in 5a: the Improve page and double-confirmed prompt proposals). The first, narrow step of 003. **Added:** 2026-10-05, by the operator.
 
 **Done looks like.**
 - **Scope.** An agent may open a PR that edits **only** skills, `CLAUDE.md` and `AGENTS.md`, and the operator approves it. The orchestrator never rewrites its own code.
@@ -474,7 +502,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### 003 — Self-improvement
 
-**Status:** idea. **Added:** 2026-10-05, by the operator.
+**Status:** idea (early slice built in 5a: findings from Scout, the Miner and the UX reviewer, started by the operator). **Added:** 2026-10-05, by the operator.
 
 **The problem.** The operator wants a section where Switchboard improves its own codebase and product, using itself.
 
@@ -653,7 +681,12 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [019](#019--flaky-test-test_stack_kindpytest_a_crash_inside_the_findings_write_leaves_nothing) | Flaky test `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` | idea | S | none |
 | [020](#020--phase-1-leftovers) | Phase 1 leftovers (ten small fixes from the final review) | idea | S each | none |
 | [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
+| [022](#022--phase-2b-leftovers) | Phase 2b leftovers (small fixes from the final review) | idea | S each | none |
+| [023](#023--a-shared-tracker-base-for-linear-and-github-issues) | A shared `tracker/` base for Linear and GitHub issues | idea | M | none |
+| [024](#024--phase-5a-leftovers) | Phase 5a leftovers (UX model step, restart from the page, Scout on servers, cap overshoot, Miner redaction, lost Scout spend) | idea | S each | none |
+| [025](#025--phase-2e-leftovers) | Phase 2e leftovers (small fixes from the final sweep) | idea | S each | none |
 | [026](#026--phase-3-leftovers) | Phase 3 leftovers (placeholder) | idea | S each | none |
+| [027](#027--phase-2c-leftovers) | Phase 2c leftovers (small fixes from the final review) | idea | S each | none |
 
 ---
 
@@ -673,7 +706,7 @@ From 011 ("Next", gaps worth adopting from OpenAI Symphony, checked against its 
 1. **Tracker reconciliation of running work (S).** Every tick, re-fetch the Linear state of every running task, and again before any restart. Stop a run whose issue was cancelled or left the active states (`SPEC.md:803-811`, `831-839`). First check whether M4L already does this.
 2. **Operator-triggered config reload (S to M).** Symphony hot-reloads `WORKFLOW.md` and keeps the last good config on an error (`SPEC.md:562-578`). M4R needs a daemon restart to fix a hook. Add a reload button or command with last-known-good, keeping the rules that agents cannot change config and that an open task keeps its repo's hooks.
 3. **Park on an input request (S, check first).** Symphony parks a run whose last event was an input or approval request instead of restarting it (`orchestrator.ex:608-623`). M4R has no such cause. Worth doing only if a Switchboard runtime can raise such a request that Core does not auto-deny; not checked.
-4. GitHub Issues adapter reuse: see [010](#010--github-issues-intake).
+4. GitHub Issues adapter reuse: shipped in Phase 2b (see Done); the shared `tracker/` base is [023](#023--a-shared-tracker-base-for-linear-and-github-issues).
 
 Unverified: Symphony's star growth over time, and the OpenAI announcement page (it returned 403). The "500% more landed PRs" figure is a vendor claim.
 
@@ -900,6 +933,104 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
   - `pr_checks` duplicates `_gh`.
   - The file and compare caps are flagged only by list length.
 
+### 022 — Phase 2b leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2b task reviews and final review. Details are in the [Phase 2b execution record](../plans/2026-10-14-switchboard-p2b-github-issues-execution.md). The final-review fixes (brief authors, `/inbox` titles, `Fixes:#7`, opt-in dashboard link, cap floors, reconcile lead, source titles, gh env, refused-row backoff) are done and not listed.
+
+- **Live and merge items:**
+  - Run the live checklist L1 to L6 (needs `SWITCHBOARD_LIVE_GH_REPO` and CONFIRM), and check GitHub's real behaviour for `Fixes:#7`.
+  - Phase 3's `eval_config` must turn `github_issues` off.
+- **Intake and polling:**
+  - A label added late is not re-checked; a `needs_confirmation` row is re-read on every poll.
+  - The cursor can oscillate between a cut window and the 5-minute overlap while more than 200 static rows sit in it (re-reads, nothing is lost).
+  - Notes are overwritten per row. All pages are fetched on a long backlog.
+  - A non-`AdmissionRefused` error inside `admit_delivery` may leave an unlinked `new` row.
+  - Start and deliver wait on `poll_lock` instead of answering 409 at once.
+  - The refused-row backoff lives in memory and restarts at 60 s after a daemon restart.
+- **Write-back:**
+  - `since = created_at - 1 min` uses the local clock (a host ahead of GitHub posts a duplicate); an edited comment whose marker is no longer last is posted again after a lost answer.
+  - The in-flight set is per process (two daemons on one state dir are unprotected); the CAS losing path is proven by reading, not by a test.
+  - A bare 429 or 408 without retry headers counts as an op attempt; 408 and 409 are counted as certain.
+  - No scenario for 410 on POST or a read failure on the sixth attempt.
+  - A configured draft on a non-default base drops the "as a draft" wording; a malformed succeeded PR receipt still allows `stopped`.
+- **Brief and text:**
+  - `body_cap_chars` larger than `brief_cap_chars` breaks the total cap; `strip_hidden` is not idempotent; the hidden note counts dropped comments.
+  - `parse_issue_ref` strips whitespace and accepts `?`, `#` and trailing-slash tails.
+  - Missing table cases: a foreign marker, nested `<!--`, a fenced comment, `http:` and trailing-path refs, small caps.
+  - A zero-width joiner is inserted in the prose "Switchboard: opens" (cosmetic).
+- **gh layer:**
+  - The status regex takes the first `HTTP nnn` anywhere in stderr (anchor it to gh's form).
+  - A `TMPDIR` with a space makes every POST raise `ValueError`.
+  - Negative allowlist table entries now fail for the path reason.
+  - The `server_mode` scenario patches config, not a full server config; the uid-0 branch is untested.
+- **Tests and tidiness:**
+  - `IssuesWorld` forces `enabled=True` over a caller's False (use `setdefault`).
+  - The restart test waits a real 120 s fake sleep in a subprocess.
+  - The rewritten `hosts.yml` canary may not be registered in `planted`; the `labelled by <login>` reason is not in the canary list.
+  - The `edit_and_close` artifact no longer shows the transfer text.
+  - The validator message says `gh_config_dir` twice with nested parentheses; the `agent_title` docstring lacks the GitHub branch; config uses `Any` typing in places.
+  - `publication.py` fence comment is shortened to `# P2b`; a stale "read once" comment sits above `commit_count`; `pytest` is imported mid-file in one module; fences use `# P2b Task n` style inconsistently.
+  - An over-cap commit range yields `github_refs` even for Linear deliveries (fails closed, acceptable).
+- A delivery with more than 1,000 commits is refused for closing words ("squash the branch") instead of being read in pieces; none is expected.
+
+---
+
+### 023 — A shared `tracker/` base for Linear and GitHub issues
+
+**Status:** idea. **Size:** M. **Added:** 2026-10-14, decision D6 of the [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md).
+
+`sb/github_issues/` was written as a mirror of `sb/linear/` (states, journal, outbox, brief, poller) on purpose, so that neither was reshaped while the other was new. Now that both exist, the common parts can move into one `tracker/` base.
+
+**Done looks like.**
+- The parts that really match (the outbox state machine, the notice dedupe, the fenced brief and provenance checks, the cursor and backoff rules) live once, and each tracker keeps only what is its own (the API, the field names, the wording).
+- Every Linear and GitHub issues scenario passes with its artifact unchanged.
+- It removes code; it adds no behaviour. If a part differs for a real reason, it stays separate.
+
+---
+
+### 024 — Phase 5a leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 5a build. Details are in the [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md); the execution record joins it when 5a merges.
+
+- **UX reviewer's model step.** It is not switched on: the shared model call cannot take images yet, so only axe (accessibility) findings are filed. Done looks like: images go through the model call and the judge runs in the spare window.
+- **Restart or dismiss from the page.** Starting again, or dismissing, an idea whose delivery failed or was cancelled works through the API, but the Improve page does not offer it yet.
+- **Scout on servers.** Its network is closed until an operator sets up an allowed route out for it, and the doctor does not yet report that.
+- **Weekly cap overshoot when calls overlap.** The labelling and UX calls check the cap, then await the model, then record the spend, so two calls in flight together can both pass the check and go over the week's limit by up to one call's cost. Done looks like: a reservation recorded before the call and settled after it.
+- **Miner redaction gaps in shell-built commands.** The Miner redacts common secret shapes, but a secret assembled by the shell (a variable expanded at run time, a value split across quoted pieces, base64 or other encodings) can slip past the shape check. Done looks like: a canary corpus of shell-built secrets the Miner is tested against, and any gaps closed.
+- **Spend lost when a Scout process dies mid-turn.** Usage is recorded at turn end, so a Scout CLI that dies mid-turn leaves that turn's spend unrecorded; a resumed Scout's SDK limit is then computed from too low a spend and is slightly high (still bounded by the 30-minute limit). Done looks like: the spend of an unfinished turn recovered from the session, or the limit kept from the original start.
+- **Time-of-day tests.** Two `ChatUi.test` tests, "a group shows its sender and time once" and "older long replies fold", fail just after local midnight and pass at any other hour (found during the 5a gates; pre-existing). Done looks like: the tests pin the clock.
+- **To plan next, not built:** CC6 `send_feedback` (Task 11) and the 004 job catalogue (Task 12) are the rest of 5a and are still to be planned.
+
+---
+
+### 025 — Phase 2e leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2e final sweep. Details are in the Phase 2e [plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) and its review notes.
+
+- **Capacity:** the tab badge and Home's "needs you" count can differ (checks failing); `USAGE_FRESH_S` copies the server constant; Settings calls `capacityOf` twice.
+- **Task page:** the PR row on the task page lacks the watch's last error; no overflow menu on the phone action bar; Cancel in the phone sheet is untested; `Sheet` reuses the `.new-sheet` class.
+- **Status:** an idle manual run reads "Ready to review" where its row says "Waiting"; `StatusPill` duplicates `StatusRing` markup; `CrewRow` resolves the status twice; stage and next action are computed per task with unbatched queries (add a 200-task timing check, index `pr_watches(task_id)`).
+- **Touch targets:** several component rules force 44 px on every pointer (styles.css), so the desktop is denser than it could be; the tap check covers only button, input, select and textarea.
+- **Undo and flush:** a hidden-tab flush does not await the refresh before resetting. `closeTaskPath` is pinned by its path string only, not against the schema's operation.
+- **Settings:** the "Same as all" check is order-sensitive. Telegram's line cannot say whether Telegram is set up, because no endpoint reports it.
+- **Stack reviews:** snapshots are still read per stack task.
+- **Decisions dock (Task 6):** the decision card's `via` (how it reached the dock) is not shown or tested; Chat's dock has no "run is gone" state when the run behind a decision no longer exists.
+- **Settings on a phone (Task 5):** `/settings/agents` is not asserted at phone width.
+- **Home loading (Task 5):** `PreloadedReads` has no stable order for two rows with equal attempt and `created_at`.
+- **Task-state artifact (Task 4):** `p2e_task_page.e2e.json` echoes the spec's own constants (states, sentences), so it cannot catch a wrong sentence by itself.
+- **Capacity strip (Task 7):** `CapacityStrip` has no test for its stale and no-usage lines.
+- **Command palette:** the `" "` nudge filters for one render.
+- **Test world:** `p2e_tasks.py` puts every account on cooldown for the server's life; a pinned `SWITCHBOARD_E2E_P2E_PORT` keeps a stale seed.
+- **Status priority (Task 3):** no test pins that a pending question outranks capacity (a task waiting on you and on an account must read "Needs you").
+- **rp spec:** the desktop tap-target check exempts every `a`; the tab-bar check was loosened when it was split by project (phone and desktop).
+- **Flaky test:** `NewTaskSheet.test.tsx` has a `waitFor` that flaked once (Task 4).
+- **Delivered tasks:** with PR watches off, a delivered task has no "PR ready" row on Home (the Ready row needs an open watch).
+- **Activity (Task 8):** a Codex tool result `declined` is not counted as an error; every `run.tool` event refetches the overview, the task views, Home and the Tasks list (refetch load on a chatty run).
+- **Up next:** `QueueList`'s row menu is still a `<details>`, not a real menu.
+- **Home listing (final review):** a workflow task with a "finished" item can be listed under both Moving and Ready; better rule: drop that non-actionable item from Ready.
+- **Focus (final review):** the Tasks list's focus marker can go stale after a failed action and later pull focus to the old row.
+- **Report page:** the https-only guard on the PR link has no vitest.
+
 ---
 
 ### 026 — Phase 3 leftovers
@@ -918,6 +1049,27 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ---
 
+### 027 — Phase 2c leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2c build and its final review. Open items:
+
+- A helper's state changes have no live dashboard event; the task page shows them on its next refresh.
+- The dashboard's Start on an `implement` proposal is covered by pytest only, with no browser flow.
+- An approved `implement` delivery cannot use helpers itself (the request is refused as `nested`).
+- Lent slots also count a test helper's parent and a parent whose request is still `requested`, so a few more runs than expected may start while those wait.
+- `helper_children` runs one `helper_of` query per child, so the Home and Tasks scan grows with history; make it one joined query.
+- Closed helper children still count toward the Tasks list's `DONE_MAX`, and the done count can differ from the shown rows for orphan helper rows.
+- Task 2: the unconditional `_set_run_status_tx` in `_helper_back_tx` relies on its caller's transaction check; an outcome delivered after commit is lost if `_deliver` fails; the `RunClosed`/`CancelledError` block is duplicated in `codex.py` and `claude.py`.
+- Task 3: `_helper_early` entries leak when `try_start` returns early (harmless); Codex file-change approvals are not checked against the helper rule in `_decide`; a restarted child with no session loses its brief; lent slots can be taken by an unrelated queued task.
+- Task 4: `recover_tests` skips `rmtree` when `release_worktree` raises (a disk leak) and lacks the `_TASK_ID` guard; the tail and cap edge when the summary alone fills the cap; a tick cannot cancel running checks.
+- Task 5: the dismiss cancel-failure path is untested; the per-proposal lock map is never pruned; a closed parent with a finished run keeps its proposal.
+- Task 6: enforcement of helper budgets happens only on the daemon tick.
+- Task 7: Start is covered by pytest only; no live event for helper state.
+
+**Done looks like.** Each bullet is fixed or dropped with a reason, with an E2E scenario where it changes behaviour.
+
+---
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).
@@ -930,4 +1082,12 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
-- **008 Private evals (with CC5):** shipped in Phase 3 (Phase 3 PR #60). Delivery evals from merged PRs with held-out tests, blind review evals with a calibrated judge, `switchboard eval check|harvest|accept|freeze|run|report|list|cite|outcomes`, no migration. The first real set and the baseline are Phase 0 item L-P3. [Plan](../plans/2026-10-14-switchboard-p3-evals.md); [HOW-IT-WORKS, Evals](../../../HOW-IT-WORKS.md#4b-evals).
+- **010 GitHub Issues intake:** shipped in Phase 2b ([PR #63](https://github.com/saksijas/harness-app/pull/63)). A labelled issue assigned to the operator, in a repo with `github_issues: true`, becomes a delivery; the label's actor is checked (an issue labelled by someone else waits for you); the brief is fenced and hidden HTML comments are removed; Switchboard posts up to three comments (plan approved, PR opened, stopped), each exactly once; the PR body's `Closes #N` closes the issue on merge (`Refs #N` for a draft that review did not approve); and every delivery's commit messages are refused if they close any issue. [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md). Live checks: L-P2b.
+
+- **Phase 2e UI overhaul:** shipped (Phase 2e PR #61). Home, Tasks, Chat and Settings; every task shows its pipeline and one next action; one look in light and dark (follows the device, or Appearance in Settings); a Notice, Undo and confirm dialog in place of `window.confirm`; a capacity bar per account; a command palette that finds tasks and PRs. [Plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md).
+
+- **008 Private evals (with CC5):** shipped in Phase 3 (Phase 3 PR #60). Delivery evals from merged PRs with held-out tests, blind review evals with a calibrated judge, `switchboard eval check|harvest|accept|freeze|run|report|list|cite|outcomes`, no migration. The first real set and the baseline are Phase 0 item L-P3. [Plan](../plans/2026-10-14-switchboard-p3-evals.md); [HOW-IT-WORKS, Evals](../../../HOW-IT-WORKS.md#4c-evals).
+
+- **Phase 2c Helper agents:** shipped in Phase 2c (Phase 2c PR #64). A worker tool `request_agent`; Core decides; read-only `review`, `research` and `test` helpers (the test kind runs no model) inside the parent's limits and budget; `implement` as an operator proposal with a Start tap; results fenced back; helpers on the task page, API and CLI (`switchboard helpers`). [Plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md), [HOW-IT-WORKS](../../../HOW-IT-WORKS.md).
+
+- **Phase 5a, the learning loop (stage A):** built (PR #65). The operator's bucket list, Scout and pasted ideas, the transcript Miner (the mining part of CC3), cheap labelling, the UX reviewer (axe only for now), double-confirmed prompt proposals, the spare-quota schedule with a weekly dollar cap, and the Improve page at Settings → Improve. It is the early slice of 003 and 009. [Plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md). CC6 and the 004 catalogue are still to come; leftovers are 024.

@@ -32,6 +32,15 @@
         30999
       ],
       "event_hooks": 0,
+      "github_issues_enabled": false,
+      "github_issues_from_live_on": {
+        "enabled": false,
+        "repos": [
+          false,
+          false
+        ]
+      },
+      "helpers_enabled": false,
       "laptop_only": {
         "holds_live_db": "the eval state dir <tmp> holds the live database",
         "in_live_repo": "the eval state dir <tmp>/eval-repos/fixture/eval is inside or holds the live repo fixture",
@@ -39,6 +48,7 @@
         "server_mode": "evals run in laptop mode only for now"
       },
       "linear_config_dir": null,
+      "live_helpers_enabled": true,
       "live_port_range": [
         20000,
         29999
@@ -51,6 +61,9 @@
       "pr_judge": false,
       "pr_watch_auto_watch": false,
       "pr_watch_enabled": false,
+      "repo_github_issues": [
+        false
+      ],
       "repos": [
         [
           "fixture",

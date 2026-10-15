@@ -1,12 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useOutput, useTask } from "../api/queries";
-import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
+import type { Delivery, GitHubIssueLink, LinearLink, Output, TaskDetail } from "../api/types";
+import { GitHubIssueBadge } from "../components/GitHubIssueBadge"; // P2b Task 10
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { useAnswer } from "../components/QuestionCard";
 import { Markdown } from "../lib/markdown";
+import { ErrorNotice, plainError } from "../components/Notice";
+import { CardSkeleton } from "../components/Skeleton";
+import { useConfirm } from "../components/ConfirmDialog";
+import { StickyActionBar } from "../components/StickyActionBar"; // P2e Task 4
 
 const MAX_FEEDBACK = 8000;
 
@@ -18,8 +23,10 @@ const MAX_FEEDBACK = 8000;
 export function PlanPage() {
   const { taskId = "" } = useParams();
   const task = useTask(taskId);
-  if (task.isPending) return <p className="muted">Loading…</p>;
-  if (task.isError) return <p role="alert">{task.error.message}</p>;
+  if (task.isPending) return <CardSkeleton />;
+  // P2e final fix: a failed refetch keeps the plan on screen with a notice above it
+  if (!task.data) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
+  const stale = task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const delivery = task.data.delivery;
   if (!delivery) {
     return (
@@ -30,12 +37,16 @@ export function PlanPage() {
     );
   }
   return (
-    <Plan
-      taskId={taskId}
-      title={task.data.title}
-      delivery={delivery}
-      linear={task.data.linear ?? null} // M4L Task 12
-    />
+    <>
+      {stale}
+      <Plan
+        taskId={taskId}
+        title={task.data.title}
+        delivery={delivery}
+        linear={task.data.linear ?? null} // M4L Task 12
+        githubIssue={task.data.github_issue ?? null} // P2b Task 10
+      />
+    </>
   );
 }
 
@@ -45,7 +56,7 @@ function staleOf(error: Error | null): { message: string; latest: string | null 
   const d = error.detail as { stale?: unknown; latest_plan_output_id?: unknown } | null;
   if (!d || typeof d !== "object" || d.stale !== true) return null;
   return {
-    message: error.message,
+    message: plainError(error),
     latest: typeof d.latest_plan_output_id === "string" ? d.latest_plan_output_id : null,
   };
 }
@@ -55,16 +66,23 @@ function Plan({
   title,
   delivery,
   linear,
+  githubIssue, // P2b Task 10
 }: {
   taskId: string;
   title: string;
   delivery: Delivery;
   linear: LinearLink | null; // M4L Task 12
+  githubIssue: GitHubIssueLink | null; // P2b Task 10
 }) {
   const client = useQueryClient();
+  const { confirm, dialog } = useConfirm();
   // The version on screen stays put when a newer one arrives: the banner says so.
   const [shownId, setShownId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "changes" | "edit">("none");
+  // P2e Task 4: the task page's "Request changes" opens here with ?changes=1
+  const [search] = useSearchParams();
+  const [sheet, setSheet] = useState<"none" | "changes" | "edit">(() =>
+    search.get("changes") === "1" ? "changes" : "none",
+  );
   const [feedback, setFeedback] = useState("");
   const [draft, setDraft] = useState("");
   const shown = shownId ?? delivery.latest_plan_id;
@@ -114,7 +132,7 @@ function Plan({
         <p className="small">
           <Link to={`/tasks/${taskId}`}>{title}</Link>
         </p>
-        <h2 id="plan-heading">{version != null ? `Plan v${version}` : "Plan"}</h2>
+        <h1 id="plan-heading">{version != null ? `Plan v${version}` : "Plan"}</h1> {/* P2e Task 10: the page title */}
         {plan.data && (
           <p className="muted small">
             by {plan.data.author}
@@ -125,6 +143,7 @@ function Plan({
         )}
         {/* M4L Task 12: the changed/detached banner, without the ops. */}
         {linear && <LinearBadge link={linear} ops={false} />}
+        {githubIssue && <GitHubIssueBadge link={githubIssue} ops={false} />} {/* P2b Task 10 */}
         {newer && (
           <div className="banner" role="status">
             {/* M4 final product: said once; the server's 409 text repeats it. */}
@@ -143,12 +162,12 @@ function Plan({
           </div>
         )}
         {!shown && <p className="muted">No plan yet.</p>}
-        {plan.isPending && shown && <p className="muted">Loading…</p>}
-        {plan.isError && <p role="alert">{plan.error.message}</p>}
+        {plan.isPending && shown && <CardSkeleton label="Loading the plan" />}
+        {plan.isError && <ErrorNotice error={plan.error} onRetry={() => void plan.refetch()} />}
         {plan.data && <Markdown text={text} />}
         {answer.isSuccess && <p role="status">Sent.</p>}
-        {answer.error && !stale && <p role="alert">{answer.error.message}</p>}
-        {save.error && <p role="alert">{save.error.message}</p>}
+        {answer.error && !stale && <ErrorNotice error={answer.error} />}
+        {save.error && <ErrorNotice error={save.error} />}
       </section>
 
       {gate && sheet === "changes" && (
@@ -204,7 +223,8 @@ function Plan({
       )}
 
       {gate && sheet === "none" && plan.data && (
-        <div className="sticky-bar" role="toolbar" aria-label="Plan decision">
+        <StickyActionBar label="Plan decision"> {/* P2e Task 4 */}
+          {dialog}
           <button
             type="button"
             className="primary"
@@ -232,14 +252,18 @@ function Plan({
             className="danger"
             disabled={busy}
             onClick={() => {
-              if (window.confirm("Cancel this delivery? The task is cancelled and nothing is built.")) {
-                send({ action: "cancel" });
-              }
+              void confirm({
+                title: "Cancel this delivery?",
+                consequence: "The task is cancelled and nothing is built.",
+                confirmLabel: "Cancel delivery",
+              }).then((ok) => {
+                if (ok) send({ action: "cancel" });
+              });
             }}
           >
             Cancel delivery
           </button>
-        </div>
+        </StickyActionBar>
       )}
     </div>
   );

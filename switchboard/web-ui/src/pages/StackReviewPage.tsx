@@ -23,6 +23,9 @@ import {
   stepLabel,
   verdictLine,
 } from "../lib/stack";
+import { ErrorNotice, Notice, plainError } from "../components/Notice";
+import { CardSkeleton } from "../components/Skeleton";
+import { useConfirm } from "../components/ConfirmDialog";
 
 /** M4b Task 16: one stack review (phone first, one column).
  *
@@ -41,10 +44,14 @@ export function StackReviewPage() {
   const [params, setParams] = useSearchParams();
   const snapshotParam = params.get("snapshot") ?? undefined;
   const review = useStackReview(reviewId, snapshotParam, pollMs);
-  if (review.isPending) return <p className="muted">Loading…</p>;
+  if (review.isPending) return <CardSkeleton />;
   if (review.isError) {
     const missing = review.error instanceof ApiError && review.error.status === 404;
-    return <p role="alert">{missing ? "Stack review not found." : review.error.message}</p>;
+    return missing ? (
+      <Notice tone="error">Stack review not found.</Notice>
+    ) : (
+      <ErrorNotice error={review.error} onRetry={() => void review.refetch()} />
+    );
   }
   const r = review.data;
   const s = r.snapshot;
@@ -100,7 +107,7 @@ function StackHeader({
     .filter(Boolean);
   return (
     <section className="card stack-head" aria-label="Stack review">
-      <h2>Stack review</h2>
+      <h1>Stack review</h1>
       <p className="plain">{review.repo_slug}</p>
       <p className="chips">
         {review.prs.map((p, i) => (
@@ -172,7 +179,7 @@ function CheckNote({ error }: { error: Error }) {
   const refusal = stackRefusalOf(error);
   return (
     <div role="status" aria-label="Check now" className="plain">
-      <p>{refusal ? refusal.reason : error.message}</p>
+      <p>{refusal ? refusal.reason : plainError(error)}</p>
       {refusal?.fix && <p>Fix: {refusal.fix}</p>}
     </div>
   );
@@ -193,7 +200,7 @@ function refusalText(error: Error): { reason: string; fix: string } {
   if (error instanceof ApiError && error.status === 409 && refusal?.kind === "running") {
     return { reason: RUNNING, fix: "" };
   }
-  return refusal ? { reason: refusal.reason, fix: refusal.fix } : { reason: error.message, fix: "" };
+  return refusal ? { reason: refusal.reason, fix: refusal.fix } : { reason: plainError(error), fix: "" };
 }
 
 function RefusalAlert({ error, review }: { error: Error; review: StackReview }) {
@@ -217,14 +224,21 @@ function RefusalAlert({ error, review }: { error: Error; review: StackReview }) 
 
 function RerunButton({ review, onDone, label = "Rerun" }: { review: StackReview; onDone: () => void; label?: string }) {
   const rerun = useRerunStackReview(review.id);
+  const { confirm, dialog } = useConfirm();
   return (
     <>
+      {dialog}
       <button
         type="button"
         disabled={rerun.isPending}
         onClick={() => {
-          if (!window.confirm("Take a new snapshot and review the stack again?")) return;
-          rerun.mutate(undefined, { onSuccess: onDone });
+          void confirm({
+            title: "Review the stack again?",
+            consequence: "Switchboard takes a new snapshot of the stack and reviews it from the start.",
+            confirmLabel: "Review again",
+          }).then((ok) => {
+            if (ok) rerun.mutate(undefined, { onSuccess: onDone });
+          });
         }}
       >
         {label}
@@ -271,7 +285,7 @@ function ExportSheet({ review, snapshot }: { review: StackReview; snapshot: Stac
           </option>
         ))}
       </select>
-      {exported.isError && <p role="alert">{exported.error.message}</p>}
+      {exported.isError && <ErrorNotice error={exported.error} onRetry={() => void exported.refetch()} />}
       <textarea
         ref={area}
         className="mono"
@@ -382,8 +396,8 @@ function cancelledLine(snapshot: StackSnapshot): string {
 
 function PendingQuestion({ id }: { id: string }) {
   const q = useQuestion(id);
-  if (q.isPending) return <p className="muted">Loading the question…</p>;
-  if (q.isError) return <p role="alert">{q.error.message}</p>;
+  if (q.isPending) return <CardSkeleton label="Loading the question" />;
+  if (q.isError) return <ErrorNotice error={q.error} onRetry={() => void q.refetch()} />;
   return <QuestionCard question={q.data} />;
 }
 

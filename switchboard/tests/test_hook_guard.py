@@ -736,6 +736,7 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # P2 Task 5
         "watch_pr", "pr_watch_status",
         # end P2 Task 5
+        "deliver_github_issue",  # P2b Task 8: a delivery; writes no configuration
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

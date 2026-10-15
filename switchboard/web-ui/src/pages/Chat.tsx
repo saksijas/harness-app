@@ -13,10 +13,12 @@ import type {
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
+import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
+import { dockOf } from "../lib/decisions"; // P2e Task 6
 import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 // repolish Task 25
-const CHAT_KEYS: HotkeyInfo = { scope: "chat", labels: { a: "Allow the newest approval", d: "Deny the newest approval" } };
+const CHAT_KEYS: HotkeyInfo = { scope: "chat", labels: { a: "Allow the docked decision", d: "Deny the docked decision" } };
 // end repolish Task 25
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
@@ -40,8 +42,10 @@ import { dayKey } from "../lib/chatTime";
 import { useLiveEvents } from "../live/LiveEvents";
 // repolish Task 19
 import { useNavigate } from "react-router";
-import { ActionCard, deliveryCards } from "../components/ActionCard";
+import { DecisionCard, deliveryCards } from "../components/DecisionCard";
 import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
+import { ErrorNotice, plainError } from "../components/Notice";
+import { ListSkeleton } from "../components/Skeleton";
 // end repolish Task 19
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
@@ -53,7 +57,7 @@ import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
  * and day separators) and, in time order, the approval cards (chat
  * approvals): permission questions from Core's data only, the "Always allow"
  * confirmations and the other questions waiting on the operator. `a` / `d`
- * answer the newest pending card while the composer is empty and not
+ * answer the docked (oldest open) card while the composer is empty and not
  * focused. */
 export function Chat() { // repolish final fix: the unused headerExtra prop is gone
   const client = useQueryClient();
@@ -78,7 +82,12 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   const overview = useOverview(); // repolish Task 24
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const items = approvalItems(approvals.data, inbox.data?.questions ?? [], expanded);
-  const newest = newestPending(items);
+  // P2e Task 6: the oldest open decision docks above the composer.
+  const dock = dockOf(items.map((item) => ({ key: item.key, at: item.at, open: item.waiting > 0 && !item.notice })));
+  const docked = dock.current ? items.find((item) => item.key === dock.current!.key) ?? null : null;
+  const everDocked = useRef(false);
+  if (docked) everDocked.current = true;
+  // end P2e Task 6
   const hotkey = useMutation({
     mutationFn: async ({ target, allow }: { target: Pending; allow: boolean }) => {
       if (target.ids.length === 1) {
@@ -99,10 +108,11 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
     },
   });
   const press = (allow: boolean) => {
-    if (newest && !hotkey.isPending) hotkey.mutate({ target: newest, allow });
+    const target = docked?.pending; // P2e Task 6: the oldest open one, the one shown in the dock
+    if (target && !hotkey.isPending) hotkey.mutate({ target, allow });
   };
   // useHotkeys ignores keys typed into the composer (or any field).
-  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && newest !== null, CHAT_KEYS); // repolish Task 25
+  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && docked?.pending != null, CHAT_KEYS); // repolish Task 25
   // end chat approvals
   const head = conversation.data?.messages;
   useEffect(() => {
@@ -186,7 +196,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       await unwrap(api.POST("/api/chat", { body: { text: send.text } }));
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "the message was not sent";
+      const reason = plainError(error);
       setTurn((t) => (t?.id === send.id ? null : t)); // repolish Task 20: only its own turn
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
     } finally {
@@ -274,7 +284,8 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   }
   const cards = new Map<string, Item>();
   for (const item of items) {
-    cards.set(item.key, item);
+    // P2e Task 6: the docked card lives below; the thread keeps a note in its place.
+    cards.set(item.key, item.key === docked?.key ? { ...item, render: () => <DockedNote /> } : item);
     entries.push({ key: item.key, at: item.at, sender: "card", waiting: item.waiting > 0 });
   }
   // repolish Task 19: one delivery card per delivered task, at delivered_at.
@@ -293,7 +304,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       pending: null,
       waiting: 0,
       render: () => (
-        <ActionCard
+        <DecisionCard
           kind="delivery"
           avatar={{ role: null, status: d.resolved ? "done" : "ready" }}
           title={d.title}
@@ -386,8 +397,9 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
     lastReply.current = id;
   }, [shown, newestReply]);
 
-  if (conversation.isPending) return <p className="muted">Loading…</p>;
-  if (conversation.isError) return <p role="alert">{conversation.error.message}</p>;
+  if (conversation.isPending) return <ListSkeleton rows={5} />;
+  // P2e final fix: a failed refetch keeps the conversation on screen with a notice above it
+  if (!page) return <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />;
   const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
   const off = !page!.orchestrator_on;
 
@@ -481,7 +493,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   return (
     <section className="chat" aria-labelledby="chat-heading" ref={chatRef} /* repolish Task 19 */>
       <div className="chat-head">
-        <h2 id="chat-heading">Orchestrator</h2>
+        <h1 id="chat-heading">Orchestrator</h1>
         <button
           type="button"
           className="icon-button"
@@ -493,6 +505,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
           <SearchIcon />
         </button>
       </div>
+      {conversation.isError && <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />}
       {searching && (
         <ChatSearch
           entries={entries}
@@ -529,7 +542,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
               Load older
             </button>
           )}
-          {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
+          {loadOlder.error && <ErrorNotice error={loadOlder.error} />}
           <ol className="messages" aria-label="Conversation">
             {rows.map((row) => [renderRow(row), indicator(row.key)] /* repolish Task 20 */)}
           </ol>
@@ -557,9 +570,17 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       </div>
       <div className="chat-status">
         {/* chat approvals */}
-        {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
+        {hotkey.error && <ErrorNotice error={hotkey.error} />}
         {/* end chat approvals */}
       </div>
+      {/* P2e Task 6 */}
+      {(docked || everDocked.current) && (
+        <DecisionDock total={dock.total} focusKey={docked?.key ?? null}>
+          {/* keyed: each decision gets its own answer state */}
+          {docked && <div key={docked.key}>{docked.render((update) => setExpanded(update))}</div>}
+        </DecisionDock>
+      )}
+      {/* end P2e Task 6 */}
       <Composer value={text} onChange={setText} onSend={submit} off={off} />
     </section>
   );

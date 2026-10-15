@@ -36,10 +36,12 @@ if (!existsSync(chromium.executablePath())) {
 // screenshots live outside test-results/ (other flows wipe it): kept for the operator
 const SHOTS = "screenshots/rp";
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123";
-const SETTINGS = ["agents", "access", "repositories", "permissions", "connections", "advanced"];
+const SETTINGS = ["general", "repositories", "agents", "accounts", "connections", "advanced"]; // P2e Task 9
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;
 // An item names a place, an agent or an inbox item ("Builder stopped after an
 // error" is an item's title); a command starts with its verb.
+// P2e Task 8/10: "Stop watching #n" is in Actions on purpose: it waits out an Undo toast
+const UNDOABLE = /^\s*Stop watching #\d+/;
 const COMMAND = /^\s*(stop|pause|grant|allow|deny)\b/i;
 
 type Steps = Record<string, unknown>[];
@@ -62,6 +64,10 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
 async function tapTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const bad: string[] = [];
+    // P2e Task 1: 44px is a touch rule. With a mouse the floor is WCAG 2.2's 24px
+    // for controls (inline links in text are exempt).
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const floor = coarse ? 44 : 24;
     const selector = [
       "a", "button", "input", "select", "textarea", "summary",
       "label:has(input, select, textarea)",
@@ -83,7 +89,8 @@ async function tapTargets(page: Page): Promise<string[]> {
         if (name || el.matches("input, select, textarea")) bad.push(`zero-size ${el.tagName.toLowerCase()}:${name.slice(0, 30)}`);
         continue;
       }
-      if (r.width < 44 || r.height < 44) {
+      if (!coarse && el.matches("a, [role=link]")) continue;
+      if (r.width < floor || r.height < floor) {
         bad.push(`${el.tagName.toLowerCase()}:${name.slice(0, 30)} ${Math.round(r.width)}x${Math.round(r.height)}`);
       }
     }
@@ -163,9 +170,10 @@ test("repolish shell and run story", async ({ page, request }, info) => {
 
   // 1. four places, each with its own tab active, no sideways scroll
   for (const [path, tab] of [
-    ["/app/", "Chat"],
-    ["/app/inbox", "Inbox"],
-    ["/app/agents", "Agents"],
+    // P2e Task 5: Home · Tasks · Chat · Settings
+    ["/app/", "Home"],
+    ["/app/tasks", "Tasks"],
+    ["/app/chat", "Chat"],
     ["/app/settings", "Settings"],
   ] as const) {
     await page.goto(path);
@@ -187,8 +195,8 @@ test("repolish shell and run story", async ({ page, request }, info) => {
 
   // cold deep links: the old names redirect, a question opens under Inbox
   for (const [from, to] of [
-    ["/app/chat", "/app/"],
-    ["/app/questions", "/app/inbox"],
+    ["/app/inbox", "/app/"], // P2e Task 5
+    ["/app/questions", "/app/"],
     ["/app/personas", "/app/settings/agents"],
   ] as const) {
     await page.goto(from);
@@ -196,9 +204,9 @@ test("repolish shell and run story", async ({ page, request }, info) => {
     record("redirect", { from, to });
   }
   await page.goto(`/app/questions/${question_id}`);
-  await expect(mainLink(page, "Inbox")).toHaveAttribute("aria-current", "page");
+  await expect(mainLink(page, "Home")).toHaveAttribute("aria-current", "page"); // P2e Task 5
   await expect(page.getByText("Not found.")).toHaveCount(0);
-  record("question deep link", { project, path: `/app/questions/${question_id}`, tab: "Inbox" });
+  record("question deep link", { project, path: `/app/questions/${question_id}`, tab: "Home" });
 
   // the New task sheet opens cold over the chat; Escape goes back to /
   await page.goto("/app/tasks/new");
@@ -219,21 +227,28 @@ test("repolish shell and run story", async ({ page, request }, info) => {
                 .some((a) => (a.playState === "running" || a.pending) && a.effect?.getTiming().iterations !== Infinity) ||
               el.getAnimations({ subtree: true }).some((a) => a.playState !== "finished" && a.effect?.getTiming().iterations !== Infinity);
             const y0 = el.getBoundingClientRect().y;
+            // rAF can stall on a busy or occluded browser; an evaluate that
+            // never returns would outlive the poll's timeout, so give up on
+            // this sample after 1 s and let the poll try again (or fail)
+            const giveUp = setTimeout(() => resolve(false), 1000);
             requestAnimationFrame(() =>
-              requestAnimationFrame(() => resolve(!busy() && el.getBoundingClientRect().y === y0)),
+              requestAnimationFrame(() => {
+                clearTimeout(giveUp);
+                resolve(!busy() && el.getBoundingClientRect().y === y0);
+              }),
             );
           }),
       );
       still = ok ? still + 1 : 0;
       return still;
-    })
+    }, { timeout: 15_000, intervals: [100, 200, 500] })
     .toBeGreaterThanOrEqual(2);
   const sheetBox = await sheet.boundingBox();
   await page.screenshot({ path: `${SHOTS}/${project}-new-task.png` });
   const sheetTaps = await tapTargets(page);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/app\/?$/);
-  await expect(mainLink(page, "Chat")).toHaveAttribute("aria-current", "page");
+  await expect(mainLink(page, "Home")).toHaveAttribute("aria-current", "page"); // P2e Task 5: the sheet opens over Home
   record("sheet", {
     project,
     coldOpen: true,
@@ -251,7 +266,7 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   await page.goto(`/app/runs/${run_id}`);
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toBeVisible();
-  await expect(mainLink(page, "Agents")).toHaveAttribute("aria-current", "page");
+  await expect(mainLink(page, "Tasks")).toHaveAttribute("aria-current", "page"); // P2e Task 5
   const plan = page.getByRole("list", { name: "Plan" });
   await expect(plan).toBeVisible();
   const group = page.locator(".tl-group button").first();
@@ -330,11 +345,11 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const needsYou = page.getByRole("region", { name: "Needs you" });
   const row = needsYou.getByRole("listitem").filter({ hasText: world.question_title });
   await expect(row).toHaveCount(1);
-  const sections = await page.locator(".inbox-section h3").allTextContents();
-  const rows = await page.locator(".inbox-row .inbox-title").allTextContents();
+  const sections = await page.locator("main section[aria-label] h2").allTextContents(); // P2e Task 5: Home's sections
+  const rows = await page.locator(".inbox-row .inbox-title, .decision-row .action-title").allTextContents(); // P2e Task 5
   // repolish C33: a title is never cut (it wraps); the detail line may ellipsize
   const cutTitles = await page
-    .locator(".inbox-row .inbox-title strong")
+    .locator(".inbox-row .inbox-title strong, .decision-row .action-title") // P2e Task 5
     .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent ?? ""));
   await noHScroll(page);
   const inboxTaps = await tapTargets(page);
@@ -342,7 +357,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   let swipeScrolled: boolean | null = null;
   let menuTaps: string[] = [];
   if (phone) {
-    // from the row's right half (on its detail line, not a link) leftwards
+    // from the row's right half (on its detail line) leftwards.
+    // P2e Task 5 fix round 1: the card's swipe left snoozes for an hour at once
+    // (its buttons offer the same); the card's buttons are measured instead.
+    menuTaps = await tapTargets(page);
     const box = (await row.locator(".inbox-detail").boundingBox())!;
     const x = box.x + box.width - 4;
     const y = box.y + box.height / 2;
@@ -352,17 +370,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     swipeScrolled = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(swipeScrolled).toBe(false);
     await page.mouse.up();
-    // the swipe revealed the row's actions (its menu): measured open
-    await expect(row.locator("details.inbox-menu")).toHaveAttribute("open", "");
-    menuTaps = await tapTargets(page);
-    await row.getByRole("button", { name: "Snooze 1 hour" }).click();
   } else {
-    // the row's menu, measured open, then closed again
-    await row.locator("details.inbox-menu > summary").click();
+    // P2e Task 5 fix round 1: the card's snoozes are buttons on it
     await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeVisible();
     menuTaps = await tapTargets(page);
-    await page.keyboard.press("Escape");
-    await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeHidden();
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("j");
     await page.keyboard.press("j");
@@ -380,8 +391,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   // fix round 1: a snooze is the server's, not an optimistic hide: snooze
   // again, reload, the row stays gone; then restore it through the API
   if (phone) {
-    await row.locator("details.inbox-menu > summary").click();
-    await row.getByRole("button", { name: "Snooze 1 hour" }).click();
+    await row.getByRole("button", { name: "Snooze 1 hour" }).click(); // P2e Task 5 fix round 1
   } else {
     await page.keyboard.press("j");
     await page.keyboard.press("j");
@@ -412,7 +422,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   });
 
   // --- Chat: the crew, the notice, the delivery and draft cards
-  await page.goto("/app/");
+  await page.goto("/app/chat"); // P2e Task 5: Chat moved to /chat
   const notice = page.getByRole("note").filter({ hasText: "needs a login" });
   await expect(notice).toBeVisible();
   const delivery = page.getByRole("article", { name: "PR ready" });
@@ -465,7 +475,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   // --- Settings: six pages behind one tab bar at every width (it scrolls sideways on a phone)
   await page.goto("/app/settings");
   const list = await page.getByRole("navigation", { name: "Settings" }).getByRole("link").allTextContents();
-  const tabsUnderlined = await page.locator(".settings-tabs a").evaluateAll((els) =>
+  const tabsUnderlined = await page.locator(".settings-side a, .settings-list a").evaluateAll((els) =>
     els.filter((e) => getComputedStyle(e).textDecorationLine !== "none").length,
   );
   await noHScroll(page);
@@ -477,12 +487,15 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText("Not found.")).toHaveCount(0);
     await noHScroll(page);
-    tabBar[slug] = await page.getByRole("navigation", { name: "Settings" }).isVisible();
+    // P2e Task 10: a phone shows the back link and no side nav; a desktop the reverse
+    const sideNav = await page.getByRole("navigation", { name: "Settings" }).isVisible();
+    const backLink = await page.getByRole("link", { name: "‹ Settings" }).isVisible();
+    tabBar[slug] = phone ? backLink && !sideNav : sideNav && !backLink;
     settingsTaps[slug] = await tapTargets(page);
     await page.screenshot({ path: `${SHOTS}/${project}-settings-${slug}.png`, fullPage: true });
   }
   // a preset grant on the repo shows a chip with the time left; Ask me first takes it back
-  await page.goto("/app/settings/permissions");
+  await page.goto("/app/settings/repositories"); // P2e Task 9: presets live with repositories
   const picker = page.getByRole("group", { name: "app", exact: true });
   // the radios are controlled by the server's grants: click, then wait for the state
   const edit = picker.getByRole("radio", { name: /Edit freely in their own copy/ });
@@ -507,11 +520,28 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await expect(palette.locator("[cmdk-item]").first()).toBeVisible();
   const labels = await palette.locator("[cmdk-item]").allTextContents();
   const actions = await palette.locator("[cmdk-group]").filter({ hasText: /^Actions/ }).locator("[cmdk-item]").allTextContents();
-  const forbidden = [...labels.filter((l) => COMMAND.test(l)), ...actions.filter((l) => FORBIDDEN.test(l))];
+  const forbidden = [...labels.filter((l) => COMMAND.test(l) && !UNDOABLE.test(l)), ...actions.filter((l) => FORBIDDEN.test(l) && !UNDOABLE.test(l))];
   await noHScroll(page);
   const paletteTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-palette.png` });
   expect(forbidden).toEqual([]);
+  // the one exempt action waits out an Undo toast before it stops anything (P2e Task 10, R11):
+  // Undo cancels it on the client, so no stop is sent, and no re-watch is needed
+  const sent: string[] = [];
+  await page.route(/\/api\/pr-watches\/[^/]+\/(stop|rewatch)$/, (route) => {
+    sent.push(new URL(route.request().url()).pathname.split("/").pop() as string);
+    return route.fulfill({ json: {} });
+  });
+  await palette.getByRole("option", { name: /^\s*Stop watching #\d+/ }).click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(sent).toEqual([]); // nothing goes out while the window is open
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(5500); // past the window: still nothing
+  expect(sent).toEqual([]);
+  await page.unroute(/\/api\/pr-watches\/[^/]+\/(stop|rewatch)$/);
+  if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
+  else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+  await expect(palette).toBeVisible();
   await palette.getByRole("combobox").fill(world.short_title ?? "Queue answers 409");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/app/runs/${world.run_id}$`));
@@ -530,7 +560,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await page.keyboard.press("?");
   const map = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(map).toBeVisible();
-  const inboxSection = map.locator("section").filter({ has: page.getByRole("heading", { name: "Inbox" }) });
+  const inboxSection = map.locator("section").filter({ has: page.getByRole("heading", { name: "Home" }) }); // P2e Task 5
   const inboxKeys = (await inboxSection.count()) ? await inboxSection.locator("kbd").allTextContents() : [];
   const sectionsShown = await map.getByRole("heading", { level: 3 }).allTextContents();
   await page.screenshot({ path: `${SHOTS}/${project}-keymap.png` });

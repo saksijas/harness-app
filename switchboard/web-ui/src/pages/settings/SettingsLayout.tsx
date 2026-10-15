@@ -1,37 +1,64 @@
-// repolish Task 21 (tabs: one horizontal tab bar at every width)
+// P2e Task 9: Settings in six groups. Desktop: a side nav and the open group
+// (`/settings` is General). Phone: `/settings` is a grouped list; a group
+// opens on its own page with a way back.
 import { Link, Outlet, useLocation } from "react-router";
+import { useIsDesktop } from "../../components/AppShell";
 import { NamedIcon, type IconName } from "../../components/icons";
 
-export const SETTINGS_PAGES: { slug: string; label: string; icon: IconName }[] = [
-  { slug: "agents", label: "Agents & personas", icon: "agents" },
-  { slug: "access", label: "Access", icon: "settings" },
-  { slug: "repositories", label: "Repositories", icon: "read" },
-  { slug: "permissions", label: "Permissions", icon: "hand" },
-  { slug: "connections", label: "Connections", icon: "web" },
-  { slug: "advanced", label: "Advanced", icon: "tool" },
+export const SETTINGS_PAGES: { slug: string; label: string; icon: IconName; hint: string }[] = [
+  { slug: "general", label: "General", icon: "settings", hint: "Who you are, look and alerts" },
+  { slug: "repositories", label: "Repositories", icon: "read", hint: "Checks and what agents may do" },
+  { slug: "agents", label: "Agents", icon: "agents", hint: "Personas" },
+  { slug: "accounts", label: "Accounts", icon: "hand", hint: "Capacity and health" },
+  { slug: "connections", label: "Connections", icon: "web", hint: "GitHub and Linear" },
+  { slug: "improve", label: "Improve", icon: "helper", hint: "Ideas and your bucket list" }, // P5a Task 8
+  { slug: "advanced", label: "Advanced", icon: "tool", hint: "Rarely needed" },
 ];
 
-/** A tab bar over every Settings page; it scrolls sideways on a phone.
- * `/settings` shows the first tab. */
 export function SettingsLayout() {
   const { pathname } = useLocation();
+  const desktop = useIsDesktop();
   const rest = pathname.replace(/^\/settings\/?/, "").replace(/\/$/, "");
-  const slug = rest === "" ? "agents" : rest.split("/")[0];
+  const slug = rest === "" ? (desktop ? "general" : "") : rest.split("/")[0];
   const page = SETTINGS_PAGES.find((p) => p.slug === slug);
 
+  if (!desktop && slug === "") {
+    return (
+      <div className="settings-layout">
+        <div className="settings-page">
+          <h1>Settings</h1>
+          <nav aria-label="Settings">
+            <div className="settings-list">
+              {SETTINGS_PAGES.map((p) => (
+                <Link key={p.slug} className="settings-row" to={`/settings/${p.slug}`}>
+                  <span>
+                    <NamedIcon name={p.icon} /> {p.label} <span className="muted small">{p.hint}</span>
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </Link>
+              ))}
+            </div>
+          </nav>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="settings-layout">
-      <nav aria-label="Settings" className="settings-tabs">
-        {SETTINGS_PAGES.map((p) => (
-          <Link
-            key={p.slug}
-            to={`/settings/${p.slug}`}
-            aria-current={p.slug === slug ? "page" : undefined}
-          >
-            <NamedIcon name={p.icon} /> {p.label}
-          </Link>
-        ))}
-      </nav>
+    <div className={`settings-layout${desktop ? " settings-desktop" : ""}`}>
+      {desktop ? (
+        <nav aria-label="Settings" className="settings-side">
+          {SETTINGS_PAGES.map((p) => (
+            <Link key={p.slug} to={`/settings/${p.slug}`} aria-current={p.slug === slug ? "page" : undefined}>
+              <NamedIcon name={p.icon} /> {p.label}
+            </Link>
+          ))}
+        </nav>
+      ) : (
+        <Link className="settings-back" to="/settings">
+          ‹ Settings
+        </Link>
+      )}
       <div className="settings-page">
         {page && <h1>{page.label}</h1>}
         <Outlet />
@@ -39,4 +66,3 @@ export function SettingsLayout() {
     </div>
   );
 }
-// end repolish Task 21

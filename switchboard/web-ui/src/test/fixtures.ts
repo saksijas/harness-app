@@ -61,6 +61,10 @@ export function task(overrides: Partial<Task> = {}): Task {
     created_at: AT,
     mode: "code",
     persona_id: null,
+    // P2e Task 3: a queued manual task
+    stage: { kind: "manual", current: null, states: { build: "waiting" }, round: null, round_cap: null, reason: "queued" },
+    next_action: { kind: "none", label: "", href: "/tasks/t_1" },
+    // end P2e Task 3
     ...overrides,
   };
 }
@@ -158,6 +162,7 @@ export function persona(overrides: Partial<Persona> = {}): Persona {
     preferred_accounts: [],
     archived: false,
     preset: true,
+    improve_only: false, // P5a final
     created_at: AT,
     updated_at: AT,
     available: true,
@@ -449,3 +454,165 @@ export function inboxItem(overrides: Partial<InboxItem> = {}): InboxItem {
   };
 }
 // end repolish Task 15
+
+// P2e Task 5: Home and the Tasks list
+import type { Home, InboxItem as HomeItem, TaskRowData } from "../api/types";
+
+export function prLine(overrides: Partial<NonNullable<TaskRowData["pr"]>> = {}): NonNullable<TaskRowData["pr"]> {
+  return {
+    id: "w_1", state: "watching", checks: "passed", checks_passed: 3, checks_failing: 0, checks_total: 3,
+    open_comments: 0, judge_error: null,
+    slug: "octo/app", number: 412, url: "https://github.com/octo/app/pull/412",
+    ...overrides,
+  };
+}
+
+/** Tasks in each state of the Tasks list. */
+export const tasks = {
+  gate: task({
+    id: "t_gate", title: "Invoice export", short_title: "Invoice export", status: "active", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "plan", states: { plan: "current", build: "waiting", check: "waiting", review: "waiting", pr: "waiting" }, round: 0, round_cap: 3, reason: "plan_gate" },
+    next_action: { kind: "approve_plan", label: "Review plan", href: "/tasks/t_gate/plan" },
+  }),
+  building: task({
+    id: "t_build", title: "Search filters", short_title: "Search filters", status: "active", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "build", states: { plan: "done", build: "current", check: "waiting", review: "waiting", pr: "waiting" }, round: 1, round_cap: 3, reason: "building" },
+    next_action: { kind: "open_run", label: "Open run", href: "/runs/r_9" },
+  }),
+  capacity: task({
+    id: "t_cap", title: "Login bug", short_title: "Login bug", status: "active", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "plan", states: { plan: "current", build: "waiting", check: "waiting", review: "waiting", pr: "waiting" }, round: 0, round_cap: 3, reason: "capacity" },
+    next_action: { kind: "none", label: "", href: "/tasks/t_cap" },
+  }),
+  delivered: task({
+    id: "t_pr", title: "Invoice CSV", short_title: "Invoice CSV", status: "done", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "pr", states: { plan: "done", build: "done", check: "done", review: "done", pr: "current" }, round: 1, round_cap: 3, reason: "watching" },
+    next_action: { kind: "open_pr", label: "Open on GitHub", href: "https://github.com/octo/app/pull/412" },
+  }),
+  merged: task({
+    id: "t_done", title: "Docs drift", short_title: "Docs drift", status: "done", mode: "deliver", queue_pos: null,
+    stage: { kind: "delivery", current: "pr", states: { plan: "done", build: "done", check: "done", review: "done", pr: "done" }, round: 1, round_cap: 3, reason: "merged" },
+    next_action: { kind: "open_pr", label: "Open on GitHub", href: "https://github.com/octo/app/pull/7" },
+  }),
+};
+
+export function taskRow(overrides: Partial<TaskRowData> = {}): TaskRowData {
+  return { task: tasks.building, section: "moving", pinned: false, snoozed_until: null, pr: null, ...overrides };
+}
+
+export function home(overrides: Partial<Home> = {}, items: HomeItem[] = []): Home {
+  return {
+    needs_you: items.filter((i) => i.section === "needs_you"),
+    needs_you_tasks: [],
+    moving: [],
+    ready: [],
+    review: items.filter((i) => i.section !== "needs_you"),
+    capacity: [],
+    counts: { needs_you: items.filter((i) => i.section === "needs_you").length, moving: 0, ready: 0, snoozed: 0, done: 0 },
+    ...overrides,
+  };
+}
+// end P2e Task 5
+
+// P2b Task 10
+import type {
+  GitHubIssue,
+  GitHubIssueLink,
+  GitHubIssueOp,
+  GitHubIssuesStatus,
+} from "../api/types";
+
+export function githubIssuesStatus(
+  overrides: Partial<GitHubIssuesStatus> = {},
+): GitHubIssuesStatus {
+  return {
+    on: true,
+    repos: ["acme/web"],
+    operator_login: "operator",
+    last_poll_at: AT,
+    last_ok_at: AT,
+    last_error: null,
+    failures: 0,
+    backoff_until: null,
+    next_poll_at: null,
+    paused: false,
+    open: 1,
+    max_open: 3,
+    waiting: 0,
+    needs_confirmation: 0,
+    problem: null,
+    fix: null,
+    repo_errors: {},
+    lines: [{ name: "gh login", level: "ok", detail: "signed in as gh-user" }],
+    ...overrides,
+  };
+}
+
+export function githubIssuesOff(): GitHubIssuesStatus {
+  return githubIssuesStatus({
+    on: false,
+    repos: [],
+    operator_login: null,
+    last_poll_at: null,
+    last_ok_at: null,
+    open: 0,
+    max_open: 0,
+    lines: [],
+    problem: "GitHub issues are off (github_issues.enabled is not set)",
+    fix: "set github_issues.enabled: true in switchboard.yaml and restart the daemon",
+  });
+}
+
+export function githubIssue(overrides: Partial<GitHubIssue> = {}): GitHubIssue {
+  return {
+    node_id: "I_acme_web_12",
+    ref: "acme/web#12",
+    slug: "acme/web",
+    number: 12,
+    url: "https://github.com/acme/web/issues/12",
+    agent_title: "GitHub issue acme/web#12",
+    title: "Fix the login redirect",
+    state: "open",
+    repo: "web",
+    intake: "needs_confirmation",
+    reason: "labelled by alice",
+    fix: null,
+    task_id: null,
+    workflow_status: null,
+    pr_url: null,
+    changed_at: null,
+    changes: [],
+    detached: null,
+    first_seen_at: AT,
+    ...overrides,
+  };
+}
+
+export function githubIssueOp(overrides: Partial<GitHubIssueOp> = {}): GitHubIssueOp {
+  return {
+    id: "gop_1",
+    kind: "comment",
+    milestone: "plan_approved",
+    state: "succeeded",
+    attempts: 1,
+    next_attempt_at: null,
+    error: null,
+    adopted: false,
+    updated_at: AT,
+    ...overrides,
+  };
+}
+
+export function githubIssueLink(overrides: Partial<GitHubIssueLink> = {}): GitHubIssueLink {
+  return {
+    ref: "acme/web#12",
+    intake: "admitted",
+    url: "https://github.com/acme/web/issues/12",
+    changed_at: null,
+    changes: [],
+    detached: null,
+    ops: [],
+    ...overrides,
+  };
+}
+// end P2b Task 10

@@ -1,8 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 import { json, mockApi, renderPage } from "../test/utils";
-import { PrWatchList, watchSummary } from "./PrWatchList";
+import { PrWatchList } from "./PrWatchList";
 
 const watch = {
   id: "pw_1",
@@ -14,20 +13,29 @@ const watch = {
   stop_reason: null,
   pr_state: "OPEN",
   checks: "passed",
+  checks_passed: 3,
+  checks_failing: 0,
+  checks_total: 3,
   open_comments: 2,
   last_error: null,
   judge_error: null,
   next_poll_at: "2026-10-05T09:05:00+00:00",
 };
 
-test("the summary uses the CLI's words", () => {
-  expect(watchSummary(watch)).toBe("watching · checks passed · 2 open comments");
-  expect(watchSummary({ ...watch, open_comments: 1, state: "parked", last_error: "failed" })).toBe(
-    "parked · checks passed · 1 open comment · last error: failed",
-  );
+// P2e Task 4: each watch is a PrRow (state word, checks in counts, comments).
+test("a row reads in words, not the CLI's line", async () => {
+  mockApi({ "GET /api/pr-watches": () => json([watch, { ...watch, id: "pw_2", number: 9, state: "parked", open_comments: 1, last_error: "failed" }]) });
+  renderPage(<PrWatchList />);
+  const [seven, nine] = await screen.findAllByTestId("pr-row");
+  expect(seven).toHaveTextContent("Open");
+  expect(seven).toHaveTextContent("3 of 3 passed");
+  expect(seven).toHaveTextContent("2 open comments");
+  expect(nine).toHaveTextContent("Watching paused");
+  expect(nine).toHaveTextContent("1 open comment");
+  expect(nine).toHaveTextContent("Last error: failed");
 });
 
-test("lists a watch; Stop posts and the list reloads", async () => {
+test("lists a watch; Stop posts after the Undo window and the list reloads", async () => {
   let rows = [watch];
   const calls = mockApi({
     "GET /api/pr-watches": () => json(rows),
@@ -37,14 +45,17 @@ test("lists a watch; Stop posts and the list reloads", async () => {
     },
   });
   renderPage(<PrWatchList />);
-  expect(await screen.findByRole("link", { name: "octo/app#7" })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "Open octo/app#7 on GitHub" })).toHaveAttribute(
     "href",
     watch.url,
   );
-  expect(screen.getByText("watching · checks passed · 2 open comments")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  await vi.advanceTimersByTimeAsync(5100);
+  vi.useRealTimers();
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-  await waitFor(() => expect(screen.queryByRole("link", { name: "octo/app#7" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Open octo/app#7 on GitHub" })).toBeNull());
 });
 
 test("a parked watch offers Re-watch; no watches render nothing", async () => {

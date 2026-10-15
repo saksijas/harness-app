@@ -134,7 +134,8 @@ async def test_codex_dynamic_tool_is_registered_and_answered(tmp_path, codex_too
     run = await w.start_codex_step_run(fake)
     assert fake.received("initialize")[0]["capabilities"] == {"experimentalApi": True}
     start = fake.received("thread/start")[0]
-    assert start["dynamicTools"] == [wt.codex_dynamic_tool()]
+    # P2c Task 2: request_agent rides on the same switch (a plan/build step)
+    assert start["dynamicTools"] == [wt.codex_dynamic_tool(), wt.codex_helper_tool()]
     # (7) the M3 thread config is unchanged next to the tool
     # M4S final fix A (deliberate change; was NO_SKILL_MCP_INSTALL, which
     # CODEX_FEATURES_OFF holds).
@@ -262,7 +263,8 @@ async def test_m3_codex_rulings_hold_with_the_tool_on(tmp_path, codex_tool_on):
     fake = FakeCodex(tmp_path, {"config_read": config_read, "turns": [steps]})
     run = await w.start_codex_step_run(fake)
     start = fake.received("thread/start")[0]
-    assert start["dynamicTools"] == [wt.codex_dynamic_tool()]
+    # P2c Task 2: request_agent rides on the same switch (a plan/build step)
+    assert start["dynamicTools"] == [wt.codex_dynamic_tool(), wt.codex_helper_tool()]
     assert start["config"]["mcp_servers"] == {
         "evil": {"command": "evil-mcp", "enabled": False}
     }

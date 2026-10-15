@@ -9,14 +9,18 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
-   - [4b. Evals](#4b-evals)
+   - [4b. GitHub issues](#4b-github-issues)
+   - [4c. Evals](#4c-evals)
+   - [4d. Improve: Switchboard working on itself](#4d-improve-switchboard-working-on-itself)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
+   - [5a. Helpers](#5a-helpers)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
 9. [Accounts, personas and runtimes](#9-accounts-personas-and-runtimes)
 10. [Where state lives](#10-where-state-lives)
 11. [What you use: Telegram, dashboard, CLI, doctor](#11-what-you-use-telegram-dashboard-cli-doctor)
+    - [The dashboard](#the-dashboard)
 12. [What has been built](#12-what-has-been-built)
 13. [Limits and what comes next](#13-limits-and-what-comes-next)
 14. [Further reading](#further-reading)
@@ -25,7 +29,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 
 ## 1. What Switchboard is
 
-Switchboard runs Claude and Codex coding agents for one operator, from a phone. You describe work in Telegram, the web dashboard or a Linear issue. Switchboard plans it, waits for your approval and builds it in an isolated git worktree. Then it runs the repo's checks in a sandbox, has a second agent review the result and opens **exactly one** pull request. You merge it.
+Switchboard runs Claude and Codex coding agents for one operator, from a phone. You describe work in Telegram, the web dashboard, a Linear issue or a GitHub issue. Switchboard plans it, waits for your approval and builds it in an isolated git worktree. Then it runs the repo's checks in a sandbox, has a second agent review the result and opens **exactly one** pull request. You merge it.
 
 Three ideas carry the whole design:
 
@@ -69,7 +73,7 @@ Three ideas carry the whole design:
 | **Runtimes** | Start and steer agents: Claude through the Claude Agent SDK, Codex through its app-server protocol. Each run gets a fixed tool profile, its own sandbox and its own account. | `runtimes/` |
 | **Orchestrator** | One agent you can talk to. It drafts tasks, answers *routine* questions and escalates everything else to you. It uses a closed list of tools and never edits code. | `orchestrator/` |
 | **Channels** | Telegram (bot with buttons) and the dashboard (an installable PWA, served only through `tailscale serve`). | `channels/`, `web/`, `web-ui/` |
-| **Intake** | Linear issues with the `switchboard` label become deliveries. Switchboard writes back to the issue: comments and state changes that only ever move forward. | `linear/` |
+| **Intake** | Linear issues with the `switchboard` label become deliveries. Switchboard writes back to the issue: comments and state changes that only ever move forward. GitHub issues with the label, assigned to you, work the same way (comments only, [section 4b](#4b-github-issues)). | `linear/`, `github_issues/` |
 | **Security** | Egress proxy and namespaces, MCP pins, tool profiles, the exfiltration scan, the git hardening and the Rule-of-Two evaluator. | `egress/`, `security/`, `deploy/` |
 | **Doctor** | `switchboard doctor` checks the whole install and prints PASS / WARN / FAIL lines, each with its fix. | `doctor.py` |
 
@@ -220,7 +224,76 @@ The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `pol
 
 ---
 
-## 4b. Evals
+## 4b. GitHub issues
+
+You can hand Switchboard work by labelling a GitHub issue. It then runs the same delivery as any other request (a plan you approve, a build, checks, a review, one pull request). This is off until you turn it on, and it works only in repos you list for it.
+
+**What is picked up.** An open issue that carries the label (`switchboard`) **and** is assigned to you, in a repo with `github_issues: true`. Pull requests are ignored. Switchboard checks GitHub every minute (`poll_seconds`).
+
+**Who labelled it matters.** Switchboard looks at the issue's history to see who added the label. If it was you, planning starts by itself (planning only reads; the plan gate still asks you before anything is built). If someone else added it, or the history is unclear, the issue waits with a notice and a Start button. This is the guard for public repos, where anyone might label an issue. You can turn the guard off (`require_own_label: false`), at the cost of letting any labeller start planning.
+
+**Naming an issue by hand.** `owner/repo#12`, a repo alias like `app#12`, or the issue link, from the dashboard's API or in chat ("deliver app#12"). In chat it works only while Switchboard is answering your own message.
+
+**What the agents see.** Everything in an issue is written by someone else, so the agents get it only inside a clearly marked "untrusted data" block, as information and never as orders.
+- Hidden HTML comments (a known trick for slipping in instructions) are removed, and the brief says so.
+- Anything that looks like the block's own edge marker is defused.
+- The body, each comment and the whole brief have size caps.
+- Only the newest 30 comments are included, and by default only from the repo's owner, members and collaborators (`comments_from`). The brief notes how many were left out.
+- The orchestrator and Telegram see only the label `GitHub issue owner/repo#12`, never the issue's own title. The dashboard and the GitHub issues API show the issue's cleaned title, and the dashboard shows the captured text as plain text, not as formatted markup.
+
+**Provenance.** The task remembers which issue it came from, who labelled it and when. An edit, a close or an unlabel after the brief was captured never changes a running delivery; it shows as a note on the task.
+
+**What Switchboard says back.** Switchboard posts comments on the issue, and nothing else: it never closes, edits or labels an issue. The comments do not link to your dashboard unless you set `github_issues.comment_dashboard_link: true`, because the link names your private host and the issue may be public.
+
+| When | The comment |
+| --- | --- |
+| the plan is approved | the plan summary and the acceptance criteria |
+| the PR is opened | the PR link, and whether merging will close the issue |
+| the delivery stops before a PR (after the first comment) | one line saying no PR will follow |
+
+Each comment is posted **exactly once**, even if the connection drops mid-post or the daemon restarts: the comment carries a hidden tag, and before posting again Switchboard looks for it. If GitHub stays down, a comment is tried 6 times in all (about half an hour) and then waits for you to retry it. A delivery never waits on GitHub: it finishes and opens its PR anyway, and the comments follow. A rate limit pauses polling until it lifts (15 minutes when GitHub does not say). A rejected `gh` login (`gh` is GitHub's own command-line tool, which Switchboard signs in through) pauses everything with one notice until you sign in again.
+
+**Closing the issue.** The PR description gets one line that Switchboard itself writes: `Closes #12`. Merging the PR then closes the issue (GitHub does this only for a merge into the default branch, and the "PR opened" comment tells you when it will not). A draft that review did not approve gets `Refs #12`, which links the issue but leaves it open. `close_via_pr: false` does the same for every PR.
+
+**The freeze for every delivery.** (The "freeze" is the check Switchboard runs on the finished branch just before it makes the PR.) Agents must not be able to close issues by accident or on purpose. Words like `closes`, `fixes` or `resolves` followed by an issue are broken in anything an agent writes into a PR description or comment. Before the PR is made, Switchboard also reads every commit message of the branch. If any would close **any** issue, including the delivery's own, the branch is sent back to the builder to reword (the refusal is called `github_refs`). This applies to every delivery, not only ones that began as an issue. If the branch has more than 1,000 commits, Switchboard refuses to guess and asks you to squash them first (squashing merges many commits into a few).
+
+**Settings** (`github_issues:` in the config; per repo `github_issues: true`; code in `switchboard/src/switchboard/config.py`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | false | the intake runs |
+| `label` | `switchboard` | the label that opts an issue in |
+| `operator_login` | the daemon's gh login | who must be assigned and must have added the label |
+| `poll_seconds` | 60 | how often GitHub is checked (15 to 3600) |
+| `auto_start` | true | start planning without a tap |
+| `require_own_label` | true | start by itself only when you added the label |
+| `max_open` | 3 | open GitHub deliveries at once (1 to 20) |
+| `max_comments` | 30 | newest comments in the brief (0 to 100) |
+| `comments_from` | `collaborators` | `collaborators` or `all` |
+| `write_back` | true | post the comments above |
+| `close_via_pr` | true | write `Closes #N` in the PR |
+| `body_cap_chars` | 20000 | cap on the issue body |
+| `comment_cap_chars` | 4000 | cap on one comment |
+| `brief_cap_chars` | 30000 | cap on the whole brief |
+
+**Where to find it.**
+- CLI: `switchboard github login` (once, as the daemon's user), `switchboard github issues status`.
+- `switchboard doctor`: the `github issues` lines, each with a fix when something is wrong.
+- API: `/api/github-issues` (status, the issues seen, Start, a manual pick, poll now, retry a comment).
+- Orchestrator tool: `deliver_github_issue`.
+
+<!-- P2b Task 10: dashboard section -->
+
+**On the dashboard.**
+- **Settings, Connections, GitHub issues:** whether the intake is on, who the operator is, the repos, how many deliveries are open, the last poll and any error, and **Poll now**. When it is off, "Set up manually" shows the one setting to change. If GitHub rejects the `gh` login, the card says polling is paused and what to run.
+- **Home, Needs you, From GitHub:** an issue someone else labelled (or whose label author can't be known) reads "acme/web#12 labelled by alice" with a **Start** button. Nothing starts until you tap it. An issue that was refused shows why and how to fix it.
+- **New task, From GitHub issue:** paste `owner/repo#12`, `alias#12` or the issue URL, and choose whether to start now.
+- **The task page:** "From GitHub acme/web#12" links to the issue. If the issue changed after the brief was captured, a banner says what changed; use Request changes to include it. Below it is one row per comment Switchboard writes ("comment: plan approved · succeeded"), with **Retry** on one that failed.
+- **Plain text only:** the issue's title and text are always shown as plain text, never as formatted text or HTML, and links go only to github.com.
+<!-- end P2b Task 10: dashboard section -->
+
+The code is in `switchboard/src/switchboard/github_issues/`. Plan: [Phase 2b plan](docs/superpowers/plans/2026-10-14-switchboard-p2b-github-issues.md); [execution record](docs/superpowers/plans/2026-10-14-switchboard-p2b-github-issues-execution.md). The live checks are item L-P2b in the [follow-ups](docs/superpowers/followups/README.md).
+## 4c. Evals
 
 An **eval** answers one question: after a change to the prompts (the written instructions the agents get), the personas (the agent roles and their settings), the harness (the code that runs a delivery step by step) or a runtime (the Claude or Codex program that does the work), is Switchboard better, worse or not clearly different? Without it every such change is a guess.
 
@@ -289,6 +362,42 @@ Tasks are dropped from the pairing, with the reason shown, when they are `infra`
 **Review checklist.** A PR that touches the set's `gate_paths` (the prompts, personas and harness code listed in `switchboard/evals/set.yaml`) must carry an **Eval delta** block in its description, made by `eval cite RUN`. It names the run, the run it was compared against, the code SHA, the prompt digest, the set digest and the label. The check is a review-checklist item that a person enforces; it is intended to become blocking only after three stable A/A runs (a plan, not something the code does). The same item is in [AGENTS.md](AGENTS.md).
 
 **What is still the operator's.** Harvesting this repo's real set, approving it with `eval accept`, and the first live baseline (one dev run on `main`, then an A/A rerun) spend quota or need your judgement, so the build did not do them. They are tracked as Phase 0 item **L-P3** in the [follow-ups](docs/superpowers/followups/README.md#l-p3-phase-3-live-checks-the-first-eval-set): done when a baseline exists and the A/A rerun shows "no clear change".
+## 4d. Improve: Switchboard working on itself
+
+Your accounts have a weekly allowance of work, and whatever is left when the week ends is lost. Improve spends some of that leftover on making Switchboard better. It never changes anything by itself: it finds ideas, and you choose which to act on.
+
+**Three helpers look for ideas**
+
+- **The Miner** reads the logs the coding agents leave on this machine (their session transcripts) and looks for waste: the same few commands run in session after session, the same file read at the start of every session, a call that keeps failing, a failure of one kind that keeps coming back, or a long stretch of look-only steps that a small script could do instead. A pattern has to show up in at least 3 sessions (a failing call, 3 times in one) before it counts. The Miner is plain code and never asks a model. Before anything is stored, private details are scrubbed: your home folder shows as `~`, and common secret forms (GitHub, OpenAI-style, AWS and Slack tokens, and any long run of letters and digits) are replaced with `<secret>`, and reads of known credential files (SSH, cloud, `.env`, `.netrc`, `.npmrc`, `.pypirc`, Git, Docker and Kubernetes credentials) are not counted. Redaction catches common forms, not every possible secret. Only short patterns, counts and the first 8 characters of a session id are kept, never the raw text.
+- **Scout** looks for new tools and ideas on the web. It can only search the web and open web pages: it cannot read or change any file on this machine or run commands. What it finds shows only on the Improve page; it never reaches the orchestrator or Telegram. Its answer is treated as plain information, never as orders, and the report it writes arrives as a draft you can start, like any other job. You can also paste ideas from somewhere else (for example another assistant) into the Paste box on the Improve page, or run `switchboard improve ingest <file or ->`. Pasted ideas are never sent to a model; they just become ideas on the page.
+- **The UX reviewer** checks the dashboard the way someone who is not an engineer would. It opens a demo copy at phone and desktop size and runs an automatic accessibility check (for example text that is too faint or buttons without a name). Only serious and critical accessibility problems are filed. A second step, where a model looks at the screenshots, is not switched on yet.
+
+**A cheap model gives each idea a title**
+
+The Miner's findings get a plain title, a kind and an estimate of the time saved. A small, cheap model does this, and it only sees the scrubbed patterns. The kinds are: a script, a rule, a document change, a screen change (`ui`), a wording change (`copy`), and changes to how agents are told to behave (prompt or instructions). Web pages, transcripts and pasted text cannot be trusted, so they are kept in a marked-off box whenever a model reads them, and any title that comes from them is cleaned and cut to 80 characters. Nothing in a page or a paste can start work.
+
+**Only leftover quota, under a weekly cap**
+
+A model step runs only when the account's weekly allowance is nearly over with some unused, and no delivery is waiting. There is also a dollar limit, `improve.max_usd_per_week` (5.00 by default), counted across all three helpers. A step that would go over is skipped and tried again later. A running Scout's spend is only counted once its run ends, so each Scout run carries a hard spending limit set to what is left of the week's limit, which Claude Code enforces itself and stops the run at; it also has a time limit (`improve.scout_max_minutes`, 30) and runs on a capped model and effort (`improve.scout_model`, `improve.scout_effort`: Sonnet, medium by default). Mining and screenshots cost nothing, so they run whenever due: the Miner and Scout weekly, the UX reviewer monthly. When at least one new idea is waiting, you get one notice a week that says how many.
+
+**The bucket list**
+
+Your own wish list is a plain text file called `bucket-list.md` in Switchboard's data folder. Write one wish per line as `- [ ] what you want`. You can add `repo:name` (which project) and `persona:name` (which kind of worker) to a line; without them the first project and the usual builder are used. Switchboard turns each open line into a to-do and works through them when quota is spare. This is the one place where something starts without you pressing Start, because you wrote the line yourself. Edit the list on the Improve page or with `switchboard improve bucket edit` (also `show` and `sync`). Syncing twice makes no duplicates, a line you delete leaves a job already running alone, and a line over 500 characters is refused with a note.
+
+**The Improve page**
+
+It lives at Settings → Improve (not a main tab). It shows the new ideas in plain words, your bucket list, a box to paste ideas, and what was spent this week.
+
+- **Start** makes a draft delivery and starts it, like anything else you ask for.
+- **Changes to how agents behave** (prompt and instruction ideas) are asked twice: "This change isn't measured yet (Phase 3 evals). Start anyway?" That means no test exists yet that can tell whether the change helps; the tests Phase 3 adds will.
+- **Dismiss** hides an idea. When the job an idea started is delivered, the idea is marked done by itself. If that job failed or was cancelled, the idea can be started again or dismissed, but only through the API for now; the page does not offer it yet.
+- There is no kind of idea about permissions or access.
+
+**What is not there yet**
+
+- On a server, Scout has no internet. It stays idle until you set up an allowed route out to the internet for it, because opening the network to an agent that reads untrusted web pages is your call.
+- The model step of the UX reviewer (above).
+- Still to be planned: a way for agents to send feedback about their own tools, and regular maintenance jobs (dependency checks, flaky tests, dead code). Changes to agent prompts that are judged by tests come after Phase 3.
 
 ---
 
@@ -306,6 +415,62 @@ Tasks are dropped from the pairing, with the reason shown, when they are `infra`
 - **Other background wakes** (a run going idle, a task failing to start) also get fresh sessions.
 
 So text from one agent can never steer the orchestrator into acting on another run, or reach your conversation unmarked. A test probe that tries exactly this attack now finds nothing.
+
+---
+
+## 5a. Helpers
+
+A working agent can ask for a helper. The tool is called `request_agent`, and it takes a kind and a short brief. **Core decides, not the orchestrator and not the agent**: Core checks the rules below, starts the helper or says no, and tells the asking run what happened. A helper is its own small side task, linked to the task that asked.
+
+**Who may ask.**
+- Workers may: planner, builder and correction steps, and plain task runs.
+- Reviewers never may. A reviewer has to judge the work on its own, so it gets no helpers, including when you start a review by hand yourself.
+- A helper cannot ask for a helper. There is one level only.
+
+**The kinds.**
+
+| kind | what it is | how it starts |
+| --- | --- | --- |
+| `review` | an agent reads the parent's latest commit and reports problems | by itself, inside the limits |
+| `research` | an agent reads the code and answers a question | by itself, inside the limits |
+| `test` | Core runs the repo's own checks and reports pass or fail. **No model runs** and nothing is charged | by itself, inside the limits |
+| `implement` | a separate piece of work that changes code | **only when you tap Start** |
+
+- **Review, research and test helpers are read-only.** They have no editing tools, they cannot run any command that changes things, and they never push. They work in a read-only checkout (a separate copy of the code that they can look at but not change), so the parent's branch is never touched.
+- **An implement helper becomes a proposal.** Core writes a draft (a task that is saved but not started) and shows you a proposal with Start and Dismiss, on Telegram and on Home's proposal card (the dashboard asks you to confirm Start). The orchestrator cannot start it, and telling the orchestrator "go ahead" in chat is not the tap. The asking run is told at once that it was proposed and carries on without waiting. If the asking run stops or fails while the proposal is still waiting, the draft is cancelled.
+
+**The limits** (`helpers:` in the config; defaults shown):
+- **Per task:** at most 3 requests ever (`max_per_task`; a proposal counts) and 1 open at a time (`max_open_per_task`). A further request is refused with a plain message saying the helper limit for the task is reached, and nothing starts.
+- **Brief size:** a brief over the cap (`brief_cap_chars`, 4,000 characters) is refused, and the message tells the worker to shorten it and ask again.
+- **Timeouts:** a review or research helper is stopped `timeout_minutes` (30 by default) after the request was made, and the asking run is told it timed out. A test helper's checks are not cut off at that moment: each check stops at its own per-command timeout, and the asking run is freed when the checks end. That time includes any time spent waiting for a free run slot. A request that cannot get a free slot within `wait_minutes` (10) is answered that there is no helper capacity now. Both clocks count from the time the request was stored, so **a timeout survives a restart**.
+- A run slot is one of the limited places where an agent can run at the same time. A waiting parent is idle, so it lends both its run slot and its account to its own helper: even with a single account for that runtime, a review or research helper starts and the parent gets its result. The loan is for that parent's own helper only; no other task is helped by it.
+- The whole feature can be turned off with `helpers.enabled: false`.
+
+**Budgets.**
+- A helper's spend and agent time (the minutes an agent is actually working) count toward the **parent task's** caps (time, tokens, cost), added to its own.
+- The exception is an approved implement delivery: it is a delivery of its own, with its own caps.
+- A parent already at or over a cap cannot ask for helpers. Core refuses the request at once instead of starting one and stopping it a moment later.
+
+**What a helper sees and returns.**
+- **It sees the latest commit** of the asking run's branch, and the result names the commit it saw. Uncommitted changes are invisible, so the tool tells the worker to commit first; with no commit yet, the request is refused with that advice. An `implement` proposal needs no commit.
+- **What it sends back is data, not orders.** The result goes back to the asking run inside a fence (a labelled block that marks the text as untrusted data) and capped at 8,000 characters (`result_cap_chars`). The asking run's rules say fenced text is information only, so a helper cannot steer it. The parent's brief to the helper is fenced the same way. Your notices carry Core's own words and the task title, never the brief.
+
+**Restarts and failures.**
+- **On a restart:**
+  - A request that had not started yet is refused as interrupted, and the asking run is told once, never twice. It may ask again.
+  - A request waiting for a free slot keeps waiting and retrying until its wait limit.
+  - A running review or research helper that has a saved session is resumed after the restart, and the asking run gets its real result.
+  - A helper with no saved session ends as failed.
+  - A running test helper is ended as interrupted.
+- **A failure always answers the asking run.** Refused, no capacity, timed out, the helper failed, or the asking run itself stopped: in every case the asking run gets a reply in plain words, so nothing waits forever.
+
+**Where you see helpers.**
+- **Task page:** the helpers the task asked for, with their state, the commit they saw and (on a tap) the brief and result as plain text. A helper's own page says whose helper it is. The draft behind an `implement` proposal shows the usual Start delivery and Cancel task buttons there; the proposal's own Start and Dismiss are on Home's proposal card and on Telegram.
+- **API:** `GET /api/tasks/{id}/helpers` (the list), `GET /api/helpers/{id}/text` (the brief and result, capped), and `POST /api/helpers/{id}/start` and `/dismiss` for proposals.
+- **CLI:** `switchboard helpers [--task <id>]` prints one line per request. It never prints the brief or the result.
+- **Home and the Tasks list:** helper side tasks do not crowd the lists. Home's "Moving" row leaves out helpers and drafts that wait on your Start (the Start decision already shows as a card), and the Tasks list tucks each helper under its parent with a "Helper" tag.
+
+The code is in `switchboard/src/switchboard/helpers/` (`store`, `decide`, `start`, `test_kind`, `proposals`, `cli`). Plan: [Phase 2c plan](docs/superpowers/plans/2026-10-14-switchboard-p2c-helper-agents.md).
 
 ---
 
@@ -462,20 +627,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher).
 
   It never shows agent text that hasn't been checked.
-- **Dashboard (installable PWA):**
-  - **Four tabs, dark only:** Chat, Inbox, Agents and Settings (old links redirect). Tasks go by a
-    short title and one status vocabulary, with raw ids kept under Details.
-  - **Chat:** the orchestrator conversation with a crew row of agents and their status, notices as
-    pills, and action cards for questions, approvals, delivered PRs and task drafts. The **+**
-    opens New task as a sheet, with templates.
-  - **Inbox:** one list from the server: *Needs you*, *Ready to review* and *Heads up*. Snooze,
-    clear and undo, by swipe or keyboard. The badge counts *Needs you*.
-  - **Run pages** read as a story: status sentence, plan, a plain-English timeline (raw log one
-    switch away), the files changed, and a composer. Details holds the heartbeat and setup.
-  - **Task pages:** the timeline, Health card, executor chip and graph panel.
-  - **Agents:** by status, plus the queue (*Up next*), *Done today* and drafts.
-  - **Settings:** six pages, including permission presets over grants and the persona editor.
-  - **`Cmd-K`** opens a command palette and **`?`** the keyboard map.
+- **Dashboard (installable PWA):** four places, Home, Tasks, Chat and Settings, described in [The dashboard](#the-dashboard) below.
 - **CLI** (run from `switchboard/`):
   - `switchboard serve` and `doctor`
   - `repo add` / `repo mcp-pin` / `repo trust-git-config`
@@ -490,6 +642,38 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
   [switchboard/README.md](switchboard/README.md) has all of them.
 - **`switchboard doctor`:** one line per check, PASS / WARN / FAIL, each with its fix. Run it after any change.
+
+### The dashboard
+
+The dashboard is about **tasks**. It works on a phone first, follows your device's light or dark setting (Settings, then General, then Appearance, can force one), and uses the same few words everywhere: *Needs you*, *Working*, *Waiting*, *Stuck*, *Failed*, *Done*, *Cancelled*.
+
+**Four places** (a bar at the bottom of a phone, a rail on the left of a desktop), and a **+ New** button that starts a task:
+
+- **Home** answers four questions, top to bottom.
+  - *What needs me?* Each item is a sentence with one button: approve a plan, answer a question, look at a PR whose checks failed.
+  - *What is moving?* The tasks being worked on, most recent first.
+  - *What is ready?* PRs waiting for your review.
+  - *Is anything stuck or out of quota?* A strip shows how much each account has left, tightest first.
+
+  ![Home on a phone](switchboard/web-ui/e2e/screens/p2e-t10-home-phone.png)
+  ![Home on a desktop](switchboard/web-ui/e2e/screens/p2e-t10-home-desktop.png)
+- **Tasks** lists every task with its pill and its one next step. You can snooze a task (swipe on a phone, the menu on a desktop) or mark it done; both have an Undo.
+
+  ![Tasks on a phone](switchboard/web-ui/e2e/screens/p2e-t10-tasks-phone.png)
+- **A task page** shows the pipeline, *Plan, Build, Check, Review, PR*, with the current stage marked, one sentence saying what is happening, and one action. On a phone, the plan approval sits in a bar above the tab bar; other actions stay in the header. A PR is a single row: its state, number, checks and open comments. Runs, plans and PR watches are drill-downs inside the task. **Details** (ids, branch, accounts, every step) is a column on a desktop and a sheet from the header on a phone.
+
+  ![A task waiting at the plan gate](switchboard/web-ui/e2e/screens/p2e-t10-task-plan-gate-phone.png)
+  ![A task whose PR is open](switchboard/web-ui/e2e/screens/p2e-t10-task-pr-open-desktop.png)
+- **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time.
+- **Settings** has six groups: General, Repositories, Agents, Accounts, Connections and Advanced.
+
+Other things worth knowing:
+
+- **Old links still work.** `/inbox`, `/agents`, `/runs/<id>`, plan pages and Telegram deep links land in the right place.
+- **Nothing is deleted by one tap.** Done and snooze offer Undo for a few seconds; anything bigger asks first in a dialog.
+- **A slow or failing server** shows what it had before, under a notice with Retry. It never shows a blank page.
+- **`Cmd-K`** (or the Search button on a phone) opens a palette that finds a task by title and a PR by number, and **`?`** shows the keyboard map.
+- **Checked:** every page is tested at phone and desktop size, in light and dark, for sideways scrolling, a single page title and contrast and labels (axe), by `web-ui/e2e/p2e.spec.ts`. The screenshots above come from that test.
 
 ---
 
@@ -513,6 +697,9 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
+| **Phase 2b GitHub issues** | a labelled GitHub issue assigned to you becomes a delivery; the labeller is checked; the brief is fenced and cleaned; exactly-once comments back; the PR closes the issue on merge; every delivery's commit messages are refused if they close any issue | PR #63 |
+| **Phase 2c Helper agents** | a worker asks for a helper through `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits and budget, `implement` as a proposal you start with a tap, results fenced back, helpers on the task page, API and CLI | Phase 2c PR (#64) |
+| **Phase 5a Learning loop** | the Miner, Scout and pasted ideas, cheap labelling, the UX reviewer (accessibility only for now), a markdown bucket list, proposals you start (prompt changes asked twice), a spare-quota schedule under a weekly dollar cap, and Settings → Improve | PR #65 |
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).
@@ -531,7 +718,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
 - **Live checks are yours to run.** Each milestone ends with a live checklist that needs a real server, root and real accounts: M4S L1–L28 and M4R L1–L13, among others. Nothing in them has been run yet. The deploy README lists them.
 - **Laptop mode is best effort.** Full isolation needs server mode.
-- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, an improvement lane, GitHub Issues intake, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
+- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, an improvement lane, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Phase 5a's next items, CC6 `send_feedback` and the 004 job catalogue, are still to be planned. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
 - **Outside signals:** the [research radar](docs/superpowers/research/README.md) tracks them, for example a comparison with OpenAI's Symphony in PR #25.
 
 ---

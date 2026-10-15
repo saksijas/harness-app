@@ -6,8 +6,8 @@ import { keyChips, listHotkeys, registerHotkey, subscribeHotkeys, type HotkeySco
 
 const SCOPES: { scope: HotkeyScope; title: string }[] = [
   { scope: "global", title: "Everywhere" },
-  { scope: "inbox", title: "Inbox" },
-  { scope: "agents", title: "Agents" },
+  { scope: "inbox", title: "Home" }, // P2e Task 5: the Inbox's keys live on Home
+  { scope: "tasks", title: "Tasks" }, // P2e Task 5
   { scope: "chat", title: "Chat" },
   { scope: "question", title: "Question" }, // repolish final fix
 ];

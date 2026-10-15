@@ -66,12 +66,13 @@ test("6: a stack failure reads Stack review failed and Cancel review; deliveries
   });
   expect(questionLabel(failure)).toBe("Stack review failed");
   const calls = mockApi({ "POST /api/questions/q_f/answer": () => json({ ...failure, status: "answered" }) });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   renderPage(<QuestionCard question={failure} />);
   const card = screen.getByRole("article", { name: "Stack review failed question" });
   expect(within(card).queryByRole("button", { name: "Cancel delivery" })).toBeNull();
   await userEvent.click(within(card).getByRole("button", { name: "Cancel review" }));
-  expect(confirm).toHaveBeenCalledWith("Cancel this stack review? Nothing more is reviewed.");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Cancel this stack review? Nothing more is reviewed.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel review" }));
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
 
   const delivery = question({
@@ -139,7 +140,7 @@ test("7: New task opened with mode and prs shows the stack form prefilled", asyn
   renderPage(<NewTask />, { path: `/tasks/new?${q.toString()}`, route: "/tasks/new" });
   const box = await screen.findByLabelText("Pull request links, bottom of the stack first");
   expect(box).toHaveValue([U(11), U(13)].join("\n"));
-  expect(screen.getByLabelText("Mode")).toHaveValue("review_stack");
+  expect(screen.getByRole("radio", { name: "Review a stack" })).toBeChecked(); // P2e Task 5
   expect(screen.getByLabelText("Order")).toHaveTextContent("#11 → #13");
 });
 
@@ -149,7 +150,21 @@ test("8: a stack task shows its step timeline and the running run's activity", a
   mockApi({
     "GET /api/tasks/t_stack": () =>
       json({
-        ...task({ id: "t_stack", status: "running", mode: "review_stack", title: "Stack review: octo/app #11, #12" }),
+        ...task({
+          id: "t_stack",
+          status: "running",
+          mode: "review_stack",
+          title: "Stack review: octo/app #11, #12",
+          // P2e Task 4: the stack's stages come from the server's stage (Task 3)
+          stage: {
+            kind: "stack",
+            current: "pr:12",
+            states: { "pr:11": "done", "pr:12": "current", stack: "waiting" },
+            round: null,
+            round_cap: null,
+            reason: "reviewing",
+          },
+        }),
         runs: [],
         events: [],
         delivery: null,
@@ -167,17 +182,28 @@ test("8: a stack task shows its step timeline and the running run's activity", a
         }),
       ),
     "GET /api/runs/r_9/activity": () =>
-      json({ events: [event({ id: 5, subject_id: "r_9", data: { text: "Reading core/lock.py" } })], next_before: null }),
+      json({
+        events: [
+          event({
+            id: 5,
+            subject_id: "r_9",
+            data: { text: "Reading core/lock.py" },
+            step: { kind: "narration", icon: "say", text: "Reading core/lock.py", group: null, resets_at: null },
+          }),
+        ],
+        next_before: null,
+      }),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_stack", route: "/tasks/:taskId" });
-  const steps = await screen.findByRole("list", { name: "Stack review steps" });
-  expect(within(steps).getByText("PR #11")).toBeInTheDocument();
+  const steps = await screen.findByRole("list", { name: "Stages" });
   expect(within(steps).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "PR #11 reviewed",
-    "PR #12 reviewing",
-    "Whole stack waiting",
+    "PR #11: done",
+    "PR #12: in progress",
+    "Whole stack: not started",
   ]);
-  expect(screen.getByRole("link", { name: "Open run" })).toHaveAttribute("href", "/runs/r_9");
+  const cards = [...document.querySelectorAll(".stage-card")].map((c) => c.querySelector("button")?.textContent);
+  expect(cards).toEqual(["PR #11reviewed", "PR #12reviewing", "Whole stackwaiting"]);
+  expect(await screen.findByRole("link", { name: "Open run ›" })).toHaveAttribute("href", "/runs/r_9");
   expect(await screen.findByText("Reading core/lock.py")).toBeInTheDocument();
 });
 
@@ -251,10 +277,10 @@ test("10: the stale banner's Rerun opens the new snapshot", async () => {
         return json(stackReview({ snapshot: stackSnapshot({ id: "ss_000000000002", seq: 2 }) }));
       },
   });
-  vi.spyOn(window, "confirm").mockReturnValue(true);
   openReview("/stack-reviews/sr_1?snapshot=ss_000000000001");
   const banner = await screen.findByRole("status", { name: "Stale review" });
   await userEvent.click(within(banner).getByRole("button", { name: "Rerun" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Review again" }));
   await waitFor(() => expect(screen.getByText(/Snapshot 2/)).toBeInTheDocument());
   expect(screen.queryByRole("status", { name: "Stale review" })).toBeNull();
   expect(screen.queryByText(/an older snapshot/i)).toBeNull();

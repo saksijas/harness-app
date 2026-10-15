@@ -56,7 +56,7 @@ test("the fallback chip is amber and its rule is fenced", () => {
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);
   const fenced = css.slice(start, end);
-  expect(fenced).toMatch(/\.executor-fallback \{[^}]*color:\s*var\(--warn\)/);
+  expect(fenced).toMatch(/\.executor-fallback \{[^}]*color:\s*var\(--attention\)/);
   expect(fenced).not.toMatch(/white-space:\s*nowrap/);
 });
 // end M5 final fix C

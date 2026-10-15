@@ -745,6 +745,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # end P2 Task 5
         # M4L Task 10, a deliberate change: the new tool is refused too.
         "deliver_linear_issue": {"issue": "ENG-1", "start": True},
+        # P2b Task 8, a deliberate change: and the GitHub issue one.
+        "deliver_github_issue": {"issue": "o/r#1", "start": True},
         # M4b Task 13, a deliberate change: the stack tools are refused too.
         "create_stack_review": {"pr_urls": ["https://github.com/o/r/pull/1"]},
         "rerun_stack_review": {"review_id": "sr_1"},

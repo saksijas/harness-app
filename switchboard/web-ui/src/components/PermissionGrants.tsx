@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, api, unwrap } from "../api/client";
 import type { components } from "../api/schema";
+import { ErrorNotice } from "./Notice";
 
 type Grant = components["schemas"]["GrantOut"];
 type Choice = "grant" | "hour" | "no";
@@ -82,8 +83,8 @@ export function PermissionGrants() {
         Requests a grant covers run without asking you. Never covered: web tools, changed skills,
         edits outside the worktree, Codex approvals and Switchboard&apos;s own gates.
       </p>
-      {grants.isError && <p role="alert">{grants.error.message}</p>}
-      {error && <p role="alert">{error.message}</p>}
+      {grants.isError && <ErrorNotice error={grants.error} onRetry={() => void grants.refetch()} />}
+      {error && <ErrorNotice error={error} />}
       {data && data.active.length === 0 && (
         <p className="muted">No grants: every request asks you.</p>
       )}

@@ -112,7 +112,7 @@ class Recorder:
     async def message(self, run_id, text):
         self._call("message", text)
 
-    async def tool_use(self, run_id, tool, tool_input):
+    async def tool_use(self, run_id, tool, tool_input, tool_id=None):
         self._call("tool_use", tool)
 
     async def tool_state(self, run_id, tool_id, state, name):
@@ -235,7 +235,9 @@ async def test_a_tool_opens_after_its_tool_use_and_closes_with_its_name(tmp_path
         ("tool_state", "tu_1", "open", "Bash"),
         ("tool_use", "Read"),
         ("tool_state", "tu_2", "open", "Read"),
+        ("event", "run.runtime.tool_result", {"tool_id": "tu_2", "is_error": False}),
         ("tool_state", "tu_2", "closed", "Read"),
+        ("event", "run.runtime.tool_result", {"tool_id": "tu_1", "is_error": False}),
         ("tool_state", "tu_1", "closed", "Bash"),
     ]
 
@@ -741,6 +743,7 @@ async def test_the_real_sdk_client_carries_every_signal(tmp_path):
     assert [c for c in rec.calls if c[0] != "usage"] == [
         ("tool_use", "Bash"),
         ("tool_state", "tu_1", "open", "Bash"),
+        ("event", "run.runtime.tool_result", {"tool_id": "tu_1", "is_error": False}),
         ("tool_state", "tu_1", "closed", "Bash"),
         (
             "event",
@@ -778,3 +781,22 @@ async def test_the_real_sdk_client_carries_every_signal(tmp_path):
 def _no_leftover_clients():
     yield
     FakeClient.instances.clear()
+
+
+# --- P2e Task 8 fix round 1: a failing tool is recorded -----------------------
+# Ways it can fail, written first: a failed result reads as a success; the row
+# and its result do not share an id; a result with no flag is called a failure.
+async def test_a_failing_tool_result_is_recorded_with_the_tools_id(tmp_path):
+    rt, rec, client = await open_run(tmp_path)
+    ok = ToolResultBlock(tool_use_id="tu_ok", content="fine")
+    bad = ToolResultBlock(tool_use_id="tu_bad", content="boom", is_error=True)
+    await feed(
+        rt,
+        client,
+        assistant(tool("tu_ok"), tool("tu_bad")),
+        UserMessage(content=[ok, bad]),
+    )
+    assert rec.named("event") == [
+        ("event", "run.runtime.tool_result", {"tool_id": "tu_ok", "is_error": False}),
+        ("event", "run.runtime.tool_result", {"tool_id": "tu_bad", "is_error": True}),
+    ]

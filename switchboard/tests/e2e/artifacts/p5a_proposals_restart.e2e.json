@@ -1,0 +1,10 @@
+[
+  {
+    "state": "started",
+    "step": "13 refused restart then retry succeeds"
+  },
+  {
+    "state": "dismissed",
+    "step": "14 dismiss in that state"
+  }
+]

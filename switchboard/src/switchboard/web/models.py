@@ -26,6 +26,45 @@ class MeOut(BaseModel):
     auth_enabled: bool  # always False: there is no sign-in
 
 
+# P2e Task 3: a task's pipeline stage and its one next action (read from
+# rows that already exist; sb/web/task_stage.py computes both).
+StageState = Literal["done", "current", "waiting", "failed", "skipped"]
+StageReason = Literal[
+    "draft", "queued", "capacity", "waiting",
+    "plan_gate", "question", "cap", "budget",
+    "stalled", "error",
+    "planning", "building", "fixing_checks", "fixing_review", "checking",
+    "reviewing", "publishing", "running",
+    "idle", "watching", "pr_open", "checks_failing", "reviewed",
+    "merged", "closed", "done", "manual", "cancelled",
+]  # fmt: skip
+
+
+class StageOut(BaseModel):
+    """`delivery`: plan, build, check, review, pr. `manual`: the one stage of
+    the task's mode, `current` None. `stack`: `pr:<number>` per PR, then
+    `stack`. `states` keeps that order. `round`/`round_cap`: a delivery's
+    correction cycles used and its cap (None otherwise). `reason`: why the
+    task is where it is, one word the dashboard turns into its status and
+    sentence (web/lib/status.ts)."""
+
+    kind: Literal["delivery", "manual", "stack"]
+    current: str | None
+    states: dict[str, StageState]
+    round: int | None = None
+    round_cap: int | None = None
+    reason: StageReason
+
+
+class NextActionOut(BaseModel):
+    kind: Literal["approve_plan", "answer", "open_run", "open_pr", "retry", "none"]
+    label: str  # "" for none
+    href: str  # a dashboard path, or the PR's GitHub URL for open_pr
+
+
+# end P2e Task 3
+
+
 class TaskOut(BaseModel):
     id: str
     title: str
@@ -43,6 +82,10 @@ class TaskOut(BaseModel):
     mode: str
     persona_id: str | None
     origin: str | None = None  # repolish Task 24
+    # P2e Task 3: always set (sb/web/task_stage.task_out builds every TaskOut)
+    stage: StageOut
+    next_action: NextActionOut
+    # end P2e Task 3
 
     # repolish Task 3
     @computed_field
@@ -191,6 +234,21 @@ class TaskDetailOut(TaskOut):
         default=None, exclude_if=lambda v: v is None
     )
     # end P2 Task 4
+    # P2b Task 9: the GitHub issue of a GitHub delivery. Left out of the JSON
+    # when None, like `linear`. (Not the task's own `github_issue` label.)
+    github_issue: "GitHubIssueLinkOut | None" = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    # end P2b Task 9
+    # P2c Task 7: this task's helper requests, and whose helper this task is
+    # (both left out of the JSON when empty, so other tasks keep their shape).
+    helpers: "list[HelperOut]" = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    helper_of: "HelperOfOut | None" = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    # end P2c Task 7
 
 
 class RunDetailOut(RunOut):
@@ -383,6 +441,9 @@ class PersonaOut(BaseModel):
     preferred_accounts: list[str]
     archived: bool
     preset: bool
+    # P5a final: Scout, started by Core on spare quota (Improve) only: never a
+    # task's or a delivery's persona choice in the dashboard.
+    improve_only: bool = False
     created_at: str
     updated_at: str
     available: bool
@@ -830,6 +891,13 @@ class PrWatchLineOut(BaseModel):
     slug: str
     number: int
     url: str
+    # P2e Task 4: the PR row (web/prwatch_api.check_counts)
+    stop_reason: str | None = None
+    pr_state: str | None = None
+    checks_passed: int = 0
+    checks_failing: int = 0
+    checks_total: int = 0
+    # end P2e Task 4
 
 
 # end P2 Task 4
@@ -843,6 +911,34 @@ class LinearLinkOut(BaseModel):
     changes: list[str]
     detached: str | None
     ops: list[LinearOpOut]
+
+
+# P2b Task 9
+class GitHubIssueOpOut(BaseModel):
+    """A comment op; never its request or receipt."""
+
+    id: str
+    kind: str
+    milestone: str
+    state: str
+    attempts: int
+    next_attempt_at: str | None
+    error: str | None
+    adopted: bool
+    updated_at: str
+
+
+class GitHubIssueLinkOut(BaseModel):
+    ref: str  # owner/repo#N
+    intake: str
+    url: str
+    changed_at: str | None
+    changes: list[str]
+    detached: str | None
+    ops: list[GitHubIssueOpOut]
+
+
+# end P2b Task 9
 
 
 class LinearDeliverIn(BaseModel):
@@ -1017,6 +1113,43 @@ class ExecutorStatusOut(BaseModel):
     saves_bytes: int | None = None
 
 
+# P2c Task 7
+class HelperOut(BaseModel):
+    """One helper request. Never the brief or the result: both are text an
+    agent wrote (`HelperTextOut`, fetched on request, shown as plain text)."""
+
+    id: str
+    kind: Literal["review", "research", "test", "implement"]
+    state: str
+    reason: str | None
+    child_task_id: str | None
+    child_title: str | None
+    seen_sha7: str | None
+    created_at: str
+
+
+class HelperOfOut(BaseModel):
+    parent_id: str
+    parent_title: str
+    kind: Literal["review", "research", "test", "implement"]
+
+
+class HelperTextOut(BaseModel):
+    """Untrusted: the parent's brief and the helper's result (capped)."""
+
+    id: str
+    brief: str
+    result: str | None
+
+
+class HelperActedOut(BaseModel):
+    note: str
+    state: str
+
+
+# end P2c Task 7
+
+
 DeliveryOut.model_rebuild()
 # end M5 Task 9
 
@@ -1041,6 +1174,7 @@ class InboxItemOut(BaseModel):
         "stack_review",
         "finished",
         "paused",
+        "proposal",  # P2c Task 7
     ]
     section: Literal["needs_you", "ready", "heads_up"]
     title: str

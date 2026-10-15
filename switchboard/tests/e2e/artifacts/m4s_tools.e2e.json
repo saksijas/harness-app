@@ -190,7 +190,8 @@
                 "mcp__switchboard__rerun_stack_review",
                 "mcp__switchboard__propose_grant",
                 "mcp__switchboard__watch_pr",
-                "mcp__switchboard__pr_watch_status"
+                "mcp__switchboard__pr_watch_status",
+                "mcp__switchboard__deliver_github_issue"
               ],
               "mcp_servers": [
                 "switchboard"

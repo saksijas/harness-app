@@ -1,14 +1,7 @@
-// repolish Task 21
+// P2e Task 9
 import { Personas } from "../Personas";
-import { AccountsCard } from "../Settings";
 
-/** Personas (Phase 0) and the Accounts card. */
-export function AgentsSettings({ checkPollMs }: { checkPollMs?: number } = {}) {
-  return (
-    <>
-      <Personas />
-      <AccountsCard checkPollMs={checkPollMs} />
-    </>
-  );
+/** Personas (Phase 0). The Accounts card has its own group. */
+export function AgentsSettings() {
+  return <Personas />;
 }
-// end repolish Task 21

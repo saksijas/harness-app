@@ -10,13 +10,13 @@
         "Builder wants to run a command",
         "Builder has a question",
         "Builder stopped after an error",
-        "PR ready: Fix the docs link",
         "Builder is paused until its usage limit resets"
       ],
       "sections": [
-        "Needs you",
-        "Ready to review",
-        "Heads up"
+        "Needs you \u00b7 3",
+        "Moving \u00b7 3",
+        "Ready \u00b7 2",
+        "Capacity"
       ],
       "snoozeSurvivesReload": true,
       "snoozedBy": "j j h",
@@ -70,50 +70,54 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " Agents & personas",
-        " Access",
+        " General",
         " Repositories",
-        " Permissions",
+        " Agents",
+        " Accounts",
         " Connections",
+        " Improve",
         " Advanced"
       ],
       "project": "desktop",
       "step": "settings",
       "tabBar": {
-        "access": true,
+        "accounts": true,
         "advanced": true,
         "agents": true,
         "connections": true,
-        "permissions": true,
+        "general": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
       "tapFailures": {
-        "access": [],
+        "accounts": [],
         "advanced": [],
         "agents": [],
         "connections": [],
+        "general": [],
         "index": [],
-        "permissions": [],
         "repositories": []
       }
     },
     {
       "actions": [
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "Chat",
-        "Inbox",
-        "Agents",
-        "Agents & personasSettings",
-        "AccessSettings",
+        "HomeGH",
+        "TasksGT",
+        "ChatGC",
+        "GeneralSettings",
         "RepositoriesSettings",
-        "PermissionsSettings",
+        "AgentsSettings",
+        "AccountsSettings",
         "ConnectionsSettings",
+        "ImproveSettings",
         "AdvancedSettings",
         "Crash on start",
         "Pick a name",
@@ -123,8 +127,18 @@
         "Builder wants to run a commandPush the branch",
         "Builder has a questionPick a name",
         "Builder stopped after an errorCrash on start",
+        "Tidy the changelog",
+        "Run the tests",
+        "Queue answers 409",
+        "Fix the docs link",
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "PR #1Fix the docs link",
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "project": "desktop",
       "step": "palette",
@@ -142,7 +156,7 @@
       "project": "desktop",
       "sections": [
         "Everywhere",
-        "Inbox"
+        "Home"
       ],
       "step": "keymap",
       "tapFailures": []
@@ -190,13 +204,13 @@
         "Builder wants to run a command",
         "Builder has a question",
         "Builder stopped after an error",
-        "PR ready: Fix the docs link",
         "Builder is paused until its usage limit resets"
       ],
       "sections": [
-        "Needs you",
-        "Ready to review",
-        "Heads up"
+        "Needs you \u00b7 3",
+        "Moving \u00b7 3",
+        "Ready \u00b7 2",
+        "Capacity"
       ],
       "snoozeSurvivesReload": true,
       "snoozedBy": "swipe",
@@ -247,50 +261,54 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " Agents & personas",
-        " Access",
-        " Repositories",
-        " Permissions",
-        " Connections",
-        " Advanced"
+        " General Who you are, look and alerts\u203a",
+        " Repositories Checks and what agents may do\u203a",
+        " Agents Personas\u203a",
+        " Accounts Capacity and health\u203a",
+        " Connections GitHub and Linear\u203a",
+        " Improve Ideas and your bucket list\u203a",
+        " Advanced Rarely needed\u203a"
       ],
       "project": "phone",
       "step": "settings",
       "tabBar": {
-        "access": true,
+        "accounts": true,
         "advanced": true,
         "agents": true,
         "connections": true,
-        "permissions": true,
+        "general": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
       "tapFailures": {
-        "access": [],
+        "accounts": [],
         "advanced": [],
         "agents": [],
         "connections": [],
+        "general": [],
         "index": [],
-        "permissions": [],
         "repositories": []
       }
     },
     {
       "actions": [
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "Chat",
-        "Inbox",
-        "Agents",
-        "Agents & personasSettings",
-        "AccessSettings",
+        "HomeGH",
+        "TasksGT",
+        "ChatGC",
+        "GeneralSettings",
         "RepositoriesSettings",
-        "PermissionsSettings",
+        "AgentsSettings",
+        "AccountsSettings",
         "ConnectionsSettings",
+        "ImproveSettings",
         "AdvancedSettings",
         "Crash on start",
         "Pick a name",
@@ -300,8 +318,18 @@
         "Builder wants to run a commandPush the branch",
         "Builder has a questionPick a name",
         "Builder stopped after an errorCrash on start",
+        "Tidy the changelog",
+        "Run the tests",
+        "Queue answers 409",
+        "Fix the docs link",
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "PR #1Fix the docs link",
+        "New delivery",
+        "Stop watching #1octo/app",
         "New task\u2026",
-        "Keyboard shortcuts"
+        "Keyboard shortcuts?"
       ],
       "project": "phone",
       "step": "palette",
@@ -360,7 +388,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/inbox",
+      "path": "/app/tasks",
       "project": "desktop",
       "step": "page",
       "tapFailures": []
@@ -368,7 +396,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/agents",
+      "path": "/app/chat",
       "project": "desktop",
       "step": "page",
       "tapFailures": []
@@ -382,14 +410,14 @@
       "tapFailures": []
     },
     {
-      "from": "/app/chat",
+      "from": "/app/inbox",
       "step": "redirect",
       "to": "/app/"
     },
     {
       "from": "/app/questions",
       "step": "redirect",
-      "to": "/app/inbox"
+      "to": "/app/"
     },
     {
       "from": "/app/personas",
@@ -400,7 +428,7 @@
       "path": "/app/questions/q1",
       "project": "desktop",
       "step": "question deep link",
-      "tab": "Inbox"
+      "tab": "Home"
     },
     {
       "box": {
@@ -422,9 +450,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
       "groups": [
-        " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
         " Edited 2 files \u00b7 visited 1 page"
       ],
       "lastRowClearOfTabBar": null,
@@ -621,7 +649,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/inbox",
+      "path": "/app/tasks",
       "project": "phone",
       "step": "page",
       "tapFailures": []
@@ -629,7 +657,7 @@
     {
       "canaryElements": 0,
       "emptyToasterWidth": 0,
-      "path": "/app/agents",
+      "path": "/app/chat",
       "project": "phone",
       "step": "page",
       "tapFailures": []
@@ -643,14 +671,14 @@
       "tapFailures": []
     },
     {
-      "from": "/app/chat",
+      "from": "/app/inbox",
       "step": "redirect",
       "to": "/app/"
     },
     {
       "from": "/app/questions",
       "step": "redirect",
-      "to": "/app/inbox"
+      "to": "/app/"
     },
     {
       "from": "/app/personas",
@@ -661,7 +689,7 @@
       "path": "/app/questions/q1",
       "project": "phone",
       "step": "question deep link",
-      "tab": "Inbox"
+      "tab": "Home"
     },
     {
       "box": {
@@ -683,9 +711,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
       "groups": [
-        " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
         " Edited 2 files \u00b7 visited 1 page"
       ],
       "lastRowClearOfTabBar": true,

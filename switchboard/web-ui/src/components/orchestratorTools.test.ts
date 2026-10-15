@@ -8,6 +8,11 @@ describe("toolLine", () => {
     expect(toolLine("send_to_run")).toBe("Messaged an agent");
     expect(toolLine("mcp__switchboard__start_run")).toBe("Started a task");
   });
+  it("maps the PR watch and GitHub issue tools", () => {
+    expect(toolLine("watch_pr")).toBe("Started watching a pull request");
+    expect(toolLine("pr_watch_status")).toBe("Checked a pull request watch");
+    expect(toolLine("deliver_github_issue")).toBe("Picked up a GitHub issue");
+  });
   it("read_/list_ tools check on the agents", () => {
     expect(toolLine("read_runs")).toBe("Checked on the agents");
     expect(toolLine("list_tasks")).toBe("Checked on the agents");

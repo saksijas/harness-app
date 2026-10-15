@@ -28,10 +28,11 @@ log = logging.getLogger(__name__)
 KEY_RE = re.compile(r"^[a-z_]+:[A-Za-z0-9_]+$")
 SNOOZE_MAX = timedelta(days=7)
 CLEARED_DAYS = timedelta(days=7)  # the Cleared filter's window
-UNCLEARABLE = frozenset({"approval", "question", "stuck"})
+UNCLEARABLE = frozenset({"approval", "question", "stuck", "proposal"})  # P2c Task 7
 SECTIONS = ("needs_you", "ready", "heads_up")
 KIND_ORDER = (
-    "approval", "question", "stuck", "delivery", "stack_review", "finished", "paused",
+    "approval", "question", "stuck", "proposal", "delivery", "stack_review", "finished",
+    "paused",
 )  # fmt: skip
 _EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write", "NotebookEdit"})
 RATE_LIMIT = "run.runtime.rate_limit"
@@ -140,6 +141,7 @@ _SECTION = {
     "approval": "needs_you",
     "question": "needs_you",
     "stuck": "needs_you",
+    "proposal": "needs_you",  # P2c Task 7
     "delivery": "ready",
     "stack_review": "ready",
     "finished": "ready",
@@ -243,6 +245,21 @@ def _all(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxIt
         if needs_only and r.status != "failed":  # repolish final fix (A-I1)
             continue
         _guarded(f"run {r.id}", lambda r=r: run_item(r), items)
+    # P2c Task 7: an implement proposal waits for the operator's Start or Dismiss
+    for h in _source("helper proposals", _proposals, core):
+        _guarded(
+            f"proposal {h['id']}",
+            lambda h=h: _item(
+                "proposal", h["id"], "A separate task is proposed",
+                detail=short_title(titles.get(h["child_task_id"], "")),
+                at=_latest(h["created_at"]), role=None,
+                href=f"/tasks/{h['child_task_id']}",
+                primary="Start", run_id=None, question_id=None,
+                task_id=h["child_task_id"],
+            ),
+            items,
+        )  # fmt: skip
+    # end P2c Task 7
     if needs_only:  # repolish final fix (A-I1): deliveries and reviews are Ready
         return items
     for d in _source("deliveries", _delivered, core):
@@ -322,6 +339,23 @@ def _paused(core: Core, run_id: str, now: datetime) -> bool:
     if not isinstance(at, int) or isinstance(at, bool):
         return True
     return at > now.timestamp()
+
+
+# P2c Task 7
+def _proposals(core: Core) -> list[dict[str, Any]]:
+    """Waiting `implement` proposals whose draft is still a draft (one started
+    or closed elsewhere leaves the Inbox at once). Core's title only: the
+    draft's own, never the worker's brief."""
+    rows = core.conn.execute(
+        "SELECT h.id, h.child_task_id, h.created_at FROM helper_requests h"
+        " JOIN tasks t ON t.id = h.child_task_id"
+        " WHERE h.kind = 'implement' AND h.state = 'proposed'"
+        " AND t.status = 'draft' ORDER BY h.created_at, h.rowid"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+# end P2c Task 7
 
 
 def _delivered(core: Core) -> list[Any]:
@@ -458,3 +492,19 @@ def restore(core: Core, key: str, *, now: datetime) -> None:
     if (_state(core).get(key) or {}).get("kind") in (None, "inbox.restored"):
         return
     core.record_event("inbox", key, "inbox.restored")
+
+
+# P2e Task 5
+def open_task_ids(core: Core, *, now: datetime) -> set[str]:
+    """Tasks with an open Needs-you item (a pending approval or question the
+    operator owns, or a failed run no failure question explains), whether the
+    Inbox item is snoozed or not. Such a task is never settled to Done; the
+    Tasks list can still snooze it until a time."""
+    return {
+        i.task_id
+        for i in _all(core, now, needs_only=True)
+        if i.section == "needs_you" and i.task_id
+    }
+
+
+# end P2e Task 5

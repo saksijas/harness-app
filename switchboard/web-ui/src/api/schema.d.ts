@@ -198,6 +198,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/github-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_github_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliver
+         * @description The manual pick: `owner/repo#N`, `alias#N` or the issue URL of a
+         *     repo with `github_issues: true` (label and assignee not required).
+         */
+        post: operations["deliver_api_github_issues_deliver_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Issues */
+        get: operations["issues_api_github_issues_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/issues/{node_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description Start a `needs_confirmation` issue (the operator confirms).
+         */
+        post: operations["start_api_github_issues_issues__node_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/ops/{op_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry
+         * @description A `failed` comment op goes back to `uncertain` with a fresh budget
+         *     (reconciled before it is sent); the job is kicked to run it.
+         */
+        post: operations["retry_api_github_issues_ops__op_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github-issues/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Poll
+         * @description Poll now (through a backoff, not a rejected login's pause). 409
+         *     while a poll, Start or pick holds the lock: never two at once.
+         */
+        post: operations["poll_api_github_issues_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/github/repos": {
         parameters: {
             query?: never;
@@ -261,6 +378,160 @@ export interface paths {
         put?: never;
         /** Answer */
         post: operations["answer_api_grants__grant_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/helpers/{helper_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss */
+        post: operations["dismiss_api_helpers__helper_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/helpers/{helper_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_api_helpers__helper_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/helpers/{helper_id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Helper Text */
+        get: operations["helper_text_api_helpers__helper_id__text_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home */
+        get: operations["home_api_home_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Improve */
+        get: operations["get_improve_api_improve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/bucket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Bucket */
+        get: operations["get_bucket_api_improve_bucket_get"];
+        /** Put Bucket */
+        put: operations["put_bucket_api_improve_bucket_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/findings/{finding_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Finding */
+        post: operations["dismiss_finding_api_improve_findings__finding_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/findings/{finding_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Finding */
+        post: operations["start_finding_api_improve_findings__finding_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/paste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Paste */
+        post: operations["paste_api_improve_paste_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -984,6 +1255,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/task-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task List */
+        get: operations["task_list_api_task_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task List Done */
+        post: operations["task_list_done_api_task_list__task_id__done_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task List Pin */
+        post: operations["task_list_pin_api_task_list__task_id__pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Snooze */
+        post: operations["snooze_api_task_list__task_id__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task List Top */
+        post: operations["task_list_top_api_task_list__task_id__top_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/undone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task List Undone */
+        post: operations["task_list_undone_api_task_list__task_id__undone_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/unpin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task List Unpin */
+        post: operations["task_list_unpin_api_task_list__task_id__unpin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-list/{task_id}/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task List Wake */
+        post: operations["task_list_wake_api_task_list__task_id__wake_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -1045,6 +1452,23 @@ export interface paths {
         };
         /** Get Task Health */
         get: operations["get_task_health_api_tasks__task_id__health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/helpers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Helpers */
+        get: operations["task_helpers_api_tasks__task_id__helpers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1421,6 +1845,40 @@ export interface components {
             /** Notices */
             notices: components["schemas"]["NoticeOut"][];
         };
+        /** BucketIn */
+        BucketIn: {
+            /** Etag */
+            etag: string;
+            /** Text */
+            text: string;
+        };
+        /** BucketOut */
+        BucketOut: {
+            /**
+             * Added
+             * @default []
+             */
+            added: string[];
+            /** Etag */
+            etag: string;
+            /**
+             * Refused
+             * @default []
+             */
+            refused: string[];
+            /**
+             * Removed
+             * @default []
+             */
+            removed: string[];
+            /** Text */
+            text: string;
+            /**
+             * Unchanged
+             * @default 0
+             */
+            unchanged: number;
+        };
         /** BudgetPartOut */
         BudgetPartOut: {
             /** Cap */
@@ -1588,6 +2046,7 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            next_action: components["schemas"]["NextActionOut"];
             /** Note */
             note?: string | null;
             /** Origin */
@@ -1605,6 +2064,7 @@ export interface components {
             repo: string;
             /** Short Title */
             readonly short_title: string;
+            stage: components["schemas"]["StageOut"];
             /** Status */
             status: string;
             /** Title */
@@ -1830,12 +2290,181 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** FindingOut */
+        FindingOut: {
+            /** Confirm Text */
+            confirm_text: string | null;
+            /** Detail */
+            detail: string;
+            /** Est Minutes Saved */
+            est_minutes_saved: number | null;
+            /** Est Usd Saved */
+            est_usd_saved: number | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Needs Confirmation */
+            needs_confirmation: boolean;
+            /** Source */
+            source: string;
+            /** State */
+            state: string;
+            /** Summary */
+            summary: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Title */
+            title: string;
+        };
         /** FixedOut */
         FixedOut: {
             /** Task Id */
             task_id: string;
             /** Title */
             title: string;
+        };
+        /** GhLineOut */
+        GhLineOut: {
+            /** Detail */
+            detail: string;
+            /** Level */
+            level: string;
+            /** Name */
+            name: string;
+        };
+        /** GitHubDeliverIn */
+        GitHubDeliverIn: {
+            /** Issue */
+            issue: string;
+            /**
+             * Start
+             * @default true
+             */
+            start: boolean;
+        };
+        /** GitHubIssueLinkOut */
+        GitHubIssueLinkOut: {
+            /** Changed At */
+            changed_at: string | null;
+            /** Changes */
+            changes: string[];
+            /** Detached */
+            detached: string | null;
+            /** Intake */
+            intake: string;
+            /** Ops */
+            ops: components["schemas"]["GitHubIssueOpOut"][];
+            /** Ref */
+            ref: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * GitHubIssueOpOut
+         * @description A comment op; never its request or receipt.
+         */
+        GitHubIssueOpOut: {
+            /** Adopted */
+            adopted: boolean;
+            /** Attempts */
+            attempts: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Milestone */
+            milestone: string;
+            /** Next Attempt At */
+            next_attempt_at: string | null;
+            /** State */
+            state: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** GitHubIssueOut */
+        GitHubIssueOut: {
+            /** Agent Title */
+            agent_title: string;
+            /** Changed At */
+            changed_at: string | null;
+            /** Changes */
+            changes: string[];
+            /** Detached */
+            detached: string | null;
+            /** First Seen At */
+            first_seen_at: string;
+            /** Fix */
+            fix: string | null;
+            /** Intake */
+            intake: string;
+            /** Node Id */
+            node_id: string;
+            /** Number */
+            number: number;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Ref */
+            ref: string;
+            /** Repo */
+            repo: string;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Workflow Status */
+            workflow_status: string | null;
+        };
+        /** GitHubIssuesStatusOut */
+        GitHubIssuesStatusOut: {
+            /** Backoff Until */
+            backoff_until: string | null;
+            /** Failures */
+            failures: number;
+            /** Fix */
+            fix: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Poll At */
+            last_poll_at: string | null;
+            /** Lines */
+            lines: components["schemas"]["GhLineOut"][];
+            /** Max Open */
+            max_open: number;
+            /** Needs Confirmation */
+            needs_confirmation: number;
+            /** Next Poll At */
+            next_poll_at: string | null;
+            /** On */
+            on: boolean;
+            /** Open */
+            open: number;
+            /** Operator Login */
+            operator_login: string | null;
+            /** Paused */
+            paused: boolean;
+            /** Problem */
+            problem: string | null;
+            /** Repo Errors */
+            repo_errors: {
+                [key: string]: string;
+            };
+            /** Repos */
+            repos: string[];
+            /** Waiting */
+            waiting: number;
         };
         /** GithubRepoOut */
         GithubRepoOut: {
@@ -1987,6 +2616,92 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HelperActedOut */
+        HelperActedOut: {
+            /** Note */
+            note: string;
+            /** State */
+            state: string;
+        };
+        /** HelperOfOut */
+        HelperOfOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "review" | "research" | "test" | "implement";
+            /** Parent Id */
+            parent_id: string;
+            /** Parent Title */
+            parent_title: string;
+        };
+        /**
+         * HelperOut
+         * @description One helper request. Never the brief or the result: both are text an
+         *     agent wrote (`HelperTextOut`, fetched on request, shown as plain text).
+         */
+        HelperOut: {
+            /** Child Task Id */
+            child_task_id: string | null;
+            /** Child Title */
+            child_title: string | null;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "review" | "research" | "test" | "implement";
+            /** Reason */
+            reason: string | null;
+            /** Seen Sha7 */
+            seen_sha7: string | null;
+            /** State */
+            state: string;
+        };
+        /**
+         * HelperTextOut
+         * @description Untrusted: the parent's brief and the helper's result (capped).
+         */
+        HelperTextOut: {
+            /** Brief */
+            brief: string;
+            /** Id */
+            id: string;
+            /** Result */
+            result: string | null;
+        };
+        /** HomeCountsOut */
+        HomeCountsOut: {
+            /** Done */
+            done: number;
+            /** Moving */
+            moving: number;
+            /** Needs You */
+            needs_you: number;
+            /** Ready */
+            ready: number;
+            /** Snoozed */
+            snoozed: number;
+        };
+        /** HomeOut */
+        HomeOut: {
+            /** Capacity */
+            capacity: components["schemas"]["AccountCapacityOut"][];
+            counts: components["schemas"]["HomeCountsOut"];
+            /** Moving */
+            moving: components["schemas"]["TaskOut"][];
+            /** Needs You */
+            needs_you: components["schemas"]["InboxItemOut"][];
+            /** Needs You Tasks */
+            needs_you_tasks: components["schemas"]["TaskOut"][];
+            /** Ready */
+            ready: components["schemas"]["ReadyOut"][];
+            /** Review */
+            review: components["schemas"]["InboxItemOut"][];
+        };
         /** HookOut */
         HookOut: {
             /** Binary */
@@ -2029,6 +2744,23 @@ export interface components {
             /** Step Id */
             step_id: string | null;
         };
+        /** ImproveHelperOut */
+        ImproveHelperOut: {
+            /** Last Run */
+            last_run: string | null;
+            /** Name */
+            name: string;
+        };
+        /** ImproveOut */
+        ImproveOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
+            /** Helpers */
+            helpers: components["schemas"]["ImproveHelperOut"][];
+            spend: components["schemas"]["SpendOut"];
+        };
         /** InboxItemOut */
         InboxItemOut: {
             /** At */
@@ -2043,7 +2775,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "approval" | "question" | "stuck" | "delivery" | "stack_review" | "finished" | "paused";
+            kind: "approval" | "question" | "stuck" | "delivery" | "stack_review" | "finished" | "paused" | "proposal";
             /** Primary */
             primary: string | null;
             /** Question Id */
@@ -2303,6 +3035,18 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** NextActionOut */
+        NextActionOut: {
+            /** Href */
+            href: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "approve_plan" | "answer" | "open_run" | "open_pr" | "retry" | "none";
+            /** Label */
+            label: string;
+        };
         /** NoticeOut */
         NoticeOut: {
             /** At */
@@ -2375,6 +3119,16 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["ActiveRunOut"][];
         };
+        /** PasteIn */
+        PasteIn: {
+            /** Text */
+            text: string;
+        };
+        /** PasteOut */
+        PasteOut: {
+            /** Added */
+            added: number;
+        };
         /**
          * PersonaOut
          * @description A persona as the dashboard edits it: no seed_key (only `preset`).
@@ -2394,6 +3148,11 @@ export interface components {
             effort: string | null;
             /** Id */
             id: string;
+            /**
+             * Improve Only
+             * @default false
+             */
+            improve_only: boolean;
             /** Instructions */
             instructions: string;
             /** Model */
@@ -2592,6 +3351,21 @@ export interface components {
         PrWatchLineOut: {
             /** Checks */
             checks: string;
+            /**
+             * Checks Failing
+             * @default 0
+             */
+            checks_failing: number;
+            /**
+             * Checks Passed
+             * @default 0
+             */
+            checks_passed: number;
+            /**
+             * Checks Total
+             * @default 0
+             */
+            checks_total: number;
             /** Id */
             id: string;
             /** Judge Error */
@@ -2600,10 +3374,14 @@ export interface components {
             number: number;
             /** Open Comments */
             open_comments: number;
+            /** Pr State */
+            pr_state?: string | null;
             /** Slug */
             slug: string;
             /** State */
             state: string;
+            /** Stop Reason */
+            stop_reason?: string | null;
             /** Url */
             url: string;
         };
@@ -2611,6 +3389,21 @@ export interface components {
         PrWatchOut: {
             /** Checks */
             checks: string;
+            /**
+             * Checks Failing
+             * @default 0
+             */
+            checks_failing: number;
+            /**
+             * Checks Passed
+             * @default 0
+             */
+            checks_passed: number;
+            /**
+             * Checks Total
+             * @default 0
+             */
+            checks_total: number;
             /** Id */
             id: string;
             /** Judge Error */
@@ -2700,6 +3493,11 @@ export interface components {
         QueueOut: {
             /** Queue */
             queue: components["schemas"]["TaskOut"][];
+        };
+        /** ReadyOut */
+        ReadyOut: {
+            pr: components["schemas"]["PrWatchLineOut"];
+            task: components["schemas"]["TaskOut"];
         };
         /** ReceiptOut */
         ReceiptOut: {
@@ -3032,6 +3830,13 @@ export interface components {
             /** Until */
             until: string;
         };
+        /** SpendOut */
+        SpendOut: {
+            /** Cap Usd */
+            cap_usd: number;
+            /** Week Usd */
+            week_usd: number;
+        };
         /** StackCombinedOut */
         StackCombinedOut: {
             /** Findings */
@@ -3303,6 +4108,37 @@ export interface components {
             /** Workflow Status */
             workflow_status: string;
         };
+        /**
+         * StageOut
+         * @description `delivery`: plan, build, check, review, pr. `manual`: the one stage of
+         *     the task's mode, `current` None. `stack`: `pr:<number>` per PR, then
+         *     `stack`. `states` keeps that order. `round`/`round_cap`: a delivery's
+         *     correction cycles used and its cap (None otherwise). `reason`: why the
+         *     task is where it is, one word the dashboard turns into its status and
+         *     sentence (web/lib/status.ts).
+         */
+        StageOut: {
+            /** Current */
+            current: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "delivery" | "manual" | "stack";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "draft" | "queued" | "capacity" | "waiting" | "plan_gate" | "question" | "cap" | "budget" | "stalled" | "error" | "planning" | "building" | "fixing_checks" | "fixing_review" | "checking" | "reviewing" | "publishing" | "running" | "idle" | "watching" | "pr_open" | "checks_failing" | "reviewed" | "merged" | "closed" | "done" | "manual" | "cancelled";
+            /** Round */
+            round?: number | null;
+            /** Round Cap */
+            round_cap?: number | null;
+            /** States */
+            states: {
+                [key: string]: "done" | "current" | "waiting" | "failed" | "skipped";
+            };
+        };
         /** StallOut */
         StallOut: {
             /** Cause */
@@ -3331,6 +4167,19 @@ export interface components {
             step_id: string | null;
             /** Underlying */
             underlying: string | null;
+        };
+        /** StartIn */
+        StartIn: {
+            /**
+             * Confirm Unmeasured
+             * @default false
+             */
+            confirm_unmeasured: boolean;
+        };
+        /** StartOut */
+        StartOut: {
+            /** Task Id */
+            task_id: string;
         };
         /** StepOut */
         StepOut: {
@@ -3401,6 +4250,10 @@ export interface components {
             events: {
                 [key: string]: unknown;
             }[];
+            github_issue?: components["schemas"]["GitHubIssueLinkOut"] | null;
+            helper_of?: components["schemas"]["HelperOfOut"] | null;
+            /** Helpers */
+            helpers?: components["schemas"]["HelperOut"][];
             /** Id */
             id: string;
             linear?: components["schemas"]["LinearLinkOut"] | null;
@@ -3408,6 +4261,7 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            next_action: components["schemas"]["NextActionOut"];
             /** Origin */
             origin?: string | null;
             /** Parent Id */
@@ -3427,6 +4281,7 @@ export interface components {
             readonly short_title: string;
             /** Stack Review Id */
             stack_review_id?: string | null;
+            stage: components["schemas"]["StageOut"];
             /** Status */
             status: string;
             /** Title */
@@ -3448,6 +4303,13 @@ export interface components {
             /** Top Runs */
             top_runs: components["schemas"]["TopRunOut"][];
         };
+        /** TaskListOut */
+        TaskListOut: {
+            /** Done Count */
+            done_count: number;
+            /** Rows */
+            rows: components["schemas"]["TaskRowOut"][];
+        };
         /** TaskOut */
         TaskOut: {
             /** Body */
@@ -3464,6 +4326,7 @@ export interface components {
             linear_id: string | null;
             /** Mode */
             mode: string;
+            next_action: components["schemas"]["NextActionOut"];
             /** Origin */
             origin?: string | null;
             /** Parent Id */
@@ -3478,6 +4341,7 @@ export interface components {
             repo: string;
             /** Short Title */
             readonly short_title: string;
+            stage: components["schemas"]["StageOut"];
             /** Status */
             status: string;
             /** Title */
@@ -3521,6 +4385,21 @@ export interface components {
             verdicts: components["schemas"]["VerdictOut"][];
             /** Wall Seconds */
             wall_seconds: number;
+        };
+        /** TaskRowOut */
+        TaskRowOut: {
+            helper_of?: components["schemas"]["HelperOfOut"] | null;
+            /** Pinned */
+            pinned: boolean;
+            pr: components["schemas"]["PrWatchLineOut"] | null;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "needs_you" | "moving" | "snoozed" | "done";
+            /** Snoozed Until */
+            snoozed_until: string | null;
+            task: components["schemas"]["TaskOut"];
         };
         /** TopRunOut */
         TopRunOut: {
@@ -4051,6 +4930,247 @@ export interface operations {
             };
         };
     };
+    status_api_github_issues_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssuesStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deliver_api_github_issues_deliver_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitHubDeliverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    issues_api_github_issues_issues_get: {
+        parameters: {
+            query?: {
+                intake?: string[] | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssueOut"][];
+                };
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_github_issues_issues__node_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description no such GitHub issue row */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retry_api_github_issues_ops__op_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssueOpOut"];
+                };
+            };
+            /** @description no such GitHub issue op */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    poll_api_github_issues_poll_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubIssuesStatusOut"];
+                };
+            };
+            /** @description GitHub issues are off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     github_repos_api_github_repos_get: {
         parameters: {
             query?: {
@@ -4248,6 +5368,366 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_api_helpers__helper_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                helper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperActedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_helpers__helper_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                helper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperActedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    helper_text_api_helpers__helper_id__text_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                helper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperTextOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    home_api_home_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_improve_api_improve_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImproveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bucket_api_improve_bucket_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BucketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_bucket_api_improve_bucket_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BucketIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BucketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_finding_api_improve_findings__finding_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description no such idea */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not dismissable now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_finding_api_improve_findings__finding_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartOut"];
+                };
+            };
+            /** @description no such idea */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not startable, or needs the second confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description admission refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    paste_api_improve_paste_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasteOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -5892,6 +7372,279 @@ export interface operations {
             };
         };
     };
+    task_list_api_task_list_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_list_done_api_task_list__task_id__done_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description the task is still open */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_list_pin_api_task_list__task_id__pin_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snooze_api_task_list__task_id__snooze_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnoozeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnoozedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_list_top_api_task_list__task_id__top_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_list_undone_api_task_list__task_id__undone_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_list_unpin_api_task_list__task_id__unpin_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_list_wake_api_task_list__task_id__wake_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     tasks_api_tasks_get: {
         parameters: {
             query?: never;
@@ -6048,6 +7801,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_helpers_api_tasks__task_id__helpers_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelperOut"][];
                 };
             };
             /** @description Validation Error */

@@ -1,0 +1,172 @@
+// P2e Task 4: one pull request as a row (UI review U11): a glyph and a word for
+// its state, #n, the title, the checks in counts, open comments, and the actions
+// Re-watch, Stop (with Undo) and Open on GitHub. It replaces the CLI-style
+// watch line. The URL is the PR receipt's or the watch's raw URL, so it is a
+// link only when it is an absolute https URL (PrLink's rule).
+import { useRef, useState } from "react"; // P2e Task 10 fix round 2
+import { useQueryClient } from "@tanstack/react-query";
+import { prWatchKeys, keys, usePrWatchAction } from "../api/queries";
+import { stopWatchWithUndo } from "../lib/stopWatch";
+import { useUndoScope } from "../lib/undo";
+import type { Tone } from "../lib/status";
+import { NamedIcon, type IconName } from "./icons";
+import { ErrorNotice } from "./Notice";
+import { isHttpsUrl } from "./PrLink";
+
+/** What the row reads of a watch (`PrWatchOut` and the task card's `pr_watch`). */
+export interface PrRowWatch {
+  id: string;
+  url: string;
+  slug: string;
+  number: number;
+  state: string;
+  stop_reason?: string | null;
+  pr_state?: string | null;
+  checks: string;
+  checks_passed?: number;
+  checks_failing?: number;
+  checks_total?: number;
+  open_comments: number;
+  last_error?: string | null;
+  judge_error?: string | null;
+}
+
+type StateKey = "open" | "draft" | "merged" | "closed" | "paused";
+const STATES: Record<StateKey, { word: string; icon: IconName; tone: Tone }> = {
+  open: { word: "Open", icon: "pr", tone: "success" },
+  draft: { word: "Draft", icon: "pr", tone: "neutral" },
+  merged: { word: "Merged", icon: "merged", tone: "success" },
+  closed: { word: "Closed", icon: "x", tone: "danger" },
+  paused: { word: "Watching paused", icon: "pause", tone: "attention" },
+};
+
+/** The PR's state: merged or closed (the watch saw it), watching paused, else draft or open. */
+export function prStateOf({ draft, watch }: { draft?: boolean; watch?: PrRowWatch | null }) {
+  let key: StateKey = draft ? "draft" : "open";
+  if (watch) {
+    const reason = watch.state === "stopped" ? watch.stop_reason : null;
+    if (reason === "merged" || watch.pr_state === "MERGED") key = "merged";
+    else if (reason === "closed" || watch.pr_state === "CLOSED") key = "closed";
+    else if (watch.state === "parked") key = "paused";
+  }
+  return { key, ...STATES[key] };
+}
+
+/** "3 of 3 passed", "1 failing", "1 of 3 passed, the rest running"; the verdict word in plain words when nothing was counted. */
+export function checksText(w: PrRowWatch): string {
+  const total = w.checks_total ?? 0;
+  const passed = w.checks_passed ?? 0;
+  const failing = w.checks_failing ?? 0;
+  if (failing > 0) return `${failing} failing`;
+  if (total > 0) {
+    if (passed === total) return `${passed} of ${total} passed`;
+    return `${passed} of ${total} passed, the rest running`;
+  }
+  switch (w.checks) {
+    case "passed": return "Checks passed";
+    case "failed": return "Checks failing";
+    case "pending":
+    case "waiting": return "Checks running";
+    case "none": return "No checks";
+    default: return "Checks not read yet";
+  }
+}
+
+function checksTone(w: PrRowWatch): Tone {
+  if ((w.checks_failing ?? 0) > 0 || w.checks === "failed") return "danger";
+  if (w.checks === "passed") return "success";
+  return "neutral";
+}
+
+export function PrRow({
+  number,
+  url,
+  title,
+  slug,
+  draft,
+  watch,
+}: {
+  number: number;
+  url: string;
+  title?: string;
+  slug?: string;
+  draft?: boolean;
+  watch?: PrRowWatch | null;
+}) {
+  const act = usePrWatchAction();
+  // P2e Task 10 fix round 2: Stop waits out its Undo window; leaving the screen sends it
+  const client = useQueryClient();
+  const [stopping, setStopping] = useState(false);
+  const stoppingNow = useRef(false);
+  const own = useUndoScope(); // P2e final fix: unmounting sends this row's stop only
+  const state = prStateOf({ draft, watch });
+  const name = `${slug ?? watch?.slug ?? "PR"}#${number}`;
+  const live = watch && watch.state !== "stopped";
+  const note = live ? (watch.last_error ? `Last error: ${watch.last_error}` : watch.judge_error) : null;
+  return (
+    <div className="pr-row" data-testid="pr-row" data-state={state.key}>
+      <p className="pr-row-head">
+        <span className={`pr-state tone-${state.tone}`}>
+          <NamedIcon name={state.icon} size={16} />
+          <span>{state.word}</span>
+        </span>
+        <span className="pr-number">#{number}</span>
+        {title && <span className="pr-title">{title}</span>}
+      </p>
+      {watch && (
+        <p className="pr-row-facts small">
+          <span className={`pr-checks tone-${checksTone(watch)}`}>{checksText(watch)}</span>
+          <span className="muted">
+            {watch.open_comments} open comment{watch.open_comments === 1 ? "" : "s"}
+          </span>
+        </p>
+      )}
+      {note && <p className="small warn">{note}</p>}
+      <div className="pr-row-actions">
+        {watch && watch.state === "parked" && (
+          <button
+            type="button"
+            disabled={act.isPending}
+            aria-label={`Re-watch ${name}`}
+            onClick={() => act.mutate({ id: watch.id, verb: "rewatch" })}
+          >
+            Re-watch
+          </button>
+        )}
+        {live && (
+          <button
+            type="button"
+            disabled={act.isPending || stopping}
+            aria-label={`Stop watching ${name}`}
+            onClick={() => {
+              if (stoppingNow.current) return;
+              stoppingNow.current = true;
+              setStopping(true);
+              own(stopWatchWithUndo({
+                name,
+                id: watch.id,
+                send: () => act.mutateAsync({ id: watch.id, verb: "stop" }),
+                afterKeepalive: () => {
+                  for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.taskList])
+                    void client.invalidateQueries({ queryKey });
+                },
+                reset: () => {
+                  stoppingNow.current = false;
+                  setStopping(false);
+                },
+              }));
+            }}
+          >
+            Stop
+          </button>
+        )}
+        {isHttpsUrl(url) && (
+          <a className="button" href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${name} on GitHub`}>
+            Open on GitHub
+          </a>
+        )}
+      </div>
+      {act.error && <ErrorNotice error={act.error} />}
+    </div>
+  );
+}

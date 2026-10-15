@@ -25,7 +25,10 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
-from switchboard.core import session_move  # orchestrator failover
+from switchboard.core import (
+    persona_store,  # P5a final
+    session_move,  # orchestrator failover
+)
 from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.service import Core
 from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
@@ -310,6 +313,11 @@ class Orchestrator:
                 return None
             # end M4 Task 16
             task = self.core.get_task(run.task_id)
+            # P5a final (ruling R17): Scout is Core's own run; its answer
+            # (web text) is read on the Improve page only, never in a wake.
+            if persona_store.is_scout_task(self.core, task):
+                return None
+            # end P5a final
             title = self._named(task)  # M4L Task 6; M4S final fix C2
             # M4S final fix C: the worker's summary, fenced as data.
             summary = fence("run_summary", self._idle_summary(run.id))
@@ -320,6 +328,8 @@ class Orchestrator:
             )
         if kind == "task_start_failed":
             task = self.core.get_task(data["task_id"])
+            if persona_store.is_scout_task(self.core, task):  # P5a final (R17)
+                return None
             title = self._named(task)  # M4L Task 6; M4S final fix C2
             # M4S final fix C: the error can quote git or a worktree's
             # contents: fenced as data.
@@ -351,6 +361,8 @@ class Orchestrator:
             if run.step_id is not None:
                 return None
             task = self.core.get_task(run.task_id)
+            if persona_store.is_scout_task(self.core, task):  # P5a final (R17)
+                return None
             title = self._named(task)  # M4L Task 6; M4S final fix C2
             return WakeEvent(
                 "question",

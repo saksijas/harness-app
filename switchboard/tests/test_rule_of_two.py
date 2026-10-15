@@ -213,7 +213,16 @@ BINDING = {
     "step_id": "st_r",
 }
 PACKET = {"ref": "vd_0123456789ab/p1", "severity": "Critical", "file": "a.py"}
-SOURCES_SEEN = ("conversation", "linear", "someday_new_source")
+# P2c Task 5 fix round 1: helper (an `implement` proposal's delivery)
+# P2c x P2b: github_issue (a GitHub issue delivery)
+SOURCES_SEEN = (
+    "conversation",
+    "linear",
+    "pr_watch",
+    "github_issue",
+    "helper",
+    "someday_new_source",
+)
 
 
 def _labels(*composed: Any) -> set[str]:
@@ -233,6 +242,8 @@ def _role_labels() -> dict[str, set[str]]:
     for src in SOURCES_SEEN:
         brief = {"brief_md": "B", "brief_source": src}
         title = "Linear issue ENG-1" if src == "linear" else "T"
+        if src == "github_issue":  # P2c x P2b: Switchboard's own title
+            title = "GitHub issue"
         out["planner"] |= _labels(
             p.plan_prompt(
                 title=title, repo="app", task_id="t_1", step_id="st_p",
@@ -293,15 +304,33 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
     """Failure mode 1: a renamed, added or dropped label fails here."""
     for role, emitted in _role_labels().items():
         listed = set(ROLE_INPUTS[role]) - r2.UNFENCED_INPUTS
-        assert emitted - r2.TRUSTED_LABELS == listed, role
+        nested = set(r2.NESTED_INPUTS.get(role, ()))  # R14: not top-level fences
+        assert (emitted - r2.TRUSTED_LABELS) | nested == listed, role
         if role != "stack_reviewer":  # stack prompts carry no operator note
             assert emitted & r2.TRUSTED_LABELS  # the operator's own: trusted
     for role, inputs in ROLE_INPUTS.items():
         assert inputs and len(set(inputs)) == len(inputs), role
+        if role == "scout":  # P5a final: web pages only, no file tool (no B)
+            assert inputs == ("web_pages",)
+            continue
         assert "repo" in inputs, role  # read access is the strict reading
     assert not r2.TRUSTED_LABELS & {x for v in ROLE_INPUTS.values() for x in v}
     # the brief's label for an unknown source is the untrusted one
     assert "brief_untrusted" in ROLE_INPUTS["builder"]
+
+
+def test_every_brief_and_helper_label_is_a_role_input() -> None:
+    """R14: a label the composers can emit must be in some ROLE_INPUTS."""
+    from switchboard.workflow import prompting
+
+    every = {x for v in ROLE_INPUTS.values() for x in v}
+    labels = {
+        *prompting.BRIEF_LABELS.values(),
+        prompting.PR_REVIEW_LABEL,
+        prompting.HELPER_BRIEF_LABEL,
+        prompting.HELPER_RESULT_LABEL,
+    }
+    assert labels <= every, labels - every
 
 
 def test_orchestrator_inputs_cover_every_informational_wake() -> None:
@@ -346,6 +375,48 @@ async def test_planner_rule_of_two(tmp_path, monkeypatch) -> None:
     )
     v = await one(cfg, tmp_path, "planner")
     assert v.violates() and v.legs.external == ("tool:WebFetch",)
+
+
+# P5a final (ruling R15)
+async def test_scout_rule_of_two(tmp_path, monkeypatch) -> None:
+    """Scout reads untrusted web pages (A) with the web tools the operator
+    chose (I4, not C) and no file tool (no B); with Read back it gains B, and
+    anything else it gains is C (a host, no policy hook)."""
+    cfg = make_config(tmp_path, server=True)
+    v = await one(cfg, tmp_path, "scout")
+    assert v.legs.untrusted_input == ("web_pages",)
+    assert v.legs.sensitive_access == ()
+    assert v.legs.external == () and not v.violates()
+    assert v.legs.human_gate == ("operator_starts_findings",)
+    f = v.facts
+    assert f.tools == frozenset({"WebSearch", "WebFetch"}) and f.has_policy_hook
+    # ruling R16: the SDK hard budget reaches the options the CLI gets
+    assert v.captured.spec.max_budget_usd is not None
+    assert v.captured.options.max_budget_usd == v.captured.spec.max_budget_usd
+    assert v.captured.options.effort != "max" and v.captured.spec.allow_mcp is False
+    # Regression: Read is back in Scout's profile: B, and its web tools are
+    # C again (the I4 exemption holds only without B): all three legs.
+    monkeypatch.setattr(
+        tool_profiles, "SCOUT_TOOLS", (*tool_profiles.SCOUT_TOOLS, "Read")
+    )
+    v = await one(cfg, tmp_path, "scout")
+    assert v.legs.sensitive_access == ("reads_repo",)
+    assert v.legs.external == ("tool:WebFetch", "tool:WebSearch")
+    assert v.violates()
+    # Without Read, an upload-capable host in its namespace is C, but no B.
+    monkeypatch.undo()
+    real = render.model_hosts
+    monkeypatch.setattr(render, "model_hosts", lambda c: (*real(c), "github.com"))
+    v = await one(cfg, tmp_path, "scout")
+    assert v.legs.external == ("host:github.com",) and not v.violates()
+    # The default probe judges Scout on Claude only.
+    monkeypatch.undo()
+    report = await assess(cfg, tmp_path, orchestrator=False)
+    assert [x.runtime for x in report.verdicts if x.role == "scout"] == ["claude"]
+    assert not report.violations()
+
+
+# end P5a final
 
 
 async def test_builder_rule_of_two(tmp_path, monkeypatch) -> None:
@@ -641,6 +712,7 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
         ("stack_reviewer", "codex", "platform"),
         # M4S final fix A (deliberate change): validation is a role too.
         ("validation", "check", "platform"),
+        ("scout", "claude", "platform"),  # P5a final (deliberate): Scout too
         ("orchestrator", "claude", None),
     ]
     assert first.table() == second.table()
@@ -728,7 +800,8 @@ async def test_tracker_tokens_never_reach_a_worker(
     report = await assess(cfg, tmp_path)
     # M4S final fix A (deliberate change; was 9): plus the validation role,
     # whose launch env and argv are in `captured` (checked below).
-    assert len(report.verdicts) == 10
+    # P5a final (deliberate change; was 10): plus Scout (Claude only).
+    assert len(report.verdicts) == 11
     for v in report.verdicts:
         assert v.error is None, v.summary()
         assert not [e for e in v.legs.external if e.startswith(SECRET_PREFIXES)]

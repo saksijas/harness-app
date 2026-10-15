@@ -5,6 +5,7 @@ import { api, refusalOf, unwrap } from "../api/client";
 import { TEMPLATES } from "../lib/templates"; // repolish Task 24
 import { keys, usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
+import { githubIssuesOn, useDeliverGitHubIssue, useGitHubIssuesStatus } from "../api/queries"; // P2b Task 10
 import type { CreatedTask, Persona } from "../api/types";
 import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
 import {
@@ -17,6 +18,7 @@ import {
   personasForMode,
   personasForRole,
 } from "../lib/modes";
+import { ErrorNotice, plainError } from "../components/Notice";
 
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
@@ -50,10 +52,20 @@ export interface NewTaskDraft {
   title: string;
   repo: string;
   body: string;
-  mode: Mode | null; // null: the ?mode= link, else Code
+  mode: Mode | null; // null: the ?mode= link, else Deliver (P2e Task 5)
   personaId: string;
   draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
 }
+// P2e Task 5: what each mode is called in the form (UI review §3.2).
+export const MODE_CHOICES: { value: Mode; label: string }[] = [
+  { value: "deliver", label: "Plan, build and open a PR" },
+  { value: "code", label: "Just make the change" },
+  { value: "plan", label: "Investigate" },
+  { value: "review", label: "Review a PR" },
+  { value: "review_stack", label: "Review a stack" },
+];
+// end P2e Task 5
+
 export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
 // end repolish Task 6
 
@@ -84,7 +96,7 @@ export function NewTask({
   const [params] = useSearchParams();
   const mode: Mode =
     draft.mode ??
-    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code");
+    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "deliver"); // P2e Task 5: Deliver first
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
   // the form says so (`lost`) instead of falling back silently.
@@ -179,7 +191,7 @@ export function NewTask({
             keptNote.current = "The original draft was already started, so it was kept.";
           }
         } catch (error) {
-          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${error instanceof Error ? error.message : "error"}).`;
+          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${plainError(error)}).`;
         }
         void queryClient.invalidateQueries({ queryKey: keys.overview });
       }
@@ -214,6 +226,11 @@ export function NewTask({
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) create.mutate("start");
+        }}
+        // P2e final fix: Enter in a one-line field or on a mode choice never starts a
+        // delivery (the browser's implicit submit); only the Start button does.
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
         }}
       >
         {/* repolish Task 24: templates, only while nothing is typed (R15). */}
@@ -261,27 +278,32 @@ export function NewTask({
             ))}
           </select>
         </label>
-        {repos.isError && <p role="alert">{repos.error.message}</p>}
+        {repos.isError && <ErrorNotice error={repos.error} onRetry={() => void repos.refetch()} />}
         {repos.data?.length === 0 && <p className="muted">No repositories configured.</p>}
         {/* M4b Task 16 */}
           </>
         )}
         {/* end M4b Task 16 */}
-        <label htmlFor="new-mode">Mode</label>
-        <select
-          id="new-mode"
-          value={mode}
-          onChange={(event) => {
-            setMode(event.target.value as Mode);
-            setPersonaId(""); // a persona for another mode would be refused
-          }}
-        >
-          {MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
+        {/* P2e Task 5: the modes as a segmented choice in plain words, Deliver first */}
+        <fieldset className="segmented">
+          <legend>Mode</legend>
+          {MODE_CHOICES.map((m) => (
+            <label key={m.value} className="segment">
+              <input
+                type="radio"
+                name="new-mode"
+                value={m.value}
+                checked={mode === m.value}
+                onChange={() => {
+                  setMode(m.value);
+                  setPersonaId(""); // a persona for another mode would be refused
+                }}
+              />
+              <span>{m.label}</span>
+            </label>
           ))}
-        </select>
+        </fieldset>
+        {/* end P2e Task 5 */}
         <p className="muted small">{MODES.find((m) => m.value === mode)?.help}</p>
         {/* M4b Task 16 */}
         {!stack && (
@@ -400,7 +422,7 @@ export function NewTask({
         {/* M4 Task 19: an admission refusal says why and what fixes it. */}
         {create.error && (
           <p role="alert">
-            {refusal ? refusal.reason : create.error.message}
+            {refusal ? refusal.reason : plainError(create.error)}
             {refusal?.fix && (
               <>
                 <br />
@@ -426,6 +448,9 @@ export function NewTask({
       {/* M4L Task 12 */}
       <FromLinear />
       {/* end M4L Task 12 */}
+      {/* P2b Task 10 */}
+      <FromGitHubIssue />
+      {/* end P2b Task 10 */}
     </section>
   );
 }
@@ -487,7 +512,7 @@ function FromLinear() {
             Deliver from Linear
           </button>
         </div>
-        {deliver.error && <p role="alert">{deliver.error.message}</p>}
+        {deliver.error && <ErrorNotice error={deliver.error} />}
         {refused?.refused && (
           <p role="alert">
             Created, but not started: {refused.refused.error}.{" "}
@@ -499,3 +524,72 @@ function FromLinear() {
   );
 }
 // end M4L Task 12
+
+// P2b Task 10
+/** "From GitHub issue": the manual pick. One field (owner/repo#N, alias#N or the
+ * issue URL), Start now, and the API's refusal as returned (422 reason and fix,
+ * 409 already delivered or no free slot). The server checks the repo and the
+ * slots; nothing is fetched here. Shown only while GitHub issues are on. */
+function FromGitHubIssue() {
+  const navigate = useNavigate();
+  const status = useGitHubIssuesStatus();
+  const deliver = useDeliverGitHubIssue();
+  const [issue, setIssue] = useState("");
+  const [start, setStart] = useState(true);
+  const [refused, setRefused] = useState<CreatedTask | null>(null);
+  if (!githubIssuesOn(status.data)) return null;
+  const ref = issue.trim();
+  return (
+    <section className="from-github" aria-labelledby="from-github-heading">
+      <h3 id="from-github-heading">From GitHub issue</h3>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ref === "" || deliver.isPending) return;
+          setRefused(null);
+          deliver.mutate(
+            { issue: ref, start },
+            {
+              onSuccess: (task) => {
+                if (task.refused) setRefused(task);
+                else void navigate(`/tasks/${task.id}`);
+              },
+            },
+          );
+        }}
+      >
+        <label>
+          GitHub issue
+          <input
+            value={issue}
+            maxLength={300}
+            placeholder="owner/repo#12 or the issue URL"
+            autoComplete="off"
+            onChange={(event) => setIssue(event.target.value)}
+          />
+        </label>
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={start}
+            onChange={(event) => setStart(event.target.checked)}
+          />
+          Start now
+        </label>
+        <div className="actions">
+          <button type="submit" className="primary" disabled={ref === "" || deliver.isPending}>
+            Deliver from GitHub
+          </button>
+        </div>
+        {deliver.error && <ErrorNotice error={deliver.error} />}
+        {refused?.refused && (
+          <p role="alert">
+            Created, but not started: {refused.refused.error}.{" "}
+            <Link to={`/tasks/${refused.id}`}>Open the task</Link> to start it again.
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+// end P2b Task 10

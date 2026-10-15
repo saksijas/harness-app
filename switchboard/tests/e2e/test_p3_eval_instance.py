@@ -47,6 +47,29 @@ def _world(tmp_path, monkeypatch) -> P3World:
     return w
 
 
+# P2b x P3
+def _gh_issues_from_live_on(live, tmp_path) -> dict:
+    """eval_config over a live config with GitHub issues on, globally and on
+    every repo: both come out off."""
+    on = live.settings.model_copy(
+        update={"github_issues": live.settings.github_issues.model_copy(
+            update={"enabled": True})}
+    )  # fmt: skip
+    repos = [r.model_copy(update={"github_issues": True}) for r in live.repos]
+    cfg = instance_mod.eval_config(
+        live.model_copy(update={"settings": on}),
+        state_dir=tmp_path / "eval-state-gh-issues",
+        repos=repos,
+    )
+    return {
+        "enabled": cfg.settings.github_issues.enabled,
+        "repos": [r.github_issues for r in cfg.repos],
+    }
+
+
+# end P2b x P3
+
+
 def test_workspace_sees_only_ancestors(tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch)
     task_dir = w.write_task("mul")
@@ -145,6 +168,7 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         )  # fmt: skip
         gh_calls = list(d.instance.gh.calls)
         cfg = d.instance.config
+        live_cfg = d.instance.live  # P2b x P3
         runtimes = sorted(d.manager.runtimes)
         switched = list(d.instance.switched_personas)
         bundle = state / "captures" / task_id / capture_mod.BUNDLE
@@ -178,6 +202,17 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         "pr_watch_auto_watch": s.pr_watch.auto_watch_deliveries,
         "pr_judge": s.pr_watch.judge_enabled,
         "event_hooks": len(s.hooks.events),
+        # P2b x P3 (ruling P3-R6): GitHub issues intake is off in the eval,
+        # even when the live config turns it on
+        "github_issues_enabled": s.github_issues.enabled,
+        "repo_github_issues": [r.github_issues for r in cfg.repos],
+        "github_issues_from_live_on": _gh_issues_from_live_on(live_cfg, tmp_path),
+        # end P2b x P3
+        # P2c x P3: no helper agents in an eval run, though the live config
+        # has them on (the default)
+        "live_helpers_enabled": live_cfg.settings.helpers.enabled,
+        "helpers_enabled": s.helpers.enabled,
+        # end P2c x P3
         "db_in_eval_state": s.db_path.parent == state,
         "accounts_kept": [a.alias for a in cfg.accounts],
         "repos": [[r.alias, r.github] for r in cfg.repos],
@@ -192,6 +227,17 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     assert off["laptop_only"]["server_mode"] == instance_mod.LAPTOP_ONLY
     assert off["telegram_chat_id"] is None and not off["orchestrator_on"]
     assert not off["pr_watch_enabled"] and off["db_in_eval_state"]
+    # P2b x P3
+    assert off["github_issues_enabled"] is False
+    assert not any(off["repo_github_issues"])
+    from_on = off["github_issues_from_live_on"]
+    assert from_on["enabled"] is False
+    assert from_on["repos"] and not any(from_on["repos"])
+    # end P2b x P3
+    # P2c x P3
+    assert off["live_helpers_enabled"] is True
+    assert off["helpers_enabled"] is False
+    # end P2c x P3
     w.record(
         "eval delivery",
         workflow=wf.status,

@@ -1,0 +1,39 @@
+[
+  {
+    "helpers": [
+      "miner",
+      "scout",
+      "ux"
+    ],
+    "sources": [
+      "miner",
+      "paste",
+      "scout"
+    ],
+    "spend": {
+      "cap_usd": 5.0,
+      "week_usd": 1.25
+    },
+    "step": "1 read",
+    "titles": [
+      "Fix the flaky xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "t b",
+      "t c"
+    ]
+  },
+  {
+    "prompt_with_yes": 200,
+    "prompt_without_yes": 409,
+    "script": 200,
+    "step": "2 start",
+    "twice": 409
+  },
+  {
+    "states": [
+      "dismissed",
+      "started",
+      "started"
+    ],
+    "step": "3 dismiss"
+  }
+]

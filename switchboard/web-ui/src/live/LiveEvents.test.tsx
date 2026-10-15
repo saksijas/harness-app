@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import { keys, stackKeys } from "../api/queries";
+import { keys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 import { event } from "../test/fixtures";
 import { FakeEventSource, latestSource } from "../test/utils";
@@ -14,6 +14,8 @@ describe("keysFor", () => {
       keys.run("r_1"),
       keys.files("r_1"),
       keys.tasks,
+      keys.home, // P2e Task 5: Home and the Tasks list follow the overview
+      keys.taskList,
     ]);
     // Run events refresh every open task view (the run's task id is not in
     // the event), so task detail stays live.
@@ -26,12 +28,12 @@ describe("keysFor", () => {
       keysFor(
         event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList]);
     // An answer does not name its run: every open run view refreshes.
     // chat approvals: and the chat's approval cards (a card collapses).
     expect(
       keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList]);
     // chat approvals: an "Always allow" grant's confirmation line.
     expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
       keys.approvals,
@@ -49,17 +51,33 @@ describe("keysFor", () => {
       keys.tasks,
       keys.workflow("wf_1"),
       stackKeys.all, // M4b final fix 12 (deliberate): stack steps move on it
+      keys.home,
+      keys.taskList,
     ]);
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_2", kind: "question.raised", data: { workflow_id: "wf_1" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1")]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList]);
     // M3c: a repo add refreshes the repo list, the picker and its status.
     expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
       keys.repos,
       keys.githubRepos,
       keys.repoAdd("app"),
+    ]);
+    // P2e final fix: a PR watch event refreshes the watch list, Home, the Tasks list and task pages
+    for (const kind of ["pr_watch.checks", "pr_watch.stopped", "pr_watch.merged"]) {
+      expect(keysFor(event({ subject_type: "pr_watch", subject_id: "pw_1", kind }))).toEqual([
+        prWatchKeys.all,
+        keys.home,
+        keys.taskList,
+        keys.tasks,
+      ]);
+    }
+    // P2e Task 5: a snooze, pin or top on the Tasks list
+    expect(keysFor(event({ subject_type: "tasklist", subject_id: "t_1", kind: "tasklist.pinned" }))).toEqual([
+      keys.home,
+      keys.taskList,
     ]);
   });
 });
@@ -115,6 +133,8 @@ test("events reach listeners and invalidations are batched", async () => {
     keys.run("r_1"),
     keys.files("r_1"),
     keys.tasks,
+    keys.home, // P2e Task 5
+    keys.taskList,
   ]);
 });
 

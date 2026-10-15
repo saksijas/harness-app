@@ -9,9 +9,9 @@
  *    a delivery past planning), inviting answers that can only fail.
  * 6. A manual task (no delivery) crashes the page.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { delivery, output, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { PlanPage } from "./PlanPage";
@@ -166,15 +166,34 @@ test("cancel delivery from the plan bar needs a confirmation", async () => {
     "POST /api/questions/q_1/answer": () => json({ ...gate, status: "answered" }),
   });
   page();
-  const bar = await screen.findByRole("toolbar", { name: "Plan decision" });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const bar = await screen.findByRole("group", { name: "Plan decision" });
   await userEvent.click(screen.getByRole("button", { name: "Cancel delivery" }));
-  expect(confirm.mock.calls[0]?.[0]).toMatch(/Cancel this delivery/);
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent(/nothing is built/);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(calls.some((c) => c.method === "POST")).toBe(false);
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole("button", { name: "Cancel delivery" }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel delivery" }));
   await waitFor(() =>
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ answer: { action: "cancel" } }),
   );
   expect(bar).toBeInTheDocument();
+});
+
+// P2e final fix: a failed refetch kept nothing; the plan stays with a notice above it.
+test("a failed refetch keeps the plan on screen under an error notice with Retry", async () => {
+  let fail = false;
+  mockApi({
+    "GET /api/tasks/t_1": () => (fail ? json({ detail: "boom" }, 500) : detail(wf())),
+    "GET /api/workflows/wf_1/outputs/so_2": () => json(plan("so_2", 2, "# Health check")),
+  });
+  const { client } = page();
+  expect(await screen.findByRole("heading", { level: 1, name: "Plan v2" })).toBeInTheDocument();
+  fail = true;
+  await act(async () => {
+    await client.refetchQueries();
+  });
+  expect(await screen.findByRole("button", { name: /Retry/ })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Plan v2" })).toBeInTheDocument();
 });

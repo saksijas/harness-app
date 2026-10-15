@@ -1,15 +1,17 @@
 /*
- * Settings is six pages under /settings/*.
+ * Settings is six groups under /settings/* (P2e Task 9).
  *
  * Failure modes:
  * 1. a card loses its query invalidation after the move (covered by
  *    Settings.test.tsx, which runs every card on its new page);
- * 2. /settings/permissions cold on a phone has no way to the other tabs;
- * 3. /settings renders nothing instead of the first tab;
+ * 2. a phone cold on /settings/accounts has no way back to the list;
+ * 3. /settings renders nothing: General on desktop, the grouped list on a phone;
  * 4. an unknown /settings/x shows a blank page;
- * 5. two pages both render the same card (the Accounts card twice).
+ * 5. two groups both render the same card (the Accounts card twice);
+ * 6. old links (/settings/access, /settings/permissions) land nowhere;
+ * 7. the Appearance choice does not apply or persist, or Advanced is not folded.
  */
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "../../App";
 import { overview } from "../../test/fixtures";
@@ -17,7 +19,7 @@ import { executorStatus } from "../../test/m5Fixtures";
 import { json, mockApi, mockMatchMedia, renderPage } from "../../test/utils";
 import { SETTINGS_PAGES } from "./SettingsLayout";
 
-const ORDER = ["Agents & personas", "Access", "Repositories", "Permissions", "Connections", "Advanced"];
+const ORDER = ["General", "Repositories", "Agents", "Accounts", "Connections", "Improve", "Advanced"]; // P5a Task 8: Improve
 
 function api() {
   mockApi({
@@ -26,28 +28,32 @@ function api() {
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
     "GET /api/personas": () => json([]),
     "GET /api/executor": () => json(executorStatus()),
-    "GET /api/grants": () => json({ active: [], proposed: [], roles: [], kinds: [], repos: ["app"] }), // repolish Task 23
+    "GET /api/grants": () => json({ active: [], proposed: [], roles: [], kinds: [], repos: ["app"] }),
     "GET /api/github": () => json({ configured: true, signed_in: false, login: null, fix: "x" }),
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
   });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
+});
 
 function renderApp(route: string) {
   api();
   return renderPage(<App />, { path: route, route: "/*" });
 }
 
-test("the pages are the six, in order", () => {
+test("the groups are in order (the six and Improve)", () => {
   expect(SETTINGS_PAGES.map((p) => p.label)).toEqual(ORDER);
 });
 
-test.each([false, true])("/settings shows Agents & personas under the tab bar (desktop: %s)", async (desktop) => {
-  mockMatchMedia(desktop);
+test("desktop /settings is General under a side nav", async () => {
+  mockMatchMedia(true);
   renderApp("/settings");
-  expect(await screen.findByRole("heading", { level: 1, name: "Agents & personas" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "General" })).toBeInTheDocument();
   const nav = screen.getByRole("navigation", { name: "Settings" });
   const links = within(nav).getAllByRole("link");
   expect(links.map((l) => l.textContent?.trim())).toEqual(ORDER);
@@ -55,18 +61,32 @@ test.each([false, true])("/settings shows Agents & personas under the tab bar (d
   expect(links[1]).not.toHaveAttribute("aria-current");
 });
 
-test("phone /settings/permissions keeps the tab bar, with Permissions current", async () => {
+test("phone /settings is a grouped list, with no page open", async () => {
   mockMatchMedia(false);
-  renderApp("/settings/permissions");
-  await screen.findByRole("heading", { level: 1, name: "Permissions" });
-  const nav = screen.getByRole("navigation", { name: "Settings" });
-  expect(within(nav).getByRole("link", { name: /Permissions/ })).toHaveAttribute("aria-current", "page");
+  renderApp("/settings");
+  expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  const list = screen.getByRole("navigation", { name: "Settings" });
+  const links = within(list).getAllByRole("link");
+  expect(links).toHaveLength(ORDER.length);
+  links.forEach((l, i) => expect(l.textContent?.trim()).toMatch(new RegExp(`^${ORDER[i]}`)));
+  expect(screen.queryByText("Appearance")).not.toBeInTheDocument();
 });
 
-test("the old /settings/general opens Access", async () => {
+test("a phone group has a way back to the list", async () => {
+  mockMatchMedia(false);
+  renderApp("/settings/accounts");
+  await screen.findByRole("heading", { level: 1, name: "Accounts" });
+  expect(screen.getByRole("link", { name: "‹ Settings" })).toHaveAttribute("href", "/settings");
+  expect(screen.queryByRole("navigation", { name: "Settings" })).not.toBeInTheDocument();
+});
+
+test.each([
+  ["/settings/access", "General"],
+  ["/settings/permissions", "Repositories"],
+])("the old %s opens %s", async (from, heading) => {
   mockMatchMedia(true);
-  renderApp("/settings/general");
-  expect(await screen.findByRole("heading", { level: 1, name: "Access" })).toBeInTheDocument();
+  renderApp(from);
+  expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
 });
 
 test("an unknown settings page says Not found. inside the layout", async () => {
@@ -77,21 +97,42 @@ test("an unknown settings page says Not found. inside the layout", async () => {
 });
 
 const CARDS: Record<string, string[]> = {
-  access: ["App"],
-  connections: ["GitHub", "Linear"],
-  repositories: ["Configured repositories"],
-  agents: ["Personas", "Accounts"],
-  permissions: ["Permission presets", "Permission grants"], // repolish Task 23
-  advanced: ["Workflow executor"],
+  general: ["Account", "Appearance", "Notifications"],
+  connections: ["GitHub", "Linear", "GitHub issues"],
+  repositories: ["Configured repositories", "Permission presets", "Permission grants"],
+  agents: ["Personas"],
+  accounts: ["Accounts"],
+  improve: ["Your bucket list", "Ideas found", "Paste ideas", "This week"], // P5a Task 8
+  advanced: ["Workflow engine"],
 };
 
 test.each(SETTINGS_PAGES)("$label holds exactly its cards", async (p) => {
   mockMatchMedia(true);
   renderApp(`/settings/${p.slug}`);
   await screen.findByRole("heading", { level: 1, name: p.label });
-  // The cards load from mocked endpoints; wait until the page has them all.
   await waitFor(() => {
     const h2s = screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(h2s).toEqual(CARDS[p.slug]);
   });
+});
+
+test("Appearance sets and saves the theme", async () => {
+  mockMatchMedia(true);
+  renderApp("/settings/general");
+  const group = await screen.findByRole("radiogroup", { name: "Appearance" });
+  expect(within(group).getByRole("radio", { name: "System" })).toBeChecked();
+  fireEvent.click(within(group).getByRole("radio", { name: "Light" }));
+  expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  expect(localStorage.getItem("sb.theme")).toBe("light");
+  expect(within(group).getByRole("radio", { name: "Light" })).toBeChecked();
+  fireEvent.click(within(group).getByRole("radio", { name: "System" }));
+  expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  expect(localStorage.getItem("sb.theme")).toBeNull();
+});
+
+test("Advanced is folded under a plain warning", async () => {
+  mockMatchMedia(true);
+  renderApp("/settings/advanced");
+  const summary = await screen.findByText("You probably don't need this");
+  expect((summary.closest("details") as HTMLDetailsElement).open).toBe(false);
 });

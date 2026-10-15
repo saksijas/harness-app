@@ -1,0 +1,37 @@
+[
+  {
+    "result": "ok: 0 findings; model skipped: no spare quota",
+    "step": "1 closed window: no model call"
+  },
+  {
+    "images": 12,
+    "kinds": [
+      "copy",
+      "ui",
+      "ui"
+    ],
+    "result": "ok: 3 findings",
+    "spend": "ux",
+    "step": "2 scripted answer to findings",
+    "titles": [
+      "The word worktree is unexplained",
+      "Send button is small on a phone",
+      "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+    ]
+  },
+  {
+    "findings": 3,
+    "step": "3 second run: no duplicates"
+  },
+  {
+    "result": "ok: 0 findings",
+    "step": "4 prose answer: no findings"
+  },
+  {
+    "routes": [
+      "/inbox",
+      "/personas"
+    ],
+    "step": "5 routes from config"
+  }
+]

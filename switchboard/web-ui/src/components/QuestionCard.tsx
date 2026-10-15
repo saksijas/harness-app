@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
@@ -10,7 +10,7 @@ import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
 // repolish final fix
 const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
 // end repolish final fix
-import { ActionCard, MAX_CHOICES, resolvedText } from "./ActionCard"; // repolish Task 19
+import { DecisionCard, MAX_CHOICES, resolvedText } from "./DecisionCard"; // repolish Task 19
 // M4R Task 13
 import {
   CAP_KINDS,
@@ -26,6 +26,8 @@ import {
   stepWord,
   tokens,
 } from "../lib/m4r";
+import { useConfirm } from "./ConfirmDialog";
+import { plainError } from "./Notice";
 // end M4R Task 13
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -63,7 +65,7 @@ function str(value: unknown): string {
 
 /** The server's message, or a plain statement when the request never arrived. */
 export function answerErrorMessage(error: Error): string {
-  return error instanceof ApiError ? error.message : "Network error — not sent";
+  return error instanceof ApiError ? plainError(error) : "Network error — not sent";
 }
 
 /** A short name for the question: its title, else its tool, else its kind. */
@@ -111,23 +113,31 @@ function failureActions(body: Body): string[] {
 /** Answer a question. `onError` is hook-level: TanStack runs it even when the
  * card unmounted mid-request (a live update removed it), unlike a per-call
  * `mutate(..., { onError })`. */
+// P2e Task 8: the one answer call and its refetches, shared with the command palette.
+export function postAnswer(questionId: string, answer: Answer) {
+  return unwrap(
+    api.POST("/api/questions/{question_id}/answer", {
+      params: { path: { question_id: questionId } },
+      body: { answer },
+    }),
+  );
+}
+
+/** Success or a 409 (answered elsewhere): refetch, so the card shows who answered. */
+export function refreshAfterAnswer(client: QueryClient, questionId: string) {
+  void client.invalidateQueries({ queryKey: keys.inbox });
+  void client.invalidateQueries({ queryKey: keys.approvals }); // P2e Task 6: the dock moves on at once
+  void client.invalidateQueries({ queryKey: keys.overview });
+  void client.invalidateQueries({ queryKey: keys.question(questionId) });
+}
+// end P2e Task 8
+
 export function useAnswer(questionId: string, onError?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (answer: Answer) =>
-      unwrap(
-        api.POST("/api/questions/{question_id}/answer", {
-          params: { path: { question_id: questionId } },
-          body: { answer },
-        }),
-      ),
+    mutationFn: (answer: Answer) => postAnswer(questionId, answer),
     onError: (error: Error) => onError?.(error),
-    // Success or a 409 (answered elsewhere): refetch, so the card shows who answered.
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.inbox });
-      void client.invalidateQueries({ queryKey: keys.overview });
-      void client.invalidateQueries({ queryKey: keys.question(questionId) });
-    },
+    onSettled: () => refreshAfterAnswer(client, questionId),
   });
 }
 
@@ -699,14 +709,23 @@ function WorkflowActions({
 }) {
   const [note, setNote] = useState("");
   const actions = failureActions(body);
-  const send = (action: string) => {
-    const ask = confirm[action];
-    if (ask && !window.confirm(ask)) return;
+  const ask = useConfirm();
+  const go = (action: string) => {
     const text = note.trim();
     onSend(NOTE_ACTIONS.includes(action) && text ? { action, note: text } : { action });
   };
+  const send = (action: string) => {
+    const question = confirm[action];
+    if (!question) return go(action);
+    void ask
+      .confirm({ title: "Please confirm", consequence: question, confirmLabel: actionLabel(action, kind, body) })
+      .then((ok) => {
+        if (ok) go(action);
+      });
+  };
   return (
     <>
+      {ask.dialog}
       {actions.some((a) => NOTE_ACTIONS.includes(a)) && (
         <input
           type="text"
@@ -1153,6 +1172,12 @@ function ChatQuestionBody({ question }: { question: Question }) {
   );
 }
 
+/** A workflow's plan gate (an approval question whose gate is "plan"). */
+function isPlanGate(q: Question): boolean {
+  const body = (q.body ?? {}) as Record<string, unknown>;
+  return !q.run_id && Boolean(q.workflow_id) && q.kind === "approval" && body.gate === "plan";
+}
+
 export function ChatQuestionCard({ question }: { question: Question }) {
   const answer = useAnswer(question.id);
   const pending = question.status === "pending";
@@ -1163,15 +1188,21 @@ export function ChatQuestionCard({ question }: { question: Question }) {
   const fits = complete && choices.length <= MAX_CHOICES;
   const shown = fits ? choices : choices.slice(0, MAX_CHOICES - 1);
   const more = fits ? [] : [{ label: shown.length ? "More…" : "Answer…", href: page }];
+  const ask = useConfirm();
   const choose = (c: ChatChoice) => {
     if (!pending || busy) return;
-    if (c.confirm && !window.confirm(c.confirm)) return;
-    answer.mutate(c.answer);
+    if (!c.confirm) return answer.mutate(c.answer);
+    void ask
+      .confirm({ title: "Please confirm", consequence: c.confirm, confirmLabel: c.label })
+      .then((ok) => {
+        if (ok) answer.mutate(c.answer);
+      });
   };
   return (
     <div className="question-wrap" data-question-id={question.id}>
-      <ActionCard
-        kind="question"
+      {ask.dialog}
+      <DecisionCard
+        kind={isPlanGate(question) ? "plan_gate" : "question"} // P2e Task 6
         avatar={{ role: null, status: pending ? "needs_you" : "done" }}
         title={title}
         body={<ChatQuestionBody question={question} />}

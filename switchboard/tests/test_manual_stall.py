@@ -790,3 +790,17 @@ async def test_notify_first_stall_off_restarts_without_a_notice(env):
 
 
 # end M4R Task 15 fix
+
+
+# P2e Task 10: a runtime's tool id is bounded like the `run.tool` row's.
+async def test_a_tool_result_event_bounds_its_tool_id(env):
+    _, run = await start(env, work=False)
+    await env.manager.record_runtime_event(
+        run.id, "run.runtime.tool_result", {"tool_id": "t" * 500, "is_error": False}
+    )
+    row = env.core.conn.execute(
+        "SELECT data_json FROM events "
+        "WHERE kind = 'run.runtime.tool_result' AND subject_id = ?",
+        (run.id,),
+    ).fetchone()
+    assert len(json.loads(row["data_json"])["tool_id"]) == 200

@@ -36,7 +36,11 @@ from typing import Any
 from switchboard.config import RepoConfig
 from switchboard.core import persona_store, worktrees
 from switchboard.core.github import GitHubError
-from switchboard.core.models import LINEAR_IDENTIFIER_RE, Question  # M4L Task 6
+from switchboard.core.models import (  # M4L Task 6
+    GITHUB_ISSUE_LABEL_RE,  # P2b Task 5
+    LINEAR_IDENTIFIER_RE,
+    Question,
+)
 from switchboard.core.runs import WorkspaceBusy
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
@@ -470,6 +474,7 @@ def body_rows(
     cand: Candidate,
     *,
     team_keys: tuple[str, ...] = (),
+    close_via_pr: bool = True,  # P2b Task 5
 ) -> dict:
     """Every SQLite read the PR body needs (on the event loop). `team_keys`:
     every repo's configured `linear_team` (M4L final fixes (7, 12): a Linear
@@ -520,6 +525,19 @@ def body_rows(
         own = (task.linear_id or "").split("-")[0]
         linear_keys = tuple(sorted({*team_keys, own} - {""}))
     # end M4L Task 6
+    # P2b Task 5: a GitHub-issue delivery names its issue and closes it only
+    # when approved and `close_via_pr` is on; otherwise it just refers to it.
+    closes = None
+    if source is not None and source.source == "github_issue":
+        label = task.github_issue or ""
+        if GITHUB_ISSUE_LABEL_RE.fullmatch(label):
+            identity["brief source"] = f"github_issue {label}"
+            approved = not step.input.get("not_approved")
+            closes = (
+                "Closes" if approved and close_via_pr else "Refs",
+                int(label.rsplit("#", 1)[1]),
+            )
+    # end P2b Task 5
     not_approved = None
     if step.input.get("not_approved"):
         allowed = agent_config_allowed(
@@ -581,6 +599,7 @@ def body_rows(
         "identity": identity,
         "not_approved": not_approved,
         "linear_keys": linear_keys,
+        "closes": closes,  # P2b Task 5
     }
 
 
@@ -810,7 +829,14 @@ class PublishStep:
         # M4S final fix A: and the title and body the PR will get, before
         # anything is pushed (scanned again right before `gh pr create`).
         keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
-        rows = body_rows(core, view, step, cand, team_keys=keys)  # on the loop
+        rows = body_rows(
+            core,
+            view,
+            step,
+            cand,
+            team_keys=keys,
+            close_via_pr=e.config.settings.github_issues.close_via_pr,  # P2b
+        )  # on the loop
         title, text = await asyncio.to_thread(_pr_text, repo, rows)
         published, digest = await self._scan_pr_text(view, step, cand, title, text)
         if scan.findings or published.findings:
@@ -1366,7 +1392,14 @@ class PublishStep:
             if n == PR_ATTEMPTS:
                 break
             keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
-            rows = body_rows(core, view, step, cand, team_keys=keys)  # on the loop
+            rows = body_rows(
+                core,
+                view,
+                step,
+                cand,
+                team_keys=keys,
+                close_via_pr=e.config.settings.github_issues.close_via_pr,  # P2b
+            )  # on the loop
             body_file = await asyncio.to_thread(
                 _make_body, e.state_dir, op_id, repo, rows
             )  # git and file IO, in a thread
