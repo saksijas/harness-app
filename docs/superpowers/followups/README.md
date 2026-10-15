@@ -946,6 +946,9 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **Delivered tasks:** with PR watches off, a delivered task has no "PR ready" row on Home (the Ready row needs an open watch).
 - **Activity (Task 8):** a Codex tool result `declined` is not counted as an error; every `run.tool` event refetches the overview, the task views, Home and the Tasks list (refetch load on a chatty run).
 - **Up next:** `QueueList`'s row menu is still a `<details>`, not a real menu.
+- **Home listing (final review):** a workflow task with a "finished" item can be listed under both Moving and Ready; better rule: drop that non-actionable item from Ready.
+- **Focus (final review):** the Tasks list's focus marker can go stale after a failed action and later pull focus to the old row.
+- **Report page:** the https-only guard on the PR link has no vitest.
 
 ---
 
