@@ -226,6 +226,11 @@ export function NewTask({
           event.preventDefault();
           if (ready) create.mutate("start");
         }}
+        // P2e final fix: Enter in a one-line field or on a mode choice never starts a
+        // delivery (the browser's implicit submit); only the Start button does.
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+        }}
       >
         {/* repolish Task 24: templates, only while nothing is typed (R15). */}
         {!stack && title === "" && body === "" && (

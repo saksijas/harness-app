@@ -1,5 +1,5 @@
 import { postKeepalive } from "../api/client";
-import { withUndo } from "./undo";
+import { withUndo, type UndoHandle } from "./undo";
 
 // P2e Task 10 fix round 2 (R11): "Stop watching" is deferred like Done. The stop is
 // not sent until the 5 s Undo window ends; Undo cancels it on the client, so no
@@ -18,9 +18,9 @@ export function stopWatchWithUndo(opts: {
   afterKeepalive: () => void;
   /** Undo, or the stop settled (so the button works again). */
   reset: () => void;
-}): void {
+}): UndoHandle {
   const { name, id, send, afterKeepalive, reset } = opts;
-  withUndo(
+  return withUndo(
     `Stopping watch of ${name} in 5 s`,
     async (flushing) => {
       try {

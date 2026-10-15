@@ -398,7 +398,8 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   }, [shown, newestReply]);
 
   if (conversation.isPending) return <ListSkeleton rows={5} />;
-  if (conversation.isError) return <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />;
+  // P2e final fix: a failed refetch keeps the conversation on screen with a notice above it
+  if (!page) return <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />;
   const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
   const off = !page!.orchestrator_on;
 
@@ -504,6 +505,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
           <SearchIcon />
         </button>
       </div>
+      {conversation.isError && <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />}
       {searching && (
         <ChatSearch
           entries={entries}

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { plainError } from "./plainError";
 
@@ -7,6 +8,8 @@ import { plainError } from "./plainError";
 // A deferred action (one with no way back) follows one rule: it happens unless
 // the person taps Undo. So it runs early, never not at all, when the page is
 // hidden or closing (`pagehide`, `visibilitychange`) or its screen unmounts.
+// P2e final fix: an unmount flushes only that screen's own actions (`useUndoScope`);
+// leaving the page or hiding the tab still flushes them all.
 
 export const UNDO_MS = 5000;
 
@@ -76,6 +79,31 @@ export interface UndoOptions {
   doneLabel?: string;
 }
 
+/** One action's way to run it now, for the screen that started it. */
+export interface UndoHandle {
+  /** A deferred action that is still waiting runs now; anything else does nothing. */
+  flush: (unloading?: boolean) => void;
+}
+
+/**
+ * The screen's own pending actions: `own(handle)` keeps one, and unmounting runs
+ * every kept one that is still waiting, and nobody else's.
+ */
+export function useUndoScope(): (handle: UndoHandle) => UndoHandle {
+  const handles = useRef(new Set<UndoHandle>());
+  useEffect(() => {
+    const mine = handles.current;
+    return () => {
+      for (const handle of [...mine]) handle.flush(false);
+      mine.clear();
+    };
+  }, []);
+  return useCallback((handle: UndoHandle) => {
+    handles.current.add(handle);
+    return handle;
+  }, []);
+}
+
 /**
  * Run `apply` and show a 5-second toast with an Undo button (also Cmd or Ctrl+Z).
  * Undo runs `revert` once. `apply(flushing)` may return a promise; `flushing` is
@@ -87,7 +115,7 @@ export function withUndo(
   apply: (flushing: boolean) => unknown,
   revert: () => unknown,
   options: UndoOptions = {},
-): void {
+): UndoHandle {
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const run = (flushing: boolean, unloading = false) => {
@@ -143,4 +171,5 @@ export function withUndo(
     duration: UNDO_MS,
     action: { label: "Undo", onClick: entry.undo },
   });
+  return { flush: (unloading = false) => entry.flush?.(unloading) };
 }

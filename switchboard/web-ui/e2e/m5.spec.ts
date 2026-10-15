@@ -230,7 +230,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await openPlan.click();
   await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
   await expect(page.locator(".markdown")).toContainText("onerror=");
-  const bar = page.getByRole("toolbar", { name: "Plan decision" });
+  const bar = page.getByRole("group", { name: "Plan decision" });
   await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
   const barBox = await bar.boundingBox();
   const barOnScreen =
@@ -246,7 +246,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   );
   await bar.getByRole("button", { name: "Approve" }).click();
   expect((await approved).status()).toBe(200);
-  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Plan decision" })).toHaveCount(0);
   await expect(page.locator("#plan-heading + p")).toContainText("Approved");
   steps.push({
     step: "3 the plan renders as text; v1 approved on the phone",

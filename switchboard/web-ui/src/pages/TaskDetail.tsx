@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, closeTaskPath, postKeepalive, unwrap } from "../api/client";
 import { keys, useActivity, useStackReview, useTask } from "../api/queries";
@@ -14,7 +14,7 @@ import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 import { useConfirm } from "../components/ConfirmDialog";
 import { ErrorNotice, Notice } from "../components/Notice";
-import { flushPendingUndo, withUndo } from "../lib/undo";
+import { useUndoScope, withUndo } from "../lib/undo";
 import { CardSkeleton, ListSkeleton } from "../components/Skeleton";
 // P2e Task 4: the task page (UI review U4, U10, U11; §3.6–3.7)
 import { useIsDesktop } from "../components/AppShell";
@@ -66,7 +66,7 @@ export function TaskDetail() {
   // else may close or queue the task, and leaving the screen sends it at once.
   const [closing, setClosing] = useState(false);
   const closingNow = useRef(false);
-  useEffect(() => () => flushPendingUndo(), []);
+  const own = useUndoScope(); // P2e final fix: unmounting sends this page's Done only
   const markDone = () => {
     if (closingNow.current) return;
     closingNow.current = true;
@@ -76,7 +76,7 @@ export function TaskDetail() {
       closingNow.current = false;
       setClosing(false);
     };
-    withUndo(
+    own(withUndo(
       "Marking this task done in 5 s",
       async (flushing) => {
         try {
@@ -92,7 +92,7 @@ export function TaskDetail() {
       },
       reset,
       { deferred: true, doneLabel: "Task marked done" },
-    );
+    ));
   };
   // M4 Task 19: a draft delivery is started (admission checks again), never
   // queued (the workflow owns it).
@@ -108,7 +108,8 @@ export function TaskDetail() {
   // end M4 Task 19
 
   if (task.isPending) return <CardSkeleton />;
-  if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
+  // P2e final fix: a failed refetch keeps the task on screen with a notice above it
+  if (!task.data) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
   const busy = queue.isPending || close.isPending || startDelivery.isPending || closing;
@@ -163,6 +164,7 @@ export function TaskDetail() {
           action={primary}
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
+        {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
         {lastError && <Notice tone="error">{lastError}</Notice>}
         {error && <ErrorNotice error={error} />}
         {/* M4 Task 19: an admission refusal shows its reason and its fix. */}

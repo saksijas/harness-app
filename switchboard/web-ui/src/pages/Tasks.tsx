@@ -26,7 +26,7 @@ import { TaskRow } from "../components/TaskRow";
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys";
 import { toast } from "sonner";
 import { plainError } from "../lib/plainError";
-import { flushPendingUndo, withUndo } from "../lib/undo";
+import { useUndoScope, withUndo } from "../lib/undo";
 
 const TASKS_KEYS: HotkeyInfo = { scope: "tasks", labels: { "/": "Search tasks" } };
 
@@ -66,7 +66,9 @@ export function Tasks() {
     if (view === "moving") setMovingOpen(true);
     if (view === "watching") setWatching(true);
   }, [view]);
-  useEffect(() => () => flushPendingUndo(), []);
+  const own = useUndoScope(); // P2e final fix: unmounting sends this screen's Done only
+  // P2e final fix: a Done in flight (its Undo window or its send) is not started twice
+  const closing = useRef(new Set<string>());
   useHotkeys({ "/": () => search.current?.focus() }, true, TASKS_KEYS);
 
   const refresh = () => {
@@ -84,6 +86,32 @@ export function Tasks() {
     onSettled: refresh,
   });
 
+  // P2e final fix: a menu action that moves its row (another section, or a new
+  // place in it) re-renders the row, and focus fell to <body>. Once the list
+  // shows the move, focus goes to the row in its new place, else to the heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const moving = useRef<{ id: string; from: TaskRowData["section"] } | null>(null);
+  const track = (row: TaskRowData) => {
+    moving.current = { id: row.task.id, from: row.section };
+  };
+  useEffect(() => {
+    const m = moving.current;
+    if (!m || !list.data) return;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !active.isConnected;
+    const now = list.data.rows.find((r) => r.task.id === m.id);
+    if (!lost) {
+      if (!now || now.section !== m.from) moving.current = null; // moved, focus kept
+      return;
+    }
+    moving.current = null;
+    const row = page.current?.querySelector<HTMLElement>(`[data-task="${m.id}"]`);
+    const target = row?.querySelector<HTMLElement>("a[href], button:not([disabled])") ?? heading.current;
+    target?.focus();
+  }, [list.data]);
+  // end P2e final fix
+
   // fix round 1: a shelf action that fails says so (it was swallowed)
   const failed = (error: unknown) => void toast.error(plainError(error));
   const act = (taskId: string, verb: ShelfVerb) => void shelf.act(taskId, verb).catch(failed);
@@ -99,38 +127,55 @@ export function Tasks() {
     );
 
   const markDone = (task: Task) => {
+    if (closing.current.has(task.id)) return;
+    closing.current.add(task.id);
+    const settle = () => void closing.current.delete(task.id);
     if (CLOSED.has(task.status)) {
       // A delivery closes its task when the PR opens: Done settles it here.
-      withUndo("Moved to Done", () => shelf.act(task.id, "done"), () => shelf.act(task.id, "undone").catch(failed));
+      withUndo(
+        "Moved to Done",
+        () => shelf.act(task.id, "done").finally(settle),
+        () => shelf.act(task.id, "undone").catch(failed),
+      );
       return;
     }
-    withUndo(
-      "Marking this task done in 5 s",
-      async (flushing) => {
-        if (flushing) {
-          await postKeepalive(closeTaskPath(task.id), { status: "done" });
-          refresh();
-        } else await close.mutateAsync(task.id);
-      },
-      () => undefined,
-      { deferred: true, doneLabel: "Task marked done" },
+    own(
+      withUndo(
+        "Marking this task done in 5 s",
+        async (flushing) => {
+          try {
+            if (flushing) {
+              await postKeepalive(closeTaskPath(task.id), { status: "done" });
+              refresh();
+            } else await close.mutateAsync(task.id);
+          } finally {
+            settle();
+          }
+        },
+        settle,
+        { deferred: true, doneLabel: "Task marked done" },
+      ),
     );
   };
 
   const menuOf = (row: TaskRowData): MenuItem[] | undefined => {
     const t = row.task;
+    const moves = (run: () => void) => () => {
+      track(row);
+      run();
+    };
     const pin: MenuItem = row.pinned
-      ? { label: "Unpin", onSelect: () => act(t.id, "unpin") }
-      : { label: "Pin", onSelect: () => act(t.id, "pin") };
-    const done: MenuItem = { label: "Done", onSelect: () => markDone(t) };
+      ? { label: "Unpin", onSelect: moves(() => act(t.id, "unpin")) }
+      : { label: "Pin", onSelect: moves(() => act(t.id, "pin")) };
+    const done: MenuItem = { label: "Done", onSelect: moves(() => markDone(t)) };
     if (row.section === "done") return undefined;
     if (row.section === "snoozed") {
-      return [{ label: "Wake", onSelect: () => act(t.id, "wake") }, pin, done];
+      return [{ label: "Wake", onSelect: moves(() => act(t.id, "wake")) }, pin, done];
     }
     return [
       pin,
-      { label: "Move to top", onSelect: () => act(t.id, "top") },
-      ...SNOOZES.map((s) => ({ label: s.label, onSelect: () => snooze(t, s.choice) })),
+      { label: "Move to top", onSelect: moves(() => act(t.id, "top")) },
+      ...SNOOZES.map((s) => ({ label: s.label, onSelect: moves(() => snooze(t, s.choice)) })),
       done,
     ];
   };
@@ -154,9 +199,11 @@ export function Tasks() {
   );
 
   return (
-    <div className="tasks-page">
+    <div className="tasks-page" ref={page}>
       <header className="page-head">
-        <h1>Tasks</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Tasks
+        </h1>
         {desktop && <NewTaskButton />}
       </header>
       <div className="tasks-filters">

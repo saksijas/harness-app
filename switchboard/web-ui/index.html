@@ -9,7 +9,12 @@
       /* P2e Task 1: apply the saved theme before first paint (src/lib/theme.ts). */
       try {
         var t = localStorage.getItem("sb.theme");
-        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+        if (t === "light" || t === "dark") {
+          document.documentElement.setAttribute("data-theme", t);
+          /* P2e final fix: the browser bar follows the chosen theme too (THEME_COLOR in theme.ts) */
+          var c = t === "light" ? "#f4f8fb" : "#0b0b0d";
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", c); });
+        }
       } catch (e) {}
     </script>
     <link rel="icon" type="image/png" href="/app/icons/icon-192.png" />

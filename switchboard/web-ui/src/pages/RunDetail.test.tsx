@@ -723,3 +723,18 @@ test("a question of a run that is gone says so, with no buttons", async () => {
   expect(dock).toHaveTextContent(/no longer be answered/);
   expect(within(dock).queryByRole("button")).toBeNull();
 });
+
+// P2e final fix: a failed refetch kept nothing; the run stays with a notice above it.
+test("a failed refetch keeps the run on screen under an error notice with Retry", async () => {
+  let fail = false;
+  api({ "GET /api/runs/r_1": () => (fail ? json({ detail: "boom" }, 500) : json({ ...run(), events: [] })) });
+  const { client, container } = open();
+  expect(await screen.findByText("Reading the code")).toBeInTheDocument();
+  fail = true;
+  await act(async () => {
+    await client.refetchQueries();
+  });
+  expect(await screen.findByRole("button", { name: /Retry/ })).toBeInTheDocument();
+  expect(container.querySelector("[data-run-id='r_1']")).not.toBeNull();
+  expect(screen.getByText("Reading the code")).toBeInTheDocument();
+});
