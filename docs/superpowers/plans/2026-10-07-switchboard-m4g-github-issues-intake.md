@@ -122,7 +122,7 @@
 
 **Create (tests, `switchboard/tests/`):**
 - isolated pins (pure modules and the T1 seams): `test_m4g_migration.py`, `test_m4g_seams.py`, `test_m4g_api.py`, `test_m4g_brief.py`, `test_m4g_writeback.py`, `test_docs_m4g.py`;
-- E2E (written first by the task that owns the behaviour): `e2e/m4g_harness.py`, `e2e/test_m4g_harness_smoke.py`, `e2e/test_m4g_closing_words.py`, `e2e/test_m4g_discovery.py`, `e2e/test_m4g_intake.py`, `e2e/test_m4g_brief.py`, `e2e/test_m4g_doctor.py`, `e2e/test_m4g_orchestrator.py`, `e2e/test_m4g_resilience.py`, `e2e/test_m4g_lifecycle.py`, `e2e/test_m4g_writeback.py`, `e2e/test_m4g_writeback_daemon.py`, `e2e/m4g_server.py`, and the artifacts `e2e/artifacts/m4g_{closing_words,discovery,intake,brief,doctor,orchestrator,resilience,lifecycle,writeback,writeback_daemon,browser}.e2e.json`;
+- E2E (written first by the task that owns the behaviour): `e2e/test_m4g_seams_flow.py` (T1, on M4's `World`), `e2e/m4g_harness.py`, `e2e/test_m4g_harness_smoke.py`, `e2e/test_m4g_closing_words.py`, `e2e/test_m4g_discovery.py`, `e2e/test_m4g_intake.py`, `e2e/test_m4g_brief.py`, `e2e/test_m4g_doctor.py`, `e2e/test_m4g_orchestrator.py`, `e2e/test_m4g_resilience.py`, `e2e/test_m4g_lifecycle.py`, `e2e/test_m4g_writeback.py`, `e2e/test_m4g_writeback_daemon.py`, `e2e/m4g_server.py`, and the artifacts `e2e/artifacts/m4g_{seams,closing_words,discovery,intake,brief,doctor,orchestrator,resilience,lifecycle,writeback,writeback_daemon,browser}.e2e.json`;
 - live: `live/test_m4g_live.py` (opt-in `-m live`).
 
 **Modify (tests, fenced):** `tests/fakes/fake_gh.py` (T2); `tests/test_rule_of_two.py` (T6: `github_issue` in `SOURCE_NAMES` and `app_sources`).
@@ -169,7 +169,7 @@ The draft this plan comes from had T4 depending on T5 inside wave 1 (T4 used `bo
 
 | wave | tasks (parallel) | merge order inside the wave | gate before the next wave |
 |---|---|---|---|
-| 0 | T1 | — | `uv run pytest -q` green (M4, M4L, M4b, M4S, M4R, M5 E2E included) |
+| 0 | T1 | — | `uv run pytest -q` green (M4, M4L, M4b, M4S, M4R, M5 E2E included); `m4g_seams` stable over two runs |
 | 1 | T2, T3, T4, T5 | any (T5 owns its fenced regions in `body.py` and `prompting.py`, separate from T1's) | full suite green; `m4g_closing_words` stable over two runs; M4, M4L and M5 artifacts unchanged |
 | 2 | T6, T8 | any (separate files) | full suite green; `m4g_discovery` and `m4g_doctor` stable over two runs |
 | 3 | T7, T10 | T7, then T10 (separate fenced functions in `intake.py` and `m4g_harness.py`) | full suite green; `m4g_intake`, `m4g_brief`, `m4g_resilience` stable |
@@ -180,11 +180,11 @@ Each task's subagent works on its own branch from the merged result of its depen
 
 ## Test-first map
 
-Every behaviour task's **Step 1** writes the scenario below and **Step 2** runs it and sees it fail (a missing route, a missing row, a wrong outcome). That is before any implementation step. The scenario turns green within the same task. Tasks with no reachable behaviour of their own keep isolated tests with their failure modes written first, as AGENTS.md allows.
+Every behaviour task's **Step 1** writes the scenario below and **Step 2** runs it and sees it fail (a missing route, a missing row, a wrong outcome). That is before any implementation step. The scenario turns green within the same task. Only the pure modules (T2's classification and fake, T3, T4) keep isolated tests alone, with their failure modes written first, as AGENTS.md allows.
 
 | task | first failing test | real entry point it drives |
 |---|---|---|
-| T1 | isolated pins (`test_m4g_migration.py`, `test_m4g_seams.py`): schema, settings and seams that nothing calls until later tasks | — (proven end-to-end by T5–T7) |
+| T1 | `e2e/test_m4g_seams_flow.py` on M4's `World` (+ isolated pins) | the daemon booting on an M5-era database, `run_cli(["doctor"])` loading the config, `intake.admit_delivery`, the Planner prompt and the plan-gate Telegram head |
 | T2, T3, T4 | isolated pins of pure modules and the boundary fake | — |
 | T5 | `e2e/test_m4g_closing_words.py` on M4's `World` (+ pure parser pins) | the real freeze and publish steps of an M4 delivery |
 | T6 | `e2e/test_m4g_harness_smoke.py`, `e2e/test_m4g_discovery.py` | the lifespan poll coroutine, `POST /api/github-issues/poll`, `GET /api/github-issues/issues` |
@@ -196,6 +196,18 @@ Every behaviour task's **Step 1** writes the scenario below and **Step 2** runs 
 | T12 | `e2e/test_m4g_writeback.py` | the plan gate, the publish step, the pump, `POST …/ops/{id}/retry`, a restart |
 | T13 | `e2e/test_m4g_writeback_daemon.py` | `on_delivered`, the pump racing a cancel or a refresh through `hold` |
 | T14 | `web-ui/e2e/m4g.spec.ts` (+ vitest) | the browser against `m4g_server.py` |
+
+**Competing actions** (each written in its task's Step 1, through the real entry points, interleaved with `fake_gh`'s `hold` gate):
+
+| race | task | scenario | expected |
+|---|---|---|---|
+| Start, poll and manual pick of one issue | T7 | `test_race_start_poll_manual_pick_one_task` | exactly one task; the others see it |
+| two issues for the last slot | T7 | `test_race_two_issues_last_slot` | one task, one `waiting_slot`; `max_open` respected |
+| a poll racing "Poll now" | T6 | `test_poll_409_while_running` | one poll; the other answers 409 |
+| close while awaiting confirmation, then Start | T11 | `test_closed_while_awaiting_confirmation_then_start_admits_nothing` | 409, no task |
+| cancel while a search is held on GitHub | T13 | `test_cancel_while_search_held_existing_comment_settled`, `…_nothing_found_skipped` | an existing comment is settled `succeeded`; otherwise `skipped`; no new POST |
+| transfer while a search is held | T13 | `test_transfer_while_search_held_skipped` | `skipped`, no POST |
+| a lost POST, a restart and Retry | T12 | `test_sixth_post_lost_then_budget_retry_restart_one_comment` | exactly one comment |
 
 ## Shared files (who edits what)
 
@@ -236,7 +248,8 @@ Every edit in a shared file is fenced `# M4G Task <n>` / `# end M4G Task <n>`.
 - Modify: `switchboard/src/switchboard/workflow/intake.py`
 - Modify: `switchboard/src/switchboard/workflow/prompting.py`
 - Modify: `switchboard/src/switchboard/workflow/body.py`
-- Test: `switchboard/tests/test_m4g_migration.py`, `switchboard/tests/test_m4g_seams.py`
+- Test (E2E, first): `switchboard/tests/e2e/test_m4g_seams_flow.py`, artifact `switchboard/tests/e2e/artifacts/m4g_seams.e2e.json`
+- Test (isolated pins, failure modes first): `switchboard/tests/test_m4g_migration.py`, `switchboard/tests/test_m4g_seams.py`
 
 **Interfaces:**
 - Produces:
@@ -347,14 +360,21 @@ Failure modes to pin:
 9. `admit_delivery` with a `github_issue` brief stores `tasks.github_issue`; a Linear brief still stores only `linear_id`;
 10. `body.fenced(text, cap) == body._fenced(text, cap)` for a text with a backtick run and an `@mention`.
 
-- [ ] **Step 1: Write the failing tests** (`test_m4g_migration.py` with the M5 migration test's fixture pattern; `test_m4g_seams.py` parametrized over failure modes 3–10).
-- [ ] **Step 2: Run to verify failure.** Run: `cd switchboard && uv run pytest tests/test_m4g_migration.py tests/test_m4g_seams.py -q`. Expected: FAIL.
+E2E first (`test_m4g_seams_flow.py`, on M4's `World`, through real entry points; the M4G World does not exist yet):
+- E1. `test_daemon_boots_on_m5_database_and_migrates` → a world started on a copied M5-era state dir (version 10, with tasks and workflows) → the daemon boots, `PRAGMA user_version == 11`, the old tasks are listed by `GET /api/tasks` unchanged;
+- E2. `test_bad_github_issues_config_refused_at_load` → `run_cli(["doctor"])` with `github_issues.enabled: true` and no `gh_config_dir`, and with `github_issues: true` on a repo without `github` → the exact error texts, exit non-zero;
+- E3. `test_github_issue_brief_through_admission_and_plan_gate` → a delivery admitted through `intake.admit_delivery` with a `github_issue` brief for `acme/web#12` → `tasks.github_issue` stored; the Planner's prompt holds the brief only inside `brief_github_issue_untrusted`; the plan-gate Telegram head reads `🧭 GitHub issue acme/web#12 · delivery`; a Linear and a conversation delivery in the same world keep their labels and heads.
+
+The artifact records the schema version, the config errors, the fence labels and the Telegram heads (aliased).
+
+- [ ] **Step 1: Write the failing tests**: the E2E scenarios E1–E3 first, then the isolated pins (`test_m4g_migration.py` with the M5 migration test's fixture pattern; `test_m4g_seams.py` parametrized over failure modes 3–10).
+- [ ] **Step 2: Run to verify failure.** Run: `cd switchboard && uv run pytest tests/e2e/test_m4g_seams_flow.py tests/test_m4g_migration.py tests/test_m4g_seams.py -q`. Expected: FAIL (no migration 11, unknown setting, unknown brief source).
 - [ ] **Step 3: Implement** the migration, the settings, the model field, `agent_title`, the intake seam, the label and `body.fenced`.
-- [ ] **Step 4: Run tests.** Run: `cd switchboard && uv run pytest -q && uv run ruff check . && uv run ruff format --check .`. Expected: PASS (M4L's `agent_title` tests included).
+- [ ] **Step 4: Run tests.** Run: `cd switchboard && SWITCHBOARD_UPDATE_ARTIFACTS=1 uv run pytest tests/e2e/test_m4g_seams_flow.py -q` once, then without the variable twice (artifact stable), then `uv run pytest -q && uv run ruff check . && uv run ruff format --check .`. Expected: PASS (M4L's `agent_title` tests included).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add switchboard/src/switchboard/core/migrations.py switchboard/src/switchboard/config.py switchboard/src/switchboard/core/models.py switchboard/src/switchboard/workflow/intake.py switchboard/src/switchboard/workflow/prompting.py switchboard/src/switchboard/workflow/body.py switchboard/tests/test_m4g_migration.py switchboard/tests/test_m4g_seams.py
+git add switchboard/src/switchboard/core/migrations.py switchboard/src/switchboard/config.py switchboard/src/switchboard/core/models.py switchboard/src/switchboard/workflow/intake.py switchboard/src/switchboard/workflow/prompting.py switchboard/src/switchboard/workflow/body.py switchboard/tests/test_m4g_migration.py switchboard/tests/test_m4g_seams.py switchboard/tests/e2e/test_m4g_seams_flow.py switchboard/tests/e2e/artifacts/m4g_seams.e2e.json
 git commit -m "feat(switchboard): M4G migration 11, github_issues settings and the brief seams
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -777,6 +797,7 @@ class Pass:                                    # intake.py; kv['github_issues.pa
     key: str | None            # the next request's since
     tie_page: int              # page inside a tie group at `key`, from 1
     seen_at_key: tuple[str, ...]   # node ids handled whose updated_at == key (≤ 500)
+    tie_verify: int            # re-reads of the current tie group so far (0..3)
     newest: str | None
     started: str               # GitHub's Date header on the pass's first answer
 
@@ -803,15 +824,17 @@ class GitHubIssuesIntake:
   - `rows()`, `calls()`.
 - Consumes: T1, T2.
 
-Behaviour (spec §2.2): discovery passes with the keyset, the tie group, the per-page save in the page's transaction, the 4-page cap, the cursor moved only by a finished pass to `min(newest, started)`, and the hourly sweep. In T6 a seen issue is recorded as a row with intake `new`; T7 decides it.
+Behaviour (spec §2.2): discovery passes with the keyset, the tie group and its re-read, the per-page save in the page's transaction (the durable continuation), the 4-page cap, the cursor moved only by a finished pass to `min(newest, started)`, and the hourly sweep. An unfinished pass is always resumed, never restarted from the cursor. In T6 a seen issue is recorded as a row with intake `new`; T7 decides it.
 
-**Failure modes / failing tests** (E2E first, through `world.poll()` and the routes):
+**Failure modes / failing tests** (E2E first, through `POST /api/github-issues/poll`, `GET /api/github-issues/issues` and `world.poll()`, the lifespan's own coroutine):
 1. `test_smoke_world_boots_and_one_issue_one_row` (`test_m4g_harness_smoke.py`);
 2. `test_disabled_registers_nothing` → `enabled: false` → no source in `intake.SOURCES`, no loop, `GET /api/github-issues` says how to enable;
 3. `test_replay_and_overlap_no_duplicates` → two polls and `POST /poll` → one row per issue;
-4. `test_201_equal_timestamps_all_seen` → 201 issues with one `updated_at` → all 201 rows after the bounded passes (5 pages over 2 polls); the cursor moves only when the pass finished;
-5. `test_restart_between_passes_resumes` → `restart()` after the first poll → the next poll goes on from the saved pass; all 201 seen, no request repeated beyond the unfinished page;
+4. `test_201_equal_timestamps_all_seen` → 201 issues with one `updated_at`, polled through `POST /poll` → all 201 rows in `GET /issues` after the bounded passes (the group's 5 pages, then its re-read, over at most 3 polls); the second poll never asks for page 1 of the first pass again; the cursor moves only when the pass finished;
+5. `test_restart_between_passes_resumes` → `restart()` after the first poll → the next `POST /poll` goes on from the saved pass; all 201 seen, no request repeated beyond the unfinished page;
 6. `test_failed_later_page_replayed_nothing_lost` → page 3 fails once → the poll reports the error, the pass stays at page 3, the next poll repeats it; all issues seen, each once;
+6a. `test_tie_member_closed_mid_paging_hides_nothing` → in a 120-issue tie group, one member on page 1 is closed after page 1 is read (`hold("list")` between pages) → the re-read finds the member that shifted back; all 119 still-eligible issues are seen;
+6b. `test_backlog_larger_than_cap_progresses_every_poll` → 600 issues with spread timestamps → each successful poll advances the saved pass by 4 pages; all seen within 3 polls;
 7. `test_update_mid_pass_does_not_hide_an_issue` → an issue updated between two pages of a pass reappears later; every other issue is still seen;
 8. `test_sweep_after_an_hour` → the clock moves 61 minutes → the next pass has no `since`;
 9. `test_pr_with_label_ignored`;
@@ -861,7 +884,9 @@ Behaviour (spec §5): provenance from the newest `labeled` event (fail closed), 
   8. `test_start_wrong_state_409`;
   9. **`test_race_start_poll_manual_pick_one_task`** → `race(start(i), poll(), paste(i))` with the first call held on GitHub → exactly one task; the others see it (409 "already started", or the existing task);
   10. **`test_race_two_issues_last_slot`** → `max_open: 1`, two issues admitted by a poll and a Start at once → one task, one `waiting_slot`;
-  11. `test_operator_login_unset_uses_gh_login`.
+  11. `test_operator_login_unset_uses_gh_login`;
+  11a. **`test_failed_later_page_replay_no_duplicate_tasks`** → `max_open: 20`, 120 labelled issues by the operator, page 2 fails once after page 1's issues were admitted → `POST /poll` again → the page is replayed; no issue lost (120 rows), exactly 20 tasks, `task_sources` has no duplicate;
+  11b. **`test_equal_timestamp_backlog_admitted_over_restart`** → 201 issues with one `updated_at`, `restart()` between bounded passes → all 201 rows, exactly `max_open` tasks, the rest `waiting_slot`, no task twice.
 - `test_m4g_brief.py`:
   12. `test_prompt_has_issue_text_only_in_untrusted_fence` (an injected `<<<END DATA …>>>` neutralised);
   13. `test_hidden_html_comment_absent_and_noted`;
@@ -869,7 +894,7 @@ Behaviour (spec §5): provenance from the newest `labeled` event (fail closed), 
   15. `test_plan_run_is_read_only`.
 
 - [ ] **Step 1: Write the scenarios and the harness helpers.**
-- [ ] **Step 2: Run to verify failure.** Run: `cd switchboard && uv run pytest tests/e2e/test_m4g_intake.py tests/e2e/test_m4g_brief.py -q`. Expected: FAIL (rows stay `new`, routes 404).
+- [ ] **Step 2: Run to verify failure.** Run: `cd switchboard && uv run pytest tests/e2e/test_m4g_intake.py tests/e2e/test_m4g_brief.py -q`. Expected: FAIL (rows stay `new`, routes 404; the T6 world and `POST /poll` already exist, so the scenarios run and fail on outcomes).
 - [ ] **Step 3: Implement** admission, the routes and the notices; regenerate `openapi.json`.
 - [ ] **Step 4: Write the artifacts and check they are stable**, then `uv run pytest -q` (T6's `m4g_discovery` must not change). Expected: PASS.
 - [ ] **Step 5: Commit**
@@ -1338,7 +1363,7 @@ Every G1–G20 maps to at least one of these sections. Follow-up 010's I1–I5:
 - I4 → T2, T6, T10;
 - I5 → T6, T7, T12.
 
-**Test-first check.** Every non-pure behaviour task (T5–T14) has a runnable E2E scenario through a real entry point in its Step 1, run to failure in its Step 2, before its implementation step (the "Test-first map"). T1–T4 keep isolated tests with failure modes first.
+**Test-first check.** Every non-pure behaviour task (T1 and T5–T14) has a runnable E2E scenario through a real entry point in its Step 1, run to failure in its Step 2, before its implementation step (the "Test-first map"). T1 runs on M4's `World` because the M4G World comes in T6; T5 and T8 do too. The pure modules (T2's classification and fake, T3, T4) keep isolated tests with failure modes first. The competing-action table lists every race scenario and the task that writes it first.
 
 **Placeholder scan.** No "TBD". Code is given for the load-bearing parts: migration 11, `GitHubIssuesSettings` and `RepoConfig.github_issues`, `GITHUB_ISSUE_LABEL_RE`, `body.fenced`, the models and the `IssuesApi` method list, the classification table, the `fake_gh` state keys, `Pass`, `OpSpec`, `OpRow`, `marker()`, the closing-word parser (`_KEYWORD`, `_REF`, `_SEP`, `_clauses`) and the freeze check. Tests are named per failure mode.
 

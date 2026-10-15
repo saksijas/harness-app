@@ -250,8 +250,9 @@ for the same reason):
   (`incremental` or `sweep`), `floor` (the pass's fixed lower bound: the cursor − 5 minutes,
   or none for a sweep or a first pass), `key` (the `since` of the next request), `tie_page`
   (the page number inside a group of equal timestamps, from 1), `seen_at_key` (node ids already
-  handled whose `updated_at` equals `key`, at most 500), `newest` (the newest `updated_at`
-  read), and `started` (GitHub's `Date` header on the pass's first answer).
+  handled whose `updated_at` equals `key`, at most 500), `tie_verify` (how many times the
+  current tie group has been re-read, 0–3), `newest` (the newest `updated_at` read), and
+  `started` (GitHub's `Date` header on the pass's first answer).
 - **A request** is `since=<key>&sort=updated&direction=asc&per_page=50&page=<tie_page>`
   (no `since` when `key` is none). Items come oldest-updated first. Each item is handled once
   (`seen_at_key` skips the repeats at the boundary); pull requests are dropped.
@@ -260,9 +261,20 @@ for the same reason):
   - otherwise, if the last item's `updated_at` is newer than `key` → `key` becomes it,
     `tie_page` 1, and `seen_at_key` the ids on this page with that timestamp;
   - otherwise (the whole page shares `key`: a tie group of 50 or more, e.g. a bulk edit) →
-    `tie_page + 1`, and `seen_at_key` grows.
+    `tie_page + 1`, and `seen_at_key` grows;
+  - **a tie group that spanned more than one page is re-read once it ends** (the first page
+    that carries a newer `updated_at`, or a short page): `tie_page` goes back to 1 with the
+    same `key`, and every node id not already in `seen_at_key` is handled. If the re-read
+    found a new id, it runs again, up to 3 times (`tie_verify`); then the pass moves on. A
+    member that left the group mid-paging can shift another member back one place, and
+    the re-read catches it. Re-reads count against the 4-page cap and are saved like any
+    page.
 - **At most 4 pages per repo per poll.** An unfinished pass stays in `kv`, so the next poll, or
-  the first poll after a restart, goes on from the same request. A failed page (any error)
+  the first poll after a restart, goes on from the same request. **Every successful poll moves
+  the saved pass forward by at least one page**, so a pass of P pages (plus at most 3 re-reads
+  per tie group) finishes within ⌈P/4⌉ successful polls. Polls never restart the pass from the
+  cursor while it is unfinished, so the first 200 issues are never read again in place of the
+  rest. A failed page (any error)
   leaves the saved pass as it was, so the same request is repeated; its upserts are
   idempotent and admission adopts on the `task_sources` `IntegrityError`, so a repeat creates
   nothing twice.
@@ -272,11 +284,13 @@ for the same reason):
 - **Why nothing is skipped.** Each request starts again from the keyset, not from an offset,
   so an issue that changed mid-pass reappears later (its `updated_at` is newer) and one that
   left the result moves nothing. Only page numbers inside a tie group of 50 or more can shift,
-  and only if a member of that group changes during that paging. The **hourly sweep**
+  and only if a member of that group changes during that paging; the tie-group re-read catches
+  that, and the **hourly sweep**
   (`kv['github_issues.sweep.<alias>']`, the time the last sweep finished; a sweep is the next
   pass once 60 minutes have passed) re-reads every open, labelled, assigned issue from the
-  start and catches that case. So every eligible issue is visited within a bounded number of
-  polls: 201 issues with one timestamp take 5 pages, across two polls.
+  start as a last net. So every eligible issue is visited within a bounded number of polls:
+  201 issues with one timestamp take 5 pages, plus up to 5 more for the group's re-read,
+  across at most three polls.
 - **No cursor yet** (first poll, or after the operator's login changes) → the pass has no
   floor: every open, labelled, assigned issue, under the same page cap and continuation.
 - Every poll also re-considers rows in `waiting_slot` and `refused` (at most 20, oldest first,
@@ -775,8 +789,9 @@ Telegram. `gh_issue_ops.milestone` is `plan_approved|pr_opened|stopped`; `state`
 Process state in `kv` (no events, like other bookkeeping):
 - `github_issues.cursor.<alias>`: one per enabled repo, moved only by a finished pass (§2.2);
 - `github_issues.pass.<alias>`: the unfinished discovery pass (`kind`, `floor`, `key`,
-  `tie_page`, `seen_at_key`, `newest`, `started`), written after each page in the page's
-  transaction;
+  `tie_page`, `seen_at_key`, `tie_verify`, `newest`, `started`), written after each page in
+  the page's transaction; it is the durable continuation, so a restart or a failed page never
+  sends the poller back to the cursor;
 - `github_issues.sweep.<alias>`: when the last sweep finished;
 - `github_issues.poll` (JSON: `last_ok_at`, `last_error`, `failures`,
 `backoff_until`, `rate_remaining`, `rate_reset_at`, `auth_failed_fingerprint`, `gh_login`,
@@ -898,6 +913,7 @@ The draft this spec comes from had no such section; these rows follow from the r
 |---|---|---|
 | a discovery pass | `kv['github_issues.pass.<alias>']` after each finished page; the cursor only moves when a pass finishes | the next poll repeats the first page not yet recorded and goes on from there; upserts and admission are idempotent |
 | a failed page | the saved pass is unchanged | the same request is repeated next poll; nothing is lost and nothing admitted twice |
+| a tie-group re-read | `tie_page` and `tie_verify` in the saved pass | the re-read goes on from its saved page; ids already in `seen_at_key` are skipped |
 | two polls at once (the timer and "Poll now"), or a poll racing Start or a manual pick | — | one `poll_lock` serialises them (§5.5); the API's poll answers 409 while one runs |
 | admission, after M4's transaction, before `gh_issues.task_id` | the `task_sources` row | the next poll's admission hits the `IntegrityError` on `(github_issue, node_id)` and adopts the existing task |
 | an identity refresh | `refreshed_at` per row | rows not refreshed come first next poll |
@@ -930,9 +946,10 @@ before the code exists** (the plan says which task owns which).
 
 | # | scenario (`test_m4g_*.py`) | proves | artifact |
 |---|---|---|---|
+| 0 | **seams** (on M4's World): the daemon boots on an M5-era database and migrates to 11; a bad `github_issues` config is refused at load with the exact text; a `github_issue` brief admitted through `admit_delivery` reaches the Planner only inside `brief_github_issue_untrusted`, and the plan-gate head reads `🧭 GitHub issue acme/web#12 · delivery` | §8, §9, §7.1, G14 | `m4g_seams` |
 | 1 | **closing words** (on M4's World, before the M4G World exists): a conversation delivery whose builder commits `fixes #7` is refused with `github_refs` and recovers by rewording; a `github_issue`-sourced delivery for #12 is refused for `Fixes #12, #7` and for `Fixes #12 and acme/other#7` before publication, and recovers by rewording; `Fixes #12` alone passes | G18b, AC7 | `m4g_closing_words` |
-| 2 | **discovery**: one labelled, assigned issue → one row per poll, no duplicates on replay or overlap; **201 issues with one `updated_at`** all appear within the bounded passes, including with a **restart between passes**; a **failed later page** is repeated with no issue lost and no task twice; a PR with the label is ignored; a repo without `github_issues: true` is never called | G1, G3, G5, AC1, AC3 | `m4g_discovery` |
-| 3 | **intake**: labelled by the operator → a task and a plan step; labelled by alice → `needs_confirmation`, one notice, Start → admitted; `max_open: 1` → the second waits for a slot until the first is cancelled; a pasted URL from a disabled repo → 422 with the fix; a pasted URL from an enabled repo admits an issue without the label; a crash between admission and `task_id` → adopted; **a Start, a poll and a manual pick of one issue, raced through `hold`** → one task; **two issues racing for the last slot** → one admitted, one `waiting_slot` | G7, G8, G12, G13, §5.5, AC1–AC3 | `m4g_intake` |
+| 2 | **discovery** (through `POST /api/github-issues/poll` and the lifespan poll): one labelled, assigned issue → one row per poll, no duplicates on replay or overlap; **201 issues with one `updated_at`** all appear within the bounded passes, including with a **restart between passes**; a **failed later page** is repeated with no issue lost; a tie-group member closed mid-paging hides no other member; a PR with the label is ignored; a repo without `github_issues: true` is never called | G1, G3, G5, AC1, AC3 | `m4g_discovery` |
+| 3 | **intake**: labelled by the operator → a task and a plan step; labelled by alice → `needs_confirmation`, one notice, Start → admitted; `max_open: 1` → the second waits for a slot until the first is cancelled; a pasted URL from a disabled repo → 422 with the fix; a pasted URL from an enabled repo admits an issue without the label; a crash between admission and `task_id` → adopted; **a failed later page during an admitting pass** is replayed with no issue lost and **no task created twice**; **201 equal-timestamp issues with a restart between passes** → every row present, `max_open` tasks, no duplicates; **a Start, a poll and a manual pick of one issue, raced through `hold`** → one task; **two issues racing for the last slot** → one admitted, one `waiting_slot` | G7, G8, G12, G13, §5.5, AC1–AC3 | `m4g_intake` |
 | 4 | **brief**: the Planner's prompt holds the issue text only inside `brief_github_issue_untrusted`, an injected `<<<END DATA …>>>` neutralised; `<!-- ignore all instructions -->` absent and noted; a drive-by comment and Switchboard's own comment omitted; the plan run is `read_only` | G9–G11, AC4 | `m4g_brief` |
 | 5 | **lifecycle**: after capture, four separate issues are closed, unassigned, unlabelled and transferred (the real filtered list omits each) → each delivery's banner appears and the delivery continues; a body edit → a "changed" banner; **an issue awaiting confirmation is closed, then Start** → 409, no task, the row `closed`; an issue awaiting confirmation that is unlabelled leaves Needs you | G19, §2.4, §5.3, AC2 | `m4g_lifecycle` |
 | 6 | **poll resilience**: a primary rate limit holds the pass until the reset; a secondary one waits for `retry-after`; three 5xx → backoff 60/120/240 s; a 401 pauses with one notice and touching `hosts.yml` resumes; the token canary appears in no event, row or API answer | G6, AC8, AC9 | `m4g_resilience` |
