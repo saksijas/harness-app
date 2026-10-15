@@ -407,7 +407,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await page.screenshot({ path: "test-results/m4-phone-timeline.png", fullPage: true });
   await page.goto(`/app/tasks/${seeded.gate}/plan`);
   await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
-  const bar = page.getByRole("toolbar", { name: "Plan decision" });
+  const bar = page.getByRole("group", { name: "Plan decision" });
   await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
   const barBox = await bar.boundingBox();
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };

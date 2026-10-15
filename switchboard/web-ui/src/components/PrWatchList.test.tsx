@@ -1,6 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 import { json, mockApi, renderPage } from "../test/utils";
 import { PrWatchList } from "./PrWatchList";
 
@@ -36,7 +35,7 @@ test("a row reads in words, not the CLI's line", async () => {
   expect(nine).toHaveTextContent("Last error: failed");
 });
 
-test("lists a watch; Stop posts and the list reloads", async () => {
+test("lists a watch; Stop posts after the Undo window and the list reloads", async () => {
   let rows = [watch];
   const calls = mockApi({
     "GET /api/pr-watches": () => json(rows),
@@ -50,7 +49,11 @@ test("lists a watch; Stop posts and the list reloads", async () => {
     "href",
     watch.url,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  await vi.advanceTimersByTimeAsync(5100);
+  vi.useRealTimers();
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
   await waitFor(() => expect(screen.queryByRole("link", { name: "Open octo/app#7 on GitHub" })).toBeNull());
 });

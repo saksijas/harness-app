@@ -50,7 +50,7 @@ test("Settings has the executor section", async () => {
     "GET /api/executor": () => json(executorStatus()),
   });
   renderPage(<Advanced />);
-  expect(await screen.findByRole("region", { name: /workflow executor/i })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: /workflow engine/i })).toBeInTheDocument();
 });
 
 test("Settings on an older server (no /api/executor) has no executor section and no error", async () => {
@@ -67,6 +67,6 @@ test("Settings on an older server (no /api/executor) has no executor section and
   );
   await screen.findByText("You're signed in as me@example.com via Tailscale.");
   await new Promise((r) => setTimeout(r, 30));
-  expect(screen.queryByRole("region", { name: /workflow executor/i })).toBeNull();
+  expect(screen.queryByRole("region", { name: /workflow engine/i })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });

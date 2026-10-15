@@ -31,16 +31,16 @@ Follow-ups taken from it are CC1 to CC11 in the [roadmap](../../followups/README
 
 | ID | Idea | Phase | Value / effort |
 | --- | --- | --- | --- |
-| CC1 | PR fix-watch: code polls, a cheap model judges only new replies (design for 017) | [2](../../followups/README.md#017--one-correct-pr-watcher-owned-by-core) | high / M |
-| CC2 | Spend spare weekly quota (bucket list) | [1](../../followups/README.md#cc2--spend-spare-weekly-quota-bucket-list) | high / S to M |
+| CC1 | PR fix-watch: code polls, a cheap model judges only new replies (design for 017) | [2](../../followups/README.md#done-removed-from-this-plan) | high / M |
+| CC2 | Spend spare weekly quota (bucket list) | [1](../../followups/README.md#done-removed-from-this-plan) | high / S to M |
 | CC3 | Error mining over transcripts, with a size-guarded prompt edit | [5](../../followups/README.md#cc3--error-mining) | high / M |
 | CC4 | Review pipeline in code (checked list, second pass, post-filter) | [4](../../followups/README.md#cc4--review-pipeline-in-code) | high / M |
-| CC5 | Eval method: blind re-runs, contamination check, judged match pairs (into 008) | [3](../../followups/README.md#008--private-evals) | high / M to L |
+| CC5 | Eval method: blind re-runs, contamination check, judged match pairs (into 008) | [3](../../followups/README.md#done-removed-from-this-plan) | high / M to L |
 | CC6 | `send_feedback` tool with isolated triage | [5](../../followups/README.md#cc6--send_feedback-tool-for-agents) | medium to high / S to M |
 | CC7 | Capped operator memory | [5](../../followups/README.md#cc7--capped-operator-memory) | medium / M |
 | CC8 | Stop hook against "shall I...?" | [4](../../followups/README.md#cc8--stop-hook-no-shall-i) | medium / S |
-| CC9 | Delta re-review | [2](../../followups/README.md#cc9--delta-re-review) | medium / S after 017 |
-| CC10 | Prompt-cache TTL check | [1](../../followups/README.md#cc10--prompt-cache-ttl-check) | low to medium / S |
+| CC9 | Delta re-review | [2](../../followups/README.md#done-removed-from-this-plan) | medium / S after 017 |
+| CC10 | Prompt-cache TTL check | [1](../../followups/README.md#done-removed-from-this-plan) | low to medium / S |
 | CC11 | Don't repeat their weak spots (audit) | [6](../../followups/README.md#cc11--dont-repeat-control-centers-weak-spots) | S |
 
 Lesson from their eval work (CC5): a wiki injected into the reviewer gave no gain and leaked earlier reviews. Measure before adding context.

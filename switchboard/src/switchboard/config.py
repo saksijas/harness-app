@@ -625,6 +625,43 @@ class ExfilScanConfig(BaseModel):
 # end M4S Task 20
 
 
+# P3 Task 2: how `switchboard eval harvest` runs a repo's tests over the
+# hidden test files of a merged PR (argv; the files' repo-root paths are
+# appended to `test_runner`). `setup` runs first, offline, at each commit
+# (an offline dependency install); its failure rejects the PR as
+# `offline_install_failed`.
+class EvalHarvestConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    test_runner: list[str] = Field(min_length=1, max_length=64)
+    setup: list[list[str]] = Field(default_factory=list, max_length=10)
+    timeout_seconds: int = Field(default=600, ge=1, le=7200)
+    # P3 Task 4: each scored accept command's own limit (None: timeout_seconds)
+    accept_timeout_seconds: int | None = Field(default=None, ge=1, le=7200)
+    # end P3 Task 4
+
+    @field_validator("test_runner")
+    @classmethod
+    def _runner(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("setup")
+    @classmethod
+    def _setup(cls, v: list[list[str]]) -> list[list[str]]:
+        for argv in v:
+            if not argv or len(argv) > 64:
+                raise ValueError("each setup command is an argv of 1..64 words")
+            if any(not w or len(w) > 1000 or "\0" in w for w in argv):
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+
+# end P3 Task 2
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -666,6 +703,9 @@ class RepoConfig(BaseModel):
     # P2b Task 1: poll this repo's GitHub issues (needs `github`).
     github_issues: bool = False
     # end P2b Task 1
+    # P3 Task 2: `switchboard eval harvest` (None: the repo cannot be harvested)
+    eval_harvest: EvalHarvestConfig | None = None
+    # end P3 Task 2
 
     # P2b Task 1
     @model_validator(mode="after")
@@ -1052,6 +1092,44 @@ class Settings(BaseModel):
         return value
 
     # end M3c Task 9 fixes
+
+    # P3 Task 1: where eval results and the held-out freeze record live;
+    # None means <db dir>/evals.
+    eval_dir: Path | None = None
+
+    @field_validator("eval_dir")
+    @classmethod
+    def _eval_dir_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("eval_dir must be an absolute path")
+        return value
+
+    # end P3 Task 1
+
+    # P3 Task 3: the ports an eval instance leases (its port_range). It has
+    # its own database, so it cannot see the live daemon's leases: the two
+    # ranges must never overlap.
+    eval_port_range: tuple[int, int] = (30000, 30999)
+
+    # P3 final review: one eval attempt that runs longer than this many
+    # wall-clock minutes is recorded `infra` (a hung agent cannot hold a run).
+    eval_attempt_max_minutes: float = Field(default=120.0, gt=0)
+
+    @model_validator(mode="after")
+    def _eval_ports_apart(self) -> Self:
+        lo, hi = self.eval_port_range
+        if lo < 1024 or hi > 65535 or hi - lo + 1 < self.port_block:
+            raise ValueError(
+                "eval_port_range must lie within 1024-65535 and hold one port_block"
+            )
+        live_lo, live_hi = self.port_range
+        if lo <= live_hi and live_lo <= hi:
+            raise ValueError(
+                f"eval_port_range {lo}-{hi} overlaps port_range {live_lo}-{live_hi}"
+            )
+        return self
+
+    # end P3 Task 3
 
     @field_validator("plugin_dir")
     @classmethod

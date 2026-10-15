@@ -206,14 +206,14 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   await openPlan.click();
   await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
   const planBanner = page.getByRole("region", { name: "Linear", exact: true });
-  const bar = page.getByRole("toolbar", { name: "Plan decision" });
+  const bar = page.getByRole("group", { name: "Plan decision" });
   await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
   await checkPage(page, "plan v1", pages);
   // The plan page names the issue (the inbox gate shows the task's title).
   await expect(planBanner.getByText(`From Linear ${issue.identifier}`)).toBeVisible();
   const planLinear = await planBanner.innerText();
   await bar.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Plan decision" })).toHaveCount(0);
   await expect(page.locator("#plan-heading + p")).toContainText("Approved");
   await page.goto(taskUrl);
   await details(page); // P2e Task 4

@@ -154,7 +154,7 @@ export function WorkflowTimeline({
       {/* end M5 Task 11 */}
       {candidates.isError && <ErrorNotice error={candidates.error} onRetry={() => void candidates.refetch()} />}
       {inDetails ? (
-        <Fold title="Every step" level={4} memory="every-step" className="every-step">
+        <Fold title="Every step" level={4} memory={`every-step:${task.id}`} className="every-step">
           <Steps {...{ task, delivery, names, validations, byId, planUrl, others }} />
         </Fold>
       ) : (

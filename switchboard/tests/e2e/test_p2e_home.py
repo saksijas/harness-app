@@ -25,12 +25,15 @@ Ways this could lie, written down before the code:
    "move to top" does not put a task above the newer ones;
 7. capacity is missing from Home, or Home's counts disagree with its lists;
 8. (fix round 1) a task that needs you without an Inbox item (a watched
-   PR's failing checks) is missing from Home's Needs you.
+   PR's failing checks) is missing from Home's Needs you;
+9. (final fix) a manual task whose run finished its turn is listed twice on
+   Home, under Moving and (its "finished its turn" item) under Ready, and
+   counted twice.
 """
 
 from datetime import timedelta
 
-from tests.e2e.m4_harness import Agents, open_run, write_world_artifact
+from tests.e2e.m4_harness import Agents, World, open_run, write_world_artifact
 from tests.e2e.p2_harness import P2World
 from tests.e2e.test_p2_fixup import deliver_original
 from tests.e2e.test_p2_poller import CHECK_FAIL
@@ -238,3 +241,50 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "home")
     finally:
         w.stop()
+
+
+# P2e final fix (fail mode 9)
+def test_idle_manual_task_listed_once(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        r = w.api("POST", "/api/tasks", json={
+            "title": "Manual", "repo": "app", "mode": "code", "start": True,
+        })  # fmt: skip
+        assert r.status_code == 201, r.text
+        tid = r.json()["id"]
+        run = w.wait(
+            lambda: next(iter(w.api("GET", f"/api/tasks/{tid}").json()["runs"]), None),
+            "the manual run",
+        )
+        home = _home(w)
+        assert [t["id"] for t in home["moving"]] == [tid]
+        assert home["counts"]["moving"] == 1
+        moving = [t["title"] for t in home["moving"]]
+        w.record("running", moving=moving, counts=home["counts"])
+
+        w.call(w.manager.turn_finished, run["id"], "done")
+        w.settle()
+        w.wait(
+            lambda: w.api("GET", f"/api/runs/{run['id']}").json()["status"] == "idle",
+            "the run idle",
+        )
+        home = _home(w)
+        review = [(i["kind"], i["task_id"]) for i in home["review"]]
+        assert review == [("finished", tid)], review
+        # once: under Ready (its "finished its turn" item), not under Moving too
+        assert [t["id"] for t in home["moving"]] == []
+        assert home["counts"]["moving"] == 0
+        assert home["counts"]["ready"] == len(home["ready"]) + len(home["review"]) == 1
+        w.record(
+            "idle",
+            moving=[t["title"] for t in home["moving"]],
+            review=[(i["kind"], i["title"]) for i in home["review"]],
+            counts=home["counts"],
+        )
+        write_world_artifact(w, ARTIFACT, "idle manual")
+    finally:
+        w.stop()
+
+
+# end P2e final fix

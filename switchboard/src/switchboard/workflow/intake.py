@@ -136,9 +136,12 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
-    # P2b Task 1: "github_issue" joins the sources.
-    source: Literal["conversation", "form", "linear", "pr_watch", "github_issue"]
-    # end P2b Task 1
+    # P2b Task 1: "github_issue" joins the sources. P3 Task 3: "eval"
+    # (evals.instance.EvalSource).
+    source: Literal[
+        "conversation", "form", "linear", "pr_watch", "github_issue", "eval"
+    ]
+    # end P2b Task 1 / end P3 Task 3
     external_ref: str | None
     title: str
     request: str

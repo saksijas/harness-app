@@ -1,0 +1,183 @@
+[
+  {
+    "c0": "sha1",
+    "c1": "sha2",
+    "parent_of_c1_is_c0": true,
+    "step": "0 fixture"
+  },
+  {
+    "problems": [
+      "set: held_out: held-out split is frozen but not recorded; run switchboard eval freeze"
+    ],
+    "step": "0b frozen date passed, no record: refused"
+  },
+  {
+    "cli": [
+      0,
+      "ok: fixture-set v1, 4 tasks (1 held out), digest dig1"
+    ],
+    "digest": "dig1",
+    "held_out": "dig2",
+    "ids": [
+      "add-mul",
+      "add-mul-b",
+      "held-1",
+      "review-1"
+    ],
+    "problems": [],
+    "step": "1 a good set passes"
+  },
+  {
+    "held_out_digest_changed": false,
+    "set_digest_changed": true,
+    "step": "2 a dev task edit is fine"
+  },
+  {
+    "record": {
+      "frozen_at": "2026-01-01T00:00:00+00:00",
+      "held_out_digest": "dig2",
+      "set_name": "fixture-set"
+    },
+    "step": "3 the freeze was recorded outside the set"
+  },
+  {
+    "cli": [
+      2,
+      [
+        "error: set: held_out: the held-out tasks changed since the freeze: digest dig3 is not the recorded dig2; to accept a change: switchboard eval refreeze --reason TEXT"
+      ]
+    ],
+    "problems": [
+      "set: held_out: the held-out tasks changed since the freeze: digest dig3 is not the recorded dig2; to accept a change: switchboard eval refreeze --reason TEXT"
+    ],
+    "step": "4 edit plus recomputed digest refused"
+  },
+  {
+    "problems": [
+      "set: held_out: the held-out tasks changed since the freeze: digest dig3 is not the recorded dig2; to accept a change: switchboard eval refreeze --reason TEXT"
+    ],
+    "step": "4b rename plus recompute refused"
+  },
+  {
+    "problems": [
+      "set: held_out: split_frozen_at is 2999-01-01T00:00:00+00:00 but the split froze at 2026-01-01T00:00:00+00:00 (recorded in <tmp>/state/evals/freeze.json); to accept a change: switchboard eval refreeze --reason TEXT"
+    ],
+    "step": "5 null or later split_frozen_at refused"
+  },
+  {
+    "step": "6 held-out added, removed or moved is refused"
+  },
+  {
+    "step": "7 freeze with a stale declared digest refused"
+  },
+  {
+    "cli": [
+      0,
+      "refreeze: dig2 -> dig4"
+    ],
+    "log": [
+      {
+        "new": "dig2",
+        "old": null,
+        "reason": "initial freeze"
+      },
+      {
+        "new": "dig4",
+        "old": "dig2",
+        "reason": "fixed a typo"
+      }
+    ],
+    "step": "8 refreeze accepted and logged"
+  },
+  {
+    "err": [
+      "error: set split_frozen_at in set.yaml first: a freeze needs a date"
+    ],
+    "step": "8b refreeze with a null date refused"
+  },
+  {
+    "ok": true,
+    "step": "9 digest invariances"
+  },
+  {
+    "cli": [
+      2,
+      [
+        "error: bad-sha: start_sha: start_sha aaaaaaaaaaaa is not in repo 'fixture'"
+      ]
+    ],
+    "problems": [
+      "bad-sha: start_sha: start_sha aaaaaaaaaaaa is not in repo 'fixture'"
+    ],
+    "step": "5 a start SHA not in the repo"
+  },
+  {
+    "problems": [
+      "bad-sha: repo: repo 'nowhere' is not registered"
+    ],
+    "step": "6 an unregistered repo"
+  },
+  {
+    "cli": [
+      2,
+      [
+        "error: add-mul: overlay_escape: overlay path 'accept/leak.txt' escapes the task directory"
+      ]
+    ],
+    "problems": [
+      "add-mul: overlay_escape: overlay path 'accept/leak.txt' escapes the task directory"
+    ],
+    "step": "7 a symlink out of accept/"
+  },
+  {
+    "problems": [
+      "review-1: overlay_escape: overlay path '../../../outside.txt' escapes the task directory"
+    ],
+    "step": "8 a reference file out of the task dir"
+  },
+  {
+    "ok": true,
+    "step": "9b symlinks out of accept/ (relative, absolute, dir)"
+  },
+  {
+    "problems": [
+      "add-mul-b: overlay_escape: task.yaml escapes the task directory"
+    ],
+    "step": "9c task.yaml as a symlink out"
+  },
+  {
+    "problems": [
+      "linked: overlay_escape: task directory escapes the set"
+    ],
+    "step": "9e task directory as a symlink out"
+  },
+  {
+    "n": 4,
+    "step": "9d git failing is a problem line"
+  },
+  {
+    "cli_code": 2,
+    "problems": [
+      "bad-split: schema: start_sha: Value error, must be 40 lowercase hex characters; split: Input should be 'dev' or 'held_out'",
+      "dup-dir: schema: id 'add-mul' differs from the directory",
+      "dup-dir: duplicate_id: id 'add-mul' is also in add-mul",
+      "no-accept: schema: task: Value error, a delivery task needs `accept` and no `pr`",
+      "review-no-pr: schema: task: Value error, a review task needs `pr` and no `accept`"
+    ],
+    "step": "9 schema problems, one line each"
+  },
+  {
+    "cli": [
+      2,
+      [
+        "error: <tmp>/none: cannot read set.yaml: [Errno 2] No such file or directory: '<tmp>/none/set.yaml'"
+      ]
+    ],
+    "step": "10 no set at the path"
+  },
+  {
+    "live_db_unchanged": true,
+    "runtime_starts": 0,
+    "step": "11 nothing spent"
+  }
+]

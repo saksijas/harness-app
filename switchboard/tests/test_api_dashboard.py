@@ -222,3 +222,17 @@ def test_me_is_the_tailscale_login(env):
     assert client.get("/api/me").status_code == 403
     other = {"Tailscale-User-Login": "eve@example.com"}
     assert client.get("/api/me", headers=other).status_code == 403
+
+
+# P2e Task 8 fix round 1 (R9): the served activity marks a failed tool's row.
+def test_activity_marks_the_row_of_a_failed_tool(env):
+    client, _core, _, fake = env
+    _, run_id = start(client)
+    anyio.run(fake.open_tool, run_id, "t_ok", "Bash", {"command": "ls"})
+    anyio.run(fake.open_tool, run_id, "t_bad", "Bash", {"command": "make"})
+    anyio.run(fake.close_tool, run_id, "t_ok", False)
+    anyio.run(fake.close_tool, run_id, "t_bad", True)
+    events = client.get(f"/api/runs/{run_id}/activity", headers=H).json()["events"]
+    rows = {e["data"]["tool_id"]: e for e in events if e["kind"] == "run.tool"}
+    assert "is_error" not in rows["t_ok"]["data"]
+    assert rows["t_bad"]["data"]["is_error"] is True

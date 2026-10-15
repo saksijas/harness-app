@@ -93,7 +93,9 @@ class Recorder:
     async def message(self, run_id: str, text: str) -> None:
         self.events.append(("message", text))
 
-    async def tool_use(self, run_id: str, tool: str, tool_input: dict) -> None:
+    async def tool_use(
+        self, run_id: str, tool: str, tool_input: dict, tool_id=None
+    ) -> None:
         self.events.append(("tool", tool))
 
     async def question(self, run_id: str, kind: str, body: dict) -> dict:

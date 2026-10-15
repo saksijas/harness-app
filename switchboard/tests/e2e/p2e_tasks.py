@@ -263,3 +263,20 @@ def cool_all(core: Core) -> None:
 
 
 # end P2e Task 5
+
+
+# P2e Task 10 fix round 1
+def seed_stack_review(core: Core) -> str:
+    """A stack review that is only asked for (no snapshot yet): enough for the
+    review page to render in the route sweep. Returns its id."""
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO stack_reviews (id, repo, repo_slug, prs_json, personas_json,"
+            " draft_task_id, created_by, created_via, created_at, updated_at)"
+            " VALUES ('sr_p2e', 'app', 'octo/app', ?, '{}', NULL, 'me', 'web', ?, ?)",
+            (json.dumps([{"number": 11}, {"number": 12}]), AT, AT),
+        )
+    return "sr_p2e"
+
+
+# end P2e Task 10 fix round 1

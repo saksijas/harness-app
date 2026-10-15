@@ -537,3 +537,18 @@ test("before the operator's own copy is listed, a new orchestrator message does 
   expect(await screen.findByRole("button", { name: /Worked for 2s/ })).toBeInTheDocument();
 });
 // end repolish final fix
+
+// P2e final fix: a failed refetch kept nothing; the conversation stays with a notice above it.
+test("a failed refetch keeps the conversation on screen under an error notice with Retry", async () => {
+  let fail = false;
+  mockApi({ "GET /api/conversation": () => (fail ? json({ detail: "boom" }, 500) : json(page)) });
+  const { client } = renderPage(<Chat />);
+  expect(await screen.findByText("Two runs.")).toBeInTheDocument();
+  fail = true;
+  await act(async () => {
+    await client.refetchQueries();
+  });
+  expect(await screen.findByRole("button", { name: /Retry/ })).toBeInTheDocument();
+  expect(screen.getByText("Two runs.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Message to the orchestrator")).toBeInTheDocument();
+});

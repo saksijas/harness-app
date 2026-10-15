@@ -70,7 +70,7 @@ class Recorder:
     async def message(self, run_id, text):
         self.events.append(("message", text))
 
-    async def tool_use(self, run_id, tool, tool_input):
+    async def tool_use(self, run_id, tool, tool_input, tool_id=None):
         self.events.append(("tool", tool, tool_input))
         if self.tool_raises:
             raise self.tool_raises

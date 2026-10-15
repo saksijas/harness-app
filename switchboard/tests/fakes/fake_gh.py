@@ -85,6 +85,13 @@ P2b Task 2 (GitHub issues; the module is github_issues/api.py):
   timeout_after_post}. timeout_after_post appends the comment, then times out.
 - Still forbidden (recorded in `forbidden`): `issue close|edit`, label writes,
   PATCH/DELETE, any POST that is not the comment POST with issues_write on.
+P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
+- State key `merged_prs["<slug>"]` = [{number, title, body, author, mergeCommit:
+  {"oid"}, baseRefName, files: [{"path"}], mergedAt}]. `pr list --repo
+  <slug> --state merged` answers from it (newest mergedAt first, `--json`
+  projected, `--limit` applied) whenever the key exists. Review comments
+  come from the P2 `pr_reads` rows (`api repos/.../comments|reviews`).
+- `fail.merged_list`: "error" as M4.
 """
 
 import fcntl
@@ -788,6 +795,21 @@ def p2b_api(state: dict, argv: list[str]) -> int | None:
 # end P2b Task 2
 
 
+# P3 Task 2
+def p3_merged_list(state: dict, argv: list[str]) -> int:
+    if fail(state, "merged_list") == "error":
+        return error()
+    rows = (state.get("merged_prs") or {}).get(flag(argv, "--repo") or "", [])
+    rows = sorted(rows, key=lambda r: r.get("mergedAt") or "", reverse=True)
+    names = (flag(argv, "--json") or "number").split(",")
+    limit = int(flag(argv, "--limit") or 30)
+    print(json.dumps([{n: r.get(n) for n in names} for r in rows[:limit]]))
+    return 0
+
+
+# end P3 Task 2
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -832,6 +854,14 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == ["pr", "create"]:
             return pr_create(state, argv)
+        # P3 Task 2
+        if (
+            cmd == ["pr", "list"]
+            and "merged_prs" in state
+            and (flag(argv, "--state") or "").lower() == "merged"
+        ):
+            return p3_merged_list(state, argv)
+        # end P3 Task 2
         if cmd == ["pr", "list"]:
             return pr_list(state, argv)
         if cmd == ["pr", "view"]:

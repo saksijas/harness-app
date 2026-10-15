@@ -3,6 +3,8 @@
 // out of quota. One request (`GET /api/home`); the data stays on screen while
 // a refresh runs or fails. Needs-you cards are the Inbox's items
 // (sb/inbox.py), with its snooze, clear and keys (components/InboxList.tsx).
+// P2e final fix: the Needs you count is every row shown under it, the intake
+// rows ("From Linear") too (the same rule as Phase 2b's R26 for GitHub).
 import { useState } from "react";
 import { Link } from "react-router";
 import { useHome } from "../api/queries";
@@ -40,7 +42,7 @@ export function Home() {
   const desktop = useIsDesktop();
   const newTask = useNewTask();
   // P2b Task 10 fix round 1 (R26): the intake items waiting for the operator (Linear and GitHub) count in Needs you
-  const linearWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length;
+  const intakeWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length;
   const [showCleared, setShowCleared] = useState(false);
   const data = home.data;
   const needs = data?.needs_you ?? [];
@@ -74,9 +76,9 @@ export function Home() {
         <div className="home-sections" aria-busy={home.isFetching || undefined}>
           <section aria-label="Needs you" className="home-section">
             <h2>
-              Needs you{count(data.counts.needs_you + linearWaiting)}
+              Needs you{count(data.counts.needs_you + intakeWaiting)}
             </h2>
-            {needs.length === 0 && needsTasks.length === 0 && linearWaiting === 0 ? (
+            {needs.length === 0 && needsTasks.length === 0 && intakeWaiting === 0 ? (
               <EmptyState
                 title="Nothing needs you."
                 body={

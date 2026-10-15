@@ -125,6 +125,54 @@ describe("Tasks (P2e Task 5)", () => {
     );
   });
 
+  // P2e final fix: the moved row re-rendered and focus fell to <body>.
+  it("after a snooze moves the row, focus follows it to its new section", async () => {
+    mockMatchMedia(true);
+    let snoozed = false;
+    renderApp(<App />, {
+      route: "/tasks",
+      routes: {
+        ...shelf,
+        "POST /api/task-list/t_build/snooze": () => {
+          snoozed = true;
+          return json({ until: "2026-10-01T13:00:00+00:00" });
+        },
+        "GET /api/task-list": () =>
+          json({
+            rows: rows.map((r) =>
+              snoozed && r.task.id === "t_build"
+                ? { ...r, section: "snoozed", snoozed_until: "2026-10-01T13:00:00+00:00" }
+                : r,
+            ),
+            done_count: 1,
+          }),
+      },
+    });
+    await screen.findByText("Search filters");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Search filters" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Snooze 1 hour" }));
+    const snoozedRegion = screen.getByRole("region", { name: "Snoozed" });
+    await waitFor(() => expect(within(snoozedRegion).getByText("Search filters")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.closest('[data-task="t_build"]')).not.toBeNull();
+    });
+  });
+
+  // P2e final fix: Done from the row menu has an in-flight guard.
+  it("Done twice from the row menu inside its Undo window starts one close", async () => {
+    mockMatchMedia(true);
+    const success = vi.spyOn(toast, "success");
+    renderApp(<App />, { route: "/tasks", taskRows: rows, routes: shelf });
+    await screen.findByText("Search filters");
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Search filters" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Done" }));
+    }
+    expect(success.mock.calls.filter(([label]) => String(label).includes("done in 5 s"))).toHaveLength(1);
+    success.mockRestore();
+  });
+
   // fix round 1: a failed shelf action is said, not swallowed
   it("a failed pin, snooze or wake shows an error toast", async () => {
     mockMatchMedia(true);

@@ -11,7 +11,9 @@ export async function details(page: Page) {
   if (await sheet.isVisible()) return sheet; // open already (the page behind it is aria-hidden)
   await page.locator("main h1").waitFor();
   const button = page.getByRole("button", { name: "Details", exact: true });
-  if (!(await button.isVisible())) return page.getByRole("region", { name: "Details" });
+  const region = page.getByRole("region", { name: "Details" });
+  await button.or(region).first().waitFor(); // P2e Task 10: one of the two is on the page once it has loaded
+  if (!(await button.isVisible())) return region;
   await button.click();
   await sheet.waitFor();
   return sheet;

@@ -6,7 +6,7 @@ basenames, and cleans agent text to one bounded line. Every surface (the
 dashboard timeline, the agents panel, Telegram) takes its words from here."""
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from switchboard.activity import redact  # repolish final fix (A-m1)
@@ -191,6 +191,32 @@ def step_for(event: Event) -> Step:
                 return HIDDEN
     except Exception:  # never raises: the raw log still has the event
         return HIDDEN
+
+
+# P2e Task 8 fix round 1: a failed tool shows as `is_error` on its row.
+TOOL_RESULT = "run.runtime.tool_result"
+
+
+def mark_failed_tools(events: list[Event]) -> list[Event]:
+    """The same events, with `is_error: True` copied onto each `run.tool` row
+    whose `tool_id` a `run.runtime.tool_result` in the list reported failed.
+    Pure; a result on another page leaves its row as it was."""
+    failed = {
+        e.data.get("tool_id")
+        for e in events
+        if e.kind == TOOL_RESULT
+        and isinstance(e.data, dict)
+        and e.data.get("is_error") is True
+        and isinstance(e.data.get("tool_id"), str)
+    }
+    if not failed:
+        return events
+    return [
+        replace(e, data={**e.data, "is_error": True})
+        if e.kind == "run.tool" and e.data.get("tool_id") in failed
+        else e
+        for e in events
+    ]
 
 
 def step_dict(event: Event) -> dict | None:

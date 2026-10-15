@@ -1,0 +1,69 @@
+[
+  {
+    "crashed": [
+      "b-pass.1.crashed-1",
+      "b-pass.1.crashed-2"
+    ],
+    "infra_reason": "the attempt crashed 2 times; not run again",
+    "rows": [
+      {
+        "attempt_id": "b-pass.1",
+        "contamination": [],
+        "cost_usd": 0.0,
+        "counted": false,
+        "format": 1,
+        "outcome": "infra",
+        "task_digest": "dig1"
+      },
+      {
+        "accept": [
+          {
+            "exit_code": 0,
+            "name": "accept-1",
+            "status": "passed",
+            "timed_out": false
+          }
+        ],
+        "attempt_id": "d-late.1",
+        "contaminated": false,
+        "contamination": [],
+        "cost_complete": true,
+        "cost_usd": 0.3,
+        "counted": true,
+        "cycles_used": 0,
+        "failure_kind": null,
+        "fixups": 0,
+        "format": 1,
+        "models": [
+          "default"
+        ],
+        "operator_questions": 0,
+        "outcome": "passed",
+        "plan_revisions": 0,
+        "rebuilds": 0,
+        "restarts": 0,
+        "review_verdict": {
+          "status": "accepted",
+          "verdict": "approved"
+        },
+        "runtimes": [
+          "claude"
+        ],
+        "score": {
+          "delivery": null,
+          "lock_sha256": null,
+          "outcome": "passed",
+          "source": "bundle",
+          "warmed": false
+        },
+        "stalls": 0,
+        "stop": null,
+        "task_digest": "dig2",
+        "tokens": 1100,
+        "warmed": false,
+        "workflow_status": "delivered"
+      }
+    ],
+    "step": "crashed twice: infra, then the next attempt"
+  }
+]

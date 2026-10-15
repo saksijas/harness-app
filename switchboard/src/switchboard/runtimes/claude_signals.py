@@ -90,6 +90,9 @@ TURN_USAGE_KEYS = {
 TOKEN_FIELDS = tuple(MODEL_USAGE_KEYS)
 
 RATE_LIMIT_EVENT = "run.runtime.rate_limit"
+# P2e Task 8 fix round 1: one per tool result, {tool_id, is_error}; steps.py
+# copies a failure onto the `run.tool` row that has the same `tool_id`.
+TOOL_RESULT_EVENT = "run.runtime.tool_result"
 RATE_LIMIT_STATUSES = frozenset({"allowed", "allowed_warning", "rejected"})
 
 # ClaudeSDKClient._transport (set by connect, cleared by disconnect) ->
@@ -273,6 +276,16 @@ class ConnectionSignals:
                 for block in msg.content:
                     if isinstance(block, ToolResultBlock):
                         name = self.open_tools.pop(block.tool_use_id, "unknown")
+                        await self._guard(
+                            cb,
+                            "record_runtime_event",
+                            self.run_id,
+                            TOOL_RESULT_EVENT,
+                            {
+                                "tool_id": block.tool_use_id,
+                                "is_error": block.is_error is True,
+                            },
+                        )
                         await self._tool_state(cb, block.tool_use_id, "closed", name)
             elif isinstance(msg, ResultMessage):
                 sample = usage_sample(msg, self.segment(msg.session_id), next_seq())

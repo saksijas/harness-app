@@ -714,8 +714,9 @@ export const useTaskReport = (taskId: string) =>
   });
 // end P1 Task 10
 
-// P2 Task 4: PR watches. A watch's own events are not on the live stream, so
-// the list refreshes every 30 s and after each action.
+// P2 Task 4: PR watches. The list refreshes after each action, on every
+// `pr_watch` event on the live stream (P2e final fix, LiveEvents.keysFor), and
+// every 30 s as a fallback.
 export const prWatchKeys = { all: ["pr-watches"] as const };
 
 export const usePrWatches = () =>
@@ -738,6 +739,9 @@ export const usePrWatchAction = () => {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: prWatchKeys.all });
       void client.invalidateQueries({ queryKey: keys.tasks });
+      // P2e Task 8 fix round 1: Home's Ready and the Tasks list show the watch too
+      void client.invalidateQueries({ queryKey: keys.home });
+      void client.invalidateQueries({ queryKey: keys.taskList });
     },
   });
 };

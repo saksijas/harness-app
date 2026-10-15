@@ -83,6 +83,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return {"match": entry == expected, "rendered": entry}
 
     # end P2e Task 5
+    # P2e Task 10 fix round 1: a stack review for the route sweep
+    stack: dict[str, str] = {}
+
+    @control.post("/stack_review")
+    async def stack_review() -> dict[str, str]:
+        if not stack:
+            stack["id"] = p2e_tasks.seed_stack_review(core)
+        return stack
+
+    # end P2e Task 10 fix round 1
     app.include_router(control)
     return app
 
