@@ -40,7 +40,7 @@ The branch is `switchboard-p2c`. It merged `switchboard-p2e` (ruling X5) for the
 | --- | --- |
 | All code (Tasks 1–8) | 7,079 passed, 1 failed: `test_app`'s seeded persona list did not include the helper personas. That was a stale expectation, fixed by the controller. p2c E2E passed 5 of 5; ruff, tsc, vitest (971), every `e2e:*` and m2b were green |
 | After the final fix | the p2c, m4s, m3b and m4l E2E suites, `test_rule_of_two`, the pins, the policy tests and the Home tests were all green |
-| Before the PR | the full gate re-runs after main (with 2e and 2b) is merged in |
+| After merging 2b (#63, with the newer 2e and Phase 3) | migrations 17 then 18; ruff, the import check, tsc, and the quick set (openapi, rule of two, app, persona seed, and the p2c, m4s, m3b, m4l, p3_eval_instance, p2e_home and migration E2E) green. The full suite runs once at the end of the stack, on 5a (operator's choice) |
 
 ## What the reviews found
 
@@ -96,4 +96,5 @@ The PR description lists every ruling with its cost if wrong. These are the ones
 - **Deferred minors:** collected as roadmap item 027.
 - **Merge notes:**
   - **5a:** exclude Scout in `_helper_allowed`, and order the presets Planner, Builder, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Scout.
-  - **Phase 3:** turn helpers off in eval runs.
+  - **Phase 3:** done at the 2b merge: `eval_config` turns `helpers.enabled` off (`# P2c x P3`), pinned in `p3_eval_instance`.
+  - **2b:** done at the 2b merge: `brief_github_issue_untrusted` added to the planner, builder and reviewer `ROLE_INPUTS` (the R14 guard needed it); `m4s_rule_of_two` regenerated.

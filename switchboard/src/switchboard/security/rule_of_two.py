@@ -156,6 +156,12 @@ for _role in ("planner", "builder", "reviewer", "stack_reviewer"):
 for _role in ("planner", "builder", "reviewer"):
     ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "brief_helper_untrusted")
 # end P2c Task 5
+# P2c x P2b: a GitHub issue delivery's brief (the issue's author and
+# commenters wrote it) reaches every delivery role under its own label; the
+# R14 guard test requires every BRIEF_LABELS label here.
+for _role in ("planner", "builder", "reviewer"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "brief_github_issue_untrusted")
+# end P2c x P2b
 # P2c final fix (Ruling R14): labels that reach a role nested inside another
 # fence or as a tool result. `pr_review_untrusted` (P2a PR-watch comments) and
 # `helper_brief_untrusted` (an implement proposal's quoted brief) sit inside

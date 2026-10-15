@@ -187,6 +187,10 @@ def eval_config(
         # GitHub issues, globally or per repo.
         github_issues={**data["github_issues"], "enabled": False},
         # end P2b x P3
+        # P2c x P3: no helper agents in an eval run, so results stay
+        # deterministic (the measured worker works alone).
+        helpers={**data["helpers"], "enabled": False},
+        # end P2c x P3
     )
     if budget is not None:
         data["budget"] = budget.model_dump()

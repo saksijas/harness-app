@@ -214,7 +214,15 @@ BINDING = {
 }
 PACKET = {"ref": "vd_0123456789ab/p1", "severity": "Critical", "file": "a.py"}
 # P2c Task 5 fix round 1: helper (an `implement` proposal's delivery)
-SOURCES_SEEN = ("conversation", "linear", "pr_watch", "helper", "someday_new_source")
+# P2c x P2b: github_issue (a GitHub issue delivery)
+SOURCES_SEEN = (
+    "conversation",
+    "linear",
+    "pr_watch",
+    "github_issue",
+    "helper",
+    "someday_new_source",
+)
 
 
 def _labels(*composed: Any) -> set[str]:
@@ -234,6 +242,8 @@ def _role_labels() -> dict[str, set[str]]:
     for src in SOURCES_SEEN:
         brief = {"brief_md": "B", "brief_source": src}
         title = "Linear issue ENG-1" if src == "linear" else "T"
+        if src == "github_issue":  # P2c x P2b: Switchboard's own title
+            title = "GitHub issue"
         out["planner"] |= _labels(
             p.plan_prompt(
                 title=title, repo="app", task_id="t_1", step_id="st_p",
