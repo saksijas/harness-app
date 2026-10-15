@@ -541,7 +541,10 @@ class ToolLog:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
-    async def tool_use(self, run_id: str, tool: str, tool_input: dict) -> None:
+    # P5a x P3: 2e's `tool_id` (RunCallbacks.tool_use) passes through.
+    async def tool_use(
+        self, run_id: str, tool: str, tool_input: dict, tool_id: str | None = None
+    ) -> None:
         line = json.dumps(
             {"run_id": run_id, "tool": tool, "input": tool_input},
             sort_keys=True,
@@ -550,7 +553,8 @@ class ToolLog:
         )
         with open(self._path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
-        await self._inner.tool_use(run_id, tool, tool_input)
+        await self._inner.tool_use(run_id, tool, tool_input, tool_id=tool_id)
+    # end P5a x P3
 
 
 def validation_of(task: Task) -> ValidationConfig:
