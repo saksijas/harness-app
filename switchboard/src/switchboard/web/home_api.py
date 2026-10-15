@@ -237,6 +237,11 @@ class _Board:
         return [r for r in self.rows if r.section == name]
 
 
+def _manual(task: TaskOut) -> bool:
+    """A task with no workflow: its run's turn ending waits on the operator."""
+    return task.stage is not None and task.stage.kind == "manual"
+
+
 def _task_or_404(core: Core, task_id: str) -> None:
     row = core.conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
@@ -286,7 +291,21 @@ def home_router(core: Core) -> APIRouter:
             and r.task.stage.reason in READY
         ]
         ready_ids = {r.task.id for r in ready}
-        moving = [r.task for r in board.section("moving") if r.task.id not in ready_ids]
+        # P2e final fix: a manual task whose run finished its turn is listed
+        # once, under Ready (its "finished" item), not under Moving as well. A
+        # workflow task keeps moving (the engine starts its next step).
+        finished = {
+            i.task_id
+            for i in items
+            if i.kind == "finished" and i.section != "needs_you" and i.task_id
+        }
+        moving = [
+            r.task
+            for r in board.section("moving")
+            if r.task.id not in ready_ids
+            and not (r.task.id in finished and _manual(r.task))
+        ]
+        # end P2e final fix
         needs = [i for i in items if i.section == "needs_you"]
         # fix round 1: a task that needs you with no Inbox item of its own
         # (a PR whose checks fail) is on Home too, and counted.

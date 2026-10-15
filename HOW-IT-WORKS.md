@@ -423,7 +423,7 @@ The dashboard is about **tasks**. It works on a phone first, follows your device
 - **Tasks** lists every task with its pill and its one next step. You can snooze a task (swipe on a phone, the menu on a desktop) or mark it done; both have an Undo.
 
   ![Tasks on a phone](switchboard/web-ui/e2e/screens/p2e-t10-tasks-phone.png)
-- **A task page** shows the pipeline, *Plan, Build, Check, Review, PR*, with the current stage marked, one sentence saying what is happening, and one action. A decision (approve the plan, retry) sits in a bar above the tab bar on a phone. A PR is a single row: its state, number, checks and open comments. Runs, plans and PR watches are drill-downs inside the task. **Details** (ids, branch, accounts, every step) is a column on a desktop and a sheet from the header on a phone.
+- **A task page** shows the pipeline, *Plan, Build, Check, Review, PR*, with the current stage marked, one sentence saying what is happening, and one action. On a phone, the plan approval sits in a bar above the tab bar; other actions stay in the header. A PR is a single row: its state, number, checks and open comments. Runs, plans and PR watches are drill-downs inside the task. **Details** (ids, branch, accounts, every step) is a column on a desktop and a sheet from the header on a phone.
 
   ![A task waiting at the plan gate](switchboard/web-ui/e2e/screens/p2e-t10-task-plan-gate-phone.png)
   ![A task whose PR is open](switchboard/web-ui/e2e/screens/p2e-t10-task-pr-open-desktop.png)

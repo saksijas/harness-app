@@ -8,7 +8,7 @@
 // 5. the header's one action is missing, doubled, or an open_pr action links a bad URL;
 // 6. a folded stage card still shows its body, or the open one hides it from the a11y tree;
 // 7. Details is a side column on a phone or a sheet on a desktop;
-// 8. the sticky bar is not a toolbar with a name.
+// 8. the sticky bar is not a named group.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -184,13 +184,13 @@ describe("DetailsPanel", () => {
   });
 });
 
-test("StickyActionBar is a named toolbar", () => {
+test("StickyActionBar is a named group", () => {
   render(
     <StickyActionBar label="Plan decision">
       <button type="button">Approve plan</button>
     </StickyActionBar>,
   );
-  expect(within(screen.getByRole("toolbar", { name: "Plan decision" })).getByRole("button")).toHaveTextContent("Approve plan");
+  expect(within(screen.getByRole("group", { name: "Plan decision" })).getByRole("button")).toHaveTextContent("Approve plan");
 });
 
 describe("Stop watching is deferred (P2e Task 10 fix round 2, R11)", () => {
@@ -218,5 +218,34 @@ describe("Stop watching is deferred (P2e Task 10 fix round 2, R11)", () => {
     expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(0);
     unmount();
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/stop"))).toHaveLength(1));
+  });
+
+  // P2e final fix: an unmount flushed every pending Undo app-wide.
+  test("two stops inside 5 s: the first row unmounting sends its own stop only; the second stays undoable", async () => {
+    const W2 = { ...W, id: "pw_2", number: 9 };
+    const calls = mockApi({
+      "POST /api/pr-watches/pw_1/stop": () => json({ ...W, state: "stopped" }),
+      "POST /api/pr-watches/pw_2/stop": () => json({ ...W2, state: "stopped" }),
+    });
+    const undos: Array<() => void> = [];
+    vi.spyOn(toast, "success").mockImplementation((_label, opts) => {
+      const action = (opts as { action?: { onClick: () => void } } | undefined)?.action;
+      if (action) undos.push(action.onClick);
+      return "t";
+    });
+    vi.spyOn(toast, "dismiss").mockImplementation(() => "t");
+    const first = renderPage(<PrRow number={7} url={W.url} watch={W} />);
+    renderPage(<PrRow number={9} url={W2.url} watch={W2} />);
+    await userEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#7" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop watching octo/app#9" }));
+    expect(undos).toHaveLength(2);
+    first.unmount();
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/pw_1/stop"))).toHaveLength(1));
+    expect(calls.filter((c) => c.path.endsWith("/pw_2/stop"))).toHaveLength(0);
+    // the second is still waiting: Undo cancels it and nothing is ever sent
+    undos[1]!();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.filter((c) => c.path.endsWith("/pw_2/stop"))).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Stop watching octo/app#9" })).toBeEnabled();
   });
 });

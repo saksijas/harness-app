@@ -32,10 +32,23 @@ export function resolveTheme(choice: ThemeChoice = readThemeChoice()): ResolvedT
   return choice;
 }
 
+// P2e final fix: the browser bar (theme-color) follows the choice too. index.html
+// has one meta per scheme; a forced theme gives both metas its colour, system
+// gives each its own back. The inline script in index.html does the same.
+export const THEME_COLOR: Record<ResolvedTheme, string> = { light: "#f4f8fb", dark: "#0b0b0d" };
+
+function applyThemeColor(choice: ThemeChoice): void {
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const own: ResolvedTheme = (meta.getAttribute("media") ?? "").includes("light") ? "light" : "dark";
+    meta.content = THEME_COLOR[choice === "system" ? own : choice];
+  }
+}
+
 export function applyTheme(choice: ThemeChoice = readThemeChoice()): void {
   const root = document.documentElement;
   if (choice === "system") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", choice);
+  applyThemeColor(choice);
 }
 
 export function setThemeChoice(choice: ThemeChoice): void {

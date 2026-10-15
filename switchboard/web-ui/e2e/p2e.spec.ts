@@ -157,7 +157,7 @@ test("ConfirmDialog: focus stays inside, Escape closes without acting", async ({
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
   // nothing was cancelled: the plan bar is still there
-  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Plan decision" })).toBeVisible();
 });
 
 // P2e Task 2 fix round 1: Done happens unless Undo is tapped, even if the page goes away.
@@ -314,12 +314,12 @@ test("the plan gate: buttons in the card on a desktop, a bar above the tab bar o
   const plan = page.getByTestId("stage-plan");
   await expect(plan.getByText("A CSV per invoice")).toBeVisible();
   if (info.project.name === "phone") {
-    const bar = page.getByRole("toolbar", { name: "Plan decision" });
+    const bar = page.getByRole("group", { name: "Plan decision" });
     await expect(bar.getByRole("button", { name: "Approve plan" })).toBeVisible();
     await expect(plan.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
     for (const path of [`/app/tasks/${ids.plan_gate}`, `/app/tasks/${seeded.gate}/plan`]) {
       await page.goto(path);
-      const toolbar = page.getByRole("toolbar", { name: "Plan decision" });
+      const toolbar = page.getByRole("group", { name: "Plan decision" });
       await expect(toolbar).toBeVisible();
       expect(await onFirstScreen(page, await toolbar.boundingBox()), `${path}: the bar is under the tab bar`).toBe(true);
       // the button is what a tap there hits (nothing covers it)
@@ -331,7 +331,7 @@ test("the plan gate: buttons in the card on a desktop, a bar above the tab bar o
     }
   } else {
     await expect(plan.getByRole("button", { name: "Approve plan" })).toBeVisible();
-    await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+    await expect(page.getByTestId("sticky-bar")).toHaveCount(0); // P2e final fix: the card is a "Plan decision" group too
   }
   await page.goto(`/app/tasks/${ids.plan_gate}`);
   await checkPage(page, "plan gate");
@@ -460,7 +460,10 @@ test("home answers the four questions", async ({ page, request }, info) => {
         moving_order: await movingOrder(request, ids),
         ready: await worldRows(ready, ids),
         ready_pr: (await readyRow.getByTestId("pr-row").innerText()).replace(/\s+/g, " ").trim(),
-        capacity: (await capacity.locator("li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
+        // P2e final fix: a cooling account says so; its end is the clock's, so the artifact holds "<time>"
+        capacity: (await capacity.locator("li").allInnerTexts()).map((t) =>
+          t.replace(/\s+/g, " ").trim().replace(/cooling until [^·]*·/, "cooling until <time> ·"),
+        ),
       });
     }
   }

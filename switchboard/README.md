@@ -1024,19 +1024,31 @@ vocabulary: Needs you, Working, Waiting, Stuck, Failed, Done and Cancelled (plus
 Nothing puts a raw id in primary text; ids live under **Details**.
 
 - **Home** (`/app/`): four answers, top to bottom. *Needs you* (approvals, questions, failures,
-  stuck runs, issues From Linear), *Moving* (tasks being worked on), *Ready to review* (deliveries,
-  finished runs, stack reviews) and a capacity strip showing how much each account has left. The
-  tab badge counts *Needs you*. It reads `GET /api/home` and `GET /api/inbox/items`, and only
-  links and opens; a row's primary button opens the page where you answer.
+  stuck runs, a PR whose checks fail, issues From Linear; its count is every row listed under it),
+  *Moving* (tasks being worked on), *Ready* (PRs being watched, deliveries, finished runs, stack
+  reviews; a task is listed once, under Moving or under Ready) and a capacity strip: how much each
+  account has left, and its state in a word when it cannot take work ("cooling until 11:00 PM",
+  "needs login"), those accounts first. The tab badge counts *Needs you*. It reads `GET /api/home`
+  and `GET /api/inbox/items`, and only links and opens; a row's primary button opens the page
+  where you answer. It refreshes live, a PR watch's checks and comments too.
   - **Snooze** an item for an hour, until this evening or until tomorrow morning (a snooze lasts
     at most 7 days and ends early when the item has new activity). **Clear** removes a delivery, a
     stack review, a finished run or a paused run (a question or a failure cannot be cleared; a
     clear also ends on new activity). Both show a toast with **Undo**.
-  - By touch, swipe a row right to open it and left to open its menu. By keyboard, `j` and `k`
-    select, `Enter` opens, `e` clears, `h` snoozes and `u` undoes.
-- **Tasks** (`/app/tasks`): every task by view (*Needs you*, *Moving*, *Up next*, *Done*,
-  *Drafts*), with its status pill and one next step. The queue (*Up next*) reorders by drag handle
-  on a laptop, long-press on a phone, or a row menu. Filter with `/`.
+  - By touch, swipe a row right to open it and left to snooze it for an hour. By keyboard, `j`
+    and `k` select, `Enter` opens, `e` clears, `h` snoozes for an hour and `u` undoes.
+- **Tasks** (`/app/tasks`): every task in one section, with its status pill and one next step:
+  *Needs you*, *Moving* (with *Up next*, the queue, inside it; folded on a phone), *Snoozed* and
+  *Done* (the newest 50, with the full count). A task leaves for *Done* only by **Done** or
+  Cancel, or when its PR merges or closes. The queue reorders by drag handle on a laptop,
+  long-press on a phone, or its row menu. Filter with `/`, by repository, or *Watching PRs* (the
+  PR watches, each with **Stop**).
+  - A row's **⋯** menu: **Pin** (pinned tasks come first) or Unpin, **Move to top**, **Snooze**
+    for an hour, until this evening or until tomorrow, and **Done**; a snoozed task offers
+    **Wake**. Snooze, pin and top are kept on the server, so every device sees them.
+  - **Done** waits out a 5-second **Undo** before it closes the task (leaving the page sends it
+    at once); a delivery already closed when its PR opened moves to *Done* at once, with Undo.
+  - By touch, swipe a row right to open it and left to snooze it for an hour.
 - **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard messages alike;
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a
@@ -1071,15 +1083,19 @@ Nothing puts a raw id in primary text; ids live under **Details**.
   naming the question until you dismiss it.
 - **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each, the newest
   run's activity, and its status history.
-- **Settings** (`/app/settings`) is six pages: a grouped list on a phone, a sub-nav on a laptop.
-  - *General*: who you are signed in as (via Tailscale) and the build version.
-  - *Connections*: GitHub and Linear.
+- **Settings** (`/app/settings`) is six pages, General, Repositories, Agents, Accounts,
+  Connections and Advanced: a grouped list on a phone, a sub-nav on a laptop.
+  - *General*: who you are signed in as (via Tailscale), the build version and **Appearance**
+    (System, Light or Dark, kept on this device).
   - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
     sees, or a typed `owner/name`), follows the clone, and shows the root `chattr +i` lines when
     the server needs them; each repo's delivery settings.
-  - *Agents & personas*: the accounts (health in plain words, a capacity bar per usage window ("58% left", a pace word, when it resets), the fix line and **Check now**; a press within 30 seconds of the
-    last probe answers from it; enable, disable and login stay on the CLI), and list, create,
-    edit, archive and restore personas (see [Personas](#personas-modes-and-repo-native-setup)).
+  - *Agents*: list, create, edit, archive and restore personas (see
+    [Personas](#personas-modes-and-repo-native-setup)).
+  - *Accounts* (Settings › Accounts, `/app/settings/accounts`): each account's health in plain
+    words, a capacity bar per usage window ("58% left", a pace word, when it resets), its state
+    when it cannot take work, the fix line and **Check now** (a press within 30 seconds of the
+    last probe answers from it; enable, disable and login stay on the CLI).
   - *Repositories* also holds the permission presets: a **preset** per repository over the grants below it: *Ask me first* (no
     standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
     and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
@@ -1087,23 +1103,26 @@ Nothing puts a raw id in primary text; ids live under **Details**.
     all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
     disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
     per-role grant editor.
+  - *Connections*: GitHub and Linear.
   - *Advanced*: the workflow engine settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
 - **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
-  a task or a PR, or to run an action such as starting a task. It never stops, pauses or
-  grants anything. `?` opens the keyboard map; both read one registry, so the map always lists
-  the keys that work.
+  a task or a PR, or to run an action: start a task or a delivery, **stop watching** a PR (with
+  the same 5-second Undo as the PR row; the stop is sent when it ends) and **approve a plan**
+  (it asks first, inside the palette, with Cancel selected, so Enter twice approves nothing). It
+  never pauses or stops a run and never grants a permission. `?` opens the keyboard map; both
+  read one registry, so the map always lists the keys that work.
 - **Failure questions** offer "Retry on another account" after a rate limit or a login
   failure: the button opens one button per account that can take the run.
 - **Deliveries** (M4): the delivery timeline on the task page, the plan page
   (`/app/tasks/<id>/plan`: approve, request changes, edit), delivery cards in the
-  chat and Home's *Ready to review* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
+  chat and Home's *Ready* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
   repo's delivery settings under Settings (see [Deliveries](#deliveries-m4)).
 - **Linear** (M4L): the Linear card under Settings, *From Linear* in Home's *Needs
   you* (Start), the Linear badge, banners and write-back rows on a Linear task's page
   and plan page, and New task's From Linear (see [Linear intake](#linear-intake-m4l)).
 - **Stack reviews** (M4b): New task's **Review stack** mode (the PR-link request), the
   review page (`/app/stack-reviews/<id>`: per-PR and whole-stack findings, freshness,
-  Check now, Rerun, Export, History), completed reviews under *Ready to review*, and
+  Check now, Rerun, Export, History), completed reviews under Home's *Ready*, and
   "Open stack review" on a stack task's page (see [Stack review](#stack-review-m4b)).
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
   service worker caches the app shell only and never answers `/api` requests. There is

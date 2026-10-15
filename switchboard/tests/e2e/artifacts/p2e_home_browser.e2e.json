@@ -2,7 +2,7 @@
   "desktop": [
     {
       "capacity": [
-        "claude-a 54% left"
+        "claude-a cooling until <time> \u00b7 54% left"
       ],
       "moving_order": [
         "capacity_blocked",
@@ -34,7 +34,7 @@
   "phone": [
     {
       "capacity": [
-        "claude-a 54% left"
+        "claude-a cooling until <time> \u00b7 54% left"
       ],
       "moving_order": [
         "capacity_blocked",

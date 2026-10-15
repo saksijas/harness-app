@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyTheme, readThemeChoice, resolveTheme, setThemeChoice } from "./theme";
+import { THEME_COLOR, applyTheme, readThemeChoice, resolveTheme, setThemeChoice } from "./theme";
 
 afterEach(() => {
   localStorage.clear();
@@ -34,6 +34,20 @@ describe("theme choice", () => {
     setThemeChoice("system");
     expect(readThemeChoice()).toBe("system");
   });
+  // P2e final fix: the browser bar kept the system colour after a forced choice.
+  it("theme-color follows the choice; system gives each scheme its own colour back", () => {
+    document.head.innerHTML =
+      '<meta name="theme-color" content="#f4f8fb" media="(prefers-color-scheme: light)">' +
+      '<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">';
+    const colours = () => [...document.querySelectorAll("meta[name=theme-color]")].map((m) => m.getAttribute("content"));
+    setThemeChoice("light");
+    expect(colours()).toEqual([THEME_COLOR.light, THEME_COLOR.light]);
+    setThemeChoice("dark");
+    expect(colours()).toEqual([THEME_COLOR.dark, THEME_COLOR.dark]);
+    setThemeChoice("system");
+    expect(colours()).toEqual([THEME_COLOR.light, THEME_COLOR.dark]);
+    document.head.innerHTML = "";
+  });
   it("system resolves through prefers-color-scheme (dark when unknown)", () => {
     applyTheme("system");
     expect(resolveTheme("system")).toBe("dark");
@@ -46,6 +60,11 @@ describe("index.html", () => {
     const inline = html.indexOf("sb.theme");
     expect(inline).toBeGreaterThan(-1);
     expect(inline).toBeLessThan(html.indexOf('type="module"'));
+  });
+  it("the inline script uses theme.ts's colours", () => {
+    expect(html).toContain(THEME_COLOR.light);
+    expect(html).toContain(THEME_COLOR.dark);
+    expect(html).toMatch(/meta\[name="theme-color"\]/);
   });
   it("has a theme-color for each scheme", () => {
     expect(html).toMatch(/name="theme-color"[^>]*media="\(prefers-color-scheme: light\)"/);

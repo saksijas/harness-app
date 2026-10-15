@@ -930,7 +930,7 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **Task page:** the PR row on the task page lacks the watch's last error; no overflow menu on the phone action bar; Cancel in the phone sheet is untested; `Sheet` reuses the `.new-sheet` class.
 - **Status:** an idle manual run reads "Ready to review" where its row says "Waiting"; `StatusPill` duplicates `StatusRing` markup; `CrewRow` resolves the status twice; stage and next action are computed per task with unbatched queries (add a 200-task timing check, index `pr_watches(task_id)`).
 - **Touch targets:** several component rules force 44 px on every pointer (styles.css), so the desktop is denser than it could be; the tap check covers only button, input, select and textarea.
-- **Undo and flush:** a hidden-tab flush does not await the refresh before resetting; an in-app unmount flush failure only logs.
+- **Undo and flush:** a hidden-tab flush does not await the refresh before resetting. `closeTaskPath` is pinned by its path string only, not against the schema's operation.
 - **Settings:** the "Same as all" check is order-sensitive. Telegram's line cannot say whether Telegram is set up, because no endpoint reports it.
 - **Stack reviews:** snapshots are still read per stack task.
 - **Decisions dock (Task 6):** the decision card's `via` (how it reached the dock) is not shown or tested; Chat's dock has no "run is gone" state when the run behind a decision no longer exists.
@@ -940,6 +940,12 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **Capacity strip (Task 7):** `CapacityStrip` has no test for its stale and no-usage lines.
 - **Command palette:** the `" "` nudge filters for one render.
 - **Test world:** `p2e_tasks.py` puts every account on cooldown for the server's life; a pinned `SWITCHBOARD_E2E_P2E_PORT` keeps a stale seed.
+- **Status priority (Task 3):** no test pins that a pending question outranks capacity (a task waiting on you and on an account must read "Needs you").
+- **rp spec:** the desktop tap-target check exempts every `a`; the tab-bar check was loosened when it was split by project (phone and desktop).
+- **Flaky test:** `NewTaskSheet.test.tsx` has a `waitFor` that flaked once (Task 4).
+- **Delivered tasks:** with PR watches off, a delivered task has no "PR ready" row on Home (the Ready row needs an open watch).
+- **Activity (Task 8):** a Codex tool result `declined` is not counted as an error; every `run.tool` event refetches the overview, the task views, Home and the Tasks list (refetch load on a chatty run).
+- **Up next:** `QueueList`'s row menu is still a `<details>`, not a real menu.
 
 ---
 

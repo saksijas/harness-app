@@ -3,11 +3,11 @@
 // Re-watch, Stop (with Undo) and Open on GitHub. It replaces the CLI-style
 // watch line. The URL is the PR receipt's or the watch's raw URL, so it is a
 // link only when it is an absolute https URL (PrLink's rule).
-import { useEffect, useRef, useState } from "react"; // P2e Task 10 fix round 2
+import { useRef, useState } from "react"; // P2e Task 10 fix round 2
 import { useQueryClient } from "@tanstack/react-query";
 import { prWatchKeys, keys, usePrWatchAction } from "../api/queries";
 import { stopWatchWithUndo } from "../lib/stopWatch";
-import { flushPendingUndo } from "../lib/undo";
+import { useUndoScope } from "../lib/undo";
 import type { Tone } from "../lib/status";
 import { NamedIcon, type IconName } from "./icons";
 import { ErrorNotice } from "./Notice";
@@ -98,7 +98,7 @@ export function PrRow({
   const client = useQueryClient();
   const [stopping, setStopping] = useState(false);
   const stoppingNow = useRef(false);
-  useEffect(() => () => flushPendingUndo(), []);
+  const own = useUndoScope(); // P2e final fix: unmounting sends this row's stop only
   const state = prStateOf({ draft, watch });
   const name = `${slug ?? watch?.slug ?? "PR"}#${number}`;
   const live = watch && watch.state !== "stopped";
@@ -142,7 +142,7 @@ export function PrRow({
               if (stoppingNow.current) return;
               stoppingNow.current = true;
               setStopping(true);
-              stopWatchWithUndo({
+              own(stopWatchWithUndo({
                 name,
                 id: watch.id,
                 send: () => act.mutateAsync({ id: watch.id, verb: "stop" }),
@@ -154,7 +154,7 @@ export function PrRow({
                   stoppingNow.current = false;
                   setStopping(false);
                 },
-              });
+              }));
             }}
           >
             Stop
