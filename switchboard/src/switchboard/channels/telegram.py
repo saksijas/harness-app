@@ -34,7 +34,7 @@ from switchboard.core import (
     approvals,  # chat approvals
     grants,  # yolo mode
 )
-from switchboard.core.models import Message, Question
+from switchboard.core.models import Message, Question, agent_title  # P2b Final
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
@@ -934,5 +934,5 @@ class TelegramChannel:
                 task = self.core.get_task(run.task_id)
                 link = question_link(self.base_url, q.id)
             # end M4 Task 9
-            lines.append(f"• {q.kind} — {task.title}: {link}")
+            lines.append(f"• {q.kind} — {agent_title(task)}: {link}")
         return "\n".join(lines)

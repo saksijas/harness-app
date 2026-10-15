@@ -34,6 +34,12 @@ SLUG = "o/r"
         ("closes https://github.com/o/r/issues/12", ["o/r#12"]),
         ("closes #7.", ["o/r#7"]),
         ("(fixes #7)", ["o/r#7"]),
+        # P2b Final: a colon with no space still closes on GitHub
+        ("Fixes:#7", ["o/r#7"]),
+        ("closes:o/r#7", ["o/r#7"]),
+        ("RESOLVED:GH-7", ["o/r#7"]),
+        ("Fixes:  #7", ["o/r#7"]),
+        ("fix:https://github.com/x/y/issues/9", ["x/y#9"]),
     ],
 )
 def test_caught(text, expected):

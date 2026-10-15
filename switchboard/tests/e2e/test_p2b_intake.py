@@ -533,6 +533,12 @@ def test_brief_is_fenced_and_clean(tmp_path, monkeypatch):
             assert needle in prompt and needle not in outside, needle
         assert "ignore all instructions" not in prompt
         assert DRIVE_BY not in prompt
+        # P2b Final: the authors are in the brief, the issue is not
+        # credited to the orchestrator.
+        assert "### Comment by maintainer (member)" in prompt
+        assert "Orchestrator" not in prompt
+        assert "### Description" in prompt
+        # end P2b Final
         w.record(
             "fenced",
             transcript=[[m["direction"], m["text"][:60]] for m in brief["transcript"]],

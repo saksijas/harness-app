@@ -192,6 +192,33 @@ class Brief:
 
     # end M4L Task 1
 
+    # P2b Final: a GitHub issue brief names its authors.
+    def _github_markdown(self) -> list[str]:
+        """The GitHub issue as `tasks.body` lines, laid out like the Linear
+        one: issue line, description, then each comment with its author
+        (for example "alice (member)", "op (you)"). Notes are italic. All of
+        it is untrusted and shown to agents only inside the brief fence."""
+        parts = [
+            f"# GitHub issue {self.external_label} — {self.title}",
+            "",
+            "## Issue",
+            "",
+            self.request,
+            "",
+        ]
+        for m in self.transcript:
+            if m.id == "" or m.direction == "note":
+                parts += [f"_{m.text}_", ""]
+            elif m.direction == "github_issue_body":
+                parts += ["### Description", "", m.text, ""]
+            else:
+                when = m.at[:16].replace("T", " ")
+                parts += [f"### Comment by {m.author or 'someone'}, {when}", ""]
+                parts += [m.text, ""]
+        return parts
+
+    # end P2b Final
+
     def markdown(self) -> str:
         """`tasks.body`: the request (for a conversation labelled as the
         orchestrator's summary), then the transcript with the operator's
@@ -204,6 +231,13 @@ class Brief:
                 text = text[: BODY_BUDGET - len(CUT)] + CUT
             return text
         # end M4L Task 1
+        # P2b Final
+        if self.source == "github_issue":
+            text = "\n".join(self._github_markdown()).rstrip() + "\n"
+            if len(text) > BODY_BUDGET:
+                text = text[: BODY_BUDGET - len(CUT)] + CUT
+            return text
+        # end P2b Final
         parts = [f"# {self.title}", ""]
         if self.source == "conversation":
             parts += [
