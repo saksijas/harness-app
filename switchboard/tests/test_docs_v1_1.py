@@ -1,7 +1,8 @@
-"""v1.1.0: the docs say what the code on main does (schema, hooks, live
-checklists, versions, CLI). Each check reads the code or the deploy guide, so
-it fails again the next time the docs drift."""
+"""v1.1.0 (PRs #30 to #62): the docs say what the code on main does (schema,
+hooks, live checklists, versions, CLI). Each check reads the code or the deploy
+guide, so it fails again the next time the docs drift."""
 
+import contextlib
 import json
 import re
 import tomllib
@@ -16,6 +17,9 @@ DOCS = REPO / "docs" / "superpowers"
 DEPLOY = ROOT / "deploy" / "README.md"
 ROADMAP = DOCS / "specs" / "2026-10-01-switchboard-roadmap.md"
 LATEST = migrations.LATEST_VERSION
+V1_0_SCHEMA = 10  # what a v1.0.0 build knows (its SchemaTooNew text)
+# Every PR merged to main since v1.0.0 (#29). #52 never reached main.
+V1_1_PRS = [n for n in range(30, 63) if n != 52]
 DASH = "\u2013"  # HOW-IT-WORKS writes the ranges with an en dash
 
 
@@ -42,15 +46,18 @@ def test_deploy_guide_has_the_v1_1_upgrade_note():
     assert text.index("### Upgrading to M5") < text.index("### Upgrading to v1.1")
     section = " ".join(_section(text, "### Upgrading to v1.1").split())
     for needle in (
-        f"migration {LATEST}",
+        f"migrations 11 to {LATEST}",
         "permission_grants",
+        "sudoers",
+        "sb-netns-exec",
+        "isolation",
         "yolo",
         "corepack enable",
         "switchboard backup",
         "orchestrator account",
         "WARN yolo <alias>",
         "WARN grant <id>",
-        f"schema version {LATEST}; this build knows up to {LATEST - 1}",
+        f"schema version {LATEST}; this build knows up to {V1_0_SCHEMA}",
         "Rollback",
     ):
         assert needle in section, needle
@@ -122,7 +129,7 @@ def test_versions_agree():
 def test_changelog_covers_every_pr_since_1_0_0():
     changelog = (REPO / "CHANGELOG.md").read_text()
     section = changelog[changelog.index("## [1.1.0]") : changelog.index("## [1.0.0]")]
-    for n in range(30, 46):
+    for n in V1_1_PRS:
         assert re.search(rf"pull/{n}\b", section), n
     assert "upgrading-to-v11" in section
     assert f"schema {LATEST}" in section
@@ -137,8 +144,21 @@ def test_no_npm_build_commands_in_docs():
     assert "pnpm run e2e:m4l" in " ".join((ROOT / "README.md").read_text().split())
 
 
-def test_cli_reference_lists_grants():
+def _top_level_commands(capsys) -> list[str]:
+    from switchboard import cli
+
+    with contextlib.suppress(SystemExit):
+        cli.main(["--help"])
+    usage = capsys.readouterr().out
+    names = re.search(r"\{([a-z,-]+)\}", usage)
+    assert names, usage
+    return names.group(1).split(",")
+
+
+def test_cli_reference_lists_every_command(capsys):
     cli = _section((ROOT / "README.md").read_text(), "## Command line")
+    for name in _top_level_commands(capsys):
+        assert f"switchboard {name}" in cli, name
     for sub in ("list", "add", "revoke"):
         assert f"switchboard grants {sub}" in cli, sub
     for flag in ("--repo", "--roles", "--kinds", "--minutes", "--reason"):
@@ -147,7 +167,9 @@ def test_cli_reference_lists_grants():
 
 def test_plans_index_names_migration_11():
     text = (DOCS / "plans" / "README.md").read_text()
-    assert f"yolo mode {LATEST}" in text
+    assert "yolo mode 11" in text
+    sentence = re.search(r"Migrations: [^;]*;", text)
+    assert sentence and re.search(rf"\b{LATEST}\b", sentence.group(0)), sentence
     assert "followups/README.md" in text
     followups = (DOCS / "plans" / "followups" / "README.md").read_text()
     assert "go into the chat UI PR" not in followups
