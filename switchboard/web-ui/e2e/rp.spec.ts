@@ -227,14 +227,21 @@ test("repolish shell and run story", async ({ page, request }, info) => {
                 .some((a) => (a.playState === "running" || a.pending) && a.effect?.getTiming().iterations !== Infinity) ||
               el.getAnimations({ subtree: true }).some((a) => a.playState !== "finished" && a.effect?.getTiming().iterations !== Infinity);
             const y0 = el.getBoundingClientRect().y;
+            // rAF can stall on a busy or occluded browser; an evaluate that
+            // never returns would outlive the poll's timeout, so give up on
+            // this sample after 1 s and let the poll try again (or fail)
+            const giveUp = setTimeout(() => resolve(false), 1000);
             requestAnimationFrame(() =>
-              requestAnimationFrame(() => resolve(!busy() && el.getBoundingClientRect().y === y0)),
+              requestAnimationFrame(() => {
+                clearTimeout(giveUp);
+                resolve(!busy() && el.getBoundingClientRect().y === y0);
+              }),
             );
           }),
       );
       still = ok ? still + 1 : 0;
       return still;
-    })
+    }, { timeout: 15_000, intervals: [100, 200, 500] })
     .toBeGreaterThanOrEqual(2);
   const sheetBox = await sheet.boundingBox();
   await page.screenshot({ path: `${SHOTS}/${project}-new-task.png` });
