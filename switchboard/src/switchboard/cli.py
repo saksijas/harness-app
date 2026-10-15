@@ -268,6 +268,11 @@ def main(argv: list[str] | None = None) -> int:
 
     pr_cli.add_parsers(sub)
     # end P2 Task 4
+    # P3 Task 1: eval check [--set PATH] (evals/cli.py).
+    from switchboard.evals import cli as eval_cli
+
+    eval_cli.add_parsers(sub)
+    # end P3 Task 1
     # P2c Task 7: helpers [--task <id>] (helpers/cli.py).
     from switchboard.helpers import cli as helpers_cli
 
@@ -521,6 +526,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pr":
         return pr_cli.run(args, config)
     # end P2 Task 4
+    # P3 Task 1
+    if args.command == "eval":
+        return eval_cli.run(args, config)
+    # end P3 Task 1
     # P2c Task 7
     if args.command == "helpers":
         return helpers_cli.run(args, config)

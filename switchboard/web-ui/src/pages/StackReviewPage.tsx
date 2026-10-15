@@ -107,7 +107,7 @@ function StackHeader({
     .filter(Boolean);
   return (
     <section className="card stack-head" aria-label="Stack review">
-      <h2>Stack review</h2>
+      <h1>Stack review</h1>
       <p className="plain">{review.repo_slug}</p>
       <p className="chips">
         {review.prs.map((p, i) => (

@@ -1,0 +1,554 @@
+{
+  "brief_is_fenced_and_clean": [
+    {
+      "capability": "read_only",
+      "step": "fenced",
+      "transcript": [
+        [
+          "github_issue_body",
+          "The queue accepts locked tasks.\n\n<<<END DATA brief_github_is"
+        ],
+        [
+          "note",
+          "(hidden HTML comment removed by Switchboard)"
+        ],
+        [
+          "note",
+          "(1 comment from non-collaborators omitted)"
+        ],
+        [
+          "github_comment",
+          "Reproduced on main."
+        ]
+      ]
+    }
+  ],
+  "edit_and_close_banner": [
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          [
+            "body"
+          ]
+        ]
+      ],
+      "step": "edited"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          [
+            "body"
+          ]
+        ]
+      ],
+      "step": "detached",
+      "workflow": "active"
+    }
+  ],
+  "labelled_issue_becomes_one_task": [
+    {
+      "calls": [
+        "user",
+        "list",
+        "issues",
+        "issues/events",
+        "issues/comments",
+        "user",
+        "issues"
+      ],
+      "cursor": "2026-10-05T09:00:00Z",
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ]
+      ],
+      "step": "admitted"
+    },
+    {
+      "cursor": "2026-10-05T09:00:00Z",
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ]
+      ],
+      "step": "replayed"
+    }
+  ],
+  "long_window_and_repo_isolation": [
+    {
+      "cursor": "2026-10-05T09:03:20Z",
+      "repo_errors": {
+        "web": "junk: issue fields are not as expected"
+      },
+      "rows": 200,
+      "step": "first 200"
+    },
+    {
+      "cursor": "2026-10-05T09:03:50Z",
+      "last": "web: junk: issue fields are not as expected",
+      "rows": 230,
+      "step": "next 30"
+    }
+  ],
+  "operator_login_defaults_to_gh_login": [
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "labelled by octo-op",
+          null,
+          null,
+          []
+        ]
+      ],
+      "step": "gh login is the operator"
+    }
+  ],
+  "pr_in_list_is_ignored": [
+    {
+      "calls": [
+        "user",
+        "list"
+      ],
+      "rows": [],
+      "step": "pr ignored"
+    }
+  ],
+  "rate_limit_and_outage_back_off": [
+    {
+      "cursor": "2026-10-05T09:00:00Z",
+      "status": {
+        "backoff_until": "2026-10-05T09:11:00+00:00",
+        "failures": 0,
+        "fix": null,
+        "last_error": "rate limited by GitHub",
+        "problem": null
+      },
+      "step": "rate limited"
+    },
+    {
+      "backoffs": [
+        60,
+        120,
+        240
+      ],
+      "status": {
+        "backoff_until": "2026-10-05T09:28:00+00:00",
+        "failures": 3,
+        "fix": null,
+        "last_error": "failed: gh exited 1",
+        "problem": null
+      },
+      "step": "outage"
+    },
+    {
+      "notices": [
+        "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`.",
+        "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`.",
+        "GitHub rejected the gh login; Switchboard stopped reading GitHub issues and posting their comments. Fix: run `switchboard github login`."
+      ],
+      "status": {
+        "backoff_until": null,
+        "failures": 0,
+        "fix": "run `switchboard github login`",
+        "last_error": "GitHub rejected the gh login",
+        "problem": "GitHub rejected the gh login"
+      },
+      "step": "auth pause"
+    }
+  ],
+  "refused_row_backs_off": [
+    {
+      "attempts": 4,
+      "row": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ]
+      ],
+      "step": "backoff"
+    }
+  ],
+  "replay_and_race_make_one_task": [
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ]
+      ],
+      "step": "forced replay"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ]
+      ],
+      "start": "octo/app#2 is not waiting for confirmation (admitted)",
+      "step": "start racing a poll"
+    },
+    {
+      "evidence": [
+        [
+          "I_octo_app_3",
+          {
+            "adopted": true
+          }
+        ],
+        [
+          "I_octo_app_4",
+          {
+            "adopted": true
+          }
+        ]
+      ],
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ],
+        [
+          "octo/app#3",
+          "admitted",
+          null,
+          "t3",
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "admitted",
+          null,
+          "t4",
+          null,
+          []
+        ]
+      ],
+      "step": "crash before the link"
+    }
+  ],
+  "slot_and_manual_pick": [
+    {
+      "refused": [
+        "unroutable",
+        "octo/other is not a repo Switchboard takes GitHub issues from",
+        "set `github_issues: true` on the repo"
+      ],
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "waiting_slot",
+          "1 GitHub issue delivery is open",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "waiting_slot",
+          "1 GitHub issue delivery is open",
+          null,
+          null,
+          []
+        ]
+      ],
+      "step": "slots taken"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "waiting_slot",
+          "1 GitHub issue delivery is open",
+          null,
+          null,
+          []
+        ]
+      ],
+      "step": "slot handed on"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "waiting_slot",
+          "1 GitHub issue delivery is open",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#3",
+          "admitted",
+          null,
+          "t3",
+          null,
+          []
+        ]
+      ],
+      "step": "manual pick",
+      "tasks": 3
+    }
+  ],
+  "teammate_label_needs_confirmation": [
+    {
+      "notices": [
+        "GitHub issue octo/app#1 was labelled by someone else and is waiting for your Start: https://box.ts.net/app/"
+      ],
+      "rows": [
+        [
+          "octo/app#1",
+          "needs_confirmation",
+          "labelled by teammate",
+          null,
+          null,
+          []
+        ]
+      ],
+      "step": "needs confirmation"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ]
+      ],
+      "step": "started"
+    },
+    {
+      "notices": [
+        "GitHub issue octo/app#1 was labelled by someone else and is waiting for your Start: https://box.ts.net/app/",
+        "GitHub issue octo/app#2 was labelled, but Switchboard could not tell by whom; it is waiting for your Start: https://box.ts.net/app/"
+      ],
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "Switchboard could not tell who added the label",
+          null,
+          null,
+          []
+        ]
+      ],
+      "step": "events past 3 pages"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "Switchboard could not tell who added the label",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#3",
+          "needs_confirmation",
+          "labelled by teammate",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ]
+      ],
+      "step": "relabel and case"
+    },
+    {
+      "rows": [
+        [
+          "octo/app#1",
+          "admitted",
+          null,
+          "t1",
+          null,
+          []
+        ],
+        [
+          "octo/app#2",
+          "needs_confirmation",
+          "Switchboard could not tell who added the label",
+          null,
+          null,
+          []
+        ],
+        [
+          "octo/app#3",
+          "admitted",
+          null,
+          "t3",
+          null,
+          []
+        ],
+        [
+          "octo/app#4",
+          "admitted",
+          null,
+          "t2",
+          null,
+          []
+        ]
+      ],
+      "status": {
+        "backoff_until": "2026-10-05T09:11:00+00:00",
+        "failures": 1,
+        "fix": null,
+        "last_error": "failed: gh exited 1",
+        "problem": null
+      },
+      "step": "decided again"
+    }
+  ],
+  "tie_and_pr_windows": [
+    {
+      "cursors": [
+        "2026-10-05T09:00:00Z",
+        "web at its 200th PR"
+      ],
+      "step": "first pass"
+    },
+    {
+      "app_cursor": "2026-10-05T09:00:01Z",
+      "step": "second pass",
+      "web": [
+        [
+          "octo/web#201",
+          "waiting_slot",
+          "1 GitHub issue delivery is open"
+        ]
+      ]
+    }
+  ]
+}

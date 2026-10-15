@@ -54,7 +54,7 @@ class Recorder:
     async def message(self, run_id, text):
         self.calls.append(("message", run_id, text))
 
-    async def tool_use(self, run_id, tool, tool_input):
+    async def tool_use(self, run_id, tool, tool_input, tool_id=None):
         self.calls.append(("tool_use", run_id, tool, tool_input))
 
     async def tool_state(self, run_id, tool_id, state, name):
@@ -79,7 +79,7 @@ class OldCallbacks:
     async def message(self, run_id, text):
         self.calls.append("message")
 
-    async def tool_use(self, run_id, tool, tool_input):
+    async def tool_use(self, run_id, tool, tool_input, tool_id=None):
         self.calls.append("tool_use")
 
 
@@ -204,7 +204,7 @@ async def test_m4r_helpers_leave_the_m4_timeline_use_tool_leaves(harness):  # (8
     old = await manager.start_task(core.create_task("old", "app").id)
     new = await manager.start_task(core.create_task("new", "app").id)
     mark = core.conn.execute("SELECT MAX(id) FROM events").fetchone()[0]
-    await fake.use_tool(old.id, "Bash", {"command": "pytest -q"})
+    await fake.use_tool(old.id, "Bash", {"command": "pytest -q"}, tool_id="toolu_1")
     await fake.open_tool(new.id, "toolu_1", "Bash", {"command": "pytest -q"})
     await fake.close_tool(new.id, "toolu_1")
     await fake.report_usage(new.id, SAMPLE)
@@ -222,7 +222,13 @@ async def test_m4r_helpers_leave_the_m4_timeline_use_tool_leaves(harness):  # (8
     assert (
         timeline(new.id)
         == timeline(old.id)
-        == [("run", "run.tool", '{"summary": "pytest -q", "tool": "Bash"}')]
+        == [
+            (
+                "run",
+                "run.tool",
+                '{"summary": "pytest -q", "tool": "Bash", "tool_id": "toolu_1"}',
+            )
+        ]
     )
     # Nothing else anywhere: the two runs' tool rows are all that was added.
     assert (

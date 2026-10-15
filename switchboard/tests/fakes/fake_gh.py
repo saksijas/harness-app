@@ -66,15 +66,43 @@ P2 Task 1 (PR watcher reads; the module is prwatch/gh_reads.py):
   error|timeout|junk|rate_limit|auth}. Earlier pages are printed first, like
   gh. rate_limit prints GitHub's real text plus an x-ratelimit-reset epoch
   (state "rate_limit_reset", default now + 300).
+
+P2b Task 2 (GitHub issues; the module is github_issues/api.py):
+- State key `issues["<slug>#<n>"]` = {"issue": {raw REST issue: number,
+  node_id, html_url, title, body, state, state_reason, user, labels:
+  [{name}], assignees: [{login}], updated_at, "pull_request" (optional)},
+  "comments": [raw REST comments], "events": [raw REST events]}. Top-level:
+  `repo_meta["<slug>"]` = {default_branch, has_issues, can_push} (default
+  main/true/true), `issues_write` (bool: the one comment POST is allowed only
+  when true; each POST appends the comment, authored by `viewer`, else
+  `login`, and answers like GitHub), `users` (optional list: when set only
+  these logins exist for `api users/<login>`), `now` (timestamp for posted
+  comments). The jq text is ignored: the fake prints the shapes the module's
+  filters emit. `api repos/<slug>/issues?...` filters by labels, assignee and
+  since, sorted by updated_at.
+- Faults, same shape as P2: fail = {"endpoint": issues_list|issue|comments|
+  events|post|repo, "page", "mode": error|timeout|junk|rate_limit|auth|
+  timeout_after_post}. timeout_after_post appends the comment, then times out.
+- Still forbidden (recorded in `forbidden`): `issue close|edit`, label writes,
+  PATCH/DELETE, any POST that is not the comment POST with issues_write on.
+P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
+- State key `merged_prs["<slug>"]` = [{number, title, body, author, mergeCommit:
+  {"oid"}, baseRefName, files: [{"path"}], mergedAt}]. `pr list --repo
+  <slug> --state merged` answers from it (newest mergedAt first, `--json`
+  projected, `--limit` applied) whenever the key exists. Review comments
+  come from the P2 `pr_reads` rows (`api repos/.../comments|reviews`).
+- `fail.merged_list`: "error" as M4.
 """
 
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, unquote
 
 STATE = Path(os.environ.get("GH_CONFIG_DIR", ".")) / "fake_state.json"
 LOCK = STATE.with_name("fake_state.lock")
@@ -369,6 +397,14 @@ def api_method(argv: list[str]) -> str:
 
 def forbidden(state: dict, argv: list[str]) -> bool:
     cmd = argv[:2]
+    # P2b Task 2
+    if p2b_post(argv) is not None:
+        return not state.get("issues_write")
+    if cmd[:1] == ["issue"] and cmd[1:] and cmd[1] in ISSUE_WRITES:
+        return True
+    if state.get("read_only") and p2b_api_read(argv):
+        return False
+    # end P2b Task 2
     if cmd[:1] == ["pr"] and cmd[1:] and cmd[1] in PR_WRITES:
         return True
     if cmd[:1] == ["api"] and api_method(argv) != "GET":
@@ -416,6 +452,22 @@ def p2_fault(state: dict, endpoint: str, page: int) -> int | None:
     if mode == "auth":
         print("HTTP 401: Bad credentials (https://api.github.com/)", file=sys.stderr)
         return 1
+    # P2b Task 7: `http_<status>` answers a bare HTTP error (403, 404, 500 ...)
+    if isinstance(mode, str) and mode.startswith("http_"):
+        print(f"HTTP {mode[5:]}: scripted failure", file=sys.stderr)
+        return 1
+    # end P2b Task 7
+    # P2b Task 11: GitHub's secondary limit: no reset header, a wait text.
+    # No retry-after on purpose: real `gh` prints none, so the product
+    # deliberately uses its 15-minute default (to be verified in the live run).
+    if mode == "secondary_rate_limit":
+        print(
+            "HTTP 403: You have exceeded a secondary rate limit. Please wait "
+            "a few minutes before you try again. (https://api.github.com/)",
+            file=sys.stderr,
+        )
+        return 1
+    # end P2b Task 11
     if mode == "rate_limit":
         reset = state.get("rate_limit_reset") or int(time.time()) + 300
         print(
@@ -531,6 +583,233 @@ def p2_commit(state: dict, sha: str) -> int:
 # end P2 Task 1
 
 
+# P2b Task 2
+ISSUE_WRITES = frozenset(
+    {"close", "edit", "reopen", "comment", "create", "delete", "lock", "unlock",
+     "pin", "unpin", "transfer", "develop"}
+)  # fmt: skip
+_P2B_POST = re.compile(r"^repos/([^/]+/[^/]+)/issues/([0-9]+)/comments$")
+
+
+def p2b_post(argv: list[str]) -> tuple[str, int] | None:
+    """(slug, number) when argv is `api --method POST repos/../issues/N/comments
+    --input FILE` (and nothing else: `-f` and friends stay forbidden)."""
+    if argv[:1] != ["api"] or api_method(argv) != "POST":
+        return None
+    if any(a in ("-f", "-F", "--field", "--raw-field") for a in argv):
+        return None
+    if flag(argv, "--input") is None:
+        return None
+    m = next((_P2B_POST.match(a) for a in argv[1:] if a.startswith("repos/")), None)
+    return (m.group(1), int(m.group(2))) if m else None
+
+
+def p2b_api_read(argv: list[str]) -> bool:
+    return argv[:1] == ["api"] and any(a.startswith("users/") for a in argv[1:])
+
+
+def names(items: list, key: str) -> list[str]:
+    return [x[key] if isinstance(x, dict) else x for x in items or []]
+
+
+def p2b_issue_json(slug: str, row: dict) -> dict:
+    i = row["issue"]
+    return {
+        "node_id": i.get("node_id"),
+        "number": i.get("number"),
+        "url": i.get("html_url"),
+        "repository_url": i.get("repository_url")
+        or f"https://api.github.com/repos/{slug}",
+        "title": i.get("title"),
+        "body": i.get("body") or "",
+        "state": i.get("state"),
+        "state_reason": i.get("state_reason"),
+        "labels": names(i.get("labels"), "name"),
+        "assignees": names(i.get("assignees"), "login"),
+        "updated_at": i.get("updated_at"),
+        "is_pr": "pull_request" in i,
+    }
+
+
+def p2b_comment_json(slug: str, number: int, c: dict) -> dict:
+    return {
+        "id": c.get("id"),
+        "author": (c.get("user") or {}).get("login") or "ghost",
+        "association": c.get("author_association"),
+        "body": c.get("body") or "",
+        "created_at": c.get("created_at"),
+        "url": c.get("html_url")
+        or f"https://github.com/{slug}/issues/{number}#issuecomment-{c.get('id')}",
+    }
+
+
+def p2b_print_pages(state: dict, endpoint: str, items: list[dict]) -> int:
+    """Print NDJSON, `page_size` per page; a fault on page n prints earlier
+    pages first, like gh."""
+    size = max(1, int(state.get("page_size") or 2))
+    pages = [items[i : i + size] for i in range(0, len(items), size)] or [[]]
+    for n, page in enumerate(pages, 1):
+        if fail_p2(state, endpoint) and int(state["fail"].get("page") or 1) == n:
+            return p2_fault(state, endpoint, n) or 0
+        for item in page:
+            print(json.dumps(item))
+    return 0
+
+
+def p2b_post_comment(state: dict, argv: list[str], slug: str, number: int) -> int:
+    f = state.get("fail") or {}
+    after = f.get("endpoint") == "post" and f.get("mode") == "timeout_after_post"
+    if not after and (code := p2_fault(state, "post", 1)) is not None:
+        return code
+    row = (state.get("issues") or {}).get(f"{slug}#{number}")
+    if row is None:
+        print("HTTP 404: Not Found", file=sys.stderr)
+        return 1
+    try:
+        body = json.loads(Path(flag(argv, "--input") or "").read_text())["body"]
+    except (OSError, ValueError, KeyError, TypeError):
+        print("HTTP 422: Validation Failed", file=sys.stderr)
+        return 1
+    comments = row.setdefault("comments", [])
+    login = state.get("viewer") or state.get("login", "sb-bot")
+    comment = {
+        "id": 1000 + len(comments) + 1,
+        "user": {"login": login},
+        "author_association": "MEMBER",
+        "body": body,
+        "created_at": state.get("now") or "2026-10-14T12:00:00Z",
+    }
+    comments.append(comment)
+    save(state)
+    if after:
+        unlock()
+        time.sleep(120)
+        return 1
+    print(json.dumps(p2b_comment_json(slug, number, comment)))
+    return 0
+
+
+def p2b_list(state: dict, slug: str, q: dict) -> int:
+    found = []
+    for key, row in (state.get("issues") or {}).items():
+        i = row["issue"]
+        if not key.startswith(f"{slug}#") or i.get("state") != "open":
+            continue
+        if q.get("labels") and not set(q["labels"][0].split(",")) <= set(
+            names(i.get("labels"), "name")
+        ):
+            continue
+        # P2b Task 6: GitHub matches logins case-insensitively
+        if q.get("assignee") and q["assignee"][0].casefold() not in {
+            a.casefold() for a in names(i.get("assignees"), "login")
+        }:
+            continue
+        if q.get("since") and (i.get("updated_at") or "") < q["since"][0]:
+            continue
+        found.append(row)
+    found.sort(key=lambda r: (r["issue"].get("updated_at") or "", r["issue"]["number"]))
+    items = [p2b_issue_json(slug, r) for r in found]
+    return p2b_print_pages(state, "issues_list", items)
+
+
+def p2b_api(state: dict, argv: list[str]) -> int | None:
+    """Answer the issues calls; None leaves everything else to P2's `api`."""
+    post = p2b_post(argv)
+    if post is not None:
+        return p2b_post_comment(state, argv, *post)
+    path = next((a for a in argv[1:] if a.startswith(("repos/", "users/"))), None)
+    if path is None:
+        return None
+    path, _, query = path.partition("?")
+    q = parse_qs(query)
+    parts = path.split("/")
+    if parts[0] == "users" and len(parts) == 2:
+        users = state.get("users")
+        if users is not None and parts[1] not in users:
+            print("HTTP 404: Not Found", file=sys.stderr)
+            return 1
+        print(json.dumps({"login": parts[1]}))
+        return 0
+    if parts[0] != "repos" or len(parts) < 3:
+        return None
+    slug = "/".join(parts[1:3])
+    rest = parts[3:]
+    if rest == []:
+        if (code := p2_fault(state, "repo", 1)) is not None:
+            return code
+        meta = {"default_branch": "main", "has_issues": True, "can_push": True}
+        meta.update((state.get("repo_meta") or {}).get(slug) or {})
+        print(json.dumps(meta))
+        return 0
+    # P2b Task 8: a repo's labels; `labels[slug]` lists the names it has
+    # (absent: every label exists)
+    if len(rest) == 2 and rest[0] == "labels":
+        have = (state.get("labels") or {}).get(slug)
+        name = unquote(rest[1])
+        if have is not None and name not in have:
+            print("HTTP 404: Not Found", file=sys.stderr)
+            return 1
+        print(json.dumps({"name": name}))
+        return 0
+    # end P2b Task 8
+    if rest == ["issues"]:
+        return p2b_list(state, slug, q)
+    if rest[:1] != ["issues"] or len(rest) not in (2, 3) or not rest[1].isdigit():
+        return None
+    number = int(rest[1])
+    endpoint = rest[2] if len(rest) == 3 else "issue"
+    row = (state.get("issues") or {}).get(f"{slug}#{number}")
+    if endpoint not in ("issue", "comments", "events"):
+        return None
+    if endpoint == "comments" and row is None:
+        return None  # a PR's comments: P2's reader
+    if endpoint == "issue" and (code := p2_fault(state, "issue", 1)) is not None:
+        return code
+    if row is None:
+        print("HTTP 404: Not Found", file=sys.stderr)
+        return 1
+    if endpoint == "issue":
+        print(json.dumps(p2b_issue_json(slug, row)))
+        return 0
+    if endpoint == "comments":
+        since = (q.get("since") or [""])[0]
+        items = [
+            p2b_comment_json(slug, number, c)
+            for c in row.get("comments", [])
+            if (c.get("created_at") or "") >= since
+        ]
+        return p2b_print_pages(state, "comments", items)
+    events = [
+        {
+            "id": e.get("id"),
+            "event": e.get("event"),
+            "actor": (e.get("actor") or {}).get("login") or "ghost",
+            "label": (e.get("label") or {}).get("name"),
+            "created_at": e.get("created_at"),
+        }
+        for e in row.get("events", [])
+    ]
+    return p2b_print_pages(state, "events", events)
+
+
+# end P2b Task 2
+
+
+# P3 Task 2
+def p3_merged_list(state: dict, argv: list[str]) -> int:
+    if fail(state, "merged_list") == "error":
+        return error()
+    rows = (state.get("merged_prs") or {}).get(flag(argv, "--repo") or "", [])
+    rows = sorted(rows, key=lambda r: r.get("mergedAt") or "", reverse=True)
+    names = (flag(argv, "--json") or "number").split(",")
+    limit = int(flag(argv, "--limit") or 30)
+    print(json.dumps([{n: r.get(n) for n in names} for r in rows[:limit]]))
+    return 0
+
+
+# end P3 Task 2
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -545,9 +824,19 @@ def main(argv: list[str]) -> int:
             state.setdefault("forbidden", []).append(argv)
             save(state)
             print(f"fake gh: forbidden in this world: {argv[:2]}", file=sys.stderr)
+            # P2b Task 2: a denied comment POST answers like GitHub's 403
+            if p2b_post(argv) is not None:
+                msg = "HTTP 403: Resource not accessible by integration"
+                print(msg, file=sys.stderr)
+            # end P2b Task 2
             return 1
         # end M4b Task 4
         if cmd == ["api", "user"]:
+            # P2b Task 6: fail = {"endpoint": "user", "mode": ...} (a 401 on
+            # every call is a rejected login)
+            if (code := p2_fault(state, "user", 1)) is not None:
+                return code
+            # end P2b Task 6
             if fail(state, "user") == "error":
                 return error()
             print(json.dumps({"login": state.get("login", "sb-bot")}))
@@ -565,6 +854,14 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == ["pr", "create"]:
             return pr_create(state, argv)
+        # P3 Task 2
+        if (
+            cmd == ["pr", "list"]
+            and "merged_prs" in state
+            and (flag(argv, "--state") or "").lower() == "merged"
+        ):
+            return p3_merged_list(state, argv)
+        # end P3 Task 2
         if cmd == ["pr", "list"]:
             return pr_list(state, argv)
         if cmd == ["pr", "view"]:
@@ -572,6 +869,10 @@ def main(argv: list[str]) -> int:
         # P2 Task 1
         if cmd == ["pr", "checks"]:
             return p2_checks(state, argv)
+        # P2b Task 2
+        if (code := p2b_api(state, argv)) is not None:
+            return code
+        # end P2b Task 2
         if p2_api_read(argv):
             return p2_api(state, argv)
         # end P2 Task 1

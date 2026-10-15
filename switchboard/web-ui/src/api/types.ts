@@ -137,3 +137,10 @@ export type ReadyRow = Schemas["ReadyOut"];
 export type TaskRowData = Schemas["TaskRowOut"];
 export type TaskList = Schemas["TaskListOut"];
 // end P2e Task 5
+
+// P2b Task 10: GitHub issues status, inbox rows and a task's GitHub block.
+export type GitHubIssuesStatus = Schemas["GitHubIssuesStatusOut"];
+export type GitHubIssue = Schemas["GitHubIssueOut"];
+export type GitHubIssueLink = Schemas["GitHubIssueLinkOut"];
+export type GitHubIssueOp = Schemas["GitHubIssueOpOut"];
+// end P2b Task 10

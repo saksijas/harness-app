@@ -48,6 +48,7 @@ from switchboard.core.workspace_copy import (  # P1 Task 3
     WorkspaceCopyError,
     copy_workspace_files,
 )
+from switchboard.evals import digests as evals_digests  # P3 Task 8
 
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
 from switchboard.runtimes.base import (
@@ -140,7 +141,11 @@ class StepLaunch:
     """One agent step attempt of a delivery workflow (Task 11b builds these).
     P2c Task 3: a helper child's start is a launch too (`helper`, no step)."""
 
-    step_id: str | None  # P2c Task 3: None for a helper launch
+    # P3 Task 7: None for a run outside any workflow (a review eval's
+    # replayed review): the delivery engine's listeners skip it
+    # (P2c Task 3: None for a helper launch too)
+    step_id: str | None
+    # end P3 Task 7
     persona_id: str  # the workflow's persona for this step (no substitution)
     mode: str  # "plan" | "code" | "review": narrows capability like a task mode
     workspace: Path  # the step's checkout; never ensure_worktree
@@ -1207,6 +1212,10 @@ class RunManager:
                 persona_json=snap.to_json(),
                 setup_json=eff.to_json(),
                 step_id=launch.step_id if launch is not None else None,  # M4 Task 8
+                # P3 Task 8: the prompt labels on the run's first event.
+                prompt_digest=evals_digests.prompt_files_digest(),
+                persona_digest=evals_digests.persona_digest(snap.to_json()),
+                # end P3 Task 8
             )
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.
@@ -1563,14 +1572,18 @@ class RunManager:
         self.heartbeat.observe_message(run_id, self.core.clock())  # M4R Task 5
 
     async def tool_use(
-        self, run_id: str, tool: str, tool_input: dict[str, Any]
+        self,
+        run_id: str,
+        tool: str,
+        tool_input: dict[str, Any],
+        tool_id: str | None = None,  # P2e Task 8 fix round 1
     ) -> None:
         if self._closed(run_id):
             return
         # M4R Task 5: one summary for the timeline and the heartbeat's loop
         # window (the same (tool, summary) pairs).
         summary = summarize_tool(tool, tool_input)
-        self.core.record_run_tool(run_id, tool[:100], summary)
+        self.core.record_run_tool(run_id, tool[:100], summary, tool_id)
         self.heartbeat.observe_tool_call(run_id, tool[:100], summary, self.core.clock())
         # end M4R Task 5
         # repolish Task 9: TodoWrite's list is the run's plan; best effort.
@@ -1610,6 +1623,10 @@ class RunManager:
         try:
             if not event_kind.startswith("run.runtime.") or len(event_kind) > 100:
                 raise ValueError(f"bad runtime event kind {event_kind!r}")
+            # P2e Task 10: bound the runtime's tool id like `run.tool` does
+            tool_id = data.get("tool_id")
+            if event_kind == "run.runtime.tool_result" and isinstance(tool_id, str):
+                data = {**data, "tool_id": tool_id[:200]}
             self.core.record_event("run", run_id, event_kind, **data)
         except Exception:
             log.exception("could not record %s for %s", event_kind, run_id)

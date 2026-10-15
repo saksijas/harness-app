@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router";
 import { useTaskReport } from "../api/queries";
 import { ErrorNotice } from "../components/Notice";
+import { isHttpsUrl } from "../components/PrLink";
 import { CardSkeleton } from "../components/Skeleton";
 
 // P1 Task 10: the work report of one task (roadmap 001b), blocked first.
@@ -33,7 +34,7 @@ export function ReportPage() {
   const slow = r.steps.filter((s) => s.slow);
   return (
     <section aria-labelledby="report-heading">
-      <h2 id="report-heading">{r.title}</h2>
+      <h1 id="report-heading">{r.title}</h1>
       <p>
         <Link to={`/tasks/${r.task_id}`}>Back to the task</Link>
       </p>
@@ -56,9 +57,14 @@ export function ReportPage() {
         {r.pr_url ? (
           <p>
             Pull request ({r.pr_state}):{" "}
-            <a href={r.pr_url} rel="noreferrer noopener" target="_blank">
-              {r.pr_url}
-            </a>
+            {/* P2e final fix: a recorded URL is a link only when it is https (PrLink's rule) */}
+            {isHttpsUrl(r.pr_url) ? (
+              <a href={r.pr_url} rel="noreferrer noopener" target="_blank">
+                {r.pr_url}
+              </a>
+            ) : (
+              <span>{r.pr_url}</span>
+            )}
           </p>
         ) : (
           <p className="muted">No pull request yet.</p>

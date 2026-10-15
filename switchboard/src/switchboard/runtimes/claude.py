@@ -545,7 +545,7 @@ class ClaudeRuntime:
     async def _report_tool(cb: Any, run_id: str, block: ToolUseBlock) -> None:
         """Activity reporting must never break the agent's stream."""
         try:
-            await cb.tool_use(run_id, block.name, block.input)
+            await cb.tool_use(run_id, block.name, block.input, tool_id=block.id)
         except Exception:
             log.exception("could not record a tool call for %s", run_id)
 

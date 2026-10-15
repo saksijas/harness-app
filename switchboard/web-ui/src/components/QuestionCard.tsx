@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
@@ -113,24 +113,31 @@ function failureActions(body: Body): string[] {
 /** Answer a question. `onError` is hook-level: TanStack runs it even when the
  * card unmounted mid-request (a live update removed it), unlike a per-call
  * `mutate(..., { onError })`. */
+// P2e Task 8: the one answer call and its refetches, shared with the command palette.
+export function postAnswer(questionId: string, answer: Answer) {
+  return unwrap(
+    api.POST("/api/questions/{question_id}/answer", {
+      params: { path: { question_id: questionId } },
+      body: { answer },
+    }),
+  );
+}
+
+/** Success or a 409 (answered elsewhere): refetch, so the card shows who answered. */
+export function refreshAfterAnswer(client: QueryClient, questionId: string) {
+  void client.invalidateQueries({ queryKey: keys.inbox });
+  void client.invalidateQueries({ queryKey: keys.approvals }); // P2e Task 6: the dock moves on at once
+  void client.invalidateQueries({ queryKey: keys.overview });
+  void client.invalidateQueries({ queryKey: keys.question(questionId) });
+}
+// end P2e Task 8
+
 export function useAnswer(questionId: string, onError?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (answer: Answer) =>
-      unwrap(
-        api.POST("/api/questions/{question_id}/answer", {
-          params: { path: { question_id: questionId } },
-          body: { answer },
-        }),
-      ),
+    mutationFn: (answer: Answer) => postAnswer(questionId, answer),
     onError: (error: Error) => onError?.(error),
-    // Success or a 409 (answered elsewhere): refetch, so the card shows who answered.
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.inbox });
-      void client.invalidateQueries({ queryKey: keys.approvals }); // P2e Task 6: the dock moves on at once
-      void client.invalidateQueries({ queryKey: keys.overview });
-      void client.invalidateQueries({ queryKey: keys.question(questionId) });
-    },
+    onSettled: () => refreshAfterAnswer(client, questionId),
   });
 }
 

@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useOutput, useTask } from "../api/queries";
-import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
+import type { Delivery, GitHubIssueLink, LinearLink, Output, TaskDetail } from "../api/types";
+import { GitHubIssueBadge } from "../components/GitHubIssueBadge"; // P2b Task 10
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { useAnswer } from "../components/QuestionCard";
 import { Markdown } from "../lib/markdown";
@@ -23,7 +24,9 @@ export function PlanPage() {
   const { taskId = "" } = useParams();
   const task = useTask(taskId);
   if (task.isPending) return <CardSkeleton />;
-  if (task.isError) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
+  // P2e final fix: a failed refetch keeps the plan on screen with a notice above it
+  if (!task.data) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
+  const stale = task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const delivery = task.data.delivery;
   if (!delivery) {
     return (
@@ -34,12 +37,16 @@ export function PlanPage() {
     );
   }
   return (
-    <Plan
-      taskId={taskId}
-      title={task.data.title}
-      delivery={delivery}
-      linear={task.data.linear ?? null} // M4L Task 12
-    />
+    <>
+      {stale}
+      <Plan
+        taskId={taskId}
+        title={task.data.title}
+        delivery={delivery}
+        linear={task.data.linear ?? null} // M4L Task 12
+        githubIssue={task.data.github_issue ?? null} // P2b Task 10
+      />
+    </>
   );
 }
 
@@ -59,11 +66,13 @@ function Plan({
   title,
   delivery,
   linear,
+  githubIssue, // P2b Task 10
 }: {
   taskId: string;
   title: string;
   delivery: Delivery;
   linear: LinearLink | null; // M4L Task 12
+  githubIssue: GitHubIssueLink | null; // P2b Task 10
 }) {
   const client = useQueryClient();
   const { confirm, dialog } = useConfirm();
@@ -123,7 +132,7 @@ function Plan({
         <p className="small">
           <Link to={`/tasks/${taskId}`}>{title}</Link>
         </p>
-        <h2 id="plan-heading">{version != null ? `Plan v${version}` : "Plan"}</h2>
+        <h1 id="plan-heading">{version != null ? `Plan v${version}` : "Plan"}</h1> {/* P2e Task 10: the page title */}
         {plan.data && (
           <p className="muted small">
             by {plan.data.author}
@@ -134,6 +143,7 @@ function Plan({
         )}
         {/* M4L Task 12: the changed/detached banner, without the ops. */}
         {linear && <LinearBadge link={linear} ops={false} />}
+        {githubIssue && <GitHubIssueBadge link={githubIssue} ops={false} />} {/* P2b Task 10 */}
         {newer && (
           <div className="banner" role="status">
             {/* M4 final product: said once; the server's 409 text repeats it. */}

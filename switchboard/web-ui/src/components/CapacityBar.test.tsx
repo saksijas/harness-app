@@ -17,6 +17,7 @@ import {
   CapacityBar,
   CapacityStrip,
   ageText,
+  stateWord,
   formatReset,
   paceOf,
   type CapacityAccount,
@@ -71,11 +72,22 @@ test("pace is left out when it cannot be known", () => {
 test("reset time is in the viewer's local time zone", () => {
   // 14:00 UTC is 23:00 in Tokyo
   const at = "2026-10-20T14:00:00Z";
-  expect(formatReset("session", at, NOW)).toMatch(/^resets (11:00 PM|23:00)$/);
-  // a weekly reset names the local weekday: Tue 14:00 UTC is Tue 23:00 JST, 23:30 UTC is Wed 08:30 JST
-  expect(formatReset("weekly", "2026-10-20T23:30:00Z", NOW)).toMatch(/^resets Wed /);
-  expect(formatReset("session", null, NOW)).toBeNull();
-  expect(formatReset("session", "soon", NOW)).toBeNull();
+  expect(formatReset(at, NOW)).toMatch(/^resets (11:00 PM|23:00)$/);
+  // 23:30 UTC is 08:30 the next morning in Tokyo
+  expect(formatReset("2026-10-20T23:30:00Z", NOW)).toMatch(/^resets tomorrow /);
+  expect(formatReset(null, NOW)).toBeNull();
+  expect(formatReset("soon", NOW)).toBeNull();
+});
+
+test("a reset that has passed says so; the next day says tomorrow; the meter text carries staleness", () => {
+  expect(formatReset(iso(-H), NOW)).toBe("has reset");
+  const tomorrow = new Date(NOW);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  expect(formatReset(tomorrow.toISOString(), NOW)).toMatch(/^resets tomorrow /);
+  expect(formatReset(iso(80 * H), NOW)).toMatch(/^resets (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /);
+  const stale = acct({ windows: [{ kind: "session", used_percent: 42, resets_at: iso(2.5 * H), age_s: 7 * 3600 }] });
+  render(<CapacityBar account={stale} now={NOW} />);
+  expect(screen.getByRole("meter")).toHaveAttribute("aria-valuetext", expect.stringContaining("updated 7 h ago"));
 });
 
 test("age text", () => {
@@ -141,8 +153,8 @@ test("an unknown percent shows a question, not a number", () => {
 });
 
 test("an account that is not ready shows its state; ready does not", () => {
-  render(<CapacityBar account={acct({ state: "cooling down" })} now={NOW} />);
-  expect(screen.getByText("cooling down")).toBeInTheDocument();
+  render(<CapacityBar account={acct({ state: "needs login" })} now={NOW} />);
+  expect(screen.getByText("needs login")).toBeInTheDocument();
   cleanup();
   render(<CapacityBar account={acct({ state: "ready" })} now={NOW} />);
   expect(screen.queryByText("ready")).toBeNull();
@@ -165,6 +177,43 @@ test("the strip is one line per account, lowest share left first", () => {
   const items = within(screen.getByRole("list", { name: "Account capacity" })).getAllByRole("listitem");
   expect(items.map((i) => i.textContent)).toEqual([expect.stringContaining("b"), expect.stringContaining("a")]);
   expect(items[0]).toHaveTextContent("10% left");
+});
+
+// P2e final fix: the strip read "58% left" for a cooling account.
+test("a cooling or broken account says so in a word, in local time, and comes first", () => {
+  expect(stateWord("cooling (session) until Oct 20 14:00Z")).toBe("cooling");
+  expect(stateWord("needs login")).toBe("needs login");
+  expect(stateWord("ready")).toBeNull();
+  expect(stateWord("not checked")).toBeNull();
+  const cooling = acct({
+    alias: "cool",
+    state: "cooling (session) until Oct 20 14:00Z",
+    cooldown_until: iso(2 * H),
+    windows: [{ kind: "session", used_percent: 42, resets_at: iso(2 * H), age_s: 0 }],
+  });
+  render(
+    <CapacityStrip
+      now={NOW}
+      rows={[
+        acct({ alias: "tight", windows: [{ kind: "session", used_percent: 95, resets_at: iso(2 * H), age_s: 0 }] }),
+        cooling,
+        acct({ alias: "login", state: "needs login", windows: [{ kind: "session", used_percent: 0, resets_at: iso(2 * H), age_s: 0 }] }),
+      ]}
+    />,
+  );
+  const items = within(screen.getByRole("list", { name: "Account capacity" })).getAllByRole("listitem");
+  // blocked accounts first (tightest among them first), then the ready ones
+  expect(items.map((i) => i.querySelector("strong")?.textContent)).toEqual(["cool", "login", "tight"]);
+  // Tokyo is UTC+9: 14:00Z reads 23:00, never the server's UTC text
+  expect(items[0]).toHaveTextContent(/cooling until (23:00|11:00 PM) · 58% left/);
+  expect(items[0]).not.toHaveTextContent(/Z|session/);
+  expect(items[0]).toHaveAttribute("data-level", "low");
+  expect(items[1]).toHaveTextContent("needs login · 100% left");
+  expect(items[2]).toHaveTextContent("5% left");
+  expect(items[2]).not.toHaveTextContent(/cooling|login/);
+  cleanup();
+  render(<CapacityBar account={cooling} now={NOW} />);
+  expect(screen.getByText(/^cooling until (23:00|11:00 PM)$/)).toBeInTheDocument();
 });
 
 test("the strip renders nothing without accounts", () => {

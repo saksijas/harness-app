@@ -30,7 +30,7 @@ const ROUTE = "GET /api/executor";
 test("the setting, what new admissions get and why", async () => {
   mockApi({ [ROUTE]: () => json(executorStatus({ setting: "python", new_admissions: "python", reason: "delivery.executor is python" })) });
   renderPage(<ExecutorSettings />);
-  const section = await screen.findByRole("region", { name: /workflow executor/i });
+  const section = await screen.findByRole("region", { name: /workflow engine/i });
   expect(within(section).getByText(/setting/i).parentElement?.textContent).toContain("python");
   const admissions = within(section).getByText(/new deliveries/i).parentElement;
   expect(admissions?.textContent).toContain("python");
@@ -41,7 +41,7 @@ test("the setting, what new admissions get and why", async () => {
 test("the reason 'setting' is shown as delivery.executor", async () => {
   mockApi({ [ROUTE]: () => json(executorStatus({ new_admissions: "langgraph", reason: "setting" })) });
   renderPage(<ExecutorSettings />);
-  const section = await screen.findByRole("region", { name: /workflow executor/i });
+  const section = await screen.findByRole("region", { name: /workflow engine/i });
   const admissions = within(section).getByText(/new deliveries/i).parentElement;
   expect(admissions?.textContent).toBe("New deliveries getlanggraph (delivery.executor)");
   expect(section.textContent).not.toContain("(setting)");
@@ -51,7 +51,7 @@ test("another reason is shown exactly as sent", async () => {
   for (const reason of ["langgraph unavailable: not started", "settings changed", "default"]) {
     mockApi({ [ROUTE]: () => json(executorStatus({ new_admissions: "python", reason })) });
     const { unmount } = renderPage(<ExecutorSettings />);
-    const section = await screen.findByRole("region", { name: /workflow executor/i });
+    const section = await screen.findByRole("region", { name: /workflow engine/i });
     expect(within(section).getByText(/new deliveries/i).parentElement?.textContent).toContain(`python (${reason})`);
     unmount();
   }
@@ -104,7 +104,7 @@ test("no acceptance yet reads not started, with the reason", async () => {
       ),
   });
   renderPage(<ExecutorSettings />);
-  const section = await screen.findByRole("region", { name: /workflow executor/i });
+  const section = await screen.findByRole("region", { name: /workflow engine/i });
   expect(within(section).getByText(/not started/i, { selector: ".acceptance-status" })).toBeInTheDocument();
   expect(section.textContent).toContain("langgraph unavailable: not started");
   expect(within(section).queryByRole("table")).toBeNull();
@@ -146,14 +146,14 @@ test("any other failure says so", async () => {
 test("it is read-only", async () => {
   mockApi({ [ROUTE]: () => json(executorStatus()) });
   renderPage(<ExecutorSettings />);
-  const section = await screen.findByRole("region", { name: /workflow executor/i });
+  const section = await screen.findByRole("region", { name: /workflow engine/i });
   expect(within(section).queryAllByRole("button")).toHaveLength(0);
 });
 
 test("an answer with fields missing renders what it has", async () => {
   mockApi({ [ROUTE]: () => json({ setting: "python" }) });
   renderPage(<ExecutorSettings />);
-  const section = await screen.findByRole("region", { name: /workflow executor/i });
+  const section = await screen.findByRole("region", { name: /workflow engine/i });
   expect(section.textContent).toContain("python");
   expect(screen.queryByRole("alert")).toBeNull();
 });

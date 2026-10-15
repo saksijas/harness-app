@@ -40,6 +40,8 @@ const SETTINGS = ["general", "repositories", "agents", "accounts", "connections"
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;
 // An item names a place, an agent or an inbox item ("Builder stopped after an
 // error" is an item's title); a command starts with its verb.
+// P2e Task 8/10: "Stop watching #n" is in Actions on purpose: it waits out an Undo toast
+const UNDOABLE = /^\s*Stop watching #\d+/;
 const COMMAND = /^\s*(stop|pause|grant|allow|deny)\b/i;
 
 type Steps = Record<string, unknown>[];
@@ -225,14 +227,21 @@ test("repolish shell and run story", async ({ page, request }, info) => {
                 .some((a) => (a.playState === "running" || a.pending) && a.effect?.getTiming().iterations !== Infinity) ||
               el.getAnimations({ subtree: true }).some((a) => a.playState !== "finished" && a.effect?.getTiming().iterations !== Infinity);
             const y0 = el.getBoundingClientRect().y;
+            // rAF can stall on a busy or occluded browser; an evaluate that
+            // never returns would outlive the poll's timeout, so give up on
+            // this sample after 1 s and let the poll try again (or fail)
+            const giveUp = setTimeout(() => resolve(false), 1000);
             requestAnimationFrame(() =>
-              requestAnimationFrame(() => resolve(!busy() && el.getBoundingClientRect().y === y0)),
+              requestAnimationFrame(() => {
+                clearTimeout(giveUp);
+                resolve(!busy() && el.getBoundingClientRect().y === y0);
+              }),
             );
           }),
       );
       still = ok ? still + 1 : 0;
       return still;
-    })
+    }, { timeout: 15_000, intervals: [100, 200, 500] })
     .toBeGreaterThanOrEqual(2);
   const sheetBox = await sheet.boundingBox();
   await page.screenshot({ path: `${SHOTS}/${project}-new-task.png` });
@@ -478,7 +487,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText("Not found.")).toHaveCount(0);
     await noHScroll(page);
-    tabBar[slug] = (await page.getByRole("navigation", { name: "Settings" }).isVisible()) || (await page.getByRole("link", { name: "‹ Settings" }).isVisible()); // P2e Task 9: side nav, or the phone back link
+    // P2e Task 10: a phone shows the back link and no side nav; a desktop the reverse
+    const sideNav = await page.getByRole("navigation", { name: "Settings" }).isVisible();
+    const backLink = await page.getByRole("link", { name: "‹ Settings" }).isVisible();
+    tabBar[slug] = phone ? backLink && !sideNav : sideNav && !backLink;
     settingsTaps[slug] = await tapTargets(page);
     await page.screenshot({ path: `${SHOTS}/${project}-settings-${slug}.png`, fullPage: true });
   }
@@ -508,11 +520,28 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await expect(palette.locator("[cmdk-item]").first()).toBeVisible();
   const labels = await palette.locator("[cmdk-item]").allTextContents();
   const actions = await palette.locator("[cmdk-group]").filter({ hasText: /^Actions/ }).locator("[cmdk-item]").allTextContents();
-  const forbidden = [...labels.filter((l) => COMMAND.test(l)), ...actions.filter((l) => FORBIDDEN.test(l))];
+  const forbidden = [...labels.filter((l) => COMMAND.test(l) && !UNDOABLE.test(l)), ...actions.filter((l) => FORBIDDEN.test(l) && !UNDOABLE.test(l))];
   await noHScroll(page);
   const paletteTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-palette.png` });
   expect(forbidden).toEqual([]);
+  // the one exempt action waits out an Undo toast before it stops anything (P2e Task 10, R11):
+  // Undo cancels it on the client, so no stop is sent, and no re-watch is needed
+  const sent: string[] = [];
+  await page.route(/\/api\/pr-watches\/[^/]+\/(stop|rewatch)$/, (route) => {
+    sent.push(new URL(route.request().url()).pathname.split("/").pop() as string);
+    return route.fulfill({ json: {} });
+  });
+  await palette.getByRole("option", { name: /^\s*Stop watching #\d+/ }).click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(sent).toEqual([]); // nothing goes out while the window is open
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(5500); // past the window: still nothing
+  expect(sent).toEqual([]);
+  await page.unroute(/\/api\/pr-watches\/[^/]+\/(stop|rewatch)$/);
+  if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
+  else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+  await expect(palette).toBeVisible();
   await palette.getByRole("combobox").fill(world.short_title ?? "Queue answers 409");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/app/runs/${world.run_id}$`));

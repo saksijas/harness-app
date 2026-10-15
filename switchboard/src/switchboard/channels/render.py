@@ -234,6 +234,10 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
     buttons: Buttons | None
     hint = ""
     if q.kind == "approval" and q.body.get("gate") == "plan":
+        # P2b Task 5: a GitHub-issue plan gate says which issue it is for.
+        if task.github_issue:
+            head = f"🧭 Plan for {agent_title(task)} · delivery"
+        # end P2b Task 5
         plan_url = str(q.body.get("plan_url") or f"{link}/plan")
         summary = truncate(str(q.body.get("summary_plain", "")), "", limit=MAX_SUMMARY)
         criteria = q.body.get("acceptance_criteria")

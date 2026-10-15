@@ -40,6 +40,9 @@ TOOL_NAMES = (
     "watch_pr",
     "pr_watch_status",
     # end P2 Task 5
+    # P2b Task 8: a GitHub issue as a delivery (M4's wake rules apply).
+    "deliver_github_issue",
+    # end P2b Task 8
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -57,6 +60,7 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # M4S Task 21: otherwise only an unqueued draft (never started).
         "create_delivery",  # starts only from a user message; otherwise a draft
         "deliver_linear_issue",
+        "deliver_github_issue",  # P2b Task 8
         "create_stack_review",
         "rerun_stack_review",
         # yolo mode: only when the operator asks (a worker's text must not

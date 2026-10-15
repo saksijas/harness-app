@@ -1,0 +1,13 @@
+[
+  {
+    "err": [
+      "error: nothing started: eval run spends agent quota; add --yes to run 4 attempts"
+    ],
+    "exit_code": 2,
+    "out": [
+      "eval run: 4 attempts (4 tasks x 1, split dev), --max-usd 1.00",
+      "no earlier run to estimate from"
+    ],
+    "step": "eval run without --yes"
+  }
+]

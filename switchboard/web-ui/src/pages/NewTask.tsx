@@ -5,6 +5,7 @@ import { api, refusalOf, unwrap } from "../api/client";
 import { TEMPLATES } from "../lib/templates"; // repolish Task 24
 import { keys, usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
+import { githubIssuesOn, useDeliverGitHubIssue, useGitHubIssuesStatus } from "../api/queries"; // P2b Task 10
 import type { CreatedTask, Persona } from "../api/types";
 import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
 import {
@@ -226,6 +227,11 @@ export function NewTask({
           event.preventDefault();
           if (ready) create.mutate("start");
         }}
+        // P2e final fix: Enter in a one-line field or on a mode choice never starts a
+        // delivery (the browser's implicit submit); only the Start button does.
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+        }}
       >
         {/* repolish Task 24: templates, only while nothing is typed (R15). */}
         {!stack && title === "" && body === "" && (
@@ -442,6 +448,9 @@ export function NewTask({
       {/* M4L Task 12 */}
       <FromLinear />
       {/* end M4L Task 12 */}
+      {/* P2b Task 10 */}
+      <FromGitHubIssue />
+      {/* end P2b Task 10 */}
     </section>
   );
 }
@@ -515,3 +524,72 @@ function FromLinear() {
   );
 }
 // end M4L Task 12
+
+// P2b Task 10
+/** "From GitHub issue": the manual pick. One field (owner/repo#N, alias#N or the
+ * issue URL), Start now, and the API's refusal as returned (422 reason and fix,
+ * 409 already delivered or no free slot). The server checks the repo and the
+ * slots; nothing is fetched here. Shown only while GitHub issues are on. */
+function FromGitHubIssue() {
+  const navigate = useNavigate();
+  const status = useGitHubIssuesStatus();
+  const deliver = useDeliverGitHubIssue();
+  const [issue, setIssue] = useState("");
+  const [start, setStart] = useState(true);
+  const [refused, setRefused] = useState<CreatedTask | null>(null);
+  if (!githubIssuesOn(status.data)) return null;
+  const ref = issue.trim();
+  return (
+    <section className="from-github" aria-labelledby="from-github-heading">
+      <h3 id="from-github-heading">From GitHub issue</h3>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ref === "" || deliver.isPending) return;
+          setRefused(null);
+          deliver.mutate(
+            { issue: ref, start },
+            {
+              onSuccess: (task) => {
+                if (task.refused) setRefused(task);
+                else void navigate(`/tasks/${task.id}`);
+              },
+            },
+          );
+        }}
+      >
+        <label>
+          GitHub issue
+          <input
+            value={issue}
+            maxLength={300}
+            placeholder="owner/repo#12 or the issue URL"
+            autoComplete="off"
+            onChange={(event) => setIssue(event.target.value)}
+          />
+        </label>
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={start}
+            onChange={(event) => setStart(event.target.checked)}
+          />
+          Start now
+        </label>
+        <div className="actions">
+          <button type="submit" className="primary" disabled={ref === "" || deliver.isPending}>
+            Deliver from GitHub
+          </button>
+        </div>
+        {deliver.error && <ErrorNotice error={deliver.error} />}
+        {refused?.refused && (
+          <p role="alert">
+            Created, but not started: {refused.refused.error}.{" "}
+            <Link to={`/tasks/${refused.id}`}>Open the task</Link> to start it again.
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+// end P2b Task 10

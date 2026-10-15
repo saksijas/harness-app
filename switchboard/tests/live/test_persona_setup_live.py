@@ -45,7 +45,7 @@ class Collect:
     async def message(self, run_id, text):
         self.messages.append(text)
 
-    async def tool_use(self, run_id, tool, tool_input): ...
+    async def tool_use(self, run_id, tool, tool_input, tool_id=None): ...
     async def question(self, run_id, kind, body):
         self.questions.append((kind, body))
         return {"allow": False}

@@ -132,6 +132,14 @@ def build(
     # the real tool-less Claude call.
     judge_client: Any | None = None,
     # end P2 Task 7
+    # P2b Task 8: whether the `github_issues` job is registered (worlds that
+    # drive polls themselves pass False).
+    github_issues_autopoll: bool = True,
+    # end P2b Task 8
+    # P3 Task 3: told the Core as soon as it exists, so a caller can close
+    # its database when the rest of build() raises (the eval instance).
+    on_core: Callable[[Core], None] | None = None,
+    # end P3 Task 3
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -164,6 +172,10 @@ def build(
     home_confinement(config)
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(settings.db_path))
+    # P3 Task 3
+    if on_core is not None:
+        on_core(core)
+    # end P3 Task 3
     capacity.sync_accounts(core, config.accounts)
     persona_seed.seed_personas(core)
     # M4S Task 13: laptop mode: a .git/config guard (`upgrade`) for every
@@ -270,6 +282,33 @@ def build(
             core.set_kv(linear_intake.POLL_KEY, replace(st, on=False).to_json())
     # end M4L Task 10
 
+    # P2b Task 8: GitHub issues intake. Off unless github_issues.enabled (decided
+    # here, at startup). Its source is registered for this app's life like
+    # LinearSource; the job (poll, then pump the outbox) is registered below
+    # with the others. The api is built per call from the daemon's own gh login.
+    from switchboard.github_issues import intake as gh_intake
+    from switchboard.github_issues.api import IssuesApi
+
+    github_issues: gh_intake.GitHubIssuesIntake | None = None
+    github_issues_source: gh_intake.GitHubIssueSource | None = None
+    if settings.github_issues.enabled:
+
+        def issues_api() -> IssuesApi | None:
+            auth = github_auth(config)
+            return None if auth is None else IssuesApi(auth, gh_runner or run_cmd)
+
+        github_issues = gh_intake.GitHubIssuesIntake(core, config, engine, issues_api)
+        github_issues_source = gh_intake.GitHubIssueSource(github_issues.kick)
+        workflow_intake.register_source(github_issues_source)
+        github_issues.refresh_status()
+    else:
+        # A record from when it was on must not tell the orchestrator it
+        # still is (the snapshot reads `on` from it).
+        gst = gh_intake.PollStatus.from_json(core.get_kv(gh_intake.POLL_KEY))
+        if gst.on:
+            core.set_kv(gh_intake.POLL_KEY, replace(gst, on=False).to_json())
+    # end P2b Task 8
+
     # M4b Task 11: stack review tasks carry a `stack_review` task source;
     # registered for this app's life like M4L's LinearSource.
     from switchboard.workflow.stack import intake as stack_intake
@@ -363,6 +402,7 @@ def build(
                 engine=engine,
                 wake=wake,
                 linear=linear,  # M4L Task 10
+                github_issues=github_issues,  # P2b Task 8
             )
         )
         # orchestrator failover: each wake runs on the configured account
@@ -520,6 +560,26 @@ def build(
     job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
     # end P2 Task 7
 
+    # P2b Task 8: poll GitHub issues, then pump their comments. `kick()` clears
+    # the job's last_run, so a delivery milestone runs it on the next tick.
+    if github_issues is not None and github_issues_autopoll:
+        from switchboard.github_issues import job as gh_job
+        from switchboard.github_issues.outbox import GhIssueOutbox
+
+        gh_outbox = GhIssueOutbox(core, config)
+
+        async def run_github_issues(job_core: Any, now: Any) -> None:
+            await gh_job.poll_and_pump(job_core, github_issues, gh_outbox, now)
+
+        job_runner.register(
+            Job(
+                "github_issues",
+                timedelta(seconds=settings.github_issues.poll_seconds),
+                run_github_issues,
+            )
+        )
+    # end P2b Task 8
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
@@ -645,6 +705,10 @@ def build(
             if linear_source is not None:
                 workflow_intake.unregister_source(linear_source)
             # end M4L Task 10
+            # P2b Task 8
+            if github_issues_source is not None:
+                workflow_intake.unregister_source(github_issues_source)
+            # end P2b Task 8
             # M4b Task 11
             workflow_intake.unregister_source(stack_source)
             # end M4b Task 11
@@ -711,6 +775,10 @@ def build(
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
+    # P2b Task 8 (None: GitHub issues are off)
+    app.state.github_issues = github_issues
+    app.state.github_issues_source = github_issues_source
+    # end P2b Task 8
     app.state.event_hooks = event_hooks  # M4R Task 7
     app.state.send_to_user = send_to_user  # repolish Task 18
     app.state.send_notice = send_notice  # repolish Task 18

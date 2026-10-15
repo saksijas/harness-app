@@ -19,7 +19,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { keys } from "../api/queries";
 import type { Home } from "../api/types";
-import { home, inboxItem, prLine, tasks } from "../test/fixtures";
+import { home, inboxItem, linearIssue, prLine, tasks } from "../test/fixtures";
 import { json, mockMatchMedia, renderApp } from "../test/utils";
 
 beforeAll(() => {
@@ -169,6 +169,28 @@ describe("Home (P2e Task 5)", () => {
     expect(crew).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Capacity" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument();
+  });
+
+  // P2e final fix: the count leaves out the "From Linear" rows it lists.
+  it("Needs you counts every row it lists, the From Linear rows too", async () => {
+    mockMatchMedia(false);
+    renderApp(<App />, {
+      route: "/",
+      inboxItems: [gate],
+      home: full,
+      routes: {
+        "GET /api/linear/issues": () =>
+          json([linearIssue(), linearIssue({ issue_id: "uuid-2", identifier: "ENG-2", title: "Second" })]),
+      },
+    });
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    const linear = await within(needs).findByRole("region", { name: "From Linear" });
+    const shown =
+      within(needs).getAllByRole("article").length + within(linear).getAllByRole("listitem").length;
+    expect(shown).toBe(3);
+    await waitFor(() =>
+      expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 3"),
+    );
   });
 
   // P2c Task 7: an implement helper's proposal is a decision with Start and Dismiss

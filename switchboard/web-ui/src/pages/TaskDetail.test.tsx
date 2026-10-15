@@ -108,7 +108,7 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   const workers = screen.getByRole("list", { name: "Who ran it" });
   const reviewer = within(workers).getByText(/^Reviewer:/);
   for (const part of ["claude", "claude-b", "sb/t_1-review"]) expect(reviewer).toHaveTextContent(part);
-  expect(within(screen.getByRole("region", { name: "Details" })).getByText("build")).toBeInTheDocument(); // the phase
+  expect(within(screen.getByRole("region", { name: "Details" })).queryByText("Phase")).toBeNull(); // P2e Task 10: no internal word
   await unfold("Event log");
   expect(screen.getByText("task.phase (phase build)")).toBeInTheDocument();
   expect(await screen.findByText("Reviewing")).toBeInTheDocument();
@@ -426,6 +426,22 @@ test("Done: a failed send from a hidden tab tells the person; at pagehide it can
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await waitFor(() => expect(failed).toHaveBeenCalledWith("Task is already closed."));
+});
+
+// P2e final fix: a failed refetch kept nothing; the task stays with a notice above it.
+test("a failed refetch keeps the task on screen under an error notice with Retry", async () => {
+  let fail = false;
+  mockApi({ "GET /api/tasks/t_1": () => (fail ? json({ detail: "boom" }, 500) : json(detail)) });
+  const { client } = renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Fix the README" })).toBeInTheDocument();
+  fail = true;
+  await act(async () => {
+    await client.refetchQueries();
+  });
+  const notice = (await screen.findByText(/boom/)).closest("[role=alert]") as HTMLElement;
+  expect(within(notice).getByRole("button", { name: /Retry/ })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Fix the README" })).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Runs" })).toBeInTheDocument();
 });
 
 // P2c Task 7: helpers under the parent; a child names its parent

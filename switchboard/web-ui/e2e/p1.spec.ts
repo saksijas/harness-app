@@ -85,7 +85,7 @@ test("capacity rows: three accounts, one stale", async ({ page, request }, info)
 test("report page: PR link and the slow step", async ({ page, request }, info) => {
   const { task_id: taskId, pr_url: prUrl } = await control(request, "/_test/report_world");
   await page.goto(`/app/tasks/${taskId}/report`);
-  await expect(page.getByRole("heading", { name: "Queue answers 409", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Queue answers 409", level: 1 })).toBeVisible();
   const headings = await page.getByRole("heading", { level: 3 }).allTextContents();
   expect(headings).toEqual(["Blocked", "Shipped", "Time", "Issues"]);
   await expect(page.getByRole("link", { name: prUrl })).toHaveAttribute("href", prUrl);

@@ -1,0 +1,7 @@
+[
+  {
+    "err": "error: the fingerprint changed since run <run> started (settings_digest, task_budget); start a new run",
+    "exit_code": 2,
+    "step": "resume with a changed budget"
+  }
+]
