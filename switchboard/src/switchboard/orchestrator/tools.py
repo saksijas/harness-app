@@ -829,7 +829,11 @@ class OrchestratorTools:
         check, the API and the CLI), or an error result that lists the names
         the model may use (at most PERSONA_LIST_MAX)."""
         wanted = persona_store.name_key(name.strip())
-        everyone = persona_store.list_personas(self.core, include_archived=True)
+        everyone = [  # P5a gate: Scout is Core-started, not the model's to name
+            p
+            for p in persona_store.list_personas(self.core, include_archived=True)
+            if p.seed_key != "scout"
+        ]
         usable = [p.name for p in everyone if not p.archived]
         active = ", ".join(usable[:PERSONA_LIST_MAX]) or "(none)"
         if len(usable) > PERSONA_LIST_MAX:
@@ -1732,7 +1736,11 @@ class OrchestratorTools:
         """`_persona_named` for a stack reviewer: the error lists the
         review_stack personas and never echoes the name the model passed."""
         wanted = persona_store.name_key(name.strip())
-        everyone = persona_store.list_personas(self.core, include_archived=True)
+        everyone = [  # P5a gate: Scout is Core-started, not the model's to name
+            p
+            for p in persona_store.list_personas(self.core, include_archived=True)
+            if p.seed_key != "scout"
+        ]
         usable = [
             p.name for p in everyone if not p.archived and p.role == STACK_PERSONA_ROLE
         ]

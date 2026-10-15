@@ -1,0 +1,43 @@
+[
+  {
+    "new": [
+      true,
+      false
+    ],
+    "rows": 1,
+    "state": "new",
+    "step": "1 same fingerprint twice: one row"
+  },
+  {
+    "states": [
+      "dismissed"
+    ],
+    "step": "2 dismissed stays dismissed"
+  },
+  {
+    "dismissed": 1,
+    "new": 1,
+    "step": "3 findings(state=...) filters"
+  },
+  {
+    "count": 2,
+    "step": "4 rows survive a restart"
+  },
+  {
+    "next": 2.0,
+    "step": "5 spend per week",
+    "this": 1.75,
+    "week": "2026-W41"
+  },
+  {
+    "step": "6 unknown kind and source are refused"
+  },
+  {
+    "field": "max_usd_per_week",
+    "step": "7 bad config names the field"
+  },
+  {
+    "field": "max_usd_per_wek",
+    "step": "8 unknown improve key is rejected"
+  }
+]

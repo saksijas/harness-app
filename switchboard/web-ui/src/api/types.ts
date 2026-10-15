@@ -144,3 +144,7 @@ export type GitHubIssue = Schemas["GitHubIssueOut"];
 export type GitHubIssueLink = Schemas["GitHubIssueLinkOut"];
 export type GitHubIssueOp = Schemas["GitHubIssueOpOut"];
 // end P2b Task 10
+
+// P5a Task 8: the Improve page (sb/web/improve_api.py)
+export type Idea = Schemas["FindingOut"];
+// end P5a Task 8

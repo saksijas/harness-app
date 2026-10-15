@@ -924,6 +924,50 @@ class HelperSettings(BaseModel):
 # end P2c Task 1
 
 
+# P5a Task 1: self-improvement on spare quota (sb/improve).
+class ImproveSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_usd_per_week: float = Field(default=5.0, ge=0, le=100)
+    miner_every_days: int = Field(default=7, ge=1)
+    scout_every_days: int = Field(default=7, ge=1)
+    ux_every_days: int = Field(default=30, ge=1)
+    label_model: str = "claude-haiku-5-5"
+    ux_model: str = "claude-sonnet-5-5"
+    transcript_days: int = Field(default=14, ge=1, le=90)
+    bucket_max_line: int = Field(default=500, ge=1)
+    scout_max_minutes: int = Field(default=30, ge=1)  # P5a Task 5
+    # P5a final (ruling R16): Scout's model and effort, whatever its persona
+    # says (never the maximum effort), and its runs carry an SDK hard budget.
+    scout_model: str = Field(default="claude-sonnet-5-5", min_length=1)
+    scout_effort: Literal["low", "medium", "high"] = "medium"
+    # end P5a final
+    # P5a Task 6: the pages the UX reviewer screenshots, as routes; `{task}`
+    # is the demo world's task. New pages are added here, not in code.
+    ux_routes: list[str] = Field(
+        # P5a final: the 2e navigation (Home, Tasks, Chat, Settings; Improve
+        # is a Settings group).
+        default_factory=lambda: [
+            "/",
+            "/tasks",
+            "/chat",
+            "/tasks/{task}",
+            "/settings",
+            "/settings/improve",
+        ],
+        min_length=1,
+    )
+    # end P5a Task 6
+    # P5a Task 7: the repo alias a started finding is delivered on.
+    # P5a final: None = the first configured repo (as the bucket list).
+    repo: str | None = None
+    # end P5a Task 7
+
+
+# end P5a Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -938,6 +982,7 @@ class Settings(BaseModel):
     github_issues: GitHubIssuesSettings = Field(default_factory=GitHubIssuesSettings)
     # end P2b Task 1
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
+    improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":

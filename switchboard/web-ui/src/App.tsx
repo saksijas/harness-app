@@ -11,6 +11,7 @@ import { Advanced } from "./pages/settings/Advanced";
 import { AgentsSettings } from "./pages/settings/AgentsSettings";
 import { Connections } from "./pages/settings/Connections";
 import { General } from "./pages/settings/General";
+import { Improve } from "./pages/Improve"; // P5a Task 8
 import { AccountsSettings } from "./pages/settings/AccountsSettings"; // P2e Task 9
 import { SettingsHome } from "./pages/settings/SettingsHome"; // P2e Task 9
 import { Repositories } from "./pages/settings/Repositories";
@@ -53,6 +54,7 @@ export function App() {
         <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
 <Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
         <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
+        <Route path="/improve" element={<Redirect to="/settings/improve" />} /> {/* P5a Task 8 */}
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
         {/* P2e Task 9 */}
         <Route path="/settings" element={<SettingsLayout />}>
@@ -64,6 +66,7 @@ export function App() {
           <Route path="permissions" element={<Redirect to="/settings/repositories" />} />
           <Route path="agents" element={<AgentsSettings />} />
           <Route path="accounts" element={<AccountsSettings />} />
+          <Route path="improve" element={<Improve />} /> {/* P5a Task 8 */}
           <Route path="advanced" element={<Advanced />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
         </Route>

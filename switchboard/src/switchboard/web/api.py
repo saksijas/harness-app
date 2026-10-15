@@ -912,6 +912,11 @@ def api_router(
         )
     )
     # end P2c Task 7
+    # P5a Task 2: the bucket list.
+    from switchboard.web.improve_api import improve_router
+
+    router.include_router(improve_router(manager))
+    # end P5a Task 2
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

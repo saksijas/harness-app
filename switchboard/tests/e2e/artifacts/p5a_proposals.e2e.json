@@ -1,0 +1,27 @@
+[
+  {
+    "fenced": true,
+    "step": "1 script finding -> delivery",
+    "title": "Improve: Fix the flaky xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "wf": "active"
+  },
+  {
+    "state": "started",
+    "step": "2 prompt finding needs confirmation",
+    "text": "This change isn't measured yet (Phase 3 evals). Start anyway?"
+  },
+  {
+    "state": "dismissed",
+    "step": "3 dismissed never returns"
+  },
+  {
+    "prompt": "started",
+    "script": "done",
+    "step": "4 delivered -> done"
+  },
+  {
+    "notices": 1,
+    "step": "5 one digest notice",
+    "text": "This week: 2 new improvement ideas (est. $3.00 and 60 minutes saved a week). Open Improve to choose."
+  }
+]

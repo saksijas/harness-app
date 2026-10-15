@@ -19,6 +19,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     hook_guard,
     mcp_pins,  # M4S Task 12
     persona_resolve,
+    persona_store,  # P5a final
     plan_keep,
     port_lease,  # P1 Task 2
     session_move,
@@ -540,6 +541,14 @@ class RunManager:
         run of a review role (ruling R3)."""
         if not self.config.settings.helpers.enabled:
             return False
+        # P5a x P2c: never Scout (an Improve-only, web-only run; ruling R15).
+        # Its frozen persona, else its task's persona, is a Scout persona.
+        scouts = persona_store.scout_persona_ids(self.core)
+        if self._snapshot(run).persona_id in scouts or persona_store.is_scout_task(
+            self.core, self.core.get_task(run.task_id)
+        ):
+            return False
+        # end P5a x P2c
         if self.core.get_task(run.task_id).parent_id is not None:
             return False
         if run.step_id is None:
@@ -590,16 +599,29 @@ class RunManager:
         # the bare persona text, no plugins, repo MCP servers as the CLI loads
         # them.
         eff = EffectiveSetup.from_json(run.setup_json) if run.setup_json else None
+        # P5a final (ruling R16): a Scout session runs on the capped model and
+        # effort of `improve` and carries the SDK's hard budget.
+        model = snap.model or self.config.settings.default_model(run.runtime)
+        effort, budget = snap.effort, None
+        scout_run = snap.persona_id in persona_store.scout_persona_ids(self.core)
+        if scout_run:
+            from switchboard.improve import scout
+
+            improve = self.config.settings.improve
+            model, effort = improve.scout_model, improve.scout_effort
+            budget = scout.run_budget(self.core, self.config.settings, run.task_id)
+        # end P5a final
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
-            model=snap.model or self.config.settings.default_model(run.runtime),
+            model=model,  # P5a final
             session_id=run.session_id,
             auto_allow_commands=tuple(repo.auto_allow_commands),
             git_dir=repo.path / ".git",
             runtime=run.runtime,
-            effort=snap.effort,
+            effort=effort,  # P5a final
+            max_budget_usd=budget,  # P5a final (ruling R16)
             instructions=eff.instructions if eff else snap.instructions,
             skills=eff.listed_skills if eff else snap.skills,
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
@@ -621,11 +643,12 @@ class RunManager:
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies
             # to the next start or resume); none while MCP is off.
+            # P5a final (R15): never for Scout (no MCP server: no B)
             mcp_pins=mcp_pins.pin_set(self.core, self.config, repo.alias, run.runtime)
-            if (eff.allow_mcp if eff else True)
+            if (eff.allow_mcp if eff else True) and not scout_run
             else None,
             # end M4S Task 12
-            allow_mcp=eff.allow_mcp if eff else True,
+            allow_mcp=(eff.allow_mcp if eff else True) and not scout_run,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,
             # M4 Task 13a: step runs only (D-list "routine tool for step runs

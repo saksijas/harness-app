@@ -441,6 +441,9 @@ class PersonaOut(BaseModel):
     preferred_accounts: list[str]
     archived: bool
     preset: bool
+    # P5a final: Scout, started by Core on spare quota (Improve) only: never a
+    # task's or a delivery's persona choice in the dashboard.
+    improve_only: bool = False
     created_at: str
     updated_at: str
     available: bool

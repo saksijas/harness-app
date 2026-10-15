@@ -1,0 +1,224 @@
+"""The P5a end-to-end harness (Phase 5a, the learning loop, stage A).
+
+`ImproveWorld` is the M4R world (the real daemon in-process, a throwaway state
+dir and config) plus what the improvement helpers' scenarios need:
+
+- `transcripts_dir`: a temporary root of synthetic `.jsonl` transcripts
+  (`write_transcript`), the only place the Miner is pointed at;
+- `script_model(source, answer)`: a scripted answer for the next tool-less
+  model call of that source (`scout`, `miner`, `ux`); `model_calls` keeps
+  (source, prompt, model) in order;
+- `run_job(name)`: one improvement job (`improve_miner`, `improve_scout`,
+  `improve_ux`, `improve_bucket`), synchronously;
+- `findings()` / `spend_rows()`: the improve tables, for artifacts.
+
+Ways this harness could make a scenario lie, written down before the code:
+1. a model call nobody scripted gets an invented answer (an empty queue must
+   raise);
+2. a scripted answer for one source is consumed by another source's call;
+3. fixtures leak into the operator's real transcripts (the dir is under tmp).
+"""
+
+import json
+from collections.abc import Sequence  # P5a Task 6
+from pathlib import Path
+from typing import Any
+
+from switchboard.core.model_call import ModelResult  # P5a Task 4
+from switchboard.improve.ux import Capture, UxAnswer  # P5a Task 6
+from tests.e2e.m4r_harness import M4RWorld
+
+
+class FakeImproveModel:
+    """The helpers' tool-less model boundary: per-source queues of answers."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, list[str | BaseException]] = {}
+        self.calls: list[tuple[str, str, str]] = []
+
+    def script(self, source: str, answer: str | BaseException) -> None:
+        self.answers.setdefault(source, []).append(answer)
+
+    async def ask(self, source: str, prompt: str, *, model: str) -> str:
+        self.calls.append((source, prompt, model))
+        queue = self.answers.get(source)
+        if not queue:
+            raise AssertionError(
+                f"no scripted answer for source {source!r} (call "
+                f"{len(self.calls)}, model {model}): script one with "
+                "world.script_model(...)"
+            )
+        answer = queue.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+# P5a Task 6
+class FakeUxJudge:
+    """The UX reviewer's model boundary: answers come from the world's
+    `ux` queue; `image_calls` keeps the screenshot names each call got."""
+
+    def __init__(self, model: FakeImproveModel, alias: str | None = "claude-a") -> None:
+        self.model = model
+        self.alias = alias
+        self.image_calls: list[list[str]] = []
+
+    def account(self) -> str | None:
+        return self.alias
+
+    async def judge(
+        self, prompt: str, *, images: Sequence[Path], model: str
+    ) -> UxAnswer:
+        self.image_calls.append([p.name for p in images])
+        return UxAnswer(await self.model.ask("ux", prompt, model=model), 0.12)
+
+
+class FakeCapturer:
+    """The browser boundary: a scripted `Capture` (or `Unavailable`), with
+    tiny stand-in files for the screenshots it reports."""
+
+    def __init__(self) -> None:
+        self.result: Capture | BaseException = Capture(shots=[], violations=[])
+        self.calls: list[tuple[list[str], list[str]]] = []
+
+    async def capture(
+        self, routes: list[str], sizes: list[str], out_dir: Path
+    ) -> Capture:
+        self.calls.append((routes, sizes))
+        if isinstance(self.result, BaseException):
+            raise self.result
+        for shot in self.result.shots:
+            shot.path = out_dir / shot.path.name
+            shot.path.write_bytes(b"\x89PNG fake")
+        return self.result
+
+
+# end P5a Task 6
+
+
+# P5a Task 4
+class FakeLabelClient:
+    """The labelling model's boundary (`model_call.ModelClient`): answers come
+    from the world's `miner` queue; `systems` keeps the system prompt of each
+    call; `max_tokens` the cap each asked for."""
+
+    def __init__(self, model: FakeImproveModel, alias: str | None = "claude-a") -> None:
+        self.model = model
+        self.alias = alias
+        self.systems: list[str] = []
+        self.max_tokens: list[int | None] = []
+
+    def account(self) -> str | None:
+        return self.alias
+
+    async def ask(
+        self, prompt: str, *, system: str, model: str, max_tokens: int | None = None
+    ) -> ModelResult:
+        self.systems.append(system)
+        self.max_tokens.append(max_tokens)
+        return ModelResult(await self.model.ask("miner", prompt, model=model), 0.02)
+
+
+# end P5a Task 4
+
+
+class ImproveWorld(M4RWorld):
+    improve_enabled = True
+
+    def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
+        super().__init__(tmp_path, monkeypatch, **kw)
+        self.transcripts_dir = tmp_path / "transcripts"
+        self.transcripts_dir.mkdir()
+        self.model = FakeImproveModel()
+        # P5a Task 6
+        self.ux_judge = FakeUxJudge(self.model)
+        self.ux_capturer = FakeCapturer()
+        # end P5a Task 6
+        self.label_client = FakeLabelClient(self.model)  # P5a Task 4
+
+    def script_model(self, source: str, answer: str | BaseException) -> None:
+        self.model.script(source, answer)
+
+    @property
+    def model_calls(self) -> list[tuple[str, str, str]]:
+        return self.model.calls
+
+    def write_transcript(
+        self, session: str, events: list[dict[str, Any]], project: str = "proj"
+    ) -> Path:
+        path = self.transcripts_dir / project / f"{session}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(e) + "\n" for e in events))
+        return path
+
+    # P5a Task 9
+    def start(self) -> Any:
+        """The daemon, with the improvement jobs on this world's fakes."""
+        client = super().start()
+        runner = self.app.state.jobs
+        # The daemon's own tick must not run these jobs behind a scenario's
+        # back: they are taken off the runner and driven by `run_job` alone.
+        self.improve_job_names = {n for n in runner._jobs if n.startswith("improve_")}
+        self.improve_jobs = {n: runner._jobs.pop(n) for n in self.improve_job_names}
+        jobs = self.app.state.improve_jobs
+        jobs.label_client = self.label_client
+        jobs.ux_judge = self.ux_judge
+        jobs.capturer = self.ux_capturer
+        jobs.miner_roots = lambda: [self.transcripts_dir]
+        return client
+
+    def run_job(self, name: str) -> Any:
+        """One registered job, now and to its end (the runner's due-ness is
+        its own business; the job's own `*_every_days` check still applies)."""
+        job = self.improve_jobs[name]
+        return self.call(job.run, self.core, self.clock())
+
+    # end P5a Task 9
+
+    # P5a gate: the test thread must never touch the daemon's SQLite
+    # connection itself. A transaction opened here interleaves statement by
+    # statement with the loop thread's own (a stray COMMIT or ROLLBACK, a lost
+    # write), which made scenarios flake under load. Everything goes through
+    # `call`, so it runs on the daemon's loop like the product's own writes.
+    def findings(self, state: str | None = None) -> list[dict[str, Any]]:
+        from switchboard.improve import store
+
+        return self.call(
+            lambda: [dict(r) for r in store.findings(self.core.conn, state=state)]
+        )
+
+    def spend_rows(self) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM improve_spend ORDER BY id"
+        return self.call(lambda: [dict(r) for r in self.core.conn.execute(sql)])
+
+    def add_spend(self, source: str, usd: float, model: str = "m") -> None:
+        from switchboard.improve import store
+
+        def write() -> None:
+            with self.core.tx():
+                store.record_spend_tx(
+                    self.core.conn,
+                    source=source,
+                    model=model,
+                    usd=usd,
+                    now=self.clock(),
+                )
+
+        self.call(write)
+
+    def clear_spend(self) -> None:
+        def write() -> None:
+            with self.core.tx():
+                self.core.conn.execute("DELETE FROM improve_spend")
+
+        self.call(write)
+
+    def in_tx(self, fn: Any) -> Any:
+        """`fn(conn)` inside one transaction, on the daemon's loop."""
+
+        def write() -> Any:
+            with self.core.tx():
+                return fn(self.core.conn)
+
+        return self.call(write)

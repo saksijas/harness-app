@@ -424,3 +424,23 @@ def test_eval_port_range_never_overlaps_port_range(tmp_path):
 
 
 # end P3 Task 3 fix round 1
+
+
+# P5a final
+def test_improve_defaults_follow_2e_and_cap_scout() -> None:
+    import pydantic
+    import pytest as _pytest
+
+    from switchboard.config import ImproveSettings
+
+    s = ImproveSettings()
+    assert s.ux_routes == [
+        "/", "/tasks", "/chat", "/tasks/{task}", "/settings", "/settings/improve",
+    ]  # fmt: skip
+    assert s.repo is None  # the first configured repo, as the bucket list
+    assert (s.scout_model, s.scout_effort) == ("claude-sonnet-5-5", "medium")
+    with _pytest.raises(pydantic.ValidationError):
+        ImproveSettings(scout_effort="max")
+
+
+# end P5a final

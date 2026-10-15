@@ -743,7 +743,7 @@ async def admit_delivery(
     brief: Brief,
     *,
     personas: DeliveryPersonas,
-    admitted_by: Literal["operator", "orchestrator"],
+    admitted_by: Literal["operator", "orchestrator", "improve"],  # P5a Task 5
     via: str,
     start: bool,
     message_id: str | None = None,

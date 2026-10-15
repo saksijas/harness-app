@@ -81,13 +81,18 @@ def _delivery_waiting(core: Core) -> bool:
     return queued is not None or waiting is not None
 
 
+# P5a Task 6: the UX reviewer's gate asks the same question.
+delivery_waiting = _delivery_waiting
+# end P5a Task 6
+
+
 def _persona(core: Core, name: str) -> Any:
     if name == backlog.DEFAULT_PERSONA:
         return None
     return next((p for p in persona_store.list_personas(core) if p.name == name), None)
 
 
-def _open_account(
+def open_account(
     core: Core, now: datetime, provider: str, skip_percent: int
 ) -> str | None:
     """An account of `provider` that the weekly window favors and that a run
@@ -115,7 +120,13 @@ def _open_account(
 
 
 async def run(core: Core, now: datetime, *, manager: Any, config: Any) -> None:
-    if _sync_finished(core) or _delivery_waiting(core):
+    running = _sync_finished(core)
+    # P5a Task 2: tick the bucket-list line of every item that finished.
+    from switchboard.improve import bucket
+
+    bucket.tick_finished(core, config)
+    # end P5a Task 2
+    if running or _delivery_waiting(core):
         return
     if not capacity.has_global_slot(core, config.settings.max_concurrent_runs):
         return
@@ -134,7 +145,7 @@ async def run(core: Core, now: datetime, *, manager: Any, config: Any) -> None:
     except persona_resolve.PersonaMismatch as exc:
         log.warning("backlog %s: %s", item.id, exc)
         return
-    account = _open_account(core, now, runtime, config.settings.usage_skip_percent)
+    account = open_account(core, now, runtime, config.settings.usage_skip_percent)
     if account is None:
         return
     title = " ".join(item.prompt.split())[:TITLE_MAX]

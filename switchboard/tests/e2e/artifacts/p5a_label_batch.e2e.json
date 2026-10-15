@@ -1,0 +1,11 @@
+[
+  {
+    "result": "skipped: no spare quota",
+    "step": "1 closed window"
+  },
+  {
+    "calls": 2,
+    "labelled": 24,
+    "step": "2 twenty per run"
+  }
+]

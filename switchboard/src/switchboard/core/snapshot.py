@@ -113,8 +113,15 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
     tasks = {t.id: t for t in core.list_tasks()}
     personas = persona_store.list_personas(core, include_archived=True)
     names = {p.id: p.name for p in personas}
-    active = [p for p in personas if not p.archived]
+    # P5a gate: Scout is started by Core on spare quota, never offered to the model
+    active = [p for p in personas if not p.archived and p.seed_key != "scout"]
     runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
+    # P5a final (ruling R17): Scout's runs are Core's own (Improve page only)
+    scouts = persona_store.scout_persona_ids(core)
+    runs = [
+        r for r in runs if not ((t := tasks.get(r.task_id)) and t.persona_id in scouts)
+    ]
+    # end P5a final
     queue = core.list_tasks(("queued",))
     drafts = core.list_tasks(("draft",))
     pending = core.pending_questions()
@@ -449,6 +456,10 @@ def worker_notes(core: Core) -> dict[str, str | None]:
         return " ".join(text.split())[:cap]
 
     runs = [r for r in core.list_runs(statuses=("idle",)) if r.step_id is None]
+    # P5a final (ruling R17): never Scout's answer (web text)
+    scouts = persona_store.scout_persona_ids(core)
+    runs = [r for r in runs if core.get_task(r.task_id).persona_id not in scouts]
+    # end P5a final
     summaries = [
         f"run {r.id}: {text}"
         for r in runs[:LIST_CAP]

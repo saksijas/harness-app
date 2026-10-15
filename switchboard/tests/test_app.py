@@ -444,6 +444,7 @@ def test_build_seeds_the_persona_presets_once(config) -> None:
         "Helper Reviewer",
         "Helper Researcher",
         # end P2c gate
+        "Scout",
     ]
 
 

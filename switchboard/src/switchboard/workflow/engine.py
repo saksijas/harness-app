@@ -1584,6 +1584,14 @@ class DeliveryEngine:
                 log.exception("posting the delivered notice %s failed", notice_id)
         self._watch_delivery(task, delivered)  # P2 Task 3
         await self._on_delivered(wf_id, task, delivered)
+        # P5a Task 7: a finding started from Improve is done when delivered.
+        try:
+            from switchboard.improve import proposals
+
+            proposals.mark_done(self.core, task.id)
+        except Exception:
+            log.exception("marking the improve finding of %s done failed", task.id)
+        # end P5a Task 7
 
     # P2 Task 3: auto-watch on delivery (017 item 1). Once per task: a task
     # whose watch was stopped (merged, closed, operator) is not re-watched

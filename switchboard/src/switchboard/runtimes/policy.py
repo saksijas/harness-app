@@ -210,6 +210,7 @@ _GLOB = set("*?[{")  # unquoted, these can expand to `..` (`cat .*/x`)
 _PLAIN = set(string.ascii_letters + string.digits + "._/:@%+,=- ")
 _UNSAFE_QUOTED = set("$`()!\\")
 DENY_WEB = "web tools are off for Switchboard workers (M4S)"  # M4S Task 5
+DENY_SCOUT = "Scout may only search the web and open pages (P5a)"  # P5a final
 # P2c Task 3 fix round 1 (ruling R5)
 DENY_HELPER_EDIT = "this is a helper agent: it writes no files; answer in your message"
 DENY_HELPER_BASH = (
@@ -569,6 +570,7 @@ def decide(
     helper: bool = False,  # P2c Task 3 fix round 1 (ruling R5)
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
+    allowed_tools: tuple[str, ...] = (),  # P5a Task 5: the run's frozen profile
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -590,6 +592,7 @@ def decide(
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,
         allow_git=allow_git, worker_tool=worker_tool,
+        allowed_tools=allowed_tools,
         helper_tool=helper_tool,  # P2c Task 2
         helper=helper,  # P2c Task 3 fix round 1
     )  # fmt: skip
@@ -617,19 +620,36 @@ def _decide(
     *,
     allow_git: bool,
     worker_tool: bool,
+    allowed_tools: tuple[str, ...] = (),  # P5a Task 5
     helper_tool: bool = False,  # P2c Task 2
     helper: bool = False,  # P2c Task 3 fix round 1
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
+    # P5a final (ruling R15): a Scout run (its frozen profile holds a web
+    # tool; never a build run) uses only what that profile lists. Anything
+    # else (Read, a file tool, Bash, AskUserQuestion) is denied before any
+    # rule that could allow or ask: never the operator's per-call choice.
+    if (
+        capability != "build"
+        and WEB_TOOLS & set(allowed_tools)
+        and tool_name not in allowed_tools
+    ):
+        return Decision("deny", DENY_SCOUT)
+    # end P5a final
     if helper and tool_name == "AskUserQuestion":
         return Decision("deny", DENY_HELPER_TOOL)  # P2c final fix: no one to ask
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
     # M4S Task 5: the web tools are off for every role (spec §4), before any
     # rule that could allow or ask: never the operator's per-call choice.
+    # P5a Task 5: Scout alone has them (its frozen profile lists them); never
+    # a build run, whatever the profile says.
     if tool_name in WEB_TOOLS:
+        if capability != "build" and tool_name in allowed_tools:
+            return Decision("allow")
         return Decision("deny", DENY_WEB)
+    # end P5a Task 5
     # end M4S Task 5
     # M4 Task 13a: the worker tool only raises a routine question (spec
     # §10.2); both capabilities, so asking never needs a permission. Only

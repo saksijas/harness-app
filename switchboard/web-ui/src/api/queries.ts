@@ -824,3 +824,50 @@ export function useProposalAction(): {
   };
 }
 // end P2c Task 7
+
+// P5a Task 8: the Improve page
+export const improveKeys = {
+  page: ["improve"] as const,
+  bucket: ["improve", "bucket"] as const,
+};
+
+export const useImprove = () =>
+  useQuery({ queryKey: improveKeys.page, queryFn: () => unwrap(api.GET("/api/improve")) });
+
+export const useBucket = () =>
+  useQuery({ queryKey: improveKeys.bucket, queryFn: () => unwrap(api.GET("/api/improve/bucket")) });
+
+export const useSaveBucket = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { text: string; etag: string }) => unwrap(api.PUT("/api/improve/bucket", { body })),
+    onSuccess: (saved) => client.setQueryData(improveKeys.bucket, saved),
+  });
+};
+
+export const usePasteIdeas = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => unwrap(api.POST("/api/improve/paste", { body: { text } })),
+    onSettled: () => client.invalidateQueries({ queryKey: improveKeys.page }),
+  });
+};
+
+/** `confirmUnmeasured` is the second, separate yes; it is never sent as true by default. */
+export const useStartIdea = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, confirmUnmeasured }: { id: string; confirmUnmeasured: boolean }) =>
+      unwrap(
+        api.POST("/api/improve/findings/{finding_id}/start", {
+          params: { path: { finding_id: id } },
+          body: { confirm_unmeasured: confirmUnmeasured },
+        }),
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: improveKeys.page }),
+  });
+};
+
+export const dismissIdea = (id: string) =>
+  unwrap(api.POST("/api/improve/findings/{finding_id}/dismiss", { params: { path: { finding_id: id } } }));
+// end P5a Task 8

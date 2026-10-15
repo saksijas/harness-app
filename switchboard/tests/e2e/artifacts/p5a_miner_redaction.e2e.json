@@ -1,0 +1,20 @@
+[
+  {
+    "created": 5,
+    "leaks": {
+      "events": [],
+      "findings": [],
+      "model_calls": [],
+      "report": []
+    },
+    "model_calls": 0,
+    "shapes": [
+      "<home>/notes/plan.md",
+      "Bash gh api: nonzero_exit",
+      "Bash: GH_TOKEN=<str> gh api <path> --header <str> -F key=<str> --api-key=<str> --token=<str> --password <secret> -p <secret> -p<secret> --with-token <secret> <secret> <secret> <secret> <secret> <secret> <email> <email> <path> <path> > <path>",
+      "cat <path> \u2192 GH_TOKEN=<str> gh api <path> --header <str> -F key=<str> --api-key=<str> --token=<str> --password <secret> -p <secret> -p<secret> --with-token <secret> <secret> <secret> <secret> <secret> <secret> <email> <email> <path> <path> > <path> \u2192 GH_TOKEN=<str> gh api <path> --header <str> -F k\u2026",
+      "~/private/<secret>/plan.md"
+    ],
+    "step": "1 no token or $HOME path anywhere"
+  }
+]
