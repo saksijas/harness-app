@@ -197,11 +197,11 @@ test("P2b: a teammate's GitHub issue -> Start -> plan gate -> PR with comment ro
   await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
   const planBadge = page.getByRole("region", { name: "GitHub issue", exact: true });
   await expect(planBadge.getByText(`From GitHub ${ref}`)).toBeVisible();
-  const bar = page.getByRole("toolbar", { name: "Plan decision" });
+  const bar = page.getByRole("group", { name: "Plan decision" });
   await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
   await checkPage(page, "plan v1", pages);
   await bar.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("toolbar", { name: "Plan decision" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Plan decision" })).toHaveCount(0);
   await page.goto(taskUrl);
   await details(page);
   const ops = page.getByRole("list", { name: "GitHub write-back" });
