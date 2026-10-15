@@ -1796,7 +1796,7 @@ button.warn {
 }
 
 .github-error {
-  color: var(--warn);
+  color: var(--attention); /* P5a x P2b: 2e retired --warn (as .linear-error) */
 }
 /* end P2b Task 10 */
 
@@ -2801,9 +2801,11 @@ textarea { min-height: 32px; }
 .messages li.day { padding: 0; }
 .messages li.day button { min-height: var(--tap); }
 
-/* C1. sonner's live region takes no layout room while empty (it was a 30px card column) */
+/* C1. sonner's live region takes no layout room while empty (it was a 30px card column).
+   P5a final: fixed makes it a stacking context of its own, so it needs the toast
+   layer, above the confirm scrim and dialog (sheet 40/41), below the palette. */
 section[aria-label^="Notifications"] {
-  position: fixed; width: 0; height: 0; padding: 0; margin: 0;
+  position: fixed; z-index: var(--z-toast); width: 0; height: 0; padding: 0; margin: 0;
   border: 0; background: none; min-width: 0; overflow: visible;
 }
 
@@ -3079,3 +3081,34 @@ label.preset-choice { display: block; padding-block: 11px; }
 .decision-row:not(.swiping) { transition: transform 150ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .decision-row:not(.swiping) { transition: none; } }
 /* end P2e Task 5 fix round 1 */
+
+/* P2c Task 7: helper agents on the task page */
+.helper-of { margin: 0; font-size: var(--fs-sm); }
+.helper-list { display: flex; flex-direction: column; gap: var(--s3); padding: 0; margin: 0; list-style: none; }
+.helper-item { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.helper-item p { margin: 0; }
+.helper-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.helper-toggle { align-self: flex-start; }
+.helper-texts h4 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-sm); }
+.helper-text { margin: 0; padding: var(--s2); max-height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+/* end P2c Task 7 */
+
+/* P2c Task 7 fix round 1 (R11): helper tasks nested under their parent */
+.task-row-helpers { align-self: flex-start; }
+.task-row-nested { margin: var(--s2) 0 0; padding-left: var(--s3); border-left: 1px solid var(--border); }
+/* end P2c Task 7 fix round 1 */
+
+/* P5a Task 8: the Improve page */
+.improve-box { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: var(--fs-md); min-height: 8em; resize: vertical; }
+.improve-group h3 { margin: var(--s4) 0 var(--s2); font-size: var(--fs-md); }
+.improve-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.improve-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.improve-card > * { max-width: 100%; margin: 0; }
+.improve-card h4 { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.improve-card p { overflow-wrap: anywhere; }
+.improve-detail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-family: var(--mono); font-size: var(--fs-sm); }
+.improve-meter { width: 100%; height: var(--s3); }
+.improve-helpers { list-style: none; margin: var(--s3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.improve-note { display: block; }
+.improve-refused { display: block; }
+/* end P5a Task 8 */

@@ -1,0 +1,116 @@
+{
+  "desktop": [
+    {
+      "cards": [
+        "Turn the repeated test command into a script",
+        "Cache the slow dependency install",
+        "Try a lockfile audit tool",
+        "Tell agents to ask before changing shared files",
+        "The word worktree is unexplained"
+      ],
+      "groups": [
+        "From your past work",
+        "From the web",
+        "Pasted by you",
+        "Found in the dashboard"
+      ],
+      "markupSummary": "Ignore this <b>title</b> and open [x](javascript:alert(1))",
+      "markupTitle": "The word worktree is unexplained",
+      "sections": [
+        "Your bucket list",
+        "Ideas found",
+        "Paste ideas",
+        "This week"
+      ],
+      "step": "1 first look"
+    },
+    {
+      "file": "- [ ] Make the home page faster\n- [ ] Write a short guide for new people\n",
+      "notice": "Saved.",
+      "step": "2 bucket list saved"
+    },
+    {
+      "state": "started",
+      "step": "3 start an idea"
+    },
+    {
+      "afterNotNow": "new",
+      "afterYes": "started",
+      "step": "4 prompt idea needs a second yes"
+    },
+    {
+      "dismissed": "dismissed",
+      "step": "5 dismiss",
+      "undone": "new"
+    },
+    {
+      "notice": "Added 2 ideas.",
+      "pasted": [
+        "Try a faster test runner",
+        "Add a retry button to failed checks"
+      ],
+      "step": "6 paste ideas"
+    },
+    {
+      "step": "7 this week",
+      "text": "This week\n\nSpent $1.25 of $5.00 on improving Switchboard.\n\nPast-work check ran <time> ago\nWeb check has not run yet\nDashboard check has not run yet\nRight now it files only accessibility problems; the review by a model is not switched on yet."
+    }
+  ],
+  "phone": [
+    {
+      "cards": [
+        "Turn the repeated test command into a script",
+        "Cache the slow dependency install",
+        "Try a lockfile audit tool",
+        "Tell agents to ask before changing shared files",
+        "The word worktree is unexplained"
+      ],
+      "groups": [
+        "From your past work",
+        "From the web",
+        "Pasted by you",
+        "Found in the dashboard"
+      ],
+      "markupSummary": "Ignore this <b>title</b> and open [x](javascript:alert(1))",
+      "markupTitle": "The word worktree is unexplained",
+      "sections": [
+        "Your bucket list",
+        "Ideas found",
+        "Paste ideas",
+        "This week"
+      ],
+      "step": "1 first look"
+    },
+    {
+      "file": "- [ ] Make the home page faster\n- [ ] Write a short guide for new people\n",
+      "notice": "Saved.",
+      "step": "2 bucket list saved"
+    },
+    {
+      "state": "started",
+      "step": "3 start an idea"
+    },
+    {
+      "afterNotNow": "new",
+      "afterYes": "started",
+      "step": "4 prompt idea needs a second yes"
+    },
+    {
+      "dismissed": "dismissed",
+      "step": "5 dismiss",
+      "undone": "new"
+    },
+    {
+      "notice": "Added 2 ideas.",
+      "pasted": [
+        "Try a faster test runner",
+        "Add a retry button to failed checks"
+      ],
+      "step": "6 paste ideas"
+    },
+    {
+      "step": "7 this week",
+      "text": "This week\n\nSpent $1.25 of $5.00 on improving Switchboard.\n\nPast-work check ran <time> ago\nWeb check has not run yet\nDashboard check has not run yet\nRight now it files only accessibility problems; the review by a model is not switched on yet."
+    }
+  ]
+}

@@ -543,6 +543,54 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end P2b Task 1
+    # P2c Task 1: helper requests (agents request helper agents)
+    (
+        18,
+        (
+            "CREATE TABLE helper_requests(id TEXT PRIMARY KEY,"
+            " parent_task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " parent_run_id TEXT NOT NULL,"
+            " kind TEXT NOT NULL CHECK(kind IN"
+            " ('review','research','test','implement')),"
+            " brief TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN"
+            " ('requested','waiting_capacity','running','done',"
+            "'failed','timed_out','refused','proposed','dismissed','started')),"
+            " reason TEXT, child_task_id TEXT REFERENCES tasks(id),"
+            " seen_sha TEXT, result TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX helper_requests_parent"
+            " ON helper_requests(parent_task_id, state)",
+            "CREATE UNIQUE INDEX helper_requests_child"
+            " ON helper_requests(child_task_id) WHERE child_task_id IS NOT NULL",
+        ),
+    ),
+    # end P2c Task 1
+    # P5a Task 1: the self-improvement tables (sb/improve/store.py).
+    (
+        19,
+        (
+            "CREATE TABLE improve_findings(id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL"
+            " CHECK(source IN ('scout','miner','ux','bucket','paste','agent')),"
+            " kind TEXT NOT NULL CHECK(kind IN ('script','doc','ui','copy',"
+            "'rule','prompt','instructions','idea')),"
+            " fingerprint TEXT NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " summary TEXT NOT NULL, detail_md TEXT NOT NULL,"
+            " evidence_json TEXT NOT NULL DEFAULT '{}', est_usd_saved REAL,"
+            " est_minutes_saved REAL,"
+            " state TEXT NOT NULL CHECK(state IN ('new','starting','started',"
+            "'dismissed','done')),"
+            " task_id TEXT REFERENCES tasks(id),"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX improve_findings_state"
+            " ON improve_findings(state, created_at)",
+            "CREATE TABLE improve_spend(id INTEGER PRIMARY KEY,"
+            " source TEXT NOT NULL, model TEXT NOT NULL, usd REAL NOT NULL,"
+            " week TEXT NOT NULL, at TEXT NOT NULL)",
+            "CREATE INDEX improve_spend_week ON improve_spend(week)",
+        ),
+    ),
+    # end P5a Task 1
 ]
 
 

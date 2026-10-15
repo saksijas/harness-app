@@ -1,0 +1,347 @@
+// P5a Task 8: the Improve page, written for a non-engineer. Lives in Settings
+// (`/settings/improve`; `/improve` leads here). Four sections: the operator's
+// bucket list, the ideas the helpers found, a box to paste ideas into, and the
+// week's spend and last runs.
+//
+// Everything a helper wrote (titles, summaries, details) is untrusted text. It
+// is rendered as plain text only: never markdown, never HTML.
+import { useState } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import {
+  dismissIdea,
+  useBucket,
+  useImprove,
+  usePasteIdeas,
+  useSaveBucket,
+  useStartIdea,
+} from "../api/queries";
+import type { Idea } from "../api/types";
+import { useConfirm } from "../components/ConfirmDialog";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorNotice, Notice } from "../components/Notice";
+import { CardSkeleton, ListSkeleton } from "../components/Skeleton";
+import { ago } from "../lib/format";
+import { plainError } from "../lib/plainError";
+import { withUndo } from "../lib/undo";
+
+const SOURCES: { id: string; label: string }[] = [
+  { id: "miner", label: "From your past work" },
+  { id: "scout", label: "From the web" },
+  { id: "paste", label: "Pasted by you" },
+  { id: "ux", label: "Found in the dashboard" },
+  { id: "agent", label: "Reported by an agent" },
+];
+
+const HELPERS: Record<string, { label: string; note?: string }> = {
+  miner: { label: "Past-work check" },
+  scout: { label: "Web check" },
+  ux: {
+    label: "Dashboard check",
+    note: "Right now it files only accessibility problems; the review by a model is not switched on yet.",
+  },
+};
+
+function savings(idea: Idea): string | null {
+  const parts: string[] = [];
+  if (idea.est_minutes_saved) parts.push(`${Math.round(idea.est_minutes_saved)} min`);
+  if (idea.est_usd_saved) parts.push(`$${idea.est_usd_saved.toFixed(2)}`);
+  return parts.length ? `Could save about ${parts.join(" and ")} a week` : null;
+}
+
+function BucketList() {
+  const bucket = useBucket();
+  const save = useSaveBucket();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ added: number; refused: string[] } | null>(null);
+  const text = draft ?? bucket.data?.text ?? "";
+  const dirty = draft !== null && draft !== bucket.data?.text;
+  return (
+    <section aria-labelledby="bucket-heading">
+      <h2 id="bucket-heading">Your bucket list</h2>
+      <p className="muted small">
+        Things you want improved, one per line, like <code>- [ ] Make the home page faster</code>. Add{" "}
+        <code>repo:name</code> to pick the project. A line starting <code>- [x]</code> is done. Spare time is used to
+        work through the list.
+      </p>
+      {bucket.isError && <ErrorNotice error={bucket.error} onRetry={() => void bucket.refetch()} />}
+      {bucket.isPending && <CardSkeleton label="Loading your bucket list" />}
+      {bucket.data && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!bucket.data || !dirty) return;
+            setSaved(null);
+            save.mutate(
+              { text, etag: bucket.data.etag },
+              {
+                onSuccess: (res) => {
+                  setDraft(null);
+                  setSaved({ added: res.added.length, refused: res.refused });
+                },
+              },
+            );
+          }}
+        >
+          <label htmlFor="bucket-text" className="sr-only">
+            Bucket list
+          </label>
+          <textarea
+            id="bucket-text"
+            className="improve-box"
+            rows={8}
+            value={text}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div className="actions">
+            <button type="submit" className="primary" disabled={!dirty || save.isPending}>
+              {save.isPending ? "Saving…" : "Save"}
+            </button>
+          </div>
+          {save.isError && (
+            <ErrorNotice
+              error={save.error}
+              onRetry={undefined}
+              title="Not saved. Your text is still here."
+            />
+          )}
+          {saved && (
+            <Notice tone="success">
+              Saved. {saved.added} new item{saved.added === 1 ? "" : "s"} added.
+              {saved.refused.map((r) => (
+                <span key={r} className="improve-refused">
+                  {" "}
+                  {r}
+                </span>
+              ))}
+            </Notice>
+          )}
+        </form>
+      )}
+    </section>
+  );
+}
+
+function IdeaCard({
+  idea,
+  onStart,
+  onDismiss,
+  busy,
+}: {
+  idea: Idea;
+  onStart: (idea: Idea) => void;
+  onDismiss: (idea: Idea) => void;
+  busy: boolean;
+}) {
+  const worth = savings(idea);
+  return (
+    <article className="improve-card" aria-label={idea.title}>
+      <h4>{idea.title}</h4>
+      {idea.summary && <p>{idea.summary}</p>}
+      <p className="muted small">
+        {worth}
+        {worth && idea.needs_confirmation && " · "}
+        {idea.needs_confirmation && <strong>Not measured yet</strong>}
+      </p>
+      {idea.detail && (
+        <details className="manual">
+          <summary>More detail</summary>
+          <pre className="improve-detail">{idea.detail}</pre>
+        </details>
+      )}
+      {idea.state === "new" ? (
+        <div className="actions">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            aria-label={`Start: ${idea.title}`}
+            onClick={() => onStart(idea)}
+          >
+            {busy ? "Starting…" : "Start"}
+          </button>
+          <button type="button" disabled={busy} aria-label={`Dismiss: ${idea.title}`} onClick={() => onDismiss(idea)}>
+            Dismiss
+          </button>
+        </div>
+      ) : idea.state === "starting" ? (
+        <p className="muted small">Starting…</p>
+      ) : (
+        <p className="small">
+          {idea.state === "done" ? "Done." : "Started."}{" "}
+          {idea.task_id && <Link to={`/tasks/${idea.task_id}`}>See the task</Link>}
+        </p>
+      )}
+    </article>
+  );
+}
+
+function Ideas() {
+  const improve = useImprove();
+  const start = useStartIdea();
+  const { confirm, dialog } = useConfirm();
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [error, setError] = useState<unknown>(null);
+  const flag = (set: (f: (s: ReadonlySet<string>) => ReadonlySet<string>) => void, id: string, on: boolean) =>
+    set((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const onStart = async (idea: Idea) => {
+    setError(null);
+    // The second yes is its own question and its own request field. Without
+    // it the server refuses a not-yet-measured idea.
+    if (idea.needs_confirmation) {
+      const yes = await confirm({
+        title: "Start an idea that isn't measured yet?",
+        consequence: idea.confirm_text ?? "This change isn't measured yet. Start anyway?",
+        confirmLabel: "Start anyway",
+        cancelLabel: "Not now",
+      });
+      if (!yes) return;
+    }
+    flag(setBusy, idea.id, true);
+    try {
+      await start.mutateAsync({ id: idea.id, confirmUnmeasured: idea.needs_confirmation });
+      toast.success("Started. It will show up in Tasks.");
+    } catch (e) {
+      setError(e);
+    } finally {
+      flag(setBusy, idea.id, false);
+    }
+  };
+
+  const onDismiss = (idea: Idea) => {
+    flag(setHidden, idea.id, true);
+    withUndo(
+      "Idea dismissed",
+      async () => {
+        try {
+          await dismissIdea(idea.id);
+        } catch (e) {
+          flag(setHidden, idea.id, false);
+          throw e;
+        }
+      },
+      () => flag(setHidden, idea.id, false),
+      { deferred: true },
+    );
+  };
+
+  const shown = (improve.data?.findings ?? []).filter((f) => !hidden.has(f.id));
+  return (
+    <section aria-labelledby="ideas-heading">
+      <h2 id="ideas-heading">Ideas found</h2>
+      {dialog}
+      {improve.isError && <ErrorNotice error={improve.error} onRetry={() => void improve.refetch()} />}
+      {improve.isPending && <ListSkeleton rows={2} label="Loading ideas" />}
+      {error !== null && <Notice tone="error">{plainError(error)}</Notice>}
+      {improve.data && shown.length === 0 && (
+        <EmptyState
+          title="No ideas yet"
+          body="Ideas appear here after the weekly checks run, or you can paste some below."
+        />
+      )}
+      {SOURCES.map(({ id, label }) => {
+        const group = shown.filter((f) => f.source === id);
+        if (group.length === 0) return null;
+        return (
+          <div key={id} className="improve-group">
+            <h3>{label}</h3>
+            <ul className="improve-list">
+              {group.map((idea) => (
+                <li key={idea.id}>
+                  <IdeaCard idea={idea} busy={busy.has(idea.id)} onStart={(i) => void onStart(i)} onDismiss={onDismiss} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function PasteIdeas() {
+  const paste = usePasteIdeas();
+  const [text, setText] = useState("");
+  const added = paste.data?.added;
+  return (
+    <section aria-labelledby="paste-heading">
+      <h2 id="paste-heading">Paste ideas</h2>
+      <p className="muted small">Paste a list from Grok or anywhere else, one idea per line. They show up above to start or dismiss.</p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (text.trim()) paste.mutate(text, { onSuccess: () => setText("") });
+        }}
+      >
+        <label htmlFor="paste-text" className="sr-only">
+          Paste a list of ideas
+        </label>
+        <textarea id="paste-text" className="improve-box" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="actions">
+          <button type="submit" disabled={!text.trim() || paste.isPending}>
+            {paste.isPending ? "Adding…" : "Add ideas"}
+          </button>
+        </div>
+      </form>
+      {paste.isError && <ErrorNotice error={paste.error} />}
+      {added !== undefined && (
+        <Notice tone="info">{added === 0 ? "No new ideas in that text." : `Added ${added} idea${added === 1 ? "" : "s"}.`}</Notice>
+      )}
+    </section>
+  );
+}
+
+function ThisWeek() {
+  const improve = useImprove();
+  const data = improve.data;
+  return (
+    <section aria-labelledby="week-heading">
+      <h2 id="week-heading">This week</h2>
+      {improve.isPending && <CardSkeleton label="Loading this week" />}
+      {data && (
+        <>
+          <p>
+            Spent ${data.spend.week_usd.toFixed(2)} of ${data.spend.cap_usd.toFixed(2)} on improving Switchboard.
+          </p>
+          <progress
+            className="improve-meter"
+            aria-label="Spent this week"
+            value={Math.min(data.spend.week_usd, data.spend.cap_usd)}
+            max={data.spend.cap_usd || 1}
+          />
+          {!data.enabled && <Notice tone="info">The helpers are switched off in the config file.</Notice>}
+          <ul className="improve-helpers">
+            {data.helpers.map((h) => {
+              const info = HELPERS[h.name] ?? { label: h.name };
+              return (
+                <li key={h.name}>
+                  <strong>{info.label}</strong>{" "}
+                  <span className="muted">{h.last_run ? `ran ${ago(h.last_run)}` : "has not run yet"}</span>
+                  {info.note && <span className="muted small improve-note"> {info.note}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function Improve() {
+  return (
+    <>
+      <BucketList />
+      <Ideas />
+      <PasteIdeas />
+      <ThisWeek />
+    </>
+  );
+}

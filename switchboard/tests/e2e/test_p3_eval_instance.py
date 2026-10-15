@@ -208,6 +208,11 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
         "repo_github_issues": [r.github_issues for r in cfg.repos],
         "github_issues_from_live_on": _gh_issues_from_live_on(live_cfg, tmp_path),
         # end P2b x P3
+        # P2c x P3: no helper agents in an eval run, though the live config
+        # has them on (the default)
+        "live_helpers_enabled": live_cfg.settings.helpers.enabled,
+        "helpers_enabled": s.helpers.enabled,
+        # end P2c x P3
         "db_in_eval_state": s.db_path.parent == state,
         "accounts_kept": [a.alias for a in cfg.accounts],
         "repos": [[r.alias, r.github] for r in cfg.repos],
@@ -229,6 +234,10 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     assert from_on["enabled"] is False
     assert from_on["repos"] and not any(from_on["repos"])
     # end P2b x P3
+    # P2c x P3
+    assert off["live_helpers_enabled"] is True
+    assert off["helpers_enabled"] is False
+    # end P2c x P3
     w.record(
         "eval delivery",
         workflow=wf.status,

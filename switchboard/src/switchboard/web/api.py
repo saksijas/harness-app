@@ -42,7 +42,10 @@ from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.steps import mark_failed_tools, step_dict  # repolish Task 8
 from switchboard.web import executor_api as xapi  # M5 Task 9
 from switchboard.web import health_api as hapi  # M4R Task 13
-from switchboard.web import linear_api  # M4L Task 11
+from switchboard.web import (
+    helpers_api,  # P2c Task 7
+    linear_api,  # M4L Task 11
+)
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.auth import (
@@ -474,6 +477,7 @@ def api_router(
                 runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
                 events=wapi.task_events(core, t, wf),
                 stack_review_id=review.id if review else None,
+                **helpers_api.detail_extras(core, task_id),  # P2c Task 7
             )
         # end M4b Task 12
         if wf is not None:
@@ -485,12 +489,14 @@ def api_router(
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
                 pr_watch=prwatch_line(core, task_id),  # P2 Task 4
                 github_issue=github_link(core, task_id),  # P2b Task 9
+                **helpers_api.detail_extras(core, task_id),  # P2c Task 7
             )
         # end M4 Task 17
         return TaskDetailOut(
             **fields,
             runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
             events=core.events_for("task", task_id),
+            **helpers_api.detail_extras(core, task_id),  # P2c Task 7
         )
 
     @router.post("/tasks/{task_id}/queue")
@@ -899,6 +905,18 @@ def api_router(
 
     router.include_router(github_issues_router(core, manager.config))
     # end P2b Task 9
+    # P2c Task 7: helper requests on the task page, proposals' Start/Dismiss.
+    router.include_router(
+        helpers_api.helpers_router(
+            core, engine, lambda: manager.config.settings.helpers
+        )
+    )
+    # end P2c Task 7
+    # P5a Task 2: the bucket list.
+    from switchboard.web.improve_api import improve_router
+
+    router.include_router(improve_router(manager))
+    # end P5a Task 2
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

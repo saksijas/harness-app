@@ -13,7 +13,7 @@ import { useIsDesktop } from "../components/AppShell";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
 import { CrewPanel } from "../components/CrewRow";
 import { EmptyState } from "../components/EmptyState";
-import { ClearedList, InboxRow, NeedsYouCard, useInboxRows } from "../components/InboxList";
+import { ClearedList, InboxRow, NeedsYouCard, ProposalCard, useInboxRows } from "../components/InboxList"; // P2c Task 7
 import { GitHubIssues, useGitHubNeedsYou } from "../components/GitHubIssues"; // P2b Task 10
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
@@ -97,9 +97,13 @@ export function Home() {
                 {/* P2e Task 5 fix round 1 (R2): each item is a DecisionCard */}
                 {needs.length > 0 && (
                   <ul className="inbox-list decision-list">
-                    {needs.map((item) => (
-                      <NeedsYouCard key={item.key} {...rows.rowProps(item)} />
-                    ))}
+                    {needs.map((item) =>
+                      item.kind === "proposal" ? ( // P2c Task 7: Start / Dismiss, not Answer
+                        <ProposalCard key={item.key} {...rows.rowProps(item)} />
+                      ) : (
+                        <NeedsYouCard key={item.key} {...rows.rowProps(item)} />
+                      ),
+                    )}
                   </ul>
                 )}
                 {needsTasks.length > 0 && (

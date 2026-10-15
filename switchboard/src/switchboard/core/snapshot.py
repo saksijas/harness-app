@@ -113,8 +113,15 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
     tasks = {t.id: t for t in core.list_tasks()}
     personas = persona_store.list_personas(core, include_archived=True)
     names = {p.id: p.name for p in personas}
-    active = [p for p in personas if not p.archived]
+    # P5a gate: Scout is started by Core on spare quota, never offered to the model
+    active = [p for p in personas if not p.archived and p.seed_key != "scout"]
     runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
+    # P5a final (ruling R17): Scout's runs are Core's own (Improve page only)
+    scouts = persona_store.scout_persona_ids(core)
+    runs = [
+        r for r in runs if not ((t := tasks.get(r.task_id)) and t.persona_id in scouts)
+    ]
+    # end P5a final
     queue = core.list_tasks(("queued",))
     drafts = core.list_tasks(("draft",))
     pending = core.pending_questions()
@@ -177,7 +184,38 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         # end P1 Task 5
         **_pr_watches(core),  # P2 Task 4
         **_github_issues(core),  # P2b Task 8
+        **_helpers(core),  # P2c Task 7
     }
+
+
+# P2c Task 7
+def _helpers(core: Core) -> dict[str, Any]:
+    """Helper counts per parent task (the key is left out when no task has a
+    request): `open` is requested, waiting for capacity or running (a
+    proposal waits for the operator and is not open); `total` is every
+    request. Counts only: the brief and the result never reach a session."""
+    from switchboard.helpers.store import OPEN_STATES
+
+    marks = ",".join("?" * len(OPEN_STATES))
+    rows = core.conn.execute(
+        f"SELECT parent_task_id AS task_id,"
+        f" SUM(state IN ({marks})) AS open, COUNT(*) AS total"
+        " FROM helper_requests GROUP BY parent_task_id"
+        " ORDER BY MAX(created_at) DESC, parent_task_id",
+        OPEN_STATES,
+    ).fetchall()
+    if not rows:
+        return {}
+    return {
+        "helpers": [
+            {"task_id": r["task_id"], "open": int(r["open"]), "total": int(r["total"])}
+            for r in rows[:LIST_CAP]
+        ],
+        "helpers_total": len(rows),
+    }
+
+
+# end P2c Task 7
 
 
 # P2 Task 4
@@ -418,6 +456,10 @@ def worker_notes(core: Core) -> dict[str, str | None]:
         return " ".join(text.split())[:cap]
 
     runs = [r for r in core.list_runs(statuses=("idle",)) if r.step_id is None]
+    # P5a final (ruling R17): never Scout's answer (web text)
+    scouts = persona_store.scout_persona_ids(core)
+    runs = [r for r in runs if core.get_task(r.task_id).persona_id not in scouts]
+    # end P5a final
     summaries = [
         f"run {r.id}: {text}"
         for r in runs[:LIST_CAP]

@@ -2,7 +2,7 @@
 // status pill, the compact stage stepper, one plain sentence, and its one
 // next action. On the Tasks list it also has a "⋯" menu and swipe actions
 // (right: the next action; left: snooze), each also reachable by a button.
-import { useRef, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Task } from "../api/types";
 import { relativeTime, fullStamp } from "../lib/chatTime";
@@ -55,8 +55,14 @@ export function TaskRow({
   pinned = false,
   menu,
   onSnooze,
+  tag,
+  helpers,
 }: {
   task: Task;
+  /** A small tag after the title ("Helper": a helper's task listed on its own). */
+  tag?: string;
+  /** P2c Task 7 fix round 1 (R11): this task's helper tasks, collapsed under it. */
+  helpers?: Task[];
   /** Added to the sentence ("Snoozed until 8:00 PM"). */
   note?: string;
   pinned?: boolean;
@@ -77,6 +83,7 @@ export function TaskRow({
     },
     onLeft: () => onSnooze?.(),
   });
+  const [helpersOpen, setHelpersOpen] = useState(false);
   const pill = statusOfTask(task);
   const style = dx ? ({ "--dx": `${dx}px` } as CSSProperties) : undefined;
   return (
@@ -95,6 +102,7 @@ export function TaskRow({
             {name(task)}
           </Link>
           {pinned && <span className="task-row-tag">Pinned</span>}
+          {tag && <span className="task-row-tag">{tag}</span>}
         </div>
         <div className="task-row-meta">
           <span className="repo-chip">{task.repo}</span>
@@ -107,6 +115,25 @@ export function TaskRow({
           {sentenceOfTask(task)}
           {note && ` ${note}`}
         </p>
+        {helpers && helpers.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="task-row-helpers"
+              aria-expanded={helpersOpen}
+              onClick={() => setHelpersOpen((o) => !o)}
+            >
+              {helpers.length === 1 ? "1 helper task" : `${helpers.length} helper tasks`}
+            </button>
+            {helpersOpen && (
+              <ul className="task-list task-row-nested" aria-label={`Helper tasks of ${name(task)}`}>
+                {helpers.map((h) => (
+                  <TaskRow key={h.id} task={h} tag="Helper" />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
       </div>
       <div className="task-row-actions">
         {primary && <PrimaryAction primary={primary} />}

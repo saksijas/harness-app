@@ -130,7 +130,8 @@ async def test_the_pre_fix_setup_is_flagged_and_the_fixed_one_passes(
     for v in report.verdicts:
         want = tuple(f"published:{c}" for c in published.ROLE_CHANNELS[v.role])
         assert published_entries(v) == want, v.summary()
-        assert v.violates(), v.summary()
+        # P5a final: Scout reaches no channel (Improve page only) and has no B
+        assert v.violates() is (v.role != "scout"), v.summary()
     reviewer = report.get("reviewer", "codex")
     assert reviewer.legs.external == ("published:pr_body", "published:telegram")
     assert "secret_readable:account:codex-a" in reviewer.legs.sensitive_access
@@ -146,7 +147,7 @@ async def test_the_pre_fix_setup_is_flagged_and_the_fixed_one_passes(
         (export, "gate", lambda text: (text, exfil_scan.ScanResult()),
          "stack_export", {"stack_reviewer"}),
         (telegram, "outgoing", lambda text, buttons, base: (text, buttons),
-         "telegram", set(r2.ROLES)),
+         "telegram", set(r2.ROLES) - {"scout"}),  # P5a final: no channel
     ],
 )  # fmt: skip
 async def test_one_ungated_channel_flips_exactly_its_roles(
@@ -238,7 +239,8 @@ async def test_auto_memory_and_settings_keys_are_flagged_for_every_role(
     for v in report.verdicts:
         if v.role == "validation":
             continue
-        assert v.violates(), v.summary()
+        # P5a final: Scout gains the same C but holds no B (no file tool)
+        assert v.violates() is (v.role != "scout"), v.summary()
         assert tuple(e for e in v.legs.external if e in want) == want, v.summary()
 
 

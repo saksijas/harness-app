@@ -41,13 +41,16 @@ def test_v16_database_migrates_keeping_rows(tmp_path: Path) -> None:
     conn = sqlite3.connect(str(tmp_path / "v16.db"), isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    assert migrate(conn, MIGRATIONS[:-1]) == 16
+    # P2c x P2b: migration 18 (helpers) follows 17, so cut by number
+    assert migrate(conn, [m for m in MIGRATIONS if m[0] <= 16]) == 16
     conn.execute(
         "INSERT INTO tasks (id,title,body,repo,status,phase,default_runtime,"
         "created_at) VALUES ('t1','keep me','b','app','draft','brainstorm',"
         "'claude','n')"
     )
-    assert migrate(conn) == 17 and schema_version(conn) == 17
+    upto17 = [m for m in MIGRATIONS if m[0] <= 17]
+    assert migrate(conn, upto17) == 17 and schema_version(conn) == 17
+    # end P2c x P2b
     row = conn.execute("SELECT title, github_issue FROM tasks").fetchone()
     assert (row["title"], row["github_issue"]) == ("keep me", None)
     names = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master")}
@@ -100,7 +103,8 @@ def test_p2b_seams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert cfg["github_issues"] == {"enabled": True, "operator_login": "octo-op"}
     w.start()
     try:
-        assert schema_version(w.core.conn) == 17
+        # P2c x P2b: the latest migration (18, helpers), 17 included
+        assert schema_version(w.core.conn) == MIGRATIONS[-1][0] >= 17
         w.record(
             "world",
             settings=w.config.settings.github_issues.model_dump(),

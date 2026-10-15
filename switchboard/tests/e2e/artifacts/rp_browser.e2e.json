@@ -75,6 +75,7 @@
         " Agents",
         " Accounts",
         " Connections",
+        " Improve",
         " Advanced"
       ],
       "project": "desktop",
@@ -116,6 +117,7 @@
         "AgentsSettings",
         "AccountsSettings",
         "ConnectionsSettings",
+        "ImproveSettings",
         "AdvancedSettings",
         "Crash on start",
         "Pick a name",
@@ -264,6 +266,7 @@
         " Agents Personas\u203a",
         " Accounts Capacity and health\u203a",
         " Connections GitHub and Linear\u203a",
+        " Improve Ideas and your bucket list\u203a",
         " Advanced Rarely needed\u203a"
       ],
       "project": "phone",
@@ -305,6 +308,7 @@
         "AgentsSettings",
         "AccountsSettings",
         "ConnectionsSettings",
+        "ImproveSettings",
         "AdvancedSettings",
         "Crash on start",
         "Pick a name",

@@ -1104,15 +1104,23 @@ class Core:
 
     def set_kv(self, key: str, value: str | None) -> None:
         with self.tx():
-            if value is None:
-                self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
-            else:
-                self.conn.execute(
-                    "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
-                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
-                    " updated_at = excluded.updated_at",
-                    (key, value, self.now()),
-                )
+            self.set_kv_tx(key, value)  # P2c Task 2
+
+    # P2c Task 2: the same write inside a caller's transaction.
+    def set_kv_tx(self, key: str, value: str | None) -> None:
+        if not self.conn.in_transaction:
+            raise AssertionError("set_kv_tx needs core.tx()")
+        if value is None:
+            self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+        else:
+            self.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                " updated_at = excluded.updated_at",
+                (key, value, self.now()),
+            )
+
+    # end P2c Task 2
 
     # --- dashboard reads ---------------------------------------------------
 

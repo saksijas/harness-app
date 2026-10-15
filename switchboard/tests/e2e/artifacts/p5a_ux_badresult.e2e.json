@@ -1,0 +1,15 @@
+[
+  {
+    "result": "ok: 0 findings; model failed: TimeoutError",
+    "rows": 1,
+    "step": "1 failed call still spends"
+  },
+  {
+    "outcomes": [
+      "capture failed: bad result",
+      "capture failed: bad result",
+      "capture failed: bad result"
+    ],
+    "step": "2 bad result file"
+  }
+]

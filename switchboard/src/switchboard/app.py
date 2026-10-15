@@ -579,6 +579,12 @@ def build(
             )
         )
     # end P2b Task 8
+    # P5a Task 9: the improvement jobs (miner, scout, ux, bucket list).
+    from switchboard.improve.schedule import ImproveJobs
+
+    improve_jobs = ImproveJobs(core, engine, config)
+    improve_jobs.register(job_runner)
+    # end P5a Task 9
 
     async def tick_forever() -> None:
         while True:
@@ -607,6 +613,13 @@ def build(
                 # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # P2c Task 3: helper requests waiting for capacity are retried;
+            # one past its wait or timeout (from its created_at) ends.
+            try:
+                await manager.tick_helpers()
+            except Exception:
+                log.exception("helper tick failed; will retry")
+            # end P2c Task 3
             # M4 Task 13a: its own try, so a failed tick above never keeps a
             # routine question from the operator (and vice versa).
             try:
@@ -653,6 +666,14 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # P5a Task 9 (ruling R10): findings a crash left `starting`.
+        try:
+            from switchboard.improve.schedule import recover_starting
+
+            recover_starting(core)
+        except Exception:
+            log.exception("resetting starting improvement findings failed")
+        # end P5a Task 9
         # P1 Task 2: closed tasks' leftover worktrees and port blocks.
         try:
             await workspace_sweep.sweep_closed_workspaces(
@@ -765,6 +786,9 @@ def build(
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner
     # end P1 Task 7
+    # P5a Task 9
+    app.state.improve_jobs = improve_jobs
+    # end P5a Task 9
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)

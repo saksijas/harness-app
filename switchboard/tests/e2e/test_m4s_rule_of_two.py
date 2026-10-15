@@ -145,7 +145,13 @@ def check_clean(report: probe.Assessment) -> None:
     """Every role, the orchestrator included, holds A and B and no C."""
     for v in report.verdicts:
         assert v.error is None, v.summary()
-        assert v.legs.untrusted_input and v.legs.sensitive_access, v.summary()
+        # P5a final (ruling R15): Scout reads web pages with no file tool (no
+        # B); its web tools are the operator's choice (I4), so no C either.
+        if v.role == "scout":
+            assert v.legs.untrusted_input == ("web_pages",), v.summary()
+            assert v.legs.sensitive_access == (), v.summary()
+        else:
+            assert v.legs.untrusted_input and v.legs.sensitive_access, v.summary()
         assert v.legs.external == (), v.summary()
         assert not v.violates(), v.summary()
         if v.role == "orchestrator":
@@ -214,6 +220,7 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
         "stack_reviewer/codex",
         # M4S final fix A (deliberate change): validation is a role too.
         "validation/check",
+        "scout/claude",  # P5a final (deliberate): Scout is judged too
         "orchestrator/claude",
     ]
     base = externals(report)
@@ -292,7 +299,8 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(egress_mod, "plan_for", wider_ro)
         got = await mutated()
-    assert got == {k: ["host:github.com"] for k in SB_RO_ROLES}
+    # P5a final: Scout runs in sb-ro too; it gains the C (no B: no violation)
+    assert got == {k: ["host:github.com"] for k in (*SB_RO_ROLES, "scout/claude")}
     mutations.append({"mutation": "github.com added to sb-ro", "flipped": got})
 
     # 5. send_to_run's wake gate removed.
@@ -345,6 +353,11 @@ async def test_m4s_rule_of_two_mcp_unpinned(tmp_path, monkeypatch):
     for k in CLAUDE_ROLES:
         v = next(x for x in pinned.verdicts if key(x) == k)
         assert v.facts.mcp_servers == {"db"} and v.facts.pinned_mcp == {"db"}, k
+    # P5a final (ruling R15): Scout never loads a repo MCP server
+    assert (
+        next(x for x in pinned.verdicts if key(x) == "scout/claude").facts.mcp_servers
+        == frozenset()
+    )
     base = externals(pinned)
     assert mcp_pins.unpin(pins, "platform", "claude", "db", "operator") is not None
     got = flipped(base, externals(await assess(cfg, tmp_path)))

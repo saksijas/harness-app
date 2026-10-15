@@ -38,6 +38,7 @@ from switchboard.core.models import Message, Question, agent_title  # P2b Final
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
+from switchboard.helpers import proposals as helper_proposals  # P2c Task 5
 from switchboard.orchestrator.agent import mark_user_message_handled
 from switchboard.text import truncate
 from switchboard.workflow import exfil_scan  # M4S final fix A
@@ -206,6 +207,14 @@ class TelegramChannel:
                 log.exception("could not post grant proposal %s", data)
             return
         # end yolo mode
+        # P2c Task 5: an `implement` proposal, with its Start / Dismiss buttons.
+        if kind == "helper_proposed":
+            try:
+                self._post_proposal(str(data["helper_id"]))
+            except Exception:
+                log.exception("could not post helper proposal %s", data)
+            return
+        # end P2c Task 5
         # chat approvals: a card answered anywhere collapses here; an
         # "Always allow" posts its confirmation line.
         if kind == "question_answered":
@@ -596,6 +605,12 @@ class TelegramChannel:
     async def _callback_note(self, callback: dict[str, Any]) -> str:
         # yolo mode: grant buttons (`g:`), never a question's
         data = str(callback.get("data", ""))
+        # P2c Task 5: proposal buttons (`hp:`), validated in the handler
+        if helper_proposals.is_button(data):
+            return await helper_proposals.handle_button(
+                self.manager.workflow_guard, data
+            )
+        # end P2c Task 5
         # P2 Task 4: PR watch buttons (`pw:`)
         if data.startswith("pw:"):
             return await self._watch_button(data)
@@ -790,6 +805,26 @@ class TelegramChannel:
             reply = HELP
         self.post(truncate(reply, f"{self.base_url}/"))
 
+    # P2c Task 5
+    def _post_proposal(self, helper_id: str) -> None:
+        """Record and post a proposal's notice (Core's text, render.py)."""
+        from switchboard.channels.render import helper_proposal
+        from switchboard.helpers import store as helper_store
+
+        row = helper_store.get(self.core.conn, helper_id)
+        if row is None or row.child_task_id is None:
+            return
+        rendered = helper_proposal(
+            self.core.get_task(row.parent_task_id),
+            self.core.get_task(row.child_task_id),
+            row.id,
+            self.base_url,
+        )
+        text = truncate(rendered.text, f"{self.base_url}/")
+        msg = self.core.record_message("core_to_user", "telegram", text)
+        self.post(text, buttons=rendered.buttons, message_id=msg.id)
+
+    # end P2c Task 5
     # P2 Task 4: /watch <url|o/r#n>, /watches and the notices' `pw:` buttons.
     def _watch(self, arg: str) -> str:
         from switchboard.prwatch import actions

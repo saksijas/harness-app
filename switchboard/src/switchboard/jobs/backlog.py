@@ -61,20 +61,30 @@ def _get(core: Core, item_id: str) -> Item:
 
 
 def add(core: Core, repo: str, persona: str, prompt: str) -> Item:
+    with core.tx():
+        item_id = add_in_tx(core, repo, persona, prompt)
+    return _get(core, item_id)
+
+
+# P5a Task 2: `add` inside a transaction the caller owns (the bucket list
+# writes the item and its kv mapping together).
+def add_in_tx(core: Core, repo: str, persona: str, prompt: str) -> str:
     prompt = prompt.strip()
     if not prompt:
         raise BacklogError("the prompt is empty")
     item_id = new_id("bl")
-    with core.tx():
-        row = core.conn.execute("SELECT MAX(position) AS p FROM backlog").fetchone()
-        position = (row["p"] or 0) + 1
-        core.conn.execute(
-            "INSERT INTO backlog (id, position, repo, persona, prompt, created_at)"
-            " VALUES (?,?,?,?,?,?)",
-            (item_id, position, repo, persona, prompt, core.now()),
-        )
-        core._event("backlog", item_id, "backlog.added", repo=repo, persona=persona)
-    return _get(core, item_id)
+    row = core.conn.execute("SELECT MAX(position) AS p FROM backlog").fetchone()
+    position = (row["p"] or 0) + 1
+    core.conn.execute(
+        "INSERT INTO backlog (id, position, repo, persona, prompt, created_at)"
+        " VALUES (?,?,?,?,?,?)",
+        (item_id, position, repo, persona, prompt, core.now()),
+    )
+    core._event("backlog", item_id, "backlog.added", repo=repo, persona=persona)
+    return item_id
+
+
+# end P5a Task 2
 
 
 def move(core: Core, item_id: str, position: int) -> list[Item]:

@@ -30,6 +30,7 @@ import { Fold, StageCard } from "../components/StageCard";
 import { StageStepper } from "../components/StageStepper";
 import { StickyActionBar } from "../components/StickyActionBar";
 import { Timeline } from "../components/Timeline";
+import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -166,6 +167,8 @@ export function TaskDetail() {
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
         {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
+        {/* P2c Task 7: whose helper this task is */}
+        {t.helper_of && <HelperOfLine of={t.helper_of} />}
         {lastError && <Notice tone="error">{lastError}</Notice>}
         {error && <ErrorNotice error={error} />}
         {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
@@ -185,6 +188,8 @@ export function TaskDetail() {
             <p className="brief-text">{t.body}</p>
           </Fold>
         )}
+        {/* P2c Task 7: the helpers this task asked for */}
+        <HelpersList helpers={t.helpers ?? []} />
         <Activity task={t} />
       </div>
       <DetailsPanel desktop={desktop} open={detailsOpen} onOpenChange={setDetailsOpen}>

@@ -17,12 +17,12 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3 | S (spends quota) | pending the operator |
-| [2](#phase-2-the-pr-loop) | The PR loop | 2c (2a, 2b and 2e shipped) | M | 2c in progress |
+| [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
+| [2](#phase-2-the-pr-loop) | The PR loop | 2c (2a, 2b and 2e shipped) | M | 2c shipping in the Phase 2c PR |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8 idea |
-| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | idea |
+| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 025, 026 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 025, 026 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 idea |
 
 ## Old file to new place
 
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 ## Order
 
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
-2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals), except Phase 2c, helper agents, which is still being built. Start at **phase 4**.
+2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
 4. **Phase 4**, then **phase 5** (learning loop on spare quota and measured evals).
 5. **Phase 6** whenever security work is due; run CC11 (a small audit) early. **Phase 7** is pulled from as needed.
@@ -84,6 +84,8 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | L-P2 | Phase 2a live checks (the PR watcher) | pending the operator | S | a server with real accounts and a real repo |
 | L-P2b | Phase 2b live checks (GitHub issues intake) | pending the operator | S | a scratch GitHub repo you own and the daemon's gh login |
 | L-P2e | Phase 2e live check (the new dashboard, on a phone) | pending the operator | S | a server with real accounts, a phone |
+| L-P2c | Phase 2c live checks (helper agents) | pending the operator | S | a server with real accounts, Telegram and a real repo |
+| L-P5a | Phase 5a live checks (the learning loop) | pending the operator | S | a server with real accounts, a browser |
 
 ### L-M4S: security hardening, L1 to L28
 
@@ -154,6 +156,26 @@ Outside signals for these live in [../research/](../research/README.md) (the res
   - One dev run on `main` (`eval run --yes`), then an A/A rerun. Both spend real quota.
   - Done when a baseline exists and `eval report` on the A/A pair reads "no clear change". Write the baseline and its noise floor into the execution record.
 
+### L-P2c: Phase 2c live checks (helper agents)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Helpers".
+- **Plan:** [Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md).
+- **Items:**
+  - A real builder asks for a `review` helper on a real task: the helper starts by itself, sees the builder's latest commit, and its result reaches the builder as fenced text. The task page and `switchboard helpers --task <id>` show the request.
+  - A real `implement` proposal arrives on Telegram with Start and Dismiss. Tap Start: a normal delivery begins. Tap Dismiss on another: the draft is cancelled. The orchestrator cannot start either one.
+  - A `test` helper runs the repo's own checks with no model and no tokens charged.
+  - Restart the daemon while a helper runs: the asking run is told once that it was interrupted.
+
+### L-P5a: Phase 5a live checks (the learning loop)
+
+- **Where:** the [HOW-IT-WORKS](../../../HOW-IT-WORKS.md) section "Improve".
+- **Record:** [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md) (its execution record is added when 5a merges).
+- **Items:**
+  - A real Scout run: it starts on spare quota, finds items, and its report arrives as a draft you can start. On a server, Scout's network stays closed until the operator sets up an allowed route out for it, so do that first.
+  - A real Miner report on this machine: the findings come from your real transcripts, show only redacted shapes (no tokens, `~` for your home) and your own bucket list items appear as backlog items.
+  - A UX run with a real browser (Node, Playwright and a built dashboard): axe findings appear on Improve. The model step is not switched on yet (see 024), so only accessibility findings are expected.
+  - Start one finding, dismiss one, and check the weekly notice arrives once.
+
 ### Done looks like
 
 - Each checklist item has a pass or fail line in its execution record, with the date.
@@ -165,7 +187,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Phase 2: the PR loop
 
-**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **2a (the PR watcher), 2b (GitHub Issues intake, 010) and 2e (the UI overhaul, Phase 2e PR #61) have shipped.** 2e followed the [Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) from the [UI review](../research/reports/2026-10-14-ui-review.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark, one component baseline. **Still being built: 2c, agents request helper agents** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; 8 tasks, migration 18, merges after 2b). The self-improvement loop first planned as "2d" moved into [Phase 5](#phase-5-the-learning-loop) as stage 5a.
+**Why this phase.** Switchboard opens exactly one PR and then stops looking at it. Agents fill the gap with ad hoc watch loops that are nearly all flawed and expensive. One correct watcher owned by Core is the base for everything after it: reacting to comments, re-reviews, other intake sources, and later reviewing or merging PRs. **2a (the PR watcher), 2b (GitHub Issues intake, 010) and 2e (the UI overhaul, Phase 2e PR #61) have shipped.** 2e followed the [Phase 2e plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) from the [UI review](../research/reports/2026-10-14-ui-review.md): Home · Tasks · Chat · Settings, every task shows its pipeline and one next action, light and dark, one component baseline. **2c, agents request helper agents, ships in the Phase 2c PR** ([Phase 2c plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md): a worker tool `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits; write kinds as operator proposals; 8 tasks, migration 18 after 2b's 17; [execution record](../plans/2026-10-14-switchboard-p2c-helper-agents-execution.md)). The self-improvement loop first planned as "2d" moved into [Phase 5](#phase-5-the-learning-loop) as stage 5a.
 
 ---
 
@@ -381,11 +403,11 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
 | [004](#004--self-review-cleanup-and-maintenance) | Self-review, cleanup and maintenance jobs (**5a**, job catalogue) | idea | L | a job table (016), CC2 |
-| [CC3](#cc3--error-mining) | Error mining (**5a** Miner; instruction edits in 5b) | planned (5a) | M | CC2, 004 job table |
+| [CC3](#cc3--error-mining) | Error mining (**5a** Miner; instruction edits in 5b) | mining part built in 5a | M | CC2, 004 job table |
 | [CC6](#cc6--send_feedback-tool-for-agents) | `send_feedback` tool for agents (**5a**) | idea | S to M | none |
 | [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 (shipped) to judge it |
-| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**) | idea | M | 008 (shipped), CC3 |
-| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
+| [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**; early slice built in 5a) | idea | M | 008 (shipped), CC3 |
+| [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice built in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
 
 ---
 
@@ -430,7 +452,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### CC3 — Error mining
 
-**Status:** idea. **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/bucket/error-mining/` ([review](../research/reports/2026-10-13-control-center-review.md)). The first concrete piece of 003.
+**Status:** mining part built in 5a (the Miner clusters failed tool calls by error class; no instruction edits yet, those are 5b). **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/bucket/error-mining/` ([review](../research/reports/2026-10-13-control-center-review.md)). The first concrete piece of 003.
 
 - **Code scans** 7 days of transcripts for failed tool calls, clusters the error lines, and counts the tokens wasted per cluster.
 - **A cheap model (Haiku) labels** each cluster: fixable by instruction / environment / noise.
@@ -465,7 +487,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### 009 — Improvement lane
 
-**Status:** idea. The first, narrow step of 003. **Added:** 2026-10-05, by the operator.
+**Status:** idea (early slice built in 5a: the Improve page and double-confirmed prompt proposals). The first, narrow step of 003. **Added:** 2026-10-05, by the operator.
 
 **Done looks like.**
 - **Scope.** An agent may open a PR that edits **only** skills, `CLAUDE.md` and `AGENTS.md`, and the operator approves it. The orchestrator never rewrites its own code.
@@ -480,7 +502,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### 003 — Self-improvement
 
-**Status:** idea. **Added:** 2026-10-05, by the operator.
+**Status:** idea (early slice built in 5a: findings from Scout, the Miner and the UX reviewer, started by the operator). **Added:** 2026-10-05, by the operator.
 
 **The problem.** The operator wants a section where Switchboard improves its own codebase and product, using itself.
 
@@ -661,8 +683,10 @@ Today all accounts of a runtime share one worker user. Give each account its own
 | [021](#021--phase-2a-leftovers) | Phase 2a leftovers (small fixes from the final review) | idea | S each | none |
 | [022](#022--phase-2b-leftovers) | Phase 2b leftovers (small fixes from the final review) | idea | S each | none |
 | [023](#023--a-shared-tracker-base-for-linear-and-github-issues) | A shared `tracker/` base for Linear and GitHub issues | idea | M | none |
+| [024](#024--phase-5a-leftovers) | Phase 5a leftovers (UX model step, restart from the page, Scout on servers, cap overshoot, Miner redaction, lost Scout spend) | idea | S each | none |
 | [025](#025--phase-2e-leftovers) | Phase 2e leftovers (small fixes from the final sweep) | idea | S each | none |
 | [026](#026--phase-3-leftovers) | Phase 3 leftovers (placeholder) | idea | S each | none |
+| [027](#027--phase-2c-leftovers) | Phase 2c leftovers (small fixes from the final review) | idea | S each | none |
 
 ---
 
@@ -964,6 +988,21 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ---
 
+### 024 — Phase 5a leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 5a build. Details are in the [Phase 5a plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md); the execution record joins it when 5a merges.
+
+- **UX reviewer's model step.** It is not switched on: the shared model call cannot take images yet, so only axe (accessibility) findings are filed. Done looks like: images go through the model call and the judge runs in the spare window.
+- **Restart or dismiss from the page.** Starting again, or dismissing, an idea whose delivery failed or was cancelled works through the API, but the Improve page does not offer it yet.
+- **Scout on servers.** Its network is closed until an operator sets up an allowed route out for it, and the doctor does not yet report that.
+- **Weekly cap overshoot when calls overlap.** The labelling and UX calls check the cap, then await the model, then record the spend, so two calls in flight together can both pass the check and go over the week's limit by up to one call's cost. Done looks like: a reservation recorded before the call and settled after it.
+- **Miner redaction gaps in shell-built commands.** The Miner redacts common secret shapes, but a secret assembled by the shell (a variable expanded at run time, a value split across quoted pieces, base64 or other encodings) can slip past the shape check. Done looks like: a canary corpus of shell-built secrets the Miner is tested against, and any gaps closed.
+- **Spend lost when a Scout process dies mid-turn.** Usage is recorded at turn end, so a Scout CLI that dies mid-turn leaves that turn's spend unrecorded; a resumed Scout's SDK limit is then computed from too low a spend and is slightly high (still bounded by the 30-minute limit). Done looks like: the spend of an unfinished turn recovered from the session, or the limit kept from the original start.
+- **Time-of-day tests.** Two `ChatUi.test` tests, "a group shows its sender and time once" and "older long replies fold", fail just after local midnight and pass at any other hour (found during the 5a gates; pre-existing). Done looks like: the tests pin the clock.
+- **To plan next, not built:** CC6 `send_feedback` (Task 11) and the 004 job catalogue (Task 12) are the rest of 5a and are still to be planned.
+
+---
+
 ### 025 — Phase 2e leftovers
 
 **Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2e final sweep. Details are in the Phase 2e [plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md) and its review notes.
@@ -1010,6 +1049,27 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 
 ---
 
+### 027 — Phase 2c leftovers
+
+**Status:** idea. **Size:** S each. **Added:** 2026-10-14, from the Phase 2c build and its final review. Open items:
+
+- A helper's state changes have no live dashboard event; the task page shows them on its next refresh.
+- The dashboard's Start on an `implement` proposal is covered by pytest only, with no browser flow.
+- An approved `implement` delivery cannot use helpers itself (the request is refused as `nested`).
+- Lent slots also count a test helper's parent and a parent whose request is still `requested`, so a few more runs than expected may start while those wait.
+- `helper_children` runs one `helper_of` query per child, so the Home and Tasks scan grows with history; make it one joined query.
+- Closed helper children still count toward the Tasks list's `DONE_MAX`, and the done count can differ from the shown rows for orphan helper rows.
+- Task 2: the unconditional `_set_run_status_tx` in `_helper_back_tx` relies on its caller's transaction check; an outcome delivered after commit is lost if `_deliver` fails; the `RunClosed`/`CancelledError` block is duplicated in `codex.py` and `claude.py`.
+- Task 3: `_helper_early` entries leak when `try_start` returns early (harmless); Codex file-change approvals are not checked against the helper rule in `_decide`; a restarted child with no session loses its brief; lent slots can be taken by an unrelated queued task.
+- Task 4: `recover_tests` skips `rmtree` when `release_worktree` raises (a disk leak) and lacks the `_TASK_ID` guard; the tail and cap edge when the summary alone fills the cap; a tick cannot cancel running checks.
+- Task 5: the dismiss cancel-failure path is untested; the per-proposal lock map is never pruned; a closed parent with a finished run keeps its proposal.
+- Task 6: enforcement of helper budgets happens only on the daemon tick.
+- Task 7: Start is covered by pytest only; no live event for helper state.
+
+**Done looks like.** Each bullet is fixed or dropped with a reason, with an E2E scenario where it changes behaviour.
+
+---
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).
@@ -1027,3 +1087,7 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **Phase 2e UI overhaul:** shipped (Phase 2e PR #61). Home, Tasks, Chat and Settings; every task shows its pipeline and one next action; one look in light and dark (follows the device, or Appearance in Settings); a Notice, Undo and confirm dialog in place of `window.confirm`; a capacity bar per account; a command palette that finds tasks and PRs. [Plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md).
 
 - **008 Private evals (with CC5):** shipped in Phase 3 (Phase 3 PR #60). Delivery evals from merged PRs with held-out tests, blind review evals with a calibrated judge, `switchboard eval check|harvest|accept|freeze|run|report|list|cite|outcomes`, no migration. The first real set and the baseline are Phase 0 item L-P3. [Plan](../plans/2026-10-14-switchboard-p3-evals.md); [HOW-IT-WORKS, Evals](../../../HOW-IT-WORKS.md#4c-evals).
+
+- **Phase 2c Helper agents:** shipped in Phase 2c (Phase 2c PR #64). A worker tool `request_agent`; Core decides; read-only `review`, `research` and `test` helpers (the test kind runs no model) inside the parent's limits and budget; `implement` as an operator proposal with a Start tap; results fenced back; helpers on the task page, API and CLI (`switchboard helpers`). [Plan](../plans/2026-10-14-switchboard-p2c-helper-agents.md), [HOW-IT-WORKS](../../../HOW-IT-WORKS.md).
+
+- **Phase 5a, the learning loop (stage A):** built (PR #65). The operator's bucket list, Scout and pasted ideas, the transcript Miner (the mining part of CC3), cheap labelling, the UX reviewer (axe only for now), double-confirmed prompt proposals, the spare-quota schedule with a weekly dollar cap, and the Improve page at Settings → Improve. It is the early slice of 003 and 009. [Plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md). CC6 and the 004 catalogue are still to come; leftovers are 024.

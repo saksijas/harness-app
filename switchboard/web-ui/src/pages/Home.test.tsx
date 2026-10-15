@@ -192,4 +192,22 @@ describe("Home (P2e Task 5)", () => {
       expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 3"),
     );
   });
+
+  // P2c Task 7: an implement helper's proposal is a decision with Start and Dismiss
+  it("shows a pending proposal as a decision card with Start and Dismiss", async () => {
+    mockMatchMedia(false);
+    const proposal = inboxItem({
+      key: "proposal:h_bbbbbbbbbbbb", kind: "proposal", title: "A separate task is proposed",
+      detail: "Implement for Queue fix", href: "/tasks/t_draft", primary: "Start", role: null,
+      run_id: null, question_id: null, task_id: "t_draft",
+    });
+    renderApp(<App />, { route: "/", inboxItems: [proposal], home: full });
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    const card = await within(needs).findByRole("article", { name: "Task draft" });
+    expect(within(card).getByRole("heading", { name: "A separate task is proposed" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Start" })).toHaveClass("primary");
+    expect(within(card).getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Answer" })).toBeNull();
+  });
+  // end P2c Task 7
 });

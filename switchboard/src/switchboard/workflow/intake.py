@@ -136,10 +136,18 @@ def _clock(at: str) -> str:
 
 @dataclass(frozen=True)
 class Brief:
+    # P2 Task 6: pr_watch. P2c Task 5: helper (an `implement` proposal,
+    # helpers/proposals.py; its request is Core's text, the brief fenced).
     # P2b Task 1: "github_issue" joins the sources. P3 Task 3: "eval"
     # (evals.instance.EvalSource).
     source: Literal[
-        "conversation", "form", "linear", "pr_watch", "github_issue", "eval"
+        "conversation",
+        "form",
+        "linear",
+        "pr_watch",
+        "github_issue",
+        "eval",
+        "helper",
     ]
     # end P2b Task 1 / end P3 Task 3
     external_ref: str | None
@@ -256,7 +264,8 @@ class Brief:
             ]
         # P2 Task 6: a fix delivery's request is Core's text with the review
         # comments fenced inside it; it has no transcript.
-        elif self.source == "pr_watch":
+        # P2c Task 5: a proposal's (`helper`) likewise.
+        elif self.source in ("pr_watch", "helper"):  # P2c Task 5: helper
             parts += ["## Request", "", self.request, ""]
         # end P2 Task 6
         else:
@@ -734,7 +743,7 @@ async def admit_delivery(
     brief: Brief,
     *,
     personas: DeliveryPersonas,
-    admitted_by: Literal["operator", "orchestrator"],
+    admitted_by: Literal["operator", "orchestrator", "improve"],  # P5a Task 5
     via: str,
     start: bool,
     message_id: str | None = None,

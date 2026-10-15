@@ -872,3 +872,31 @@ def _step_word(kind: str) -> str:
 
 
 # end M4R Task 13
+
+
+# P2c Task 5
+def helper_proposal(
+    parent: Task, draft: Task, helper_id: str, base_url: str
+) -> Rendered:
+    """An `implement` proposal's notice (helpers/proposals.py): Core's text
+    only, the parent's `agent_title` and the draft's Core-made title, with
+    Start and Dismiss. The worker's brief never reaches Telegram: the
+    operator reads it on the draft's page, where it is fenced data."""
+    from switchboard.helpers import proposals
+
+    text = (
+        f"{agent_title(parent)} proposes a separate task: {draft.title}\n"
+        "It starts only if you tap Start. Read its brief first: "
+        f"{task_link(base_url, draft.id)}"
+    )
+    row = [
+        {
+            "text": action_labels.ACTION_LABELS[f"helper_proposal.{verb}"],
+            "callback_data": proposals.callback(verb, helper_id),
+        }
+        for verb in proposals.VERBS
+    ]
+    return Rendered(text, [row])
+
+
+# end P2c Task 5

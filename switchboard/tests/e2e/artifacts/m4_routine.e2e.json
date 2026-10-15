@@ -507,7 +507,8 @@
           ],
           "thread_start_dynamic_tools": [
             [
-              "ask_orchestrator"
+              "ask_orchestrator",
+              "request_agent"
             ]
           ],
           "tool_call_reply": {

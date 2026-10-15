@@ -545,6 +545,71 @@
         "title": "ApprovalsOut",
         "type": "object"
       },
+      "BucketIn": {
+        "properties": {
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "etag"
+        ],
+        "title": "BucketIn",
+        "type": "object"
+      },
+      "BucketOut": {
+        "properties": {
+          "added": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "refused": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "removed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "unchanged": {
+            "default": 0,
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "etag"
+        ],
+        "title": "BucketOut",
+        "type": "object"
+      },
       "BudgetPartOut": {
         "properties": {
           "cap": {
@@ -1949,6 +2014,102 @@
         "title": "FilesOut",
         "type": "object"
       },
+      "FindingOut": {
+        "properties": {
+          "confirm_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Text"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "est_minutes_saved": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Minutes Saved"
+          },
+          "est_usd_saved": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Usd Saved"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "needs_confirmation": {
+            "title": "Needs Confirmation",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "kind",
+          "title",
+          "summary",
+          "detail",
+          "est_usd_saved",
+          "est_minutes_saved",
+          "state",
+          "task_id",
+          "needs_confirmation",
+          "confirm_text"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
       "FixedOut": {
         "properties": {
           "task_id": {
@@ -2963,6 +3124,167 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HelperActedOut": {
+        "properties": {
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "state"
+        ],
+        "title": "HelperActedOut",
+        "type": "object"
+      },
+      "HelperOfOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "review",
+              "research",
+              "test",
+              "implement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "parent_title": {
+            "title": "Parent Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_id",
+          "parent_title",
+          "kind"
+        ],
+        "title": "HelperOfOut",
+        "type": "object"
+      },
+      "HelperOut": {
+        "description": "One helper request. Never the brief or the result: both are text an\nagent wrote (`HelperTextOut`, fetched on request, shown as plain text).",
+        "properties": {
+          "child_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Task Id"
+          },
+          "child_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Title"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "review",
+              "research",
+              "test",
+              "implement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "seen_sha7": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Sha7"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "reason",
+          "child_task_id",
+          "child_title",
+          "seen_sha7",
+          "created_at"
+        ],
+        "title": "HelperOut",
+        "type": "object"
+      },
+      "HelperTextOut": {
+        "description": "Untrusted: the parent's brief and the helper's result (capped).",
+        "properties": {
+          "brief": {
+            "title": "Brief",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "id",
+          "brief",
+          "result"
+        ],
+        "title": "HelperTextOut",
+        "type": "object"
+      },
       "HomeCountsOut": {
         "properties": {
           "done": {
@@ -3218,6 +3540,65 @@
         "title": "HookRunOut",
         "type": "object"
       },
+      "ImproveHelperOut": {
+        "properties": {
+          "last_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "last_run"
+        ],
+        "title": "ImproveHelperOut",
+        "type": "object"
+      },
+      "ImproveOut": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "helpers": {
+            "items": {
+              "$ref": "#/components/schemas/ImproveHelperOut"
+            },
+            "title": "Helpers",
+            "type": "array"
+          },
+          "spend": {
+            "$ref": "#/components/schemas/SpendOut"
+          }
+        },
+        "required": [
+          "findings",
+          "spend",
+          "helpers",
+          "enabled"
+        ],
+        "title": "ImproveOut",
+        "type": "object"
+      },
       "InboxItemOut": {
         "properties": {
           "at": {
@@ -3244,7 +3625,8 @@
               "delivery",
               "stack_review",
               "finished",
-              "paused"
+              "paused",
+              "proposal"
             ],
             "title": "Kind",
             "type": "string"
@@ -4385,6 +4767,32 @@
         "title": "OverviewOut",
         "type": "object"
       },
+      "PasteIn": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PasteIn",
+        "type": "object"
+      },
+      "PasteOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "title": "PasteOut",
+        "type": "object"
+      },
       "PersonaOut": {
         "description": "A persona as the dashboard edits it: no seed_key (only `preset`).",
         "properties": {
@@ -4422,6 +4830,11 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "improve_only": {
+            "default": false,
+            "title": "Improve Only",
+            "type": "boolean"
           },
           "instructions": {
             "title": "Instructions",
@@ -6609,6 +7022,24 @@
         "title": "SnoozedOut",
         "type": "object"
       },
+      "SpendOut": {
+        "properties": {
+          "cap_usd": {
+            "title": "Cap Usd",
+            "type": "number"
+          },
+          "week_usd": {
+            "title": "Week Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "week_usd",
+          "cap_usd"
+        ],
+        "title": "SpendOut",
+        "type": "object"
+      },
       "StackCombinedOut": {
         "properties": {
           "findings": {
@@ -7766,6 +8197,30 @@
         "title": "StallOut",
         "type": "object"
       },
+      "StartIn": {
+        "properties": {
+          "confirm_unmeasured": {
+            "default": false,
+            "title": "Confirm Unmeasured",
+            "type": "boolean"
+          }
+        },
+        "title": "StartIn",
+        "type": "object"
+      },
+      "StartOut": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "StartOut",
+        "type": "object"
+      },
       "StepOut": {
         "properties": {
           "candidate_id": {
@@ -8025,6 +8480,23 @@
                 "type": "null"
               }
             ]
+          },
+          "helper_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HelperOfOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "helpers": {
+            "items": {
+              "$ref": "#/components/schemas/HelperOut"
+            },
+            "title": "Helpers",
+            "type": "array"
           },
           "id": {
             "title": "Id",
@@ -8543,6 +9015,16 @@
       },
       "TaskRowOut": {
         "properties": {
+          "helper_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HelperOfOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pinned": {
             "title": "Pinned",
             "type": "boolean"
@@ -10287,6 +10769,171 @@
         "summary": "Answer"
       }
     },
+    "/api/helpers/{helper_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_api_helpers__helper_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "helper_id",
+            "required": true,
+            "schema": {
+              "title": "Helper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelperActedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss"
+      }
+    },
+    "/api/helpers/{helper_id}/start": {
+      "post": {
+        "operationId": "start_api_helpers__helper_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "helper_id",
+            "required": true,
+            "schema": {
+              "title": "Helper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelperActedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start"
+      }
+    },
+    "/api/helpers/{helper_id}/text": {
+      "get": {
+        "operationId": "helper_text_api_helpers__helper_id__text_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "helper_id",
+            "required": true,
+            "schema": {
+              "title": "Helper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelperTextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Helper Text"
+      }
+    },
     "/api/home": {
       "get": {
         "operationId": "home_api_home_get",
@@ -10331,6 +10978,344 @@
           }
         },
         "summary": "Home"
+      }
+    },
+    "/api/improve": {
+      "get": {
+        "operationId": "get_improve_api_improve_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImproveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Improve"
+      }
+    },
+    "/api/improve/bucket": {
+      "get": {
+        "operationId": "get_bucket_api_improve_bucket_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BucketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Bucket"
+      },
+      "put": {
+        "operationId": "put_bucket_api_improve_bucket_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BucketIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BucketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Bucket"
+      }
+    },
+    "/api/improve/findings/{finding_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_finding_api_improve_findings__finding_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Dismiss Finding Api Improve Findings  Finding Id  Dismiss Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such idea"
+          },
+          "409": {
+            "description": "not dismissable now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Finding"
+      }
+    },
+    "/api/improve/findings/{finding_id}/start": {
+      "post": {
+        "operationId": "start_finding_api_improve_findings__finding_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StartIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such idea"
+          },
+          "409": {
+            "description": "not startable, or needs the second confirmation"
+          },
+          "422": {
+            "description": "admission refused: reason and fix"
+          }
+        },
+        "summary": "Start Finding"
+      }
+    },
+    "/api/improve/paste": {
+      "post": {
+        "operationId": "paste_api_improve_paste_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Paste"
       }
     },
     "/api/inbox": {
@@ -13710,6 +14695,65 @@
           }
         },
         "summary": "Get Task Health"
+      }
+    },
+    "/api/tasks/{task_id}/helpers": {
+      "get": {
+        "operationId": "task_helpers_api_tasks__task_id__helpers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HelperOut"
+                  },
+                  "title": "Response Task Helpers Api Tasks  Task Id  Helpers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Helpers"
       }
     },
     "/api/tasks/{task_id}/plans": {
