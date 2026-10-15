@@ -36,6 +36,7 @@ SLUG = "o/r"
         ("(fixes #7)", ["o/r#7"]),
         # P2b Final: a colon with no space still closes on GitHub
         ("Fixes:#7", ["o/r#7"]),
+        ("Fixes#7", ["o/r#7"]),  # P2b final: no space or colon, fail closed
         ("closes:o/r#7", ["o/r#7"]),
         ("RESOLVED:GH-7", ["o/r#7"]),
         ("Fixes:  #7", ["o/r#7"]),
