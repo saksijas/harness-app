@@ -37,7 +37,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 007 quota scheduler | shipped (Phase 1); removed, see Done |
 | 008 private evals | shipped (Phase 3); removed, see Done |
 | 009 improvement lane | [009](#009--improvement-lane), phase 5 |
-| 010 GitHub Issues intake | shipped (Phase 2b PR #TBD); removed, see Done |
+| 010 GitHub Issues intake | shipped (Phase 2b PR #63); removed, see Done |
 | 011 Symphony lifecycle | folded into M4S, M4R and 010; open gaps kept in [002c](#leftovers-from-002-and-011); removed, see Done |
 | 012 tool gateway | [012](#012--tool-gateway), phase 6 |
 | 013 parallel plan execution | [013](#013--parallel-plan-execution), phase 4 |
@@ -1022,7 +1022,7 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **011 Symphony-style lifecycle:** folded into 005, 006 and 010 (the radar check is in the [Symphony and Uber report](../research/reports/2026-10-06-symphony-and-uber-gateway.md); open gaps are in 002c).
 - **017 One correct PR watcher (with CC1):** shipped in Phase 2a (Phase 2a PR). Code polls every watched PR, a tool-less Haiku judge bound to the head SHA, "Send to builder" as a fix delivery on the PR's branch, the `watch_pr` tool and a paste-in rule, and `switchboard audit pr-watchers`; a merged docs PR drafts its unbuilt plans. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
 - **CC9 Delta re-review:** shipped in Phase 2a (Phase 2a PR), off by default (`pr_watch.delta_enabled`); it creates a draft only. [Execution record](../plans/2026-10-13-switchboard-p2-execution.md).
-- **010 GitHub Issues intake:** shipped in Phase 2b ([PR #TBD](https://github.com/saksijas/harness-app/pulls)). A labelled issue assigned to the operator, in a repo with `github_issues: true`, becomes a delivery; the label's actor is checked (an issue labelled by someone else waits for you); the brief is fenced and hidden HTML comments are removed; Switchboard posts up to three comments (plan approved, PR opened, stopped), each exactly once; the PR body's `Closes #N` closes the issue on merge (`Refs #N` for a draft that review did not approve); and every delivery's commit messages are refused if they close any issue. [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md). Live checks: L-P2b.
+- **010 GitHub Issues intake:** shipped in Phase 2b ([PR #63](https://github.com/saksijas/harness-app/pull/63)). A labelled issue assigned to the operator, in a repo with `github_issues: true`, becomes a delivery; the label's actor is checked (an issue labelled by someone else waits for you); the brief is fenced and hidden HTML comments are removed; Switchboard posts up to three comments (plan approved, PR opened, stopped), each exactly once; the PR body's `Closes #N` closes the issue on merge (`Refs #N` for a draft that review did not approve); and every delivery's commit messages are refused if they close any issue. [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md). Live checks: L-P2b.
 
 - **Phase 2e UI overhaul:** shipped (Phase 2e PR #61). Home, Tasks, Chat and Settings; every task shows its pipeline and one next action; one look in light and dark (follows the device, or Appearance in Settings); a Notice, Undo and confirm dialog in place of `window.confirm`; a capacity bar per account; a command palette that finds tasks and PRs. [Plan](../plans/2026-10-14-switchboard-p2e-ui-overhaul.md).
 

@@ -86,4 +86,4 @@ R1 to R28 are in the build ledger, each with what it costs if wrong. The ones th
 
 - **Live checks (Phase 0, L-P2b):** L1 to L6 in `tests/live/test_p2b_live.py` against a scratch repo you own (`SWITCHBOARD_LIVE_GH_REPO` and `SWITCHBOARD_LIVE_GH_CONFIRM`), including GitHub's real behaviour for `Fixes:#7` and the secondary rate limit's wait. Then one real labelled issue taken through to a merged PR by hand.
 - **Deferred minors** are collected as roadmap item 022. The shared `tracker/` base for Linear and GitHub issues is item 023.
-- **The PR number** is still `#TBD` in HOW-IT-WORKS, the roadmap plan and the follow-ups until the PR is opened.
+- **PR:** [#63](https://github.com/saksijas/harness-app/pull/63), stacked on #61 (Phase 2e).
