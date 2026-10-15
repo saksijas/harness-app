@@ -1,0 +1,40 @@
+[
+  {
+    "candidate_lock_sha256": "dig1",
+    "commands": [
+      {
+        "argv": [
+          "<python>",
+          "-m",
+          "pytest",
+          "-q",
+          "-p",
+          "no:cacheprovider",
+          "tests/test_hidden_mul.py"
+        ],
+        "exit_code": 0,
+        "status": "passed",
+        "timed_out": false
+      }
+    ],
+    "delivery": null,
+    "infra_reason": null,
+    "lock_sha256": null,
+    "outcome": "passed",
+    "scorer_config_changed": [],
+    "scorer_files_reset": [],
+    "source": "bundle",
+    "step": "candidate lockfile",
+    "warm": {
+      "cached": false,
+      "lock_sha256": null,
+      "ran": false,
+      "reference_lock_sha256": null,
+      "source": null,
+      "steps": []
+    },
+    "warm_blockers_removed": [],
+    "warmed": false,
+    "workflow": "delivered"
+  }
+]

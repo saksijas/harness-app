@@ -1,0 +1,82 @@
+[
+  {
+    "bundle_heads": [
+      "sha2",
+      "refs/switchboard/eval-capture/t1"
+    ],
+    "candidate_in_mirror": false,
+    "capture": {
+      "base_sha": "sha1",
+      "branch": "sb/t1",
+      "bundle": "candidate.bundle",
+      "candidate_id": "cd1",
+      "candidate_seq": 1,
+      "clone_path": "<tmp>/eval-state/repos/fixture",
+      "head_sha": "sha2",
+      "not_approved": false,
+      "repo": "fixture",
+      "schema": "switchboard.eval_capture/1",
+      "target_sha": "sha1",
+      "task_id": "t1",
+      "workflow_id": "wf1"
+    },
+    "config": {
+      "accounts_kept": [
+        "claude-a",
+        "claude-b",
+        "codex-a"
+      ],
+      "db_in_eval_state": true,
+      "eval_port_range": [
+        30000,
+        30999
+      ],
+      "event_hooks": 0,
+      "laptop_only": {
+        "holds_live_db": "the eval state dir <tmp> holds the live database",
+        "in_live_repo": "the eval state dir <tmp>/eval-repos/fixture/eval is inside or holds the live repo fixture",
+        "in_live_worktrees": "the eval state dir <tmp>/worktrees/eval is inside the live worktree root",
+        "server_mode": "evals run in laptop mode only for now"
+      },
+      "linear_config_dir": null,
+      "live_port_range": [
+        20000,
+        29999
+      ],
+      "orchestrator_on": false,
+      "personas_switched_to_claude": [
+        "Reviewer"
+      ],
+      "port_ranges_apart": true,
+      "pr_judge": false,
+      "pr_watch_auto_watch": false,
+      "pr_watch_enabled": false,
+      "repos": [
+        [
+          "fixture",
+          "eval/fixture"
+        ]
+      ],
+      "runtimes": [
+        "claude"
+      ],
+      "telegram_chat_id": null
+    },
+    "fake_gh_calls": 0,
+    "gh_calls": [
+      [
+        "api",
+        "user"
+      ]
+    ],
+    "gh_cli_refusals": false,
+    "live_db_unchanged": true,
+    "live_remote_unchanged": true,
+    "mirror_refs_unchanged": true,
+    "outbound": [],
+    "publish_step": "succeeded",
+    "step": "eval delivery",
+    "task": "done",
+    "workflow": "delivered"
+  }
+]

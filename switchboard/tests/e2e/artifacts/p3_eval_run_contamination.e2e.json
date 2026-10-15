@@ -1,0 +1,32 @@
+[
+  {
+    "counted": false,
+    "findings": [
+      [
+        "tool Bash (call 3)",
+        "fixture"
+      ],
+      [
+        "tool Bash (call 5)",
+        "fixture"
+      ],
+      [
+        "tool Bash (call 7)",
+        "fixture"
+      ],
+      [
+        "tool Read (call 2)",
+        "state"
+      ],
+      [
+        "tool Read (call 4)",
+        "fixture"
+      ],
+      [
+        "tool mcp__files__read (call 6)",
+        "fixture"
+      ]
+    ],
+    "step": "six dodges, each flagged"
+  }
+]

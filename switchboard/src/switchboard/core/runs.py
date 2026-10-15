@@ -48,6 +48,7 @@ from switchboard.core.workspace_copy import (  # P1 Task 3
     WorkspaceCopyError,
     copy_workspace_files,
 )
+from switchboard.evals import digests as evals_digests  # P3 Task 8
 
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
 from switchboard.runtimes.base import (
@@ -138,7 +139,10 @@ class RuntimeLocked(RuntimeUnavailable):
 class StepLaunch:
     """One agent step attempt of a delivery workflow (Task 11b builds these)."""
 
-    step_id: str
+    # P3 Task 7: None for a run outside any workflow (a review eval's
+    # replayed review): the delivery engine's listeners skip it
+    step_id: str | None
+    # end P3 Task 7
     persona_id: str  # the workflow's persona for this step (no substitution)
     mode: str  # "plan" | "code" | "review": narrows capability like a task mode
     workspace: Path  # the step's checkout; never ensure_worktree
@@ -1087,6 +1091,10 @@ class RunManager:
                 persona_json=snap.to_json(),
                 setup_json=eff.to_json(),
                 step_id=launch.step_id if launch is not None else None,  # M4 Task 8
+                # P3 Task 8: the prompt labels on the run's first event.
+                prompt_digest=evals_digests.prompt_files_digest(),
+                persona_digest=evals_digests.persona_digest(snap.to_json()),
+                # end P3 Task 8
             )
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.

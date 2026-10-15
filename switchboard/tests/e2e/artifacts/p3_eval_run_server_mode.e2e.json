@@ -1,0 +1,7 @@
+[
+  {
+    "err": "error: evals run in laptop mode only for now (worker_user is set)",
+    "exit_code": 2,
+    "step": "server mode"
+  }
+]

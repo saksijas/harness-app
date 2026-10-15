@@ -1,0 +1,26 @@
+[
+  {
+    "calibration_spent": 0.3,
+    "costs": [
+      0.12,
+      0.11,
+      0.0
+    ],
+    "outcomes": [
+      [
+        "fixture-pr11-review",
+        "reviewed"
+      ],
+      [
+        "fixture-pr12-review",
+        "reviewed"
+      ],
+      [
+        "fixture-pr13-review",
+        "not_run"
+      ]
+    ],
+    "reason": "--max-usd 0.45 reached (spent 0.53)",
+    "step": "the judge's spend stops the run"
+  }
+]

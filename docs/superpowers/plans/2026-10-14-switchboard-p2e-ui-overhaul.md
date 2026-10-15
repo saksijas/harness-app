@@ -15,7 +15,7 @@ Every task shows its pipeline (Plan → Build → Check → Review → PR) and o
 - New navigation: **Home · Tasks · Chat · Settings**, plus a "+ New" button that starts a Deliver task.
 - Runs, plans and PR watches become drill-downs inside a task.
 
-**Tech Stack:** React 18, Vite, React Query, sonner, vitest, Playwright 1.63 with `@axe-core/playwright` (a new dev dependency at an exact version; Phase 2d also needs it, so whichever lands first adds it), FastAPI.
+**Tech Stack:** React 18, Vite, React Query, sonner, vitest, Playwright 1.63 with `@axe-core/playwright` (a new dev dependency at an exact version; Phase 5a also needs it, so whichever lands first adds it), FastAPI.
 
 **Spec:**
 - The operator's request (2026-10-14): "our UI sucks", take the good UI things from T3 Code.
@@ -43,7 +43,7 @@ Paths: `web/` = `switchboard/web-ui/src/`, `sb/` = `switchboard/src/switchboard/
   A stylelint-style vitest check (Task 1) fails on any raw `px` or `rem` font size, radius or media query outside `styles.css`'s token block.
 - **Wording:** plain words. No internal names on screen (no "phase", "cycle", "executor", "run_id", "sha256" outside the Details panel). Status words come only from `web/lib/status.ts`. Times show in local time.
 - **Phone:** 44 px hit areas on coarse pointers, a sticky action bar for decisions, and sheets instead of popovers.
-- **Shared files:** the other phases' UI tasks (2b Task 10, 2c Task 7, 2d Task 8) start **after this phase's Tasks 1–5 merge** and use its components (`PageHeader`, `StatusPill`, `StageStepper`, `Notice`, `EmptyState`, `DetailsPanel`, `PrRow`, `CapacityBar`). Fence edits with `# P2e Task <n>` in Python and `// P2e Task <n>` in TS.
+- **Shared files:** the other phases' UI tasks (2b Task 10, 2c Task 7, 5a Task 8) start **after this phase's Tasks 1–5 merge** and use its components (`PageHeader`, `StatusPill`, `StageStepper`, `Notice`, `EmptyState`, `DetailsPanel`, `PrRow`, `CapacityBar`). Fence edits with `# P2e Task <n>` in Python and `// P2e Task <n>` in TS.
 - **Commit trailer:** the implementing model's own line.
 
 ## Review Focus
@@ -270,4 +270,4 @@ Sizes: T1 M, T2 M, T3 M, T4 L, T5 L, T6 M, T7 S, T8 M, T9 M, T10 M, final review
   - tokens §4: Task 1;
   - "what not to take" §5: Global Constraints.
 - **No migration.** Backend additions are read-only (`TaskOut.stage`, `next_action`, `/api/home`).
-- **Coordination:** the UI tasks of 2b, 2c and 2d wait for this phase's Tasks 1–5.
+- **Coordination:** the UI tasks of 2b, 2c and 5a wait for this phase's Tasks 1–5.
