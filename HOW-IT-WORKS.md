@@ -699,7 +699,7 @@ Other things worth knowing:
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
 | **Phase 2b GitHub issues** | a labelled GitHub issue assigned to you becomes a delivery; the labeller is checked; the brief is fenced and cleaned; exactly-once comments back; the PR closes the issue on merge; every delivery's commit messages are refused if they close any issue | PR #63 |
 | **Phase 2c Helper agents** | a worker asks for a helper through `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits and budget, `implement` as a proposal you start with a tap, results fenced back, helpers on the task page, API and CLI | Phase 2c PR (#64) |
-| **Phase 5a Learning loop** | the Miner, Scout and pasted ideas, cheap labelling, the UX reviewer (accessibility only for now), a markdown bucket list, proposals you start (prompt changes asked twice), a spare-quota schedule under a weekly dollar cap, and Settings → Improve | PR #TBD |
+| **Phase 5a Learning loop** | the Miner, Scout and pasted ideas, cheap labelling, the UX reviewer (accessibility only for now), a markdown bucket list, proposals you start (prompt changes asked twice), a spare-quota schedule under a weekly dollar cap, and Settings → Improve | PR #65 |
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).

@@ -2,7 +2,7 @@
 
 Companion to the [Phase 5a plan](2026-10-14-switchboard-p5a-learning-loop.md) and the [roadmap](../followups/README.md). The plan says what was intended. This record says what was built, how the build ran, what the reviews and gates found, and what is still open. Where the plan and the code differ, this record describes the code.
 
-Phase 5a is the first slice of "Switchboard working on itself": it finds ideas on spare quota and the operator chooses which to act on. Nothing changes by itself. It was once called 2d. It ships as one PR from `switchboard-p5a`, the top of a stack: main (with Phase 3), then 2e (#61), 2b (#63), 2c (#64), then 5a. Its migration is 19, after 2b's 17 and 2c's 18.
+Phase 5a is the first slice of "Switchboard working on itself": it finds ideas on spare quota and the operator chooses which to act on. Nothing changes by itself. It was once called 2d. It ships as one PR (#65) from `switchboard-p5a`, the top of a stack: main (with Phase 3), then 2e (#61), 2b (#63), 2c (#64), then 5a. Its migration is 19, after 2b's 17 and 2c's 18.
 
 ## What was built
 
@@ -64,8 +64,8 @@ Run on 2026-10-15 on the merge commit `e960af66` (5a merged with `switchboard-p2
 | m2b (`playwright test m2b.spec.ts`) | 1 passed |
 
 What failed, and why:
-- **11 Phase 3 eval tests** (`test_p3_eval_run` 6, `test_p3_review_evals` 5): a real merge bug. The newer 2e added a `tool_id` argument to the runtime's `tool_use` callback; Phase 3's eval `ToolLog` wrapper did not take it, so every eval run with a tool call failed. `ToolLog.tool_use` now takes `tool_id` and passes it on (`# P5a x P3`). Both files then passed (15 of 15). The same bug is on `switchboard-p2c` (#64).
-- **e2e:p2b, both projects:** the p2b spec looked for the plan bar as a `toolbar`; the newer 2e made it a `group`. The spec now uses `group`; both projects then passed.
+- **11 Phase 3 eval tests** (`test_p3_eval_run` 6, `test_p3_review_evals` 5): a real merge bug. The newer 2e added a `tool_id` argument to the runtime's `tool_use` callback; Phase 3's eval `ToolLog` wrapper did not take it, so every eval run with a tool call failed. `ToolLog.tool_use` now takes `tool_id` and passes it on (`# P5a x P3`). Both files then passed (15 of 15). The fix was then moved down the stack to 2e (#61, `018d343f`), where the bug first appears, so each PR is green on its own.
+- **e2e:p2b, both projects:** the p2b spec looked for the plan bar as a `toolbar`; the newer 2e made it a `group`. The spec now uses `group`; both projects then passed. This fix was also moved down to 2b (#63).
 - **`test_m4r_long_command`:** a known load flake; passed 3 of 3 alone.
 - **vitest `ChatUi.test` "older long replies fold":** time of day. The run started at 00:47; this test and "a group shows its sender and time once" fail just after local midnight. Both passed 3 of 3 alone at 01:01, and 3 of 3 with the clock moved to another time zone (item 024).
 - In an earlier vitest run during the merge, `themeContrast` failed because 2b's `.github-error` used the retired `--warn` token; fixed in the merge commit.
