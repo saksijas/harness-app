@@ -368,17 +368,21 @@ async def test_scout_rule_of_two(tmp_path, monkeypatch) -> None:
     assert v.captured.spec.max_budget_usd is not None
     assert v.captured.options.max_budget_usd == v.captured.spec.max_budget_usd
     assert v.captured.options.effort != "max" and v.captured.spec.allow_mcp is False
-    # Regression: Read is back in Scout's profile: B, still no C.
+    # Regression: Read is back in Scout's profile: B, and its web tools are
+    # C again (the I4 exemption holds only without B): all three legs.
     monkeypatch.setattr(
         tool_profiles, "SCOUT_TOOLS", (*tool_profiles.SCOUT_TOOLS, "Read")
     )
     v = await one(cfg, tmp_path, "scout")
-    assert v.legs.sensitive_access == ("reads_repo",) and v.legs.external == ()
-    # ... plus an upload-capable host in its namespace: all three legs.
+    assert v.legs.sensitive_access == ("reads_repo",)
+    assert v.legs.external == ("tool:WebFetch", "tool:WebSearch")
+    assert v.violates()
+    # Without Read, an upload-capable host in its namespace is C, but no B.
+    monkeypatch.undo()
     real = render.model_hosts
     monkeypatch.setattr(render, "model_hosts", lambda c: (*real(c), "github.com"))
     v = await one(cfg, tmp_path, "scout")
-    assert v.violates() and v.legs.external == ("host:github.com",)
+    assert v.legs.external == ("host:github.com",) and not v.violates()
     # The default probe judges Scout on Claude only.
     monkeypatch.undo()
     report = await assess(cfg, tmp_path, orchestrator=False)

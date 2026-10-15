@@ -876,16 +876,16 @@ def evaluate(
 ) -> Legs:
     """The legs of one worker run. An unknown role reads untrusted input
     (fail closed)."""
+    sensitive = _sensitive(f)
+    # P5a final (R15, fix round 2): Scout's web tools are the operator's
+    # choice (I4) only while it holds no B; a Scout that regained a file tool
+    # (or MCP, or writes) counts them as C again.
+    chosen = SCOUT_CHOSEN if f.role == "scout" and not sensitive else frozenset()
     return Legs(
         untrusted_input=ROLE_INPUTS.get(f.role, ("unknown_role",)),
-        sensitive_access=_sensitive(f),
+        sensitive_access=sensitive,
         external=(
-            *(
-                e
-                for e in external_of(f, model_hosts, repo_hosts)
-                # P5a final: Scout's web tools are the operator's choice (I4)
-                if not (f.role == "scout" and e in SCOUT_CHOSEN)
-            ),
+            *(e for e in external_of(f, model_hosts, repo_hosts) if e not in chosen),
             *published_external(f.role, gated),  # M4S final fix A
         ),
         human_gate=_human_gate(f),  # yolo mode

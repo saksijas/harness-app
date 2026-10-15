@@ -41,6 +41,8 @@ async function checkPage(page: Page, name: string) {
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(sideways, `${name}: page scrolls sideways`).toBe(false);
+  // P5a final: axe reads a toast mid-fade (sonner's 400ms opacity) as low contrast.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
   const { violations } = await new AxeBuilder({ page }).analyze();
   const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(
@@ -103,6 +105,20 @@ test("Improve: bucket list, start, the second yes, dismiss, paste, this week", a
   await expect(dialog).toContainText("This change isn't measured yet (Phase 3 evals). Start anyway?");
   await page.screenshot({ path: `e2e/screens/p5a-confirm-${project}.png` });
   await checkPage(page, "confirm dialog");
+  // P5a final: a toast shown while the dialog is open sits above its scrim
+  // (hit-testing with pointer events on: the modal turns them off under it).
+  const toastOnTop = await page.evaluate(() => {
+    const toast = document.querySelector<HTMLElement>("[data-sonner-toast]");
+    if (!toast) return null;
+    const probe = document.createElement("style");
+    probe.textContent = "* { pointer-events: auto !important; }";
+    document.head.append(probe);
+    const r = toast.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    probe.remove();
+    return top !== null && toast.contains(top);
+  });
+  expect(toastOnTop, "the Started toast is under the dialog's scrim").not.toBe(false);
   await dialog.getByRole("button", { name: "Not now" }).click();
   await expect(dialog).toHaveCount(0);
   const refused = stateOf(await serverState(request), PROMPT);

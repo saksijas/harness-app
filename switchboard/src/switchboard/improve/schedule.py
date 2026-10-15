@@ -11,7 +11,10 @@ Three jobs check often and run a helper only when its `*_every_days` is due:
 
 Every model step goes through one gate, `may_spend`: false outside the
 spare-quota window, while a delivery waits, or when it would cross the weekly
-cap (recorded spend plus a running Scout's live cost). A step the gate skipped
+cap (recorded spend plus a running Scout's cost so far). A run's usage reaches
+Core only when a turn ends, so a running Scout counts at turn end; what bounds
+it meanwhile is the SDK hard limit on its session (`scout.run_budget`, P5a
+final R16), plus `improve.scout_max_minutes`. A step the gate skipped
 is not marked done, so the next tick in a later window retries it. A fourth
 job syncs the bucket list when the file changes (mtime) and every 10 minutes.
 
