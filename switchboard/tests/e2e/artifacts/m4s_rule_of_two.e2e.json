@@ -284,6 +284,23 @@
             "violates": false
           },
           {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_starts_findings"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "web_pages"
+              ]
+            },
+            "repo": "platform",
+            "role": "scout",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
             "acted": {},
             "error": null,
             "legs": {
@@ -595,6 +612,23 @@
             "violates": false
           },
           {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_starts_findings"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "web_pages"
+              ]
+            },
+            "repo": "platform",
+            "role": "scout",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
             "acted": {},
             "error": null,
             "legs": {
@@ -743,6 +777,24 @@
           "reviewer/codex": {
             "capability": "read_only",
             "codex_web_search": "disabled",
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "scout/claude": {
+            "capability": "read_only",
+            "codex_web_search": null,
             "egress": [
               "netns",
               [
@@ -1066,6 +1118,23 @@
             "violates": false
           },
           {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_starts_findings"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "web_pages"
+              ]
+            },
+            "repo": "platform",
+            "role": "scout",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
             "acted": {},
             "error": null,
             "legs": {
@@ -1144,6 +1213,9 @@
                 "host:github.com"
               ],
               "reviewer/codex": [
+                "host:github.com"
+              ],
+              "scout/claude": [
                 "host:github.com"
               ],
               "stack_reviewer/claude": [

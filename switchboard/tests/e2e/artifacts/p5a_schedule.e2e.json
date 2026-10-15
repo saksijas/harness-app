@@ -43,6 +43,17 @@
         "step": "4 only starting findings are reset at boot"
       }
     ],
+    "recovery_by_delivery": [
+      {
+        "states": {
+          "dead": "new",
+          "delivered": "done",
+          "live": "started",
+          "none": "new"
+        },
+        "step": "4b starting follows its delivery at boot"
+      }
+    ],
     "scout_gate": [
       {
         "step": "7 a Scout start that crosses the cap with its estimate waits"

@@ -89,6 +89,11 @@ class RunSpec:
     # session flags, unless allow_mcp and the server is pinned.
     mcp_pins: Any = None
     # end M4S Task 12
+    # P5a final (ruling R16): the SDK's hard spend limit for this session
+    # (`ClaudeAgentOptions.max_budget_usd`); None = no limit. Only Scout's
+    # runs carry one: what is left of its weekly budget.
+    max_budget_usd: float | None = None
+    # end P5a final
 
 
 # M4S Task 11

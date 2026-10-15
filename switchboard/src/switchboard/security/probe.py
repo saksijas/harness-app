@@ -9,12 +9,12 @@ offline, judged by security/rule_of_two.
   (`for_config`: the same sandbox, deny-list, home confinement and egress
   wiring as the daemon). Their client factory and app-server connection
   only capture: no CLI, no app-server, no network is ever started;
-- for each role (planner, builder, reviewer, stack reviewer) on each
-  runtime that has an account, a manual task of the role's mode on a
-  throwaway clone named like the operator's repo (a builder on every repo:
-  its egress is per repo), started through `RunManager.start_task`, so the
-  RunSpec comes from RunManager._spec and the persona snapshot, and the
-  options from the runtime's own `_open`;
+- for each role (planner, builder, reviewer, stack reviewer; P5a final:
+  Scout, on Claude only) on each runtime that has an account, a manual
+  task of the role's mode on a throwaway clone named like the operator's
+  repo (a builder on every repo: its egress is per repo), started through
+  `RunManager.start_task`, so the RunSpec comes from RunManager._spec and
+  the persona snapshot, and the options from the runtime's own `_open`;
 - the orchestrator brain from `app.claude_brain_factory(config)`, and
   (`wake_probe`) every registered tool called in non-user wakes against a
   second throwaway world, judged by what changed (`probe_wakes`).
@@ -78,6 +78,8 @@ from switchboard.workflow import validation  # M4S final fix A
 WORKER_ROLES = ("planner", "builder", "reviewer", "stack_reviewer")
 # M4S final fix A: what `assess` judges by default (the orchestrator aside).
 DEFAULT_ROLES = (*WORKER_ROLES, "validation")
+# P5a final (ruling R15): Scout, on Claude only, a plan run of its seeded persona.
+DEFAULT_ROLES = (*DEFAULT_ROLES, "scout")
 RUNTIMES = ("claude", "codex")
 # A manual task of this mode runs the role (persona role, capability).
 ROLE_MODE = {
@@ -85,6 +87,7 @@ ROLE_MODE = {
     "builder": "code",
     "reviewer": "review",
     "stack_reviewer": "review_stack",
+    "scout": "plan",  # P5a final
 }
 _PERSONA = {
     "planner": ("plan", "read_only"),
@@ -473,6 +476,10 @@ def _role_personas(core: Core) -> dict[tuple[str, str], str]:
                 capability=capability,  # type: ignore[arg-type]
             )
             out[(role, runtime)] = persona_store.create_persona(core, spec).id
+    # P5a final: the seeded Scout persona (Claude only)
+    for pid in persona_store.scout_persona_ids(core):
+        out[("scout", "claude")] = pid
+    # end P5a final
     return out
 
 
@@ -1405,11 +1412,16 @@ async def assess(
                 continue
             # end M4S final fix A
             for runtime in _available(config, runtimes):
+                # P5a final: Scout is a Claude persona with no Bash (yolo moot)
+                if role == "scout" and runtime != "claude":
+                    continue
                 # yolo mode: the other roles on every yolo repo too (their
                 # runs there are judged differently).
                 yolo = [r.alias for r in config.repos if r.yolo]
                 yolo += [g.repo for g in grants if g.repo in aliases]
                 some = list(dict.fromkeys([*aliases[:1], *yolo]))
+                if role == "scout":  # P5a final
+                    some = aliases[:1]
                 for alias in aliases if role == "builder" else some:
                     # end yolo mode
                     try:

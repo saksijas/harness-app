@@ -217,6 +217,54 @@ def test_startup_resets_starting_findings(tmp_path, monkeypatch):
         w.stop()
 
 
+# P5a final: a crash mid-start after the delivery was made must not make a
+# second one: `starting` follows the linked delivery.
+def test_startup_maps_starting_by_its_delivery(tmp_path, monkeypatch):
+    from switchboard.improve import proposals
+    from switchboard.workflow import records
+
+    w = ImproveWorld(tmp_path, monkeypatch)  # improve.repo unset: first repo
+    w.start()
+    try:
+        ids = {}
+        for name in ("live", "delivered", "dead", "none"):
+            with w.core.tx():
+                ids[name], _ = store.upsert_finding_tx(
+                    w.core.conn, source="miner", kind="script",
+                    fingerprint=f"d:{name}", title=name, summary="",
+                    detail_md="", evidence={}, now=w.clock(),
+                )  # fmt: skip
+            if name != "none":
+                tid = w.call(proposals.start_finding, w.core, w.engine, ids[name])
+                wf = records.workflow_for_task(w.core, tid)
+                assert wf.status == "active"
+                w.settle()
+        w.stop()  # the crash: the daemon is gone, the rows are as it left them
+
+        def crash_rows(conn):
+            for name in ("delivered", "dead"):
+                status = "delivered" if name == "delivered" else "cancelled"
+                conn.execute(
+                    "UPDATE workflows SET status = ? WHERE task_id = ("
+                    "SELECT task_id FROM improve_findings WHERE id = ?)",
+                    (status, ids[name]),
+                )
+            for fid in ids.values():
+                store.set_state_tx(conn, fid, "starting", now=w.clock())
+
+        w.start()
+        w.in_tx(crash_rows)
+        assert w.call(schedule.recover_starting, w.core) == 4
+        now = {r["title"]: r["state"] for r in w.findings()}
+        assert now == {"live": "started", "delivered": "done",
+                       "dead": "new", "none": "new"}  # fmt: skip
+        assert len(w.rows("SELECT id FROM workflows")) == 3  # no second delivery
+        w.record("4b starting follows its delivery at boot", states=now)
+        write_world_artifact(w, ARTIFACT, "recovery_by_delivery")
+    finally:
+        w.stop()
+
+
 def test_bucket_sync_on_change_and_interval(tmp_path, monkeypatch):
     w = ImproveWorld(tmp_path, monkeypatch)
     w.start()

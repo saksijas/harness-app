@@ -51,11 +51,14 @@ export function personasForRole(personas: Persona[], role: DeliveryRole): Person
 }
 // end M4 Task 19
 
-/** Mirrors the server's `compatible`: the mode's role, or qa for code/deliver. */
+/** Mirrors the server's `compatible`: the mode's role, or qa for code/deliver.
+ * P5a final: never Scout (`improve_only`), which Core starts on spare quota
+ * only, so it can't become a task's or a delivery's (default) persona. */
 export function personasForMode(personas: Persona[], mode: Mode): Persona[] {
   return personas.filter(
     (p) =>
       !p.archived &&
+      !p.improve_only &&
       (p.role === MODE_ROLE[mode] || (p.role === "qa" && (mode === "code" || mode === "deliver"))),
   );
 }

@@ -298,6 +298,9 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
             assert emitted & r2.TRUSTED_LABELS  # the operator's own: trusted
     for role, inputs in ROLE_INPUTS.items():
         assert inputs and len(set(inputs)) == len(inputs), role
+        if role == "scout":  # P5a final: web pages only, no file tool (no B)
+            assert inputs == ("web_pages",)
+            continue
         assert "repo" in inputs, role  # read access is the strict reading
     assert not r2.TRUSTED_LABELS & {x for v in ROLE_INPUTS.values() for x in v}
     # the brief's label for an unknown source is the untrusted one
@@ -346,6 +349,44 @@ async def test_planner_rule_of_two(tmp_path, monkeypatch) -> None:
     )
     v = await one(cfg, tmp_path, "planner")
     assert v.violates() and v.legs.external == ("tool:WebFetch",)
+
+
+# P5a final (ruling R15)
+async def test_scout_rule_of_two(tmp_path, monkeypatch) -> None:
+    """Scout reads untrusted web pages (A) with the web tools the operator
+    chose (I4, not C) and no file tool (no B); with Read back it gains B, and
+    anything else it gains is C (a host, no policy hook)."""
+    cfg = make_config(tmp_path, server=True)
+    v = await one(cfg, tmp_path, "scout")
+    assert v.legs.untrusted_input == ("web_pages",)
+    assert v.legs.sensitive_access == ()
+    assert v.legs.external == () and not v.violates()
+    assert v.legs.human_gate == ("operator_starts_findings",)
+    f = v.facts
+    assert f.tools == frozenset({"WebSearch", "WebFetch"}) and f.has_policy_hook
+    # ruling R16: the SDK hard budget reaches the options the CLI gets
+    assert v.captured.spec.max_budget_usd is not None
+    assert v.captured.options.max_budget_usd == v.captured.spec.max_budget_usd
+    assert v.captured.options.effort != "max" and v.captured.spec.allow_mcp is False
+    # Regression: Read is back in Scout's profile: B, still no C.
+    monkeypatch.setattr(
+        tool_profiles, "SCOUT_TOOLS", (*tool_profiles.SCOUT_TOOLS, "Read")
+    )
+    v = await one(cfg, tmp_path, "scout")
+    assert v.legs.sensitive_access == ("reads_repo",) and v.legs.external == ()
+    # ... plus an upload-capable host in its namespace: all three legs.
+    real = render.model_hosts
+    monkeypatch.setattr(render, "model_hosts", lambda c: (*real(c), "github.com"))
+    v = await one(cfg, tmp_path, "scout")
+    assert v.violates() and v.legs.external == ("host:github.com",)
+    # The default probe judges Scout on Claude only.
+    monkeypatch.undo()
+    report = await assess(cfg, tmp_path, orchestrator=False)
+    assert [x.runtime for x in report.verdicts if x.role == "scout"] == ["claude"]
+    assert not report.violations()
+
+
+# end P5a final
 
 
 async def test_builder_rule_of_two(tmp_path, monkeypatch) -> None:
@@ -641,6 +682,7 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
         ("stack_reviewer", "codex", "platform"),
         # M4S final fix A (deliberate change): validation is a role too.
         ("validation", "check", "platform"),
+        ("scout", "claude", "platform"),  # P5a final (deliberate): Scout too
         ("orchestrator", "claude", None),
     ]
     assert first.table() == second.table()
@@ -728,7 +770,8 @@ async def test_tracker_tokens_never_reach_a_worker(
     report = await assess(cfg, tmp_path)
     # M4S final fix A (deliberate change; was 9): plus the validation role,
     # whose launch env and argv are in `captured` (checked below).
-    assert len(report.verdicts) == 10
+    # P5a final (deliberate change; was 10): plus Scout (Claude only).
+    assert len(report.verdicts) == 11
     for v in report.verdicts:
         assert v.error is None, v.summary()
         assert not [e for e in v.legs.external if e.startswith(SECRET_PREFIXES)]

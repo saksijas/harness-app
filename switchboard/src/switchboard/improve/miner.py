@@ -77,7 +77,10 @@ _ATTACHED = re.compile(r"^-([pu])(.+)$")  # `-pS3cr3t`
 # Files whose name alone is private: never a first_read candidate.
 _SENSITIVE = re.compile(
     r"(?:^|/)(?:\.ssh|\.gnupg|\.aws)/|(?:^|/)\.env[^/]*$|\.pem$|\.key$"
-    r"|(?:^|/)id_[^/]*$|(?:^|/)\.netrc$|(?:^|/)credentials[^/]*$",
+    r"|(?:^|/)id_[^/]*$|(?:^|/)\.netrc$|(?:^|/)credentials[^/]*$"
+    # P5a final: more credential files (git, npm, PyPI, kube, docker).
+    r"|(?:^|/)\.git-credentials$|(?:^|/)\.npmrc$|(?:^|/)\.pypirc$"
+    r"|(?:^|/)\.kube/config$|(?:^|/)\.docker/config\.json$",
     re.I,
 )
 # Placeholders are private-use characters while normalizing, so `<`/`>` in

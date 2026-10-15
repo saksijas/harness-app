@@ -88,6 +88,7 @@
           "git_dir",
           "instructions",
           "legacy_setup",
+          "max_budget_usd",
           "mcp_pins",
           "model",
           "plugins",

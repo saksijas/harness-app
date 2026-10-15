@@ -514,7 +514,7 @@ MIGRATIONS: list[Migration] = [
         (
             "CREATE TABLE improve_findings(id TEXT PRIMARY KEY,"
             " source TEXT NOT NULL"
-            " CHECK(source IN ('scout','miner','ux','bucket','paste')),"
+            " CHECK(source IN ('scout','miner','ux','bucket','paste','agent')),"
             " kind TEXT NOT NULL CHECK(kind IN ('script','doc','ui','copy',"
             "'rule','prompt','instructions','idea')),"
             " fingerprint TEXT NOT NULL UNIQUE, title TEXT NOT NULL,"

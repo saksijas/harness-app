@@ -845,21 +845,30 @@ class ImproveSettings(BaseModel):
     transcript_days: int = Field(default=14, ge=1, le=90)
     bucket_max_line: int = Field(default=500, ge=1)
     scout_max_minutes: int = Field(default=30, ge=1)  # P5a Task 5
+    # P5a final (ruling R16): Scout's model and effort, whatever its persona
+    # says (never the maximum effort), and its runs carry an SDK hard budget.
+    scout_model: str = Field(default="claude-sonnet-5-5", min_length=1)
+    scout_effort: Literal["low", "medium", "high"] = "medium"
+    # end P5a final
     # P5a Task 6: the pages the UX reviewer screenshots, as routes; `{task}`
     # is the demo world's task. New pages are added here, not in code.
     ux_routes: list[str] = Field(
+        # P5a final: the 2e navigation (Home, Tasks, Chat, Settings; Improve
+        # is a Settings group).
         default_factory=lambda: [
-            "/inbox",
             "/",
+            "/tasks",
+            "/chat",
             "/tasks/{task}",
             "/settings",
-            "/improve",
+            "/settings/improve",
         ],
         min_length=1,
     )
     # end P5a Task 6
     # P5a Task 7: the repo alias a started finding is delivered on.
-    repo: str = "harness"
+    # P5a final: None = the first configured repo (as the bucket list).
+    repo: str | None = None
     # end P5a Task 7
 
 

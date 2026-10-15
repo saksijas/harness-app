@@ -207,6 +207,7 @@ _GLOB = set("*?[{")  # unquoted, these can expand to `..` (`cat .*/x`)
 _PLAIN = set(string.ascii_letters + string.digits + "._/:@%+,=- ")
 _UNSAFE_QUOTED = set("$`()!\\")
 DENY_WEB = "web tools are off for Switchboard workers (M4S)"  # M4S Task 5
+DENY_SCOUT = "Scout may only search the web and open pages (P5a)"  # P5a final
 DENY_EDIT = (
     "this is a read-only role: it may only write files under "
     f"{ARTIFACTS_DIR}/ in the worktree"
@@ -601,6 +602,17 @@ def _decide(
 ) -> Decision:
     """`decide` without grants (the rules before them, unchanged)."""
     # end yolo mode
+    # P5a final (ruling R15): a Scout run (its frozen profile holds a web
+    # tool; never a build run) uses only what that profile lists. Anything
+    # else (Read, a file tool, Bash, AskUserQuestion) is denied before any
+    # rule that could allow or ask: never the operator's per-call choice.
+    if (
+        capability != "build"
+        and WEB_TOOLS & set(allowed_tools)
+        and tool_name not in allowed_tools
+    ):
+        return Decision("deny", DENY_SCOUT)
+    # end P5a final
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
     # M4S Task 5: the web tools are off for every role (spec §4), before any

@@ -159,6 +159,15 @@ test("Improve: bucket list, start, the second yes, dismiss, paste, this week", a
     await checkPage(page, `improve ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p5a-improve-${scheme}-${project}.png`, fullPage: true });
   }
+  // P5a final: Scout (Improve only) is never a plan persona choice or default.
+  await page.goto("/app/tasks/new?mode=plan");
+  const planPick = page.getByLabel("Persona");
+  await expect(planPick.locator("option", { hasText: "Planner" })).toHaveCount(1);
+  await expect(planPick.locator("option", { hasText: "Scout" })).toHaveCount(0);
+  await page.goto("/app/tasks/new?mode=deliver");
+  const deliverPlan = page.getByLabel("Plan persona");
+  await expect(deliverPlan.locator("option", { hasText: "Planner" })).toHaveCount(1);
+  await expect(deliverPlan.locator("option", { hasText: "Scout" })).toHaveCount(0);
   // /improve leads to the same page.
   await page.goto("/app/improve");
   await expect(page).toHaveURL(/\/app\/settings\/improve$/);

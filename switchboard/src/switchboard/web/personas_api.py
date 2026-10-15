@@ -104,6 +104,7 @@ def persona_router(manager: RunManager) -> APIRouter:
         return PersonaOut(
             **d,
             preset=seed is not None,
+            improve_only=seed == "scout",  # P5a final
             available=reason is None,
             unavailable_reason=reason,
             warnings=[

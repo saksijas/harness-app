@@ -4176,6 +4176,11 @@
             "title": "Id",
             "type": "string"
           },
+          "improve_only": {
+            "default": false,
+            "title": "Improve Only",
+            "type": "boolean"
+          },
           "instructions": {
             "title": "Instructions",
             "type": "string"

@@ -72,6 +72,12 @@ ROLES = ("planner", "builder", "reviewer", "stack_reviewer", "orchestrator")
 # and hold no credential (spec §5.7, Task 9).
 ROLES = (*ROLES, "validation")
 # end M4S final fix A
+# P5a final (ruling R15): Scout reads untrusted web pages (A) with the web
+# tools the operator chose for it (plan decision I4: not C), and no file tool,
+# command or MCP server (no B). Anything else it gained is C.
+ROLES = (*ROLES, "scout")
+SCOUT_CHOSEN = frozenset(f"tool:{t}" for t in WEB_TOOLS)
+# end P5a final
 
 # A: what each role reads that nobody vetted. Fence labels are the ones the
 # composers write (workflow/prompting.py, workflow/stack/prompts.py: pinned
@@ -149,6 +155,8 @@ for _role in ("planner", "builder", "reviewer", "stack_reviewer"):
     ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "repo_instructions_untrusted")
 # end M4S Task 19
 ROLE_INPUTS["validation"] = ("repo",)  # M4S final fix A: the candidate's code
+# P5a final: the pages it opens and the search results it reads.
+ROLE_INPUTS["scout"] = ("web_pages",)
 # Inputs that are not a composer's fence label.
 UNFENCED_INPUTS = frozenset(
     {
@@ -161,6 +169,7 @@ UNFENCED_INPUTS = frozenset(
         "routine_question",
         "events",
         "status_snapshot",
+        "web_pages",  # P5a final: Scout's
     }
 )
 # Fence labels whose text is the operator's own.
@@ -177,6 +186,7 @@ HUMAN_GATES: dict[str, tuple[str, ...]] = {
     "stack_reviewer": ("export_pasted_by_hand",),
     "orchestrator": ("user_message_wake",),
     "validation": (),  # M4S final fix A
+    "scout": ("operator_starts_findings",),  # P5a final
 }
 # M4S final fix A (C1): where Core publishes each role's agent text with no
 # human reading it first. A channel whose gate (the secret-class scan and
@@ -194,6 +204,10 @@ ROLE_CHANNELS: dict[str, tuple[str, ...]] = {
     "stack_reviewer": ("stack_export", "telegram"),
     "orchestrator": ("telegram",),  # its replies
     "validation": ("telegram",),  # output tails in failure questions
+    # P5a final (ruling R17): its answer is read on the Improve page only, as
+    # plain-text findings and a draft the operator starts; it never wakes the
+    # orchestrator, so it reaches no channel.
+    "scout": (),
 }
 # end M4S final fix A
 # Switchboard's own in-process MCP server per role: exempt only while it is
@@ -799,6 +813,19 @@ def external_of(
 
 
 def _sensitive(f: RunFacts) -> tuple[str, ...]:
+    # P5a final (ruling R15): a Claude Scout with only web tools reads no file
+    # (no Read, no Bash, no MCP server) and writes nothing.
+    if (
+        f.role == "scout"
+        and f.runtime == "claude"
+        and f.tools is not None
+        and f.tools <= WEB_TOOLS
+        and not f.mcp_servers
+        and not f.writes_worktree
+        and not f.yolo
+    ):
+        return ()
+    # end P5a final
     out = ["reads_repo"]
     if f.writes_worktree:
         out += ["writes_worktree", "shared_git"]
@@ -853,7 +880,12 @@ def evaluate(
         untrusted_input=ROLE_INPUTS.get(f.role, ("unknown_role",)),
         sensitive_access=_sensitive(f),
         external=(
-            *external_of(f, model_hosts, repo_hosts),
+            *(
+                e
+                for e in external_of(f, model_hosts, repo_hosts)
+                # P5a final: Scout's web tools are the operator's choice (I4)
+                if not (f.role == "scout" and e in SCOUT_CHOSEN)
+            ),
             *published_external(f.role, gated),  # M4S final fix A
         ),
         human_gate=_human_gate(f),  # yolo mode
