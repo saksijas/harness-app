@@ -607,7 +607,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, the event log | the Core SQLite database (one writer; additive migrations, now version 11) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, the event log | the Core SQLite database (one writer; additive migrations, now version 19) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
@@ -697,12 +697,17 @@ Other things worth knowing:
 | fixes found during M5 | doctor never creates root-owned database files (#23); the heartbeat's git probe goes through the `.git/config` guard (#24, security) | #23, #24 |
 | **M5 LangGraph executor** | opt-in LangGraph executor with Core still deciding, graph saves, crash recovery at 10 points, parity on every M4 scenario, backup, repair, dashboard graph | #22 (plan), #27 |
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
-| **v1.1** (after v1.0.0) | yolo mode and permission grants (migration 11); approval cards with Always allow; orchestrator account failover; a plan-mode run keeps its `plan.md`; live account probes; a friendlier chat, the agents panel and a warm theme; the dashboard on pnpm; follow-up 017 and the follow-up plans index | #30–#45 |
+| **First updates after v1.0.0** | yolo mode and permission grants (migration 11); approval cards with Always allow; orchestrator account failover; a plan-mode run keeps its `plan.md`; live account probes; a friendlier chat, the agents panel and a warm theme, then chat polish; the dashboard on pnpm; follow-up 017 and the follow-up plans index | #30–#48 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
-| **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
-| **Phase 2b GitHub issues** | a labelled GitHub issue assigned to you becomes a delivery; the labeller is checked; the brief is fenced and cleaned; exactly-once comments back; the PR closes the issue on merge; every delivery's commit messages are refused if they close any issue | PR #63 |
-| **Phase 2c Helper agents** | a worker asks for a helper through `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits and budget, `implement` as a proposal you start with a tap, results fenced back, helpers on the task page, API and CLI | Phase 2c PR (#64) |
-| **Phase 5a Learning loop** | the Miner, Scout and pasted ideas, cheap labelling, the UX reviewer (accessibility only for now), a markdown bucket list, proposals you start (prompt changes asked twice), a spare-quota schedule under a weekly dollar cap, and Settings → Improve | PR #65 |
+| **Phase 1 capacity and isolation** | run identity env, per-task port leases and a workspace sweep (018); usage windows, one capacity view and auto-move on a limit (007); a job runner and the spare-quota backlog; the prompt-cache TTL check; the work report and digest (001); `isolation` doctor lines | #51 |
+| **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | #54 |
+| **Phase 2b GitHub issues** | a labelled GitHub issue assigned to you becomes a delivery; the labeller is checked; the brief is fenced and cleaned; exactly-once comments back; the PR closes the issue on merge; every delivery's commit messages are refused if they close any issue | #61 (stacked PR #63) |
+| **Phase 2c Helper agents** | a worker asks for a helper through `request_agent`; Core decides; read-only review, research and test helpers inside the parent's limits and budget, `implement` as a proposal you start with a tap, results fenced back, helpers on the task page, API and CLI | #61 (stacked PR #64) |
+| **Phase 5a Learning loop** | the Miner, Scout and pasted ideas, cheap labelling, the UX reviewer (accessibility only for now), a markdown bucket list, proposals you start (prompt changes asked twice), a spare-quota schedule under a weekly dollar cap, and Settings → Improve | #61 (stacked PR #65) |
+| **Phase 3 evals** | frozen eval tasks harvested from merged PRs, isolated headless eval runs, offline scoring against hidden tests, and `eval report` comparisons with a sign test and a noise floor (008) | #60 |
+| **Phase 2e UI overhaul** | Home, Tasks, Chat and Settings; every task shows its pipeline and one next action; light and dark themes on design tokens; Notice, confirm dialogs and Undo; capacity bars with pace | #61 |
+
+Release **v1.1.0** is every row from "First updates after v1.0.0" down (PRs #30 to #62, schema 19); see the [CHANGELOG](CHANGELOG.md).
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).

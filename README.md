@@ -101,7 +101,7 @@ milestone has a spec, a plan and an execution record (see the
   Python come with it
   ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#as-built-m5)).
 
-**Since v1.0.0** (v1.1.0, PRs #30 to #45):
+**Since v1.0.0** (v1.1.0, PRs #30 to #62):
 
 - **Yolo mode and permission grants:** `yolo: true` on a repo, or a narrower grant (repo,
   roles, request kinds, expiry), lets Claude runs skip the permission question inside the
@@ -111,18 +111,24 @@ milestone has a spec, a plan and an execution record (see the
 - **Orchestrator account failover:** the orchestrator moves to a ready Claude account when
   its own is at its limit.
 - **Kept plans:** a plan-mode run's `plan.md` survives its worktree.
-- **The dashboard:** a friendlier chat, an agents panel with live activity in plain English,
-  and a warm theme. It now builds with pnpm.
+- **The dashboard:** rebuilt phone-first (the repolish, then the Phase 2e overhaul): Home,
+  Tasks, Chat and Settings, every task with its pipeline and one next action, light and dark
+  themes, an agents panel with live activity in plain English. It now builds with pnpm.
+- **Phase 1, capacity and isolation:** per-task port leases and run identity variables, one
+  capacity view with auto-move on a limit, a spare-quota backlog, the work report and digest.
+- **The PR watcher (Phase 2a):** Core watches every delivery PR in code, with one notice per
+  condition and Send to builder as a fix delivery on the PR's branch.
+- **GitHub issues intake (Phase 2b, off by default),** **helper agents** a worker can ask for
+  (Phase 2c), **evals** on frozen tasks (Phase 3) and the **learning loop** on spare quota
+  (Phase 5a).
 
-**Next:** everything after v1.0.0 is a [follow-up](docs/superpowers/followups/README.md),
-one file each, picked into a milestone in the operator's order:
+**Next:** the [phased follow-up plan](docs/superpowers/followups/README.md). Phase 0 is
+yours: prove v1.0.0 and every shipped phase live. Then Phase 4 (better reviews and builders,
+with parallel plan execution, 013), the rest of Phase 5 (the learning loop), Phase 6
+(security and tools, with the tool gateway, 012) and Phase 7 (salvage and leftovers). Their
+plans are in [docs/superpowers/plans/](docs/superpowers/plans/README.md).
 
-- **007 onwards:** a quota scheduler across accounts (007), private evals (008), an
-  improvement lane (009), GitHub Issues intake (010), the Symphony-style lifecycle (011), a
-  tool gateway (012), parallel plan execution (013) and further prompt-injection hardening
-  (014). The earlier ideas (001 work report, 002 items deferred from M4, 003
-  self-improvement, 004 self-maintenance) follow as they fit.
-- **015 and 016,** which the Harness cleanup (#28) left ready to plan:
+- **015 and 016,** from the Harness cleanup (#28), now in Phases 4 and 7:
   [port the useful Harness prompts and agent roles](docs/superpowers/followups/README.md#015--port-the-useful-harness-prompts-and-agent-roles)
   and [what the cleanup removed that Switchboard can still use](docs/superpowers/followups/README.md#016--harness-salvage-the-rest).
 - The platform's own draft plans for several follow-ups are in the
@@ -264,9 +270,10 @@ needs root steps in a fixed order (a database backup first, then a new user, the
 sudoers, `egress-setup`, the nftables backstop last); a rollback needs that backup. M5
 needs only the new code and environment, then `switchboard backup` **before** the
 restart (an M4R build refuses the schema-10 database, so a rollback needs that backup).
-v1.1 adds migration 11 (permission grants) and builds the dashboard with pnpm: run
-`corepack enable` once, and back up before the restart again, because a v1.0.0 build
-refuses the schema-11 database.
+v1.1 adds migrations 11 to 19 (permission grants, the PR watcher, GitHub issues, helper
+agents, the learning loop and more), changes `sudoers` and `sb-netns-exec`, and builds the
+dashboard with pnpm: run `corepack enable` once, reinstall those two files, and back up
+before the restart again, because a v1.0.0 build refuses the schema-19 database.
 
 ## How it works
 

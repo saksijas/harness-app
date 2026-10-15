@@ -6,8 +6,9 @@ question or permission request an agent raises reaches your phone as a Telegram 
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
 Status: **v1.1.0** (see the [CHANGELOG](../CHANGELOG.md); v1.0.0 was the first release, and
-v1.1.0 adds [yolo mode and permission grants](#yolo-mode) and
-[approval cards](#approval-cards-chat-and-telegram)): milestone
+v1.1.0 adds [yolo mode and permission grants](#yolo-mode),
+[approval cards](#approval-cards-chat-and-telegram), the PR watcher, GitHub issues intake,
+helper agents, evals, the learning loop and the rebuilt dashboard): milestone
 **M4S** (security hardening, the Rule of Two: per-role network namespaces with allowlisting
 proxies on a server, offline validation, CI config behind the operator's allow, pinned
 MCP servers, fixed tool profiles, repo instructions as data from a trusted commit, a pre-PR
@@ -1359,6 +1360,17 @@ switchboard workflow executor WF_ID python          # move a LangGraph workflow 
 switchboard grants list [--json]                    # permission grants in force and waiting proposals (yolo mode; as the daemon user)
 switchboard grants add --repo ALIAS|* [--roles *|LIST] [--kinds *|LIST] [--minutes N] [--reason TEXT]  # run without asking
 switchboard grants revoke GRANT_ID                  # ask again
+switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
+switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)
+switchboard pr watch PR | list [--all] | stop|rewatch|check WATCH_ID  # the PR watcher (Phase 2a; PR is a URL or owner/repo#12)
+switchboard audit pr-watchers [--days N] [--out FILE] [--root DIR]  # hand-written PR polling loops in agent history
+switchboard backlog add --repo A [--persona P] PROMPT | list | move ID POS | rm ID  # the spare-quota backlog (Phase 1)
+switchboard cache-ttl [--root DIR] [--json]         # what a 1h prompt-cache TTL would save (Phase 1)
+switchboard report TASK                             # what one task did, in 12 lines (Phase 1)
+switchboard digest [--since T] [--until T] [--format text|md]  # what happened since a moment (Phase 1)
+switchboard helpers [--task TASK]                   # helper agents and their requests (Phase 2c)
+switchboard improve bucket show|edit|sync | ingest SOURCE  # the learning loop's bucket list and pasted ideas (Phase 5a)
+switchboard eval check|freeze|refreeze|harvest|accept|run|report|list|cite|outcomes ...  # evals (Phase 3; `eval run` spends quota)
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```
