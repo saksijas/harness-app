@@ -52,7 +52,10 @@ from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import GRANT_ALLOWED, decide, excluded_programs
 from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
 from switchboard.runtimes.sandbox import isolation_options
-from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 5
+from switchboard.runtimes.tool_profiles import (  # M4S Task 5; P5a final: WEB_TOOLS
+    WEB_TOOLS,
+    profile_for,
+)
 
 log = logging.getLogger(__name__)
 
@@ -415,6 +418,11 @@ class ClaudeRuntime:
             extra["system_prompt"] = prompt
         if spec.effort:
             extra["effort"] = spec.effort
+        # P5a final (ruling R16): the CLI stops the session itself once it has
+        # spent this much (an `error_max_budget_usd` result).
+        if spec.max_budget_usd is not None:
+            extra["max_budget_usd"] = spec.max_budget_usd
+        # end P5a final
         # M4 Task 13a: a step run gets exactly one Switchboard server, the
         # in-process `switchboard_worker` (spec §10.2). strict_mcp_config below
         # is unchanged, so with it on only this server loads (repo .mcp.json,
@@ -624,7 +632,9 @@ class ClaudeRuntime:
         *,
         allow_git: bool = True,
     ) -> PermissionResultAllow | PermissionResultDeny:
-        if tool_name == "AskUserQuestion":
+        # P5a final (ruling R15): a Scout run never asks the operator anything;
+        # `decide` denies what its web-only profile lacks.
+        if tool_name == "AskUserQuestion" and not WEB_TOOLS & set(spec.tools):
             answer = await self._ask(
                 spec, "decision", {"questions": tool_input.get("questions", [])}
             )

@@ -2764,6 +2764,11 @@ export interface components {
             effort: string | null;
             /** Id */
             id: string;
+            /**
+             * Improve Only
+             * @default false
+             */
+            improve_only: boolean;
             /** Instructions */
             instructions: string;
             /** Model */

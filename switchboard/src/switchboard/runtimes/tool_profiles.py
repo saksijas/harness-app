@@ -95,11 +95,14 @@ def profile_for(capability: str) -> tuple[str, ...]:
 
 
 # P5a Task 5: Scout (seed key `scout`, a read-only `plan` persona) is the one
-# role with the web tools: search, fetch and Read of the checkout. No Bash,
-# Write, Edit or MCP. `decide` allows a web tool only when it is in this
-# frozen list and the capability is not `build`.
+# role with the web tools. No Bash, Write, Edit or MCP. `decide` allows a web
+# tool only when it is in this frozen list and the capability is not `build`.
+# P5a final (ruling R15, plan decision I4): search and fetch only, no Read
+# either: with no file tool Scout holds no sensitive access, so untrusted web
+# pages and the web tools never meet the checkout. `decide` denies every
+# other tool of a Scout run (never an operator ask).
 SCOUT_SEED_KEY = "scout"
-SCOUT_TOOLS = ("WebSearch", "WebFetch", "Read")
+SCOUT_TOOLS = ("WebSearch", "WebFetch")
 
 
 def profile_for_persona(capability: str, seed_key: str | None) -> tuple[str, ...]:

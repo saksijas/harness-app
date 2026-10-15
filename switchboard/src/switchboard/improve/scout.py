@@ -1,9 +1,11 @@
 """Scout and pasted ideas (P5a Task 5, decisions I4 and I5).
 
-`run_scout` starts a read-only `plan` task with the `scout` persona (web search,
-web fetch and Read; runtimes/tool_profiles.SCOUT_TOOLS) on spare quota, gated
+`run_scout` starts a read-only `plan` task with the `scout` persona (web search
+and web fetch only; runtimes/tool_profiles.SCOUT_TOOLS) on spare quota, gated
 exactly as the backlog is (a weekly window open, nothing waiting, a slot free)
-and by the weekly dollar cap. `collect` reads the finished run's final message
+and by the weekly dollar cap. Its sessions carry an SDK hard budget (`run_budget`,
+P5a final R16) on a capped model and effort (`improve.scout_model`,
+`improve.scout_effort`). `collect` reads the finished run's final message
 as DATA: `parse` turns it into findings (`source='scout'`, always `new`), and the
 radar report becomes a DRAFT delivery the operator starts like any other.
 Nothing in a page, an answer or a paste starts work. `ingest` runs the same
@@ -311,6 +313,29 @@ def pending_scout_usage(core: Core) -> float:
         (task_id,),
     ).fetchone()
     return float(row[0])
+
+
+# P5a final (ruling R16)
+def run_budget(core: Core, settings: Any, task_id: str) -> float:
+    """The SDK hard budget for a session of Scout task `task_id`: the budget
+    `run_scout` set (what was left of the week's cap; for any other Scout
+    task, what is left now) less what the task has already spent (a resumed
+    session). Usage reaches Core only when a turn ends, so this limit, which
+    the CLI enforces itself, is what bounds a running Scout."""
+    budget = core.get_kv(BUDGET_KEY) if _pending(core) == task_id else None
+    if budget:
+        left = float(budget)
+    else:
+        week = store.week_of(core.clock())
+        left = settings.improve.max_usd_per_week - store.week_spend(core.conn, week)
+    row = core.conn.execute(
+        "SELECT COALESCE(SUM(cost_usd), 0) FROM run_usage WHERE task_id = ?",
+        (task_id,),
+    ).fetchone()
+    return max(0.0, round(left - float(row[0]), 4))
+
+
+# end P5a final
 
 
 def _final_message(core: Core, run_id: str) -> str | None:

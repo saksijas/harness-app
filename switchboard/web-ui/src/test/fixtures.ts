@@ -162,6 +162,7 @@ export function persona(overrides: Partial<Persona> = {}): Persona {
     preferred_accounts: [],
     archived: false,
     preset: true,
+    improve_only: false, // P5a final
     created_at: AT,
     updated_at: AT,
     available: true,

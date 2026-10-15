@@ -80,6 +80,20 @@
         ],
         "step": "7 cost lands in improve_spend; an old Scout is stopped"
       }
+    ],
+    "started_brief": [
+      {
+        "budget": 5.0,
+        "effort": "medium",
+        "fenced": [
+          "Summary",
+          "Link"
+        ],
+        "model": "claude-sonnet-5-5",
+        "repo": "app",
+        "step": "8 Scout answer to Start: budget, no wake, summary and link fenced",
+        "wakes_before_control": 0
+      }
     ]
   }
 }

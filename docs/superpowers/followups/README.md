@@ -946,6 +946,9 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - **UX reviewer's model step.** It is not switched on: the shared model call cannot take images yet, so only axe (accessibility) findings are filed. Done looks like: images go through the model call and the judge runs in the spare window.
 - **Restart or dismiss from the page.** Starting again, or dismissing, an idea whose delivery failed or was cancelled works through the API, but the Improve page does not offer it yet.
 - **Scout on servers.** Its network is closed until an operator sets up an allowed route out for it, and the doctor does not yet report that.
+- **Weekly cap overshoot when calls overlap.** The labelling and UX calls check the cap, then await the model, then record the spend, so two calls in flight together can both pass the check and go over the week's limit by up to one call's cost. Done looks like: a reservation recorded before the call and settled after it.
+- **Miner redaction gaps in shell-built commands.** The Miner redacts common secret shapes, but a secret assembled by the shell (a variable expanded at run time, a value split across quoted pieces, base64 or other encodings) can slip past the shape check. Done looks like: a canary corpus of shell-built secrets the Miner is tested against, and any gaps closed.
+- **Spend lost when a Scout process dies mid-turn.** Usage is recorded at turn end, so a Scout CLI that dies mid-turn leaves that turn's spend unrecorded; a resumed Scout's SDK limit is then computed from too low a spend and is slightly high (still bounded by the 30-minute limit). Done looks like: the spend of an unfinished turn recovered from the session, or the limit kept from the original start.
 - **To plan next, not built:** CC6 `send_feedback` (Task 11) and the 004 job catalogue (Task 12) are the rest of 5a and are still to be planned.
 
 ---

@@ -11,7 +11,10 @@ Three jobs check often and run a helper only when its `*_every_days` is due:
 
 Every model step goes through one gate, `may_spend`: false outside the
 spare-quota window, while a delivery waits, or when it would cross the weekly
-cap (recorded spend plus a running Scout's live cost). A step the gate skipped
+cap (recorded spend plus a running Scout's cost so far). A run's usage reaches
+Core only when a turn ends, so a running Scout counts at turn end; what bounds
+it meanwhile is the SDK hard limit on its session (`scout.run_budget`, P5a
+final R16), plus `improve.scout_max_minutes`. A step the gate skipped
 is not marked done, so the next tick in a later window retries it. A fourth
 job syncs the bucket list when the file changes (mtime) and every 10 minutes.
 
@@ -19,7 +22,8 @@ A helper is "done" when kv `improve.<job>.done` holds the time it last ran to
 completion; the runner's own `last_run` stamp only paces the checks.
 
 `recover_starting` is the startup hook (ruling R10): a finding a crash left in
-`starting` goes back to `new`.
+`starting` goes back to `new`, or (P5a final) to `started`/`done` when its
+delivery is live or delivered.
 """
 
 import logging
@@ -43,8 +47,8 @@ SCOUT_EVERY = timedelta(minutes=10)  # collect must see a Scout's budget and tim
 BUCKET_EVERY = timedelta(seconds=30)  # polls the mtime
 BUCKET_SYNC_EVERY = timedelta(minutes=10)
 DONE = "improve.{}.done"
-BUCKET_SIG = "improve.bucket.sig"
-BUCKET_SYNCED = "improve.bucket.synced"
+BUCKET_SIG = "improve.schedule.bucket_sig"  # P5a final: not under bucket.KEY
+BUCKET_SYNCED = "improve.schedule.bucket_synced"  # P5a final
 UX_PENDING = "improve.ux.model_pending"  # kv: the model step awaits a window
 SCOUT_EST_USD = 1.0  # one Scout run, for the gate (its own budget is the rest)
 UX_PREFLIGHT_USD = 0.10  # a retry waits for a window a UX judging could fit in
@@ -79,16 +83,29 @@ def _mark_done(core: Core, name: str, now: datetime) -> None:
 
 
 def recover_starting(core: Core) -> int:
-    """Findings a crash left in `starting` go back to `new` (R10). Only that
-    state moves: the guard is the store's `expect=`. Returns how many."""
+    """Findings a crash left in `starting` (R10). Only that state moves: the
+    guard is the store's `expect=`. Returns how many moved.
+    P5a final: by the linked delivery, so a restart never makes a second one:
+    live -> `started`, delivered -> `done`, none or dead (`proposals._dead`:
+    a draft is reused by the next start) -> `new`."""
     n = 0
+    moved: dict[str, int] = {}
     with core.tx():
         for row in store.findings(core.conn, state="starting"):
-            n += store.set_state_tx(
-                core.conn, row["id"], "new", now=core.clock(), expect=("starting",)
+            wf = proposals._delivery(core, row)
+            if proposals._dead(wf):
+                to = "new"
+            elif wf.status == "delivered":
+                to = "done"
+            else:
+                to = "started"
+            ok = store.set_state_tx(
+                core.conn, row["id"], to, now=core.clock(), expect=("starting",)
             )
+            n += ok
+            moved[to] = moved.get(to, 0) + ok
     if n:
-        log.warning("improve: %d finding(s) left starting by a crash reset to new", n)
+        log.warning("improve: finding(s) a crash left starting recovered: %s", moved)
     return n
 
 

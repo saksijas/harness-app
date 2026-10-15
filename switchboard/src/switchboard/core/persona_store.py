@@ -165,3 +165,25 @@ def set_archived(core: Core, persona_id: str, archived: bool) -> Persona:
             "persona.archived" if archived else "persona.restored",
         )
     return get_persona(core, persona_id)
+
+
+# P5a final (rulings R16, R17): Scout's runs are Core's own (Improve page
+# only): a hard budget, a capped model, and never in the orchestrator's view.
+SCOUT_SEED_KEY = "scout"  # runtimes/tool_profiles.SCOUT_SEED_KEY
+
+
+def scout_persona_ids(core: Core) -> frozenset[str]:
+    """Every Scout persona's id, archived ones included."""
+    rows = core.conn.execute(
+        "SELECT id FROM personas WHERE seed_key = ?", (SCOUT_SEED_KEY,)
+    ).fetchall()
+    return frozenset(str(r["id"]) for r in rows)
+
+
+def is_scout_task(core: Core, task: Any) -> bool:
+    """The task runs the Scout persona."""
+    pid = getattr(task, "persona_id", None)
+    return pid is not None and pid in scout_persona_ids(core)
+
+
+# end P5a final

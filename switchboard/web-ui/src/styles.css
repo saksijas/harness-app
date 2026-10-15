@@ -2812,9 +2812,11 @@ textarea { min-height: 32px; }
 .messages li.day { padding: 0; }
 .messages li.day button { min-height: var(--tap); }
 
-/* C1. sonner's live region takes no layout room while empty (it was a 30px card column) */
+/* C1. sonner's live region takes no layout room while empty (it was a 30px card column).
+   P5a final: fixed makes it a stacking context of its own, so it needs the toast
+   layer, above the confirm scrim and dialog (sheet 40/41), below the palette. */
 section[aria-label^="Notifications"] {
-  position: fixed; width: 0; height: 0; padding: 0; margin: 0;
+  position: fixed; z-index: var(--z-toast); width: 0; height: 0; padding: 0; margin: 0;
   border: 0; background: none; min-width: 0; overflow: visible;
 }
 

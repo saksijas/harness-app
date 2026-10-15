@@ -379,3 +379,23 @@ def test_m4s_default_sandbox_domains_exclude_github(tmp_path: Path) -> None:
 
 
 # end M4S Task 3
+
+
+# P5a final
+def test_improve_defaults_follow_2e_and_cap_scout() -> None:
+    import pydantic
+    import pytest as _pytest
+
+    from switchboard.config import ImproveSettings
+
+    s = ImproveSettings()
+    assert s.ux_routes == [
+        "/", "/tasks", "/chat", "/tasks/{task}", "/settings", "/settings/improve",
+    ]  # fmt: skip
+    assert s.repo is None  # the first configured repo, as the bucket list
+    assert (s.scout_model, s.scout_effort) == ("claude-sonnet-5-5", "medium")
+    with _pytest.raises(pydantic.ValidationError):
+        ImproveSettings(scout_effort="max")
+
+
+# end P5a final
