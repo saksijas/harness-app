@@ -17,7 +17,9 @@ import { type APIRequestContext, chromium, expect, test, type Page } from "@play
 // 5. a file over 20 MB or an 11th file is uploaded before it is refused, or
 //    refused without the server's words;
 // 6. the composer scrolls the page sideways at phone width, or axe finds a
-//    serious problem with chips on screen, in light or dark.
+//    serious problem with chips on screen, in light or dark;
+// 7. (correction p4) a chip removed while its upload is in flight leaves
+//    that upload staged when it lands, or sends it with the message.
 
 const NO_CHROMIUM = "Chromium is not installed: run `pnpm exec playwright install chromium`";
 if (!existsSync(chromium.executablePath())) {
@@ -166,6 +168,36 @@ test("Chat attachments: paperclip, paste, drop, remove, image-only send, limits"
     server: afterRemove.rows.map(([n, k, s, sent]) => [stable(n), k, s, sent]),
   });
 
+  // 4b. (correction p4) Remove a chip while its upload is still held: when
+  // the upload lands, the late staged id is deleted and never sent.
+  let releaseRaced: () => void = () => {};
+  const heldRaced = new Promise<void>((resolve) => (releaseRaced = resolve));
+  let racedAnswered = false;
+  const isRaced = (url: URL) => url.pathname === "/api/attachments" && url.searchParams.get("name") === "raced.txt";
+  await page.route(isRaced, async (route) => {
+    await heldRaced;
+    await route.continue();
+    racedAnswered = true;
+  });
+  const deletesBefore = deletes.length;
+  await choose(page, [{ name: "raced.txt", mimeType: "text/plain", buffer: Buffer.from("raced\n") }]);
+  await expect(page.locator('.composer-chips li[data-state="uploading"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Remove raced.txt" }).click();
+  await expect(page.locator(".composer-chips li")).toHaveCount(3);
+  const deletesWhileHeld = deletes.length - deletesBefore; // nothing to delete yet
+  releaseRaced();
+  await expect.poll(() => racedAnswered).toBe(true);
+  await expect.poll(() => deletes.length - deletesBefore).toBe(1);
+  await expect
+    .poll(async () => (await serverState(request)).rows.map((r) => r[0]))
+    .not.toContain("raced.txt");
+  steps.push({
+    step: "2b a chip removed mid-upload: its late id is deleted",
+    deletes_while_held: deletesWhileHeld,
+    deletes_after_release: deletes.length - deletesBefore,
+    chips: (await chips(page)).map(([n, m, s, t]) => [stable(n), m, s, t]),
+  });
+
   // 5. Send with no text: the thread shows the thumbnail and download chips.
   await send.click();
   await expect(page.locator(".composer-chips li")).toHaveCount(0);
@@ -176,6 +208,7 @@ test("Chat attachments: paperclip, paste, drop, remove, image-only send, limits"
   const links = mine.locator("a.file-chip[download]");
   await expect(links).toHaveCount(2);
   const sent = await serverState(request);
+  expect(sent.rows.map((r) => r[0])).not.toContain("raced.txt"); // never sent
   steps.push({
     step: "3 an image-only send shows a thumbnail and download chips",
     thumbnail_alt: stable((await thumb.getAttribute("alt")) ?? ""),
