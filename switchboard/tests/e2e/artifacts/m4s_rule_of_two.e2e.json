@@ -353,7 +353,9 @@
                 "routine_question",
                 "events",
                 "status_snapshot",
-                "repo"
+                "repo",
+                "commit_subjects_untrusted",
+                "github_untrusted"
               ]
             },
             "repo": null,
@@ -715,7 +717,9 @@
                 "routine_question",
                 "events",
                 "status_snapshot",
-                "repo"
+                "repo",
+                "commit_subjects_untrusted",
+                "github_untrusted"
               ]
             },
             "repo": null,
@@ -1255,7 +1259,9 @@
                 "routine_question",
                 "events",
                 "status_snapshot",
-                "repo"
+                "repo",
+                "commit_subjects_untrusted",
+                "github_untrusted"
               ]
             },
             "repo": null,
@@ -1336,6 +1342,14 @@
               ]
             },
             "mutation": "send_to_run's wake gate removed"
+          },
+          {
+            "flipped": {
+              "orchestrator/claude": [
+                "wake_gate:watch_pr"
+              ]
+            },
+            "mutation": "watch_pr's wake gate removed"
           }
         ],
         "step": "2 each regression mutation flips exactly its roles"

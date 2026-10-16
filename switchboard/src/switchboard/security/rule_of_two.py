@@ -149,6 +149,11 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
         "events",
         "status_snapshot",
         "repo",
+        # Orchestrator repo tools: sync_repo's new commit subjects and
+        # github_read's PR or issue text, each fenced (orchestrator/repo_tools)
+        "commit_subjects_untrusted",
+        "github_untrusted",
+        # end Orchestrator repo tools
     ),
 }
 # M4S Task 19: the repository's instruction files, read at a trusted commit

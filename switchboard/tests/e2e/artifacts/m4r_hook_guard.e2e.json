@@ -191,6 +191,7 @@
           "deliver_github_issue",
           "deliver_linear_issue",
           "escalate_question",
+          "github_read",
           "interrupt_run",
           "pr_watch_status",
           "propose_grant",
@@ -201,6 +202,7 @@
           "start_run",
           "status",
           "stop_run",
+          "sync_repo",
           "watch_pr"
         ],
         "repos_yaml_unchanged": true,
