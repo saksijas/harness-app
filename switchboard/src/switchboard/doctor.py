@@ -2860,6 +2860,13 @@ def _rule_of_two(
             "; laptop: network limits are best effort (the Claude Bash sandbox's "
             "domains only; the CLIs, Codex and approved escapes are not confined)"
         )
+        # Local binding: say the accepted risk where the verdict is.
+        if config.settings.sandbox.allow_local_binding:
+            laptop += (
+                "; local binding: accepted on this laptop "
+                "(sandbox.allow_local_binding; a server still fails it)"
+            )
+        # end local binding
     # end M4S final fix A
     laptop += yolo_note  # yolo mode
     return Check(

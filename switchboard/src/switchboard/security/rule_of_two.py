@@ -440,6 +440,8 @@ _SANDBOX_JUDGED = frozenset(
     {"enabled", "failIfUnavailable", "allowUnsandboxedCommands"}
 )
 _NETWORK_KEYS = frozenset({"allowedDomains", "httpProxyPort"})
+# Local binding: widenings a laptop accepts (the operator turned them on).
+LAPTOP_ACCEPTED = frozenset({"sandbox:network.allowLocalBinding"})
 _FILESYSTEM_KEYS = frozenset({"denyRead", "allowRead", "allowWrite", "denyWrite"})
 
 
@@ -848,7 +850,12 @@ def external_of(
         out.append("egress:no_namespace")
     out += [f"secret_env:{n}" for n in sorted(f.env_secrets)]
     out += [f"secret_readable:{x}" for x in sorted(f.readable_secrets)]
-    out += list(f.widenings)
+    # Local binding: on a laptop the operator's own switch
+    # (sandbox.allow_local_binding) is an accepted risk, like the CLIs'
+    # unconfined connections (doctor WARNs); on a server it stays C.
+    accepted = LAPTOP_ACCEPTED if f.egress_mode in ("laptop", "off") else ()
+    out += [w for w in f.widenings if w not in accepted]
+    # end local binding
     # yolo mode: unasked commands with a sandbox that could fall back to
     # running them unsandboxed reach whatever the host reaches.
     if f.yolo and not f.sandbox_ok:
