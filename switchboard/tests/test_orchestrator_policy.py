@@ -135,3 +135,31 @@ def test_uses_the_public_m1_containment_helpers() -> None:
 
     assert policy.is_path_inside is is_path_inside
     assert policy.is_pattern_ok is is_pattern_ok
+
+
+# attachments Task 3
+def test_read_roots_allow_read_only_inside_them(tmp_path) -> None:
+    """7. A read root (the chat's attachments) lets Read, and only Read, open
+    an absolute path inside it; `..`, a symlink out, a relative path and the
+    metadata dirs stay refused."""
+    repo, state = setup_dirs(tmp_path)
+    root = tmp_path / "worktrees" / "_attachments"
+    (root / "a_1").mkdir(parents=True)
+    (root / "a_1" / "shot.png").write_bytes(b"\x89PNG")
+    (root / "a_1" / "out").symlink_to(state)
+    shot = str(root / "a_1" / "shot.png")
+
+    def allow(name: str, tool_input: dict) -> bool:
+        return orchestrator_allows(name, tool_input, [repo], read_roots=[root])
+
+    assert allow("Read", {"file_path": shot})
+    assert allow("Read", {"file_path": str(repo / "src" / "a.py")})  # repos too
+    assert not orchestrator_allows("Read", {"file_path": shot}, [repo])  # no root
+    assert not allow("Read", {"file_path": f"{root}/../_orchestrator/x"})
+    assert not allow("Read", {"file_path": str(root / "a_1" / "out" / "sb.db")})
+    assert not allow("Read", {"file_path": "a_1/shot.png"})
+    assert not allow("Glob", {"pattern": "*", "path": str(root)})
+    assert not allow("Grep", {"pattern": "x", "path": str(root)})
+
+
+# end attachments Task 3

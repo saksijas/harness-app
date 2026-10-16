@@ -1,5 +1,6 @@
 """What the orchestrator session may do besides its own MCP tools."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -145,7 +146,10 @@ _PATTERN_KEY = {"Glob": "pattern", "Grep": "glob"}  # Grep's "pattern" is a rege
 
 
 def orchestrator_allows(
-    tool_name: str, tool_input: dict[str, Any], repo_paths: list[Path]
+    tool_name: str,
+    tool_input: dict[str, Any],
+    repo_paths: list[Path],
+    read_roots: Sequence[Path] = (),  # attachments Task 3
 ) -> bool:
     """Allow switchboard MCP tools, and Read/Glob/Grep inside a configured repo.
 
@@ -153,6 +157,9 @@ def orchestrator_allows(
     orchestrator's cwd, not a repo. Everything else (Bash, Edit, Write,
     NotebookEdit, WebFetch, WebSearch, Task, other MCP servers, unknown tools)
     is denied. Never raises: a malformed input is a denial.
+
+    attachments Task 3: Read alone may also open a file inside one of
+    `read_roots` (the chat's attachments dir); Glob and Grep stay repo-only.
     """
     if tool_name in _MCP_TOOLS:
         return True
@@ -165,7 +172,8 @@ def orchestrator_allows(
     pattern_key = _PATTERN_KEY.get(tool_name)
     if pattern_key is not None and not is_pattern_ok(tool_input.get(pattern_key)):
         return False
+    roots = [*repo_paths, *(read_roots if tool_name == "Read" else ())]
     try:
-        return any(is_path_inside(repo, raw) for repo in repo_paths)
+        return any(is_path_inside(root, raw) for root in roots)
     except (OSError, ValueError):  # e.g. an embedded NUL byte, a symlink loop
         return False

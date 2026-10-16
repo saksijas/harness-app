@@ -311,6 +311,8 @@ class ScriptedBrain:
         if head.startswith("[user_message]") and "deliver:" in head:
             m = _MSG_ID.search(head)
             request = head.split("deliver:", 1)[1].strip()
+            # attachments Task 4: the wake's file list is not the request.
+            request = request.split("\n\nAttachments (", 1)[0]
             await self.call(
                 "create_delivery",
                 {

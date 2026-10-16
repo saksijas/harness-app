@@ -85,6 +85,8 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             keep_env=model_key_envs(config).get(
                 config.orchestrator_account_config().config_dir, ()
             ),
+            # attachments Task 3: Read (only) of the chat's attachments.
+            attachments_dir=s.attachments_dir,
         )
 
     return factory
@@ -415,7 +417,7 @@ def build(
     # end M3c Task 3
 
     orchestrator: Orchestrator | None = None
-    chat: Callable[[str], Awaitable[None]] | None = None
+    chat: Callable[[str, list[str]], Awaitable[None]] | None = None
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
         # M4 Task 16: one wake context, set by the Orchestrator around each
@@ -454,6 +456,7 @@ def build(
             repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
             wake=wake,
             accounts=OrchestratorAccounts(core, config, use_account),
+            attachments_dir=settings.attachments_dir,  # attachments Task 3
         )
         # end M4 Task 16
         manager.listeners.append(orch.listener)
@@ -463,8 +466,12 @@ def build(
         if telegram is not None:
             telegram.on_user_text = orch.user_message
 
-        async def chat_to_orchestrator(text: str) -> None:
-            row = core.record_message("user_to_orch", "api", text)
+        # attachments Task 2: the staged files the message sends are claimed
+        # with its row (ValueError: an id refused, nothing recorded).
+        async def chat_to_orchestrator(text: str, attachment_ids: list[str]) -> None:
+            row = core.record_message(
+                "user_to_orch", "api", text, attachment_ids=attachment_ids
+            )
             await orch.user_message(text, row.id)
 
         chat = chat_to_orchestrator
@@ -729,6 +736,16 @@ def build(
         except Exception:
             log.exception("the startup workspace sweep failed")
         # end P1 Task 2
+        # attachments Task 2: staged uploads a day old (never sent) go.
+        try:
+            from switchboard.core import attachments
+
+            await attachments.sweep_staged(
+                core, settings.attachments_dir, core.clock()
+            )
+        except Exception:
+            log.exception("the staged attachments sweep failed")
+        # end attachments Task 2
         await manager.pump_queue()
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.

@@ -26,6 +26,7 @@ from typing import Any
 
 from switchboard.config import RepoConfig
 from switchboard.core import (  # M4R Task 9: stalls
+    attachments,  # attachments Task 4
     caps,  # M4R Task 12
     persona_store,
     session_move,
@@ -34,6 +35,7 @@ from switchboard.core import (  # M4R Task 9: stalls
 )
 from switchboard.core.models import Run, agent_title  # M4L Task 6
 from switchboard.core.runs import StepLaunch, lease_or_wait  # P1 Task 2
+from switchboard.core.service import NotFound  # attachments Task 4
 from switchboard.core.workspace_copy import copy_workspace_files  # P1 Task 3
 from switchboard.workflow import (
     blockers,  # Pair Task 14
@@ -309,6 +311,47 @@ class AgentSteps:
         )
 
     # end P1 Task 3
+
+    # attachments Task 4
+    async def _copy_attachments(
+        self, view: WorkflowView, step: Step, path: Path
+    ) -> None:
+        """The brief's attachments into `<path>/.switchboard/attachments/
+        <id>-<name>` (git-excluded), each read from the store only when its
+        size and sha256 match its record and the brief. A file that does not
+        is skipped with a `step.attachment_skipped` event, never copied."""
+        source = records.task_source(self.core, view.task.id)
+        listed = (source.brief.get("attachments") if source else None) or []
+        root = self.settings.attachments_dir
+        for entry in listed:
+            att_id = str(entry.get("id", ""))[:40]
+            try:
+                row = self.core.get_attachment(att_id)
+                if row.sha256 != entry.get("sha256"):
+                    raise attachments.Unverified("the record differs from the brief")
+                data = await asyncio.to_thread(attachments.read_verified, root, row)
+                await asyncio.to_thread(
+                    attachments.copy_into,
+                    path,
+                    f"{row.id}-{row.name}",
+                    data,
+                    row.sha256,
+                )
+            except (NotFound, attachments.Unverified, OSError, ValueError) as exc:
+                reason = "the stored file is missing" if isinstance(
+                    exc, NotFound
+                ) else str(exc)[:300]
+                log.warning("attachment %s not copied: %s", att_id, reason)
+                self.core.record_event(
+                    "workflow",
+                    view.workflow.id,
+                    "step.attachment_skipped",
+                    step_id=step.id,
+                    attachment_id=att_id,
+                    reason=reason,
+                )
+
+    # end attachments Task 4
 
     async def workspace_for(self, view: WorkflowView, step: Step) -> tuple[str, Path]:
         """The step's checkout (workspace id, path), created if needed."""
@@ -735,6 +778,7 @@ class AgentSteps:
         # P1 Task 3: the operator's copy-list, before any after_create hook.
         await self._copy_workspace_files(view, step, ws_id, path)
         # end P1 Task 3
+        await self._copy_attachments(view, step, path)  # attachments Task 4
         # M4R Task 11: the repo's after_create hooks once per build worktree,
         # right after it exists (HookFailed / WorkspaceBusy reach the engine).
         await self.engine.hooks.after_create(view, step, ws_id, path)

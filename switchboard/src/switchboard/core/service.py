@@ -3,7 +3,7 @@ import binascii
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace  # repolish Task 24
 from datetime import UTC, datetime
@@ -11,12 +11,17 @@ from typing import Any, Literal  # P2 Task 2
 from urllib.parse import urlsplit
 
 from switchboard.config import PrWatchSettings  # P2 Task 2
+from switchboard.core.attachments import (  # attachments Task 1
+    MAX_PER_MESSAGE,
+    TOO_MANY,
+)
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
     DORMANT_WORKFLOW_KINDS,  # final review M3
     MESSAGE_DIRECTIONS,
     WORKFLOW_KINDS,  # M4 Task 1
     Account,
+    Attachment,  # attachments Task 1
     Event,
     Message,
     PushSubscription,
@@ -73,6 +78,14 @@ def _refuse_closed(task: Task) -> None:
 
 
 # end M4 Task 11a fixes
+
+
+# attachments Task 1
+class AttachmentSent(Exception):
+    """A staged-only operation on an attachment a message already carries."""
+
+
+# end attachments Task 1
 
 
 class AccountUnavailable(Exception):
@@ -989,10 +1002,16 @@ class Core:
         *,
         question_id: str | None = None,
         kind: str | None = None,  # repolish Task 18
+        attachment_ids: Sequence[str] = (),  # attachments Task 1
     ) -> Message:
         with self.tx():
             message_id = self._record_message_tx(  # M4 Task 1
-                direction, channel, text, question_id=question_id, kind=kind
+                direction,
+                channel,
+                text,
+                question_id=question_id,
+                kind=kind,
+                attachment_ids=attachment_ids,  # attachments Task 1
             )
         return self.get_message(message_id)
 
@@ -1005,9 +1024,12 @@ class Core:
         *,
         question_id: str | None = None,
         kind: str | None = None,  # repolish Task 18
+        attachment_ids: Sequence[str] = (),  # attachments Task 1
     ) -> str:
         """Inside a transaction: the same insert and event record_message
-        always wrote. Returns the message id."""
+        always wrote. Returns the message id. attachments Task 1: claims the
+        staged `attachment_ids` for it (ValueError: unknown, already sent,
+        listed twice or too many; the caller's transaction rolls back)."""
         # M4 Task 1 fixes: explicit, so `python -O` cannot strip the guard.
         if not self.conn.in_transaction:
             raise AssertionError("_record_message_tx needs core.tx()")
@@ -1020,6 +1042,7 @@ class Core:
             " created_at, kind) VALUES (?,?,?,?,?,?,?)",  # repolish Task 18
             (message_id, direction, channel, text, question_id, self.now(), kind),
         )
+        self._claim_attachments(message_id, attachment_ids)  # attachments Task 1
         # Not a state transition: this row only tells the live stream that
         # the conversation changed (the text stays in messages).
         self._event(
@@ -1029,6 +1052,9 @@ class Core:
             direction=direction,
             channel=channel,
             kind=kind,  # repolish Task 18
+            # attachments Task 1: only when there are any (older events and
+            # the artifacts that snapshot them stay byte-stable).
+            **({"attachments": len(attachment_ids)} if attachment_ids else {}),
         )
         return message_id
 
@@ -1041,6 +1067,97 @@ class Core:
         if row is None:
             raise NotFound(message_id)
         return Message.from_row(row)
+
+    # attachments Task 1: the chat's files (core/attachments.py stores them).
+    def _claim_attachments(self, message_id: str, ids: Sequence[str]) -> None:
+        """Inside a transaction: staged `ids` become `message_id`'s."""
+        if len(ids) > MAX_PER_MESSAGE:
+            raise ValueError(TOO_MANY)
+        if len(set(ids)) != len(ids):
+            raise ValueError("an attachment is listed twice")
+        for att_id in ids:
+            cur = self.conn.execute(
+                "UPDATE attachments SET message_id = ? WHERE id = ?"
+                " AND message_id IS NULL",
+                (message_id, att_id),
+            )
+            if cur.rowcount != 1:
+                known = self.conn.execute(
+                    "SELECT 1 FROM attachments WHERE id = ?", (att_id,)
+                ).fetchone()
+                why = "was already sent" if known else "is unknown"
+                raise ValueError(f"attachment {att_id[:40]} {why}")
+
+    def stage_attachment(self, stored: Any) -> Attachment:
+        """Record an upload `attachments.write_stream` stored (staged)."""
+        with self.tx():
+            self.conn.execute(
+                "INSERT INTO attachments (id, message_id, name, media_type, kind,"
+                " size, sha256, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)",
+                (
+                    stored.id,
+                    stored.name,
+                    stored.media_type,
+                    stored.kind,
+                    stored.size,
+                    stored.sha256,
+                    self.now(),
+                ),
+            )
+        return self.get_attachment(stored.id)
+
+    def get_attachment(self, att_id: str) -> Attachment:
+        row = self.conn.execute(
+            "SELECT * FROM attachments WHERE id = ?", (att_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(att_id)
+        return Attachment.from_row(row)
+
+    def attachments_for(self, message_ids: Sequence[str]) -> dict[str, list[Attachment]]:
+        """Each message's attachments in upload order, one query per 500 ids;
+        a message with none is absent."""
+        out: dict[str, list[Attachment]] = {}
+        ids = list(message_ids)
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"SELECT * FROM attachments WHERE message_id IN ({marks})"
+                " ORDER BY rowid",
+                chunk,
+            )
+            for row in rows:
+                out.setdefault(row["message_id"], []).append(Attachment.from_row(row))
+        return out
+
+    def delete_staged(self, att_id: str) -> None:
+        """Forget a staged upload (the caller removes its files). NotFound;
+        AttachmentSent once a message carries it."""
+        with self.tx():
+            cur = self.conn.execute(
+                "DELETE FROM attachments WHERE id = ? AND message_id IS NULL",
+                (att_id,),
+            )
+            if cur.rowcount == 1:
+                return
+        self.get_attachment(att_id)  # NotFound when unknown
+        raise AttachmentSent(att_id)
+
+    def drop_staged_before(self, cutoff: str) -> list[str]:
+        """Delete the staged rows created before `cutoff`; their ids."""
+        with self.tx():
+            rows = self.conn.execute(
+                "DELETE FROM attachments WHERE message_id IS NULL"
+                " AND created_at < ? RETURNING id",
+                (cutoff,),
+            ).fetchall()
+        return sorted(r["id"] for r in rows)
+
+    def attachment_ids(self) -> set[str]:
+        return {r["id"] for r in self.conn.execute("SELECT id FROM attachments")}
+
+    # end attachments Task 1
 
     def set_message_external_id(self, message_id: str, external_id: str) -> None:
         with self.tx():
