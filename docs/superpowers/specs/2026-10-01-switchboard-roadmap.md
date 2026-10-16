@@ -527,7 +527,7 @@ parallel waves on `switchboard-m4s` (from M4b's final state at `97b6fa6`), in pa
 the M4R build; 18 planned tasks plus three added during the build (Task 19 from the
 operator's research report, Task 20 from an M4R finding, Task 21 from the Rule-of-Two
 evaluator's own finding). Nothing has run on a real server yet (the deploy README's "M4S
-live checklist", L1-L24).
+live checklist", L1-L28).
 
 - **Gate.** CI and automation config (`.github/`, the other CI systems, pre-commit, husky,
   devcontainer, VS Code, direnv) joined the agent-config gate for deliveries and stack
@@ -606,7 +606,7 @@ Built unattended by parallel waves on `switchboard-m4r`, started from M4S's wave
 `f68d051` while M4S's later waves ran, with M4S merged in as it landed (`6310c5d`). M4S's
 final fix round came after M4R branched, so it still has to be merged in. Nine E2E
 scenarios and a browser flow are green with deterministic artifacts. Nothing has run
-against real accounts or the server yet: the live checklist L1-L12 (deploy README, "M4R
+against real accounts or the server yet: the live checklist L1-L13 (deploy README, "M4R
 live checklist") is pending the operator.
 
 - **Data and config.** Migration 9 (`run_heartbeats`, `stalls`, `run_usage`,

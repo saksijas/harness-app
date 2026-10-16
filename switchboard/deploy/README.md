@@ -2242,6 +2242,16 @@ Run after the first deploy and after every update.
     `graph-saves.sqlite` (or "absent") and `manifest.json`; the same command as root exits 2.
     Then run the "M5 live checklist" below once and record each result in the M5 execution
     record ("Live checklist"), before setting `delivery.executor: langgraph` for real work.
+22. Yolo mode and permission grants (v1.1). `switchboard doctor` shows no `yolo` or `grant`
+    WARN while no repo has `yolo: true` and no grant exists, and an `orchestrator account`
+    line ("using <alias>") when the orchestrator is on. `sudo -u switchboard switchboard
+    grants list --config /etc/switchboard` exits 0 and prints "no permission grants: every
+    request asks you" (as root it exits 2: run it as the daemon user). Set `yolo: true` on a
+    scratch repo in `/var/lib/switchboard/repos.yaml` and restart: doctor shows `WARN yolo
+    <alias>`, and its `rule of two` line names the repo. Ask an agent in that repo to run a
+    Bash command: no question arrives, and the run's timeline shows a
+    `permission.auto_allowed` event. Set `yolo: false` again, restart, and check the WARN is
+    gone. Unverified until run here.
 
 ### M4 live checklist (unverified until run here)
 
@@ -3045,6 +3055,81 @@ switchboard -g switchboard
 `systemctl start switchboard`. Everything recorded after the upgrade stays only in the
 moved-aside file. `graph-saves.sqlite`, if it exists, is ignored by the old build and stays
 where it is.
+
+### Upgrading to v1.1
+
+v1.1 is every PR merged after v1.0.0, #30 to #62 (see the CHANGELOG). The database moves
+from schema 10 to 19 through migrations 11 to 19, all additive: the `permission_grants`
+table (11, yolo mode), `messages.kind` (12), the backlog, a workflow index and port leases
+(13 to 15, Phase 1), the PR watcher's tables (16), GitHub issues (17), helper requests (18)
+and the learning loop's findings and spend (19). Unverified until run here, like the live
+checklists.
+
+What changes for the operator:
+- Repos get a new key, `yolo`, which defaults to `false`. Nothing runs without asking until
+  you set `yolo: true` on a repo or create a permission grant.
+- On by default after the restart: the PR watcher (it polls every delivery PR through the
+  daemon's gh login, and its judge calls a Haiku model), helper agents, and the learning loop
+  (it spends at most `improve.max_usd_per_week`, $5 by default, of spare quota). GitHub issues
+  intake stays off until you set `github_issues.enabled: true` (its keys are in
+  `config.example/switchboard.yaml`). To keep the others off, set `pr_watch.enabled`,
+  `helpers.enabled` or `improve.enabled` to `false` in `switchboard.yaml` before the restart.
+- `deploy/sudoers` and `deploy/sb-netns-exec` changed (Phase 1): both keep the run identity
+  variables (`SB_RUN_SLUG`, `SB_WORKTREE`, `SB_REPO_ROOT`, `SB_DB_NAME`,
+  `COMPOSE_PROJECT_NAME`, `SB_PORT_BASE`) that the daemon now sets for every agent run. No
+  other wrapper, `check-worker` or systemd unit changed (`git diff --stat v1.0.0 HEAD --
+  switchboard/deploy`).
+- The dashboard build uses **pnpm** instead of npm.
+
+The order: install the new code and environment (the daemon keeps running the old code),
+**back up the database**, install the two changed root files, restart, then `switchboard
+doctor`.
+
+1. Get the code without restarting: `cd /opt/switchboard/app && git pull`.
+2. Once, as root: `corepack enable` (step 1; pnpm ships with Node through corepack). If
+   `web-ui/node_modules` was installed by npm, move it aside first
+   (`mv /opt/switchboard/app/switchboard/web-ui/node_modules
+   /opt/switchboard/app/switchboard/web-ui/node_modules.npm`): pnpm will not reuse it.
+   Then run the commands under ["Updating"](#updating), except the restart.
+3. **Back up the database, before the restart:**
+
+   ```bash
+   sudo -u switchboard switchboard backup --config /etc/switchboard --out /var/backups/switchboard
+   ```
+
+   The manifest says `schema_version: 10`. The daemon migrates to schema 19 at its first
+   start, and a v1.0.0 build refuses that database, so a rollback needs this backup.
+4. As root, from `/opt/switchboard/app/switchboard`, install the two changed files the way
+   step 4 does: `sb-netns-exec` (`install -m 0755 -o root -g root -t
+   /usr/local/libexec/switchboard deploy/sb-netns-exec`) and the sudoers file (`visudo -cf
+   deploy/sudoers` first, then `install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard`
+   and `visudo -cf /etc/sudoers.d/switchboard`).
+5. `systemctl restart switchboard`. The database migrates itself (migrations 11 to 19).
+   Existing tasks, runs and workflows are untouched; there are no grants, watches or issues
+   yet.
+6. `switchboard doctor`. New lines: `orchestrator account` ("using <alias>", a WARN while it
+   has fallen back to another Claude account); `isolation copy <alias>`, `isolation port
+   <alias>` and `isolation teardown <alias>` (WARN only, never a FAIL); and a `WARN yolo
+   <alias>` per repo with `yolo: true` and a `WARN grant <id>` per grant in force, only once
+   you turn one on. The `rule of two` line names those repos and grants too. The `account
+   <alias>` lines now probe each login live and say `(live)`.
+7. Checklist item 22 (step 11).
+
+**Before you turn on yolo or "Always allow".** Both let Claude's Bash commands and edits
+inside the worktree run without asking, inside the sandbox; the gates, the egress allowlist
+and Core's publication are unchanged. Read [Yolo mode](../README.md#yolo-mode) and
+[Approval cards](../README.md#approval-cards-chat-and-telegram) first. Neither has had a live
+security review yet.
+
+**Rollback needs the step-3 backup.** An older build refuses the migrated database
+(`SchemaTooNew`: "database is at schema version 19; this build knows up to 10. Upgrade
+Switchboard."). The new tables mean nothing to v1.0.0, but it refuses the file anyway, so the
+backup is the only way back. Restore it the way the M5 rollback does (["Upgrading to
+M5"](#upgrading-to-m5)): stop the daemon, move the schema-19 database and its `-wal` and
+`-shm` files aside (never delete them), install the backup's `switchboard.db` at 0600 owned
+by the daemon user, put the v1.0.0 code back (and the v1.0.0 `sudoers` and `sb-netns-exec`,
+step 4) and start. Everything recorded after the upgrade, grants and PR watches included,
+stays only in the moved-aside file.
 
 
 ## Appendix: laptop mode

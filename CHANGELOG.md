@@ -4,11 +4,35 @@ All notable changes to Switchboard are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-10-15
+
+PRs #30 to #62, merged 2026-10-06 to 2026-10-15 (#52 never reached main); database schema 19.
+Two PRs carry more than their titles: #51 also brought the Phase 1 code, and #61 brought the
+stacked Phase 2b, 2c and 5a branches (#63, #64, #65). The release notes are in
+[docs/superpowers/releases/v1.1.0.md](docs/superpowers/releases/v1.1.0.md).
 
 ### Added
 
-- **Repolish (PR #49): a phone-first, chat-first dashboard.** Design, plans and execution records:
+- **Yolo mode and permission grants.** `yolo: true` on a repo stops the permission
+  questions for its Claude runs, inside the sandbox. A permission grant is the narrower
+  form (a repo, roles, request kinds and an optional expiry), made on the dashboard's
+  Settings card, with `/grants` in Telegram, through `/api/grants` or with
+  `switchboard grants list|add|revoke`. The orchestrator can only propose a grant
+  (`propose_grant`); your tap creates it. Migration 11 adds the `permission_grants` table.
+  ([#35](https://github.com/saksijas/harness-app/pull/35))
+- **Approval cards in chat and Telegram:** plain words, the exact command, and **Allow**,
+  **Deny** and **Always allow** (which makes a permission grant). Cards of the same kind,
+  role and repo are batched. ([#40](https://github.com/saksijas/harness-app/pull/40))
+- **A friendlier chat:** grouping, local times, a docked composer, folding and search.
+  ([#43](https://github.com/saksijas/harness-app/pull/43))
+- **An agents panel** beside the chat, with plain-English live activity. ([#44](https://github.com/saksijas/harness-app/pull/44))
+- **A warm theme** (mint, lavender, coral, honey, cream) with rounded cards and a pill
+  composer, replacing #43's soft blue/green theme. ([#45](https://github.com/saksijas/harness-app/pull/45))
+- The chat sends on Enter; Shift+Enter is a new line. ([#30](https://github.com/saksijas/harness-app/pull/30))
+- **Chat polish** (one meaning per colour, a compact approval card, a path chip, then a
+  deep-space dark palette and error-styled failed runs) and the agents panel on the Chat page.
+  ([#46](https://github.com/saksijas/harness-app/pull/46), [#47](https://github.com/saksijas/harness-app/pull/47), [#48](https://github.com/saksijas/harness-app/pull/48))
+- **Repolish: a phone-first, chat-first dashboard** ([#49](https://github.com/saksijas/harness-app/pull/49)). Design, plans and execution records:
   [spec](docs/superpowers/specs/2026-10-08-switchboard-repolish-design.md),
   [Phases 0-1](docs/superpowers/plans/2026-10-08-switchboard-repolish-p01-execution.md),
   [Phases 2-5](docs/superpowers/plans/2026-10-08-switchboard-repolish-p25-execution.md).
@@ -29,24 +53,100 @@ All notable changes to Switchboard are recorded here. The format follows
   - New task opens as a sheet from the composer's **+**, with template chips; the orchestrator's task
     drafts appear as cards with Start, Edit and Later.
   - `Cmd-K` command palette and a `?` keyboard map from one hotkey registry.
-- **API:** `EventOut.step`, `RunDetailOut.plan`, `TaskOut.short_title` and `origin`,
+- **API (repolish):** `EventOut.step`, `RunDetailOut.plan`, `TaskOut.short_title` and `origin`,
   `ActiveRunOut.short_title` and `minutes_since_output`, `DeliveredOut.short_title` and `task_status`,
   `OverviewOut.needs_you` (`pending_questions` stays for older clients), `MessageOut.kind`,
   `GET /api/inbox/items` and `POST /api/inbox/items/{key}/snooze|clear|restore`.
-- **Schema:** migration 12 adds `messages.kind` (null means chat; `notice` for health and warning
+- **Schema (repolish):** migration 12 adds `messages.kind` (null means chat; `notice` for health and warning
   messages). Older rows read null.
+- **Phase 1: capacity, cost and isolation.** Run identity variables and per-task port leases
+  with a workspace sweep (018), usage windows with one capacity view and auto-move on a limit
+  (007), a job runner and the spare-quota `backlog`, the prompt-cache `cache-ttl` check, the
+  work `report` and `digest` (001), and the `isolation` doctor lines. Migrations 13 to 15. It
+  landed in [#51](https://github.com/saksijas/harness-app/pull/51) with the phased follow-up plan; see the
+  [execution record](docs/superpowers/plans/2026-10-13-switchboard-p1-execution.md).
+- **Phase 2a: one correct PR watcher** (017). Core watches every delivery PR, and any PR you
+  name, in code: one notice per condition, Send to builder as a fix delivery on the PR's
+  branch, a Haiku judge bound to the head SHA, `switchboard pr`, `/watch` and `/watches`, and
+  `audit pr-watchers`. Migration 16. ([#54](https://github.com/saksijas/harness-app/pull/54))
+- **Phase 3: evals** (008). Frozen tasks harvested from merged PRs, isolated headless runs,
+  offline scoring against hidden tests, and `eval report` comparisons with a sign test and a
+  noise floor. ([#60](https://github.com/saksijas/harness-app/pull/60))
+- **Phase 2e: the UI overhaul.** Home, Tasks, Chat and Settings; every task shows its
+  pipeline and one next action; light and dark themes on design tokens; Notice, confirm
+  dialogs and Undo; capacity bars with pace. Its stacked branches landed with it:
+  **GitHub issues intake** (010, off by default, migration 17), **helper agents**
+  (`request_agent`, migration 18) and the **learning loop** (Miner, Scout, a bucket list and
+  proposals on spare quota under a weekly dollar cap, migration 19). ([#61](https://github.com/saksijas/harness-app/pull/61))
 
 ### Changed
 
-- The dashboard has no light theme any more.
-- The New task page is a sheet over Chat; `/app/tasks/new` still works and opens it.
-- Telegram question heads read the role and short title instead of the run id.
-- "Edit freely" in the permission presets grants read and edit-in-worktree only; read-only commands
+- **The dashboard uses pnpm** (lockfile, scripts, docs and doctor's fix line). A server needs
+  `corepack enable` once. ([#36](https://github.com/saksijas/harness-app/pull/36))
+- The repolish made the dashboard dark only; the Phase 2e overhaul (#61) brought back light
+  and dark themes.
+- Repolish: the New task page is a sheet over Chat; `/app/tasks/new` still works and opens it.
+- Repolish: Telegram question heads read the role and short title instead of the run id.
+- Repolish: "Edit freely" in the permission presets grants read and edit-in-worktree only; read-only commands
   still ask.
 
 ### Removed
 
-- The old Inbox groups component and the Chat agents drawer.
+- Repolish: the old Inbox groups component and the Chat agents drawer.
+
+### Fixed
+
+- Account status is probed live (no stale "ready" or duplicate), and the Settings cards fit
+  the screen. ([#33](https://github.com/saksijas/harness-app/pull/33))
+- Permission questions read as a sentence and a command, not raw JSON. ([#34](https://github.com/saksijas/harness-app/pull/34))
+- A plan-mode run's `.switchboard/plan.md` is kept when its worktree is removed. ([#39](https://github.com/saksijas/harness-app/pull/39))
+- The orchestrator falls back to a ready Claude account when its own is at its limit, and
+  doctor's `orchestrator account` line says which one it uses. ([#42](https://github.com/saksijas/harness-app/pull/42))
+
+### Docs
+
+- Follow-up 017 (one correct PR watcher owned by Core), this machine's PR-watcher audit,
+  and its proposed merge trigger (a merged docs PR drafts build deliveries for its plans;
+  built in Phase 2a, #54).
+  ([#31](https://github.com/saksijas/harness-app/pull/31), [#32](https://github.com/saksijas/harness-app/pull/32), [#38](https://github.com/saksijas/harness-app/pull/38))
+- The follow-up plans the platform wrote: recovered drafts for 003, 007, 008, 010, 015 and
+  016, then every delivery plan and summary, with an index
+  ([docs/superpowers/plans/followups/](docs/superpowers/plans/followups/README.md)).
+  ([#37](https://github.com/saksijas/harness-app/pull/37), [#41](https://github.com/saksijas/harness-app/pull/41))
+- This release's docs PR: the docs brought back in line with the code (schema 19, the hook
+  lists, the live checklist ranges, pnpm, every CLI command) and the
+  ["Upgrading to v1.1"](switchboard/deploy/README.md#upgrading-to-v11) note.
+- The worktree resource isolation radar and follow-up 018 ([#50](https://github.com/saksijas/harness-app/pull/50)); the follow-ups folded into
+  one phased plan, `docs/superpowers/followups/README.md` ([#51](https://github.com/saksijas/harness-app/pull/51)).
+- Phase plans: 2a PR watcher ([#53](https://github.com/saksijas/harness-app/pull/53)), 2b GitHub issues ([#55](https://github.com/saksijas/harness-app/pull/55)), 2c helper agents ([#56](https://github.com/saksijas/harness-app/pull/56)),
+  2d and 2e with the T3 Code and UI reviews ([#57](https://github.com/saksijas/harness-app/pull/57)), the learning loop as Phase 5a ([#58](https://github.com/saksijas/harness-app/pull/58)),
+  Phase 3 evals ([#59](https://github.com/saksijas/harness-app/pull/59)), and Phases 4, 5b, 6 and 7 ([#62](https://github.com/saksijas/harness-app/pull/62)).
+
+### Security
+
+- Yolo and grants lift only the permission question, inside the sandbox. They never cover
+  web tools, edits or reads outside the worktree, writes to `.git` or `.claude`, a changed
+  skill, an excluded command, Codex approvals or the orchestrator's own session, and every
+  operator gate and Core's publication are unchanged. Each call they answer is a
+  `permission.auto_allowed` event, and `switchboard doctor` WARNs `yolo <alias>` and
+  `grant <id>` while one is on. **Neither yolo nor "Always allow" has had a live security
+  review yet.**
+
+### Known limits
+
+- **The live checklists are still pending**, now including item 22 (yolo and grants). None
+  has run on a real server, against real GitHub or Linear, or with real accounts. The PR
+  watcher, helper agents and the learning loop are on by default and have not run live
+  either.
+- **There is no CI yet.** The test results are the ones recorded in each PR.
+
+### Upgrading
+
+Back up the database first, then follow
+["Upgrading to v1.1"](switchboard/deploy/README.md#upgrading-to-v11): install the code
+(`corepack enable` once for pnpm), back up, install the changed `sudoers` and
+`sb-netns-exec`, restart, run `switchboard doctor`. The database migrates itself to schema 19
+(migrations 11 to 19), and a v1.0.0 build refuses it, so a rollback needs the backup.
 
 ## [1.0.0] - 2026-10-06
 
@@ -234,4 +334,5 @@ migrates itself (schema 10), and an older build refuses it, so a rollback needs 
 If you are crossing earlier milestones too, follow the section for each one, listed under
 ["Updating"](switchboard/deploy/README.md#updating).
 
+[1.1.0]: https://github.com/saksijas/harness-app/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/saksijas/harness-app/releases/tag/v1.0.0
