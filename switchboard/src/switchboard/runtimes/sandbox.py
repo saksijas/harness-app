@@ -76,6 +76,10 @@ def sandbox_settings(
     if http_proxy_port is not None:
         settings["network"]["httpProxyPort"] = http_proxy_port
     # end M4S Task 11
+    # Local binding: listen on localhost ports (macOS only); no new host.
+    if cfg.allow_local_binding:
+        settings["network"]["allowLocalBinding"] = True
+    # end local binding
     filesystem: dict[str, list[str]] = {}
     if git_dir is not None:
         # A worktree's commits write objects and refs into the main repo's .git,

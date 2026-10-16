@@ -5367,3 +5367,15 @@ def test_m5_cli_doctor_names_the_env_file_it_was_given(
 
 
 # end M5 final fix B
+
+
+# sandbox.allow_local_binding: doctor says it is on, as a WARN, on the
+# `sandbox domains` line (no new check name), and is silent when off.
+def test_local_binding_is_a_warn(config, tmp_path) -> None:
+    sec = sealed_host(config, tmp_path / "lb")
+    line = m4s(config, sec)["sandbox domains"]
+    assert "local binding" not in line.detail
+    config.settings.sandbox.allow_local_binding = True
+    line = m4s(config, sec)["sandbox domains"]
+    assert line.ok and line.warn
+    assert "sandbox.allow_local_binding" in line.detail

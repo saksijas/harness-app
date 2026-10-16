@@ -444,3 +444,35 @@ def test_improve_defaults_follow_2e_and_cap_scout() -> None:
 
 
 # end P5a final
+
+
+# sandbox.allow_local_binding. Failure modes: (1) default off still emits
+# the key, or emits it true; (2) on, the run's sandbox lacks
+# network.allowLocalBinding; (3) on, it changes anything else (allowed
+# domains, proxy port, fail-closed); (4) a non-bool slips through.
+def test_sandbox_allow_local_binding(tmp_path: Path) -> None:
+    from switchboard.config import SandboxConfig
+    from switchboard.runtimes.sandbox import sandbox_settings
+
+    off = sandbox_settings(SandboxConfig())
+    assert off is not None and "allowLocalBinding" not in off["network"]
+    on = sandbox_settings(
+        SandboxConfig(allow_local_binding=True),
+        allowed_domains=["pypi.org"],
+        http_proxy_port=3128,
+    )
+    assert on is not None
+    assert on["network"] == {
+        "allowedDomains": ["pypi.org"],
+        "httpProxyPort": 3128,
+        "allowLocalBinding": True,
+    }
+    assert on["failIfUnavailable"] is True
+    assert on["allowUnsandboxedCommands"] is False
+    write(tmp_path, "switchboard.yaml", "db_path: /x/sb.db\nworktree_root: /x/wt\n"
+          "tailscale_login: me@x\n"
+          "sandbox:\n  allow_local_binding: maybe\n")  # fmt: skip
+    write(tmp_path, "accounts.yaml", "accounts: []\n")
+    write(tmp_path, "repos.yaml", "repos: []\n")
+    with pytest.raises(ValidationError, match="allow_local_binding"):
+        load_config(tmp_path)

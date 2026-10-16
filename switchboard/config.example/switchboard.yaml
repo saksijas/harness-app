@@ -123,6 +123,9 @@ sandbox:
   # add one only if a build truly needs it; doctor warns.
   network_allowed_domains: []
   excluded_commands: []
+  # Let sandboxed commands listen on localhost ports (dev servers, tests that
+  # start a server). macOS only; adds no outbound host. doctor WARNs.
+  # allow_local_binding: false
 #
 # --- Egress (M4S) -------------------------------------------------------------
 # Server mode: every agent CLI runs in its role's network namespace, whose
