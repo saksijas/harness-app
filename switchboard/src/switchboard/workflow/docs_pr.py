@@ -8,12 +8,21 @@ agent:
 2. fetches the default branch (`gitops.fetch_target`, the ls-remote SHA) and,
    when `sb/<task>-plan` is already on GitHub, that branch too (it must be a
    SHA Switchboard pushed: never force, never build on someone else's push);
-3. scans the file, the PR title and the PR body with the secret-class scan
-   (`exfil_scan.scan_published`): any finding refuses, nothing pushed;
+3. publishes only the plan the operator read (its sha256), and scans the
+   file, the PR title and the PR body with the secret-class scan
+   (`exfil_scan.scan_published`): a secret-class finding refuses, nothing
+   pushed; a closed, merged or foreign PR of the branch refuses before any
+   push;
 4. commits the plan to `<docs_dir>/<YYYY-MM-DD>-<slug>.md` with git plumbing
    in a private index (the task's worktree and the clone's checkout are never
    touched), on top of the default branch or the branch's last push;
-5. pushes that SHA (`gitops.push_sha`, explicit refspec, no force), journaled
+5. runs Deliver's commit scan (`exfil_scan.scan_candidate`) over what the
+   push uploads: a secret refuses; every other finding of either scan (a
+   high-entropy blob, a binary, an unscanned range) goes to the operator,
+   as Deliver's exfil question does, who confirms exactly those findings
+   (`allow_findings`) or nothing is pushed. A plan already on the default
+   branch is refused;
+   then pushes that SHA (`gitops.push_sha`, explicit refspec, no force), journaled
    before the call and reconciled with ls-remote after a failure;
 6. creates or adopts exactly one draft PR through the publish step's own
    listing (`publication.branch_prs`) and `github_pr.create_pr`; a PR that is
@@ -21,8 +30,12 @@ agent:
    reconciled by listing again, never by creating blindly.
 
 A second click with a changed plan adds a commit to the same branch and PR;
-an unchanged plan pushes nothing. Every effect is a `task.docs_pr_op` event
-before it happens; the receipt is `task.docs_pr` (the task page's PR row).
+an unchanged plan pushes nothing. The file's path and the PR title are
+recorded with the first push attempt and reused, so a retry after a failed
+`gh pr create` (another day, a new heading) keeps one file. Clicks of a task
+are serialised; anything unexpected is DocsPrFailed with a plain message.
+Every effect is a `task.docs_pr_op` event before it happens; the
+receipt is `task.docs_pr` (the task page's PR row).
 `DocsPrRefused` is a plain refusal (the operator can fix it); `DocsPrFailed`
 is GitHub or git failing (try again: the next click reconciles first)."""
 
@@ -70,6 +83,20 @@ class DocsPrRefused(Exception):
 
 class DocsPrFailed(Exception):
     """git or GitHub failed; clicking again reconciles before any effect."""
+
+
+class DocsPrStale(DocsPrRefused):
+    """The plan changed since the operator read it (publish only what they saw)."""
+
+
+class DocsPrNeedsConfirm(DocsPrRefused):
+    """The commit scan flagged non-secret findings: the operator confirms them
+    (bound to `digest`) or nothing is pushed."""
+
+    def __init__(self, message: str, *, findings: list[str], digest: str) -> None:
+        super().__init__(message)
+        self.findings = findings
+        self.digest = digest
 
 
 @dataclass(frozen=True)
@@ -231,16 +258,62 @@ def make_commit(
 # --- the click -------------------------------------------------------------------
 
 
-async def open_docs_pr(engine: Any, task_id: str) -> dict[str, Any]:
+def _remembered(core: Core, task_id: str) -> dict[str, Any]:
+    """The path and title of the latest push attempt or receipt: a retry
+    (after a failed `gh pr create`, on another day, with a new heading)
+    keeps the one file and the one title."""
+    rows = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'task'"
+        " AND subject_id = ? AND kind IN (?, ?) ORDER BY id DESC",
+        (task_id, OP_EVENT, RECEIPT_EVENT),
+    ).fetchall()
+    for row in rows:
+        data = json.loads(row["data_json"])
+        if isinstance(data.get("path"), str) and isinstance(data.get("title"), str):
+            return {"path": data["path"], "title": data["title"]}
+    return {}
+
+
+def findings_digest(plan_sha256: str, findings: list[exfil_scan.Finding]) -> str:
+    """What the operator's second confirm is bound to: this plan and exactly
+    these (redacted) findings."""
+    import hashlib
+
+    lines = sorted(exfil_scan.display(f) for f in findings)
+    data = "\0".join([plan_sha256, *lines])
+    return hashlib.sha256(data.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+async def open_docs_pr(
+    engine: Any,
+    task_id: str,
+    *,
+    seen_sha256: str,
+    allow_findings: str | None = None,
+) -> dict[str, Any]:
     """Commit the task's plan and create or update its one draft PR; the
-    receipt. Raises DocsPrRefused (plain) or DocsPrFailed."""
+    receipt. `seen_sha256`: the plan the operator read (a mismatch is
+    DocsPrStale). `allow_findings`: the digest of the commit scan's
+    findings the operator confirmed. Raises DocsPrRefused, DocsPrStale,
+    DocsPrNeedsConfirm or DocsPrFailed (anything unexpected included)."""
     lock = _LOCKS.setdefault(task_id, asyncio.Lock())
     async with lock:
         with worktrees.guard_scope():
-            return await _open(engine, task_id)
+            try:
+                return await _open(engine, task_id, seen_sha256, allow_findings)
+            except (DocsPrRefused, DocsPrFailed):
+                raise
+            except Exception as exc:  # git, gh, remote_auth, file IO
+                log.exception("docs PR of %s failed", task_id)
+                raise DocsPrFailed(
+                    "Opening the docs PR failed (git or GitHub); nothing more was "
+                    "done. Try again: Switchboard checks GitHub before any effect."
+                ) from exc
 
 
-async def _open(engine: Any, task_id: str) -> dict[str, Any]:
+async def _open(
+    engine: Any, task_id: str, seen_sha256: str, allow_findings: str | None
+) -> dict[str, Any]:
     core: Core = engine.core
     task = core.get_task(task_id)
     if not plan_ready.is_plan_task(task):
@@ -263,61 +336,75 @@ async def _open(engine: Any, task_id: str) -> dict[str, Any]:
             "There is no plan to publish: the task's worktree has no readable "
             ".switchboard/plan.md."
         )
+    if plan.sha256 != seen_sha256:
+        raise DocsPrStale(
+            "The plan changed since you read it. Read the new version, then "
+            "open the docs PR again."
+        )
     data = plan.text.encode("utf-8")
     branch = branch_of(task.id)
     base = repo.default_branch
-    prior = last_receipt(core, task.id)
-    title = (prior or {}).get("title") or pr_title(plan.text, task)
-    try:
-        worktrees.hold(
-            repo, await worktrees.guard_git_config(core, repo, engine.config)
-        )
-        auth = await engine.remote_auth()
-        fetched = await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, base)
-        path = (prior or {}).get("path")
-        if not isinstance(path, str):
-            folder = await asyncio.to_thread(docs_dir, repo, fetched.target_sha)
-            day = core.clock().strftime("%Y-%m-%d")
-            path = f"{folder}/{day}-{file_slug(plan.text, task)}.md"
-        body_text = pr_body(task.id, path)
-        # The pre-PR scan: the file, the title and the body (fail closed).
-        scan = await asyncio.to_thread(
-            exfil_scan.scan_published,
-            [(path, plan.text), *publication.pr_texts(title, body_text)],
-        )
-        if scan.findings:
+    known = _remembered(core, task.id)
+    title = known.get("title") or pr_title(plan.text, task)
+    worktrees.hold(repo, await worktrees.guard_git_config(core, repo, engine.config))
+    auth = await engine.remote_auth()
+    fetched = await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, base)
+    path = known.get("path")
+    if path is None:
+        folder = await asyncio.to_thread(docs_dir, repo, fetched.target_sha)
+        day = core.clock().strftime("%Y-%m-%d")
+        path = f"{folder}/{day}-{file_slug(plan.text, task)}.md"
+    body_text = pr_body(task.id, path)
+    # The text scan over the plan, the title and the body: a secret refuses
+    # here; other findings join the commit scan's (operator confirm).
+    scan = await asyncio.to_thread(
+        exfil_scan.scan_published,
+        [(path, plan.text), *publication.pr_texts(title, body_text)],
+    )
+    _refuse_secrets(scan.findings)
+    remote = await asyncio.to_thread(gitops.ls_remote, auth, repo, slug, branch)
+    if remote is not None:
+        if remote not in _our_shas(core, task.id):
             raise DocsPrRefused(
-                "The pre-PR scan found a possible secret or data leak: "
-                f"{exfil_scan.summary(scan)}. Nothing was pushed; remove it "
-                "from .switchboard/plan.md and try again."
+                f"The branch {branch} is on GitHub at {remote[:12]}, which "
+                "Switchboard did not push; nothing was force-pushed."
             )
-        remote = await asyncio.to_thread(gitops.ls_remote, auth, repo, slug, branch)
-        if remote is not None:
-            if remote not in _our_shas(core, task.id):
-                raise DocsPrRefused(
-                    f"The branch {branch} is on GitHub at {remote[:12]}, which "
-                    "Switchboard did not push; nothing was force-pushed."
-                )
-            await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, branch)
-        parent = remote or fetched.target_sha
-        commit = await asyncio.to_thread(
-            make_commit,
-            repo,
-            engine.state_dir,
-            task.id,
-            parent=parent,
-            path=path,
-            data=data,
-            message=commit_message(title, task.id),
-            date=core.clock().strftime("%Y-%m-%dT%H:%M:%S+0000"),
+        await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, branch)
+    # The task's one docs PR: a closed or merged one (or someone else's)
+    # refuses before anything is pushed to its branch.
+    login = await _login(engine)
+    await _prs(engine, slug, branch, base, login)
+    parent = remote or fetched.target_sha
+    commit = await asyncio.to_thread(
+        make_commit,
+        repo,
+        engine.state_dir,
+        task.id,
+        parent=parent,
+        path=path,
+        data=data,
+        message=commit_message(title, task.id),
+        date=core.clock().strftime("%Y-%m-%dT%H:%M:%S+0000"),
+    )
+    if commit.sha is None and remote is None:
+        raise DocsPrRefused(
+            f"The plan is already on {base} at {path}; there is nothing to open "
+            "a docs PR for."
         )
-        head = commit.sha or parent
-        if commit.sha is not None or remote is None:
-            await _push(core, auth, repo, slug, task.id, branch, head)
-        receipt = await _pr(engine, task.id, slug, branch, base, title, body_text)
-    except (worktrees.WorktreeError, ValueError, OSError) as exc:
-        log.warning("docs PR of %s: %s", task.id, exc)
-        raise DocsPrFailed(f"git failed: {exc}"[:500]) from exc
+    if commit.sha is not None:
+        await _commit_scan(
+            repo,
+            parent,
+            commit.sha,
+            fetched.target_sha,
+            plan,
+            allow_findings,
+            scan.findings,
+        )
+    head = commit.sha or parent
+    if commit.sha is not None:
+        await _push(core, auth, repo, slug, task.id, branch, head, path, title)
+    receipt = await _pr(engine, task.id, slug, branch, base, title, body_text, login)
     receipt.update(
         branch=branch,
         path=path,
@@ -330,6 +417,52 @@ async def _open(engine: Any, task_id: str) -> dict[str, Any]:
     return receipt
 
 
+async def _commit_scan(
+    repo: RepoConfig,
+    parent: str,
+    head: str,
+    target: str,
+    plan: plan_ready.LivePlan,
+    allow_findings: str | None,
+    published: list[exfil_scan.Finding],
+) -> None:
+    """Deliver's commit scan over what the push would upload, with the text
+    scan's `published` findings. A secret-class finding refuses; any other
+    (a high-entropy blob, a new host, a binary, an unscanned range) goes to
+    the operator, as Deliver's exfil question does: DocsPrNeedsConfirm,
+    unless they confirmed exactly these findings for this plan."""
+    scan = await asyncio.to_thread(
+        exfil_scan.scan_candidate, repo, parent, head, target=target
+    )
+    _refuse_secrets(scan.findings)
+    found = [*published, *scan.findings]
+    if not found:
+        return
+    digest = findings_digest(plan.sha256, found)
+    if allow_findings == digest:
+        return
+    shown_list = sorted({exfil_scan.display(f) for f in found})[:20]
+    raise DocsPrNeedsConfirm(
+        "The pre-PR scan flagged the plan: "
+        f"{'; '.join(shown_list)}. Nothing was pushed. Publish only if every "
+        "finding is expected.",
+        findings=shown_list,
+        digest=digest,
+    )
+
+
+def _refuse_secrets(findings: list[exfil_scan.Finding]) -> None:
+    """A secret-class finding is never published: a plain refusal."""
+    secrets = [f for f in findings if f.kind in exfil_scan.SECRET_KINDS]
+    if secrets:
+        shown = "; ".join(exfil_scan.display(f) for f in secrets[:5])
+        raise DocsPrRefused(
+            f"The pre-PR scan found a possible secret or data leak: {shown}. "
+            "Nothing was pushed; remove it from .switchboard/plan.md and try "
+            "again."
+        )
+
+
 async def _push(
     core: Core,
     auth: Any,
@@ -338,8 +471,19 @@ async def _push(
     task_id: str,
     branch: str,
     sha: str,
+    path: str,
+    title: str,
 ) -> None:
-    _journal(core, task_id, phase="push", state="attempted", sha=sha, branch=branch)
+    _journal(
+        core,
+        task_id,
+        phase="push",
+        state="attempted",
+        sha=sha,
+        branch=branch,
+        path=path,
+        title=title,
+    )
     pushed = await asyncio.to_thread(gitops.push_sha, auth, repo, slug, sha, branch)
     if not pushed.ok:  # any non-zero push is uncertain: reconcile
         remote = await asyncio.to_thread(gitops.ls_remote, auth, repo, slug, branch)
@@ -352,6 +496,44 @@ async def _push(
     _journal(core, task_id, phase="push", state="succeeded", sha=sha)
 
 
+async def _login(engine: Any) -> str:
+    try:
+        return await github_pr.gh_login(engine.github, runner=engine.gh_runner)
+    except GitHubError as exc:
+        raise DocsPrFailed(f"Could not read Switchboard's GitHub login: {exc}") from exc
+
+
+async def _prs(
+    engine: Any, slug: str, branch: str, base: str, login: str
+) -> list[github_pr.PrInfo]:
+    """Our open PRs of the branch; refuses when a PR of the branch is closed,
+    merged or someone else's (a task gets one docs PR)."""
+    try:
+        ours, everyone = await publication.branch_prs(
+            engine.github,
+            engine.gh_runner,
+            slug=slug,
+            branch=branch,
+            base=base,
+            login=login,
+        )
+    except GitHubError as exc:
+        raise DocsPrFailed(f"Listing pull requests failed: {exc}") from exc
+    mine = [p for p in ours if p.state == "OPEN"]
+    if mine:
+        return mine
+    blocking = [p for p in ours if p.state != "OPEN"]
+    blocking += [p for p in everyone if p.author != login]
+    if blocking:
+        b = blocking[0]
+        raise DocsPrRefused(
+            f"A task gets one docs PR, and {branch} already has one: {b.url} "
+            f"({b.state.lower()}, by {b.author}). Nothing was pushed; Switchboard "
+            "will not open another."
+        )
+    return []
+
+
 async def _pr(
     engine: Any,
     task_id: str,
@@ -360,38 +542,14 @@ async def _pr(
     base: str,
     title: str,
     body_text: str,
+    login: str,
 ) -> dict[str, Any]:
     core: Core = engine.core
-    try:
-        login = await github_pr.gh_login(engine.github, runner=engine.gh_runner)
-    except GitHubError as exc:
-        raise DocsPrFailed(f"Could not read Switchboard's GitHub login: {exc}") from exc
     created = False
     for attempt in range(2):
-        try:
-            ours, everyone = await publication.branch_prs(
-                engine.github,
-                engine.gh_runner,
-                slug=slug,
-                branch=branch,
-                base=base,
-                login=login,
-            )
-        except GitHubError as exc:
-            raise DocsPrFailed(f"Listing pull requests failed: {exc}") from exc
-        mine = [p for p in ours if p.state == "OPEN"]
+        mine = await _prs(engine, slug, branch, base, login)
         if mine:
-            pr = mine[0]
-            return _receipt(pr, login, adopted=not created)
-        blocking = [p for p in ours if p.state != "OPEN"]
-        blocking += [p for p in everyone if p.author != login]
-        if blocking:
-            b = blocking[0]
-            raise DocsPrRefused(
-                f"A pull request for {branch} already exists ({b.url}, "
-                f"{b.state.lower()}, by {b.author}); Switchboard opens exactly "
-                "one PR per branch and will not open another."
-            )
+            return _receipt(mine[0], login, adopted=not created)
         if attempt == 1:
             break
         body_file = await asyncio.to_thread(

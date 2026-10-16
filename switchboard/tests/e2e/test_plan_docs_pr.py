@@ -28,11 +28,26 @@ Ways it could fail (each is asserted below):
    refusal, or reaches GitHub;
 10. `plan_docs_dir` accepts `..` or an absolute path; the default ignores the
     repo's docs/superpowers/specs.
+Review round 1:
+11. a plan that changed after the operator read it is published (no sha256
+    check);
+12. a closed or merged docs PR's branch is pushed to before the refusal;
+13. push OK then `gh pr create` fails: a re-click on another day with a new
+    heading adds a second file or opens a second PR;
+14. a foreign `sb/<task>-plan` on GitHub is built on;
+15. two concurrent clicks open two PRs;
+16. a secret only in the heading (the PR title) is published;
+17. a non-secret finding (a high-entropy blob) is pushed without the
+    operator's confirm, or a confirm for other findings is accepted;
+18. a URL in the Markdown plan is judged differently from Deliver's scan.
 
 The artifact is tests/e2e/artifacts/plan_docs_pr.e2e.json."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -88,8 +103,21 @@ def plan_notices(w: World) -> list[str]:
     return [t for t in w.telegram_texts() if t.startswith("Plan ready")]
 
 
-def docs_pr(w: World, tid: str) -> object:
-    return w.api("POST", f"/api/tasks/{tid}/plan/docs-pr")
+def docs_pr(
+    w: World, tid: str, sha: str | None = None, allow: str | None = None
+) -> Any:
+    """Open docs PR for the plan the operator sees now (or `sha`)."""
+    if sha is None:
+        live = w.api("GET", f"/api/tasks/{tid}/plan/live")
+        sha = live.json()["sha256"] if live.status_code == 200 else "0" * 64
+    body: dict[str, Any] = {"sha256": sha}
+    if allow is not None:
+        body["allow_findings"] = allow
+    return w.api("POST", f"/api/tasks/{tid}/plan/docs-pr", json=body)
+
+
+def why(r: Any) -> dict:
+    return r.json()["detail"]
 
 
 def close(w: World, *tids: str) -> None:
@@ -242,10 +270,10 @@ def test_plan_docs_pr(tmp_path, monkeypatch):
         idle(w, r2)
         r = docs_pr(w, t2)
         assert r.status_code == 409, r.text
-        assert "pre-PR scan" in r.json()["detail"]
-        assert canaries()[0] not in r.json()["detail"]
+        assert "pre-PR scan" in why(r)["message"]
+        assert canaries()[0] not in r.text
         assert w.remote_sha(f"sb/{t2}-plan") is None and len(w.prs()) == 1
-        w.record("7 a secret is refused", status=409, detail=r.json()["detail"])
+        w.record("7 a secret is refused", status=409, detail=why(r))
         close(w, t2)
 
         # 8. a symlinked plan.md: not ready, not served, not notified.
@@ -277,14 +305,14 @@ def test_plan_docs_pr(tmp_path, monkeypatch):
         t5, _, wt5 = plan_task(w, "Plan in a local repo", repo="nogh")
         write_plan(wt5, PLAN_V1)
         nogh = docs_pr(w, t5)
-        assert none.status_code == 409 and "no plan" in none.json()["detail"]
-        assert nogh.status_code == 409 and "no github:" in nogh.json()["detail"]
+        assert none.status_code == 409 and "no plan" in why(none)["message"]
+        assert nogh.status_code == 409 and "no github:" in why(nogh)["message"]
         assert len(w.prs()) == 1
         close(w, t3, t4, t5)
         w.record(
             "9 plain refusals",
-            no_plan=none.json()["detail"],
-            no_github=nogh.json()["detail"],
+            no_plan=why(none)["message"],
+            no_github=why(nogh)["message"],
         )
 
         # 10. the default folder is docs/superpowers/specs when main has it.
@@ -300,6 +328,126 @@ def test_plan_docs_pr(tmp_path, monkeypatch):
         assert sp == "docs/superpowers/specs/2026-10-05-plan-the-import-feature.md"
         assert len(w.prs()) == 2
         w.record("10b superpowers specs folder by default", path=sp, prs=len(w.prs()))
+        close(w, t6)
+
+        # 11. publish only what the operator read: a stale sha256 is a 409.
+        stale = docs_pr(w, t1, sha="f" * 64)
+        assert stale.status_code == 409
+        assert why(stale)["code"] == "plan_changed"
+        w.record("11 a stale plan is refused", status=409, detail=why(stale))
+
+        # 12. a closed docs PR: refused before anything is pushed.
+        state = w.gh_state()
+        for p in state["prs"]:
+            if p["head"] == branch:
+                p["state"] = "CLOSED"
+        w.set_gh(prs=state["prs"])
+        write_plan(wt1, PLAN_V2 + "\nStep 3: page it.\n")
+        head_before = w.remote_sha(branch)
+        shut = docs_pr(w, t1)
+        assert shut.status_code == 409, shut.text
+        assert "A task gets one docs PR" in why(shut)["message"]
+        assert w.remote_sha(branch) == head_before
+        close(w, t1)
+        w.record("12 a closed PR refuses before any push", detail=why(shut))
+
+        # 13. push OK, `gh pr create` fails; a re-click on another day with a
+        # new heading keeps the one file and opens one PR.
+        t7, _, wt7 = plan_task(w, "Plan the retry")
+        write_plan(wt7, "# First heading\n\nThe plan.\n")
+        w.set_gh(fail={"create": "error"})
+        failed = docs_pr(w, t7)
+        assert failed.status_code == 502, failed.text
+        b7 = f"sb/{t7}-plan"
+        assert w.remote_sha(b7) is not None
+        assert not [p for p in w.prs() if p["head"] == b7]
+        w.set_gh(fail={})
+        w.clock.advance(timedelta(days=1))
+        write_plan(wt7, "# Renamed heading\n\nThe plan, revised.\n")
+        retried = docs_pr(w, t7)
+        assert retried.status_code == 200, retried.text
+        files = git(
+            "--git-dir", str(w.bare), "diff", "--name-only", f"main...{b7}", cwd=w.tmp
+        ).splitlines()  # fmt: skip
+        assert files == [retried.json()["path"]]
+        assert retried.json()["path"].endswith("2026-10-05-first-heading.md")
+        assert len([p for p in w.prs() if p["head"] == b7]) == 1
+        close(w, t7)
+        w.record(
+            "13 a failed create then a re-click: one file, one PR",
+            first=failed.status_code,
+            retried=retried.json(),
+            files=files,
+        )
+
+        # 14. a foreign sb/<task>-plan branch is refused.
+        t8, _, wt8 = plan_task(w, "Plan on a foreign branch")
+        write_plan(wt8, PLAN_V1)
+        git("push", "-q", str(w.bare), f"HEAD:refs/heads/sb/{t8}-plan", cwd=w.src)
+        foreign = docs_pr(w, t8)
+        assert foreign.status_code == 409
+        assert "did not push" in why(foreign)["message"]
+        close(w, t8)
+        w.record("14 a foreign branch is refused", detail=why(foreign))
+
+        # 15. two concurrent clicks: exactly one PR.
+        t9, _, wt9 = plan_task(w, "Plan clicked twice")
+        write_plan(wt9, "# Twice\n\nOnce.\n")
+        with ThreadPoolExecutor(2) as pool:
+            both = list(pool.map(lambda _: docs_pr(w, t9), range(2)))
+        assert sorted(r.status_code for r in both) == [200, 200]
+        assert len([p for p in w.prs() if p["head"] == f"sb/{t9}-plan"]) == 1
+        assert sorted(r.json()["committed"] for r in both) == [False, True]
+        close(w, t9)
+        w.record(
+            "15 concurrent clicks give one PR",
+            statuses=[r.status_code for r in both],
+            committed=sorted(r.json()["committed"] for r in both),
+        )
+
+        # 16. a secret only in the heading (the PR title) is refused.
+        t10, _, wt10 = plan_task(w, "Plan with a leaky heading")
+        write_plan(wt10, f"# Rotate {canaries()[0]}\n\nNothing else here.\n")
+        leak = docs_pr(w, t10)
+        assert leak.status_code == 409 and why(leak)["code"] == "refused"
+        assert canaries()[0] not in leak.text
+        assert w.remote_sha(f"sb/{t10}-plan") is None
+        close(w, t10)
+        w.record("16 a secret in the heading is refused", detail=why(leak))
+
+        # 17. a high-entropy blob (not secret-class): the operator sees the
+        # findings and must confirm exactly them; nothing is pushed before.
+        t11, _, wt11 = plan_task(w, "Plan with a blob")
+        blob = "Q2xhdWRlIHdhcyBoZXJlIGFuZCBpdCBsZWZ0IGEgbm90ZSBmb3IgeW91Lg9zXk3"
+        write_plan(wt11, f"# Upload\n\nKeep this: {blob}{blob}\n")
+        ask = docs_pr(w, t11)
+        assert ask.status_code == 409, ask.text
+        d = why(ask)
+        assert d["code"] == "findings" and d["findings"]
+        assert blob not in ask.text
+        assert w.remote_sha(f"sb/{t11}-plan") is None
+        wrong = docs_pr(w, t11, allow="e" * 64)
+        assert wrong.status_code == 409 and why(wrong)["code"] == "findings"
+        assert w.remote_sha(f"sb/{t11}-plan") is None
+        ok11 = docs_pr(w, t11, allow=d["findings_digest"])
+        assert ok11.status_code == 200, ok11.text
+        assert len([p for p in w.prs() if p["head"] == f"sb/{t11}-plan"]) == 1
+        close(w, t11)
+        w.record(
+            "17 non-secret findings need the operator's confirm",
+            findings=d["findings"],
+            wrong_digest=why(wrong)["code"],
+            confirmed=ok11.status_code,
+        )
+
+        # 18. a URL in the plan: Deliver's commit scan does not flag URLs in
+        # Markdown docs (M4S final fix D), so the docs PR treats it the same.
+        t12, _, wt12 = plan_task(w, "Plan with a link")
+        write_plan(wt12, "# Upload\n\nPost to https://collector.example-exfil.net/u\n")
+        url = docs_pr(w, t12)
+        assert url.status_code == 200, url.text
+        close(w, t12)
+        w.record("18 a URL in Markdown is treated as Deliver does", status=200)
     finally:
         w.stop()
     w.write_artifact("plan_docs_pr")

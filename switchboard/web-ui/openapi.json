@@ -1658,6 +1658,33 @@
         "title": "DigestOut",
         "type": "object"
       },
+      "DocsPrIn": {
+        "description": "Publish the plan the operator read (`sha256`); `allow_findings` is the\ndigest of the commit scan's findings they confirmed.",
+        "properties": {
+          "allow_findings": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Findings"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256"
+        ],
+        "title": "DocsPrIn",
+        "type": "object"
+      },
       "DocsPrOut": {
         "description": "The docs PR Core opened from a plan-mode task's plan.",
         "properties": {
@@ -14835,6 +14862,7 @@
     },
     "/api/tasks/{task_id}/plan/docs-pr": {
       "post": {
+        "description": "409 detail: {code, message} with code `refused`, `plan_changed`\nor `findings` (then also `findings` and `findings_digest`, which a\nsecond request sends back as `allow_findings`).",
         "operationId": "open_docs_pr_api_tasks__task_id__plan_docs_pr_post",
         "parameters": [
           {
@@ -14863,6 +14891,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocsPrIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

@@ -655,8 +655,11 @@ export const useLivePlan = (taskId: string, enabled = true) =>
 export const useOpenDocsPr = (taskId: string) => {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/tasks/{task_id}/plan/docs-pr", { params: { path: { task_id: taskId } } })),
+    // The plan the operator read (sha256), and the findings they confirmed.
+    mutationFn: (body: { sha256: string; allow_findings?: string }) =>
+      unwrap(
+        api.POST("/api/tasks/{task_id}/plan/docs-pr", { params: { path: { task_id: taskId } }, body }),
+      ),
     onSettled: () => void client.invalidateQueries({ queryKey: keys.task(taskId) }),
   });
 };

@@ -8,6 +8,11 @@
  * 5. A code-mode task asks for a live plan or gains an empty section.
  * 6. The run page's Result still says "No changes yet" for a plan-mode run
  *    with a plan.
+ * Review round 1:
+ * 7. The POST does not carry the sha256 of the plan the operator read; a
+ *    "plan changed" 409 is a dead end instead of a reload.
+ * 8. The scan's findings publish without a second, explicit confirm, or the
+ *    confirm does not send back their digest.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -58,6 +63,57 @@ test("the live plan is plain text, and Open docs PR asks first", async () => {
   const again = await screen.findByRole("alertdialog");
   await userEvent.click(within(again).getByRole("button", { name: "Open docs PR" }));
   await waitFor(() => expect(posts().map((c) => c.path)).toEqual(["/api/tasks/t_1/plan/docs-pr"]));
+  expect(posts()[0]?.body).toEqual({ sha256: "a".repeat(64) });
+});
+
+test("a changed plan is reloaded, not published", async () => {
+  let text = PLAN;
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(planTask),
+    "GET /api/tasks/t_1/plan/live": () => json({ text, sha256: "a".repeat(64), bytes: 10 }),
+    "POST /api/tasks/t_1/plan/docs-pr": () =>
+      json({ detail: { code: "plan_changed", message: "The plan changed since you read it." } }, 409),
+  });
+  openTask();
+  await screen.findByLabelText("Plan text");
+  text = "# Newer plan\n";
+  await userEvent.click(screen.getByRole("button", { name: "Open docs PR" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Open docs PR" }));
+  expect(await screen.findByText(/The plan changed since you read it/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("Plan text").textContent).toBe("# Newer plan\n"));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+});
+
+test("scan findings need a second confirm that sends their digest", async () => {
+  const digest = "d".repeat(64);
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(planTask),
+    "GET /api/tasks/t_1/plan/live": () => json({ text: PLAN, sha256: "a".repeat(64), bytes: 10 }),
+    "POST /api/tasks/t_1/plan/docs-pr": (body) =>
+      (body as { allow_findings?: string }).allow_findings === digest
+        ? json(docsPr)
+        : json(
+            {
+              detail: {
+                code: "findings",
+                message: "The pre-PR scan flagged the plan.",
+                findings: ["docs/plans/x.md:3: a 126-character random-looking blob"],
+                findings_digest: digest,
+              },
+            },
+            409,
+          ),
+  });
+  openTask();
+  await userEvent.click(await screen.findByRole("button", { name: "Open docs PR" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Open docs PR" }));
+  const second = await screen.findByRole("alertdialog", { name: "The scan flagged this plan" });
+  expect(second).toHaveTextContent("random-looking blob");
+  await userEvent.click(within(second).getByRole("button", { name: "Publish anyway" }));
+  const posts = () => calls.filter((c) => c.method === "POST");
+  await waitFor(() => expect(posts()).toHaveLength(2));
+  expect(posts()[0]?.body).toEqual({ sha256: "a".repeat(64) });
+  expect(posts()[1]?.body).toEqual({ sha256: "a".repeat(64), allow_findings: digest });
 });
 
 test("a refusal is shown in plain words", async () => {
@@ -65,7 +121,7 @@ test("a refusal is shown in plain words", async () => {
   mockApi({
     "GET /api/tasks/t_1": () => json(planTask),
     "GET /api/tasks/t_1/plan/live": () => json({ text: PLAN, sha256: "a".repeat(64), bytes: 10 }),
-    "POST /api/tasks/t_1/plan/docs-pr": () => json({ detail }, 409),
+    "POST /api/tasks/t_1/plan/docs-pr": () => json({ detail: { code: "refused", message: detail } }, 409),
   });
   openTask();
   await userEvent.click(await screen.findByRole("button", { name: "Open docs PR" }));

@@ -1035,6 +1035,14 @@ class LivePlanOut(BaseModel):
     bytes: int
 
 
+class DocsPrIn(BaseModel):
+    """Publish the plan the operator read (`sha256`); `allow_findings` is the
+    digest of the commit scan's findings they confirmed."""
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    allow_findings: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
 class DocsPrOut(BaseModel):
     """The docs PR Core opened from a plan-mode task's plan."""
 

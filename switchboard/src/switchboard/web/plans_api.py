@@ -22,6 +22,7 @@ from switchboard.core import plan_keep, plan_ready  # Plan docs PR: plan_ready
 from switchboard.core.runs import RunManager
 from switchboard.core.service import NotFound
 from switchboard.web.models import (
+    DocsPrIn,  # Plan docs PR
     DocsPrOut,  # Plan docs PR
     LivePlanOut,  # Plan docs PR
     SavedPlanOut,
@@ -92,18 +93,42 @@ def plans_router(manager: RunManager, engine: Any = None) -> APIRouter:
         return LivePlanOut(text=plan.text, sha256=plan.sha256, bytes=plan.bytes)
 
     @router.post("/tasks/{task_id}/plan/docs-pr")
-    async def open_docs_pr(task_id: str) -> DocsPrOut:
+    async def open_docs_pr(task_id: str, body: DocsPrIn) -> DocsPrOut:
+        """409 detail: {code, message} with code `refused`, `plan_changed`
+        or `findings` (then also `findings` and `findings_digest`, which a
+        second request sends back as `allow_findings`)."""
         from switchboard.workflow import docs_pr
 
         task_exists(task_id)
         if engine is None:
-            raise HTTPException(409, "This daemon has no delivery engine.")
+            raise HTTPException(
+                409, {"code": "refused", "message": "This daemon has no engine."}
+            )
         try:
-            await docs_pr.open_docs_pr(engine, task_id)
+            await docs_pr.open_docs_pr(
+                engine,
+                task_id,
+                seen_sha256=body.sha256,
+                allow_findings=body.allow_findings,
+            )
+        except docs_pr.DocsPrNeedsConfirm as exc:
+            raise HTTPException(
+                409,
+                {
+                    "code": "findings",
+                    "message": str(exc),
+                    "findings": exc.findings,
+                    "findings_digest": exc.digest,
+                },
+            ) from exc
+        except docs_pr.DocsPrStale as exc:
+            raise HTTPException(
+                409, {"code": "plan_changed", "message": str(exc)}
+            ) from exc
         except docs_pr.DocsPrRefused as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, {"code": "refused", "message": str(exc)}) from exc
         except docs_pr.DocsPrFailed as exc:
-            raise HTTPException(502, str(exc)) from exc
+            raise HTTPException(502, {"code": "failed", "message": str(exc)}) from exc
         out = docs_pr_of(core, task_id)
         if out is None:  # the receipt was just recorded
             raise HTTPException(500, "the docs PR receipt is unreadable")

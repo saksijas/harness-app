@@ -101,7 +101,10 @@
     }
   },
   {
-    "detail": "The pre-PR scan found a possible secret or data leak: 1 finding: docs/plans/2026-10-05-leaky.md:3: JSON web token. Nothing was pushed; remove it from .switchboard/plan.md and try again.",
+    "detail": {
+      "code": "refused",
+      "message": "The pre-PR scan found a possible secret or data leak: docs/plans/2026-10-05-leaky.md:3: JSON web token. Nothing was pushed; remove it from .switchboard/plan.md and try again."
+    },
     "status": 409,
     "step": "7 a secret is refused"
   },
@@ -120,5 +123,73 @@
     "path": "docs/superpowers/specs/2026-10-05-plan-the-import-feature.md",
     "prs": 2,
     "step": "10b superpowers specs folder by default"
+  },
+  {
+    "detail": {
+      "code": "plan_changed",
+      "message": "The plan changed since you read it. Read the new version, then open the docs PR again."
+    },
+    "status": 409,
+    "step": "11 a stale plan is refused"
+  },
+  {
+    "detail": {
+      "code": "refused",
+      "message": "A task gets one docs PR, and sb/t1-plan already has one: https://github.com/octo/app/pull/1 (closed, by sb-bot). Nothing was pushed; Switchboard will not open another."
+    },
+    "step": "12 a closed PR refuses before any push"
+  },
+  {
+    "files": [
+      "docs/superpowers/specs/2026-10-05-first-heading.md"
+    ],
+    "first": 502,
+    "retried": {
+      "branch": "sb/t2-plan",
+      "committed": true,
+      "draft": true,
+      "number": 3,
+      "path": "docs/superpowers/specs/2026-10-05-first-heading.md",
+      "title": "First heading",
+      "url": "https://github.com/octo/app/pull/3"
+    },
+    "step": "13 a failed create then a re-click: one file, one PR"
+  },
+  {
+    "detail": {
+      "code": "refused",
+      "message": "The branch sb/t3-plan is on GitHub at b3a0d9f08431, which Switchboard did not push; nothing was force-pushed."
+    },
+    "step": "14 a foreign branch is refused"
+  },
+  {
+    "committed": [
+      false,
+      true
+    ],
+    "statuses": [
+      200,
+      200
+    ],
+    "step": "15 concurrent clicks give one PR"
+  },
+  {
+    "detail": {
+      "code": "refused",
+      "message": "The pre-PR scan found a possible secret or data leak: docs/superpowers/specs/2026-10-06-rotate-eyjhbgcioijsuzi1nij9-eyjzdwiioijydwxllw9mlxr3byj9-rul.md:1: JSON web token; (pull request title):1: JSON web token. Nothing was pushed; remove it from .switchboard/plan.md and try again."
+    },
+    "step": "16 a secret in the heading is refused"
+  },
+  {
+    "confirmed": 200,
+    "findings": [
+      "docs/superpowers/specs/2026-10-06-upload.md:3: a 126-character random-looking blob"
+    ],
+    "step": "17 non-secret findings need the operator's confirm",
+    "wrong_digest": "findings"
+  },
+  {
+    "status": 200,
+    "step": "18 a URL in Markdown is treated as Deliver does"
   }
 ]

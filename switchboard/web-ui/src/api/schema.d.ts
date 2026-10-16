@@ -1486,7 +1486,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open Docs Pr */
+        /**
+         * Open Docs Pr
+         * @description 409 detail: {code, message} with code `refused`, `plan_changed`
+         *     or `findings` (then also `findings` and `findings_digest`, which a
+         *     second request sends back as `allow_findings`).
+         */
         post: operations["open_docs_pr_api_tasks__task_id__plan_docs_pr_post"];
         delete?: never;
         options?: never;
@@ -2202,6 +2207,17 @@ export interface components {
             since: string;
             /** Until */
             until: string;
+        };
+        /**
+         * DocsPrIn
+         * @description Publish the plan the operator read (`sha256`); `allow_findings` is the
+         *     digest of the commit scan's findings they confirmed.
+         */
+        DocsPrIn: {
+            /** Allow Findings */
+            allow_findings?: string | null;
+            /** Sha256 */
+            sha256: string;
         };
         /**
          * DocsPrOut
@@ -7922,7 +7938,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocsPrIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
