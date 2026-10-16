@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Send } from "../../lib/chatSend";
 import { clock, fullStamp } from "../../lib/chatTime";
 import { Markdown } from "../../lib/markdown";
-import { CopyIcon, SparkleIcon } from "../icons";
+import { humanSize } from "../../lib/attachments"; // attachments Task 5
+import { CopyIcon, FileIcon, SparkleIcon } from "../icons";
 
 /** One message in the thread. Yours is a soft green bubble on the right
  * (plain text); the orchestrator's is full width and renders light, safe
@@ -17,7 +18,53 @@ export interface MessageView {
   text: string;
   channel?: string;
   send?: Send;
+  /** attachments Task 5: the message's files (a pending send knows only
+   * ids and names). */
+  attachments?: FileView[];
 }
+
+// attachments Task 5
+export interface FileView {
+  id: string;
+  name: string;
+  kind?: string;
+  size?: number;
+}
+
+/** A sent message's files: an image is a lazy thumbnail that opens full
+ * size in a new tab; any other file is a chip that downloads it. The bytes
+ * come from Core (`/api/attachments/{id}`, served nosniff and sandboxed). */
+export function MessageFiles({ files }: { files: FileView[] }) {
+  return (
+    <ul className="msg-files" aria-label="Attachments">
+      {files.map((f) => {
+        const href = `/api/attachments/${encodeURIComponent(f.id)}`;
+        const size = f.size == null ? "" : humanSize(f.size);
+        if (f.kind === "image") {
+          return (
+            <li key={f.id} className="msg-file image">
+              <a href={href} target="_blank" rel="noopener noreferrer" title={f.name}>
+                <img className="msg-thumb" src={href} alt={f.name} loading="lazy" />
+              </a>
+            </li>
+          );
+        }
+        return (
+          <li key={f.id} className="msg-file">
+            <a className="file-chip" href={href} download={f.name} title={`Download ${f.name}`}>
+              <FileIcon size={18} />
+              <span className="file-chip-text">
+                <span className="file-chip-name">{f.name}</span>
+                {size && <span className="file-chip-meta">{size}</span>}
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+// end attachments Task 5
 
 /** Copies the reply's text (exactly `text`: no sender label, no time). */
 export function CopyButton({ text }: { text: string }) {
@@ -95,9 +142,14 @@ export function MessageRow({
       ) : (
         <span className="sr-only">{who}: </span>
       )}
-      <div className={folded ? "msg-text folded" : "msg-text"}>
-        {message.mine ? message.text : <Markdown text={message.text} />}
-      </div>
+      {/* attachments Task 5 */}
+      {message.attachments && message.attachments.length > 0 && <MessageFiles files={message.attachments} />}
+      {(message.text || !message.attachments?.length) && (
+        <div className={folded ? "msg-text folded" : "msg-text"}>
+          {message.mine ? message.text : <Markdown text={message.text} />}
+        </div>
+      )}
+      {/* end attachments Task 5 */}
       {foldable && (
         <button type="button" className="msg-fold" aria-expanded={!folded} onClick={onToggleFold}>
           {folded ? "Show more" : "Show less"}

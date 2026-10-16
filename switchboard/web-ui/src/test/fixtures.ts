@@ -133,6 +133,7 @@ export function message(overrides: Partial<Message> = {}): Message {
     text: "hello",
     question_id: null,
     created_at: AT,
+    attachments: [], // attachments Task 5
     ...overrides,
   };
 }

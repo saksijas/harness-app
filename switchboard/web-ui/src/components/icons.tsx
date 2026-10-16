@@ -82,6 +82,14 @@ export const FileIcon = ({ size = 16 }: { size?: number }) => (
   </Icon>
 );
 
+// attachments Task 5: the composer's "Attach files" button
+export const PaperclipIcon = ({ size = 20 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
+  </Icon>
+);
+// end attachments Task 5
+
 export const AlertIcon = ({ size = 16 }: { size?: number }) => (
   <Icon size={size}>
     <path d="M12 3l10 18H2z" />

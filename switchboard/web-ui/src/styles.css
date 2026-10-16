@@ -2275,6 +2275,56 @@ table.accounts .nowrap,
 .composer-plus:hover { color: var(--text); background: var(--surface-3); }
 /* end repolish Task 6 */
 
+/* attachments Task 5: the composer's files (paperclip, paste, drop) and a
+   sent message's thumbnails and download chips. Tokens only: light and dark. */
+.composer { flex-wrap: wrap; }
+.composer[data-dragging="true"] {
+  border-style: dashed; border-color: var(--accent); background: var(--info-surface);
+}
+.composer-attach {
+  flex: none; align-self: flex-end; width: var(--tap); height: var(--tap); padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: -8px; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--text-2);
+}
+.composer-attach:hover { color: var(--text); background: var(--surface-3); }
+.composer-tray { order: -1; flex: 1 0 100%; min-width: 0; padding-top: var(--s1); }
+.composer-notice { margin: 0 0 var(--s2); color: var(--danger); font-size: var(--fs-sm); }
+.composer-chips, .msg-files {
+  display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none;
+}
+.composer-chips { padding-bottom: var(--s1); }
+.file-chip {
+  display: inline-flex; align-items: center; gap: var(--s2); max-width: 100%; min-width: 0;
+  padding: var(--s1) var(--s1) var(--s1) var(--s2);
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--surface-1); color: var(--text); text-decoration: none;
+}
+.file-chip[data-state="uploading"] { border-color: var(--working-edge); }
+.file-chip[data-state="failed"] { border-color: var(--danger-edge); background: var(--danger-surface); }
+.file-chip-thumb {
+  flex: none; width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-sm);
+}
+.file-chip-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.file-chip-name {
+  max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+.file-chip-meta { color: var(--text-2); font-size: var(--fs-xs); }
+.file-chip-retry, .file-chip-remove {
+  flex: none; min-height: 32px; padding: 0 var(--s2); border: 0;
+  border-radius: var(--r-pill); background: transparent; color: var(--text-2);
+}
+.file-chip-remove { width: 32px; padding: 0; font-size: var(--fs-md); }
+.file-chip-retry:hover, .file-chip-remove:hover { color: var(--text); background: var(--surface-3); }
+.msg-files { margin-bottom: var(--s1); }
+.msg.mine .msg-files { justify-content: flex-end; }
+.msg-thumb {
+  display: block; max-width: min(240px, 100%); max-height: 240px; object-fit: contain;
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2);
+}
+/* end attachments Task 5 */
+
 /* P2e Task 5: Home and Tasks (the Agents page's rules went with it) */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-width: 0; }
 #report-heading { margin: 0 0 var(--s2); font-size: var(--fs-lg); line-height: 1.25; } /* P2e Task 10 */

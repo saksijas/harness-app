@@ -87,3 +87,23 @@ test("search covers only what it is given, and the snippet keeps the match whole
   expect(hit!.after.length).toBeLessThanOrEqual(45);
   expect(hit!.before.startsWith("…")).toBe(true);
 });
+
+// attachments Task 5: 7. two image-only sends (empty text) collapse into one,
+// or a text-only copy settles a send that carried files.
+test("sends with files match the server's copy by text and files", () => {
+  const files = (id: string) => [{ id, name: `${id}.png` }];
+  const withFiles = (id: string, text: string, ids: string[]) => ({
+    id,
+    direction: "user_to_orch",
+    text,
+    attachments: ids.map((i) => ({ id: i })),
+  });
+  const a = newSend("s1", "", "2026-10-07T10:00:00Z", [], files("a_1"));
+  const b = newSend("s2", "", "2026-10-07T10:00:05Z", [a], files("a_2"));
+  expect(b.baseline).toBe(0); // other files: not the same message
+  const posted = [sendPosted(a, 0), sendPosted(b, 0)];
+  expect(reconcileSends(posted, [withFiles("m1", "", ["a_1"])], 1).map((s) => s.id)).toEqual(["s2"]);
+  expect(reconcileSends(posted, [withFiles("m1", "", ["a_1"]), withFiles("m2", "", ["a_2"])], 1)).toEqual([]);
+  const textOnly = [sendPosted(newSend("s3", "look", "2026-10-07T10:00:00Z", [], files("a_3")), 0)];
+  expect(reconcileSends(textOnly, [server("m3", "look")], 1)).toHaveLength(1);
+});
