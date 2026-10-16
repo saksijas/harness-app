@@ -1224,6 +1224,16 @@ class RunManager:
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)
+            # Plan docs PR: a manual plan-mode run is told where its design
+            # goes (the operator turns it into a docs PR).
+            if (
+                launch is None
+                and task.mode == "plan"
+                and task.workflow == "manual"
+                and snap.capability == "read_only"
+            ):
+                eff = agent_setup.with_plan_docs(eff)
+            # end Plan docs PR
             run = self.core.create_run(
                 task.id,
                 runtime,
@@ -2099,6 +2109,17 @@ class RunManager:
         if helper_start.child_row(self.core, run_id) is not None:
             self._spawn_helper(helper_start.child_finished(self, run_id, summary))
         # end P2c Task 3
+        # Plan docs PR: a plan-mode run's new plan.md is "Plan ready" (one
+        # notice per plan sha256). Never raises.
+        from switchboard.core import plan_ready
+
+        await plan_ready.on_idle(
+            self.core,
+            run_id,
+            base_url=self.config.settings.base_url,
+            notify=self.notify_operator,
+        )
+        # end Plan docs PR
         await self._notify("run_idle", {"run_id": run_id})
         await self.pump_queue()
 

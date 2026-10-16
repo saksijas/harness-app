@@ -20,6 +20,7 @@ from switchboard.core.models import (
     Run,
     short_title,
 )
+from switchboard.core.plan_ready import PLAN_READY_TITLE  # Plan docs PR
 from switchboard.core.service import Core
 from switchboard.status import role_name
 
@@ -221,6 +222,16 @@ def _all(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxIt
             return _item("approval", q.id, _approval_title(role, q.body), **base)
         return _item("question", q.id, named or f"{who} has a question", **base)
 
+    # Plan docs PR: read once per call, and only when an idle run asks.
+    ready_cache: list[set[str]] = []
+
+    def plans_ready() -> set[str]:
+        if not ready_cache:
+            ready_cache.append(_source("plans", _plans_ready, core))
+        return ready_cache[0]
+
+    # end Plan docs PR
+
     def run_item(r: Run) -> InboxItem | None:
         common: dict[str, Any] = dict(
             at=_latest(r.last_activity_at, r.created_at), role=r.role, run_id=r.id,
@@ -232,6 +243,13 @@ def _all(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxIt
             title = f"{who} stopped after an error"
             return _item("stuck", r.id, title, primary=None, **common)
         if r.status == "idle" and r.id not in asking:
+            # Plan docs PR: a plan-mode run whose plan.md is readable.
+            if r.task_id in plans_ready():
+                common["href"] = f"/tasks/{r.task_id}"
+                return _item(
+                    "finished", r.id, PLAN_READY_TITLE, primary="Open", **common
+                )
+            # end Plan docs PR
             title = f"{who} finished its turn"
             return _item("finished", r.id, title, primary="Review", **common)
         if r.status in ACTIVE_RUN_STATUSES and _paused(core, r.id, now):
@@ -356,6 +374,16 @@ def _proposals(core: Core) -> list[dict[str, Any]]:
 
 
 # end P2c Task 7
+
+
+# Plan docs PR
+def _plans_ready(core: Core) -> Any:
+    from switchboard.core.plan_ready import ready_tasks
+
+    return ready_tasks(core)
+
+
+# end Plan docs PR
 
 
 def _delivered(core: Core) -> list[Any]:

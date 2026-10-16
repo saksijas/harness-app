@@ -249,6 +249,9 @@ class TaskDetailOut(TaskOut):
         default=None, exclude_if=lambda v: v is None
     )
     # end P2c Task 7
+    # Plan docs PR: the docs PR of a plan-mode task (left out when None).
+    docs_pr: "DocsPrOut | None" = Field(default=None, exclude_if=lambda v: v is None)
+    # end Plan docs PR
 
 
 class RunDetailOut(RunOut):
@@ -1023,6 +1026,36 @@ class TaskHealthOut(BaseModel):
 class SavedPlanOut(BaseModel):
     name: str
     bytes: int
+
+
+# Plan docs PR
+class LivePlanOut(BaseModel):
+    text: str  # agent-written: shown as text, never interpreted
+    sha256: str
+    bytes: int
+
+
+class DocsPrIn(BaseModel):
+    """Publish the plan the operator read (`sha256`); `allow_findings` is the
+    digest of the commit scan's findings they confirmed."""
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    allow_findings: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class DocsPrOut(BaseModel):
+    """The docs PR Core opened from a plan-mode task's plan."""
+
+    number: int
+    url: str
+    draft: bool
+    branch: str
+    path: str
+    title: str
+    committed: bool  # False: the plan was already there (nothing pushed)
+
+
+# end Plan docs PR
 
 
 class SavedPlanTextOut(BaseModel):

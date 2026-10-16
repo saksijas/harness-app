@@ -2,13 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
-import { keys, useActivity, useFiles, useInbox, useRun, useTask } from "../api/queries";
+import { keys, useActivity, useFiles, useInbox, useLivePlan, useRun, useTask } from "../api/queries"; // Plan docs PR: useLivePlan
 import type { ActivityPage, ApiEvent, Question } from "../api/types";
 import type { RunHeartbeat } from "../api/types"; // M4R Task 13
 import { EffectiveSetup } from "../components/EffectiveSetup";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
 // repolish Task 11
 import { FilesSummary } from "../components/FilesSummary";
+import { LivePlanText } from "../components/LivePlan"; // Plan docs PR
 import { PlanChecklist } from "../components/PlanChecklist";
 import { StatusRing } from "../components/StatusRing";
 import { Timeline } from "../components/Timeline";
@@ -128,6 +129,10 @@ function RunView({ runId }: { runId: string }) {
   const task = useTask(run.data?.task_id ?? "");
   const activity = useActivity(runId);
   const files = useFiles(runId);
+  // Plan docs PR: a plan-mode run's Result is its plan, not "No changes yet".
+  const planMode = task.data?.mode === "plan" && task.data.status !== "done" && task.data.status !== "cancelled";
+  const livePlan = useLivePlan(task.data?.id ?? "", planMode);
+  // end Plan docs PR
   const inbox = useInbox();
   const [older, setOlder] = useState<Older | null>(null);
   const [text, setText] = useState("");
@@ -369,8 +374,22 @@ function RunView({ runId }: { runId: string }) {
 
       <section className="run-result" aria-labelledby="result-h">
         <h2 id="result-h">Result</h2>
-        {files.isError && <p className="muted">Files unavailable: {reason(files.error)}</p>}
-        {files.data && <FilesSummary files={files.data} />}
+        {/* Plan docs PR: the live plan where "No changes yet" stood */}
+        {planMode && livePlan.data ? (
+          <>
+            <p className="muted small">
+              The plan in <code>.switchboard/plan.md</code>.{" "}
+              {task.data && <Link to={`/tasks/${task.data.id}`}>Open the task to make it a docs PR ›</Link>}
+            </p>
+            <LivePlanText text={livePlan.data.text} />
+          </>
+        ) : (
+          <>
+            {files.isError && <p className="muted">Files unavailable: {reason(files.error)}</p>}
+            {files.data && <FilesSummary files={files.data} />}
+          </>
+        )}
+        {/* end Plan docs PR */}
       </section>
 
       {closed && (

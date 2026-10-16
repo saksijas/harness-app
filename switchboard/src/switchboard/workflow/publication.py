@@ -1319,41 +1319,23 @@ class PublishStep:
             # Reconcile first, always: ours (by login: forks' PRs of a branch
             # with the same name never crowd ours out), then everyone's.
             try:
-                ours = await github_pr.list_prs(
+                # Plan docs PR: the listing is `branch_prs` (shared with
+                # workflow/docs_pr.py), unchanged.
+                ours, everyone = await branch_prs(
                     e.github,
+                    e.gh_runner,
                     slug=wf.repo_slug,
-                    head=wf.branch,
+                    branch=wf.branch,
                     base=wf.base_ref,
-                    author=login,
-                    runner=e.gh_runner,
+                    login=login,
                 )
-                everyone = await github_pr.list_prs(
-                    e.github,
-                    slug=wf.repo_slug,
-                    head=wf.branch,
-                    base=wf.base_ref,
-                    runner=e.gh_runner,
-                )
+                # end Plan docs PR
             except GitHubError as exc:
                 log.warning("listing PRs for %s failed: %s", wf.branch, exc)
                 if n == PR_ATTEMPTS:
                     break
                 await self.sleep(backoff(n))
                 continue
-            # M4 Wave 3 review A (M3): a fork's PR from a branch with the same
-            # name (head repository owned by someone else) is not a PR of
-            # this branch and never blocks ours.
-            owner = wf.repo_slug.split("/", 1)[0].casefold()
-            everyone = [p for p in everyone if (p.head_owner or "").casefold() == owner]
-            # M4 final security review (M1): `--author` is a search, whose
-            # index lags; ours is also every PR of the plain list by our
-            # login, and only with the head in this repo (a PR we opened
-            # from a fork is not this branch's).
-            by_url = {p.url: p for p in ours if p.author == login}
-            by_url.update({p.url: p for p in everyone if p.author == login})
-            ours = [
-                p for p in by_url.values() if (p.head_owner or "").casefold() == owner
-            ]
             mine = [p for p in ours if p.state == "OPEN"]
             match = next((p for p in mine if p.head_sha == cand.head_sha), None)
             if match is not None:  # adopted only at the candidate's head (I3)
@@ -1516,6 +1498,44 @@ class PublishStep:
         }
         self._finish(op_id, "succeeded", receipt)
         return receipt
+
+
+# Plan docs PR: the reconcile listing, shared by the publish step and the
+# docs PR (workflow/docs_pr.py), so both keep one exactly-one-PR rule.
+async def branch_prs(
+    github: Any,
+    runner: Any,
+    *,
+    slug: str,
+    branch: str,
+    base: str,
+    login: str,
+) -> tuple[list[github_pr.PrInfo], list[github_pr.PrInfo]]:
+    """(ours, everyone) for `branch` into `base`: ours are the PRs by
+    `login` with the head in this repo; everyone excludes forks' PRs from a
+    branch of the same name. Raises GitHubError."""
+    ours = await github_pr.list_prs(
+        github, slug=slug, head=branch, base=base, author=login, runner=runner
+    )
+    everyone = await github_pr.list_prs(
+        github, slug=slug, head=branch, base=base, runner=runner
+    )
+    # M4 Wave 3 review A (M3): a fork's PR from a branch with the same
+    # name (head repository owned by someone else) is not a PR of
+    # this branch and never blocks ours.
+    owner = slug.split("/", 1)[0].casefold()
+    everyone = [p for p in everyone if (p.head_owner or "").casefold() == owner]
+    # M4 final security review (M1): `--author` is a search, whose
+    # index lags; ours is also every PR of the plain list by our
+    # login, and only with the head in this repo (a PR we opened
+    # from a fork is not this branch's).
+    by_url = {p.url: p for p in ours if p.author == login}
+    by_url.update({p.url: p for p in everyone if p.author == login})
+    ours = [p for p in by_url.values() if (p.head_owner or "").casefold() == owner]
+    return ours, everyone
+
+
+# end Plan docs PR
 
 
 # --- recovery ----------------------------------------------------------------------
