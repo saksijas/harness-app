@@ -1,13 +1,19 @@
 # Switchboard M4G: GitHub Issues intake (design)
 
+> **Superseded, never built.** Follow-up 010 shipped as Phase 2b (PR #63) from its own
+> [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (migration 17). This
+> document is kept for the record of the M4G design; where it and Phase 2b differ, the
+> shipped code and the Phase 2b plan win.
+
 Status: design, written 2026-10-07 off `main` at `67fa3c9` (v1.0.0, M1–M5 merged); **not
 built**. Every product decision taken without the operator is listed in "Decisions made
 unattended — review" with its alternatives. The implementation plan is
 [`plans/2026-10-07-switchboard-m4g-github-issues-intake.md`](../plans/2026-10-07-switchboard-m4g-github-issues-intake.md).
 
 Inputs:
-- [follow-up 010](../followups/010-github-issues-intake.md) (this milestone);
-- [follow-up 011](../followups/011-symphony-lifecycle.md) (the Symphony lifecycle mapping:
+- follow-up 010 (this milestone; the file `followups/010-github-issues-intake.md` was removed when
+  010 shipped, see the [follow-ups README](../followups/README.md) and git history);
+- follow-up 011 (removed the same way; the Symphony lifecycle mapping:
   "GitHub Issues → 010", and its "Next" item 3: refresh running tasks with full snapshots);
 - the Planner run summary `r_7f189661946b` (task `t_ae1f149a58ea`). The run was told to stay
   read-only, so its text survives only as a recovered draft in commit `81060f8`, which is not

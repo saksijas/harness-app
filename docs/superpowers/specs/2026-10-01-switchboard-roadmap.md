@@ -737,7 +737,9 @@ operator. The final reviews and the fix round are recorded in the execution reco
 
 ### M4G — GitHub Issues intake
 
-Follow-up 010, after v1.0.0 (M1–M5 merged). Planned, **not built**. Design:
+Follow-up 010, after v1.0.0 (M1–M5 merged). **Superseded, never built:** 010 shipped as
+Phase 2b (PR #63) from the [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md)
+(migration 17); this section and its documents are kept for the record. Design:
 [2026-10-07-switchboard-m4g-github-issues-intake-design.md](2026-10-07-switchboard-m4g-github-issues-intake-design.md);
 plan: [2026-10-07-switchboard-m4g-github-issues-intake.md](../plans/2026-10-07-switchboard-m4g-github-issues-intake.md)
 (15 tasks, six waves). GitHub issues take the same path as Linear issues: a

@@ -1,5 +1,10 @@
 # Switchboard M4G (GitHub Issues Intake) Implementation Plan
 
+> **Superseded, never built.** Follow-up 010 shipped as Phase 2b (PR #63) from its own
+> [Phase 2b plan](../plans/2026-10-14-switchboard-p2b-github-issues.md) (migration 17). This
+> plan is kept for the record of the M4G design; where it and Phase 2b differ, the
+> shipped code and the Phase 2b plan win.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Tasks in the same wave run in parallel (one subagent each, separate worktrees off the M4G integration branch). Read "Dependency graph and waves" and "Shared files" before dispatching. Start each task as soon as its own dependencies are merged (ledger lesson 4). Brief each agent slim: the shared context, its own task section and the as-built notes, never the whole plan (ledger lessons 7 and 10).
 
 ## Estimate (written 2026-10-07, before any work; never edited afterwards)
