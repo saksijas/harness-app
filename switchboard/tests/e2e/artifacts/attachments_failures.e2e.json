@@ -1,0 +1,40 @@
+[
+  {
+    "good_still_staged": true,
+    "statuses": {
+      "already_sent": 422,
+      "unknown": 422
+    },
+    "step": "12 a send with one bad id writes and claims nothing",
+    "unchanged": true
+  },
+  {
+    "crashed_delete": {
+      "files_kept": true,
+      "row": false
+    },
+    "crashed_upload": {
+      "files_kept": true,
+      "row": false
+    },
+    "fresh_orphans_survive_a_sweep": true,
+    "interrupted": {
+      "left_nothing": true,
+      "outcome": "ClientDisconnect"
+    },
+    "races": {
+      "delete_then_send": [
+        204,
+        422
+      ],
+      "send_then_delete": 409
+    },
+    "step": "13 interrupted and crashed storage, then 14 the races"
+  },
+  {
+    "boot_sweep_removed": 2,
+    "orphans_left": [],
+    "step": "15 recovery: the boot sweep and the upload sweep remove every orphan",
+    "upload_sweep_removed": 1
+  }
+]

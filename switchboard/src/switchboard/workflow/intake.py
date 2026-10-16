@@ -130,6 +130,10 @@ class BriefMessage:
 
 # attachments Task 4
 ATTACHMENTS_REL = ".switchboard/attachments"
+# correction p3: the task body's `## Attachments` lines get this much of
+# BODY_BUDGET before the conversation is cut; files whose lines do not fit
+# (oldest first) are left out of the brief, and the body says how many.
+MANIFEST_BUDGET = 12_000
 
 
 @dataclass(frozen=True)
@@ -205,6 +209,8 @@ class Brief:
     external_label: str | None = None
     # attachments Task 4: the files of the kept operator messages.
     attachments: tuple[BriefAttachment, ...] = ()
+    # correction p3: older files left out because their lines did not fit.
+    attachments_omitted: int = 0
 
     def to_json(self) -> dict[str, Any]:
         """Spec §11.2; user text is data (JSON strings), never markup.
@@ -222,6 +228,7 @@ class Brief:
             "repo": self.repo,
             "captured_at": self.captured_at,
             "attachments": [a.to_json() for a in self.attachments],
+            "attachments_omitted": self.attachments_omitted,
         }
 
     def _linear_markdown(self) -> list[str]:
@@ -332,21 +339,38 @@ class Brief:
                 f" [attached: {a.name} → {a.rel_path}]" for a in attached.get(m.id, [])
             )
             parts += [f"**{who}** ({m.channel}, {_clock(m.at)}): {m.text}{files}", ""]
-        if self.attachments:
-            parts += [
-                "## Attachments",
+        # correction p3: the file list is never cut; the conversation is, to
+        # leave it room (its lines fit MANIFEST_BUDGET, _attachments_of).
+        manifest = ""
+        if self.attachments or self.attachments_omitted:
+            notes = [
+                f"_{self.attachments_omitted} older attachments did not fit in this"
+                " delivery and were left out._",
                 "",
-                "The operator's files, copied into your checkout (never commit them"
-                " unless the plan says to add one to the repository):",
-                "",
-                *(a.line() for a in self.attachments),
-                "",
-            ]
+            ] if self.attachments_omitted else []  # fmt: skip
+            manifest = "\n".join(
+                [
+                    "",
+                    "## Attachments",
+                    "",
+                    "The operator's files, copied into your checkout (never commit"
+                    " them unless the plan says to add one to the repository):",
+                    "",
+                    *(a.line() for a in self.attachments),
+                    "",
+                    *notes,
+                ]
+            ).rstrip() + "\n"
         # end attachments Task 4
         text = "\n".join(parts).rstrip() + "\n"
-        if len(text) > BODY_BUDGET:
-            text = text[: BODY_BUDGET - len(CUT)] + CUT
-        return text
+        if not manifest:  # unchanged for a brief without attachments
+            if len(text) > BODY_BUDGET:
+                text = text[: BODY_BUDGET - len(CUT)] + CUT
+            return text
+        room = BODY_BUDGET - len(manifest) - 1  # the newline after CUT
+        if len(text) > room + 1:
+            text = text[: room - len(CUT)] + CUT + "\n"
+        return text + manifest
 
 
 def _bounded(messages: list[BriefMessage]) -> tuple[BriefMessage, ...]:
@@ -462,6 +486,7 @@ class ConversationSource:
                 if _after(m.created_at, since)
             ]
         transcript = _bounded([_of(m) for m in msgs])
+        files, omitted = _attachments_of(core, transcript)  # correction p3
         return Brief(
             source="conversation",
             external_ref=None,
@@ -470,7 +495,8 @@ class ConversationSource:
             transcript=transcript,
             repo=repo,
             captured_at=iso(now),
-            attachments=_attachments_of(core, transcript),  # attachments Task 4
+            attachments=files,  # attachments Task 4
+            attachments_omitted=omitted,  # correction p3
         )
 
     async def on_delivered(self, task: Task, receipt: dict) -> None:
@@ -480,11 +506,13 @@ class ConversationSource:
 # attachments Task 4
 def _attachments_of(
     core: Core, transcript: tuple[BriefMessage, ...]
-) -> tuple[BriefAttachment, ...]:
-    """The files of the operator's messages the transcript kept, in order."""
+) -> tuple[tuple[BriefAttachment, ...], int]:
+    """The files of the operator's messages the transcript kept, in order,
+    newest kept while their task-body lines fit MANIFEST_BUDGET (correction
+    p3); and how many older ones were left out."""
     ids = [m.id for m in transcript if m.direction == "user_to_orch" and m.id]
     files = core.attachments_for(ids)
-    return tuple(
+    every = [
         BriefAttachment(
             id=a.id,
             message_id=a.message_id or m_id,
@@ -496,7 +524,12 @@ def _attachments_of(
         )
         for m_id in ids
         for a in files.get(m_id, [])
-    )
+    ]
+    used, start = 0, len(every)
+    while start > 0 and used + len(every[start - 1].line()) + 1 <= MANIFEST_BUDGET:
+        start -= 1
+        used += len(every[start].line()) + 1
+    return tuple(every[start:]), start
 
 
 # end attachments Task 4

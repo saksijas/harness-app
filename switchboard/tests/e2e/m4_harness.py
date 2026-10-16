@@ -319,7 +319,10 @@ class ScriptedBrain:
                     "title": request[:80],
                     "repo": "app",
                     "request": request,
-                    "from_message_id": m[1] if m else None,
+                    # attachments correction p3: a scenario may start the
+                    # brief at an earlier message (brain_script["deliver_from"]).
+                    "from_message_id": self.w.brain_script.get("deliver_from")
+                    or (m[1] if m else None),
                     "start": True,
                 },
             )

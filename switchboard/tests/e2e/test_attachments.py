@@ -37,6 +37,7 @@ aliased, content hashes as 12-character prefixes):
 11. 25 hours on, the next upload sweeps the staged files never sent.
 """
 
+import contextlib
 import hashlib
 import io
 import json
@@ -441,4 +442,347 @@ def _deliveries(w: World) -> list[str]:
             r["id"]
             for r in w.core.conn.execute("SELECT id FROM workflows ORDER BY rowid")
         ]
+    )
+
+
+# --- correction cycle 1 ----------------------------------------------------------
+#
+# Ways it can fail, written before the fixes (packets p2, p3, p4):
+# 10. (p2) a long multibyte name is stored but its `<id>-<name>` workspace copy
+#     (or its temporary file) passes the 255-byte component limit, so the
+#     agents never get the file;
+# 11. (p3) a near-limit conversation with files on several messages pushes
+#     the `## Attachments` lines past the task body's cut: the brief keeps a
+#     file the body does not name;
+# 12. (p4) a send naming one good and one bad id claims the good one (or
+#     records the message) before it is refused;
+# 13. (p4) an upload interrupted mid-body, a crash between the final rename
+#     and the row, or a crash between a staged delete and its files leaves
+#     files that nothing ever removes;
+# 14. (p4) a send and a delete of the same staged file both win.
+
+CJK = "文" * 80 + ".txt"  # 244 UTF-8 bytes: a valid Linux file name
+EMOJI = "\U0001f600" * 120 + ".txt"  # past any filesystem's limit
+FILLER = "The operator explains the change in detail. "
+
+
+def send(w: World, text: str, ids: list[str]) -> str:
+    """POST /api/chat and wait for its wake; the message id."""
+    before = len(w.brain_prompts)
+    r = w.api("POST", "/api/chat", json={"text": text, "attachment_ids": ids})
+    assert r.status_code == 202, r.text
+    w.wait(lambda: len(w.brain_prompts) > before, "the wake")
+    return w.call(
+        lambda: w.core.conn.execute(
+            "SELECT id FROM messages WHERE direction = 'user_to_orch'"
+            " ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()["id"]
+    )
+
+
+def test_attachments_limits(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        _limits(w, Agents(w))
+    finally:
+        w.stop()
+    w.write_artifact("attachments_limits")
+
+
+def _limits(w: World, a: Agents) -> None:
+    from switchboard.workflow import intake
+
+    root = w.config.settings.attachments_dir
+
+    # 10. long Unicode names: stored, shortened to fit with the `<id>-` prefix.
+    names = {}
+    uni = []
+    for raw in (CJK, EMOJI):
+        r = upload(w, raw, raw.encode() + b"\n", "text/plain")
+        assert r.status_code == 201, r.text
+        got = r.json()
+        uni.append(got)
+        component = f"{got['id']}-{got['name']}".encode()
+        assert len(got["name"].encode()) <= attachments.NAME_BYTES
+        assert len(component) <= 255
+        assert (root / got["id"] / got["name"]).read_bytes() == raw.encode() + b"\n"
+        names[raw[:3]] = {
+            "name": got["name"],
+            "bytes": len(got["name"].encode()),
+            "workspace_component_bytes": len(component),
+        }
+    assert names[CJK[:3]]["name"].endswith(".txt") and names[EMOJI[:3]]["name"]
+    w.record("10 long Unicode names fit the store and the workspace", names=names)
+
+    # 11. a near-limit conversation: 7 messages of ~4,200 characters with ten
+    # long-named files each, then the delivery request with the two above.
+    first = None
+    sent: list[dict] = []
+    for i in range(7):
+        ids = []
+        for j in range(10):
+            name = f"context-{i}-{j}-" + "x" * 100 + ".txt"
+            r = upload(w, name, f"file {i} {j}\n".encode(), "text/plain")
+            assert r.status_code == 201, r.text
+            ids.append(r.json()["id"])
+            sent.append(r.json())
+        text = f"Message {i}. " + FILLER * 93
+        mid = send(w, text, ids)
+        first = first or mid
+    w.brain_script["deliver_from"] = first
+    send(w, "deliver: document the context files in app", [u["id"] for u in uni])
+    w.wait(
+        lambda: [c for c in w.brain_calls if c["tool"] == "create_delivery"],
+        "the create_delivery call",
+    )
+    brief = w.brief()
+    kept = brief["attachments"]
+    tid = w.workflow()["task_id"]
+    body = w.call(w.core.get_task, tid).body
+    assert len(body) <= intake.BODY_BUDGET
+    assert "(cut: the rest is in the stored brief)" in body  # the prose was cut
+    missing = [x["id"] for x in kept if f"{x['id']}-{x['name']}" not in body]
+    assert missing == []
+    assert len(kept) + brief["attachments_omitted"] == len(sent) + len(uni)
+    assert brief["attachments_omitted"] > 0  # the oldest files did not fit
+    assert {u["id"] for u in uni} <= {x["id"] for x in kept}
+    w.record(
+        "11 every kept file is named in the cut task body",
+        transcript=len(brief["transcript"]),
+        kept=len(kept),
+        omitted=brief["attachments_omitted"],
+        body_within_budget=len(body) <= intake.BODY_BUDGET,
+        manifest_tail=body.splitlines()[-3:],
+    )
+
+    # 10, 11: the copies, with matching hashes, in every agent workspace.
+    want = {f"{x['id']}-{x['name']}": x["sha256"][:12] for x in kept}
+
+    def check(ws: Path) -> dict:
+        got = dict(ws_copies(ws))
+        assert got == want, sorted(set(want) ^ set(got))
+        return {n: got[f"{u['id']}-{n}"] for u in uni for n in [u["name"]]}
+
+    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
+    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
+    copies = {"plan": check(a.workspace(prun))}
+    a.plan(prun, criteria=["The context files are documented"])
+    a.finish(prun)
+    gate = w.wait(w.question, "the plan gate")
+    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
+    build = w.wait(lambda: w.step("build", "running"), "the build run")
+    brun = w.wait(lambda: w.run_of(build), "the build run row")
+    copies["build"] = check(a.workspace(brun))
+    a.build(brun, files={"docs/context.md": "# Context\n"}, message="docs: context")
+    a.finish(brun)
+    review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
+    rrun = w.wait(lambda: w.run_of(review), "the review run row")
+    copies["review"] = check(a.workspace(rrun))
+    assert _skipped(w) == []
+    w.record(
+        "12 plan, build and review hold every kept file",
+        unicode_copies=copies,
+        files_per_workspace=len(want),
+        skipped=0,
+    )
+
+
+def test_attachments_failures(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        _failures(w, monkeypatch)
+    finally:
+        w.stop()
+    w.write_artifact("attachments_failures")
+
+
+def _count(w: World, sql: str) -> int:
+    return w.call(lambda: w.core.conn.execute(sql).fetchone()[0])
+
+
+@contextlib.contextmanager
+def crash(target: object, name: str, stand_in: object):
+    """`target.name` is `stand_in` inside the block (a crash at that point:
+    the code after it never ran), restored after."""
+    real = getattr(target, name)
+    setattr(target, name, stand_in)
+    try:
+        yield
+    finally:
+        setattr(target, name, real)
+
+
+def _no_cleanup(*_a: object) -> None:
+    return None
+
+
+def _died(*_a: object, **_k: object) -> None:
+    raise RuntimeError("the daemon died here")
+
+
+def _failures(w: World, monkeypatch) -> None:
+    import os
+
+    import pytest
+
+    root = w.config.settings.attachments_dir
+
+    def new(name: str) -> str:
+        r = upload(w, name, name.encode(), "text/plain")
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    def owner(att_id: str) -> str | None:
+        return w.call(lambda: w.core.get_attachment(att_id).message_id)
+
+    def writes() -> dict:
+        return {
+            "messages": _count(w, "SELECT COUNT(*) FROM messages"),
+            "recorded": _count(
+                w, "SELECT COUNT(*) FROM events WHERE kind = 'message.recorded'"
+            ),
+            "claimed": _count(
+                w, "SELECT COUNT(*) FROM attachments WHERE message_id IS NOT NULL"
+            ),
+        }
+
+    def dirs() -> set[str]:
+        return {p.name for p in root.iterdir()} if root.exists() else set()
+
+    def aged(att_id: str) -> None:
+        # The daemon's clock is the test's: a crash leaves its files with the
+        # mtime of that moment.
+        at = w.clock.now.timestamp()
+        os.utime(root / att_id, (at, at))
+
+    # 12. mixed-validity sends: refused with nothing written or claimed.
+    good = new("good.txt")
+    sent_id = new("sent.txt")
+    send(w, "first", [sent_id])
+    before = writes()
+    mixed = {
+        "unknown": w.api(
+            "POST", "/api/chat",
+            json={"text": "x", "attachment_ids": [good, "a_000000000000"]},
+        ).status_code,
+        "already_sent": w.api(
+            "POST", "/api/chat", json={"text": "x", "attachment_ids": [good, sent_id]}
+        ).status_code,
+    }  # fmt: skip
+    assert mixed == {"unknown": 422, "already_sent": 422}
+    assert writes() == before
+    assert owner(good) is None and owner(sent_id) is not None
+    w.record(
+        "12 a send with one bad id writes and claims nothing",
+        statuses=mixed,
+        unchanged=writes() == before,
+        good_still_staged=owner(good) is None,
+    )
+
+    # 13a. an upload interrupted mid-body leaves no file and no row.
+    dirs_before, rows_before = dirs(), rows(w)
+
+    async def interrupted() -> str:
+        parts = iter(
+            [{"type": "http.request", "body": b"x" * 4096, "more_body": True}]
+        )
+
+        async def receive() -> dict:
+            return next(parts, {"type": "http.disconnect"})
+
+        async def respond(message: dict) -> None:
+            return None
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": "POST", "scheme": "http", "path": "/api/attachments",
+            "raw_path": b"/api/attachments", "query_string": b"name=cut.bin",
+            "root_path": "", "client": ("testclient", 50000),
+            "server": ("testserver", 80), "state": {},
+            "headers": [
+                (b"host", b"testserver"),
+                (b"tailscale-user-login", b"me@example.com"),
+                (b"content-type", b"application/octet-stream"),
+            ],
+        }  # fmt: skip
+        try:
+            await w.app(scope, receive, respond)
+        except Exception as exc:  # the disconnect reaches the server's handler
+            return type(exc).__name__
+        return "answered"
+
+    outcome = w.call(interrupted)
+    assert dirs() == dirs_before and rows(w) == rows_before
+
+    # 13b. the daemon dies after the final rename, before the row is written.
+    with (
+        crash(attachments, "discard", _no_cleanup),  # no cleanup ran either
+        crash(w.core, "stage_attachment", _died),
+        pytest.raises(RuntimeError),
+    ):
+        upload(w, "renamed.txt", b"renamed\n", "text/plain")
+    [crashed_upload] = dirs() - dirs_before
+    assert (root / crashed_upload / "renamed.txt").exists()
+    assert crashed_upload not in {r["id"] for r in rows(w)}
+    aged(crashed_upload)
+
+    # 13c. the daemon dies after a staged delete commits, before its files go.
+    gone = new("deleted.txt")
+    with crash(attachments, "discard", _no_cleanup):
+        assert w.api("DELETE", f"/api/attachments/{gone}").status_code == 204
+    assert gone in dirs() and gone not in {r["id"] for r in rows(w)}
+    aged(gone)
+
+    # 14. competing mutations: whichever lands first wins, the other refuses.
+    first_send = new("send-first.txt")
+    send(w, "send wins", [first_send])
+    lost_delete = w.api("DELETE", f"/api/attachments/{first_send}").status_code
+    first_delete = new("delete-first.txt")
+    won_delete = w.api("DELETE", f"/api/attachments/{first_delete}").status_code
+    msgs = writes()["messages"]
+    lost_send = w.api(
+        "POST", "/api/chat", json={"text": "late", "attachment_ids": [first_delete]}
+    ).status_code
+    assert (lost_delete, won_delete, lost_send) == (409, 204, 422)
+    assert owner(first_send) is not None and (root / first_send).exists()
+    assert first_delete not in dirs() and writes()["messages"] == msgs
+    # A fresh orphan survives an upload's sweep: an upload may be under way.
+    assert {crashed_upload, gone} <= dirs()
+    w.record(
+        "13 interrupted and crashed storage, then 14 the races",
+        interrupted={"outcome": outcome, "left_nothing": True},
+        crashed_upload={"files_kept": True, "row": False},
+        crashed_delete={"files_kept": True, "row": False},
+        races={
+            "send_then_delete": lost_delete,
+            "delete_then_send": [won_delete, lost_send],
+        },
+        fresh_orphans_survive_a_sweep=True,
+    )
+
+    # 13 recovery: a day on, the restarted daemon's sweep removes both.
+    w.clock.advance(timedelta(hours=25))
+    w.restart()
+    root = w.config.settings.attachments_dir
+    w.wait(
+        lambda: not ({crashed_upload, gone} & dirs()), "the boot sweep of orphans"
+    )
+    # And the upload-time sweep removes one left after a later crash.
+    late = new("late-crash.txt")
+    with crash(attachments, "discard", _no_cleanup):
+        assert w.api("DELETE", f"/api/attachments/{late}").status_code == 204
+    aged(late)
+    w.clock.advance(timedelta(hours=25))
+    survivor = new("after.txt")
+    assert late not in dirs()
+    known = {r["id"] for r in rows(w)}
+    assert dirs() <= known  # no orphan survives
+    assert {sent_id, first_send, survivor} <= known
+    w.record(
+        "15 recovery: the boot sweep and the upload sweep remove every orphan",
+        boot_sweep_removed=2,
+        upload_sweep_removed=1,
+        orphans_left=sorted(dirs() - known),
     )

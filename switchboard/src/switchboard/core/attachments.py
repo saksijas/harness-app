@@ -29,7 +29,6 @@ import os
 import re
 import shutil
 import stat
-import time
 import unicodedata
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -47,6 +46,9 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_PER_MESSAGE = 10
 STAGED_TTL = timedelta(hours=24)
 NAME_LIMIT = 120
+# A name's UTF-8 bytes: a filesystem component is at most 255 bytes, and the
+# workspace copy adds the 15-byte `<id>-` prefix (correction p2).
+NAME_BYTES = 200
 SNIFF_BYTES = 64 * 1024
 OCTET = "application/octet-stream"
 # The only types ever served inline (web/attachments_api.py).
@@ -95,10 +97,16 @@ class Stored:
     sha256: str
 
 
+def _cut(text: str, size: int) -> str:
+    """The longest start of `text` of at most `size` UTF-8 bytes (never half
+    a character)."""
+    return text.encode()[:size].decode("utf-8", "ignore")
+
+
 def safe_name(raw: str) -> str:
     """The basename of `raw` without control or format characters, path
-    separators (`/ \\ :`) or leading dots, at most NAME_LIMIT characters
-    (the extension kept); `file` when nothing is left."""
+    separators (`/ \\ :`) or leading dots, at most NAME_LIMIT characters and
+    NAME_BYTES UTF-8 bytes (the extension kept); `file` when nothing is left."""
     base = re.split(r"[/\\:]", raw)[-1]
     base = "".join(c for c in base if not unicodedata.category(c).startswith("C"))
     base = base.strip().lstrip(".").strip()
@@ -108,6 +116,12 @@ def safe_name(raw: str) -> str:
             base = stem[: NAME_LIMIT - len(ext) - 1].rstrip() + "." + ext
         else:
             base = base[:NAME_LIMIT]
+    if len(base.encode()) > NAME_BYTES:
+        stem, dot, ext = base.rpartition(".")
+        if dot and stem and 0 < len(ext.encode()) <= 20:
+            base = _cut(stem, NAME_BYTES - len(ext.encode()) - 1).rstrip() + "." + ext
+        else:
+            base = _cut(base, NAME_BYTES)
     return base or "file"
 
 
@@ -325,7 +339,8 @@ def copy_into(workspace: Path, file_name: str, data: bytes, sha256: str) -> bool
         d = fds[-1]
         if _same_file(d, file_name, sha256):
             return False
-        part_name = f".{file_name}.part"
+        # Short whatever the name (correction p2): `<id>-<name>` alone must fit.
+        part_name = f".{sha256[:16]}.part"
         with contextlib.suppress(FileNotFoundError):
             os.unlink(part_name, dir_fd=d)
         fd = os.open(part_name, _NEW_FILE, 0o644, dir_fd=d)
@@ -345,8 +360,9 @@ def copy_into(workspace: Path, file_name: str, data: bytes, sha256: str) -> bool
 
 
 def _orphans(root: Path, known: set[str], older_than: float) -> list[str]:
-    """Attachment dirs with no row (a crash mid-upload) last touched before
-    `older_than` (wall-clock seconds, like their mtimes)."""
+    """Attachment dirs with no row (a crash mid-upload, or after a staged
+    row's delete committed) last touched before `older_than` (epoch seconds,
+    like their mtimes)."""
     try:
         entries = list(os.scandir(root))
     except FileNotFoundError:
@@ -367,7 +383,9 @@ async def sweep_staged(core: "Core", root: Path, now: datetime) -> list[str]:
     ids removed."""
     gone = core.drop_staged_before(iso(now - STAGED_TTL))
     known = core.attachment_ids()
-    older = time.time() - STAGED_TTL.total_seconds()
+    # Core's clock for the files too (the wall clock in production): one
+    # clock decides what is a day old.
+    older = (now - STAGED_TTL).timestamp()
     orphans = await asyncio.to_thread(_orphans, root, known, older)
     for att_id in [*gone, *orphans]:
         await asyncio.to_thread(discard, root, att_id)
