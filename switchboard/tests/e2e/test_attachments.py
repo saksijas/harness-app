@@ -661,7 +661,7 @@ def _failures(w: World, monkeypatch) -> None:
     good = new("good.txt")
     sent_id = new("sent.txt")
     send(w, "first", [sent_id])
-    before = writes()
+    before, sent_owner = writes(), owner(sent_id)
     mixed = {
         "unknown": w.api(
             "POST", "/api/chat",
@@ -673,12 +673,13 @@ def _failures(w: World, monkeypatch) -> None:
     }  # fmt: skip
     assert mixed == {"unknown": 422, "already_sent": 422}
     assert writes() == before
-    assert owner(good) is None and owner(sent_id) is not None
+    assert owner(good) is None and owner(sent_id) == sent_owner is not None
     w.record(
         "12 a send with one bad id writes and claims nothing",
         statuses=mixed,
         unchanged=writes() == before,
         good_still_staged=owner(good) is None,
+        sent_owner_unchanged=owner(sent_id) == sent_owner,
     )
 
     # 13a. an upload interrupted mid-body leaves no file and no row.

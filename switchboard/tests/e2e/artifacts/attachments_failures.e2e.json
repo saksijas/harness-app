@@ -1,6 +1,7 @@
 [
   {
     "good_still_staged": true,
+    "sent_owner_unchanged": true,
     "statuses": {
       "already_sent": 422,
       "unknown": 422

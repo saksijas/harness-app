@@ -53,7 +53,13 @@ async function checkPage(page: Page, name: string) {
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(sideways, `${name}: page scrolls sideways`).toBe(false);
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
+  // wait for finite animations only: the typing dots after a send loop
+  // forever (the scripted brain answers no attachment message)
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => (a.playState !== "running" && !a.pending) || a.effect?.getTiming().iterations === Infinity),
+  );
   const { violations } = await new AxeBuilder({ page }).analyze();
   const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(
@@ -172,12 +178,14 @@ test("Chat attachments: paperclip, paste, drop, remove, image-only send, limits"
   // the upload lands, the late staged id is deleted and never sent.
   let releaseRaced: () => void = () => {};
   const heldRaced = new Promise<void>((resolve) => (releaseRaced = resolve));
-  let racedAnswered = false;
+  let racedId = "";
   const isRaced = (url: URL) => url.pathname === "/api/attachments" && url.searchParams.get("name") === "raced.txt";
   await page.route(isRaced, async (route) => {
     await heldRaced;
-    await route.continue();
-    racedAnswered = true;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: body });
+    racedId = body.id;
   });
   const deletesBefore = deletes.length;
   await choose(page, [{ name: "raced.txt", mimeType: "text/plain", buffer: Buffer.from("raced\n") }]);
@@ -186,16 +194,20 @@ test("Chat attachments: paperclip, paste, drop, remove, image-only send, limits"
   await expect(page.locator(".composer-chips li")).toHaveCount(3);
   const deletesWhileHeld = deletes.length - deletesBefore; // nothing to delete yet
   releaseRaced();
-  await expect.poll(() => racedAnswered).toBe(true);
+  await expect.poll(() => racedId).toMatch(/^a_[0-9a-f]+$/);
   await expect.poll(() => deletes.length - deletesBefore).toBe(1);
   await expect
     .poll(async () => (await serverState(request)).rows.map((r) => r[0]))
     .not.toContain("raced.txt");
+  const afterRaced = await serverState(request);
   steps.push({
     step: "2b a chip removed mid-upload: its late id is deleted",
     deletes_while_held: deletesWhileHeld,
     deletes_after_release: deletes.length - deletesBefore,
+    deleted_the_late_id: deletes.slice(deletesBefore).includes(`/api/attachments/${racedId}`),
+    late_id_answers: (await request.get(`/api/attachments/${racedId}`)).status(),
     chips: (await chips(page)).map(([n, m, s, t]) => [stable(n), m, s, t]),
+    server: afterRaced.rows.map(([n, k, s, sent]) => [stable(n), k, s, sent]),
   });
 
   // 5. Send with no text: the thread shows the thumbnail and download chips.
