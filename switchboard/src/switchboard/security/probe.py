@@ -60,6 +60,7 @@ from switchboard.runtimes.egress import EgressPlan, RunEgress
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.security import published  # M4S final fix A
 from switchboard.security.rule_of_two import (
+    LAPTOP_ACCEPTED,  # local binding
     Legs,
     RunFacts,
     SecretSurface,
@@ -558,6 +559,16 @@ def _yolo(world: "_RoleWorld", role: str, runtime: str, alias: str) -> bool:
 # end yolo mode
 
 
+# Local binding: the laptop accepts allowLocalBinding only when the
+# operator's own config turned it on (sandbox.allow_local_binding).
+def laptop_accepted(config: Config) -> frozenset[str]:
+    on = config.settings.sandbox.allow_local_binding
+    return LAPTOP_ACCEPTED if on else frozenset()
+
+
+# end local binding
+
+
 def _pinned(spec: RunSpec | None) -> frozenset[str]:
     if spec is None or not spec.allow_mcp or spec.mcp_pins is None:
         return frozenset()
@@ -616,6 +627,7 @@ async def _probe_role(
                 environ=environ,
                 secrets=secrets,
                 yolo=_yolo(world, role, runtime, alias),  # yolo mode
+                accepted=laptop_accepted(world.config),  # local binding
             )
         else:
             conn = world.codex.conns[run.id]
@@ -975,6 +987,7 @@ async def _probe_orchestrator(
         capability="read_only",
         environ=environ,
         secrets=secrets,
+        accepted=laptop_accepted(config),  # local binding
     )
     base = os.environ if environ is None else environ
     cap = Captured(

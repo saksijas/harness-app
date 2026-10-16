@@ -823,7 +823,9 @@ async def test_tracker_tokens_never_reach_a_worker(
 # risk reads as a violation); (2) a server with it passes (the namespace
 # design must not lose the check); (3) the laptop acceptance swallows any
 # other sandbox widening.
-async def test_local_binding_is_accepted_on_a_laptop_only(tmp_path) -> None:
+async def test_local_binding_is_accepted_on_a_laptop_only(
+    tmp_path, monkeypatch
+) -> None:
     laptop = make_config(tmp_path / "l")
     laptop.settings.sandbox.allow_local_binding = True
     v = await one(laptop, tmp_path / "l", "builder")
@@ -835,12 +837,25 @@ async def test_local_binding_is_accepted_on_a_laptop_only(tmp_path) -> None:
     v = await one(server, tmp_path / "s", "builder")
     assert "sandbox:network.allowLocalBinding" in v.legs.external
     assert v.violates()
+    # Without the operator's switch, a laptop run that has it anyway is C.
+    plain = make_config(tmp_path / "p")
+    real = sandbox_mod.sandbox_settings
+
+    def forced(*a: Any, **kw: Any):
+        out = real(*a, **kw)
+        return {**out, "network": {**out["network"], "allowLocalBinding": True}}
+
+    monkeypatch.setattr(sandbox_mod, "sandbox_settings", forced)
+    v = await one(plain, tmp_path / "p", "builder")
+    assert "sandbox:network.allowLocalBinding" in v.legs.external
+    monkeypatch.undo()
     # Another widening on the laptop is still C.
     from switchboard.security.rule_of_two import external_of
 
     facts = replace(
         v.facts,
         egress_mode="laptop",
+        accepted_widenings=frozenset({"sandbox:network.allowLocalBinding"}),
         widenings=(
             "sandbox:network.allowLocalBinding",
             "sandbox:network.allowUnixSockets",
