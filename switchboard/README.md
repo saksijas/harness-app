@@ -145,6 +145,26 @@ you created beats the Codex Reviewer). Capability is the stricter of the two: `p
 persona now runs as the Builder (Claude); a pre-M3b Codex task keeps running with no
 persona unless a Codex `build` (or `qa`) persona exists.
 
+**Plan mode: Plan ready and Open docs PR.** A manual `plan` task's Planner is read-only,
+so its design and plan go in `.switchboard/plan.md` (its instructions say so, and that a
+skill's "write the spec to docs and commit" step means that file). When the run goes idle
+with a readable plan (no symlink, at most 1 MiB), Home and the Inbox read **Plan ready**
+with the task's title and open the task; with Telegram set up, one notice goes there per
+new plan content (keyed by its sha256, so a re-idle without changes stays quiet). The task
+page (and the run page's Result) shows the plan as plain text, read live through
+`GET /api/tasks/{id}/plan/live`. **Open docs PR** on the task page (it asks first) has
+Core, never the agent, commit the plan to `<plan_docs_dir>/<YYYY-MM-DD>-<slug>.md` (the
+slug from the plan's first `#` heading, else the task title) on `sb/<task>-plan` off the
+default branch, push it and open a draft PR titled with the heading
+(`POST /api/tasks/{id}/plan/docs-pr`). It reuses the publish step's parts: the
+secret-class scan over the file, title and body (a finding refuses, nothing pushed), the
+explicit-refspec push with no force, and the same listing that keeps one PR per branch. A
+second click adds a commit to the same branch and PR; an unchanged plan pushes nothing.
+The PR shows as a row on the task page. A repo without `github:`, or a task without a
+plan, is refused in plain words. `plan_docs_dir` in `repos.yaml` is optional (a relative
+path inside the repo, no `..`); the default is `docs/superpowers/specs` when the default
+branch has that folder, else `docs/plans`.
+
 **Role capabilities** are enforced in code, not by prompt text:
 
 - `build`: the M2 policy (edits in the worktree and `auto_allow_commands` are

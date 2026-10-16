@@ -1,0 +1,124 @@
+[
+  {
+    "accepted": "docs/specs",
+    "refused": {
+      "": "refused",
+      "../outside": "refused",
+      ".git/hooks": "refused",
+      "/etc/specs": "refused",
+      "docs/../../x": "refused"
+    },
+    "step": "10a plan_docs_dir validated"
+  },
+  {
+    "plan_docs_line": true,
+    "step": "1 the planner is told"
+  },
+  {
+    "no_plan": {
+      "detail": "Plan the export feature",
+      "href": "/runs/r1",
+      "kind": "finished",
+      "primary": "Review",
+      "section": "ready",
+      "title": "Planner finished its turn"
+    },
+    "plan": {
+      "detail": "Plan the export feature",
+      "href": "/tasks/t1",
+      "kind": "finished",
+      "primary": "Open",
+      "section": "ready",
+      "title": "Plan ready"
+    },
+    "step": "2 Plan ready on Home and in the Inbox"
+  },
+  {
+    "notices": [
+      "Plan ready: Plan the export feature. Open the task to read it. https://box.ts.net/app/tasks/t1",
+      "Plan ready: Plan the export feature. Open the task to read it. https://box.ts.net/app/tasks/t1"
+    ],
+    "step": "3 one Telegram notice per plan sha256"
+  },
+  {
+    "bytes": 92,
+    "step": "4 live plan served as a JSON string",
+    "text": "# Export to CSV\n\nStep 1: add the route.\n<script>alert(1)</script>\n\nStep 2: stream the rows.\n",
+    "unknown_task": 404
+  },
+  {
+    "body": "Design doc from a Switchboard plan task.\n\n- Task: `t1`\n- File: `docs/plans/2026-10-05-export-to-csv.md`\n\nThe task's Planner wrote the plan (read-only); Switchboard committed it and opened this draft. Review it like any other change.\n",
+    "commits_on_branch": 1,
+    "pr": {
+      "base": "main",
+      "head": "sb/t1-plan",
+      "isDraft": true,
+      "number": 1,
+      "title": "Export to CSV"
+    },
+    "receipt": {
+      "branch": "sb/t1-plan",
+      "committed": true,
+      "draft": true,
+      "number": 1,
+      "path": "docs/plans/2026-10-05-export-to-csv.md",
+      "title": "Export to CSV",
+      "url": "https://github.com/octo/app/pull/1"
+    },
+    "step": "5 docs PR opened by Core",
+    "task_docs_pr": {
+      "branch": "sb/t1-plan",
+      "committed": true,
+      "draft": true,
+      "number": 1,
+      "path": "docs/plans/2026-10-05-export-to-csv.md",
+      "title": "Export to CSV",
+      "url": "https://github.com/octo/app/pull/1"
+    },
+    "worktree_untouched": true
+  },
+  {
+    "commits_on_branch": 2,
+    "prs": 1,
+    "second": {
+      "branch": "sb/t1-plan",
+      "committed": true,
+      "draft": true,
+      "number": 1,
+      "path": "docs/plans/2026-10-05-export-to-csv.md",
+      "title": "Export to CSV",
+      "url": "https://github.com/octo/app/pull/1"
+    },
+    "step": "6 repeat clicks update the same PR",
+    "unchanged": {
+      "branch": "sb/t1-plan",
+      "committed": false,
+      "draft": true,
+      "number": 1,
+      "path": "docs/plans/2026-10-05-export-to-csv.md",
+      "title": "Export to CSV",
+      "url": "https://github.com/octo/app/pull/1"
+    }
+  },
+  {
+    "detail": "The pre-PR scan found a possible secret or data leak: 1 finding: docs/plans/2026-10-05-leaky.md:3: JSON web token. Nothing was pushed; remove it from .switchboard/plan.md and try again.",
+    "status": 409,
+    "step": "7 a secret is refused"
+  },
+  {
+    "docs_pr": 409,
+    "item": "Planner finished its turn",
+    "live": 404,
+    "step": "8 a symlinked plan is refused"
+  },
+  {
+    "no_github": "Repo nogh has no github: in repos.yaml, so there is nowhere to open a docs PR. Add github: owner/name and try again.",
+    "no_plan": "There is no plan to publish: the task's worktree has no readable .switchboard/plan.md.",
+    "step": "9 plain refusals"
+  },
+  {
+    "path": "docs/superpowers/specs/2026-10-05-plan-the-import-feature.md",
+    "prs": 2,
+    "step": "10b superpowers specs folder by default"
+  }
+]

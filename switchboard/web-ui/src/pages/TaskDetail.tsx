@@ -11,6 +11,7 @@ import { StatusPill } from "../components/StatusPill"; // P2e Task 3
 import { GitHubIssueBadge } from "../components/GitHubIssueBadge"; // P2b Task 10
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
+import { LivePlan } from "../components/LivePlan"; // Plan docs PR
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 import { useConfirm } from "../components/ConfirmDialog";
@@ -429,6 +430,7 @@ function ManualStage({ task, stage }: { task: Task; stage: Stage }) {
             </li>
           ))}
         </ul>
+        <LivePlan task={task} /> {/* Plan docs PR */}
         <SavedPlan taskId={task.id} /> {/* keep-plans */}
       </StageCard>
     </div>

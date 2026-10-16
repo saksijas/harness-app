@@ -148,3 +148,8 @@ export type GitHubIssueOp = Schemas["GitHubIssueOpOut"];
 // P5a Task 8: the Improve page (sb/web/improve_api.py)
 export type Idea = Schemas["FindingOut"];
 // end P5a Task 8
+
+// Plan docs PR (sb/web/plans_api.py)
+export type LivePlan = Schemas["LivePlanOut"];
+export type DocsPr = Schemas["DocsPrOut"];
+// end Plan docs PR

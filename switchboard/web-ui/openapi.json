@@ -1658,6 +1658,50 @@
         "title": "DigestOut",
         "type": "object"
       },
+      "DocsPrOut": {
+        "description": "The docs PR Core opened from a plan-mode task's plan.",
+        "properties": {
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "committed": {
+            "title": "Committed",
+            "type": "boolean"
+          },
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url",
+          "draft",
+          "branch",
+          "path",
+          "title",
+          "committed"
+        ],
+        "title": "DocsPrOut",
+        "type": "object"
+      },
       "DroppedPluginOut": {
         "properties": {
           "name": {
@@ -4265,6 +4309,29 @@
           "fix"
         ],
         "title": "LinearStatusOut",
+        "type": "object"
+      },
+      "LivePlanOut": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "sha256",
+          "bytes"
+        ],
+        "title": "LivePlanOut",
         "type": "object"
       },
       "MeOut": {
@@ -8457,6 +8524,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DeliveryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "docs_pr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocsPrOut"
               },
               {
                 "type": "null"
@@ -14754,6 +14831,116 @@
           }
         },
         "summary": "Task Helpers"
+      }
+    },
+    "/api/tasks/{task_id}/plan/docs-pr": {
+      "post": {
+        "operationId": "open_docs_pr_api_tasks__task_id__plan_docs_pr_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocsPrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Docs Pr"
+      }
+    },
+    "/api/tasks/{task_id}/plan/live": {
+      "get": {
+        "operationId": "live_plan_api_tasks__task_id__plan_live_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivePlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live Plan"
       }
     },
     "/api/tasks/{task_id}/plans": {

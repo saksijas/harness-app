@@ -596,6 +596,10 @@ The **engine** knows every workflow's recipe and asks Core one question over and
   - **Capacity** decides which account a run gets. The builder and the reviewer never share one.
   - **"Retry on another account"** moves stuck work.
 - **Personas (M3b):** editable worker profiles (Planner, Builder, Reviewer, Stack Reviewer) set the model, the instructions and the role. The **task mode** picks which personas a task uses.
+- **Plan mode: Plan ready and Open docs PR.** A manual task in mode `plan` runs the read-only Planner, which writes its design to `.switchboard/plan.md` in the task's worktree (it is told that a skill's "write the spec to docs and commit" step means that file).
+  - When the run goes idle with a readable plan, Home and the Inbox say **Plan ready** (the item opens the task), and Telegram gets one notice per new plan content (keyed by its sha256).
+  - The task page and the run page's Result show the plan as plain text.
+  - **Open docs PR** (with a confirm): Core, not the agent, commits the plan to `<plan_docs_dir>/<date>-<slug>.md` on `sb/<task>-plan` off the default branch, pushes it and opens one draft PR, through the publish step's own scan, push and exactly-one-PR listing. A later click adds a commit to the same PR. A secret in the plan, a repo with no `github:` or no plan is refused in plain words. `plan_docs_dir` (repos.yaml) defaults to `docs/superpowers/specs` when the default branch has it, else `docs/plans`.
 - **Runtimes (M3a):** Claude runs through the Claude Agent SDK; Codex runs through its app-server protocol.
   - Each run has one writer per workspace.
   - Usage (tokens, cost) is recorded for caps.

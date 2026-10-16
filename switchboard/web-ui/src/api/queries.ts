@@ -638,6 +638,30 @@ export const useTaskPlan = (taskId: string, name: string | null) =>
   });
 // end keep-plans
 
+// Plan docs PR: the plan a plan-mode task's worktree holds now (404: none, so
+// no retry), and Core's "Open docs PR". The key starts with `keys.task(id)`, so
+// the live events that refresh the task page refresh it too.
+export const livePlanKey = (id: string) => ["task", id, "plan", "live"] as const;
+
+export const useLivePlan = (taskId: string, enabled = true) =>
+  useQuery({
+    queryKey: livePlanKey(taskId),
+    queryFn: () =>
+      unwrap(api.GET("/api/tasks/{task_id}/plan/live", { params: { path: { task_id: taskId } } })),
+    enabled: enabled && taskId !== "",
+    retry: false,
+  });
+
+export const useOpenDocsPr = (taskId: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      unwrap(api.POST("/api/tasks/{task_id}/plan/docs-pr", { params: { path: { task_id: taskId } } })),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.task(taskId) }),
+  });
+};
+// end Plan docs PR
+
 // M5 Task 11: a delivery's graph (asked for only while its panel is open) and
 // the executor status for Settings. The graph key starts with
 // `keys.workflow(id)`, so the workflow events that refresh the timeline

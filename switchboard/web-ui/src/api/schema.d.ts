@@ -1477,6 +1477,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/plan/docs-pr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Docs Pr */
+        post: operations["open_docs_pr_api_tasks__task_id__plan_docs_pr_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/plan/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live Plan */
+        get: operations["live_plan_api_tasks__task_id__plan_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/plans": {
         parameters: {
             query?: never;
@@ -2168,6 +2202,26 @@ export interface components {
             since: string;
             /** Until */
             until: string;
+        };
+        /**
+         * DocsPrOut
+         * @description The docs PR Core opened from a plan-mode task's plan.
+         */
+        DocsPrOut: {
+            /** Branch */
+            branch: string;
+            /** Committed */
+            committed: boolean;
+            /** Draft */
+            draft: boolean;
+            /** Number */
+            number: number;
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /** DroppedPluginOut */
         DroppedPluginOut: {
@@ -2950,6 +3004,15 @@ export interface components {
             waiting: number;
             /** Workspace */
             workspace: string | null;
+        };
+        /** LivePlanOut */
+        LivePlanOut: {
+            /** Bytes */
+            bytes: number;
+            /** Sha256 */
+            sha256: string;
+            /** Text */
+            text: string;
         };
         /** MeOut */
         MeOut: {
@@ -4246,6 +4309,7 @@ export interface components {
             /** Default Runtime */
             default_runtime: string;
             delivery?: components["schemas"]["DeliveryOut"] | null;
+            docs_pr?: components["schemas"]["DocsPrOut"] | null;
             /** Events */
             events: {
                 [key: string]: unknown;
@@ -7834,6 +7898,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HelperOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_docs_pr_api_tasks__task_id__plan_docs_pr_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsPrOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_plan_api_tasks__task_id__plan_live_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivePlanOut"];
                 };
             };
             /** @description Validation Error */

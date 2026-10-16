@@ -480,6 +480,26 @@ READ_ONLY = (
     f"directory (for example `{ARTIFACTS_DIR}/plan.md`); every other edit is "
     "refused. Do not try to work around that."
 )
+# Plan docs PR: a manual plan-mode run (core/runs.py adds it to READ_ONLY).
+PLAN_DOCS = (
+    f"Your design and plan go in `{ARTIFACTS_DIR}/plan.md`. The operator can "
+    "turn that file into a docs pull request, so when a skill says to write "
+    f"the spec or design under docs and commit it, write it to `{ARTIFACTS_DIR}/"
+    "plan.md` instead (do not try to commit)."
+)
+
+
+def with_plan_docs(eff: "EffectiveSetup") -> "EffectiveSetup":
+    """`eff` with the plan-mode line after the read-only text."""
+    import dataclasses
+
+    if PLAN_DOCS in eff.instructions:
+        return eff
+    text = "\n\n".join(p for p in (eff.instructions, PLAN_DOCS) if p)
+    return dataclasses.replace(eff, instructions=text)
+
+
+# end Plan docs PR
 # Reasons for a dropped plugin that are deliberate (not a warning).
 DISABLED_BY_REPO = "disabled by the repo (enabledPlugins)"
 

@@ -109,6 +109,9 @@ class AccountConfig(BaseModel):
 # M4 Task 1 fixes: the owner cannot start with '-' (an option to gh/git);
 # GitHub's own length limits (owner 39, name 100).
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+# Plan docs PR: a repo-relative directory for docs PRs (plan_docs_dir).
+PLAN_DOCS_DIR_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+# end Plan docs PR
 # end M4 Task 1 fixes
 CHECK_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
@@ -706,6 +709,32 @@ class RepoConfig(BaseModel):
     # P3 Task 2: `switchboard eval harvest` (None: the repo cannot be harvested)
     eval_harvest: EvalHarvestConfig | None = None
     # end P3 Task 2
+    # Plan docs PR: where "Open docs PR" commits a plan-mode task's plan
+    # (None: docs/superpowers/specs when the base has it, else docs/plans).
+    plan_docs_dir: str | None = None
+
+    @field_validator("plan_docs_dir")
+    @classmethod
+    def _plan_docs_dir_inside(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        s = s if s.startswith("/") else s.rstrip("/")
+        parts = s.split("/")
+        if (
+            not s
+            or s.startswith("/")
+            or not PLAN_DOCS_DIR_RE.fullmatch(s)
+            or any(p in ("", ".", "..") for p in parts)
+            or parts[0].casefold() == ".git"
+        ):
+            raise ValueError(
+                f"plan_docs_dir must be a relative path inside the repo with "
+                f"no '..' (e.g. docs/plans), got {v!r}"
+            )
+        return s
+
+    # end Plan docs PR
 
     # P2b Task 1
     @model_validator(mode="after")

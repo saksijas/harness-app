@@ -85,6 +85,7 @@ from switchboard.web.models import (
     ValidationCommandOut,  # M4 Task 17
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
+from switchboard.web.plans_api import docs_pr_of  # Plan docs PR
 from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
 from switchboard.web.task_stage import task_out  # P2e Task 3
@@ -497,6 +498,7 @@ def api_router(
             runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
             events=core.events_for("task", task_id),
             **helpers_api.detail_extras(core, task_id),  # P2c Task 7
+            docs_pr=docs_pr_of(core, task_id),  # Plan docs PR
         )
 
     @router.post("/tasks/{task_id}/queue")
@@ -863,7 +865,7 @@ def api_router(
     router.include_router(hapi.health_router(manager))  # M4R Task 13
     from switchboard.web.plans_api import plans_router  # keep-plans
 
-    router.include_router(plans_router(manager))
+    router.include_router(plans_router(manager, engine))  # Plan docs PR: engine
     # M5 Task 9
     router.include_router(xapi.executor_router(manager, engine))
     # end M5 Task 9
