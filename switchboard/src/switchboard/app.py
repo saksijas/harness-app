@@ -706,6 +706,17 @@ def build(
             except Exception:
                 log.exception("closing session of run %s failed", run.id)
 
+    # attachments Task 2
+    async def sweep_attachments_once() -> None:
+        from switchboard.core import attachments
+
+        try:
+            await attachments.sweep_staged(core, settings.attachments_dir, core.clock())
+        except Exception:
+            log.exception("the staged attachments sweep failed")
+
+    # end attachments Task 2
+
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await manager.recover()
@@ -736,16 +747,6 @@ def build(
         except Exception:
             log.exception("the startup workspace sweep failed")
         # end P1 Task 2
-        # attachments Task 2: staged uploads a day old (never sent) go.
-        try:
-            from switchboard.core import attachments
-
-            await attachments.sweep_staged(
-                core, settings.attachments_dir, core.clock()
-            )
-        except Exception:
-            log.exception("the staged attachments sweep failed")
-        # end attachments Task 2
         await manager.pump_queue()
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.
@@ -754,6 +755,10 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # attachments Task 2: staged uploads a day old (never sent) go, once,
+        # beside the startup work (it never delays recovery or the queue).
+        background.append(asyncio.create_task(sweep_attachments_once()))
+        # end attachments Task 2
         if monitor is not None:  # M3c Task 3; cancelled (probes killed) on exit
             background.append(asyncio.create_task(health_forever(monitor)))
         if telegram is not None:
