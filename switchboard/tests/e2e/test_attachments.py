@@ -192,7 +192,9 @@ def _scenario(w: World, a: Agents) -> None:
         "lying": upload(
             w, "big.bin", big, "application/octet-stream", **{"Content-Length": "100"}
         ).status_code,
-        "chunked": upload(w, "big.bin", chunks(), "application/octet-stream").status_code,
+        "chunked": upload(
+            w, "big.bin", chunks(), "application/octet-stream"
+        ).status_code,
     }
     assert statuses == {"honest": 413, "lying": 413, "chunked": 413}
     assert rows(w) == before_rows and on_disk(root) == before_disk
@@ -381,8 +383,9 @@ def _scenario(w: World, a: Agents) -> None:
     w.record(
         "9 a tampered file is skipped; the delivery finishes",
         copies=copies,
-        skipped=[{k: e[k] for k in ("attachment_id", "reason", "step_id")}
-                 for e in skipped],  # fmt: skip
+        skipped=[
+            {k: e[k] for k in ("attachment_id", "reason", "step_id")} for e in skipped
+        ],
         workflow=w.workflow()["status"],
     )
 
@@ -435,6 +438,7 @@ def _skipped(w: World) -> list[dict]:
 def _deliveries(w: World) -> list[str]:
     return w.call(
         lambda: [
-            r["id"] for r in w.core.conn.execute("SELECT id FROM workflows ORDER BY rowid")
+            r["id"]
+            for r in w.core.conn.execute("SELECT id FROM workflows ORDER BY rowid")
         ]
     )

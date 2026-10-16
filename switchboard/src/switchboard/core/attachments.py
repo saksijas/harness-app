@@ -250,9 +250,7 @@ async def write_stream(
     except BaseException:
         await asyncio.shield(asyncio.to_thread(discard, root, att_id))
         raise
-    media_type, kind = sniff(
-        bytes(head), declared, name, complete=size <= SNIFF_BYTES
-    )
+    media_type, kind = sniff(bytes(head), declared, name, complete=size <= SNIFF_BYTES)
     return Stored(att_id, name, media_type, kind, size, digest.hexdigest())
 
 

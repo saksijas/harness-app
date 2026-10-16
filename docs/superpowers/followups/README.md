@@ -22,7 +22,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8, 028, 029, 030 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
-| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027 idea |
+| [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 031 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 031 idea |
 
 ## Old file to new place
 
@@ -1294,6 +1294,12 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 **Done looks like.** Each bullet is fixed or dropped with a reason, with an E2E scenario where it changes behaviour.
 
 ---
+
+### 031 — Retention for chat attachments
+
+**Status:** idea. **Size:** S. **Added:** 2026-10-16, from the chat attachments build.
+
+Sent attachments are kept for good, like briefs (staged ones are swept after 24 hours). At 20 MB × 10 a message they can grow `worktree_root`. Done looks like: a retention setting (age or total size) that removes the files of old messages whose deliveries are closed, keeps the rows with a "removed" mark, and a doctor line showing the folder's size. Open questions: what the chat shows for a removed file, and whether a delivery still open pins its files.
 
 ## Done (removed from this plan)
 

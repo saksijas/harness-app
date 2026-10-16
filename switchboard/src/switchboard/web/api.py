@@ -12,9 +12,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from switchboard.core import account_state, capacity, worktrees
-from switchboard.core.attachments import MAX_PER_MESSAGE  # attachments Task 2
 from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
+from switchboard.core.attachments import MAX_PER_MESSAGE  # attachments Task 2
 from switchboard.core.capacity_view import capacity_dicts  # P1 Task 5
 from switchboard.core.github import GitHubAuth, Runner, run_cmd  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 10

@@ -35,7 +35,9 @@ _BODY = {
     "requestBody": {
         "required": True,
         "content": {
-            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            "application/octet-stream": {
+                "schema": {"type": "string", "format": "binary"}
+            }
         },
     }
 }
@@ -76,9 +78,8 @@ def attachments_router(core: Core, root: Callable[[], Path]) -> APIRouter:
         request: Request, name: str = Query(min_length=1, max_length=1000)
     ) -> AttachmentOut:
         declared = request.headers.get("content-length")
-        if declared is not None and declared.isdigit():
-            if int(declared) > attachments.MAX_BYTES:
-                raise HTTPException(413, attachments.TOO_LARGE)
+        if declared and declared.isdigit() and int(declared) > attachments.MAX_BYTES:
+            raise HTTPException(413, attachments.TOO_LARGE)
         await attachments.sweep_staged(core, root(), core.clock())
         try:
             stored = await attachments.write_stream(

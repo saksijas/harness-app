@@ -26,11 +26,11 @@ from pathlib import Path  # attachments Task 3
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
-from switchboard.core.attachments import human_size  # attachments Task 3
 from switchboard.core import (
     persona_store,  # P5a final
     session_move,  # orchestrator failover
 )
+from switchboard.core.attachments import human_size  # attachments Task 3
 from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.service import Core
 from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes

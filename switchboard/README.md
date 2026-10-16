@@ -81,7 +81,11 @@ Python) sit on top of those.
   dropped: they are handled (flagged as a retry) once it recovers, or after a restart.
 - **Web** (`src/switchboard/web/`) serves a typed JSON API under `/api` (including
   `POST /api/chat` to the orchestrator and the live event stream
-  `GET /api/events/stream`), the dashboard under `/app/`, and the M1 phone pages
+  `GET /api/events/stream`), the chat's attachments (`POST /api/attachments?name=…`
+  takes a file of any type as the raw body, at most 20 MB, 413 over it;
+  `GET /api/attachments/{id}` serves it, inline only for PNG, JPEG, GIF and WebP;
+  `DELETE /api/attachments/{id}` drops an upload not yet sent; `POST /api/chat`
+  sends at most 10 `attachment_ids`), the dashboard under `/app/`, and the M1 phone pages
   (`/inbox`, `/q/<id>`, `/run/<id>`, `/task/<id>`, `/new`). Every request must carry
   `Tailscale-User-Login` matching your login, which `tailscale serve` adds (see
   [Access](#access)).

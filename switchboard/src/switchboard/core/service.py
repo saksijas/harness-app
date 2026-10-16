@@ -1114,7 +1114,9 @@ class Core:
             raise NotFound(att_id)
         return Attachment.from_row(row)
 
-    def attachments_for(self, message_ids: Sequence[str]) -> dict[str, list[Attachment]]:
+    def attachments_for(
+        self, message_ids: Sequence[str]
+    ) -> dict[str, list[Attachment]]:
         """Each message's attachments in upload order, one query per 500 ids;
         a message with none is absent."""
         out: dict[str, list[Attachment]] = {}
