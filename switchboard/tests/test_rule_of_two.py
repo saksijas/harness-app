@@ -816,3 +816,36 @@ async def test_tracker_tokens_never_reach_a_worker(
         else:
             env = v.captured.env
             assert not set(source.secret_envs) & set(env), v.summary()
+
+
+# Local binding on a laptop. Failure modes: (1) a laptop with
+# sandbox.allow_local_binding fails every role (the operator's accepted
+# risk reads as a violation); (2) a server with it passes (the namespace
+# design must not lose the check); (3) the laptop acceptance swallows any
+# other sandbox widening.
+async def test_local_binding_is_accepted_on_a_laptop_only(tmp_path) -> None:
+    laptop = make_config(tmp_path / "l")
+    laptop.settings.sandbox.allow_local_binding = True
+    v = await one(laptop, tmp_path / "l", "builder")
+    assert v.facts.egress_mode in ("laptop", "off")
+    assert "sandbox:network.allowLocalBinding" in v.facts.widenings
+    assert v.legs.external == () and not v.violates()
+    server = make_config(tmp_path / "s", server=True)
+    server.settings.sandbox.allow_local_binding = True
+    v = await one(server, tmp_path / "s", "builder")
+    assert "sandbox:network.allowLocalBinding" in v.legs.external
+    assert v.violates()
+    # Another widening on the laptop is still C.
+    from switchboard.security.rule_of_two import external_of
+
+    facts = replace(
+        v.facts,
+        egress_mode="laptop",
+        widenings=(
+            "sandbox:network.allowLocalBinding",
+            "sandbox:network.allowUnixSockets",
+        ),
+    )
+    out = external_of(facts, (), ())
+    assert "sandbox:network.allowUnixSockets" in out
+    assert "sandbox:network.allowLocalBinding" not in out
