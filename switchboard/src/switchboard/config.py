@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,  # M4 Task 1
     Field,
     PrivateAttr,  # M3c Task 9
+    StrictBool,  # local binding
     ValidationError,  # M4S final fix B
     field_validator,
     model_validator,
@@ -773,6 +774,11 @@ class SandboxConfig(BaseModel):
     )
     # Commands that run outside the sandbox (still behind can_use_tool).
     excluded_commands: list[str] = Field(default_factory=list)
+    # Local binding: sandboxed commands may listen on localhost ports (dev
+    # servers, tests that start a server). macOS only (Claude Code's
+    # network.allowLocalBinding); no outbound host is added. doctor WARNs.
+    allow_local_binding: StrictBool = False
+    # end local binding
 
     # M4S Task 4: an extra list added to every builder run, so the same
     # exact-host rule applies (E3: no wildcards anywhere in egress).

@@ -1965,7 +1965,24 @@ def _upload_hosts(config: Config) -> Check:
 
 
 def _sandbox_domains(config: Config) -> Check:
-    """Spec §12: network_allowed_domains reaches every builder of every repo."""
+    """Spec §12: network_allowed_domains reaches every builder of every repo.
+    Local binding: sandbox.allow_local_binding is reported here, as a WARN."""
+    check = _sandbox_domains_only(config)
+    # Local binding
+    if config.settings.sandbox.allow_local_binding:
+        return Check(
+            check.name, check.ok,
+            f"{check.detail}; sandbox.allow_local_binding is on: sandboxed "
+            "commands may listen on localhost ports (macOS only), so any "
+            "local process can connect to what they serve; no outbound host "
+            "is added. fix: set it false unless runs need a local server",
+            warn=True,
+        )  # fmt: skip
+    # end local binding
+    return check
+
+
+def _sandbox_domains_only(config: Config) -> Check:
     name = "sandbox domains"
     extra = config.settings.sandbox.network_allowed_domains
     # M4S final fix B (P4): on a server the namespace proxy allows the model
