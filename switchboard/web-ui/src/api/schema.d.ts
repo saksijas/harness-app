@@ -3238,6 +3238,11 @@ export interface components {
             model: string | null;
             /** Name */
             name: string;
+            /**
+             * Pair Only
+             * @default false
+             */
+            pair_only: boolean;
             /** Plugins */
             plugins: string[];
             /** Preferred Accounts */

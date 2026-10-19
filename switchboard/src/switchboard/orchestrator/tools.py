@@ -860,7 +860,7 @@ class OrchestratorTools:
         everyone = [  # P5a gate: Scout is Core-started, not the model's to name
             p
             for p in persona_store.list_personas(self.core, include_archived=True)
-            if p.seed_key != "scout"
+            if p.seed_key not in persona_store.hidden_seed_keys()  # Pair Task 8
         ]
         usable = [p.name for p in everyone if not p.archived]
         active = ", ".join(usable[:PERSONA_LIST_MAX]) or "(none)"
@@ -1806,7 +1806,7 @@ class OrchestratorTools:
         everyone = [  # P5a gate: Scout is Core-started, not the model's to name
             p
             for p in persona_store.list_personas(self.core, include_archived=True)
-            if p.seed_key != "scout"
+            if p.seed_key not in persona_store.hidden_seed_keys()  # Pair Task 8
         ]
         usable = [
             p.name for p in everyone if not p.archived and p.role == STACK_PERSONA_ROLE

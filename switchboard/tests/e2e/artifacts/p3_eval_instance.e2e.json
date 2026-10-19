@@ -55,7 +55,8 @@
       ],
       "orchestrator_on": false,
       "personas_switched_to_claude": [
-        "Reviewer"
+        "Reviewer",
+        "Pair Reviewer"
       ],
       "port_ranges_apart": true,
       "pr_judge": false,

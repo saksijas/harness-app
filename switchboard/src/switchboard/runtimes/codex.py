@@ -867,6 +867,19 @@ class CodexRuntime:
             # TMPDIR is still set but not writable; tools that need a temp dir
             # fail in the sandbox and their escalation goes to the operator.
             params["sandboxPolicy"] = {"type": "readOnly", "networkAccess": False}
+        # Pair Task 8 (ruling R2/F9): the reviewer runs its validation commands
+        # (they write caches and build output), so it gets workspaceWrite on
+        # its own throwaway detached checkout and nothing else: no .git of the
+        # author's, no /tmp, no network. Its edits are declined below.
+        if spec.pair_role == "reviewer":
+            params["sandboxPolicy"] = {
+                "type": "workspaceWrite",
+                "writableRoots": [str(spec.cwd)],
+                "networkAccess": False,
+                "excludeSlashTmp": True,
+                "excludeTmpdirEnvVar": True,
+            }
+        # end Pair Task 8
         if spec.model:
             params["model"] = spec.model
         if spec.effort:
@@ -1282,6 +1295,15 @@ class CodexRuntime:
                     "(network is off for workers)",
                 )
                 return {"decision": "decline"}
+            # Pair Task 8: the reviewer's escape is declined, never asked.
+            if spec.pair_role == "reviewer":
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id,
+                    "[switchboard] the Pair reviewer never leaves its sandbox",
+                )
+                return {"decision": "decline"}
+            # end Pair Task 8
             # A command approval is a sandbox escape: always the operator's
             # call, whatever the command, its cwd or `kind` (M3: `writeStdin`
             # is input to a terminal already running outside the sandbox).
@@ -1300,6 +1322,14 @@ class CodexRuntime:
             }
             return {"decision": await self._decide(session, False, body)}
         if method == "item/fileChange/requestApproval":
+            # Pair Task 8: the reviewer edits nothing, not even .switchboard/.
+            if spec.pair_role == "reviewer":
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id, "[switchboard] the Pair reviewer never edits"
+                )
+                return {"decision": "decline"}
+            # end Pair Task 8
             changes = (session.items.get(str(params.get("itemId"))) or {}).get(
                 "changes"
             ) or []

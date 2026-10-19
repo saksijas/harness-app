@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from switchboard.core import persona_store
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup, detect_setup
 from switchboard.core.models import Persona
+from switchboard.core.persona_resolve import PAIR_SEED_KEYS  # Pair Task 8
 from switchboard.core.persona_store import PersonaConflict
 from switchboard.core.personas import (
     PersonaInvalid,
@@ -105,6 +106,7 @@ def persona_router(manager: RunManager) -> APIRouter:
             **d,
             preset=seed is not None,
             improve_only=seed == "scout",  # P5a final
+            pair_only=seed in PAIR_SEED_KEYS,  # Pair Task 8
             available=reason is None,
             unavailable_reason=reason,
             warnings=[

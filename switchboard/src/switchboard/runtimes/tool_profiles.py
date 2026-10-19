@@ -112,9 +112,32 @@ SCOUT_TOOLS = ("WebSearch", "WebFetch")
 
 
 def profile_for_persona(capability: str, seed_key: str | None) -> tuple[str, ...]:
+    # Pair Task 8
+    if seed_key == PAIR_AUTHOR_SEED_KEY and capability == "build":
+        return PAIR_AUTHOR_TOOLS
+    # end Pair Task 8
     if seed_key == SCOUT_SEED_KEY and capability != "build":
         return SCOUT_TOOLS
     return profile_for(capability)
 
 
 # end P5a Task 5
+
+# Pair Task 8 (spec 2026-10-19 §4.1): the Pair author is a build run that also
+# has the web tools (its plan phase researches); `decide` and the hook still
+# deny a web tool to every other build profile. The reviewer is a Codex run:
+# no Claude built-ins apply to it.
+PAIR_AUTHOR_SEED_KEY, PAIR_REVIEWER_SEED_KEY = "pair-author", "pair-reviewer"
+PAIR_AUTHOR_TOOLS = (
+    "Read",
+    "Edit",
+    "Write",
+    "Bash",
+    "Glob",
+    "Grep",
+    "WebSearch",
+    "WebFetch",
+    "TodoWrite",
+)
+PAIR_REVIEWER_TOOLS: tuple[str, ...] = ()
+# end Pair Task 8

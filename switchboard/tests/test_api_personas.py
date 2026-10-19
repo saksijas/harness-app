@@ -94,6 +94,8 @@ def test_list_has_the_presets_and_availability(env):
         "Helper Reviewer",  # P2c Task 3
         "Helper Researcher",  # P2c Task 3
         "Scout",
+        "Pair Author",  # Pair Task 8
+        "Pair Reviewer",  # Pair Task 8
     ]
     assert by_name(client, "Planner")["available"] is True
     reviewer = by_name(client, "Reviewer")
@@ -567,3 +569,13 @@ def test_role_change_is_refused_while_open_tasks_use_the_persona(env):
     )
     r = client.patch(url, headers=H, json=to_qa)
     assert r.status_code == 200 and r.json()["role"] == "qa"
+
+
+# Pair Task 8 fix 1
+def test_the_pair_presets_are_marked_pair_only(env) -> None:
+    client, *_ = env
+    listed = client.get("/api/personas", headers=H).json()
+    flags = {p["name"]: p["pair_only"] for p in listed}
+    assert flags["Pair Author"] and flags["Pair Reviewer"]
+    assert not any(v for k, v in flags.items() if not k.startswith("Pair "))
+# end Pair Task 8 fix 1

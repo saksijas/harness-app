@@ -16,6 +16,8 @@ from switchboard.core.service import Core, NotFound
 # M4S Task 5
 from switchboard.runtimes.tool_profiles import (  # P5a Task 5: profile_for_persona
     CODEX_SETTINGS,
+    PAIR_AUTHOR_SEED_KEY,  # Pair Task 8
+    PAIR_REVIEWER_SEED_KEY,  # Pair Task 8
     profile_for_persona,
 )
 
@@ -34,6 +36,12 @@ def _frozen_tools(capability: str, seed_key: str | None = None) -> dict[str, Any
 # only: never a mode's default, so a review or plan task never lands on one.
 HELPER_SEED_KEYS = ("helper-reviewer", "helper-researcher")
 # end P2c Task 3
+
+
+# Pair Task 8: the Pair personas serve a pair workflow only, never a mode's
+# default (a code or review task must not land on one).
+PAIR_SEED_KEYS = (PAIR_AUTHOR_SEED_KEY, PAIR_REVIEWER_SEED_KEY)
+# end Pair Task 8
 
 
 class PersonaMismatch(ValueError):
@@ -73,6 +81,7 @@ def default_persona(
         and (runtime is None or p.runtime == runtime)
         and p.seed_key not in HELPER_SEED_KEYS  # P2c Task 3
         and p.seed_key != "scout"  # P5a Task 5: Scout is never a default
+        and p.seed_key not in PAIR_SEED_KEYS  # Pair Task 8
     ]
     if available is not None:
         preferred = [p for p in fits if p.runtime in available]
@@ -212,3 +221,32 @@ def snapshot_for_persona(core: Core, persona_id: str, mode: str) -> PersonaSnaps
 
 
 # end M4 Task 8
+
+
+# Pair Task 8
+def pair_personas(core: Core) -> tuple[str, str]:
+    """(author_id, reviewer_id): the seeded Pair personas, an archived one
+    included (the operator's edits and archive survive reseeding). The
+    author must run on Claude and the reviewer on Codex; PersonaMismatch
+    names what is missing or wrong."""
+    found: dict[str, Persona] = {}
+    for p in persona_store.list_personas(core, include_archived=True):
+        if p.seed_key in PAIR_SEED_KEYS:
+            found[p.seed_key] = p
+    for key, runtime in (
+        (PAIR_AUTHOR_SEED_KEY, "claude"),
+        (PAIR_REVIEWER_SEED_KEY, "codex"),
+    ):
+        p = found.get(key)
+        if p is None:
+            raise PersonaMismatch(f"the {key} persona is missing; restart to reseed")
+        if p.archived:
+            raise PersonaMismatch(f"persona {p.name} is archived; restore it")
+        if p.runtime != runtime:
+            raise PersonaMismatch(
+                f"persona {p.name} runs on {p.runtime}; Pair needs {runtime}"
+            )
+    return found[PAIR_AUTHOR_SEED_KEY].id, found[PAIR_REVIEWER_SEED_KEY].id
+
+
+# end Pair Task 8
