@@ -124,6 +124,7 @@ Sizes: T1 M, T2 M, T3 S, T4 M, T5 M, T6 M, T7 S–M, T8 M, T9 M, T10 S. The cont
 3. A per-worker `HOME` breaks a test that relies on the real home being readable (`Path.home()` in `validation.py`, `home_confine.py`, `doctor.py`): it must create what it needs under its own `tmp_path`.
 4. Under xdist, the checkout-write check runs once per worker and races. It must run on the controller only.
 5. `uv run` and `git` need `HOME` for their caches. Point `UV_CACHE_DIR` at the real cache explicitly so tests that spawn `uv` do not re-download everything.
+6. **Inherited git env (operator report, 2026-10-19).** A builder session runs with Core's git pin exported: `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` and `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_*`/`GIT_CONFIG_VALUE_*`. The pin is a security control (Pair Task 7). Under it, about 36 tests that run their own `git init` act on the agent's worktree instead of their `tmp_path` repo and fail. Core's validation receipts set none of these, so those tests pass there. The guard's session start must unset every `GIT_*` variable except `GIT_TERMINAL_PROMPT=0` for the test processes, restore them at session end, and add them to the env-leak check.
 
 - [ ] **Step 1: Failing check.** Write `tests/test_isolation_rules.py` with `pytester`:
   - a test doing `os.environ["X"] = "1"` fails with `env leak: X`;
@@ -131,6 +132,7 @@ Sizes: T1 M, T2 M, T3 S, T4 M, T5 M, T6 M, T7 S–M, T8 M, T9 M, T10 S. The cont
   - `os.chdir(tmp)` without restore fails with `cwd leak`;
   - `Path.home()` inside a test is under basetemp;
   - writing `switchboard/x.tmp` fails the session with `checkout write`.
+  - with `GIT_DIR`/`GIT_WORK_TREE`/`GIT_CONFIG_COUNT` set in the outer env, a test that runs `git init` in its `tmp_path` and `git rev-parse --show-toplevel` gets its own `tmp_path` (not the outer repo), and the variables are back after the session.
   Write `test_artifact_names.py`.
 - [ ] **Step 2: RED.** `uv run pytest -q tests/test_isolation_rules.py tests/test_artifact_names.py`. Expected: the pytester cases fail (no plugin); the name check passes or names real duplicates (keep its output).
 - [ ] **Step 3: Implement** the plugin and the fenced `pytest_plugins` line. Change `test_account_health.py:135,216` to `monkeypatch.setenv`.
