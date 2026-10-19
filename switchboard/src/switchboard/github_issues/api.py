@@ -203,8 +203,10 @@ def _issue(obj: dict[str, Any], slug: str) -> tuple[GhIssue, bool]:
     url = _str(obj, "url")
     repo_url = _str(obj, "repository_url")
     state = _str(obj, "state")
+    # Pair Task 22: a PR row (include_prs) may sit under /pull/ or /issues/
+    is_pr = obj.get("is_pr") is True
     if (
-        not _under(url, slug)
+        not (_under(url, slug) or (is_pr and _under_pull(url, slug)))
         or repo_url.lower() != f"https://api.github.com/repos/{slug.lower()}"
         or state not in ("open", "closed")
     ):
@@ -222,8 +224,17 @@ def _issue(obj: dict[str, Any], slug: str) -> tuple[GhIssue, bool]:
         assignees=_strs(obj, "assignees"),
         updated_at=_str(obj, "updated_at"),
         repository_url=repo_url,
+        is_pr=is_pr,  # Pair Task 22
     )
     return issue, _bool(obj, "is_pr")
+
+
+# Pair Task 22
+def _under_pull(url: str, slug: str) -> bool:
+    return url.lower().startswith(f"https://github.com/{slug.lower()}/pull/")
+
+
+# end Pair Task 22
 
 
 def _comment(obj: dict[str, Any], slug: str) -> GhComment:
@@ -284,6 +295,7 @@ class IssuesApi:
         label: str | None,
         assignee: str | None,
         since: str | None,
+        include_prs: bool = False,  # Pair Task 22
     ) -> "Listed":
         """Open issues (not PRs) matching label/assignee, updated since,
         oldest update first (P2b Task 6, rulings R14 and round 2): past
@@ -292,7 +304,8 @@ class IssuesApi:
         `updated_at` (every page is fetched already), so the caller can move
         on past that time without losing a row. `end` is the last kept raw
         row's `updated_at` (PRs included); `tie` the size of the run at the
-        cut."""
+        cut. Pair Task 22: `include_prs` keeps the rows the endpoint returns
+        for PRs (`is_pr` set); the intake never asks for them."""
         slug = _slug(slug)
         q = "state=open"
         if label:
@@ -319,7 +332,7 @@ class IssuesApi:
         # end P2b Task 6
         out = []
         for obj in rows:
-            if _bool(obj, "is_pr"):
+            if _bool(obj, "is_pr") and not include_prs:  # Pair Task 22
                 continue  # a PR's html_url is /pull/N: dropped before any check
             out.append(_issue(obj, slug)[0])
         return Listed(out, truncated, end, tie)

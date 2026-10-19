@@ -17,6 +17,9 @@ from switchboard.core.snapshot import LIST_CAP
 # M4S final fix C: the paragraph after the snapshot line (separate sessions
 # for non-user events; DATA markers are data). M4S final fix C2: drafted
 # tasks' titles in that list.
+# Pair Task 22: the "Start work on <ref>." bullet (one line, after the GitHub
+# issues bullet).
+# end Pair Task 22
 _PROMPT = """\
 You are the Switchboard orchestrator. You coordinate coding agents ("runs") for \
 one user, who reads you on a phone.
@@ -77,6 +80,10 @@ github.com issue link), call deliver_github_issue with start=true. Issues labell
 for Switchboard start by themselves; you do not need to poll GitHub (the status \
 snapshot's github_issues block counts the open ones and lists those waiting). \
 Never paste issue text into other tools; Switchboard captures the brief.
+- "Start work on <ref>." comes from the Issues page: call \
+deliver_github_issue(issue=<owner/repo#n>, start=true) for a github: ref, or \
+deliver_linear_issue(issue=<KEY-n>, start=true) for a linear: ref; they read the \
+issue fenced.
 {stack_rule}
 - Routine questions from workers arrive as routine_question. Answer only what you \
 can verify with Read/Glob/Grep in the repository, the brief or the approved plan \

@@ -4026,6 +4026,123 @@
         "title": "InboxOut",
         "type": "object"
       },
+      "IssueRowOut": {
+        "properties": {
+          "assignees": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "issue",
+              "pr"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "source": {
+            "enum": [
+              "github",
+              "linear"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "source",
+          "kind",
+          "repo",
+          "title",
+          "url",
+          "assignees",
+          "mine",
+          "status",
+          "updated_at",
+          "task_id"
+        ],
+        "title": "IssueRowOut",
+        "type": "object"
+      },
+      "IssuesOut": {
+        "properties": {
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/IssueRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "fetched_at",
+          "problems"
+        ],
+        "title": "IssuesOut",
+        "type": "object"
+      },
       "LinearDeliverIn": {
         "additionalProperties": false,
         "properties": {
@@ -8643,17 +8760,6 @@
         "title": "StallOut",
         "type": "object"
       },
-      "StartIn": {
-        "properties": {
-          "confirm_unmeasured": {
-            "default": false,
-            "title": "Confirm Unmeasured",
-            "type": "boolean"
-          }
-        },
-        "title": "StartIn",
-        "type": "object"
-      },
       "StartOut": {
         "properties": {
           "task_id": {
@@ -8665,6 +8771,20 @@
           "task_id"
         ],
         "title": "StartOut",
+        "type": "object"
+      },
+      "StartedOut": {
+        "properties": {
+          "status": {
+            "const": "queued",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StartedOut",
         "type": "object"
       },
       "StepOut": {
@@ -10088,6 +10208,32 @@
           "reason"
         ],
         "title": "WaitingOnOut",
+        "type": "object"
+      },
+      "switchboard__web__improve_api__StartIn": {
+        "properties": {
+          "confirm_unmeasured": {
+            "default": false,
+            "title": "Confirm Unmeasured",
+            "type": "boolean"
+          }
+        },
+        "title": "StartIn",
+        "type": "object"
+      },
+      "switchboard__web__issues_api__StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "maxLength": 200,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "StartIn",
         "type": "object"
       }
     }
@@ -11864,7 +12010,7 @@
               "schema": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/StartIn"
+                    "$ref": "#/components/schemas/switchboard__web__improve_api__StartIn"
                   },
                   {
                     "type": "null"
@@ -12230,6 +12376,123 @@
           }
         },
         "summary": "Snooze Item"
+      }
+    },
+    "/api/issues": {
+      "get": {
+        "operationId": "list_issues_api_issues_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tab",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "me",
+                "prs",
+                "issues"
+              ],
+              "title": "Tab",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Issues"
+      }
+    },
+    "/api/issues/start": {
+      "post": {
+        "operationId": "start_work_api_issues_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/switchboard__web__issues_api__StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "that ref is not in the list"
+          },
+          "409": {
+            "description": "it already has a task, or the orchestrator is off"
+          },
+          "422": {
+            "description": "not a github: or linear: ref"
+          }
+        },
+        "summary": "Start Work"
       }
     },
     "/api/linear": {

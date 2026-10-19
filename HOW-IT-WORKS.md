@@ -877,6 +877,12 @@ The dashboard is about **tasks**. It works on a phone first, follows your device
 
   ![The card on a task at its plan approval](switchboard/web-ui/e2e/screens/look-t16-card-approval-dark-phone.png)
   <!-- end Pair Task 16 -->
+<!-- Pair Task 22 -->
+- **Issues** (`/app/issues`) lists the open GitHub issues and PRs of every repository with a GitHub slug, and the Linear issues that carry the Switchboard label, in one table (a list on a phone). Tabs: *All*, *Me* (assigned to the account `gh` is signed in as, or to the Linear key's user), *PRs* and *Issues*; the tab is in the address (`?tab=me`). Each row shows where it is from, its ref, its title as plain text, who it is assigned to, a status pill, its age and **Start work**. The list is read through the same read-only GitHub and Linear paths as the intake and kept for 60 seconds, so opening it twice asks each service once; if one service fails, the other's rows stay and one line says which failed. **Start work** is your own chat message, `Start work on github:owner/repo#12.`, carrying only the ref and never the issue's text; the orchestrator answers it with `deliver_github_issue` or `deliver_linear_issue`, which read the issue fenced and link the task. A row that already has a task shows *Open task* instead, and a PR has no Start work. `web-ui/e2e/look-issues.spec.ts` checks it at both sizes in both themes.
+
+  ![Issues on a desktop](switchboard/web-ui/e2e/screens/look-t22-issues-dark-desktop.png)
+  ![Issues on a phone](switchboard/web-ui/e2e/screens/look-t22-issues-light-phone.png)
+<!-- end Pair Task 22 -->
 - **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time.
 - **Settings** has six groups: General, Repositories, Agents, Accounts, Connections and Advanced.
 
