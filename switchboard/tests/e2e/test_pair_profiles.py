@@ -420,6 +420,12 @@ async def test_pair_profiles(tmp_path: Path, core: Core) -> None:
         for runtime in (None, "claude", "codex"):
             p = default_persona(core, mode, runtime)
             assert p is None or p.seed_key not in PAIR_SEED_KEYS, (mode, runtime)
+    # fix 1: hidden from the model's view like Scout
+    from switchboard.core.snapshot import status_snapshot
+
+    shown = {x["name"] for x in status_snapshot(core)["personas"]}
+    assert not shown & {"Pair Author", "Pair Reviewer", "Scout"}
+    assert persona_store.hidden_seed_keys() >= set(PAIR_SEED_KEYS)
     snap_a = snapshot_for_persona(core, author_id, "code")
     snap_r = snapshot_for_persona(core, reviewer_id, "review")
     assert tuple(snap_a.tools) == PAIR_AUTHOR_TOOLS

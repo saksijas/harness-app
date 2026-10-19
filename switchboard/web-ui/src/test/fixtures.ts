@@ -163,6 +163,7 @@ export function persona(overrides: Partial<Persona> = {}): Persona {
     archived: false,
     preset: true,
     improve_only: false, // P5a final
+    pair_only: false, // Pair Task 8
     created_at: AT,
     updated_at: AT,
     available: true,

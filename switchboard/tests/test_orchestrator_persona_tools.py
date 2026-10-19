@@ -76,8 +76,6 @@ def test_the_status_snapshot_lists_active_personas(seeded) -> None:
         "Stack Reviewer",
         "Helper Reviewer",  # P2c Task 3
         "Helper Researcher",  # P2c Task 3
-        "Pair Author",  # Pair Task 8
-        "Pair Reviewer",  # Pair Task 8
     ]
     assert rows[0] == {
         "name": "Planner",
@@ -340,9 +338,9 @@ async def test_the_unknown_persona_error_lists_at_most_20_names(seeded) -> None:
     names = text.split("personas: ", 1)[1]
     assert names.count(", ") == 19  # 20 names
     # P2c Task 3: six presets now (the two helper personas)
-    assert "Planner" in names and "Builder 11" in names  # Pair Task 8: two more presets
+    assert "Planner" in names and "Builder 13" in names
     assert "Builder 14" not in names
-    assert names.endswith("…and 13 more")  # 33 active personas
+    assert names.endswith("…and 11 more")  # 31 active personas
 
 
 # M3b final review P7: the snapshot says what each queued task and run is
@@ -365,7 +363,7 @@ async def test_the_snapshot_shows_mode_and_persona_of_queue_and_runs(
         "Builder",
     )
     assert (queue[old.id]["mode"], queue[old.id]["persona"]) == ("code", None)
-    assert snap["personas_total"] == 8  # P2c Task 3 helpers; Pair Task 8 pair
+    assert snap["personas_total"] == 6  # P2c Task 3: the helper personas
 
 
 def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
@@ -385,6 +383,6 @@ def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
         )
     snap = status_snapshot(seeded.core)
     assert len(snap["personas"]) == LIST_CAP
-    assert snap["personas_total"] == LIST_CAP + 8  # P2c Task 3; Pair Task 8
+    assert snap["personas_total"] == LIST_CAP + 6  # P2c Task 3
     text = " ".join(system_prompt([]).split())
     assert f"at most {LIST_CAP} personas" in text and "personas_total" in text

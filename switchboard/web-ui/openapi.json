@@ -4949,6 +4949,11 @@
             "title": "Name",
             "type": "string"
           },
+          "pair_only": {
+            "default": false,
+            "title": "Pair Only",
+            "type": "boolean"
+          },
           "plugins": {
             "items": {
               "type": "string"
