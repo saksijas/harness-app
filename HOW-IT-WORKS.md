@@ -142,7 +142,9 @@ Its verdict counts only if it names the exact commit, base and evidence it revie
 
 **11. Notify and merge.** You get "PR opened" on Telegram. A Linear-sourced task gets a comment, and the issue moves to In Review. **You merge**; Switchboard never does.
 
+<!-- Pair Task 4 -->
 Telegram only interrupts you for things that need you: the plan gate, failures, configuration and leak questions, escalated questions, a second stall and caps, and "PR opened" (held while you have the task open). Everything else shows on the dashboard.
+<!-- end Pair Task 4 -->
 
 ---
 

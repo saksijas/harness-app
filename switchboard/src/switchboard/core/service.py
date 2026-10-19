@@ -837,7 +837,7 @@ class Core:
                 # Pair Task 4: the question's attention item is over
                 from switchboard import attention_store
 
-                key = f"question:{question_id}"
+                key = attention_store.question_key(question)
                 attention_store.close_key_tx(self, key, "answered")
                 # end Pair Task 4
         if cur.rowcount != 1:
@@ -859,7 +859,7 @@ class Core:
                 # Pair Task 4
                 from switchboard import attention_store
 
-                key = f"question:{question_id}"
+                key = attention_store.question_key(self.get_question(question_id))
                 attention_store.close_key_tx(self, key, "cancelled")
                 # end Pair Task 4
                 if resume_run:

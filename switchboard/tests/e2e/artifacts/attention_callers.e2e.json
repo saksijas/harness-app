@@ -70,11 +70,22 @@
         ]
       }
     ],
+    "no telegram merge": [
+      {
+        "notices": [
+          {
+            "channel": "web"
+          }
+        ],
+        "open": [],
+        "step": "no telegram: closed"
+      }
+    ],
     "pr opened": [
       {
         "items": [
           {
-            "closed": 1,
+            "closed": 0,
             "decision": "interrupt",
             "event_kind": "pr.ready",
             "row": 1,
@@ -86,6 +97,12 @@
         "telegram": [
           "PR opened: Queue answers 409. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
         ]
+      }
+    ],
+    "pr ready until merge": [
+      {
+        "open": [],
+        "step": "pr.ready open until the merge"
       }
     ],
     "relay": [

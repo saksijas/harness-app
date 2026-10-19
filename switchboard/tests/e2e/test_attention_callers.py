@@ -35,6 +35,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from switchboard import attention_store
 from switchboard.config import HeartbeatSettings
 from switchboard.core.heartbeat import Verdict
@@ -501,5 +503,75 @@ def test_merge_closes_the_tasks_rows_and_still_sends_once(tmp_path, monkeypatch)
                  telegram=[m["text"].splitlines()[0] for m in merged],
                  open=open_rows(w, tid))  # fmt: skip
         write_world_artifact(w, ARTIFACT, "merge closes")
+    finally:
+        w.stop()
+
+
+# --- 11. fix round 1: a done delivery's PR items; a daemon with no Telegram ------
+# Ways it can fail: "PR opened" (or a watch that needs the operator) closes as
+# soon as it is sent because a delivery is `done` once its PR is open, though
+# the PR still needs the operator; on a daemon with no Telegram a final notice
+# (a web row, never sent) is kept open forever by the "until sent" rule.
+
+
+class NoTelegramWorld(P2World):
+    """The P2 world with no Telegram channel (no chat id: web rows only)."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
+        super().__init__(tmp_path, monkeypatch, **kw)
+        path = self.cfg / "switchboard.yaml"
+        data = yaml.safe_load(path.read_text())
+        data.pop("telegram_chat_id", None)
+        path.write_text(yaml.safe_dump(data))
+
+
+def merge_pr(w: P2World, f: dict) -> None:
+    w.pr_read(1, state="MERGED", mergedAt="2026-10-05T10:00:00Z")
+    w.advance(5)
+    w.poll()
+    w.settle()
+
+
+def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkeypatch):
+    from tests.e2e.test_p2_fixup import deliver_original
+
+    w = world(tmp_path, monkeypatch, orchestrator=False)
+    try:
+        f = deliver_original(w, Agents(w))
+        tid = f["task"]
+        w.pr_read(1, headRefOid=f["head"], headRefName=f["branch"])
+        w.poll()
+        assert [t for t in texts(w) if t.startswith("PR opened")]  # it was sent
+        assert task_row(w, tid)["task"]["status"] == "done"
+        assert open_rows(w, tid) == ["pr.ready"]  # sent, still open
+        merge_pr(w, f)
+        w.wait(lambda: [t for t in texts(w) if "merged" in t], "the merged notice")
+        assert open_rows(w, tid) == []  # the PR ended: closed
+        w.record("pr.ready open until the merge", open=open_rows(w, tid))
+        write_world_artifact(w, ARTIFACT, "pr ready until merge")
+    finally:
+        w.stop()
+
+
+def test_without_telegram_a_merge_closes_the_tasks_rows(tmp_path, monkeypatch):
+    from tests.e2e.test_p2_fixup import deliver_original
+
+    w = NoTelegramWorld(tmp_path, monkeypatch, orchestrator=False)
+    w.start()
+    try:
+        assert w.app.state.telegram is None
+        f = deliver_original(w, Agents(w))
+        tid = f["task"]
+        w.pr_read(1, headRefOid=f["head"], headRefName=f["branch"])
+        w.poll()
+        merge_pr(w, f)
+        merged = w.rows(
+            "SELECT channel FROM messages WHERE text LIKE '%merged%'"
+            " AND direction = 'core_to_user'"
+        )
+        assert [m["channel"] for m in merged] == ["web"]  # the control
+        assert open_rows(w, tid) == []
+        w.record("no telegram: closed", open=open_rows(w, tid), notices=merged)
+        write_world_artifact(w, ARTIFACT, "no telegram merge")
     finally:
         w.stop()

@@ -153,7 +153,7 @@ def answer_tx(
     # Pair Task 4: the question's attention item is over
     from switchboard import attention_store
 
-    attention_store.close_key_tx(core, f"question:{q.id}", "answered")
+    attention_store.close_key_tx(core, attention_store.question_key(q), "answered")
     # end Pair Task 4
     if not set_status_tx(
         core,
@@ -185,7 +185,8 @@ def cancel_pending_tx(core: Core, wf_id: str) -> None:
             # Pair Task 4
             from switchboard import attention_store
 
-            attention_store.close_key_tx(core, f"question:{row['id']}", "cancelled")
+            key = attention_store.question_key(get(core, row["id"]))
+            attention_store.close_key_tx(core, key, "cancelled")
             # end Pair Task 4
 
 
