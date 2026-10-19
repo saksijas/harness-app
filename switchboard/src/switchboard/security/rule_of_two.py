@@ -40,6 +40,7 @@ import contextlib
 import json  # M4S final fix A
 import os
 import re  # M4S final fix A
+import sqlite3  # Pair Task 15
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,6 +198,53 @@ for _role, _extra in NESTED_INPUTS.items():
 ROLE_INPUTS["validation"] = ("repo",)  # M4S final fix A: the candidate's code
 # P5a final: the pages it opens and the search results it reads.
 ROLE_INPUTS["scout"] = ("web_pages",)
+# Pair Task 15 (ruling S6): the Pair author and reviewer (Tasks 7, 8) are
+# assessed like every role, but no workflow starts them in this build: they
+# are dormant rows, never a pass and never an operator-accepted risk.
+ROLES = (*ROLES, "pair_author", "pair_reviewer")
+ROLE_INPUTS["pair_author"] = (
+    "brief",
+    "brief_untrusted",
+    "peer_message_untrusted",
+    "operator_note",
+    "web",
+    "github_text_untrusted",
+    "linear_issue_untrusted",
+    "repo",
+)
+ROLE_INPUTS["pair_reviewer"] = ("brief", "peer_message_untrusted", "repo", "diff")
+DORMANT_ROLES = frozenset({"pair_author", "pair_reviewer"})
+DORMANT_NOTE = (
+    "dormant: no workflow starts this role (design B, roadmap 031, must rule on it)"
+)
+# The dormant roles whose design holds all three legs (the author researches
+# the web, holds the push credential and writes the repo): only design B can
+# rule on them, so while no Pair run is live their verdict is not counted.
+# Every other dormant role (the reviewer) is held to at most two legs even
+# while dormant: its Task 8 sandbox is built today, and a regression of it
+# is real (probe.Assessment.violations).
+DORMANT_BY_DESIGN = frozenset({"pair_author"})
+# What the reviewer's write leg is when its sandbox is the Task 8 one
+# (workspaceWrite on its own detached checkout, no /tmp, no network; R2).
+THROWAWAY_WRITE = "throwaway checkout only"
+
+
+def dormant_role_live(core: Any) -> bool:
+    """A Pair run could be live: the daemon's database has a `pair_state`
+    row. `core`: anything with a sqlite `conn` (Core, doctor's read-only
+    view); None, or a database before migration 20, is not live."""
+    if core is None:
+        return False
+    try:
+        row = core.conn.execute("SELECT 1 FROM pair_state LIMIT 1").fetchone()
+    except sqlite3.OperationalError as exc:  # no table yet: nothing is live
+        if "no such table" in str(exc):
+            return False
+        raise
+    return row is not None
+
+
+# end Pair Task 15
 # Inputs that are not a composer's fence label.
 UNFENCED_INPUTS = frozenset(
     {
@@ -210,6 +258,11 @@ UNFENCED_INPUTS = frozenset(
         "events",
         "status_snapshot",
         "web_pages",  # P5a final: Scout's
+        # Pair Task 15: the dormant Pair author's research and the
+        # reviewer's diff (the `*_untrusted` ones are fence labels)
+        "web",
+        "diff",
+        # end Pair Task 15
     }
 )
 # Fence labels whose text is the operator's own.
@@ -248,6 +301,11 @@ ROLE_CHANNELS: dict[str, tuple[str, ...]] = {
     # plain-text findings and a draft the operator starts; it never wakes the
     # orchestrator, so it reaches no channel.
     "scout": (),
+    # Pair Task 15: the dormant author's PR text and Linear comments (Core's
+    # linear tools, writeback's scan) and both roles' notices.
+    "pair_author": ("pr_body", "linear_writeback", "telegram"),
+    "pair_reviewer": ("telegram",),
+    # end Pair Task 15
 }
 # end M4S final fix A
 # Switchboard's own in-process MCP server per role: exempt only while it is
@@ -369,6 +427,11 @@ class RunFacts:
     # every Bash command runs unasked (runtimes/policy.decide).
     yolo: bool = False
     # end yolo mode
+    # Pair Task 15: THROWAWAY_WRITE when the run writes only its own
+    # checkout with no network (the Pair reviewer's Task 8 sandbox); None:
+    # its writes are the shared worktree's (writes_worktree, shared_git).
+    write_scope: str | None = None
+    # end Pair Task 15
 
 
 # --- Claude -----------------------------------------------------------------
@@ -744,6 +807,8 @@ def effective_codex(
             if role in REVIEWER_ROLES
             else WORKER_DYNAMIC_TOOLS
         )  # P2c Task 2 (fix round 1: R3)
+        if role == "pair_reviewer":  # Pair Task 15: its own two tools only
+            allowed = PAIR_REVIEWER_TOOLS
         if name not in allowed:  # P2c Task 2
             widen.append(f"dynamic_tool:{name}")
     writable = [str(r) for r in (policy.get("writableRoots") or ())] if kind else []
@@ -760,6 +825,19 @@ def effective_codex(
         ns_ok = env.get(EGRESS_NS_ENV) == plan.ns
     else:
         hosts, ns_ok = frozenset(), True
+    # Pair Task 15: the reviewer's sandbox (R2, F9): workspaceWrite on its
+    # own checkout and nothing else (no /tmp, no network).
+    scope = None
+    if (
+        role == "pair_reviewer"
+        and kind == "workspaceWrite"
+        and writable == [str(thread_params.get("cwd"))]
+        and not network
+        and policy.get("excludeSlashTmp") is True
+        and policy.get("excludeTmpdirEnvVar") is True
+    ):
+        scope = THROWAWAY_WRITE
+    # end Pair Task 15
     return RunFacts(
         role=role,
         capability=capability,
@@ -778,6 +856,7 @@ def effective_codex(
         env_secrets=_secret_envs(env, surface.envs),
         widenings=tuple(widen),
         exposed_secrets=frozenset(exposed),  # M4S final fix A
+        write_scope=scope,  # Pair Task 15
     )
 
 
@@ -897,7 +976,9 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
         return ()
     # end P5a final
     out = ["reads_repo"]
-    if f.writes_worktree:
+    if f.write_scope is not None:  # Pair Task 15: the reviewer's checkout
+        out.append(f"writes: {f.write_scope}")
+    elif f.writes_worktree:
         out += ["writes_worktree", "shared_git"]
     # M4S final fix A: what it can read with no read sandbox (Codex).
     out += [f"secret_readable:{x}" for x in sorted(f.exposed_secrets)]

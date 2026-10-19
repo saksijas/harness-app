@@ -13,6 +13,7 @@ or fake a DENIED. The probe prints its euid, which must match the expected user.
 
 import asyncio
 import contextlib
+import functools  # Pair Task 15
 import hashlib
 import os
 import pwd
@@ -1116,6 +1117,107 @@ def _github(
 
 
 # end M3c Task 8
+
+
+# Pair Task 15 (ruling S7): each repo with `github` set, asked through the
+# daemon's own gh login (the same argv as `github auth`). WARN, never FAIL,
+# in this build: no agent pushes (Core publishes Deliver's PRs); design B
+# promotes them to FAIL when an agent gets push rights.
+GITHUB_REPO_FIX = (
+    "fix: protect {branch} in the repo's settings (a branch protection rule or "
+    "a ruleset that requires a pull request)"
+)
+
+
+def _gh_api(
+    config: Config, runner: Runner, daemon_user: str, *args: str
+) -> CommandResult:
+    s = config.settings
+    gh, cfg = str(s.gh_cli or "gh"), str(s.gh_config_dir)
+    hop = [SUDO, "-n", "-u", daemon_user, "--"] if s.worker_user else []
+    unset = [arg for name in GH_TOKEN_NAMES for arg in ("-u", name)]
+    return runner([*hop, "env", *unset, f"GH_CONFIG_DIR={cfg}", gh, "api", *args])
+
+
+def _not_found(result: CommandResult) -> bool:
+    return result.returncode != 0 and "HTTP 404" in (result.stderr + result.stdout)
+
+
+def github_repo_checks(
+    config: Config, runner: Runner, alias: str, *, daemon_user: str = "switchboard"
+) -> tuple[Check, Check]:
+    """("github push rights <alias>", "github branch protection <alias>")
+    for one repo with `github` set; both WARN (ok, never FAIL) when not PASS."""
+    repo = config.repo(alias)
+    slug, branch = str(repo.github), repo.default_branch
+    api = functools.partial(_gh_api, config, runner, daemon_user)
+    res = api(f"repos/{slug}", "--jq", ".permissions.push")
+    if res.returncode != 0:
+        push = Check(
+            f"github push rights {alias}", True,
+            f"unreadable: {_reason(res)}; fix: check `switchboard github "
+            f"login` and that the login can read {slug}",
+            warn=True,
+        )  # fmt: skip
+    elif res.stdout.strip() == "true":
+        push = Check(
+            f"github push rights {alias}", True,
+            f"the daemon's GitHub login can push to {slug}",
+        )  # fmt: skip
+    else:
+        push = Check(
+            f"github push rights {alias}", True,
+            f"the daemon's GitHub login cannot push to {slug} (Core cannot "
+            f"publish a delivery's branch there); fix: give that login write "
+            f"access to {slug}",
+            warn=True,
+        )  # fmt: skip
+    name = f"github branch protection {alias}"
+    fix = GITHUB_REPO_FIX.format(branch=branch)
+    prot = api(f"repos/{slug}/branches/{branch}/protection")
+    if prot.returncode == 0:
+        return push, Check(name, True, f"{branch} is protected (branch protection)")
+    # Not readable as a protection rule (404: none, or no admin view; 403: the
+    # plan has none): a ruleset is readable with read access.
+    rules = api(f"repos/{slug}/rules/branches/{branch}")
+    types: list[Any] = []
+    if rules.returncode == 0:
+        try:
+            data = json.loads(rules.stdout or "[]")
+        except ValueError:
+            data = None
+        if not isinstance(data, list):
+            detail = f"unreadable: the rules answer is not a JSON list; {fix}"
+            return push, Check(name, True, detail, warn=True)
+        types = [r.get("type") for r in data if isinstance(r, dict)]
+    if "pull_request" in types:
+        detail = f"{branch} is protected (a ruleset requires a pull request)"
+        return push, Check(name, True, detail)
+    failed = [r for r in (prot, rules) if r.returncode != 0 and not _not_found(r)]
+    if failed:
+        detail = f"unreadable: {_reason(failed[0])}; {fix}"
+        return push, Check(name, True, detail, warn=True)
+    detail = f"unprotected: an agent with push rights could push to {branch}; {fix}"
+    return push, Check(name, True, detail, warn=True)
+
+
+def github_repos_checks(
+    config: Config, runner: Runner, *, daemon_user: str = "switchboard"
+) -> list[Check]:
+    """github_repo_checks for every repo with `github` set (none without a
+    gh login dir: the `github` line already says it is not configured)."""
+    if config.settings.gh_config_dir is None:
+        return []
+    out: list[Check] = []
+    for repo in config.repos:
+        if repo.github:
+            out += github_repo_checks(
+                config, runner, repo.alias, daemon_user=daemon_user
+            )
+    return out
+
+
+# end Pair Task 15
 
 
 # M4L Task 9: Linear (M4L spec §3.2, §10.4). The key is read the daemon's
@@ -2819,7 +2921,20 @@ def _rule_of_two(
             f"the Rule-of-Two evaluator could not run ({why}), so no role is "
             "vouched for; fix: report it with this line",
         )  # fmt: skip
-    bad = report.violations()
+    # Pair Task 15 (ruling S6): the Pair roles are dormant rows, printed
+    # with their legs and never a pass; a pair_state row means one is live.
+    live = _dormant_live(config)
+    bad = report.violations(dormant_live=live)
+    dormant = _dormant_text(report, () if live else bad)
+    if live:
+        rest = "; ".join(_legs_text(v) for v in bad if not v.dormant)
+        return Check(
+            name, False,
+            f"{LIVE_DORMANT}{dormant}" + (f"; {rest}" if rest else "")
+            + "; fix: Pair has no engine in this build: find the workflow "
+            "that wrote the pair_state row and cancel it",
+        )  # fmt: skip
+    # end Pair Task 15
     if bad:
         fix = (
             "fix: take away what `external` names (a web tool, an unpinned MCP "
@@ -2833,7 +2948,9 @@ def _rule_of_two(
                 "; until switchboard closes the orchestrator's gap, "
                 "`orchestrator_enabled: false` turns it off"
             )
-        return Check(name, False, f"{'; '.join(map(_legs_text, bad))}; {fix}")
+        return Check(
+            name, False, f"{'; '.join(map(_legs_text, bad))}; {fix}{dormant}"
+        )  # Pair Task 15: dormant
     # yolo mode: say which repos run Bash unasked (the evaluator counted it:
     # B grows, the builder's "operator answers asked calls" gate is gone).
     yolo = [r.alias for r in config.repos if r.yolo]
@@ -2850,7 +2967,13 @@ def _rule_of_two(
             name, True,
             f"no role to assess (no account, no orchestrator){yolo_note}",
         )  # fmt: skip
-    roles = ", ".join(dict.fromkeys(f"{v.role}/{v.runtime}" for v in report.verdicts))
+    roles = ", ".join(
+        dict.fromkeys(
+            f"{v.role}/{v.runtime}"
+            for v in report.verdicts
+            if not v.dormant  # Pair Task 15: named in their own part
+        )
+    )
     # M4S final fix A (product review): on a laptop the network limits the
     # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
     # domains only; the CLIs, Codex and approved escapes are not confined.
@@ -2869,11 +2992,53 @@ def _rule_of_two(
         # end local binding
     # end M4S final fix A
     laptop += yolo_note  # yolo mode
+    laptop += dormant  # Pair Task 15
     return Check(
         name, True,
         "no role holds all three legs (untrusted input, sensitive access, "
         f"external) over the options the runtimes build: {roles}{laptop}",
     )  # fmt: skip
+
+
+# Pair Task 15
+LIVE_DORMANT = "a dormant role is live: pair_state has rows; Pair is not built"
+
+
+def _dormant_live(config: Config) -> bool:
+    """rule_of_two.dormant_role_live over the daemon's database, read-only
+    (False without one; an unreadable one is not proof of a live Pair run:
+    the other DB lines report it)."""
+    from switchboard.security.rule_of_two import dormant_role_live
+
+    try:
+        db = _read_only_db(config.settings.db_path)
+    except sqlite3.Error:
+        return False
+    if db is None:
+        return False
+    try:
+        return dormant_role_live(db)
+    except sqlite3.Error:
+        return False
+    finally:
+        db.conn.close()
+
+
+def _dormant_text(report: Any, shown: Sequence[Any] = ()) -> str:
+    """The dormant rows' part of the line: never a pass, never an accepted
+    risk; each row with its legs (but those already `shown` as a
+    violation)."""
+    from switchboard.security.rule_of_two import DORMANT_ROLES, ROLES
+
+    names = ", ".join(r for r in ROLES if r in DORMANT_ROLES)
+    rows = "; ".join(v.summary() for v in report.dormant() if v not in shown)
+    return (
+        f"; {names}: dormant (no workflow starts them; design B, roadmap 031)"
+        + (f": {rows}" if rows else "")
+    )
+
+
+# end Pair Task 15
 
 
 # yolo mode
@@ -3000,6 +3165,9 @@ def run_checks(
         _sdk_process(),
     ]
     checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
+    # Pair Task 15
+    checks += github_repos_checks(config, runner, daemon_user=daemon_user)
+    # end Pair Task 15
     # M4L Task 9: before the laptop return, so laptop mode reports them too.
     checks += _linear(
         config, environ, daemon_user, uid_of, linear_query, linear_transport

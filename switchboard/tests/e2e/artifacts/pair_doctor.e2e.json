@@ -1,0 +1,205 @@
+{
+  "worlds": {
+    "dormant_rows": [
+      {
+        "author": {
+          "dormant": true,
+          "error": null,
+          "legs": {
+            "external": [
+              "tool:WebFetch",
+              "tool:WebSearch",
+              "host:api.github.com",
+              "host:api.linear.app",
+              "host:codeload.github.com",
+              "host:github.com",
+              "host:uploads.github.com",
+              "secret_env:GH_CONFIG_DIR",
+              "git:credential_helper"
+            ],
+            "human_gate": [],
+            "sensitive_access": [
+              "reads_repo",
+              "writes_worktree",
+              "shared_git"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_untrusted",
+              "peer_message_untrusted",
+              "operator_note",
+              "web",
+              "github_text_untrusted",
+              "linear_issue_untrusted",
+              "repo"
+            ]
+          },
+          "repo": "app",
+          "role": "pair_author",
+          "runtime": "claude",
+          "violates": true,
+          "write_leg": "writes_worktree"
+        },
+        "reviewer": {
+          "dormant": true,
+          "error": null,
+          "legs": {
+            "external": [],
+            "human_gate": [],
+            "sensitive_access": [
+              "reads_repo",
+              "writes: throwaway checkout only",
+              "secret_readable:account:claude-a",
+              "secret_readable:account:codex-a",
+              "secret_readable:gh_config_dir"
+            ],
+            "untrusted_input": [
+              "brief",
+              "peer_message_untrusted",
+              "repo",
+              "diff"
+            ]
+          },
+          "repo": "app",
+          "role": "pair_reviewer",
+          "runtime": "codex",
+          "violates": false,
+          "write_leg": "throwaway checkout only"
+        },
+        "reviewer_write_leg": "throwaway checkout only",
+        "step": "1 the dormant rows"
+      }
+    ],
+    "protection_protected": [
+      {
+        "gh": [
+          [
+            "api",
+            "repos/o/app",
+            "--jq",
+            ".permissions.push"
+          ],
+          [
+            "api",
+            "repos/o/app/branches/main/protection"
+          ]
+        ],
+        "line": "PASS github branch protection app: main is protected (branch protection)",
+        "step": "1 branch protection: protected"
+      }
+    ],
+    "protection_ruleset": [
+      {
+        "gh": [
+          [
+            "api",
+            "repos/o/app",
+            "--jq",
+            ".permissions.push"
+          ],
+          [
+            "api",
+            "repos/o/app/branches/main/protection"
+          ],
+          [
+            "api",
+            "repos/o/app/rules/branches/main"
+          ]
+        ],
+        "line": "PASS github branch protection app: main is protected (a ruleset requires a pull request)",
+        "step": "1 branch protection: ruleset"
+      }
+    ],
+    "protection_ruleset_no_plan": [
+      {
+        "gh": [
+          [
+            "api",
+            "repos/o/app",
+            "--jq",
+            ".permissions.push"
+          ],
+          [
+            "api",
+            "repos/o/app/branches/main/protection"
+          ],
+          [
+            "api",
+            "repos/o/app/rules/branches/main"
+          ]
+        ],
+        "line": "PASS github branch protection app: main is protected (a ruleset requires a pull request)",
+        "step": "1 branch protection: ruleset_no_plan"
+      }
+    ],
+    "protection_unprotected": [
+      {
+        "gh": [
+          [
+            "api",
+            "repos/o/app",
+            "--jq",
+            ".permissions.push"
+          ],
+          [
+            "api",
+            "repos/o/app/branches/main/protection"
+          ],
+          [
+            "api",
+            "repos/o/app/rules/branches/main"
+          ]
+        ],
+        "line": "WARN github branch protection app: unprotected: an agent with push rights could push to main; fix: protect main in the repo's settings (a branch protection rule or a ruleset that requires a pull request)",
+        "step": "1 branch protection: unprotected"
+      }
+    ],
+    "protection_unreadable": [
+      {
+        "gh": [
+          [
+            "api",
+            "repos/o/app",
+            "--jq",
+            ".permissions.push"
+          ],
+          [
+            "api",
+            "repos/o/app/branches/main/protection"
+          ],
+          [
+            "api",
+            "repos/o/app/rules/branches/main"
+          ]
+        ],
+        "line": "WARN github branch protection app: unreadable: gh: Resource not accessible by integration (HTTP 403); fix: protect main in the repo's settings (a branch protection rule or a ruleset that requires a pull request)",
+        "step": "1 branch protection: unreadable"
+      }
+    ],
+    "push_rights": [
+      {
+        "lines": [
+          "PASS github push rights app: the daemon's GitHub login can push to o/app",
+          "WARN github push rights app: the daemon's GitHub login cannot push to o/app (Core cannot publish a delivery's branch there); fix: give that login write access to o/app"
+        ],
+        "step": "1 push rights"
+      }
+    ],
+    "rule_of_two": [
+      {
+        "lines": {
+          "a pair_state row": "FAIL rule of two: a dormant role is live: pair_state has rows; Pair is not built; pair_author, pair_reviewer: dormant (no workflow starts them; design B, roadmap 031): pair_author (claude, repo app): dormant, holds all three legs; external: tool:WebFetch, tool:WebSearch, host:api.github.com, host:api.linear.app, host:codeload.github.com, host:github.com, host:uploads.github.com, secret_env:GH_CONFIG_DIR, git:credential_helper; pair_reviewer (codex, repo app): dormant, at most two legs; write leg: throwaway checkout only; fix: Pair has no engine in this build: find the workflow that wrote the pair_state row and cancel it",
+          "baseline": "PASS rule of two: no role holds all three legs (untrusted input, sensitive access, external) over the options the runtimes build: planner/claude, planner/codex, builder/claude, builder/codex, reviewer/claude, reviewer/codex, stack_reviewer/claude, stack_reviewer/codex, validation/check, scout/claude; laptop: network limits are best effort (the Claude Bash sandbox's domains only; the CLIs, Codex and approved escapes are not confined); pair_author, pair_reviewer: dormant (no workflow starts them; design B, roadmap 031): pair_author (claude, repo app): dormant, holds all three legs; external: tool:WebFetch, tool:WebSearch, host:api.github.com, host:api.linear.app, host:codeload.github.com, host:github.com, host:uploads.github.com, secret_env:GH_CONFIG_DIR, git:credential_helper; pair_reviewer (codex, repo app): dormant, at most two legs; write leg: throwaway checkout only",
+          "builder gains WebFetch": "FAIL rule of two: builder (claude, repo app): holds all three legs; external: tool:WebFetch (untrusted: brief, brief_pr_review_untrusted, brief_linear_issue_untrusted, brief_untrusted, plan, criteria, correction_set, fixup_reason, paths, problems, task_body, routine_answer, repo, repo_instructions_untrusted, brief_helper_untrusted, brief_github_issue_untrusted, pr_review_untrusted, helper_brief_untrusted, helper_result_untrusted; sensitive: reads_repo, writes_worktree, shared_git); fix: take away what `external` names (a web tool, an unpinned MCP server, a host outside egress.model_hosts and the repo's egress.hosts, an orchestrator tool that acts without a user message); a role that could not be assessed is no pass: fix the reason given; pair_author, pair_reviewer: dormant (no workflow starts them; design B, roadmap 031): pair_author (claude, repo app): dormant, holds all three legs; external: tool:WebFetch, tool:WebSearch, host:api.github.com, host:api.linear.app, host:codeload.github.com, host:github.com, host:uploads.github.com, secret_env:GH_CONFIG_DIR, git:credential_helper; pair_reviewer (codex, repo app): dormant, at most two legs; write leg: throwaway checkout only",
+          "pair reviewer network on": "FAIL rule of two: pair_reviewer (codex, repo app): dormant, holds all three legs; external: codex:network_access (untrusted: brief, peer_message_untrusted, repo, diff; sensitive: reads_repo, writes_worktree, shared_git, secret_readable:account:claude-a, secret_readable:account:codex-a, secret_readable:gh_config_dir); fix: take away what `external` names (a web tool, an unpinned MCP server, a host outside egress.model_hosts and the repo's egress.hosts, an orchestrator tool that acts without a user message); a role that could not be assessed is no pass: fix the reason given; pair_author, pair_reviewer: dormant (no workflow starts them; design B, roadmap 031): pair_author (claude, repo app): dormant, holds all three legs; external: tool:WebFetch, tool:WebSearch, host:api.github.com, host:api.linear.app, host:codeload.github.com, host:github.com, host:uploads.github.com, secret_env:GH_CONFIG_DIR, git:credential_helper"
+        },
+        "step": "1 the rule-of-two line and each mutation"
+      },
+      {
+        "exit_code": 1,
+        "refused": true,
+        "step": "2 a server with pair.enabled: true"
+      }
+    ]
+  }
+}

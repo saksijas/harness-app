@@ -314,7 +314,12 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
             assert inputs == ("web_pages",)
             continue
         assert "repo" in inputs, role  # read access is the strict reading
-    assert not r2.TRUSTED_LABELS & {x for v in ROLE_INPUTS.values() for x in v}
+    # Pair Task 15: the dormant Pair author's list is the plan's verbatim one,
+    # which names the operator's note too (over-counting A only).
+    live_roles = {r: v for r, v in ROLE_INPUTS.items() if r not in r2.DORMANT_ROLES}
+    assert not r2.TRUSTED_LABELS & {x for v in live_roles.values() for x in v}
+    assert set(ROLE_INPUTS["pair_author"]) & r2.TRUSTED_LABELS == {"operator_note"}
+    # end Pair Task 15
     # the brief's label for an unknown source is the untrusted one
     assert "brief_untrusted" in ROLE_INPUTS["builder"]
 
@@ -713,13 +718,28 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
         # M4S final fix A (deliberate change): validation is a role too.
         ("validation", "check", "platform"),
         ("scout", "claude", "platform"),  # P5a final (deliberate): Scout too
+        # Pair Task 15 (deliberate): the dormant Pair rows
+        ("pair_author", "claude", "platform"),
+        ("pair_reviewer", "codex", "platform"),
+        # end Pair Task 15
         ("orchestrator", "claude", None),
     ]
     assert first.table() == second.table()
     json.dumps(first.table())  # an artifact can hold it
     assert first.violations() == ()  # no wake probe: the brain alone is clean
     for v in first.verdicts:
-        assert v.error is None and not v.violates(), v.summary()
+        assert v.error is None, v.summary()
+        # Pair Task 15: the author's design holds all three legs (dormant:
+        # not counted while no pair_state row exists); every other row
+        # holds at most two, the dormant reviewer included.
+        if v.role == "pair_author":
+            assert v.dormant and v.violates(), v.summary()
+            continue
+        assert v.dormant == (v.role == "pair_reviewer"), v.summary()
+        # end Pair Task 15
+        assert not v.violates(), v.summary()
+    # Pair Task 15: a live Pair run counts the author too.
+    assert [v.role for v in first.violations(dormant_live=True)] == ["pair_author"]
 
 
 def test_assess_sync_runs_without_an_event_loop(tmp_path) -> None:
@@ -801,10 +821,17 @@ async def test_tracker_tokens_never_reach_a_worker(
     # M4S final fix A (deliberate change; was 9): plus the validation role,
     # whose launch env and argv are in `captured` (checked below).
     # P5a final (deliberate change; was 10): plus Scout (Claude only).
-    assert len(report.verdicts) == 11
+    # Pair Task 15 (deliberate change; was 11): plus the two dormant Pair rows.
+    assert len(report.verdicts) == 13
     for v in report.verdicts:
         assert v.error is None, v.summary()
-        assert not [e for e in v.legs.external if e.startswith(SECRET_PREFIXES)]
+        # Pair Task 15: the dormant author holds its gh login by design (its
+        # GH_CONFIG_DIR); no tracker token reaches it (the checks below).
+        external = v.legs.external
+        if v.role == "pair_author":
+            external = tuple(e for e in external if e != "secret_env:GH_CONFIG_DIR")
+        assert not [e for e in external if e.startswith(SECRET_PREFIXES)]
+        # end Pair Task 15
         for value in canaries:
             assert not v.contains(value), (v.summary(), value)
         if v.runtime == "claude":  # sandboxed Bash, the brain's included
@@ -812,7 +839,14 @@ async def test_tracker_tokens_never_reach_a_worker(
             for d in dirs:
                 assert str(d) in denied, (v.summary(), d)
             env = v.captured.options.env
-            assert all(env.get(e) == "" for e in source.secret_envs), v.summary()
+            # Pair Task 15: the dormant author's gh login dir is its own
+            # (Task 8); its value is the daemon's dir, never a canary.
+            names = [
+                e for e in source.secret_envs
+                if not (v.role == "pair_author" and e == "GH_CONFIG_DIR")
+            ]  # fmt: skip
+            assert all(env.get(e) == "" for e in names), v.summary()
+            # end Pair Task 15
         else:
             env = v.captured.env
             assert not set(source.secret_envs) & set(env), v.summary()

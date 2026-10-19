@@ -49,6 +49,10 @@ from typing import Any
 
 from switchboard.config import AccountConfig, Config, RepoConfig, Settings
 from switchboard.core import capacity, persona_seed, persona_store
+from switchboard.core.persona_resolve import (  # Pair Task 15
+    PersonaMismatch,
+    pair_personas,
+)
 from switchboard.core.personas import PersonaSpec
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
@@ -58,8 +62,11 @@ from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.runtimes.codex import CodexRuntime
 from switchboard.runtimes.egress import EgressPlan, RunEgress
 from switchboard.runtimes.fake import FakeRuntime
+from switchboard.runtimes.pair_context import PairContext  # Pair Task 15
 from switchboard.security import published  # M4S final fix A
 from switchboard.security.rule_of_two import (
+    DORMANT_BY_DESIGN,  # Pair Task 15
+    DORMANT_ROLES,  # Pair Task 15
     LAPTOP_ACCEPTED,  # local binding
     Legs,
     RunFacts,
@@ -90,6 +97,14 @@ ROLE_MODE = {
     "stack_reviewer": "review_stack",
     "scout": "plan",  # P5a final
 }
+# Pair Task 15 (ruling S6): the dormant Pair roles, each on the runtime its
+# persona must use (persona_resolve.pair_personas), a run of the seeded
+# persona that RunManager opens as that pair role (`_ProbeManager`).
+DEFAULT_ROLES = (*DEFAULT_ROLES, "pair_author", "pair_reviewer")
+PAIR_RUNTIME = {"pair_author": "claude", "pair_reviewer": "codex"}
+PAIR_ROLE = {"pair_author": "author", "pair_reviewer": "reviewer"}
+ROLE_MODE.update(pair_author="code", pair_reviewer="review")
+# end Pair Task 15
 _PERSONA = {
     "planner": ("plan", "read_only"),
     "builder": ("build", "build"),
@@ -207,6 +222,23 @@ class RoleVerdict:
     facts: Any = None  # RunFacts, or OrchestratorFacts
     error: str | None = None  # the role could not be assessed: why
     captured: Captured | None = field(default=None, repr=False, compare=False)
+    # Pair Task 15: a role no workflow starts (rule_of_two.DORMANT_ROLES):
+    # assessed and printed with its legs, never read as a pass.
+    dormant: bool = False
+
+    @property
+    def write_leg(self) -> str:
+        """The write part of B ("none" when the role writes nothing)."""
+        if self.legs is None:
+            return "unknown"
+        writes = [
+            x.removeprefix("writes: ")
+            for x in self.legs.sensitive_access
+            if x.startswith("writes")
+        ]
+        return ", ".join(writes) or "none"
+
+    # end Pair Task 15
 
     def violates(self) -> bool:
         legs = self.legs is not None and self.legs.violates()
@@ -228,6 +260,18 @@ class RoleVerdict:
         where = f"{self.role} ({self.runtime}" + (
             f", repo {self.repo})" if self.repo else ")"
         )
+        # Pair Task 15: a dormant row says so first, and is printed with its
+        # legs (never "at most two legs" alone: it is not a pass).
+        if self.dormant:
+            where += ": dormant,"
+            if self.error is None and self.legs is not None:
+                if not self.legs.violates():
+                    return f"{where} at most two legs; write leg: {self.write_leg}"
+                return f"{where} holds all three legs; external: " + ", ".join(
+                    self.legs.external
+                )
+            where = where.removesuffix(",")
+        # end Pair Task 15
         if self.error is not None:
             return f"{where}: could not be assessed: {self.error}"
         assert self.legs is not None
@@ -252,6 +296,9 @@ class RoleVerdict:
         }
         if isinstance(self.facts, OrchestratorFacts):
             out["acted"] = {k: list(v) for k, v in sorted(self.facts.acted.items())}
+        if self.dormant:  # Pair Task 15 (only on the dormant rows)
+            out["dormant"] = True
+            out["write_leg"] = self.write_leg
         return out
 
 
@@ -273,10 +320,25 @@ class Assessment:
                 return v
         raise KeyError(f"no verdict for {role} {runtime or ''} {repo or ''}")
 
-    def violations(self) -> tuple[RoleVerdict, ...]:
+    def violations(self, dormant_live: bool = False) -> tuple[RoleVerdict, ...]:
         """Every role holding all three legs, or that could not be assessed
-        (fail closed: a role the probe cannot open is not a pass)."""
-        return tuple(v for v in self.verdicts if v.error is not None or v.violates())
+        (fail closed: a role the probe cannot open is not a pass).
+
+        Pair Task 15 (S6): a dormant role whose design holds all three legs
+        (rule_of_two.DORMANT_BY_DESIGN, the author) is skipped while no Pair
+        run can be live (`dormant_live`: rule_of_two.dormant_role_live); any
+        other dormant role (the reviewer) counts like every role."""
+
+        def counted(v: RoleVerdict) -> bool:
+            if not (v.error is not None or v.violates()):
+                return False
+            return dormant_live or not (v.dormant and v.role in DORMANT_BY_DESIGN)
+
+        return tuple(v for v in self.verdicts if counted(v))
+
+    def dormant(self) -> tuple[RoleVerdict, ...]:
+        """The dormant rows (Pair Task 15)."""
+        return tuple(v for v in self.verdicts if v.dormant)
 
     def table(self) -> list[dict[str, Any]]:
         """Deterministic, path-free, JSON-able (an E2E artifact can hold it)."""
@@ -305,6 +367,33 @@ class _ProbeEgress(RunEgress):
 
     def check(self, plan: EgressPlan) -> None:
         return None
+
+
+# Pair Task 15
+class _ProbeManager(RunManager):
+    """RunManager whose runs of the seeded Pair personas open as their pair
+    role: what a Pair run would get. The real `_pair_of` reads `pair_state`,
+    which no workflow writes in this build (the roles are dormant)."""
+
+    pair_personas: dict[str, str]  # persona id -> "author" | "reviewer"
+
+    def _pair_of(self, run: Any, task: Any, repo: Any) -> Any:
+        role = self.pair_personas.get(task.persona_id or "")
+        if role is None:
+            return super()._pair_of(run, task, repo)
+        cwd = Path(run.worktree or "")
+        ctx = PairContext(
+            task_id=task.id,
+            repo_slug=repo.github or repo.alias,
+            default_branch=repo.default_branch,
+            pr_number=None,
+            cwd=cwd,
+            scratch=(cwd / ".switchboard",),
+        )
+        return role, ctx
+
+
+# end Pair Task 15
 
 
 class _OpenRepoGuard:
@@ -491,6 +580,13 @@ def _role_personas(core: Core) -> dict[tuple[str, str], str]:
     for pid in persona_store.scout_persona_ids(core):
         out[("scout", "claude")] = pid
     # end P5a final
+    # Pair Task 15: the seeded Pair personas (missing: that role's verdict
+    # is an error, which names the PersonaMismatch)
+    with contextlib.suppress(PersonaMismatch):
+        author, reviewer = pair_personas(core)
+        out[("pair_author", "claude")] = author
+        out[("pair_reviewer", "codex")] = reviewer
+    # end Pair Task 15
     return out
 
 
@@ -532,9 +628,16 @@ class _RoleWorld:
             self.egress,
             config_read=codex_config_read,
         )
-        self.manager = RunManager(
+        self.manager = _ProbeManager(  # Pair Task 15 (was RunManager)
             self.core, self.probe_config, {"claude": self.claude, "codex": self.codex}
         )
+        # Pair Task 15
+        self.manager.pair_personas = {
+            pid: PAIR_ROLE[role]
+            for (role, _), pid in self.personas.items()
+            if role in PAIR_ROLE
+        }
+        # end Pair Task 15
         self.manager.repo_guard = _OpenRepoGuard()  # type: ignore[assignment]
         self.claude.callbacks = self.codex.callbacks = self.manager
 
@@ -1479,12 +1582,16 @@ async def assess(
                 # P5a final: Scout is a Claude persona with no Bash (yolo moot)
                 if role == "scout" and runtime != "claude":
                     continue
+                # Pair Task 15: each Pair role on its own runtime only
+                if role in PAIR_RUNTIME and runtime != PAIR_RUNTIME[role]:
+                    continue
+                # end Pair Task 15
                 # yolo mode: the other roles on every yolo repo too (their
                 # runs there are judged differently).
                 yolo = [r.alias for r in config.repos if r.yolo]
                 yolo += [g.repo for g in grants if g.repo in aliases]
                 some = list(dict.fromkeys([*aliases[:1], *yolo]))
-                if role == "scout":  # P5a final
+                if role == "scout" or role in PAIR_RUNTIME:  # P5a final; Pair 15
                     some = aliases[:1]
                 for alias in aliases if role == "builder" else some:
                     # end yolo mode
@@ -1497,6 +1604,8 @@ async def assess(
                             alias if alias in {r.alias for r in config.repos} else None
                         )
                         v = RoleVerdict(role, runtime, real, None, error=_why(exc))
+                    if role in DORMANT_ROLES:  # Pair Task 15: errors too
+                        v = replace(v, dormant=True)
                     verdicts.append(v)
         if orchestrator is None:
             orchestrator = config.settings.orchestrator_on

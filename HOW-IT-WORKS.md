@@ -199,6 +199,23 @@ them up by seed key (`pair_personas`).
   and so is a network request.
 <!-- end Pair Task 8 -->
 
+<!-- Pair Task 15 -->
+**Dormant in this build.** No workflow starts a Pair run yet (design B, roadmap 031, must
+rule on it first), so the two roles are **dormant**. The Rule-of-Two evaluator still
+builds both through the real runtimes and `switchboard doctor` prints them in its
+`rule of two` line as dormant rows with their legs: `pair_author, pair_reviewer: dormant
+(no workflow starts them; design B, roadmap 031)`. A dormant row is never a pass and never
+an accepted risk:
+
+- **Author.** Its design holds all three legs (web research, the GitHub login, the repo),
+  so its verdict is not counted while no Pair run can be live.
+- **Reviewer.** Held to at most two legs even while dormant. Its write leg reads
+  `throwaway checkout only` (its own checkout, no `/tmp`, no network). If that sandbox
+  regresses, for example the network is turned on, the line FAILs.
+- **A live Pair run.** Any row in `pair_state` FAILs the line: "a dormant role is live:
+  pair_state has rows; Pair is not built".
+<!-- end Pair Task 15 -->
+
 <!-- Pair Task 7 -->
 **The author's guards** (`runtimes/pair_guard.py`, applied by `policy.decide` when the
 run has a `PairContext`). Every Bash line the author runs is split into its parts with
@@ -778,6 +795,18 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
   [switchboard/README.md](switchboard/README.md) has all of them.
 - **`switchboard doctor`:** one line per check, PASS / WARN / FAIL, each with its fix. Run it after any change.
+<!-- Pair Task 15 -->
+- **GitHub repo checks (doctor):** for every repo with `github` set, doctor asks GitHub
+  through the daemon's own gh login:
+  - `github push rights <alias>`: PASS when that login can push to the repo;
+  - `github branch protection <alias>`: PASS when the default branch has a protection
+    rule or a ruleset that requires a pull request. When both lookups answer 404 it reads
+    "unprotected: an agent with push rights could push to `<branch>`". Any other error
+    reads "unreadable: `<reason>`".
+
+  Both are WARN, never FAIL, in this build: no agent pushes (Core publishes Deliver's
+  PRs). Design B makes them FAIL once an agent gets push rights.
+<!-- end Pair Task 15 -->
 
 ### The dashboard
 
