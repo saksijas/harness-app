@@ -1763,6 +1763,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Worktrees */
+        get: operations["list_worktrees_api_worktrees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worktrees/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cleanup */
+        post: operations["cleanup_api_worktrees_cleanup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2144,6 +2178,18 @@ export interface components {
         ChatBody: {
             /** Text */
             text: string;
+        };
+        /** CleanupIn */
+        CleanupIn: {
+            /** Task Id */
+            task_id: string;
+        };
+        /** CleanupOut */
+        CleanupOut: {
+            /** Plan Kept */
+            plan_kept: boolean;
+            /** Removed */
+            removed: string;
         };
         /** CloseBody */
         CloseBody: {
@@ -4823,6 +4869,50 @@ export interface components {
             reason: string;
             /** Step Id */
             step_id?: string | null;
+        };
+        /** WorktreeRowOut */
+        WorktreeRowOut: {
+            /** Age Seconds */
+            age_seconds: number;
+            /** Branch */
+            branch: string | null;
+            /** Can Clean */
+            can_clean: boolean;
+            /** Dirty */
+            dirty: boolean | null;
+            /** Disk Bytes */
+            disk_bytes: number | null;
+            /**
+             * Dot
+             * @enum {string}
+             */
+            dot: "attention" | "working" | "success" | "danger" | "neutral";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "task" | "workspace" | "leftover";
+            /** Live Run */
+            live_run: boolean;
+            /** Path */
+            path: string;
+            /** Repo */
+            repo: string;
+            /** State */
+            state: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Task Status */
+            task_status: string | null;
+            /** Task Title */
+            task_title: string | null;
+        };
+        /** WorktreesOut */
+        WorktreesOut: {
+            /** Rows */
+            rows: components["schemas"]["WorktreeRowOut"][];
+            /** Total Bytes */
+            total_bytes: number;
         };
     };
     responses: never;
@@ -8714,6 +8804,93 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_worktrees_api_worktrees_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorktreesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cleanup_api_worktrees_cleanup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleanupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleanupOut"];
+                };
+            };
+            /** @description no such task or worktree */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a run is live, or a delivery uses it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description the worktree could not be removed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

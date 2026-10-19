@@ -38,44 +38,64 @@ async def sweep_closed_workspaces(
     whose cleanup fails stays for the next start; the others go on."""
     swept: list[str] = []
     for row in _candidates(core):
-        task = core.get_task(row["id"])
-        path = Path(task.worktree) if task.worktree else None
-        present = path is not None and await asyncio.to_thread(path.exists)
-        leased = port_lease.leased_base(core.conn, task.id) is not None
-        if not present and not leased:
-            continue
-        try:
-            ran = False
-            if present and path is not None:
-                try:
-                    repo = lifecycle.config.repo(task.repo)
-                except KeyError:
-                    log.warning(
-                        "task %s: repo %r is not registered; worktree %s left",
-                        task.id,
-                        task.repo,
-                        path,
-                    )
-                    continue
-                if lifecycle.has_hooks(task.repo, "before_remove") and not _ran(
-                    core, task.id
-                ):
-                    await lifecycle.before_remove(task, path)
-                    ran = True
-                await asyncio.to_thread(worktrees.release_worktree, repo, path)
-            with core.tx():
-                port_lease.free_ports_tx(core.conn, task.id)
-                core._event(
-                    "task",
-                    task.id,
-                    "workspace.swept",
-                    task_id=task.id,
-                    ran_before_remove=ran,
-                )
-            swept.append(task.id)
-        except Exception:
-            log.exception("sweeping the workspace of task %s failed", task.id)
+        if await sweep_task(core, lifecycle, row["id"]):
+            swept.append(row["id"])
     return swept
+
+
+# Pair Task 23: the loop body, for one task (the Worktrees page's Clean up of a
+# leftover calls it too).
+async def sweep_task(core: Core, lifecycle: Any, task_id: str) -> bool:
+    """One closed task's leftovers (its worktree, its port lease): True if they
+    were cleaned. False: the task is open or unknown, has nothing left, its
+    repo is not registered, or the cleanup failed (logged; the next sweep
+    retries)."""
+    try:
+        task = core.get_task(task_id)
+    except Exception:
+        return False
+    if task.status not in ("done", "cancelled"):
+        return False
+    path = Path(task.worktree) if task.worktree else None
+    present = path is not None and await asyncio.to_thread(path.exists)
+    leased = port_lease.leased_base(core.conn, task.id) is not None
+    if not present and not leased:
+        return False
+    try:
+        ran = False
+        if present and path is not None:
+            try:
+                repo = lifecycle.config.repo(task.repo)
+            except KeyError:
+                log.warning(
+                    "task %s: repo %r is not registered; worktree %s left",
+                    task.id,
+                    task.repo,
+                    path,
+                )
+                return False
+            if lifecycle.has_hooks(task.repo, "before_remove") and not _ran(
+                core, task.id
+            ):
+                await lifecycle.before_remove(task, path)
+                ran = True
+            await asyncio.to_thread(worktrees.release_worktree, repo, path)
+        with core.tx():
+            port_lease.free_ports_tx(core.conn, task.id)
+            core._event(
+                "task",
+                task.id,
+                "workspace.swept",
+                task_id=task.id,
+                ran_before_remove=ran,
+            )
+        return True
+    except Exception:
+        log.exception("sweeping the workspace of task %s failed", task.id)
+        return False
+
+
+# end Pair Task 23
 
 
 def _ran(core: Core, task_id: str) -> bool:

@@ -1201,6 +1201,37 @@
         "title": "ChatBody",
         "type": "object"
       },
+      "CleanupIn": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "CleanupIn",
+        "type": "object"
+      },
+      "CleanupOut": {
+        "properties": {
+          "plan_kept": {
+            "title": "Plan Kept",
+            "type": "boolean"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "plan_kept"
+        ],
+        "title": "CleanupOut",
+        "type": "object"
+      },
       "CloseBody": {
         "properties": {
           "status": {
@@ -10089,6 +10120,159 @@
         ],
         "title": "WaitingOnOut",
         "type": "object"
+      },
+      "WorktreeRowOut": {
+        "properties": {
+          "age_seconds": {
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "can_clean": {
+            "title": "Can Clean",
+            "type": "boolean"
+          },
+          "dirty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dirty"
+          },
+          "disk_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Bytes"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "task",
+              "workspace",
+              "leftover"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "live_run": {
+            "title": "Live Run",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
+          }
+        },
+        "required": [
+          "path",
+          "repo",
+          "branch",
+          "task_id",
+          "task_title",
+          "task_status",
+          "kind",
+          "dot",
+          "state",
+          "age_seconds",
+          "disk_bytes",
+          "dirty",
+          "live_run",
+          "can_clean"
+        ],
+        "title": "WorktreeRowOut",
+        "type": "object"
+      },
+      "WorktreesOut": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/WorktreeRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "total_bytes"
+        ],
+        "title": "WorktreesOut",
+        "type": "object"
       }
     }
   },
@@ -16277,6 +16461,117 @@
           }
         },
         "summary": "Get Publication"
+      }
+    },
+    "/api/worktrees": {
+      "get": {
+        "operationId": "list_worktrees_api_worktrees_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorktreesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Worktrees"
+      }
+    },
+    "/api/worktrees/cleanup": {
+      "post": {
+        "operationId": "cleanup_api_worktrees_cleanup_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such task or worktree"
+          },
+          "409": {
+            "description": "a run is live, or a delivery uses it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "the worktree could not be removed"
+          }
+        },
+        "summary": "Cleanup"
       }
     }
   }

@@ -160,3 +160,7 @@ export type CardAction = Schemas["CardActionOut"];
 export type CardStep = Schemas["CardStepOut"];
 export type CardChild = Schemas["CardChildOut"];
 // end Pair Task 16
+
+// Pair Task 23
+export type WorktreeRow = Schemas["WorktreeRowOut"];
+// end Pair Task 23

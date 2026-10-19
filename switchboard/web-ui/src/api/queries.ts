@@ -7,6 +7,9 @@ import type { NewStackReview, StackReview } from "./types"; // M4b Task 16
 /** Query keys; LiveEvents invalidates them as events arrive. */
 export const keys = {
   me: ["me"] as const,
+  // Pair Task 23
+  worktrees: ["worktrees"] as const,
+  // end Pair Task 23
   overview: ["overview"] as const,
   inbox: ["inbox"] as const,
   run: (id: string) => ["run", id] as const,
@@ -931,3 +934,22 @@ export function useAckOnOpen(taskId: string): void {
   }, [client, taskId]);
 }
 // end Pair Task 16
+
+// Pair Task 23: the Worktrees page. The rows are read fresh; the server caches
+// disk use and the dirty flag for a minute.
+export const useWorktrees = () =>
+  useQuery({ queryKey: keys.worktrees, queryFn: () => unwrap(api.GET("/api/worktrees")) });
+
+/** Close the task as cancelled and remove its worktree (or sweep a leftover). */
+export const useCleanWorktree = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      unwrap(api.POST("/api/worktrees/cleanup", { body: { task_id: taskId } })),
+    onSettled: () => {
+      for (const key of [keys.worktrees, keys.taskList, keys.home])
+        void client.invalidateQueries({ queryKey: key });
+    },
+  });
+};
+// end Pair Task 23

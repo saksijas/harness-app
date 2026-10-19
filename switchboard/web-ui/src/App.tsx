@@ -20,6 +20,7 @@ import { SettingsLayout } from "./pages/settings/SettingsLayout";
 import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
 import { ReportPage } from "./pages/ReportPage"; // P1 Task 10
 import { TaskDetail } from "./pages/TaskDetail";
+import { Worktrees } from "./pages/Worktrees"; // Pair Task 23
 
 // repolish Task 4
 function Redirect({ to }: { to: string }) {
@@ -43,6 +44,7 @@ export function App() {
         <Route path="/" element={<Home />} />
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/worktrees" element={<Worktrees />} /> {/* Pair Task 23 */}
         <Route path="/inbox" element={<Redirect to="/" />} />
         <Route path="/agents" element={<ToTasksMoving />} />
         <Route path="/questions" element={<Redirect to="/" />} />
