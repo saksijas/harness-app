@@ -385,29 +385,21 @@ async function worldRows(list: ReturnType<Page["getByRole"]>, ids: Record<string
   return shown.filter((id) => id in names).map((id) => names[id]!);
 }
 
-/** The world's needs-you cards (Task 4's plan gate and stall questions), by title. */
-async function worldCards(needs: ReturnType<Page["getByRole"]>): Promise<string[]> {
-  const keys = ["question:q_p2e_gate", "stuck:q_p2e_stuck"];
-  const out: string[] = [];
-  for (const key of keys) {
-    const card = needs.locator(`li[data-key="${key}"]`);
-    if (await card.count()) out.push(`${await card.locator(".action-title").innerText()} / ${await card.locator(".action-choices button.primary").innerText()}`);
-  }
-  return out;
+// Pair Task 17: Home is a board of task cards (Needs you, Working, Done; Idle
+// behind Show idle). These three replace P2e Task 5's "home answers the four
+// questions", "empty home ..." and "home with the API failing ...": the
+// sections Moving and Ready, the needs-you DecisionCards, the "See accounts"
+// row link and the desktop Crew panel are gone from Home (the cards carry one
+// primary action each; the Crew panel stays on Chat). The artifact entry
+// (p2e_home_browser.e2e.json) now records the world's cards per column.
+const COLUMNS = ["Needs you", "Working", "Done"] as const;
+
+/** The world names of the cards in one column, in order. */
+async function columnRows(page: Page, column: string, ids: Record<string, string>): Promise<string[]> {
+  return worldRows(page.getByRole("region", { name: column }), ids);
 }
 
-/** The world's moving tasks in the Tasks list's order (no top-5 cut). */
-async function movingOrder(request: APIRequestContext, ids: Record<string, string>): Promise<string[]> {
-  const names = Object.fromEntries(Object.entries(ids).map(([world, id]) => [id, world]));
-  type Row = { task: { id: string; stage: { reason: string } | null }; section: string };
-  const rows = (await (await request.get("/api/task-list")).json()).rows as Row[];
-  // Home's Moving leaves out a watched PR (it is under Ready)
-  return rows
-    .filter((r) => r.section === "moving" && r.task.id in names && r.task.stage?.reason !== "watching")
-    .map((r) => names[r.task.id]!);
-}
-
-test("home answers the four questions", async ({ page, request }, info) => {
+test("home is a board of the world's tasks", async ({ page, request }, info) => {
   const ids = await homeWorld(request);
   const project = info.project.name;
   const steps: Record<string, unknown>[] = [];
@@ -417,50 +409,32 @@ test("home answers the four questions", async ({ page, request }, info) => {
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     await expect(mainTab(page, "Home")).toHaveAttribute("aria-current", "page");
     const needs = page.getByRole("region", { name: "Needs you" });
-    await expect(needs.getByText("A plan is ready for your approval").first()).toBeVisible();
-    const regions = await page.locator("main [role=region], main section[aria-label]").evaluateAll((els) =>
-      els.map((e) => e.getAttribute("aria-label")).filter((l) => ["Needs you", "Moving", "Ready", "Capacity"].includes(l ?? "")),
+    const gate = needs.locator(`li[data-task="${ids.plan_gate}"] article`);
+    await expect(gate).toHaveAttribute("data-tint", "attention");
+    await expect(gate.locator(".button-primary")).toHaveCount(1);
+    const regions = await page.locator("main section[aria-label]").evaluateAll(
+      (els, keep) => els.map((e) => e.getAttribute("aria-label")).filter((l) => keep.includes(l ?? "")),
+      [...COLUMNS, "Idle", "Capacity"],
     );
-    expect(regions).toEqual(["Needs you", "Moving", "Ready", "Capacity"]);
-    // every needs-you card (a DecisionCard, fix round 1) has its one primary button
-    const cards = needs.locator("li.decision-row");
-    for (const card of await cards.all()) await expect(card.locator(".action-choices button.primary")).toHaveCount(1);
-    // fix round 1: a task that needs you with no Inbox item (the PR whose checks fail) is here too
-    await expect(needs.locator(`li[data-task="${ids.pr_failing_checks}"]`)).toBeVisible();
-    // fix round 1: on a phone, Needs you starts on the first screen
+    expect(regions).toEqual([...COLUMNS, "Capacity"]);
+    // every card has one primary action
+    for (const card of await page.locator("main article.task-card").all()) await expect(card.locator(".button-primary")).toHaveCount(1);
+    // on a phone, Needs you starts on the first screen
     if (project === "phone") {
-      expect(await onFirstScreen(page, await needs.getByRole("heading", { level: 2 }).boundingBox())).toBe(true);
+      expect(await onFirstScreen(page, await needs.getByRole("heading", { level: 2 }).first().boundingBox())).toBe(true);
     }
-    const moving = page.getByRole("region", { name: "Moving" });
-    const ready = page.getByRole("region", { name: "Ready" });
-    const readyRow = ready.locator(`li[data-task="${ids.ready}"]`);
-    await expect(readyRow.locator(".task-row-title")).toHaveAttribute("href", `/app/tasks/${ids.ready}`);
-    await expect(readyRow.getByTestId("pr-row")).toContainText("#43");
-    await expect(readyRow.getByTestId("pr-row")).toContainText("2 of 2 passed");
     const capacity = page.getByRole("region", { name: "Capacity" });
     await expect(capacity).toContainText("claude-a");
     await expect(capacity).toContainText("54% left");
-    // R6: the task waiting for an account says where to look
-    const blocked = moving.locator(`li[data-task="${ids.capacity_blocked}"]`);
-    await expect(blocked.getByRole("link", { name: "See accounts" })).toHaveAttribute("href", "/app/settings/accounts");
     await checkPage(page, `home ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2e-t5-home-${scheme}-${project}.png`, fullPage: true });
     if (scheme === "light") {
-      // Home lists the newest moving tasks first, the top 5; other tests add
-      // drafts above them, so the world's rows on Home are a prefix of the
-      // world's order on the Tasks list (the artifact records that order).
-      const onHome = await worldRows(moving, ids);
-      expect((await movingOrder(request, ids)).slice(0, onHome.length)).toEqual(onHome);
+      const columns: Record<string, string[]> = {};
+      for (const c of COLUMNS) columns[c] = await columnRows(page, c, ids);
       steps.push({
-        step: "home",
+        step: "board",
         regions,
-        // fix round 1: only this world's rows, so the entry matches when the test runs alone
-        needs_you: await worldCards(needs),
-        needs_you_tasks: await worldRows(needs, ids),
-        moving_order: await movingOrder(request, ids),
-        ready: await worldRows(ready, ids),
-        ready_pr: (await readyRow.getByTestId("pr-row").innerText()).replace(/\s+/g, " ").trim(),
-        // P2e final fix: a cooling account says so; its end is the clock's, so the artifact holds "<time>"
+        columns,
         capacity: (await capacity.locator("li").allInnerTexts()).map((t) =>
           t.replace(/\s+/g, " ").trim().replace(/cooling until [^·]*·/, "cooling until <time> ·"),
         ),
@@ -468,7 +442,6 @@ test("home answers the four questions", async ({ page, request }, info) => {
     }
   }
   if (project === "desktop") {
-    await expect(page.getByRole("complementary", { name: "Crew" })).toBeVisible();
     await expect(page.getByRole("button", { name: "New task" }).first()).toBeVisible();
   } else {
     // the floating New task button sits above the tab bar
@@ -482,22 +455,25 @@ test("home answers the four questions", async ({ page, request }, info) => {
 });
 
 test("empty home says nothing needs you, with New task", async ({ page }, info) => {
-  await page.route("**/api/home", (route) =>
+  await page.route("**/api/board*", (route) =>
     route.fulfill({
       json: {
-        needs_you: [], moving: [], ready: [], review: [], capacity: [],
-        counts: { needs_you: 0, moving: 3, ready: 0, snoozed: 0, done: 0 },
+        columns: { needs_you: [], working: [], done: [], idle: [] },
+        counts: { needs_you: 0, working: 0, done: 0, idle: 3 },
+        idle_shown: false,
+        capacity: [],
       },
     }),
   );
   await page.route("**/api/linear/issues*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/inbox/items*", (route) => route.fulfill({ json: { items: [], needs_you: 0 } }));
   await page.goto("/app/");
   const needs = page.getByRole("region", { name: "Needs you" });
-  await expect(needs.getByRole("heading", { name: "Nothing needs you." })).toBeVisible();
-  await expect(needs.getByText("3 tasks are moving.")).toBeVisible();
+  await expect(needs.getByText("Nothing needs you.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show idle" })).toContainText("3");
   await checkPage(page, "empty home");
   await page.screenshot({ path: `e2e/screens/p2e-t5-home-empty-${info.project.name}.png`, fullPage: true });
-  await needs.getByRole("button", { name: "New task" }).click();
+  await page.getByRole("button", { name: "New task" }).first().click();
   await expect(page.getByRole("dialog", { name: "New task" })).toBeVisible();
   // Deliver first and preselected, in plain words
   await expect(page.getByRole("radio", { name: "Plan, build and open a PR" })).toBeChecked();
@@ -506,19 +482,18 @@ test("empty home says nothing needs you, with New task", async ({ page }, info) 
 test("home with the API failing keeps its data under a notice with Retry", async ({ page, request }) => {
   const ids = await homeWorld(request);
   await page.goto("/app/");
-  const ready = page.getByRole("region", { name: "Ready" }).locator(`li[data-task="${ids.ready}"]`);
-  await expect(ready).toBeVisible();
+  const gate = page.getByRole("region", { name: "Needs you" }).locator(`li[data-task="${ids.plan_gate}"]`);
+  await expect(gate).toBeVisible();
   await page.waitForLoadState("networkidle");
   let broken = true;
-  await page.route("**/api/home", (route) =>
+  await page.route("**/api/board*", (route) =>
     broken ? route.fulfill({ status: 503, json: { detail: "The server is busy." } }) : route.continue(),
   );
-  // any event refreshes Home: a pin on the Tasks list, through the API
+  // any event refreshes the board: a pin on the Tasks list, through the API
   expect((await request.post(`/api/task-list/${ids.draft}/pin`)).ok()).toBe(true);
   const notice = page.getByRole("alert").filter({ hasText: "The server is busy." });
   await expect(notice).toBeVisible({ timeout: 15_000 });
-  await expect(ready).toBeVisible();
-  await expect(page.getByRole("region", { name: "Needs you" }).getByText("A plan is ready for your approval").first()).toBeVisible();
+  await expect(gate).toBeVisible();
   await checkPage(page, "home failing");
   broken = false;
   await notice.getByRole("button", { name: "Retry" }).click();

@@ -18,6 +18,7 @@ Agent text reaches the card only through `preview_text` (tags, controls and
 secrets removed, two lines); the dashboard renders it as a text node.
 """
 
+import json  # Pair Task 17
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from typing import Literal
@@ -174,7 +175,13 @@ class _Open:
 class _Reads:
     """Everything the cards of `task_ids` read, one query per source."""
 
-    def __init__(self, core: Core, task_ids: list[str], now: datetime) -> None:
+    def __init__(
+        self,
+        core: Core,
+        task_ids: list[str],
+        now: datetime,
+        items: list[inbox.InboxItem] | None = None,  # Pair Task 17
+    ) -> None:
         self.core = core
         self.now = now
         self.children: dict[str, HelperOfOut] = helper_children(core)
@@ -188,7 +195,11 @@ class _Reads:
         self.reads = PreloadedReads(core, list(self.tasks))
         self.unread = attention_store.unread_tasks(core)
         self.open: dict[str, _Open] = {}
-        for item in inbox.inbox_items(core, now=now):
+        # Pair Task 17: the board builds the Inbox once and passes it in
+        if items is None:
+            items = inbox.inbox_items(core, now=now)
+        for item in items:
+            # end Pair Task 17
             if item.task_id not in self.tasks:
                 continue
             try:
@@ -207,12 +218,55 @@ class _Reads:
             f" AND task_id IN ({marks}) ORDER BY created_at",
             (*sorted(STOP_KINDS), *ids),
         ):
-            self.open[r["task_id"]] = _Open(
-                r["event_kind"], r["key"], None, r["created_at"], None
+            # Pair Task 17: setdefault: the live Inbox item (a pending
+            # question's Answer) wins over a stored stop row of its task
+            self.open.setdefault(
+                r["task_id"],
+                _Open(r["event_kind"], r["key"], None, r["created_at"], None),
             )
+            # end Pair Task 17
+        # Pair Task 17: the previews and Done times of every card, one
+        # query each (the board refreshes on every run event)
+        newest = [
+            runs[0].id for t in self.tasks if (runs := self.reads.runs_of_task(t))
+        ]
+        self._messages: dict[str, list[str]] = {}
+        for i in range(0, len(newest), 500):
+            chunk = newest[i : i + 500]
+            marks_r = ",".join("?" for _ in chunk)
+            for r in core.conn.execute(
+                "SELECT subject_id, data_json FROM (SELECT subject_id, data_json,"
+                " ROW_NUMBER() OVER (PARTITION BY subject_id ORDER BY id DESC) AS n"
+                " FROM events WHERE subject_type = 'run' AND kind = 'run.message'"
+                f" AND subject_id IN ({marks_r})) WHERE n <= ? ORDER BY subject_id, n",
+                (*chunk, _SCAN),
+            ):
+                self._messages.setdefault(r["subject_id"], []).append(r["data_json"])
+        self._done_at: dict[str, str] = {
+            r["subject_id"]: r["at"]
+            for r in core.conn.execute(
+                "SELECT subject_id, MAX(at) AS at FROM events"
+                " WHERE subject_type = 'task' AND kind = 'task.status'"
+                " AND json_extract(data_json, '$.status') = 'done'"
+                f" AND subject_id IN ({marks}) GROUP BY subject_id",
+                ids,
+            )
+            if r["at"]
+        }
+        self.preloaded = set(newest)
+        # end Pair Task 17
 
     def message(self, run_id: str) -> str:
         """The run's newest agent message that previews to something."""
+        # Pair Task 17: preloaded for every card's newest run
+        if run_id in self.preloaded:
+            for raw in self._messages.get(run_id, []):
+                data = json.loads(raw) if raw else {}
+                text = preview_text(str((data or {}).get("text") or ""))
+                if text:
+                    return text
+            return ""
+        # end Pair Task 17
         rows = self.core.conn.execute(
             "SELECT * FROM events WHERE subject_type = 'run' AND subject_id = ?"
             " AND kind = 'run.message' ORDER BY id DESC LIMIT ?",
@@ -236,13 +290,7 @@ class _Reads:
             )
         ):
             return watch.updated_at
-        row = self.core.conn.execute(
-            "SELECT MAX(at) AS at FROM events WHERE subject_type = 'task'"
-            " AND subject_id = ? AND kind = 'task.status'"
-            " AND json_extract(data_json, '$.status') = 'done'",
-            (task.id,),
-        ).fetchone()
-        return row["at"] if row and row["at"] else None
+        return self._done_at.get(task.id)  # Pair Task 17: preloaded
 
 
 def _question_summary(q: Question) -> str:
@@ -376,11 +424,33 @@ def cards_for(
     child whose parent is in `task_ids` is folded into its parent's
     `children` and not returned; an unknown id is left out."""
     del config  # the card reads only the database (kept for the board's call)
+    return cards_pass(core, task_ids, now).cards
+
+
+# Pair Task 17
+class CardsPass:
+    """One read pass: the cards (as `cards_for`), every built card by id (a
+    folded child's too) and when each task's open Interrupt began."""
+
+    def __init__(
+        self, cards: list[CardOut], built: dict[str, CardOut], waiting: dict[str, str]
+    ) -> None:
+        self.cards, self.built, self.waiting = cards, built, waiting
+
+
+def cards_pass(
+    core: Core,
+    task_ids: Iterable[str],
+    now: datetime,
+    items: list[inbox.InboxItem] | None = None,
+) -> CardsPass:
+    """`cards_for`'s pass; `items` is the Inbox when the caller built it."""
     wanted = list(dict.fromkeys(task_ids))
     if not wanted:
-        return []
-    rd = _Reads(core, wanted, now)
+        return CardsPass([], {}, {})
+    rd = _Reads(core, wanted, now, items)
     built = {tid: _build(rd, t, now) for tid, t in rd.tasks.items()}
+    # end Pair Task 17
     out: list[CardOut] = []
     for tid in wanted:
         card = built.get(tid)
@@ -401,7 +471,10 @@ def cards_for(
             if of_kid.parent_id == tid and (k := built.get(kid)) is not None
         ]
         out.append(card.model_copy(update={"children": kids}))
-    return out
+    # Pair Task 17
+    waiting = {tid: o.at for tid, o in rd.open.items()}
+    return CardsPass(out, built, waiting)
+    # end Pair Task 17
 
 
 def card_for(core: Core, config: Config, task_id: str, now: datetime) -> CardOut:

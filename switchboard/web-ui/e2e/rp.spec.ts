@@ -340,67 +340,44 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const world = await control(request, "/_test/inbox_world");
   await page.clock.setFixedTime(new Date(world.now));
 
-  // --- Inbox: sections, snooze by swipe (phone) or J then H (desktop), Undo
+  // --- Inbox: Pair Task 17: Home is a board of task cards; the question's
+  // task is a card in Needs you, snoozed from its ⋯ menu (the swipe and the
+  // j/j/h keys of the old list are gone), with Undo in the toast
   await page.goto("/app/inbox");
   const needsYou = page.getByRole("region", { name: "Needs you" });
-  const row = needsYou.getByRole("listitem").filter({ hasText: world.question_title });
+  const qid = String(world.question_key).split(":")[1];
+  const row = needsYou.locator("article.task-card").filter({ has: page.locator(`a[href$="/questions/${qid}"]`) });
   await expect(row).toHaveCount(1);
-  const sections = await page.locator("main section[aria-label] h2").allTextContents(); // P2e Task 5: Home's sections
-  const rows = await page.locator(".inbox-row .inbox-title, .decision-row .action-title").allTextContents(); // P2e Task 5
-  // repolish C33: a title is never cut (it wraps); the detail line may ellipsize
+  const sections = await page.locator("main section[aria-label] > h2").allTextContents();
+  const rows = await page.locator("main .task-card .card-title").allTextContents();
+  // repolish C33: a title is never cut (it wraps)
   const cutTitles = await page
-    .locator(".inbox-row .inbox-title strong, .decision-row .action-title") // P2e Task 5
+    .locator("main .task-card .card-title")
     .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent ?? ""));
   await noHScroll(page);
   const inboxTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-inbox.png`, fullPage: true });
-  let swipeScrolled: boolean | null = null;
-  let menuTaps: string[] = [];
-  if (phone) {
-    // from the row's right half (on its detail line) leftwards.
-    // P2e Task 5 fix round 1: the card's swipe left snoozes for an hour at once
-    // (its buttons offer the same); the card's buttons are measured instead.
-    menuTaps = await tapTargets(page);
-    const box = (await row.locator(".inbox-detail").boundingBox())!;
-    const x = box.x + box.width - 4;
-    const y = box.y + box.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x - 120, y, { steps: 6 });
-    swipeScrolled = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    expect(swipeScrolled).toBe(false);
-    await page.mouse.up();
-  } else {
-    // P2e Task 5 fix round 1: the card's snoozes are buttons on it
-    await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeVisible();
-    menuTaps = await tapTargets(page);
-    await page.locator("body").click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press("j");
-    await page.keyboard.press("j");
-    await expect(row).toHaveClass(/selected/);
-    await page.keyboard.press("h");
-  }
+  const swipeScrolled: boolean | null = null;
+  const snooze = async () => {
+    await row.getByRole("button", { name: /^More actions for/ }).click();
+    const taps = await tapTargets(page);
+    await page.getByRole("menuitem", { name: "Snooze 1 hour" }).click();
+    return taps;
+  };
+  const menuTaps = await snooze();
   const toast = page.getByText(/^Snoozed until/);
   await expect(toast).toBeVisible();
   const toastText = await toast.textContent();
   await expect(row).toHaveCount(0);
-  if (phone) await page.getByRole("button", { name: "Undo" }).click();
-  else await page.keyboard.press("u");
+  await page.getByRole("button", { name: "Undo" }).click();
   await expect(row).toHaveCount(1);
   await noHScroll(page);
   // fix round 1: a snooze is the server's, not an optimistic hide: snooze
   // again, reload, the row stays gone; then restore it through the API
-  if (phone) {
-    await row.getByRole("button", { name: "Snooze 1 hour" }).click(); // P2e Task 5 fix round 1
-  } else {
-    await page.keyboard.press("j");
-    await page.keyboard.press("j");
-    await expect(row).toHaveClass(/selected/);
-    await page.keyboard.press("h");
-  }
+  await snooze();
   await expect(row).toHaveCount(0);
   await page.reload();
-  await expect(needsYou.getByRole("listitem").first()).toBeVisible();
+  await expect(needsYou.locator("article.task-card").first()).toBeVisible();
   await expect(row).toHaveCount(0);
   const restored = await request.post(`/api/inbox/items/${world.question_key}/restore`);
   expect(restored.ok(), await restored.text()).toBe(true);
@@ -410,7 +387,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     project,
     sections,
     rows,
-    snoozedBy: phone ? "swipe" : "j j h",
+    snoozedBy: "menu", // Pair Task 17
     swipeScrolledSideways: swipeScrolled,
     toast: toastText,
     rowGoneAfterSnooze: true,
@@ -565,7 +542,8 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const sectionsShown = await map.getByRole("heading", { level: 3 }).allTextContents();
   await page.screenshot({ path: `${SHOTS}/${project}-keymap.png` });
   // the Inbox's keys are bound on desktop only (a phone has no keyboard)
-  if (!phone) for (const k of ["J", "K", "E", "H", "U"]) expect(inboxKeys).toContain(k);
+  // Pair Task 17: the board binds j, k and Enter; clear, snooze and undo are in each card's ⋯
+  if (!phone) for (const k of ["J", "K", "Enter"]) expect(inboxKeys).toContain(k);
   record("keymap", { project, sections: sectionsShown, inboxKeys, tapFailures: await tapTargets(page) });
 
   await finish(request, project, "phases", steps);

@@ -74,6 +74,7 @@ export function Tasks() {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: keys.taskList });
     void client.invalidateQueries({ queryKey: keys.home });
+    void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     void client.invalidateQueries({ queryKey: keys.overview });
   };
   const reorder = useMutation({

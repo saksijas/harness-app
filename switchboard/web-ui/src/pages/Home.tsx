@@ -1,163 +1,85 @@
-// P2e Task 5: Home answers four questions, in this order (UI review §1.2,
-// §3.4, §3.5): what needs me, what's moving, what's ready, and is anything
-// out of quota. One request (`GET /api/home`); the data stays on screen while
-// a refresh runs or fails. Needs-you cards are the Inbox's items
-// (sb/inbox.py), with its snooze, clear and keys (components/InboxList.tsx).
-// P2e final fix: the Needs you count is every row shown under it, the intake
-// rows ("From Linear") too (the same rule as Phase 2b's R26 for GitHub).
+// Pair Task 17: Home is a board of task cards (Look L1): Needs you, Working,
+// Done and, behind "Show idle", Idle (components/Board.tsx, GET /api/board).
+// It replaces P2e Task 5's Needs you / Moving / Ready sections. The Linear and
+// GitHub intake rows stay under Needs you and count there (P2b R26, P2e final
+// fix); the Capacity strip sits below the board. The data stays on screen
+// while a refresh runs or fails. Snooze, clear and stop are in each card's
+// `⋯`; cleared Inbox items can still be restored.
 import { useState } from "react";
-import { Link } from "react-router";
-import { useHome } from "../api/queries";
-import type { ReadyRow as ReadyData } from "../api/types";
+import { useBoard, useInboxAction, useInboxItems } from "../api/queries";
 import { useIsDesktop } from "../components/AppShell";
+import { Board, useShowIdle } from "../components/Board";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
-import { CrewPanel } from "../components/CrewRow";
-import { EmptyState } from "../components/EmptyState";
-import { ClearedList, InboxRow, NeedsYouCard, ProposalCard, useInboxRows } from "../components/InboxList"; // P2c Task 7
+import { ClearedList, InboxRow, NeedsYouCard, ProposalCard, useInboxRows } from "../components/InboxList";
 import { GitHubIssues, useGitHubNeedsYou } from "../components/GitHubIssues"; // P2b Task 10
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
-import { useNewTask } from "../components/NewTaskSheet";
 import { ErrorNotice } from "../components/Notice";
-import { PrRow } from "../components/PrRow";
 import { ListSkeleton } from "../components/Skeleton";
-import { TaskRow } from "../components/TaskRow";
-
-const count = (n: number) => <span className="home-count">{` · ${n}`}</span>;
-
-/** A delivered task whose PR is watched: the task, then Task 4's PR row. */
-function ReadyRow({ row }: { row: ReadyData }) {
-  return (
-    <li className="ready-row" data-task={row.task.id}>
-      <Link to={`/tasks/${row.task.id}`} className="task-row-title">
-        {row.task.short_title || row.task.title}
-      </Link>
-      <PrRow number={row.pr.number} url={row.pr.url} slug={row.pr.slug} watch={row.pr} />
-    </li>
-  );
-}
 
 export function Home() {
-  const home = useHome();
+  const [showIdle, toggleIdle] = useShowIdle();
+  const board = useBoard(showIdle);
   const desktop = useIsDesktop();
-  const newTask = useNewTask();
-  // P2b Task 10 fix round 1 (R26): the intake items waiting for the operator (Linear and GitHub) count in Needs you
+  const restore = useInboxAction().restore;
+  // P2b Task 10 fix round 1 (R26): the intake items waiting for the operator count in Needs you
   const intakeWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length;
   const [showCleared, setShowCleared] = useState(false);
-  const data = home.data;
-  const needs = data?.needs_you ?? [];
-  const needsTasks = data?.needs_you_tasks ?? []; // fix round 1: e.g. a PR's failing checks
-  const review = data?.review ?? [];
-  const rows = useInboxRows([...needs, ...review], desktop);
-  const movingCount = data?.counts.moving ?? 0;
+  // Inbox items of no task (a finished stack review, a question no task
+  // owns) have no card: they are listed under Needs you, with their snooze
+  // and clear, and its count includes the ones that need the operator.
+  const loose = (useInboxItems().data?.items ?? []).filter((i) => !i.task_id);
+  const looseRows = useInboxRows(loose, false);
+  const looseNeeds = loose.filter((i) => i.section === "needs_you").length;
+  const data = board.data;
+  const shown = data && {
+    ...data,
+    counts: { ...data.counts, needs_you: data.counts.needs_you + intakeWaiting + looseNeeds },
+  };
 
-  const capacity = (
-    <section aria-label="Capacity" className="home-section">
-      <h2>Capacity</h2>
-      {data && data.capacity.length === 0 && <p className="muted">No accounts set up.</p>}
-      <CapacityStrip rows={(data?.capacity ?? []) as CapacityAccount[]} />
-    </section>
-  );
-
-  const main = (
-    <div className="home-main">
+  return (
+    <div className="home-page home-board">
       <header className="page-head">
         <h1>Home</h1>
         {desktop && <NewTaskButton />}
       </header>
-      {home.isError && <ErrorNotice error={home.error} onRetry={() => void home.refetch()} />}
-      {rows.orphans.map(([key, n]) => (
-        <p key={key} role="alert">
-          {n.text}
-        </p>
-      ))}
-      {home.isPending && <ListSkeleton rows={4} />}
-      {data && (
-        <div className="home-sections" aria-busy={home.isFetching || undefined}>
-          <section aria-label="Needs you" className="home-section">
-            <h2>
-              Needs you{count(data.counts.needs_you + intakeWaiting)}
-            </h2>
-            {needs.length === 0 && needsTasks.length === 0 && intakeWaiting === 0 ? (
-              <EmptyState
-                title="Nothing needs you."
-                body={
-                  movingCount > 0
-                    ? `${movingCount === 1 ? "1 task is" : `${movingCount} tasks are`} moving.`
-                    : "Start a task and it will show here when it needs you."
-                }
-                action={
-                  <button type="button" className="button" onClick={() => newTask.open()}>
-                    New task
-                  </button>
-                }
-              />
-            ) : (
+      {board.isError && <ErrorNotice error={board.error} onRetry={() => void board.refetch()} />}
+      {board.isPending && <ListSkeleton rows={4} />}
+      {shown && (
+        <div className="home-sections" aria-busy={board.isFetching || undefined}>
+          <Board
+            data={shown}
+            showIdle={showIdle}
+            onToggleIdle={toggleIdle}
+            extra={
               <>
-                {/* P2e Task 5 fix round 1 (R2): each item is a DecisionCard */}
-                {needs.length > 0 && (
-                  <ul className="inbox-list decision-list">
-                    {needs.map((item) =>
-                      item.kind === "proposal" ? ( // P2c Task 7: Start / Dismiss, not Answer
-                        <ProposalCard key={item.key} {...rows.rowProps(item)} />
-                      ) : (
-                        <NeedsYouCard key={item.key} {...rows.rowProps(item)} />
-                      ),
-                    )}
-                  </ul>
+                {loose.length > 0 && (
+                  <section aria-label="Not on a task" className="board-loose">
+                    <h3 className="small muted">Not on a task</h3>
+                    <ul className="inbox-list decision-list">
+                      {loose.map((item) =>
+                        item.kind === "proposal" ? (
+                          <ProposalCard key={item.key} {...looseRows.rowProps(item)} />
+                        ) : item.section === "needs_you" ? (
+                          <NeedsYouCard key={item.key} {...looseRows.rowProps(item)} />
+                        ) : (
+                          <InboxRow key={item.key} {...looseRows.rowProps(item)} />
+                        ),
+                      )}
+                    </ul>
+                  </section>
                 )}
-                {needsTasks.length > 0 && (
-                  <ul className="task-list">
-                    {needsTasks.map((task) => (
-                      <TaskRow key={task.id} task={task} />
-                    ))}
-                  </ul>
-                )}
+                <LinearIssues filter="needs_you" />
+                <GitHubIssues filter="needs_you" />
               </>
-            )}
-            <LinearIssues filter="needs_you" />
-            <GitHubIssues filter="needs_you" /> {/* P2b Task 10 */}
+            }
+          />
+          <section aria-label="Capacity" className="home-section">
+            <h2>Capacity</h2>
+            {shown.capacity.length === 0 && <p className="muted">No accounts set up.</p>}
+            <CapacityStrip rows={shown.capacity as CapacityAccount[]} />
           </section>
-
-          <section aria-label="Moving" className="home-section">
-            <div className="home-section-head">
-              <h2>
-                Moving{count(movingCount)}
-              </h2>
-              <Link to="/tasks?view=moving" className="home-more">
-                All tasks <span aria-hidden="true">›</span>
-              </Link>
-            </div>
-            {data.moving.length === 0 ? (
-              <p className="muted">Nothing is moving.</p>
-            ) : (
-              <ul className="task-list">
-                {data.moving.map((task) => (
-                  <TaskRow key={task.id} task={task} />
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section aria-label="Ready" className="home-section">
-            <h2>
-              Ready{count(data.ready.length + review.length)}
-            </h2>
-            {data.ready.length + review.length === 0 && <p className="muted">Nothing to review.</p>}
-            {data.ready.length > 0 && (
-              <ul className="task-list">
-                {data.ready.map((row) => (
-                  <ReadyRow key={row.task.id} row={row} />
-                ))}
-              </ul>
-            )}
-            {review.length > 0 && (
-              <ul className="inbox-list">
-                {review.map((item) => (
-                  <InboxRow key={item.key} {...rows.rowProps(item)} />
-                ))}
-              </ul>
-            )}
+          <div className="home-section">
             <button
               type="button"
               className="inbox-filter"
@@ -166,30 +88,16 @@ export function Home() {
             >
               Cleared items
             </button>
-            {showCleared && <ClearedList onRestore={rows.undo} notes={rows.notes} />}
-          </section>
-
-          {!desktop && capacity}
+            {showCleared && <ClearedList onRestore={(key) => void restore(key).catch(() => undefined)} notes={{}} />}
+          </div>
           {desktop && (
             <p className="muted small hint">
-              <kbd>j</kbd>/<kbd>k</kbd> select · <kbd>Enter</kbd> open · <kbd>e</kbd> clear ·{" "}
-              <kbd>h</kbd> snooze 1 hour · <kbd>u</kbd> undo
+              <kbd>j</kbd>/<kbd>k</kbd> select · <kbd>Enter</kbd> run the card's action · <kbd>⋯</kbd> snooze, clear, stop
             </p>
           )}
         </div>
       )}
       {!desktop && <NewTaskButton />}
-    </div>
-  );
-
-  if (!desktop) return <div className="home-page">{main}</div>;
-  return (
-    <div className="home-page" data-wide="true">
-      {main}
-      <div className="home-side">
-        <CrewPanel />
-        {data && capacity}
-      </div>
     </div>
   );
 }

@@ -96,6 +96,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Board */
+        get: operations["get_board_api_board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -2045,6 +2062,37 @@ export interface components {
             groups: components["schemas"]["GroupOut"][];
             /** Notices */
             notices: components["schemas"]["NoticeOut"][];
+        };
+        /** BoardColumnsOut */
+        BoardColumnsOut: {
+            /** Done */
+            done: components["schemas"]["TaskCardOut"][];
+            /** Idle */
+            idle: components["schemas"]["TaskCardOut"][];
+            /** Needs You */
+            needs_you: components["schemas"]["TaskCardOut"][];
+            /** Working */
+            working: components["schemas"]["TaskCardOut"][];
+        };
+        /** BoardCountsOut */
+        BoardCountsOut: {
+            /** Done */
+            done: number;
+            /** Idle */
+            idle: number;
+            /** Needs You */
+            needs_you: number;
+            /** Working */
+            working: number;
+        };
+        /** BoardOut */
+        BoardOut: {
+            /** Capacity */
+            capacity: components["schemas"]["AccountCapacityOut"][];
+            columns: components["schemas"]["BoardColumnsOut"];
+            counts: components["schemas"]["BoardCountsOut"];
+            /** Idle Shown */
+            idle_shown: boolean;
         };
         /** BucketIn */
         BucketIn: {
@@ -5319,6 +5367,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_board_api_board_get: {
+        parameters: {
+            query?: {
+                idle?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardOut"];
+                };
             };
             /** @description Validation Error */
             422: {

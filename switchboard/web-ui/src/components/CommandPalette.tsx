@@ -80,6 +80,7 @@ function Items({
     void client.invalidateQueries({ queryKey: keys.overview });
     void client.invalidateQueries({ queryKey: keys.inbox });
     void client.invalidateQueries({ queryKey: keys.home });
+    void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     void client.invalidateQueries({ queryKey: keys.taskList });
   }, [client]);
 
@@ -123,7 +124,7 @@ function Items({
       id: pr.id,
       send: () => watch.mutateAsync({ id: pr.id, verb: "stop" }),
       afterKeepalive: () => {
-        for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.taskList])
+        for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.taskList, keys.boards]) // Pair Task 17
           void client.invalidateQueries({ queryKey });
       },
       reset: () => {},

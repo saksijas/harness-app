@@ -4,31 +4,28 @@
       "capacity": [
         "claude-a cooling until <time> \u00b7 54% left"
       ],
-      "moving_order": [
-        "capacity_blocked",
-        "review_changes",
-        "checks_failed",
-        "build_round_2",
-        "draft"
-      ],
-      "needs_you": [
-        "A plan is ready for your approval / Answer",
-        "Delivery stalled / Answer"
-      ],
-      "needs_you_tasks": [
-        "pr_failing_checks"
-      ],
-      "ready": [
-        "ready"
-      ],
-      "ready_pr": "Open #43 2 of 2 passed 0 open comments Stop Open on GitHub",
+      "columns": {
+        "Done": [],
+        "Needs you": [
+          "ready",
+          "stuck",
+          "pr_failing_checks",
+          "plan_gate"
+        ],
+        "Working": [
+          "capacity_blocked",
+          "review_changes",
+          "checks_failed",
+          "build_round_2"
+        ]
+      },
       "regions": [
         "Needs you",
-        "Moving",
-        "Ready",
+        "Working",
+        "Done",
         "Capacity"
       ],
-      "step": "home"
+      "step": "board"
     }
   ],
   "phone": [
@@ -36,31 +33,28 @@
       "capacity": [
         "claude-a cooling until <time> \u00b7 54% left"
       ],
-      "moving_order": [
-        "capacity_blocked",
-        "review_changes",
-        "checks_failed",
-        "build_round_2",
-        "draft"
-      ],
-      "needs_you": [
-        "A plan is ready for your approval / Answer",
-        "Delivery stalled / Answer"
-      ],
-      "needs_you_tasks": [
-        "pr_failing_checks"
-      ],
-      "ready": [
-        "ready"
-      ],
-      "ready_pr": "Open #43 2 of 2 passed 0 open comments Stop Open on GitHub",
+      "columns": {
+        "Done": [],
+        "Needs you": [
+          "ready",
+          "stuck",
+          "pr_failing_checks",
+          "plan_gate"
+        ],
+        "Working": [
+          "capacity_blocked",
+          "review_changes",
+          "checks_failed",
+          "build_round_2"
+        ]
+      },
       "regions": [
         "Needs you",
-        "Moving",
-        "Ready",
+        "Working",
+        "Done",
         "Capacity"
       ],
-      "step": "home"
+      "step": "board"
     }
   ]
 }

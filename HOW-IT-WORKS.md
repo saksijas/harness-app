@@ -710,7 +710,7 @@ Records live in `attention_items` (keyed by a unique event key, so a repeat is o
   - a closed PR, or a watch that needs you (paused after failed reads, or past its deadline).
 - **What is now web only (Unread):** the orchestrator's text from any wake other than your message (`chat.relay`), waiting for capacity, and the PR watcher's other notices (comments, checks, the judge, drafts). A closed task's notice is dropped.
 - **Held, then merged.** A held interrupt waits per task. The channel checks it again when the 30-second burst ends (a timer, and the daemon's tick as a backstop), and when you leave the task. Everything it held then goes out as one message: the texts joined by a blank line, with the newest one's buttons. A text whose question was answered meanwhile is left out.
-- **Focus.** Each dashboard event stream starts with an `event: hello` frame carrying its `stream_id`. The page reports what it shows with `POST /api/focus {"stream_id", "task_id"}` (404 for a stream that is not live). When a stream moves to another task or closes, the tasks nobody looks at any more are released. The daemon has one `Presence`, bound to Core, and every gate call decides with it.
+- **Focus.** Each dashboard event stream starts with an `event: hello` frame carrying its `stream_id`. The page reports what it shows with `POST /api/focus {"stream_id", "task_id"}` (404 for a stream that is not live). When a stream moves to another task or closes, the tasks nobody looks at any more are released. The daemon has one `Presence`, bound to Core, and every gate call decides with it. <!-- Pair Task 17 --> The dashboard reports it from the app shell (`web-ui/src/lib/focus.ts`): on every route change the task of `/tasks/<id>` (and its plan and report pages), otherwise none; a hidden tab reports none and a visible one reports its task again; each new stream (after a reconnect) reports again under its new id. So a plan approval for the task you have open waits on Telegram, and is sent once when you leave it or close the tab (`web-ui/e2e/look-home.spec.ts`). <!-- end Pair Task 17 -->
 - **Restarts (R8).** An interrupt decided live but never sent (held, or still in the in-memory outbox) is sent once by `resend_undelivered`. A pending question no gate has seen is recorded **seeded**: shown, never pushed. A message Telegram rejects for good is not tried again.
 - **Questions.** `attention_store.event_for_question` is the one mapping from a question to an event: blocking, keyed `question:<id>`, under its run's or workflow's task.
 <!-- end Pair Task 3 -->
@@ -908,14 +908,18 @@ The dashboard is about **tasks**. It works on a phone first, follows your device
 
 **Four places** (a bar at the bottom of a phone, a rail on the left of a desktop), and a **+ New** button that starts a task:
 
-- **Home** answers four questions, top to bottom.
-  - *What needs me?* Each item is a sentence with one button: approve a plan, answer a question, look at a PR whose checks failed.
-  - *What is moving?* The tasks being worked on, most recent first.
-  - *What is ready?* PRs waiting for your review.
-  - *Is anything stuck or out of quota?* A strip shows how much each account has left, tightest first.
+<!-- Pair Task 17 -->
+- **Home** is a board of task cards (`GET /api/board`), in columns on a desktop and stacked sections, each with its count, on a phone:
+  - *Needs you*: tasks with an open item waiting on you, the one waiting longest first. Its card's button is the item's own action (Approve, Answer, Open PR). The Linear and GitHub intake rows, and the items that belong to no task (a finished stack review, a question no task owns), sit under it and count in it.
+  - *Working*: tasks with a live run or a delivery between steps, newest activity first.
+  - *Done*: merged, ready or closed done, newest first. A Done card leaves the board 24 hours after it settled once you have looked at it; one with news stays until you open it, and a delivery whose PR is still watched stays.
+  - *Idle*: drafts and resting tasks, hidden behind **Show idle** (its count shows either way; the choice is remembered in this browser).
 
-  ![Home on a phone](switchboard/web-ui/e2e/screens/p2e-t10-home-phone.png)
-  ![Home on a desktop](switchboard/web-ui/e2e/screens/p2e-t10-home-desktop.png)
+  A helper agent is never a card of its own: it folds under its parent's card, and a parent whose helper waits on you is in *Needs you* with the helper's button. Only *Needs you* and *Done* cards are tinted. On a desktop `j`/`k` move the selection and `Enter` runs the selected card's button; snooze, clear and stop are in each card's **⋯** (with Undo in the toast); *Cleared items* restores what you cleared. The capacity strip, how much each account has left, sits below the board. The board reads the Inbox once per request and its cards in one batch of queries, so it can refresh on every run event. `web-ui/e2e/look-home.spec.ts` checks it at both sizes in both themes; `tests/e2e/test_look_board.py` checks the columns, the 24-hour window and the reads.
+
+  ![Home on a desktop](switchboard/web-ui/e2e/screens/look-t17-home-dark-desktop.png)
+  ![Home on a phone](switchboard/web-ui/e2e/screens/look-t17-home-light-phone.png)
+<!-- end Pair Task 17 -->
 - **Tasks** lists every task with its pill and its one next step. You can snooze a task (swipe on a phone, the menu on a desktop) or mark it done; both have an Undo.
 
   ![Tasks on a phone](switchboard/web-ui/e2e/screens/p2e-t10-tasks-phone.png)

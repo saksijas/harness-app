@@ -161,6 +161,11 @@ export type CardStep = Schemas["CardStepOut"];
 export type CardChild = Schemas["CardChildOut"];
 // end Pair Task 16
 
+// Pair Task 17: Home as a board (sb/web/board_api.py)
+export type Board = Schemas["BoardOut"];
+export type BoardColumn = keyof Board["columns"];
+// end Pair Task 17
+
 // Pair Task 24
 export type DecisionRow = Schemas["DecisionRowOut"];
 export type Integrations = Schemas["IntegrationsOut"];

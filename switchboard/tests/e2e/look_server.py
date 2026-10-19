@@ -14,6 +14,19 @@ message is hostile (markup, Markdown, three lines) and which has news (an
 unread item), one whose PR merged (Done) and one manual draft (Idle). Written
 with raw SQL in the shapes the writers store (tests/e2e/p2e_tasks.py).
 
+Pair Task 17: `POST /_test/board_world` -> `{phone|desktop: {approval,
+building, child, merged, draft, focus}}`: per browser project, the board's
+tasks with times of now (a Done card lives 24 hours): one at its plan
+approval (Needs you), one building with a review helper child folded under
+it, one merged with news (Done, unread), one manual draft (Idle) and one
+Deliver task at its plan gate with no question yet (`focus`).
+`POST /_test/board_ask {task_id}` raises that task's plan approval through
+the engine's listener path (Telegram's `workflow_question`), and
+`GET /_test/pushes?task_id=` says whether Telegram holds or sent it: the
+first board_world call wires the real TelegramChannel to the Telegram fake
+(tests/telegram_fakes.FakeApi) as app.py does, so the other Look pages still
+see Telegram off.
+
 Pair Task 24: `POST /_test/settings_world` -> `{task, escalated_task}`: Chat's
 Decisions tab (two tasks the orchestrator made, one with a hostile title, one
 question it handed over with a hostile note, and a dashboard task that must
@@ -31,15 +44,19 @@ resting that the spec cleans up.
 """
 
 import argparse
+import asyncio  # Pair Task 17
 import json
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any  # Pair Task 17
 
 import uvicorn
 from fastapi import APIRouter, FastAPI
 
+from switchboard import attention_store  # Pair Task 17
+from switchboard.channels.telegram import TelegramChannel  # Pair Task 17
 from switchboard.config import RepoConfig
 from switchboard.core import (
     mcp_pins,  # Pair Task 24
@@ -57,6 +74,7 @@ from tests.e2e.m2b_deliveries import AT
 from tests.e2e.m4_harness import FAKE_GH
 from tests.e2e.p2e_tasks import BRIEF, _Seed
 from tests.fakes.fake_linear import ME, FakeLinear
+from tests.telegram_fakes import BASE, CHAT, FakeApi  # Pair Task 17
 from tests.test_worktrees import git  # Pair Task 24
 
 WHOS = ("phone", "desktop")
@@ -140,6 +158,118 @@ def seed_cards(core: Core) -> dict[str, dict[str, str]]:
 
 
 # end Pair Task 16
+
+# Pair Task 17
+def _plan_gate_question(core: Core, wf: str, step: str, out: str, qid: str) -> None:
+    core.conn.execute(
+        "INSERT INTO workflow_questions (id, workflow_id, step_id, kind,"
+        " body_json, status, created_at) VALUES (?, ?, ?, 'approval', ?,"
+        " 'pending', ?)",
+        (
+            qid, wf, step,
+            json.dumps({
+                "gate": "plan", "plan_output_id": out, "version": 1,
+                "summary_plain": "Add a login page with a password field.",
+                "actions": ["approve", "request_changes", "cancel"],
+            }),
+            core.now(),
+        ),
+    )  # fmt: skip
+
+
+def seed_board(core: Core, whos: tuple[str, ...] = WHOS) -> dict[str, dict[str, str]]:
+    """{who: {approval, building, child, merged, draft, focus}} (see the
+    module doc). Times are the world's now."""
+    out: dict[str, dict[str, str]] = {}
+    for who in whos:
+        new = core.create_task
+        ids = {
+            "approval": new(f"Approve the login for {who}", "app", body=BRIEF,
+                            workflow="deliver").id,
+            "building": new(f"Build the report for {who}", "app", body=BRIEF,
+                            workflow="deliver").id,
+            "merged": new(f"Ship the receipts for {who}", "app", body=BRIEF,
+                          workflow="deliver").id,
+            "draft": new(f"Tidy the docs for {who}", "app").id,
+            "focus": new(f"Plan the search for {who}", "app", body=BRIEF,
+                         workflow="deliver").id,
+        }  # fmt: skip
+        ids["child"] = new(f"Review helper for {who}", "app", body="Review it.").id
+        status = {"approval": "active", "building": "active", "merged": "done",
+                  "focus": "active", "child": "active"}  # fmt: skip
+        now = core.now()
+        with core.tx():
+            for name, tid in ids.items():
+                core.conn.execute(
+                    "UPDATE tasks SET status = ? WHERE id = ?",
+                    (status.get(name, "draft"), tid),
+                )
+            g = _Seed(core, f"board_gate_{who}")
+            gwf = g.workflow(ids["approval"], "waiting_operator", cycles=0)
+            gout = g.plan(gwf)
+            gate = g.step(gwf, "plan_gate", "running")
+            _plan_gate_question(core, gwf, gate, gout, f"q_board_gate_{who}")
+            b = _Seed(core, f"board_build_{who}")
+            bwf = b.workflow(ids["building"], "active", cycles=2)
+            b.approved_plan(bwf)
+            for n in (1, 2):
+                cand = b.built(bwf, n, "initial" if n == 1 else "correction")
+                b.validation(cand, b.step(bwf, "validate", "succeeded"), failed=False)
+                b.verdict(cand, b.step(bwf, "review", "succeeded"), approved=False)
+            b.correction(ids["building"], bwf, "review")
+            core.conn.execute(
+                "UPDATE tasks SET parent_id = ? WHERE id = ?",
+                (ids["building"], ids["child"]),
+            )
+            core.conn.execute(
+                "INSERT INTO helper_requests(id, parent_task_id, parent_run_id,"
+                " kind, brief, state, child_task_id, created_at, updated_at)"
+                " VALUES (?, ?, 'r_none', 'review', 'Review it.', 'running', ?, ?, ?)",
+                (f"h_board_{who}", ids["building"], ids["child"], now, now),
+            )
+            m = _Seed(core, f"board_merged_{who}")
+            mwf = m.workflow(ids["merged"], "delivered", cycles=0)
+            number = 61 if who == "phone" else 62
+            url = m.delivered(ids["merged"], mwf, number)
+            m.watch(ids["merged"], url, number, state="stopped",
+                    stop_reason="merged", pr_state="MERGED")  # fmt: skip
+            core.conn.execute(
+                "UPDATE pr_watches SET updated_at = ? WHERE task_id = ?",
+                (now, ids["merged"]),
+            )
+            core.conn.execute(
+                "INSERT INTO attention_items(id, task_id, event_kind, key, decision,"
+                " blocking, seeded, silent, created_at) VALUES (?, ?,"
+                " 'pr.merged', ?, 'unread', 0, 0, 0, ?)",
+                (f"at_board_{who}", ids["merged"], f"merged:board_{who}", now),
+            )
+            f = _Seed(core, f"board_focus_{who}")
+            fwf = f.workflow(ids["focus"], "waiting_operator", cycles=0)
+            f.plan(fwf)
+            f.step(fwf, "plan_gate", "running")
+        out[who] = ids
+    return out
+
+
+async def board_ask(core: Core, manager: Any, task_id: str) -> str:
+    """The `focus` task's plan approval, raised as the engine raises one:
+    the question row, then the listeners' `workflow_question`."""
+    row = core.conn.execute(
+        "SELECT w.id AS wf, s.id AS step, o.id AS out FROM workflows w"
+        " JOIN workflow_steps s ON s.workflow_id = w.id AND s.kind = 'plan_gate'"
+        " JOIN step_outputs o ON o.step_id IN (SELECT id FROM workflow_steps"
+        "  WHERE workflow_id = w.id AND kind = 'plan')"
+        " WHERE w.task_id = ?",
+        (task_id,),
+    ).fetchone()
+    qid = f"q_focus_{task_id}"
+    with core.tx():
+        _plan_gate_question(core, row["wf"], row["step"], row["out"], qid)
+    await manager._notify("workflow_question", {"question_id": qid})
+    return qid
+
+
+# end Pair Task 17
 
 # Pair Task 24
 HOSTILE_NOTE = "Core cannot <img src=x onerror=alert(1)> run **pnpm** here"
@@ -347,6 +477,52 @@ def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
     control = APIRouter(prefix="/_test")
+
+    # Pair Task 17
+    board_ids: dict[str, dict[str, str]] = {}
+    telegram = FakeApi()
+    channels: list[TelegramChannel] = []
+    loops: list[asyncio.Task[None]] = []
+
+    @control.post("/board_world")
+    async def board_world() -> dict[str, dict[str, str]]:
+        if not board_ids:
+            board_ids.update(seed_board(core))
+            # The Telegram fake, wired as app.py wires the real channel, but
+            # only from here on (the other Look pages read "Telegram isn't set
+            # up"): the gate's listener, the daemon's Presence, the stream's
+            # blur and the send loop.
+            channel = TelegramChannel(
+                app.state.manager, telegram, chat_id=CHAT, base_url=BASE,
+                min_interval=0.0, presence=attention_store.presence_of(core),
+            )  # fmt: skip
+            app.state.manager.listeners.append(channel.listener)
+            app.state.streams.on_blur = lambda ids: [channel.flush_held(t) for t in ids]
+            loops.append(asyncio.create_task(channel.send_loop()))
+            channels.append(channel)
+        return board_ids
+
+    @control.post("/board_ask")
+    async def ask(body: dict[str, Any]) -> dict[str, str]:
+        qid = await board_ask(core, app.state.manager, body["task_id"])
+        return {"question_id": qid}
+
+    @control.get("/pushes")
+    async def pushes(task_id: str) -> dict[str, Any]:
+        channel = channels[0]
+        sent = core.conn.execute(
+            "SELECT COUNT(*) AS n FROM attention_items WHERE task_id = ?"
+            " AND sent_at IS NOT NULL",
+            (task_id,),
+        ).fetchone()["n"]
+        return {
+            "held": task_id in channel._held,
+            "sent": int(sent),
+            "messages": len(telegram.sent),
+            "focused": sorted(t for t in channel.presence._streams.values() if t),
+        }
+
+    # end Pair Task 17
 
     # Pair Task 16
     cards: dict[str, dict[str, str]] = {}

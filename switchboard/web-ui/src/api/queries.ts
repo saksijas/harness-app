@@ -40,6 +40,10 @@ export const keys = {
   // Pair Task 16: under the task prefix, so run events refresh it too
   card: (id: string) => ["task", id, "card"] as const,
   // end Pair Task 16
+  // Pair Task 17: Home's board, with or without Idle; `boards` is the prefix
+  board: (idle: boolean) => ["board", idle] as const,
+  boards: ["board"] as const,
+  // end Pair Task 17
   // Pair Task 24
   decisions: ["decisions"] as const,
   integrations: ["integrations"] as const,
@@ -729,6 +733,7 @@ export function useInboxAction(): {
       void client.invalidateQueries({ queryKey: keys.inbox });
       void client.invalidateQueries({ queryKey: keys.overview });
       void client.invalidateQueries({ queryKey: keys.home }); // P2e Task 5
+      void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     });
   const path = (key: string) => ({ params: { path: { key } } });
   return {
@@ -781,6 +786,7 @@ export const usePrWatchAction = () => {
       void client.invalidateQueries({ queryKey: keys.tasks });
       // P2e Task 8 fix round 1: Home's Ready and the Tasks list show the watch too
       void client.invalidateQueries({ queryKey: keys.home });
+      void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
       void client.invalidateQueries({ queryKey: keys.taskList });
     },
   });
@@ -818,6 +824,7 @@ export function useTaskShelf(): {
     call.finally(() => {
       void client.invalidateQueries({ queryKey: keys.taskList });
       void client.invalidateQueries({ queryKey: keys.home });
+      void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     });
   const path = (taskId: string) => ({ params: { path: { task_id: taskId } } });
   return {
@@ -854,7 +861,7 @@ export function useProposalAction(): {
   const client = useQueryClient();
   const settle = <T,>(call: Promise<T>): Promise<T> =>
     call.finally(() => {
-      for (const queryKey of [keys.inbox, keys.overview, keys.home, keys.taskList, keys.tasks])
+      for (const queryKey of [keys.inbox, keys.overview, keys.home, keys.taskList, keys.boards, keys.tasks]) // Pair Task 17
         void client.invalidateQueries({ queryKey });
     });
   const path = (helper_id: string) => ({ params: { path: { helper_id } } });
@@ -930,7 +937,8 @@ export function useAckOnOpen(taskId: string): void {
     void unwrap(api.POST("/api/tasks/{task_id}/ack", { params: { path: { task_id: taskId } } })).then(
       () => {
         if (!live) return;
-        for (const key of [keys.card(taskId), keys.home, keys.taskList])
+        // Pair Task 17: keys.boards (the board's unread dot)
+        for (const key of [keys.card(taskId), keys.home, keys.taskList, keys.boards])
           void client.invalidateQueries({ queryKey: key });
       },
       () => undefined, // an ack that fails leaves the dot; the page still works
@@ -941,6 +949,16 @@ export function useAckOnOpen(taskId: string): void {
   }, [client, taskId]);
 }
 // end Pair Task 16
+
+// Pair Task 17: Home as a board (GET /api/board). The data stays on screen
+// while a refetch runs or fails (it refreshes on every run event).
+export const useBoard = (idle: boolean) =>
+  useQuery({
+    queryKey: keys.board(idle),
+    queryFn: () => unwrap(api.GET("/api/board", { params: { query: { idle } } })),
+    placeholderData: keepPreviousData,
+  });
+// end Pair Task 17
 
 // Pair Task 24: Chat's Decisions tab and Settings -> Integrations
 /** GET /api/decisions, newest first; `fetchNextPage` loads the older rows. */
@@ -997,7 +1015,7 @@ export const useCleanWorktree = () => {
     mutationFn: (taskId: string) =>
       unwrap(api.POST("/api/worktrees/cleanup", { body: { task_id: taskId } })),
     onSettled: () => {
-      for (const key of [keys.worktrees, keys.taskList, keys.home])
+      for (const key of [keys.worktrees, keys.taskList, keys.home, keys.boards]) // Pair Task 17
         void client.invalidateQueries({ queryKey: key });
     },
   });
