@@ -87,16 +87,27 @@ test("on Custom the duration select is disabled and says to pick a preset", asyn
   expect(screen.getByText("Pick a preset to set a duration")).toBeInTheDocument();
 });
 
-test("a yolo repo has a disabled picker that says it is set in repos.yaml", async () => {
+// Pair Task 24: the label names where yolo comes from. yolo is on by default
+// and repos inherit it, so "set in repos.yaml" was wrong for most repos.
+const INHERITED = "switchboard.yaml yolo: true (inherited)";
+const OWN = "repos.yaml yolo: true";
+
+test.each([
+  [OWN, "Auto (repos.yaml)"],
+  [INHERITED, "Auto (default)"],
+])("a yolo repo (%s) has a disabled picker that says %s", async (reason, label) => {
   const calls = mockApi({
-    "GET /api/grants": () => json(list([grant({ id: "yolo:app", source: "config", kinds: ["*"], roles: ["*"] })])),
+    "GET /api/grants": () =>
+      json(list([grant({ id: "yolo:app", source: "config", kinds: ["*"], roles: ["*"], reason })])),
   });
   renderPage(<PresetPicker repo="app" />);
-  expect(await screen.findByText("Auto (set in repos.yaml)")).toBeInTheDocument();
+  expect(await screen.findByText(label)).toBeInTheDocument();
+  expect(screen.queryByText(/set in repos\.yaml/)).toBeNull();
   for (const r of screen.getAllByRole("radio")) expect(r).toBeDisabled();
   fireEvent.click(screen.getAllByRole("radio")[1] as HTMLElement);
   expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
+
 
 test("the radio shows what the server holds, and Custom is not selectable", async () => {
   mockApi({ "GET /api/grants": () => json(list([grant({ id: "a", kinds: ["bash"] })])) });

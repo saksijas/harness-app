@@ -9,7 +9,7 @@ import { RunDetail } from "./pages/RunDetail";
 // repolish Task 21
 import { Advanced } from "./pages/settings/Advanced";
 import { AgentsSettings } from "./pages/settings/AgentsSettings";
-import { Connections } from "./pages/settings/Connections";
+import { Integrations } from "./pages/settings/Integrations"; // Pair Task 24: replaces Connections
 import { General } from "./pages/settings/General";
 import { Improve } from "./pages/Improve"; // P5a Task 8
 import { AccountsSettings } from "./pages/settings/AccountsSettings"; // P2e Task 9
@@ -61,7 +61,10 @@ export function App() {
           <Route index element={<SettingsHome />} />
           <Route path="general" element={<General />} />
           <Route path="access" element={<Redirect to="/settings/general" />} />
-          <Route path="connections" element={<Connections />} />
+          {/* Pair Task 24 */}
+          <Route path="integrations" element={<Integrations />} />
+          <Route path="connections" element={<Redirect to="/settings/integrations" />} />
+          {/* end Pair Task 24 */}
           <Route path="repositories" element={<Repositories />} />
           <Route path="permissions" element={<Redirect to="/settings/repositories" />} />
           <Route path="agents" element={<AgentsSettings />} />

@@ -878,7 +878,19 @@ The dashboard is about **tasks**. It works on a phone first, follows your device
   ![The card on a task at its plan approval](switchboard/web-ui/e2e/screens/look-t16-card-approval-dark-phone.png)
   <!-- end Pair Task 16 -->
 - **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time.
-- **Settings** has six groups: General, Repositories, Agents, Accounts, Connections and Advanced.
+
+  <!-- Pair Task 24 -->
+  Two tabs: **Chat** and **Decisions** (`?tab=decisions`). Decisions lists what the orchestrator did on its own, newest first (`GET /api/decisions`): the tasks it created (a delivery or a plain task; the dashboard's own tasks are not listed) and the questions it handed to you, each with a link to its task. It is read from the events that already exist, shown as plain text.
+
+  ![Decisions on a desktop](switchboard/web-ui/e2e/screens/look-t24-decisions-dark-desktop.png)
+  <!-- end Pair Task 24 -->
+- **Settings** has six groups: General, Repositories, Agents, Accounts, Integrations and Advanced.
+
+  <!-- Pair Task 24 -->
+  **Integrations** (it replaces Connections; `/settings/connections` redirects to it) reads `GET /api/integrations`. *GitHub*: whether the daemon is signed in, then per repo whether its login can push and whether the default branch is protected (the same two probes `switchboard doctor` runs, asked at most once a minute). *Linear* and *GitHub issues*: as before. *Telegram*: status only (set up, chat bound, last message sent; never the token). *MCP servers*: per repo and runtime, each server the default branch defines or that is pinned, whether it is pinned, whether the repo allows MCP, and when an agent last used it. A repo that inherits yolo reads *Auto (default)* on Repositories; one with its own `yolo` in `repos.yaml` reads *Auto (repos.yaml)*.
+
+  ![Integrations on a phone](switchboard/web-ui/e2e/screens/look-t24-integrations-light-phone.png)
+  <!-- end Pair Task 24 -->
 
 Other things worth knowing:
 

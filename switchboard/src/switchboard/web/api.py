@@ -890,6 +890,13 @@ def api_router(
 
     router.include_router(home_router(core))
     # end P2e Task 5
+    # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
+    from switchboard.web.decisions_api import decisions_router
+    from switchboard.web.integrations_api import integrations_router
+
+    router.include_router(decisions_router(core))
+    router.include_router(integrations_router(manager, github, gh_runner))
+    # end Pair Task 24
     # Pair Task 16: the shared task card (GET /api/tasks/{id}/card).
     from switchboard.web.cards import cards_router
 

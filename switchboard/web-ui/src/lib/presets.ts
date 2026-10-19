@@ -43,6 +43,15 @@ export function isYolo(grants: Grant[], repo: string): boolean {
   return grants.some((x) => x.source === "config" && x.repo === repo && x.status === "active");
 }
 
+// Pair Task 24: yolo is on by default and a repo inherits it. The config grant's
+// reason says which: "repos.yaml yolo: true" or "switchboard.yaml yolo: true (inherited)".
+export function yoloSource(grants: Grant[], repo: string): "repos.yaml" | "default" | null {
+  const g = grants.find((x) => x.source === "config" && x.repo === repo && x.status === "active");
+  if (!g) return null;
+  return g.reason.includes("inherited") ? "default" : "repos.yaml";
+}
+// end Pair Task 24
+
 /** What to delete (all of this repo's active stored grants, first) and what to create. */
 export function planPreset(
   grants: Grant[],

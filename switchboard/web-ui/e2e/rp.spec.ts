@@ -36,7 +36,7 @@ if (!existsSync(chromium.executablePath())) {
 // screenshots live outside test-results/ (other flows wipe it): kept for the operator
 const SHOTS = "screenshots/rp";
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123";
-const SETTINGS = ["general", "repositories", "agents", "accounts", "connections", "advanced"]; // P2e Task 9
+const SETTINGS = ["general", "repositories", "agents", "accounts", "integrations", "advanced"]; // P2e Task 9
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;
 // An item names a place, an agent or an inbox item ("Builder stopped after an
 // error" is an item's title); a command starts with its verb.

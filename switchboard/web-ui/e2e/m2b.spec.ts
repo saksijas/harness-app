@@ -363,7 +363,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
   const pickerText = await pickerAlert.locator(".sb-notice-body").innerText(); // repolish Task 21; P2e Task 2: the text, not the "more" or Retry buttons
   expect(await overflow(), "Repositories is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
-  await page.goto("/app/settings/connections"); // repolish Task 21
+  await page.goto("/app/settings/integrations"); // repolish Task 21; Pair Task 24: Integrations
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
   const githubSection = page.getByRole("region", { name: "GitHub", exact: true }); // P2b gate: "GitHub issues" also matches

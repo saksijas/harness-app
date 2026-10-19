@@ -1241,7 +1241,7 @@ Nothing puts a raw id in primary text; ids live under **Details**.
 - **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each, the newest
   run's activity, and its status history.
 - **Settings** (`/app/settings`) is six pages, General, Repositories, Agents, Accounts,
-  Connections and Advanced: a grouped list on a phone, a sub-nav on a laptop.
+  Integrations and Advanced: a grouped list on a phone, a sub-nav on a laptop.
   - *General*: who you are signed in as (via Tailscale), the build version and **Appearance**
     (System, Light or Dark, kept on this device).
   - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
@@ -1257,10 +1257,10 @@ Nothing puts a raw id in primary text; ids live under **Details**.
     standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
     and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
     creates ordinary grants, shown as chips with "n min left" and Revoke; it never touches an
-    all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
+    all-repo grant or a yolo repo. A yolo repo reads *Auto (default)* (inherited from `switchboard.yaml`) or *Auto (repos.yaml)* and its picker is
     disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
     per-role grant editor.
-  - *Connections*: GitHub and Linear.
+  - *Integrations* (it replaces Connections; `/settings/connections` redirects): GitHub (with each repo's push and protection checks), Linear, GitHub issues, Telegram status and MCP servers.
   - *Advanced*: the workflow engine settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
 - **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
   a task or a PR, or to run an action: start a task or a delivery, **stop watching** a PR (with

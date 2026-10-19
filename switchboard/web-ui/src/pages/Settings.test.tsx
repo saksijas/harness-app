@@ -61,7 +61,7 @@ import { AccountsCard } from "./Settings";
 // together, as the one page they used to share. SettingsLayout.test.tsx
 // checks that each card is on exactly one page.
 import { Advanced } from "./settings/Advanced";
-import { Connections } from "./settings/Connections";
+import { Integrations } from "./settings/Integrations"; // Pair Task 24: replaces Connections
 import { General } from "./settings/General";
 import { Permissions } from "./settings/Permissions";
 import { Repositories } from "./settings/Repositories";
@@ -70,7 +70,7 @@ function Settings({ checkPollMs }: { checkPollMs?: number } = {}) {
   return (
     <>
       <General />
-      <Connections />
+      <Integrations />
       <Repositories />
       <Advanced />
       <Permissions />

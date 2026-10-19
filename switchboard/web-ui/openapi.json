@@ -1442,6 +1442,102 @@
         "title": "CreatedTaskOut",
         "type": "object"
       },
+      "DecisionRowOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "task_created",
+              "escalation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "task_id",
+          "title",
+          "text",
+          "href"
+        ],
+        "title": "DecisionRowOut",
+        "type": "object"
+      },
+      "DecisionsOut": {
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "next_before"
+        ],
+        "title": "DecisionsOut",
+        "type": "object"
+      },
       "DeliveredOut": {
         "properties": {
           "delivered_at": {
@@ -2856,6 +2952,39 @@
         "title": "GitHubIssuesStatusOut",
         "type": "object"
       },
+      "GithubIntegrationOut": {
+        "properties": {
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationGithubRepoOut"
+            },
+            "title": "Repos",
+            "type": "array"
+          },
+          "signed_in": {
+            "title": "Signed In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signed_in",
+          "login",
+          "repos"
+        ],
+        "title": "GithubIntegrationOut",
+        "type": "object"
+      },
       "GithubRepoOut": {
         "properties": {
           "alias": {
@@ -4026,6 +4155,78 @@
         "title": "InboxOut",
         "type": "object"
       },
+      "IntegrationGithubRepoOut": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "protection": {
+            "enum": [
+              "protected",
+              "unprotected",
+              "unreadable"
+            ],
+            "title": "Protection",
+            "type": "string"
+          },
+          "push": {
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "Push",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "slug",
+          "push",
+          "protection",
+          "detail"
+        ],
+        "title": "IntegrationGithubRepoOut",
+        "type": "object"
+      },
+      "IntegrationsOut": {
+        "properties": {
+          "accounts_href": {
+            "default": "/settings/accounts",
+            "title": "Accounts Href",
+            "type": "string"
+          },
+          "github": {
+            "$ref": "#/components/schemas/GithubIntegrationOut"
+          },
+          "mcp": {
+            "items": {
+              "$ref": "#/components/schemas/McpRowOut"
+            },
+            "title": "Mcp",
+            "type": "array"
+          },
+          "telegram": {
+            "$ref": "#/components/schemas/TelegramOut"
+          }
+        },
+        "required": [
+          "github",
+          "telegram",
+          "mcp"
+        ],
+        "title": "IntegrationsOut",
+        "type": "object"
+      },
       "LinearDeliverIn": {
         "additionalProperties": false,
         "properties": {
@@ -4523,6 +4724,60 @@
           "bytes"
         ],
         "title": "LivePlanOut",
+        "type": "object"
+      },
+      "McpRowOut": {
+        "properties": {
+          "allow_mcp": {
+            "title": "Allow Mcp",
+            "type": "boolean"
+          },
+          "defined": {
+            "title": "Defined",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "runtime": {
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "runtime",
+          "name",
+          "defined",
+          "pinned",
+          "allow_mcp",
+          "last_used_at"
+        ],
+        "title": "McpRowOut",
         "type": "object"
       },
       "MeOut": {
@@ -9662,6 +9917,36 @@
         "title": "TaskRowOut",
         "type": "object"
       },
+      "TelegramOut": {
+        "properties": {
+          "chat_bound": {
+            "title": "Chat Bound",
+            "type": "boolean"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          }
+        },
+        "required": [
+          "configured",
+          "chat_bound",
+          "last_sent_at"
+        ],
+        "title": "TelegramOut",
+        "type": "object"
+      },
       "TopRunOut": {
         "properties": {
           "account": {
@@ -10497,6 +10782,81 @@
           }
         },
         "summary": "Conversation"
+      }
+    },
+    "/api/decisions": {
+      "get": {
+        "operationId": "get_decisions_api_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decisions"
       }
     },
     "/api/digest": {
@@ -12230,6 +12590,52 @@
           }
         },
         "summary": "Snooze Item"
+      }
+    },
+    "/api/integrations": {
+      "get": {
+        "operationId": "get_integrations_api_integrations_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Integrations"
       }
     },
     "/api/linear": {

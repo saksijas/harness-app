@@ -1,0 +1,121 @@
+// Pair Task 24: Settings -> Integrations (replaces Connections). GitHub with
+// its per-repo checks, Linear, GitHub issues, Telegram (status only: no new
+// connect flow), MCP servers and a link to Accounts. Every name, slug and
+// detail comes from the server and is shown as React text.
+import { Link } from "react-router";
+import { useIntegrations } from "../../api/queries";
+import type { Integrations as IntegrationsData } from "../../api/types";
+import { GitHubIssuesCard } from "../../components/GitHubIssuesCard"; // P2b Task 10
+import { GithubLogin } from "../../components/GithubLogin"; // M3c github login
+import { LinearCard } from "../../components/LinearCard"; // M4L Task 12
+import { ErrorNotice } from "../../components/Notice";
+
+const PUSH = { yes: "Can push", no: "Cannot push", unknown: "Unknown" } as const;
+const PROTECTION = { protected: "Protected", unprotected: "Not protected", unreadable: "Could not read" } as const;
+
+function ago(at: string | null): string {
+  if (!at) return "never";
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? "never" : d.toLocaleString();
+}
+
+function GithubRepos({ repos }: { repos: IntegrationsData["github"]["repos"] }) {
+  if (repos.length === 0) return null;
+  return (
+    <table className="integrations-table small" aria-label="GitHub repository checks">
+      <thead>
+        <tr>
+          <th scope="col">Repository</th>
+          <th scope="col">Push</th>
+          <th scope="col">Protection</th>
+          <th scope="col">Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        {repos.map((r) => (
+          <tr key={r.alias}>
+            <td data-label="Repository">
+              {r.alias} <span className="muted">{r.slug}</span>
+            </td>
+            <td data-label="Push">{PUSH[r.push]}</td>
+            <td data-label="Protection">{PROTECTION[r.protection]}</td>
+            <td data-label="Detail" className="integrations-detail">
+              {r.detail}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function McpTable({ rows }: { rows: IntegrationsData["mcp"] }) {
+  if (rows.length === 0) {
+    return <p className="muted">No MCP servers are defined or pinned for any repository.</p>;
+  }
+  return (
+    <table className="integrations-table small" aria-label="MCP servers">
+      <thead>
+        <tr>
+          <th scope="col">Repo</th>
+          <th scope="col">Runtime</th>
+          <th scope="col">Server</th>
+          <th scope="col">Pinned</th>
+          <th scope="col">allow_mcp</th>
+          <th scope="col">Last used</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={`${r.repo}/${r.runtime}/${r.name}`}>
+            <td data-label="Repo">{r.repo}</td>
+            <td data-label="Runtime">{r.runtime}</td>
+            <td data-label="Server">
+              {r.name}
+              {!r.defined && <span className="muted"> (not on the default branch)</span>}
+            </td>
+            <td data-label="Pinned">{r.pinned ? "Pinned" : "Not pinned"}</td>
+            <td data-label="allow_mcp">{r.allow_mcp ? "on" : "off"}</td>
+            <td data-label="Last used">{ago(r.last_used_at)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function Integrations() {
+  const q = useIntegrations();
+  const data = q.data;
+  return (
+    <section className="integrations">
+      <GithubLogin />
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " />}
+      {data && <GithubRepos repos={data.github.repos} />}
+      <LinearCard />
+      <GitHubIssuesCard />
+      <section aria-labelledby="telegram-heading" className="telegram-status">
+        <h2 id="telegram-heading">Telegram</h2>
+        {data && (
+          <>
+            <p>
+              {data.telegram.configured ? "The bot is set up." : "Telegram isn't set up."}{" "}
+              {data.telegram.chat_bound ? "A chat is bound." : "No chat is bound."}
+            </p>
+            <p className="muted small">Last message sent: {ago(data.telegram.last_sent_at)}</p>
+          </>
+        )}
+      </section>
+      <section aria-labelledby="mcp-heading" className="mcp-status">
+        <h2 id="mcp-heading">MCP servers</h2>
+        {data && <McpTable rows={data.mcp} />}
+      </section>
+      <section aria-labelledby="int-accounts-heading">
+        <h2 id="int-accounts-heading">Accounts</h2>
+        <p>
+          <Link to={data?.accounts_href ?? "/settings/accounts"}>Capacity and health of your agent accounts</Link>
+        </p>
+      </section>
+    </section>
+  );
+}

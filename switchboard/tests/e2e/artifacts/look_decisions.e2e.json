@@ -1,0 +1,22 @@
+[
+  {
+    "answered_question_listed": false,
+    "dashboard_task_listed": false,
+    "escalation_links_to_its_task": true,
+    "rows": [
+      [
+        "escalation",
+        "Escalated: Core cannot run pnpm here"
+      ],
+      [
+        "task_created",
+        "Created a task: Tidy the README"
+      ],
+      [
+        "task_created",
+        "Created a delivery: Add a login button"
+      ]
+    ],
+    "step": "decisions"
+  }
+]

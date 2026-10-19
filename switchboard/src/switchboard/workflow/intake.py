@@ -792,7 +792,15 @@ async def admit_delivery(
             persona_id=adm.personas["build"],
             workflow="deliver",
             # repolish Task 24
-            origin="linear" if brief.source == "linear" else "workflow",
+            # Pair Task 24: a delivery the orchestrator admitted reads "orchestrator"
+            origin=(
+                "linear"
+                if brief.source == "linear"
+                else "orchestrator"
+                if admitted_by == "orchestrator"
+                else "workflow"
+            ),
+            # end Pair Task 24
             # end repolish Task 24
         )
         wf_id = transitions.create_workflow_tx(

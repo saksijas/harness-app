@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
-import { PRESET_KINDS, ROLES, isYolo, minutesLeft, planPreset, presetOf } from "./presets";
+import { PRESET_KINDS, ROLES, isYolo, minutesLeft, planPreset, presetOf, yoloSource } from "./presets";
 
 type Grant = components["schemas"]["GrantOut"];
 const g = (id: string, kinds: string[], extra: Partial<Grant> = {}) =>
@@ -83,6 +83,13 @@ describe("presets (repolish Task 23)", () => {
     expect(isYolo([g("yolo:app", ["*"], { source: "config" })], "app")).toBe(true);
     expect(isYolo([g("yolo:web", ["*"], { source: "config", repo: "web" })], "app")).toBe(false);
     expect(isYolo([g("1", EDIT)], "app")).toBe(false);
+  });
+  it("names where yolo comes from: the repo's own entry or the default (Pair Task 24)", () => {
+    const own = g("yolo:app", ["*"], { source: "config", reason: "repos.yaml yolo: true" });
+    const inherited = g("yolo:app", ["*"], { source: "config", reason: "switchboard.yaml yolo: true (inherited)" });
+    expect(yoloSource([own], "app")).toBe("repos.yaml");
+    expect(yoloSource([inherited], "app")).toBe("default");
+    expect(yoloSource([g("1", EDIT)], "app")).toBeNull();
   });
   it("counts minutes down and stops at zero", () => {
     const at = Date.parse("2026-10-08T12:00:00Z");

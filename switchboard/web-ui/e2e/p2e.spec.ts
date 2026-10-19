@@ -716,7 +716,7 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
 // 4. a group scrolls sideways or fails axe in one theme.
 test("Settings groups: list on a phone, side nav on desktop, axe in both themes", async ({ page }, info) => {
   const phone = info.project.name === "phone";
-  const slugs = ["general", "repositories", "agents", "accounts", "connections", "improve", "advanced"]; // P5a Task 8: Improve
+  const slugs = ["general", "repositories", "agents", "accounts", "integrations", "improve", "advanced"]; // P5a Task 8: Improve
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/app/settings");
@@ -898,7 +898,7 @@ test("every route: one h1, no sideways scroll, axe clean, no internal words, lig
     ["run", `/app/runs/${runId}`],
     ["chat", "/app/chat"],
     ["settings", "/app/settings"],
-    ...["general", "repositories", "agents", "accounts", "connections", "advanced"].map(
+    ...["general", "repositories", "agents", "accounts", "integrations", "advanced"].map(
       (s): [string, string] => [`settings-${s}`, `/app/settings/${s}`],
     ),
   ];

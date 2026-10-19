@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
 import type { Account, AddRepoStatus, Capacity, GithubRepos, GitHubIssuesStatus, LinearStatus, NewRepo } from "./types"; // P2b Task 10
@@ -37,6 +37,10 @@ export const keys = {
   // Pair Task 16: under the task prefix, so run events refresh it too
   card: (id: string) => ["task", id, "card"] as const,
   // end Pair Task 16
+  // Pair Task 24
+  decisions: ["decisions"] as const,
+  integrations: ["integrations"] as const,
+  // end Pair Task 24
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -931,3 +935,24 @@ export function useAckOnOpen(taskId: string): void {
   }, [client, taskId]);
 }
 // end Pair Task 16
+
+// Pair Task 24: Chat's Decisions tab and Settings -> Integrations
+/** GET /api/decisions, newest first; `fetchNextPage` loads the older rows. */
+export const useDecisions = () =>
+  useInfiniteQuery({
+    queryKey: keys.decisions,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/decisions", { params: { query: pageParam ? { before: pageParam, limit: 50 } : { limit: 50 } } }),
+      ),
+    getNextPageParam: (last) => last.next_before ?? undefined,
+  });
+
+export const useIntegrations = () =>
+  useQuery({
+    queryKey: keys.integrations,
+    queryFn: () => unwrap(api.GET("/api/integrations")),
+    staleTime: 30_000,
+  });
+// end Pair Task 24

@@ -23,6 +23,15 @@ const LiveContext = createContext<Live>({ status: "offline", subscribe: () => ()
 
 /** Which cached queries an event makes stale. */
 export function keysFor(event: ApiEvent): QueryKey[] {
+  // Pair Task 24: the Decisions tab lists these two events
+  if (event.kind === "task.created" || event.kind === "question.escalated") {
+    return [...keysForRest(event), keys.decisions];
+  }
+  return keysForRest(event);
+}
+
+function keysForRest(event: ApiEvent): QueryKey[] {
+  // end Pair Task 24
   // P2e Task 5: Home and the Tasks list are built from the same rows as the
   // overview, the inbox and the task views; the shelf's own events refresh them.
   if (event.subject_type === "tasklist") return [keys.home, keys.taskList];

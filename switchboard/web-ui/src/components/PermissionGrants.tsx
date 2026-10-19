@@ -95,7 +95,12 @@ export function PermissionGrants() {
               {g.text}
               {until(g)}
               {g.source === "config" ? (
-                <span className="muted small"> (repos.yaml yolo: true; set it to false to revoke)</span>
+                <span className="muted small">
+                  {/* Pair Task 24: yolo is on by default; say where it comes from */}
+                  {g.reason.includes("inherited")
+                    ? " (on by default; set yolo: false in switchboard.yaml, or on this repo in repos.yaml)"
+                    : " (repos.yaml yolo: true; set it to false to revoke)"}
+                </span>
               ) : (
                 <button
                   type="button"

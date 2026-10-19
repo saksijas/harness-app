@@ -62,7 +62,7 @@ describe("command palette", () => {
     });
     await screen.findByRole("navigation", { name: "Main" });
     const dialog = await open(user);
-    const names = ["Home", "Tasks", "Chat", "General", "Repositories", "Accounts", "Connections", "Advanced"]; // P2e Task 5 + Task 9
+    const names = ["Home", "Tasks", "Chat", "General", "Repositories", "Accounts", "Integrations", "Advanced"]; // P2e Task 5 + Task 9
     for (const name of names) expect(within(dialog).getAllByText(name).length).toBeGreaterThan(0);
     expect(await within(dialog).findByText("Tidy the docs")).toBeInTheDocument();
     expect(await within(dialog).findByText("Builder has a question")).toBeInTheDocument();

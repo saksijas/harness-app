@@ -115,7 +115,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   const nav = page.getByRole("navigation", { name: "Main" });
 
   // 1. Settings -> Linear: Poll now signs in with the key's user.
-  await page.goto("/app/settings/connections");
+  await page.goto("/app/settings/integrations");
   const card = page.getByRole("region", { name: "Linear", exact: true });
   await expect(card.getByRole("button", { name: "Poll now" })).toBeVisible();
   await card.getByRole("button", { name: "Poll now" }).click();

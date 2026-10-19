@@ -5,7 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, unwrap } from "../api/client";
-import { type Duration, type Preset, expiryFor, isYolo, planPreset, presetOf } from "../lib/presets";
+import { type Duration, type Preset, expiryFor, isYolo, planPreset, presetOf, yoloSource } from "../lib/presets";
 import { GrantChips } from "./GrantChips";
 import { GRANTS_KEY, useGrants } from "./PermissionGrants";
 import { plainError } from "./Notice";
@@ -83,7 +83,7 @@ export function PresetPicker({ repo }: { repo: string }) {
   return (
     <fieldset className="preset-picker" disabled={yolo || undefined}>
       <legend>{repo}</legend>
-      {yolo && <p className="muted small">Auto (set in repos.yaml)</p>}
+      {yolo && <p className="muted small">Auto ({yoloSource(all, repo)})</p>} {/* Pair Task 24: the source */}
       {CHOICES.map((c) => (
         <label key={c.value} className="preset-choice">
           <input

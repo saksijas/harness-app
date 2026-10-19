@@ -3141,3 +3141,34 @@ label.preset-choice { display: block; padding-block: 11px; }
 .state-dot.dot-neutral { --dot-tone: var(--text-3); }
 .unread-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 /* end Pair Task 16 */
+
+/* Pair Task 24: Chat's Decisions tab and Settings -> Integrations */
+.chat-shell { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.chat-tabs { flex: none; display: flex; gap: var(--s1); border-bottom: 1px solid var(--border); }
+.chat-tabs [role="tab"] { min-height: var(--tap); padding: 0 var(--s4); background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--text-2); font-size: var(--fs-md); cursor: pointer; }
+.chat-tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.chat-panel { min-width: 0; }
+.shell-phone .shell-main:has(.chat-shell) { height: 100dvh; }
+.shell-phone .shell-main:has(.chat-shell) > main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.shell-phone .chat-shell { flex: 1; min-height: 0; }
+.shell-phone .chat-shell .chat-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.shell-phone .chat-shell .chat-panel > .chat-page { flex: 1; min-height: 0; }
+.chat-page[data-wide="true"] .chat { height: calc(100dvh - 168px); }
+.decisions { width: 100%; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.decision-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s3); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); }
+.decision-row[data-kind="escalation"] { background: var(--attention-surface); border-color: var(--attention-edge); }
+.decision-chip { background: var(--surface-3); color: var(--text); }
+.decision-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.decision-link { white-space: nowrap; }
+.decisions-wrap { width: 100%; display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; min-width: 0; }
+.integrations { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.integrations-table { width: 100%; border-collapse: collapse; table-layout: auto; }
+.integrations-table th, .integrations-table td { text-align: left; padding: var(--s1) var(--s2); vertical-align: top; overflow-wrap: anywhere; }
+.integrations-detail { overflow-wrap: anywhere; min-width: 10em; }
+@media (max-width: 639.98px) {
+  .integrations-table, .integrations-table thead, .integrations-table tbody, .integrations-table tr, .integrations-table td { display: block; }
+  .integrations-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .integrations-table tr { padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+  .integrations-table td::before { content: attr(data-label) ": "; color: var(--text-3); }
+}
+/* end Pair Task 24 */

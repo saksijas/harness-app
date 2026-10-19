@@ -10,7 +10,7 @@ export const SETTINGS_PAGES: { slug: string; label: string; icon: IconName; hint
   { slug: "repositories", label: "Repositories", icon: "read", hint: "Checks and what agents may do" },
   { slug: "agents", label: "Agents", icon: "agents", hint: "Personas" },
   { slug: "accounts", label: "Accounts", icon: "hand", hint: "Capacity and health" },
-  { slug: "connections", label: "Connections", icon: "web", hint: "GitHub and Linear" },
+  { slug: "integrations", label: "Integrations", icon: "web", hint: "GitHub, Linear, Telegram and MCP" }, // Pair Task 24
   { slug: "improve", label: "Improve", icon: "helper", hint: "Ideas and your bucket list" }, // P5a Task 8
   { slug: "advanced", label: "Advanced", icon: "tool", hint: "Rarely needed" },
 ];

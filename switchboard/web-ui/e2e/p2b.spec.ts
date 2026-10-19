@@ -122,8 +122,8 @@ test("P2b: a teammate's GitHub issue -> Start -> plan gate -> PR with comment ro
   const nav = page.getByRole("navigation", { name: "Main" });
   const desktop = project === "desktop";
 
-  // 1. Settings -> Connections -> GitHub issues: Poll now, the operator is named.
-  await page.goto("/app/settings/connections");
+  // 1. Settings -> Integrations -> GitHub issues: Poll now, the operator is named.
+  await page.goto("/app/settings/integrations");
   const card = page.getByRole("region", { name: "GitHub issues", exact: true });
   await card.getByRole("button", { name: "Poll now" }).click();
   await expect(card.getByText(/^Operator octo-op/)).toBeVisible();

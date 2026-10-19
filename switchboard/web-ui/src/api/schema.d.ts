@@ -130,6 +130,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Decisions */
+        get: operations["get_decisions_api_decisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/digest": {
         parameters: {
             query?: never;
@@ -634,6 +651,23 @@ export interface paths {
         put?: never;
         /** Snooze Item */
         post: operations["snooze_item_api_inbox_items__key__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Integrations */
+        get: operations["get_integrations_api_integrations_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2210,6 +2244,33 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /** DecisionRowOut */
+        DecisionRowOut: {
+            /** At */
+            at: string;
+            /** Href */
+            href: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "task_created" | "escalation";
+            /** Task Id */
+            task_id: string | null;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string | null;
+        };
+        /** DecisionsOut */
+        DecisionsOut: {
+            /** Next Before */
+            next_before: string | null;
+            /** Rows */
+            rows: components["schemas"]["DecisionRowOut"][];
+        };
         /** DeliveredOut */
         DeliveredOut: {
             /** Delivered At */
@@ -2642,6 +2703,15 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /** GithubIntegrationOut */
+        GithubIntegrationOut: {
+            /** Login */
+            login: string | null;
+            /** Repos */
+            repos: components["schemas"]["IntegrationGithubRepoOut"][];
+            /** Signed In */
+            signed_in: boolean;
+        };
         /** GithubRepoOut */
         GithubRepoOut: {
             /** Alias */
@@ -2999,6 +3069,37 @@ export interface components {
              */
             stack_reviews: components["schemas"]["StackReviewItemOut"][];
         };
+        /** IntegrationGithubRepoOut */
+        IntegrationGithubRepoOut: {
+            /** Alias */
+            alias: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Protection
+             * @enum {string}
+             */
+            protection: "protected" | "unprotected" | "unreadable";
+            /**
+             * Push
+             * @enum {string}
+             */
+            push: "yes" | "no" | "unknown";
+            /** Slug */
+            slug: string;
+        };
+        /** IntegrationsOut */
+        IntegrationsOut: {
+            /**
+             * Accounts Href
+             * @default /settings/accounts
+             */
+            accounts_href: string;
+            github: components["schemas"]["GithubIntegrationOut"];
+            /** Mcp */
+            mcp: components["schemas"]["McpRowOut"][];
+            telegram: components["schemas"]["TelegramOut"];
+        };
         /** LinearDeliverIn */
         LinearDeliverIn: {
             /** Issue */
@@ -3135,6 +3236,26 @@ export interface components {
             sha256: string;
             /** Text */
             text: string;
+        };
+        /** McpRowOut */
+        McpRowOut: {
+            /** Allow Mcp */
+            allow_mcp: boolean;
+            /** Defined */
+            defined: boolean;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Name */
+            name: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Repo */
+            repo: string;
+            /**
+             * Runtime
+             * @enum {string}
+             */
+            runtime: "claude" | "codex";
         };
         /** MeOut */
         MeOut: {
@@ -4700,6 +4821,15 @@ export interface components {
              */
             unread: boolean;
         };
+        /** TelegramOut */
+        TelegramOut: {
+            /** Chat Bound */
+            chat_bound: boolean;
+            /** Configured */
+            configured: boolean;
+            /** Last Sent At */
+            last_sent_at: string | null;
+        };
         /** TopRunOut */
         TopRunOut: {
             /** Account */
@@ -5080,6 +5210,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_decisions_api_decisions_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionsOut"];
                 };
             };
             /** @description Validation Error */
@@ -6226,6 +6390,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SnoozedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_integrations_api_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationsOut"];
                 };
             };
             /** @description Validation Error */
