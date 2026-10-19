@@ -47,6 +47,7 @@ _SHORT_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)$")
 
 PR_VIEW_FIELDS = (
     "number,url,state,headRefOid,baseRefName,headRefName,author,isDraft,mergedAt"
+    ",isCrossRepository"  # Pair Task 10 (F20)
 )
 CHECK_FIELDS = "name,bucket,workflow"
 
@@ -82,6 +83,11 @@ _ALLOWED = (
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json mergeCommit$"),  # P2 Task 9
     # Orchestrator repo tools: github_read's PR title (fenced as untrusted)
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json title$"),
+    # Pair Task 10: the open PRs of one head branch (a second PR is a problem)
+    re.compile(
+        rf"^pr list --repo {_S} --head {_REF} --state open --limit 100 --json number$"
+    ),
+    # end Pair Task 10
     re.compile(rf"^pr checks [0-9]+ --repo {_S} --json {CHECK_FIELDS}( --required)?$"),
     re.compile(
         rf"^api --paginate repos/{_S}/(issues|pulls)/[0-9]+/(comments|reviews) --jq JQ$"
@@ -134,6 +140,7 @@ class PrState:
     author: str
     is_draft: bool
     merged_at: str | None
+    is_cross_repository: bool | None = None  # Pair Task 10: None = not reported
 
 
 @dataclass(frozen=True)
@@ -360,6 +367,7 @@ async def pr_state(
         or _int(obj, "number") != number
     ):
         raise ReadError("junk", "pull request fields are not as expected")
+    cross = obj.get("isCrossRepository")  # Pair Task 10
     merged = obj.get("mergedAt")
     if merged is not None and not isinstance(merged, str):
         raise ReadError("junk", "mergedAt is not text")
@@ -373,6 +381,7 @@ async def pr_state(
         author=author["login"],
         is_draft=draft,
         merged_at=merged or None,
+        is_cross_repository=cross if isinstance(cross, bool) else None,  # Pair Task 10
     )
 
 
@@ -525,6 +534,41 @@ async def pr_title(
 
 
 # end Orchestrator repo tools
+
+
+# Pair Task 10
+async def open_prs_for_head(
+    auth: GitHubAuth, slug: str, branch: str, *, runner: Runner = run_cmd
+) -> list[int]:
+    """Numbers of the open PRs whose head branch is `branch` (read-only)."""
+    if not REF_RE.match(branch):
+        raise ValueError("bad branch name")
+    res = await _gh(
+        auth,
+        ["pr", "list", "--repo", _slug(slug), "--head", branch, "--state", "open",
+         "--limit", "100", "--json", "number"],
+        runner,
+    )  # fmt: skip
+    rows = _json(res.out)
+    if not isinstance(rows, list):
+        raise ReadError("junk", "reply is not a list")
+    return [_int(r, "number") for r in rows if isinstance(r, dict)]
+
+
+class GhReads:
+    """The reads `verify_pr` needs, bound to one login and one gh runner."""
+
+    def __init__(self, auth: GitHubAuth, runner: Runner = run_cmd) -> None:
+        self.auth, self.runner = auth, runner
+
+    async def pr_state(self, slug: str, number: int) -> PrState:
+        return await pr_state(self.auth, slug, number, runner=self.runner)
+
+    async def open_prs_for_head(self, slug: str, branch: str) -> list[int]:
+        return await open_prs_for_head(self.auth, slug, branch, runner=self.runner)
+
+
+# end Pair Task 10
 
 
 async def compare(

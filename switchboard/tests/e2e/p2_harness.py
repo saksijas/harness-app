@@ -198,6 +198,7 @@ class P2World(M4RWorld):
             "headRefName": f"feature-{number}",
             "author": {"login": "sb-bot"},
             "isDraft": False,
+            "isCrossRepository": False,  # Pair Task 10
             "mergedAt": None,
             "issue_comments": [],
             "review_comments": [],

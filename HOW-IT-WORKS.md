@@ -169,6 +169,17 @@ Switchboard served them, never a repo MCP server that borrows the name, and a Co
 pair run whose app-server refuses the tools fails instead of running without them.
 <!-- end Pair Task 6 -->
 
+<!-- Pair Task 10 -->
+**PR verification, for design B's `finish`.** `verify_pr` (`workflow/pr_verify.py`) is a
+read-only check that a pull request is the one for this branch at this HEAD. Given the
+repository, branch, HEAD SHA, PR URL and (optionally) draft state, it passes only when the
+URL is a PR of that repository, the PR exists, its head branch is the branch, its head is
+not on a fork, its head SHA is HEAD (else "push first"), the draft state matches, and no
+other open PR has this head. A problem comes back as a plain sentence for the agent. It
+uses the PR watcher's read-only `gh` allowlist (`isCrossRepository` joins the pinned view
+fields, and `pr list --head <branch> --state open` is allowed). Nothing calls it yet.
+<!-- end Pair Task 10 -->
+
 ---
 
 ## 4. Stack review
