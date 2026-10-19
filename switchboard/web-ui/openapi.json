@@ -2362,6 +2362,175 @@
         "title": "ExecutorStatusOut",
         "type": "object"
       },
+      "FeedEntryOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "turn_finished",
+              "waiting",
+              "worktree_created",
+              "pr_opened",
+              "pr_merged"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "text",
+          "preview"
+        ],
+        "title": "FeedEntryOut",
+        "type": "object"
+      },
+      "FeedOut": {
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "pinned": {
+            "items": {
+              "$ref": "#/components/schemas/FeedThreadOut"
+            },
+            "title": "Pinned",
+            "type": "array"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/FeedThreadOut"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pinned",
+          "threads",
+          "unread",
+          "next_before"
+        ],
+        "title": "FeedOut",
+        "type": "object"
+      },
+      "FeedThreadOut": {
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/FeedEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "last_at": {
+            "title": "Last At",
+            "type": "string"
+          },
+          "more": {
+            "title": "More",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "repo",
+          "branch",
+          "dot",
+          "running",
+          "unread",
+          "last_at",
+          "more",
+          "entries"
+        ],
+        "title": "FeedThreadOut",
+        "type": "object"
+      },
+      "FeedUnreadOut": {
+        "properties": {
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread"
+        ],
+        "title": "FeedUnreadOut",
+        "type": "object"
+      },
       "FileChangeOut": {
         "properties": {
           "added": {
@@ -11539,6 +11708,119 @@
           }
         },
         "summary": "Get Executor"
+      }
+    },
+    "/api/feed": {
+      "get": {
+        "operationId": "get_feed_api_feed_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "a bad before or limit"
+          }
+        },
+        "summary": "Get Feed"
+      }
+    },
+    "/api/feed/unread": {
+      "get": {
+        "operationId": "get_feed_unread_api_feed_unread_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedUnreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Feed Unread"
       }
     },
     "/api/focus": {

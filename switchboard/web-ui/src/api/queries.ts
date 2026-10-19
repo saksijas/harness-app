@@ -51,6 +51,10 @@ export const keys = {
   // Pair Task 22: the Issues page, one list per tab
   issues: (tab: string) => ["issues", tab] as const,
   // end Pair Task 22
+  // Pair Task 21: the Feed and its unread count (the nav badge)
+  feed: ["feed"] as const,
+  feedUnread: ["feed", "unread"] as const,
+  // end Pair Task 21
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -1021,3 +1025,35 @@ export const useCleanWorktree = () => {
   });
 };
 // end Pair Task 23
+
+// Pair Task 21: the Feed, one stream threaded by task. The first page holds
+// the pinned (running) threads; "Older" pages follow `next_before`.
+export const useFeed = () =>
+  useInfiniteQuery({
+    queryKey: [...keys.feed, "pages"] as const,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      unwrap(api.GET("/api/feed", { params: { query: pageParam ? { before: pageParam, limit: 30 } : { limit: 30 } } })),
+    getNextPageParam: (last) => last.next_before ?? undefined,
+    // a wait shows after a minute with no event of its own: read again
+    refetchInterval: 30_000,
+  });
+
+/** The nav badge: threads whose task is unread. */
+export const useFeedUnread = () =>
+  useQuery({ queryKey: keys.feedUnread, queryFn: () => unwrap(api.GET("/api/feed/unread")) });
+
+/** Opening a thread: the attention gate's acknowledgement (POST
+ * /api/tasks/{id}/ack); every view of the unread mark is read again. */
+export const useAckThread = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      unwrap(api.POST("/api/tasks/{task_id}/ack", { params: { path: { task_id: taskId } } })),
+    onSettled: (_data, _error, taskId) => {
+      for (const key of [keys.feed, ["board"], keys.card(taskId), keys.home, keys.taskList])
+        void client.invalidateQueries({ queryKey: key });
+    },
+  });
+};
+// end Pair Task 21

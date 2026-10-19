@@ -553,6 +553,10 @@ class LinearOutbox:
                 raise LinearConflict(
                     f"Linear op {op_id} is {op.state}; only a failed op is retried"
                 )
+            # Pair Task 21: the operator answered the hold (Allow): its
+            # "Waiting for you" item is over
+            attention_store.close_key_tx(self.core, f"linear_held:{op_id}", "allowed")
+            # end Pair Task 21
         return get_op(self.core, op_id)
 
     def _attempts(self, op_id: str) -> int:

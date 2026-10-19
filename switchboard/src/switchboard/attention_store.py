@@ -271,10 +271,22 @@ def mark_sent(core: Core, item_id: str, at: datetime) -> None:
             + ",".join("?" * len(CLOSED_WHEN_SENT))
             + ") OR task_id IN (SELECT id FROM tasks WHERE status = 'cancelled')"
             " OR (task_id IN (SELECT id FROM tasks WHERE status = 'done')"
-            " AND event_kind NOT IN ("
-            + ",".join("?" * len(OPEN_AFTER_DONE))
-            + ")))",
-            (iso(at), item_id, *sorted(CLOSED_WHEN_SENT), *sorted(OPEN_AFTER_DONE)),
+            " AND (event_kind NOT IN (" + ",".join("?" * len(OPEN_AFTER_DONE)) + ")"
+            # Pair Task 21: a PR's items stay open only while its watch
+            # lives; with no live watch (never watched, stopped, timed out)
+            # nothing would ever close them
+            " OR (event_kind IN ("
+            + ",".join("?" * len(WATCH_ITEMS))
+            + ") AND task_id NOT IN (SELECT task_id FROM pr_watches"
+            " WHERE state != 'stopped' AND task_id IS NOT NULL)))))",
+            # end Pair Task 21
+            (
+                iso(at),
+                item_id,
+                *sorted(CLOSED_WHEN_SENT),
+                *sorted(OPEN_AFTER_DONE),
+                *sorted(WATCH_ITEMS),  # Pair Task 21
+            ),
         )
         # end Pair Task 4
 
@@ -287,6 +299,11 @@ KEEP_UNTIL_SENT = CLOSE_EXEMPT | DONE_EXEMPT
 # Items of a `done` task that stay open after they are sent: the PR is still
 # open and may still need the operator (fix round 1).
 OPEN_AFTER_DONE = frozenset({"pr.ready", "review.ready"} | DONE_EXEMPT)
+# Pair Task 21: the OPEN_AFTER_DONE items end with the PR's watch (fix round
+# 1: a held Linear write-back too; the operator's Allow, `outbox.retry`,
+# closes it sooner). Nothing else would ever close them.
+WATCH_ITEMS = OPEN_AFTER_DONE
+# end Pair Task 21
 
 
 def question_key(q: Question) -> str:
@@ -323,6 +340,31 @@ def open_interrupts(core: Core) -> list[Item]:
 
 
 # end Pair Task 4
+
+
+# Pair Task 21
+def close_watch_items_tx(core: Core, task_id: str, why: str) -> int:
+    """Inside core.tx(): the PR watch of `task_id` ended without a merge or a
+    close (the operator stopped it, it timed out): the task's PR items
+    (`WATCH_ITEMS`) close, except a notice still on its way to Telegram (an
+    unsent, unseeded interrupt with a Telegram row), which `mark_sent`
+    closes once sent. Raw SQL, so Core can call it inside its own
+    transaction. Returns how many closed."""
+    kinds = sorted(WATCH_ITEMS)
+    marks = ",".join("?" * len(kinds))
+    cur = core.conn.execute(
+        "UPDATE attention_items SET closed_at = ? WHERE task_id = ?"
+        f" AND closed_at IS NULL AND event_kind IN ({marks})"
+        " AND NOT (decision = 'interrupt' AND sent_at IS NULL AND seeded = 0"
+        " AND message_id IN (SELECT id FROM messages WHERE channel = 'telegram'))",
+        (core.now(), task_id, *kinds),
+    )
+    if cur.rowcount:
+        core._event("task", task_id, "attention.closed", why=why, items=cur.rowcount)
+    return cur.rowcount
+
+
+# end Pair Task 21
 
 
 def held(core: Core, task_id: str) -> list[Item]:

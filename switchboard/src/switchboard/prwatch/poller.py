@@ -317,6 +317,13 @@ def _timed_out(
         message_id = notices.notify_once_tx(
             core, w.id, "timeout", _text(w, line), now=now
         )
+        # Pair Task 21: the watch is over: the task's PR items close (its
+        # timeout notice, on its way to Telegram, closes once sent)
+        if w.task_id is not None:
+            from switchboard import attention_store
+
+            attention_store.close_watch_items_tx(core, w.task_id, "watch timed out")
+        # end Pair Task 21
     notices.post(core, message_id)
     return "stopped"
 

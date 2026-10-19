@@ -637,6 +637,18 @@ MIGRATIONS: list[Migration] = [
             " ON attention_items(task_id) WHERE decision = 'interrupt'"
             " AND closed_at IS NULL AND task_id IS NOT NULL",
             "CREATE INDEX attention_items_message ON attention_items(message_id)",
+            # Pair Task 21: what the Feed reads by: a task's items newest
+            # first, every item by time, the open Unread items (the badge,
+            # `unread_tasks`) and the `task.worktree` events by time (partial
+            # indexes: nothing for other rows)
+            "CREATE INDEX attention_items_task_created"
+            " ON attention_items(task_id, created_at)",
+            "CREATE INDEX attention_items_created ON attention_items(created_at)",
+            "CREATE INDEX attention_items_unread ON attention_items(task_id)"
+            " WHERE decision = 'unread' AND closed_at IS NULL",
+            "CREATE INDEX events_task_worktree ON events(at)"
+            " WHERE subject_type = 'task' AND kind = 'task.worktree'",
+            # end Pair Task 21
             "CREATE TABLE blocker_keys(workflow_id TEXT NOT NULL,"
             " key TEXT NOT NULL, packet_ref TEXT, sentence TEXT,"
             " first_cycle INTEGER, last_cycle INTEGER,"

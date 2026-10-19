@@ -42,6 +42,7 @@ import json
 
 import pytest
 
+from switchboard import attention_store  # Pair Task 21
 from switchboard.cli import main
 from switchboard.linear import writeback
 from switchboard.linear.outbox import LinearOutbox
@@ -262,8 +263,13 @@ async def test_a_token_in_the_plan_summary_is_held_not_sent(outbox_world) -> Non
     assert notice.startswith(LEAK) and t.identifier in notice
     events = w.core.events_for("linear", t.issue_id)
     _clean(held.error, held.receipt, events, notice)
+    # Pair Task 21: the hold is a "Waiting for you" item until the Allow
+    key = f"linear_held:{held.id}"
+    assert attention_store.item_for_key(w.core, key).closed_at is None
     # The operator's retry is the Allow: exactly that request is sent.
     w.outbox.retry(held.id, by="operator")
+    assert attention_store.item_for_key(w.core, key).closed_at is not None
+    # end Pair Task 21
     await w.pump()
     sent = w.op(t, "comment", "plan_approved")
     assert sent.state == "succeeded"

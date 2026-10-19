@@ -1279,9 +1279,20 @@ class Core:
 
     def stop_watch(self, watch_id: str, reason: StopReason = "operator") -> bool:
         with self.tx():
-            return prwatch_store.stop_watch_tx(
+            # Pair Task 21: a watch stopped here (the operator) ends its
+            # task's PR items, which only the watch's own end would close
+            stopped = prwatch_store.stop_watch_tx(
                 self.conn, watch_id, reason, self.clock()
             )
+            watch = prwatch_store.get_watch(self.conn, watch_id)
+            if stopped and watch is not None and watch.task_id is not None:
+                from switchboard import attention_store
+
+                attention_store.close_watch_items_tx(
+                    self, watch.task_id, f"watch stopped ({reason})"
+                )
+            return stopped
+            # end Pair Task 21
 
     # end P2 Task 2
 

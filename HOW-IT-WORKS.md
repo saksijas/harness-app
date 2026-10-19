@@ -768,6 +768,18 @@ item of the task closes (`close_for_task_tx`), except a final notice still on
 its way to Telegram ("PR opened", the merged PR): it closes once sent, so a
 held notice is never swallowed. A merged or closed PR's notice also closes
 once sent when it has no task.
+<!-- Pair Task 21 -->
+A delivery's task is `done` once its PR is open, so its PR items ("PR
+opened", a watch notice that needs you, a Linear write-back held for a
+possible leak) stay open after they are sent, but only while the PR's watch
+lives. When you stop the watch, or it times out, those items close
+(`close_watch_items_tx`; the timeout notice itself closes once sent), and a
+delivery that is never watched closes them once they are sent. A held
+write-back also closes when you allow it (`outbox.retry`). None of them is
+left open for ever. Stopping a watch does not end the card's "PR ready" (the
+Inbox reads it from the delivery while the PR is open); you can clear it
+there.
+<!-- end Pair Task 21 -->
 
 **Noise fixes 2 and 7 to 11.**
 - **Chat echo (8).** A message you send to a run records `run.turn_source`;
@@ -984,6 +996,11 @@ The dashboard is about **tasks**. It works on a phone first, follows your device
 
 Other things worth knowing:
 
+<!-- Pair Task 21 -->
+- **Feed** (`/feed`) is one stream threaded by task (Deliver and manual tasks): a turn finished ("Builder finished its turn"), waiting for you ("Waiting for you: Plan ready", shown only once it has waited a minute and only while it is still open, so a question you answer at once never appears), a worktree created, a PR opened or merged. Each thread shows its task card's dot, its newest five entries (with "and n more") and, under each, two plain-text lines of what the agent last said. Threads with a live run are pinned under *Running*, however old; the rest come newest first, with *Older* for more. Opening a thread counts as looking at the task (`POST /api/tasks/<id>/ack`), so its unread dot goes there, on its card and from the unread count (`GET /api/feed/unread`). It is read from the attention items and the `task.worktree` events (`GET /api/feed`). Checked by `web-ui/e2e/look-feed.spec.ts` and `tests/e2e/test_look_feed.py`.
+
+  ![The Feed on a phone](switchboard/web-ui/e2e/screens/look-t21-feed-dark-phone.png)
+<!-- end Pair Task 21 -->
 <!-- Pair Task 23 -->
 - **Worktrees** (`/worktrees`) lists every worktree on disk with its state, age, disk use and whether it has uncommitted changes. *Clean up* appears only when no run is live. It asks first, closes the task as cancelled and removes the worktree; the branch, its commits and the saved plan stay. A closed task's worktree left behind (a crash while closing) shows as a leftover and *Clean up* removes it. A delivery's worktree and workspaces are listed and never cleaned from here, and a leftover with a live run shows no button. If a removal fails, the message says what happens next (a sweep retries every 10 minutes; a repository that is no longer registered is named with the path to delete by hand). Disk use and the changes flag are cached for a minute, and the disk count never follows a symlink and gives up past 200,000 entries. *New task here* opens New task for that repo. Checked by `web-ui/e2e/look-worktrees.spec.ts` and `tests/e2e/test_look_worktrees.py`.
 <!-- end Pair Task 23 -->

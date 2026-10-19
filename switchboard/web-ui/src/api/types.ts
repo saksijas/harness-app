@@ -173,3 +173,8 @@ export type Integrations = Schemas["IntegrationsOut"];
 // Pair Task 23
 export type WorktreeRow = Schemas["WorktreeRowOut"];
 // end Pair Task 23
+// Pair Task 21
+export type Feed = Schemas["FeedOut"];
+export type FeedThread = Schemas["FeedThreadOut"];
+export type FeedEntry = Schemas["FeedEntryOut"];
+// end Pair Task 21

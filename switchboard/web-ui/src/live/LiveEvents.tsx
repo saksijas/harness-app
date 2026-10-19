@@ -33,12 +33,22 @@ export function keysFor(event: ApiEvent): QueryKey[] {
 
 function keysForBoard(event: ApiEvent): QueryKey[] {
   // end Pair Task 17
+  // Pair Task 21: the Feed reads the attention items and task events; a run's
+  // status (a turn ended, a run started) and any task, question, workflow, PR
+  // watch or inbox event may move it (not every tool call or message)
+  const moves = event.subject_type === "run" ? event.kind === "run.status" : FEED_SUBJECTS.has(event.subject_type);
+  const feed: QueryKey[] = moves ? [keys.feed] : [];
+  // end Pair Task 21
   // Pair Task 24: the Decisions tab lists these two events
   if (event.kind === "task.created" || event.kind === "question.escalated") {
-    return [...keysForRest(event), keys.decisions];
+    return [...keysForRest(event), keys.decisions, ...feed];
   }
-  return keysForRest(event);
+  return [...keysForRest(event), ...feed];
 }
+
+// Pair Task 21
+const FEED_SUBJECTS = new Set(["task", "question", "workflow", "pr_watch", "inbox"]);
+// end Pair Task 21
 
 function keysForRest(event: ApiEvent): QueryKey[] {
   // end Pair Task 24
