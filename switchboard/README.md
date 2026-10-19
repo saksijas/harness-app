@@ -933,7 +933,9 @@ step restarts once, in the same worktree, in a fresh session (purpose `restart`,
 `restart-v1`). The prompt carries what happened, the approved plan, the current diff
 (`git diff --stat` in full, `git status`, and at most 24 KiB of diff) and the stalled
 step's own prompt, last summary and last ten tool names; everything the agent wrote is
-fenced as untrusted. Telegram gets one notice with no buttons ("⏸ Build of "<title>"
+fenced as untrusted. Telegram gets nothing: the first stall is Unread, a dot on the
+task (Pair Task 4, noise fix 9). With `heartbeat.notify_first_stall: true` (default
+`false`) the web's messages also get one notice with no buttons ("⏸ Build of "<title>"
 stalled: … Restarted once from the checkpoint"). A restart that cannot start (a fatal
 hook, the hook guard) is recorded as `restart_refused` and asks. A manual run restarts
 once the same way, from its task's prompt, the worktree diff and its last summary.

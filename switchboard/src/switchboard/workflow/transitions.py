@@ -1008,6 +1008,18 @@ def deliver_tx(
     message_id = None
     if notice_channel is not None:
         message_id = core._record_message_tx("core_to_user", notice_channel, notice)
+        # Pair Task 4: "PR opened" is the task's PR-ready interrupt (held
+        # while the operator has the task open, merged into its burst)
+        from switchboard import attention_store
+        from switchboard.attention import Event
+
+        task_id = records.get_workflow(core, wf_id).task_id
+        attention_store.record_tx(
+            core,
+            Event("pr.ready", f"pr_ready:{wf_id}", task_id, core.clock()),
+            message_id=message_id,
+        )
+        # end Pair Task 4
     core._event(
         "workflow",
         wf_id,

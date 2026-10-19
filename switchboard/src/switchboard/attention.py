@@ -71,6 +71,11 @@ CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready
 # Exempt for done tasks only: a cancelled task's watch notices drop.
 DONE_EXEMPT = frozenset({"prwatch.closed", "prwatch.needs_operator"})
 # end Pair Task 3
+# Pair Task 4: Linear's write-back runs after the delivery's PR opened (its
+# task is `done` by then); a write-back held by the exfil scan needs the
+# operator all the same.
+DONE_EXEMPT = DONE_EXEMPT | {"gate.linear_held"}
+# end Pair Task 4
 CLOSED_STATUSES = frozenset({"done", "cancelled"})
 
 

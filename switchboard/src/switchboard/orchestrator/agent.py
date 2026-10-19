@@ -145,6 +145,43 @@ def mark_user_message_handled(core: Core, rowid: int) -> None:
         core.set_kv(LAST_USER_MSG_KEY, str(rowid))
 
 
+# Pair Task 4 (fix 8)
+def started_by_operator(core: Core, run_id: str) -> bool:
+    """The run's latest turn was started by the operator's own message to
+    the run: the newest `run.turn_source` since the idle before this turn
+    says "operator". The window ends at the run's current idle (when it is
+    idle), so a message queued after the turn ended belongs to the next."""
+    from switchboard.core.runs import TURN_SOURCE_EVENT
+
+    idles = [
+        int(r["id"])
+        for r in core.conn.execute(
+            "SELECT id FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND kind = 'run.status' AND json_extract(data_json, '$.status') = 'idle'"
+            " ORDER BY id DESC LIMIT 2",
+            (run_id,),
+        )
+    ]
+    run = core.get_run(run_id)
+    if run.status == "idle" and idles:
+        after, before = (idles[1] if len(idles) > 1 else 0), idles[0]
+    else:
+        after, before = (idles[0] if idles else 0), None
+    sql = (
+        "SELECT json_extract(data_json, '$.source') AS source FROM events"
+        " WHERE subject_type = 'run' AND subject_id = ? AND kind = ? AND id > ?"
+    )
+    args: list[Any] = [run_id, TURN_SOURCE_EVENT, after]
+    if before is not None:
+        sql += " AND id < ?"
+        args.append(before)
+    row = core.conn.execute(sql + " ORDER BY id DESC LIMIT 1", args).fetchone()
+    return row is not None and row["source"] == "operator"
+
+
+# end Pair Task 4
+
+
 def _merge(events: list[WakeEvent]) -> WakeEvent:
     if len(events) == 1:
         return events[0]
@@ -318,6 +355,11 @@ class Orchestrator:
             if persona_store.is_scout_task(self.core, task):
                 return None
             # end P5a final
+            # Pair Task 4 (fix 8): the operator is talking to this run; the
+            # orchestrator does not retell its reply in Chat.
+            if started_by_operator(self.core, run.id):
+                return None
+            # end Pair Task 4
             title = self._named(task)  # M4L Task 6; M4S final fix C2
             # M4S final fix C: the worker's summary, fenced as data.
             summary = fence("run_summary", self._idle_summary(run.id))

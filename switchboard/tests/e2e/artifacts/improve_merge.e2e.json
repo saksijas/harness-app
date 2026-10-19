@@ -1,0 +1,122 @@
+{
+  "worlds": {
+    "readonly": [
+      {
+        "findings": [
+          {
+            "ids": [
+              "00000000",
+              "11111111",
+              "22222222",
+              "33333333",
+              "44444444",
+              "55555555",
+              "66666666",
+              "77777777",
+              "88888888",
+              "99999999"
+            ],
+            "occurrences": 160,
+            "pattern": "readonly_run",
+            "sessions": 10,
+            "state": "new"
+          }
+        ],
+        "step": "1 ten read-only sessions: one finding"
+      },
+      {
+        "findings": [
+          {
+            "ids": [
+              "00000000",
+              "11111111",
+              "22222222",
+              "33333333",
+              "44444444",
+              "55555555",
+              "66666666",
+              "77777777",
+              "88888888",
+              "99999999",
+              "aaaaaaaa",
+              "bbbbbbbb"
+            ],
+            "occurrences": 192,
+            "pattern": "readonly_run",
+            "sessions": 12,
+            "state": "new"
+          }
+        ],
+        "step": "2 two more: the same finding"
+      },
+      {
+        "findings": [
+          {
+            "ids": [
+              "00000000",
+              "11111111",
+              "22222222",
+              "33333333",
+              "44444444",
+              "55555555",
+              "66666666",
+              "77777777",
+              "88888888",
+              "99999999",
+              "aaaaaaaa",
+              "bbbbbbbb"
+            ],
+            "occurrences": 192,
+            "pattern": "readonly_run",
+            "sessions": 12,
+            "state": "new"
+          },
+          {
+            "ids": [
+              "retry"
+            ],
+            "occurrences": 3,
+            "pattern": "retry_loop",
+            "sessions": 1,
+            "state": "new"
+          }
+        ],
+        "step": "3 a new pattern: a new finding"
+      },
+      {
+        "findings": [
+          {
+            "ids": [
+              "00000000",
+              "11111111",
+              "22222222",
+              "33333333",
+              "44444444",
+              "55555555",
+              "66666666",
+              "77777777",
+              "88888888",
+              "99999999",
+              "aaaaaaaa",
+              "bbbbbbbb"
+            ],
+            "occurrences": 192,
+            "pattern": "readonly_run",
+            "sessions": 12,
+            "state": "dismissed"
+          },
+          {
+            "ids": [
+              "retry"
+            ],
+            "occurrences": 3,
+            "pattern": "retry_loop",
+            "sessions": 1,
+            "state": "new"
+          }
+        ],
+        "step": "4 dismissed stays as it is"
+      }
+    ]
+  }
+}

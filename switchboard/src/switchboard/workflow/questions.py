@@ -150,6 +150,11 @@ def answer_tx(
         via=via,
         action=answer.get("action"),
     )
+    # Pair Task 4: the question's attention item is over
+    from switchboard import attention_store
+
+    attention_store.close_key_tx(core, f"question:{q.id}", "answered")
+    # end Pair Task 4
     if not set_status_tx(
         core,
         str(q.workflow_id),
@@ -177,6 +182,11 @@ def cancel_pending_tx(core: Core, wf_id: str) -> None:
         )
         if cur.rowcount == 1:
             core._event("question", row["id"], "question.cancelled", workflow_id=wf_id)
+            # Pair Task 4
+            from switchboard import attention_store
+
+            attention_store.close_key_tx(core, f"question:{row['id']}", "cancelled")
+            # end Pair Task 4
 
 
 def answer(

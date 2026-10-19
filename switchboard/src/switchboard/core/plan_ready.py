@@ -143,6 +143,21 @@ async def on_idle(
                     notice_text(task, base_url),
                     kind="notice",
                 )
+                # Pair Task 4: one plan-ready interrupt per plan, under its task
+                from switchboard import attention_store
+                from switchboard.attention import Event
+
+                attention_store.record_tx(
+                    core,
+                    Event(
+                        "plan_mode.ready",
+                        f"plan_ready:{task.id}:{plan.sha256}",
+                        task.id,
+                        core.clock(),
+                    ),
+                    message_id=message_id,
+                )
+                # end Pair Task 4
     except Exception:
         log.exception("plan ready check for run %s failed", run_id)
         return False

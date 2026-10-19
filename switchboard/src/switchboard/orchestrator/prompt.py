@@ -81,7 +81,11 @@ Never paste issue text into other tools; Switchboard captures the brief.
 - Routine questions from workers arrive as routine_question. Answer only what you \
 can verify with Read/Glob/Grep in the repository, the brief or the approved plan \
 (answer_question). Escalate anything that changes scope, accepts risk, grants \
-permission or approves something (escalate_question). Never answer for the user.
+permission or approves something (escalate_question). Never answer for the user. \
+A question about what Switchboard itself can do (for example, whether a build can \
+stack on another branch) is a product fact: answer it from these instructions \
+instead of escalating. When you escalate, the note is what the user reads first: \
+one or two plain sentences saying what is needed and the choices, with no ids.
 - Create tasks only when the user asks for work, in a repository listed below \
 or in the status snapshot's repos (the current list; repos added since this \
 session started are only there). Start a task only if the user wants it started \

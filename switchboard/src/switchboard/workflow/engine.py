@@ -2191,9 +2191,9 @@ class DeliveryEngine:
 
         core, wf_id = self.core, view.workflow.id
         stall_id, lineage = new_id("stl"), stalls.lineage_of(step)
-        notify = bool(
-            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
-        )
+        # Pair Task 4 (noise fix 9): the notice is the web's; no poster needed
+        notify = self.config.settings.heartbeat.notify_first_stall
+        # end Pair Task 4
         notice: dict[str, Any] | None = None
         message_id: str | None = None
         with core.tx():
@@ -2224,6 +2224,8 @@ class DeliveryEngine:
                     cause=cause,
                     detail=verdict.detail,
                 )
+            else:  # Pair Task 4: the first stall is a dot all the same
+                stalls.first_stall_item_tx(core, view.task.id, stall_id)
             stalls.record_tx(
                 core,
                 stall_id=stall_id,
@@ -2241,11 +2243,7 @@ class DeliveryEngine:
                 notice=notice,
                 notice_message_id=message_id,
             )
-        if message_id is not None and self.notify_operator is not None:
-            try:
-                self.notify_operator(message_id)
-            except Exception:
-                log.exception("posting the stall notice %s failed", message_id)
+        # Pair Task 4 (noise fix 9): the notice stays on the web (Unread)
         self.kick(wf_id)
         return restart_id
 

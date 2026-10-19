@@ -26,7 +26,8 @@ The first stall
    committed and an uncommitted change) and the stopped session's last
    message and tools, each in its fence.
 5. The notice carries agent text (a tool summary, a message) or buttons, or
-   is sent when `notify_first_stall` is off.
+   is sent when `notify_first_stall` is off. Pair Task 4: it is a web row
+   only (the first stall is Unread), never a Telegram message.
 
 Counting (R6) and the question (R9, R10, R11)
 6. The count is read from memory, so the second stall restarts again.
@@ -156,7 +157,16 @@ def edit_settings(w: World, **over: dict) -> None:
 
 
 def notices(w: World) -> list[dict]:
-    return [m for m in w.telegram.sent if m["text"].startswith("⏸")]
+    """The first-stall notices. Pair Task 4 (noise fix 9): web rows only
+    (Unread, `stall.first`); none ever reaches Telegram."""
+    assert not [m for m in w.telegram.sent if m["text"].startswith("⏸")]
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT channel, text FROM messages WHERE text LIKE '⏸%' ORDER BY rowid"
+        ).fetchall()
+    )
+    assert all(r["channel"] == "web" for r in rows)
+    return [{"text": r["text"], "buttons": None} for r in rows]
 
 
 def spy_launches(w: World, monkeypatch) -> list:
@@ -176,6 +186,7 @@ def spy_launches(w: World, monkeypatch) -> list:
 
 def test_first_stall_restarts_the_build_in_a_fresh_session(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
+    edit_settings(w, heartbeat={"notify_first_stall": True})  # Pair Task 4
     w.start()
     try:
         a, seen = Agents(w), set()
@@ -288,6 +299,7 @@ def test_notify_first_stall_off_restarts_without_a_notice(tmp_path, monkeypatch)
 
 def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
+    edit_settings(w, heartbeat={"notify_first_stall": True})  # Pair Task 4
     w.start()
     try:
         a, seen = Agents(w), set()

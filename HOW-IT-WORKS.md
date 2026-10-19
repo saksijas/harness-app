@@ -142,7 +142,7 @@ Its verdict counts only if it names the exact commit, base and evidence it revie
 
 **11. Notify and merge.** You get "PR opened" on Telegram. A Linear-sourced task gets a comment, and the issue moves to In Review. **You merge**; Switchboard never does.
 
-Telegram only interrupts you for things that need you: the plan gate, failures, configuration and leak questions, escalated questions, stalls and caps, and "PR opened". Everything else shows on the dashboard.
+Telegram only interrupts you for things that need you: the plan gate, failures, configuration and leak questions, escalated questions, a second stall and caps, and "PR opened" (held while you have the task open). Everything else shows on the dashboard.
 
 ---
 
@@ -726,6 +726,47 @@ already seen (a new plan is a new notice; noise fix 6). A Moving row carries the
 open Deliver step (`step`, from `stalls.step_label`), the correction `cycle`
 while that step is a build or a review, and `age_seconds`.
 <!-- end Pair Task 5 -->
+
+<!-- Pair Task 4 -->
+**Every producer records its own item.** Each notice is recorded with its
+attention item, under its task, in the producer's own transaction, so the
+focus hold and the 30-second burst apply to it: "PR opened" is `pr.ready`, a
+manual plan's "Plan ready" is `plan_mode.ready`, a stack review's result is
+`review.ready`, a write-back the leak scan held is `gate.linear_held` (sent for
+a `done` task too), and Linear's intake notices are `core.notice` (no task
+exists yet). A finished turn is `run.turn_finished` (Unread: the task's dot),
+for manual and workflow runs alike. A reply to your own message closes once
+Telegram has it, so it is never left as an open interrupt.
+
+**Items close.** A question's item closes when it is answered or cancelled
+(`attention_store.close_key_tx`, key `question:<id>`). When a task becomes
+`done` or `cancelled`, or its PR watch stops as merged or closed, every open
+item of the task closes (`close_for_task_tx`), except a final notice still on
+its way to Telegram ("PR opened", the merged PR): it closes once sent, so a
+held notice is never swallowed. A merged or closed PR's notice also closes
+once sent when it has no task.
+
+**Noise fixes 2 and 7 to 11.**
+- **Chat echo (8).** A message you send to a run records `run.turn_source`;
+  when that turn ends the orchestrator is not woken to retell it
+  (`orchestrator.agent.started_by_operator`). A turn nobody messaged still
+  wakes it.
+- **First stall (9).** Unread (`stall.first`), never Telegram;
+  `heartbeat.notify_first_stall` (default `false`) adds a web notice row. The
+  second stall's question interrupts as before.
+- **Digest (10).** Counts only ideas still new and created since the last
+  digest; none, no digest; no "0 minutes". It is `improve.digest`, web only.
+- **Cache TTL (11).** The monthly note goes out only when the advice is to
+  change the TTL, as `advice.change`.
+- **Escalated routine questions (7).** The orchestrator's plain note is the
+  headline; the worker's own question follows the Details link as
+  `Question: …`, and the word "Routine" is gone. The orchestrator answers
+  questions about what Switchboard can do instead of escalating them. A
+  failure card names its stop in words ("Delivery hit its correction limit").
+- **Miner (2).** Findings with the same pattern key are one finding: a
+  read-only stretch is keyed by its type alone, and a later mine adds its
+  sessions to the finding while it is still new.
+<!-- end Pair Task 4 -->
 
 ---
 

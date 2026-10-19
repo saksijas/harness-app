@@ -286,7 +286,8 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         buttons = _action_buttons(q)
     elif q.kind == "failure":
         lines = [
-            f"Delivery stopped ({q.body.get('error_kind', 'error')}): "
+            # Pair Task 4: the known kinds in words
+            f"{delivery_stopped(q.body.get('error_kind'))}: "
             f"{q.body.get('detail', '')}",
             *_packet_lines(q.body.get("packets")),
             *_path_lines(q.body.get("paths")),
@@ -478,6 +479,7 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
     # end M4R Task 13
     buttons: Buttons | None = None
     hint = ""
+    tail = ""  # Pair Task 4: text after the Details link
     if q.kind in ("permission", "approval"):
         body = _permission_body(q)
         buttons = [[_button("Allow", q.id, "y"), _button("Deny", q.id, "n")]]
@@ -527,12 +529,43 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
     # M4 Task 13a: an escalated routine question (only those are posted, D15).
     elif q.kind == "routine":
         body, buttons, hint = _routine_parts(q)
+        # Pair Task 4 (noise fix 7): the note leads, the raw question after
+        # the link
+        if q.body.get("note"):
+            body, _, tail = body.partition("\n")
     # end M4 Task 13a
     else:
         body = json.dumps(q.body, ensure_ascii=False)
         hint = "Answer on the web page."
-    parts = (head, body, hint, f"Details: {link}")
+    parts = (head, body, hint, f"Details: {link}", tail)  # Pair Task 4: tail
     return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons)
+
+
+# Pair Task 4 (audit item 12): a delivery's stop reason in words, never the
+# raw `error_kind`; another kind keeps the old "(kind)" form.
+ERROR_WORDS = {
+    "cycle_cap": "hit its correction limit",
+    "blockers": "the builder is blocked",
+    "stuck_repeat": "is stuck on the same issue",
+    "run_stopped": "stopped",
+    "crash": "stopped after an error",
+}
+
+
+def delivery_stopped(error_kind: Any) -> str:
+    """The failure question's first words: "Delivery hit its correction
+    limit", "Delivery stopped: the builder is blocked", "Delivery stopped
+    (validation)"."""
+    kind = str(error_kind or "error")
+    words = ERROR_WORDS.get(kind)
+    if words is None:
+        return f"Delivery stopped ({kind})"
+    if words.startswith("the "):
+        return f"Delivery stopped: {words}"
+    return f"Delivery {words}"
+
+
+# end Pair Task 4
 
 
 # M4 Task 13a
@@ -547,12 +580,17 @@ def _routine_options(q: Question) -> list[str]:
 
 
 def _routine_parts(q: Question) -> tuple[str, Buttons | None, str]:
-    """The question, its context, the escalation note; options as buttons."""
-    lines = [f"Routine question: {q.body.get('question', '')}"]
+    """The escalation note as the headline; the worker's question and
+    context after it; options as buttons.
+
+    Pair Task 4 (noise fix 7): the orchestrator's plain note leads; the
+    worker's raw question follows as `Question: …` (render_question puts it
+    after the Details link), and the word "Routine" is gone."""
+    lines = [str(q.body["note"])] if q.body.get("note") else []
+    lines.append(f"Question: {q.body.get('question', '')}")
     if q.body.get("context"):
         lines.append(f"Context: {q.body['context']}")
-    if q.body.get("note"):
-        lines.append(f"Escalated: {q.body['note']}")
+    # end Pair Task 4
     options = _routine_options(q)
     buttons: Buttons | None = None
     if options:

@@ -1,0 +1,182 @@
+{
+  "worlds": {
+    "answer and cancel": [
+      {
+        "open": [],
+        "step": "answered"
+      },
+      {
+        "open": [],
+        "step": "cancelled"
+      }
+    ],
+    "cache ttl": [
+      {
+        "items": [
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "advice.change",
+            "row": 1,
+            "sent": 1,
+            "task_id": null
+          }
+        ],
+        "step": "keep: nothing; change: one",
+        "telegram": [
+          "1h subagent TTL saves 9%: set it"
+        ]
+      }
+    ],
+    "chat reply": [
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "chat.reply",
+            "row": 0,
+            "sent": 1,
+            "task_id": null
+          }
+        ],
+        "step": "reply sent and closed"
+      }
+    ],
+    "digest": [
+      {
+        "step": "digests",
+        "texts": [
+          "This week: 9 new improvement ideas (est. $4.50 saved a week). Open Improve to choose.",
+          "This week: 2 new improvement ideas (est. $1.00 saved a week). Open Improve to choose."
+        ]
+      }
+    ],
+    "merge closes": [
+      {
+        "open": [],
+        "step": "merged: rows closed, notice sent once",
+        "telegram": [
+          "PR #1 merged (Queue answers 409); stopped watching it."
+        ]
+      }
+    ],
+    "no echo": [
+      {
+        "step": "operator turn: no wake; other turn: one",
+        "wakes": [
+          "[run_idle] Run r1 of task t1 ('Echo ",
+          "[run_idle] Run r2 of task t2 ('Other"
+        ]
+      }
+    ],
+    "pr opened": [
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "pr.ready",
+            "row": 1,
+            "sent": 1,
+            "task_id": "t1"
+          }
+        ],
+        "step": "held then sent once",
+        "telegram": [
+          "PR opened: Queue answers 409. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "relay": [
+      {
+        "items": [
+          {
+            "closed": 0,
+            "decision": "unread",
+            "event_kind": "chat.relay",
+            "row": 1,
+            "sent": 0,
+            "task_id": null
+          },
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "chat.reply",
+            "row": 1,
+            "sent": 1,
+            "task_id": null
+          }
+        ],
+        "step": "relay web only, reply sent",
+        "telegram": [
+          "On it."
+        ]
+      }
+    ],
+    "routine": [
+      {
+        "paragraphs": [
+          "\u2753 Builder \u00b7 Lint task",
+          "Core cannot run pnpm here; waive it or add it.",
+          "Tap an option, or reply to this message with your answer.",
+          "Details: https://box.ts.net/q/q1",
+          "Question: vd1/p5: may I skip the pnpm check in sb/t_eb212d"
+        ],
+        "step": "escalated"
+      }
+    ],
+    "stall": [
+      {
+        "items": [
+          {
+            "closed": 0,
+            "decision": "unread",
+            "event_kind": "stall.first",
+            "row": 1,
+            "sent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "stall.second",
+            "row": 1,
+            "sent": 1,
+            "task_id": "t1"
+          }
+        ],
+        "notices": [
+          "web"
+        ],
+        "step": "first stall web only, second asks",
+        "telegram": [
+          "\u2753 Builder \u00b7 Stalling task"
+        ]
+      }
+    ],
+    "turn finished": [
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "unread",
+            "event_kind": "run.turn_finished",
+            "row": 0,
+            "sent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "unread",
+            "event_kind": "run.turn_finished",
+            "row": 0,
+            "sent": 0,
+            "task_id": "t1"
+          }
+        ],
+        "step": "dot, cleared, dot again"
+      }
+    ]
+  }
+}

@@ -46,6 +46,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from switchboard import attention_store  # Pair Task 4
+from switchboard.attention import Event  # Pair Task 4
 from switchboard.config import Config
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso, new_id
@@ -400,6 +402,14 @@ class LinearOutbox:
             )
             with self.core.tx():
                 msg = self.core._record_message_tx("core_to_user", "telegram", text)
+                # Pair Task 4: a held write-back waits for the operator
+                attention_store.record_tx(
+                    self.core,
+                    Event("gate.linear_held", f"linear_held:{op.id}", op.task_id,
+                          self.core.clock()),
+                    message_id=msg,
+                )  # fmt: skip
+                # end Pair Task 4
             try:
                 self.notify(msg)
             except Exception:
