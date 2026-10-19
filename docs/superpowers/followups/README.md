@@ -203,6 +203,14 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [028](#028--failures-classified-against-the-base-commit) | Failures classified against the base commit (inherited, regression, flaky, broken) | idea | M | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
 | [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
+| [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | ready (spec) | L | shared blocks build, 034, 035 |
+| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
+| [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
+| [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | ready | M | Pair build |
+| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
+| [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
+| [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
+| [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | idea | S | Pair |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -372,6 +380,166 @@ Only regressions go into the correction prompt and block the review. Inherited a
 **Open questions.**
 - Codex reports context use differently. Should it be Claude only at first?
 - Should the threshold be a per-persona setting, or one setting in `delivery:`?
+
+---
+
+### 031 — The supervisor composes workflows (design B)
+
+**Status:** ready (spec: [orchestrator composes workflows](../specs/2026-10-19-orchestrator-composes-workflows-design.md)); built after 034 and 035. **Added:** 2026-10-19, by the operator, after the CAO review. **Effort:** L.
+
+**Problem.** Core runs fixed workflows (Deliver, Pair) as state machines; the LLM supervisor only picks and steers (design A, Pair Task 19). The operator wants a more AI-native Switchboard.
+
+**Idea.** Core keeps only invariants:
+- security: the push and gh guards, the secrets scan, the Rule of Two;
+- accounts and budgets;
+- the attention gate;
+- `done` verified against GitHub.
+
+The supervisor gets `spawn_agent(role, runtime, brief)`, `message_agent`, `wait_for`, `ask_operator` and `finish`, and composes the workflow per task: two reviewers for risky work, a researcher first, parallel builders for a big plan. Pair and Deliver become recipes, not code paths.
+
+**Building blocks from Pair:** the peer channel, `done` verification, the attention gate, account moves.
+
+**Open questions:**
+- How to keep the Rule of Two when untrusted worker text can wake a supervisor that starts agents.
+- How to measure it against Pair with the Phase 3 evals.
+
+Brainstorm after Pair lands.
+
+---
+
+### 032 — Research Scout: weekly study of similar projects, rated proposals, Friday upgrade digest
+
+**Status:** idea (shaped with the operator, 2026-10-19). **Effort:** L. **Order:** after 031 (design B).
+
+**Problem.** The operator finds similar projects (agentico, Orca, CAO, T3 Code) and asks for a study, a comparison and roadmap items by hand. A dedicated LLM should do that every week and queue rated proposals, so the end of the working week can be spent upgrading Switchboard.
+
+**Decisions (operator):**
+- **Sources** (all four):
+  - links dropped in chat ("study github.com/x/y");
+  - automatic GitHub discovery (agent orchestrators, coding-agent UIs, MCP tooling; skip projects already studied);
+  - follow-ups on past reports (new releases, new ideas);
+  - papers and blogs (web fetch only).
+- **Autonomy: research and propose only.** It never starts work. On Friday the operator taps Start on a proposal, which becomes a Pair task with its own plan gate.
+- **Cadence:** research Monday to Thursday on spare quota; one Friday "Upgrade" digest through the attention gate, with the ranked list.
+- **Budget:** `improve.max_usd_per_week` rises to $20 (about 4–5 deep studies). It stops at the cap and carries the rest over.
+
+**Each study:**
+- clones read-only into a throwaway sandbox;
+- reads the README, docs, screenshots and code;
+- compares against HOW-IT-WORKS, the roadmap and Switchboard's screenshots;
+- writes a report in `docs/superpowers/research/reports/` (shipped as a docs PR the operator approves).
+
+**Each proposal** is on the Improve queue with:
+- a ⭐ 1–5 rating (value to the operator, effort S/M/L, risk, roadmap fit);
+- "why it's good", with evidence links into the other project;
+- where it lands in Switchboard;
+- a draft brief ready for Pair.
+
+**Rule of Two.** It reads untrusted code and READMEs (A) and Switchboard's own repo (B). So:
+- no write access to anything real;
+- network for git clone and web fetch only;
+- its one output is untrusted proposals on the Improve page: it cannot start work, message anyone or write outside its sandbox;
+- Pair re-plans every started proposal, so a poisoned README yields at most a bad proposal the operator skips.
+
+**Builds on:** 5a Scout and Improve, Pair mode, the attention gate, and design B (031) for spawning study agents.
+
+---
+
+### 033 — Learn the operator's preferences, then earn autonomy
+
+**Status:** idea (operator, 2026-10-19). **Effort:** L. **Order:** after 032. **Builds on:** CC7 (capped operator memory), 003 (self-improvement), 032 (Research Scout), and the Phase 3 evals.
+
+**Problem.** Proposals are reviewed by hand for now. Over time Switchboard should learn from what the operator actually did, so that it proposes, ranks and finally acts the way the operator would.
+
+**Signals:**
+- proposals started versus dismissed, and their ratings;
+- PRs merged as-is, merged after changes, or closed;
+- plan comments and escalation answers;
+- follow-up fixes to the same files after a merge;
+- what the Friday digest skips.
+
+**A ladder of trust:**
+1. **Remember.** A capped preferences memory (CC7). Each line cites its source events. Planner and reviewer agents read it, and the operator can see and edit it on the Improve page.
+2. **Re-rank.** The 032 star scores are adjusted by the accept and dismiss rate per proposal kind.
+3. **Propose its own changes.** A repeated correction pattern becomes a proposed prompt or checklist change. It is eval-gated (Phase 3) before it can ship (003).
+4. **Earn autonomy.** For each category, a high accept rate with clean merges (for example 9 of the last 10) allows auto-start of that category. The operator still merges the PR, and one dismissal steps the category back down.
+
+**Rule of Two.**
+- Learned text is untrusted input when it comes from agent or PR text. It is trusted only when it comes from the operator's own words or actions.
+- Memory lines carry their provenance.
+- No learned rule may widen a permission or skip a gate.
+
+---
+
+### 034 — Prove it live: a week of real Pair use, the eval baseline, attention metrics
+
+**Status:** ready (after the Pair build). **Effort:** M (mostly operator time). **Order:** before 031.
+
+**Problem.** Phases 2b, 2c, 2e, 3, 5a and Pair shipped with their Phase 0 live checks still open, and the eval baseline (L-P3) has never run. The 2026-10-19 bugs came from real use, not from tests:
+- a run that sat for 20 h without a session;
+- the validator EPERM;
+- 88 questions in 7 days.
+
+**Done looks like:**
+- one week of real Pair tasks;
+- L-Pair, L-P2e and L-P5a recorded;
+- the L-P3 baseline and an A/A run;
+- an attention dashboard counting interrupts per day, with a target of 5 or fewer.
+
+---
+
+### 035 — A fast test suite: parallel runs, tiers, no known flakes
+
+**Status:** ready. **Effort:** S–M. **Order:** before 031.
+
+**Problem.** The full suite takes about 2 h (7.5k tests, serial). Every build wave and every final gate pays that.
+
+**Idea:**
+- `pytest-xdist`, with per-world isolation checked;
+- tiers: about 5 min for the touched-area tier, with the full run only at final gates;
+- fix the known flakes (`test_m4r_long_command`, the `test_account_health` timeouts, the `test_stack_kind` crash-in-findings, the `test_heartbeat` planted repo, the time-of-day ChatUi tests, `test_routine[on]`, `test_m4l_auth_key`).
+
+---
+
+### 036 — Pay down the laptop accepted risks: a per-task scoped GitHub token, Pair on servers
+
+**Status:** idea. **Effort:** L.
+
+**Problem.** The laptop now carries several accepted risks:
+- YOLO everywhere;
+- a gh token readable by the Pair author;
+- local binding;
+- Codex reading home.
+
+That is fine while the operator watches. It is not fine unattended, which is where 032 and 033 lead.
+
+**Idea:**
+- a GitHub App installation token per task, scoped to one repo and to `sb/<task>-*` pushes, minted by Core, short-lived, and never the operator's gh login;
+- with it, Pair runs in server mode, and doctor's accepted-risk lines go away.
+
+---
+
+### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note
+
+**Status:** idea. **Effort:** S.
+
+**Problem.** Pair runs two agents across up to 5 rounds per phase, and the budget caps are off.
+
+**Idea:**
+- per-task and per-week cost on the board and the task page;
+- an Unread note when a task passes 3× the median cost of its kind (never an interrupt).
+
+---
+
+### 038 — A reviewer fallback when Codex is out
+
+**Status:** idea. **Effort:** S.
+
+**Problem.** The reviewer has one Codex account (codex-a). When it is out of quota, every Pair task waits.
+
+**Idea:**
+- when codex-a is out, review falls back to Claude on a *different* account from the author's, marked "same-vendor review" in the PR;
+- it is configurable as `pair.reviewer_fallback: claude | wait`.
 
 ---
 
