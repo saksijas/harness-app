@@ -204,7 +204,7 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | W3 | 3, 5, 9, 14, 15 | 3 and 5 need 2; 9 needs 6, 7 and 8 (7 creates `pair_harness.py`); 14 needs 2; 15 needs 7 and 8 |
 | W4 | 4, 10, 11, 18 | 4 needs 3; 10 needs 3 and 9; 11 needs 9; 18 needs 2 and 14 |
 | W5 | 12, 13, 16 | 12 needs 9 and 10; 13 needs 9 and 10; 16 needs 9 and 10, and the `TaskCreate` fields of 12 (merge 12 first, then `pnpm gen:api`) |
-| W6 | 17 | 5 and 16 (and 3 for the stream and focus API) |
+| W6 | 17, 19 | 17: 5 and 16 (and 3 for the stream and focus API); 19: 13 (and 11 for account moves, 10 for rounds) |
 
 The controller runs the full suite once per wave. Then it runs live check L-Pair (spec §9) after merge and records the result in `docs/superpowers/followups/README.md`.
 
@@ -1547,6 +1547,77 @@ Two failures the operator hit on 2026-10-19 that no earlier task covers:
 - [ ] **Step 5: Commit** `fix(switchboard): config errors reach the operator once; a run with no session is restarted (Pair Task 18)`.
 
 ---
+
+
+### Task 19: The supervisor picks the workflow and steers (design A, operator-approved 2026-10-19)
+
+Wave W6: needs Task 13 (the chat tools), Task 10 (rounds and the gate) and Task 11 (account moves). This is design A from the 2026-10-19 conversation. Design B (Core keeps only invariants and the LLM composes workflows) is a later phase (roadmap item 031), not this task.
+
+**Files:**
+- Modify:
+  - `switchboard/src/switchboard/orchestrator/tools.py`
+  - `switchboard/src/switchboard/orchestrator/policy.py`
+  - `switchboard/src/switchboard/orchestrator/prompt.py`
+  - `switchboard/src/switchboard/workflow/pair/kind.py` (fenced: `extend_rounds`, `add_second_look`)
+  - `switchboard/src/switchboard/security/probe.py` (non-user wake rows)
+  - `switchboard/tests/test_m4s_wake.py` (pins)
+  - `HOW-IT-WORKS.md` (§3a)
+- Test:
+  - `switchboard/tests/e2e/test_supervisor_steer.py`, artifact `supervisor_steer.e2e.json`
+  - regenerated `m4s_tools.e2e.json` and `m4s_rule_of_two.e2e.json`
+
+**Interfaces:**
+- **Consumes** `create_pair_task` and `send_to_run` (Task 13), `admit_pair` (Task 9), `create_delivery` (existing), `create_task` (existing manual), and the Pair round state (`pair_state.round_cap`, Tasks 1, 9 and 10).
+- **Produces** these tools:
+
+  | Tool | Args | Class |
+  |---|---|---|
+  | `start_work` | `repo`, `brief`, `workflow: "auto"\|"pair"\|"deliver"\|"manual"\|"answer" = "auto"`, `max_rounds=None`, `second_look=False`, `account=None` | `USER_WAKE_TOOLS` |
+  | `steer` | `task`, `action: "add_second_look"\|"extend_rounds"\|"move_account"\|"reprioritise"`, `value=None` | `UNGATED_TOOLS` |
+  | `split` | `task`, `into: list[str]` | `USER_WAKE_TOOLS` |
+
+  **`start_work`:**
+  - It replaces `create_pair_task` in the prompt. Keep `create_pair_task` as an alias.
+  - With `auto`, the brain chooses and must pass `reason` (at most 120 characters). Core records `task.workflow_choice {workflow, reason}` as a quiet event.
+  - `answer` creates nothing and returns "answer in chat".
+
+  **`steer`** (its `UNGATED_TOOLS` reason: "adds review or capacity and never publishes, pushes, starts work or sends text to an agent"):
+  - `add_second_look`: one extra review round.
+  - `extend_rounds`: `+2` to the phase's round cap, at most once per phase. A second call is refused.
+  - `move_account`: only to an account the scheduler would pick anyway (most headroom).
+  - `reprioritise`: queue order only.
+  - Each action records `task.steered {action, by: "supervisor"}` (Unread).
+
+  **`split`** creates draft tasks and starts none.
+
+  **Free-text nudges** stay as `send_to_run`, in `USER_WAKE_TOOLS` and unchanged.
+- **Prompt:** a rubric of at most 12 lines, covering:
+  - code change → pair;
+  - "careful" or the repo has `review.careful: true` → deliver;
+  - a one-off script or a look-up → manual;
+  - no code → answer;
+  - extend rounds before escalating, only when the last round's open points shrank;
+  - never steer to skip the plan gate or an escalation.
+
+- [ ] **Step 1: Write the failing tests.**
+  ```python
+  @pytest.mark.parametrize("brief,expect", [("add a login button", "pair"), ("carefully migrate the db", "deliver"),
+      ("what does run_item do?", "answer"), ("one-off: count rows in prod table x", "manual")])
+  def test_auto_choice_records_reason(w, brief, expect):  # fake brain scripted to pick `expect`
+      w.chat(brief); ev = w.events("task.workflow_choice")
+      assert (ev[-1]["workflow"] if expect != "answer" else "answer") == expect and len(ev[-1].get("reason", "x")) <= 120
+  def test_steer_allowed_in_non_user_wake(w):
+      out = w.brain.call_in_wake("run_idle", "steer", {"task": t, "action": "extend_rounds"}); assert "extended to 7" in out
+  def test_extend_rounds_once_per_phase(w): ...  # second call -> "already extended this phase"
+  def test_split_and_send_to_run_refused_in_non_user_wake(w):
+      for tool in ("split", "start_work", "send_to_run"): assert "needs the operator's message" in w.brain.call_in_wake("run_idle", tool, {...})
+  def test_steer_never_skips_gate(w): ...  # no steer action changes phase plan_gate -> coding
+  def test_orchestrator_still_passes_rule_of_two(w): assert role_verdict(w, "orchestrator")["violates"] is False
+  ```
+- [ ] **Step 2: Run them to see them fail.** `uv run pytest -q tests/e2e/test_supervisor_steer.py`. Expect unknown tool `start_work` or `steer`.
+- [ ] **Step 3: Implement** the tools, the prompt rubric and the pins.
+- [ ] **Step 4: Run them to pass,** plus `tests/e2e/test_pair_chat.py`, `tests/test_m4s_wake.py`, the orchestrator pins and `tests/e2e/test_m4s_rule_of_two.py` (regenerate once and read the diff: only the new rows).
+- [ ] **Step 5: Commit** `feat(switchboard): the supervisor picks the workflow and steers (Pair Task 19)`.
 
 ## Spec coverage
 

@@ -203,6 +203,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [028](#028--failures-classified-against-the-base-commit) | Failures classified against the base commit (inherited, regression, flaky, broken) | idea | M | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
 | [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
+| [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | idea | L | Pair mode |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -372,6 +373,30 @@ Only regressions go into the correction prompt and block the review. Inherited a
 **Open questions.**
 - Codex reports context use differently. Should it be Claude only at first?
 - Should the threshold be a per-persona setting, or one setting in `delivery:`?
+
+---
+
+### 031 — The supervisor composes workflows (design B)
+
+**Status:** idea. **Added:** 2026-10-19, by the operator, after the CAO review. **Effort:** L.
+
+**Problem.** Core runs fixed workflows (Deliver, Pair) as state machines; the LLM supervisor only picks and steers (design A, Pair Task 19). The operator wants a more AI-native Switchboard.
+
+**Idea.** Core keeps only invariants:
+- security: the push and gh guards, the secrets scan, the Rule of Two;
+- accounts and budgets;
+- the attention gate;
+- `done` verified against GitHub.
+
+The supervisor gets `spawn_agent(role, runtime, brief)`, `message_agent`, `wait_for`, `ask_operator` and `finish`, and composes the workflow per task: two reviewers for risky work, a researcher first, parallel builders for a big plan. Pair and Deliver become recipes, not code paths.
+
+**Building blocks from Pair:** the peer channel, `done` verification, the attention gate, account moves.
+
+**Open questions:**
+- How to keep the Rule of Two when untrusted worker text can wake a supervisor that starts agents.
+- How to measure it against Pair with the Phase 3 evals.
+
+Brainstorm after Pair lands.
 
 ---
 
