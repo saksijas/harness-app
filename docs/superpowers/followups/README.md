@@ -203,7 +203,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [028](#028--failures-classified-against-the-base-commit) | Failures classified against the base commit (inherited, regression, flaky, broken) | idea | M | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
 | [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
-| [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | idea | L | Pair mode |
+| [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | ready (spec) | L | shared blocks build, 034, 035 |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | ready | M | Pair build |
@@ -385,7 +385,7 @@ Only regressions go into the correction prompt and block the review. Inherited a
 
 ### 031 — The supervisor composes workflows (design B)
 
-**Status:** idea. **Added:** 2026-10-19, by the operator, after the CAO review. **Effort:** L.
+**Status:** ready (spec: [orchestrator composes workflows](../specs/2026-10-19-orchestrator-composes-workflows-design.md)); built after 034 and 035. **Added:** 2026-10-19, by the operator, after the CAO review. **Effort:** L.
 
 **Problem.** Core runs fixed workflows (Deliver, Pair) as state machines; the LLM supervisor only picks and steers (design A, Pair Task 19). The operator wants a more AI-native Switchboard.
 
