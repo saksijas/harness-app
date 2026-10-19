@@ -884,6 +884,7 @@ def api_router(
 
     router.include_router(inbox_router(core))
     # end repolish Task 14
+    # Pair Task 5: the task view's ack is in attention_api, mounted by app.py.
     # P2e Task 5: Home and the Tasks list.
     from switchboard.web.home_api import home_router
 

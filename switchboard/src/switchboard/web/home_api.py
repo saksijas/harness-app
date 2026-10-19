@@ -26,7 +26,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from switchboard import inbox
+from switchboard import attention_store, inbox  # Pair Task 5
 from switchboard.core.capacity_view import capacity_dicts
 from switchboard.core.models import Task
 from switchboard.core.service import Core
@@ -61,6 +61,21 @@ READY = frozenset({"watching"})
 CLOSED_STATUSES = ("done", "cancelled")
 
 
+# Pair Task 5
+class MovingOut(TaskOut):
+    """A Moving row: the task, the open Deliver step ("Plan", "Build",
+    "Review", ...), the correction cycle while that step is a build or a
+    review, how long the step has been open, and whether the task has news."""
+
+    step: str | None = None
+    cycle: int | None = None
+    age_seconds: int = 0
+    unread: bool = False
+
+
+# end Pair Task 5
+
+
 class ReadyOut(BaseModel):
     task: TaskOut
     pr: PrWatchLineOut
@@ -78,7 +93,7 @@ class HomeOut(BaseModel):
     needs_you: list[InboxItemOut]
     # fix round 1: tasks that need you with no Inbox item (a PR's failing checks)
     needs_you_tasks: list[TaskOut]
-    moving: list[TaskOut]
+    moving: list[MovingOut]  # Pair Task 5
     ready: list[ReadyOut]
     # The Inbox's other items (a finished turn, a stack review, a delivery
     # with no open watch, a paused run): shown under Ready, clearable.
@@ -98,6 +113,7 @@ class TaskRowOut(BaseModel):
     pinned: bool
     snoozed_until: str | None
     pr: PrWatchLineOut | None
+    unread: bool = False  # Pair Task 5: news since the operator last looked
 
 
 class TaskListOut(BaseModel):
@@ -274,6 +290,34 @@ class _Board:
         return [r for r in self.rows if r.section == name]
 
 
+# Pair Task 5
+def _moving_row(core: Core, t: TaskOut, now: datetime, unread: set[str]) -> MovingOut:
+    from switchboard.core import stalls
+    from switchboard.workflow import records
+
+    step: str | None = None
+    cycle: int | None = None
+    age = 0
+    wf = records.workflow_for_task(core, t.id)
+    open_ = records.open_step(core, wf.id) if wf is not None else None
+    if wf is not None and open_ is not None:
+        step = stalls.step_label(open_.kind)
+        if open_.kind in ("build", "review"):
+            cycle = wf.cycles_used
+        since = _when(open_.started_at or open_.created_at)
+        age = max(0, int((now - since).total_seconds()))
+    return MovingOut(
+        **t.model_dump(),
+        step=step,
+        cycle=cycle,
+        age_seconds=age,
+        unread=t.id in unread,
+    )
+
+
+# end Pair Task 5
+
+
 def _manual(task: TaskOut) -> bool:
     """A task with no workflow: its run's turn ending waits on the operator."""
     return task.stage is not None and task.stage.kind == "manual"
@@ -361,9 +405,7 @@ def home_router(core: Core) -> APIRouter:
         # cleared) is the Inbox's to show; never a second row for it here.
         asked = {i.task_id for i in needs if i.task_id} | board.open_ids
         needs_tasks = [
-            r.task
-            for r in top
-            if r.section == "needs_you" and r.task.id not in asked
+            r.task for r in top if r.section == "needs_you" and r.task.id not in asked
         ]
         # A delivery's "PR ready" item has no place once its task has a ready
         # row, needs you, or is done (merged or closed).
@@ -381,7 +423,10 @@ def home_router(core: Core) -> APIRouter:
         return HomeOut(
             needs_you=[InboxItemOut(**asdict(i)) for i in needs],
             needs_you_tasks=needs_tasks,
-            moving=moving[:MOVING_TOP],
+            moving=[  # Pair Task 5
+                _moving_row(core, t, now, attention_store.unread_tasks(core))
+                for t in moving[:MOVING_TOP]
+            ],
             ready=ready,
             review=[InboxItemOut(**asdict(i)) for i in review],
             capacity=capacity_dicts(core, now),  # type: ignore[arg-type]
@@ -410,7 +455,13 @@ def home_router(core: Core) -> APIRouter:
     @router.get("/task-list")
     async def task_list() -> TaskListOut:
         board = _Board(core, core.clock())
-        return TaskListOut(rows=board.rows, done_count=_done_count(core, board))
+        # Pair Task 5
+        unread = attention_store.unread_tasks(core)
+        rows = [
+            r.model_copy(update={"unread": r.task.id in unread}) for r in board.rows
+        ]
+        return TaskListOut(rows=rows, done_count=_done_count(core, board))
+        # end Pair Task 5
 
     @router.post("/task-list/{task_id}/snooze")
     async def snooze(task_id: str, body: SnoozeIn) -> SnoozedOut:

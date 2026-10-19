@@ -814,7 +814,7 @@ def build(
         ),
         prefix="/api",
     )
-    # Pair Task 3: POST /api/focus (Task 5 adds ack), behind the API's guards
+    # Pair Task 3: POST /api/focus (+ Task 5's ack), behind the API's guards
     from switchboard.web.attention_api import attention_router
     from switchboard.web.auth import require_login, require_same_origin
 

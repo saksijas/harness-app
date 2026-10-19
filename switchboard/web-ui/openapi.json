@@ -245,6 +245,19 @@
         "title": "AccountOut",
         "type": "object"
       },
+      "AckOut": {
+        "properties": {
+          "acknowledged_at": {
+            "title": "Acknowledged At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged_at"
+        ],
+        "title": "AckOut",
+        "type": "object"
+      },
       "ActiveRunOut": {
         "properties": {
           "account": {
@@ -3427,7 +3440,7 @@
           },
           "moving": {
             "items": {
-              "$ref": "#/components/schemas/TaskOut"
+              "$ref": "#/components/schemas/MovingOut"
             },
             "title": "Moving",
             "type": "array"
@@ -4457,6 +4470,189 @@
           "created_at"
         ],
         "title": "MessageOut",
+        "type": "object"
+      },
+      "MovingOut": {
+        "description": "A Moving row: the task, the open Deliver step (\"Plan\", \"Build\",\n\"Review\", ...), the correction cycle while that step is a build or a\nreview, how long the step has been open, and whether the task has news.",
+        "properties": {
+          "age_seconds": {
+            "default": 0,
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "default_runtime": {
+            "title": "Default Runtime",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "linear_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linear Id"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "persona_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Id"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "queue_pos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Pos"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "default": false,
+            "title": "Unread",
+            "type": "boolean"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "repo",
+          "linear_id",
+          "parent_id",
+          "status",
+          "queue_pos",
+          "phase",
+          "default_runtime",
+          "worktree",
+          "branch",
+          "created_at",
+          "mode",
+          "persona_id",
+          "stage",
+          "next_action",
+          "short_title"
+        ],
+        "title": "MovingOut",
         "type": "object"
       },
       "NewPrWatchIn": {
@@ -9195,6 +9391,11 @@
           },
           "task": {
             "$ref": "#/components/schemas/TaskOut"
+          },
+          "unread": {
+            "default": false,
+            "title": "Unread",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14757,6 +14958,62 @@
           }
         },
         "summary": "Task"
+      }
+    },
+    "/api/tasks/{task_id}/ack": {
+      "post": {
+        "description": "The operator looked at the task: its unread dot and its viewed plan\nnotice end.",
+        "operationId": "ack_api_tasks__task_id__ack_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ack"
       }
     },
     "/api/tasks/{task_id}/close": {

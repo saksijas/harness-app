@@ -139,7 +139,8 @@ def test_rp_inbox(tmp_path, monkeypatch):
         cost = _badge_cost(w, monkeypatch)
         none = {"all_tasks": 0, "run_history": 0, "deliveries": 0, "stack": 0}
         assert cost == none, cost
-        assert "paused" in [i["kind"] for i in items]  # the narrow read still pauses
+        # Pair Task 5: a pause and a finished turn are Unread, a dot not a card
+        assert not {"paused", "finished"} & {i["kind"] for i in items}
         # end repolish final fix
         assert all(SECRETISH not in json.dumps(i) for i in items)  # (8)
         assert all("/Users/" not in i["title"] + i["detail"] for i in items)
@@ -198,10 +199,7 @@ def test_rp_inbox(tmp_path, monkeypatch):
         steps["clamped_days"] = w.latest_snooze_days(keys["question"])
         steps["inbox_events"] = [e["kind"] for e in w.events_of_kind("inbox.")]
 
-        # fix round 1 (review 2): a clear ends at newer activity for its key
-        w.clock.advance(timedelta(minutes=1))
-        steps["clear_finished"] = _post(w, keys["finished"], "clear")
-        steps["finished_while_cleared"] = "finished" in _kinds(w)
+        # Pair Task 5: a finished turn (even a new one) is never a card
         w.clock.advance(timedelta(minutes=1))
         w.agents.say(idle, "One more thing.")
         w.call(w.manager.turn_finished, idle["id"], "done again")

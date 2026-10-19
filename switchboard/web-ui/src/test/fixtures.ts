@@ -43,7 +43,9 @@ export function approvalCard(overrides: Partial<ApprovalCardData> = {}): Approva
 }
 // end chat approvals
 
-export function task(overrides: Partial<Task> = {}): Task {
+// Pair Task 5: a task is also a valid Moving row
+export type MovingTask = Task & { step: string | null; cycle: number | null; age_seconds: number; unread: boolean };
+export function task(overrides: Partial<MovingTask> = {}): MovingTask {
   return {
     id: "t_1",
     title: "Fix the README",
@@ -65,6 +67,11 @@ export function task(overrides: Partial<Task> = {}): Task {
     stage: { kind: "manual", current: null, states: { build: "waiting" }, round: null, round_cap: null, reason: "queued" },
     next_action: { kind: "none", label: "", href: "/tasks/t_1" },
     // end P2e Task 3
+    step: null,
+    cycle: null,
+    age_seconds: 0,
+    unread: false,
+    // end Pair Task 5
     ...overrides,
   };
 }
@@ -498,7 +505,7 @@ export const tasks = {
 };
 
 export function taskRow(overrides: Partial<TaskRowData> = {}): TaskRowData {
-  return { task: tasks.building, section: "moving", pinned: false, snoozed_until: null, pr: null, ...overrides };
+  return { task: tasks.building, section: "moving", pinned: false, snoozed_until: null, pr: null, unread: false, ...overrides };
 }
 
 export function home(overrides: Partial<Home> = {}, items: HomeItem[] = []): Home {

@@ -713,6 +713,20 @@ Records live in `attention_items` (keyed by a unique event key, so a repeat is o
 - **Questions.** `attention_store.event_for_question` is the one mapping from a question to an event: blocking, keyed `question:<id>`, under its run's or workflow's task.
 <!-- end Pair Task 3 -->
 
+<!-- Pair Task 5 -->
+The Inbox and Home read through the gate. `inbox._all` maps each item to an
+event (`inbox.event_of`; a question's comes from
+`attention_store.event_for_question`) and keeps only the Interrupts: a Drop is
+gone, an Unread is not a card but a dot (`unread` on Home's Moving rows and the
+Tasks list rows, from `attention_store.unread_tasks`). One item stays per task
+(a blocking one, then the newest). "PR ready" ends when the PR's watch stops as
+merged or closed (noise fix 5). `POST /api/tasks/{id}/ack` is the operator
+looking at the task: it clears the dot and the "Plan ready" notice for the plan
+already seen (a new plan is a new notice; noise fix 6). A Moving row carries the
+open Deliver step (`step`, from `stalls.step_label`), the correction `cycle`
+while that step is a build or a review, and `age_seconds`.
+<!-- end Pair Task 5 -->
+
 ---
 
 ## 8. The engine and its two executors

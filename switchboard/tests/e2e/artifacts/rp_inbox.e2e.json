@@ -4,43 +4,33 @@
     "question",
     "stuck",
     "stuck",
-    "delivery",
-    "finished",
-    "paused"
+    "delivery"
   ],
   "after_clear": [
     "approval",
     "question",
     "stuck",
-    "stuck",
-    "finished",
-    "paused"
+    "stuck"
   ],
   "after_expiry": [
     "approval",
     "question",
     "stuck",
     "stuck",
-    "delivery",
-    "finished",
-    "paused"
+    "delivery"
   ],
   "after_restore": [
     "approval",
     "question",
     "stuck",
     "stuck",
-    "delivery",
-    "finished",
-    "paused"
+    "delivery"
   ],
   "after_snooze": [
     "approval",
     "stuck",
     "stuck",
-    "delivery",
-    "finished",
-    "paused"
+    "delivery"
   ],
   "bad_keys": [
     422,
@@ -52,14 +42,11 @@
     "approval",
     "question",
     "stuck",
-    "stuck",
-    "finished",
-    "paused"
+    "stuck"
   ],
   "clamped_days": 7,
   "clear_again": 200,
   "clear_delivery": 200,
-  "clear_finished": 200,
   "clear_question": 409,
   "clear_stuck": 409,
   "cleared_after_restore": [],
@@ -69,8 +56,7 @@
   "delivery_detail": [
     "PR #1 \u00b7 ready for review"
   ],
-  "finished_after_new_turn": true,
-  "finished_while_cleared": false,
+  "finished_after_new_turn": false,
   "inbox_events": [
     "inbox.snoozed",
     "inbox.snoozed",
@@ -118,22 +104,6 @@
       "PR #1 \u00b7 ready for review",
       "Review",
       "tasks"
-    ],
-    [
-      "ready",
-      "finished",
-      "Builder finished its turn",
-      "Finish a turn",
-      "Review",
-      "runs"
-    ],
-    [
-      "heads_up",
-      "paused",
-      "Builder is paused until its usage limit resets",
-      "Queue answers 409",
-      null,
-      "runs"
     ]
   ],
   "needs_you": 4,

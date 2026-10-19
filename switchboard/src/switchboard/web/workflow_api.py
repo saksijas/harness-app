@@ -446,13 +446,29 @@ def candidates_out(core: Core, wf_id: str) -> list[CandidateOut]:
     ]
 
 
-def delivered(core: Core, limit: int = DELIVERED_LIMIT) -> list[DeliveredOut]:
-    """The most recent delivered workflows that have a PR receipt."""
+def delivered(
+    core: Core,
+    limit: int = DELIVERED_LIMIT,
+    *,
+    live_only: bool = False,  # Pair Task 5
+) -> list[DeliveredOut]:
+    """The most recent delivered workflows that have a PR receipt. Pair Task 5:
+    with `live_only` (the Inbox's "PR ready"), not a cancelled task's and not
+    one whose PR watch stopped because the PR merged or closed."""
+    # Pair Task 5
+    ended = (
+        " AND t.status != 'cancelled' AND NOT EXISTS (SELECT 1 FROM pr_watches p"
+        " WHERE p.task_id = w.task_id AND p.state = 'stopped'"
+        " AND p.stop_reason IN ('merged', 'closed'))"
+        if live_only
+        else ""
+    )
+    # end Pair Task 5
     rows = core.conn.execute(
         # repolish Task 19: t.status AS task_status
         "SELECT w.*, t.title AS task_title, t.status AS task_status"
         " FROM workflows w JOIN tasks t"
-        " ON t.id = w.task_id WHERE w.status = 'delivered'"
+        f" ON t.id = w.task_id WHERE w.status = 'delivered'{ended}"
         " ORDER BY w.updated_at DESC, w.rowid DESC LIMIT ?",
         (limit,),
     ).fetchall()
