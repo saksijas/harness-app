@@ -165,3 +165,6 @@ export type CardChild = Schemas["CardChildOut"];
 export type DecisionRow = Schemas["DecisionRowOut"];
 export type Integrations = Schemas["IntegrationsOut"];
 // end Pair Task 24
+// Pair Task 23
+export type WorktreeRow = Schemas["WorktreeRowOut"];
+// end Pair Task 23

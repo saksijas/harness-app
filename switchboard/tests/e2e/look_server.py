@@ -23,18 +23,28 @@ with a hostile name, pinned or committed; the default branch defines `db`).
 Pair Task 22: `POST /_test/issues_world` -> `{linked: task id}`: the Issues
 page's sources (see `seed_issues`): GitHub o/app#12 (mine), #13 (a PR), #14
 (a hostile title), #15 (already a task) and Linear ENG-1 (mine).
+Pair Task 23: `POST /_test/worktrees_world` -> `{phone|desktop: {live, idle,
+leftover, clean}}`: per browser project, four tasks with real git worktrees
+of the world's repo: one with a running run (no Clean up), one resting and
+dirty, one cancelled whose worktree is still on disk (a leftover) and one
+resting that the spec cleans up.
 """
 
 import argparse
 import json
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
 import uvicorn
 from fastapi import APIRouter, FastAPI
 
-from switchboard.core import mcp_pins  # Pair Task 24
+from switchboard.config import RepoConfig
+from switchboard.core import (
+    mcp_pins,  # Pair Task 24
+    worktrees,
+)
 from switchboard.core.github import GitHubAuth, run_cmd
 from switchboard.core.mcp_pins import ServerDef  # Pair Task 24
 from switchboard.core.service import Core
@@ -278,6 +288,61 @@ def seed_issues(app: FastAPI) -> dict[str, str]:
 # end Pair Task 22
 
 
+# Pair Task 23
+def seed_worktrees(core: Core, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {live, idle, leftover, clean}} (see the module doc)."""
+    repo = RepoConfig(alias="app", path=state / "repo")
+    tracked = subprocess.run(
+        ["git", "-C", str(repo.path), "ls-files"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()[0]
+    # The periodic workspace sweep would remove the leftovers (a job that never
+    # ran is due at once): stamp it as just run, so they stay for the spec.
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        status = {
+            "live": "active",
+            "idle": "active",
+            "leftover": "cancelled",
+            "clean": "active",
+        }
+        titles = {
+            "live": f"Live build for {who}",
+            "idle": f"Resting build for {who}",
+            "leftover": f"Closed build for {who}",
+            "clean": f"Throwaway build for {who}",
+        }
+        for name, title in titles.items():
+            tid = core.create_task(title, "app").id
+            path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+            core.set_task_worktree(tid, str(path), branch)
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE tasks SET status = ? WHERE id = ?", (status[name], tid)
+                )
+            ids[name] = tid
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?, 'running',"
+                " ?, ?)",
+                (f"r_look_wt_{who}", ids["live"], f"sb/{ids['live']}", AT, AT),
+            )
+        (Path(core.get_task(ids["idle"]).worktree or "") / tracked).write_text(
+            "dirty\n"
+        )
+        out[who] = ids
+    return out
+
+
+# end Pair Task 23
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -314,6 +379,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return issues
 
     # end Pair Task 22
+    # Pair Task 23
+    trees: dict[str, dict[str, str]] = {}
+
+    @control.post("/worktrees_world")
+    async def worktrees_world() -> dict[str, dict[str, str]]:
+        if not trees:
+            trees.update(seed_worktrees(core, state))
+        return trees
+
+    # end Pair Task 23
     app.include_router(control)
     return app
 

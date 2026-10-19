@@ -1756,3 +1756,29 @@ def _ensure_excluded(info: Path, line: str) -> None:
             os.close(fd)
     finally:
         os.close(dir_fd)
+
+
+# Pair Task 23
+def is_dirty(repo: RepoConfig, worktree: Path) -> bool | None:
+    """Whether the worktree has uncommitted changes to tracked files, read like
+    `changed_files` reads them: through the admin dir pin and the same timeout,
+    never the worktree's own `.git` file (the worker writes it). None when the
+    admin dir is missing or git fails. Blocking: call it with asyncio.to_thread
+    (it touches no database)."""
+    admin = repo.path.absolute() / ".git" / "worktrees" / worktree.name
+    if not worktree.is_dir() or not admin.is_dir():
+        return None
+    try:
+        out = _run_git(
+            repo.path,
+            ["status", "--porcelain", "--untracked-files=no"],
+            admin_dir=admin,
+            work_tree=worktree,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (WorktreeError, OSError):
+        return None
+    return bool(out)
+
+
+# end Pair Task 23

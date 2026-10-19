@@ -902,6 +902,13 @@ def api_router(
 
     router.include_router(cards_router(core, lambda: manager.config))
     # end Pair Task 16
+    # Pair Task 23: the Worktrees page (GET /api/worktrees, POST .../cleanup).
+    from switchboard.web.worktrees_api import worktrees_router
+
+    router.include_router(
+        worktrees_router(manager, getattr(engine, "hooks", None))
+    )
+    # end Pair Task 23
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 
