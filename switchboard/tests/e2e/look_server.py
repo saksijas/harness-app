@@ -20,10 +20,14 @@ question it handed over with a hostile note, and a dashboard task that must
 not be listed) and Settings -> Integrations (the app repo reads `github:
 octo/app` through a fake gh that finds it unprotected; two MCP servers, one
 with a hostile name, pinned or committed; the default branch defines `db`).
+Pair Task 22: `POST /_test/issues_world` -> `{linked: task id}`: the Issues
+page's sources (see `seed_issues`): GitHub o/app#12 (mine), #13 (a PR), #14
+(a hostile title), #15 (already a task) and Linear ENG-1 (mine).
 """
 
 import argparse
 import json
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -31,13 +35,18 @@ import uvicorn
 from fastapi import APIRouter, FastAPI
 
 from switchboard.core import mcp_pins  # Pair Task 24
+from switchboard.core.github import GitHubAuth, run_cmd
 from switchboard.core.mcp_pins import ServerDef  # Pair Task 24
 from switchboard.core.service import Core
 from switchboard.doctor import CommandResult  # Pair Task 24
+from switchboard.github_issues.api import IssuesApi
+from switchboard.linear.client import LinearClient
 from switchboard.web import integrations_api  # Pair Task 24
 from tests.e2e import p2e_server
 from tests.e2e.m2b_deliveries import AT
+from tests.e2e.m4_harness import FAKE_GH
 from tests.e2e.p2e_tasks import BRIEF, _Seed
+from tests.fakes.fake_linear import ME, FakeLinear
 from tests.test_worktrees import git  # Pair Task 24
 
 WHOS = ("phone", "desktop")
@@ -184,6 +193,91 @@ def seed_settings(app: FastAPI, state: Path) -> dict[str, str]:
 # end Pair Task 24
 
 
+# Pair Task 22
+ISSUES_SLUG = "o/app"
+ISSUES_KEY = "lin_api_" + "L" * 40
+HOSTILE_ISSUE = "<img src=x onerror=alert(1)> Use **bold** and `code`"
+
+
+def _gh_issue(
+    number: int, title: str, *, assignee: str | None = None, pr: bool = False
+) -> dict:
+    at = "2026-10-19T09:00:00Z"
+    kind = "pull" if pr else "issues"
+    issue = {
+        "number": number,
+        "node_id": f"I_look_{number}",
+        "html_url": f"https://github.com/{ISSUES_SLUG}/{kind}/{number}",
+        "title": title,
+        "body": "",
+        "state": "open",
+        "state_reason": None,
+        "user": {"login": "reporter"},
+        "labels": [],
+        "assignees": [{"login": assignee}] if assignee else [],
+        "created_at": at,
+        "updated_at": f"2026-10-19T09:{number:02d}:00Z",
+    }
+    if pr:
+        issue["pull_request"] = {"url": issue["html_url"]}
+    return {f"{ISSUES_SLUG}#{number}": {"issue": issue, "comments": [], "events": []}}
+
+
+def seed_issues(app: FastAPI) -> dict[str, str]:
+    """The Issues page's world: the repo `app` gets a GitHub slug and a Linear
+    team; GitHub is the fake gh (the real `IssuesApi` and `run_cmd` against
+    tests/fakes/fake_gh.py and a state file), Linear is the fake Linear behind
+    the real `LinearClient`. `app.state.issues_sources` (the API's test seam)
+    hands them out. o/app#12 and ENG-1 are mine and free to start; #13 is a
+    PR; #14's title is hostile; #15 already has a task."""
+    core: Core = app.state.core
+    config = app.state.engine.config
+    repo = config.repos[0]
+    repo.github, repo.linear_team = ISSUES_SLUG, "ENG"
+    root = Path(tempfile.mkdtemp(prefix="sb-look-issues-"))
+    gh_dir = root / "ghdir"
+    gh_dir.mkdir()
+    gh = root / "gh"
+    shutil.copy(FAKE_GH, gh)
+    gh.chmod(0o755)
+    issues: dict = {}
+    for row in (
+        _gh_issue(12, "Fix the login", assignee="me"),
+        _gh_issue(13, "Add the export", pr=True),
+        _gh_issue(14, HOSTILE_ISSUE, assignee="ana"),
+        _gh_issue(15, "Tidy the README"),
+    ):
+        issues.update(row)
+    (gh_dir / "fake_state.json").write_text(
+        json.dumps({"login": "me", "issues": issues, "calls": [], "prs": []})
+    )
+    fake = FakeLinear(clock=core.clock)
+    fake.add_user("me", "Mustafa", me=True)
+    fake.add_team("ENG")
+    fake.label("switchboard")
+    fake.add_issue("ENG", "Plan the migration", assignee=ME, labels=("switchboard",),
+                   labelled_by=ME, creator=ME)  # fmt: skip
+    task = core.create_task("Tidy the README", "app", body=BRIEF, workflow="deliver")
+    with core.tx():
+        core.conn.execute(
+            "UPDATE tasks SET github_issue = ? WHERE id = ?",
+            (f"{ISSUES_SLUG}#15", task.id),
+        )
+
+    def sources() -> tuple[IssuesApi, LinearClient, list[str]]:
+        return (
+            IssuesApi(GitHubAuth(str(gh), gh_dir), run_cmd),
+            LinearClient(ISSUES_KEY, transport=fake.transport(key=ISSUES_KEY)),
+            [],
+        )
+
+    app.state.issues_sources = sources
+    return {"linked": task.id}
+
+
+# end Pair Task 22
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -210,6 +304,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return settings_ids
 
     # end Pair Task 24
+    # Pair Task 22
+    issues: dict[str, str] = {}
+
+    @control.post("/issues_world")
+    async def issues_world() -> dict[str, str]:
+        if not issues:
+            issues.update(seed_issues(app))
+        return issues
+
+    # end Pair Task 22
     app.include_router(control)
     return app
 

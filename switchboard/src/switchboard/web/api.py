@@ -920,6 +920,20 @@ def api_router(
 
     router.include_router(github_issues_router(core, manager.config))
     # end P2b Task 9
+    # Pair Task 22: the Issues page; Start work is the chat message.
+    from switchboard.web.issues_api import issues_router
+
+    router.include_router(
+        issues_router(
+            core,
+            lambda: manager.config,
+            chat,
+            github=lambda: github,
+            gh_runner=gh_runner,
+            linear=linear,
+        )
+    )
+    # end Pair Task 22
     # P2c Task 7: helper requests on the task page, proposals' Start/Dismiss.
     router.include_router(
         helpers_api.helpers_router(

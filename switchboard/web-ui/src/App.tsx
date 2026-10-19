@@ -5,6 +5,7 @@ import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage } from "./pages/Questions";
 import { Home } from "./pages/Home"; // P2e Task 5
 import { Tasks } from "./pages/Tasks"; // P2e Task 5
+import { Issues } from "./pages/Issues"; // Pair Task 22
 import { RunDetail } from "./pages/RunDetail";
 // repolish Task 21
 import { Advanced } from "./pages/settings/Advanced";
@@ -43,6 +44,7 @@ export function App() {
         <Route path="/" element={<Home />} />
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/issues" element={<Issues />} /> {/* Pair Task 22 */}
         <Route path="/inbox" element={<Redirect to="/" />} />
         <Route path="/agents" element={<ToTasksMoving />} />
         <Route path="/questions" element={<Redirect to="/" />} />

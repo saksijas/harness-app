@@ -674,6 +674,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Issues */
+        get: operations["list_issues_api_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/issues/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Work */
+        post: operations["start_work_api_issues_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/linear": {
         parameters: {
             query?: never;
@@ -3100,6 +3134,46 @@ export interface components {
             mcp: components["schemas"]["McpRowOut"][];
             telegram: components["schemas"]["TelegramOut"];
         };
+        /** IssueRowOut */
+        IssueRowOut: {
+            /** Assignees */
+            assignees: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "issue" | "pr";
+            /** Mine */
+            mine: boolean;
+            /** Ref */
+            ref: string;
+            /** Repo */
+            repo: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "github" | "linear";
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /** Url */
+            url: string;
+        };
+        /** IssuesOut */
+        IssuesOut: {
+            /** Fetched At */
+            fetched_at: string;
+            /** Problems */
+            problems: string[];
+            /** Rows */
+            rows: components["schemas"]["IssueRowOut"][];
+        };
         /** LinearDeliverIn */
         LinearDeliverIn: {
             /** Issue */
@@ -4537,18 +4611,18 @@ export interface components {
             /** Underlying */
             underlying: string | null;
         };
-        /** StartIn */
-        StartIn: {
-            /**
-             * Confirm Unmeasured
-             * @default false
-             */
-            confirm_unmeasured: boolean;
-        };
         /** StartOut */
         StartOut: {
             /** Task Id */
             task_id: string;
+        };
+        /** StartedOut */
+        StartedOut: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "queued";
         };
         /** StepOut */
         StepOut: {
@@ -4953,6 +5027,19 @@ export interface components {
             reason: string;
             /** Step Id */
             step_id?: string | null;
+        };
+        /** StartIn */
+        switchboard__web__improve_api__StartIn: {
+            /**
+             * Confirm Unmeasured
+             * @default false
+             */
+            confirm_unmeasured: boolean;
+        };
+        /** StartIn */
+        switchboard__web__issues_api__StartIn: {
+            /** Ref */
+            ref: string;
         };
     };
     responses: never;
@@ -6165,7 +6252,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["StartIn"] | null;
+                "application/json": components["schemas"]["switchboard__web__improve_api__StartIn"] | null;
             };
         };
         responses: {
@@ -6431,6 +6518,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_issues_api_issues_get: {
+        parameters: {
+            query?: {
+                tab?: "all" | "me" | "prs" | "issues";
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_work_api_issues_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["switchboard__web__issues_api__StartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedOut"];
+                };
+            };
+            /** @description that ref is not in the list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description it already has a task, or the orchestrator is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not a github: or linear: ref */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

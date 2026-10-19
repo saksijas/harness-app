@@ -18,6 +18,9 @@ class GhIssue:
     assignees: tuple[str, ...]
     updated_at: str
     repository_url: str
+    # Pair Task 22: set only by `list_updated(include_prs=True)`
+    is_pr: bool = False
+    # end Pair Task 22
 
 
 @dataclass(frozen=True)

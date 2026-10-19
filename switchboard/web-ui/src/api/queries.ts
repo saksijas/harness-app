@@ -41,6 +41,9 @@ export const keys = {
   decisions: ["decisions"] as const,
   integrations: ["integrations"] as const,
   // end Pair Task 24
+  // Pair Task 22: the Issues page, one list per tab
+  issues: (tab: string) => ["issues", tab] as const,
+  // end Pair Task 22
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -956,3 +959,26 @@ export const useIntegrations = () =>
     staleTime: 30_000,
   });
 // end Pair Task 24
+// Pair Task 22: the Issues page (GitHub issues and PRs, Linear issues)
+export type IssueTab = "all" | "me" | "prs" | "issues";
+
+export const useIssues = (tab: IssueTab) =>
+  useQuery({
+    queryKey: keys.issues(tab),
+    queryFn: () => unwrap(api.GET("/api/issues", { params: { query: { tab } } })),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000, // the server caches the sources for 60 s
+  });
+
+/** Start work: the operator's own chat message to the orchestrator. */
+export const useStartWork = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ref: string) => unwrap(api.POST("/api/issues/start", { body: { ref } })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["issues"] });
+      void client.invalidateQueries({ queryKey: keys.conversation });
+    },
+  });
+};
+// end Pair Task 22
