@@ -170,7 +170,7 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | W1 | 1 | none |
 | W2 | 2, 6, 7, 8, 14 | 1 |
 | W3 | 3, 5, 9, 15 | 3 and 5 need 2; 9 needs 6 and 8; 15 needs 7 and 8 |
-| W4 | 4, 10, 11, 12, 13, 16 | 4 needs 3; 10 needs 3 and 9; 11, 12, 13 and 16 need 9 |
+| W4 | 4, 10, 11, 12, 13, 16, 18 | 4 needs 3; 10 needs 3 and 9; 11, 12, 13 and 16 need 9; 18 needs 2 and 14 |
 | W5 | 17 | 5 and 16 |
 
 The controller runs the full suite once per wave. Then it runs live check L-Pair (spec §9) after merge and records the result in `docs/superpowers/followups/README.md`.
@@ -1373,3 +1373,59 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 | §7 UI (New task, Pair page, Home, Telegram texts) | 10, 16, 17 |
 | §8 Testing (PairWorld cases, attention, Deliver noise, regression and security) | 2 to 15, each with its E2E |
 | §9 Rollout (defaults, doctor, L-Pair) | 1, 15, controller after merge |
+
+
+### Task 18: Config errors once, and a run that never got a session (operator reports, 2026-10-19)
+
+Two failures the operator hit on 2026-10-19 that no earlier task covers:
+- **The jo-loans validator.** `validators/jo-loans.sh` `store-copy` failed on EPERM writing the clone's `.git/info/exclude`. It came back three times as a red "Delivery failed / blockers" card, with raw paths and a SHA. The cause was the operator's config, not the candidate.
+- **A build run with no session.** Run `r_5790c8ebef29` sat `running` with `session_id` NULL for about 20 h, holding an account slot. The heartbeat judges `session_gone` only once a session existed (`core/heartbeat.py:259`).
+
+**Files:**
+- Modify:
+  - `switchboard/src/switchboard/workflow/validation.py`: classify environment failures;
+  - `switchboard/src/switchboard/workflow/core_steps.py`: the validate step's failure path (fence `# Pair Task 18`);
+  - `switchboard/src/switchboard/core/heartbeat.py`: the never-started rule;
+  - `switchboard/src/switchboard/config.py`: `heartbeat.session_start_seconds`;
+  - `switchboard/src/switchboard/doctor.py`: the `validation config` line.
+- Test:
+  - `switchboard/tests/e2e/test_config_error_once.py`, with artifact `config_error_once.e2e.json`;
+  - `switchboard/tests/test_heartbeat.py`.
+
+**Interfaces:**
+- **Consumes:** `attention.decide` (Task 2); `crash.first` / `crash.second` (Task 14).
+- **Produces:**
+  ```python
+  # validation.py
+  def environment_failure(result: CommandResult) -> str | None
+      # "permission" (EPERM/EACCES in stderr, or sandbox-exec/bwrap deny), "missing_tool" (exit 126/127),
+      # "usage" (exit 64): the command could not run as configured; None for an ordinary test failure
+  CONFIG_ERROR_TEXT = "The {repo} check `{name}` can't run as configured: {reason}. Fix it in the validator, then Retry."
+  # core_steps: a required command whose environment_failure is not None -> error_kind "config_error",
+  #   attention key f"config_error:{repo}:{name}:{normalise(first stderr line)}"; the same key on a later
+  #   delivery is Unread (task waits, quiet line "waiting on a config fix") not a new interrupt
+  # heartbeat: a run `running`/`starting` with session_id None for > heartbeat.session_start_seconds (default 300)
+  #   -> cause "never_started" -> the crash path of Task 14 (first: restart quietly; second: one interrupt)
+  ```
+
+- [ ] **Step 1: Write the failing tests.**
+  ```python
+  def test_validator_eperm_is_one_config_error(w):
+      a = w.deliver(); w.validator_fails(a, "store-copy", stderr="...exclude: Operation not permitted", code=1)
+      q = w.question(); assert q["body"]["error_kind"] == "config_error"
+      assert w.telegram_texts()[-1].startswith("The platform check `store-copy` can't run as configured: ")
+      assert "/Users/" not in w.telegram_texts()[-1] and "4c629d" not in w.telegram_texts()[-1]
+  def test_same_config_error_on_a_second_delivery_does_not_interrupt(w):
+      ...; b = w.deliver(); w.validator_fails(b, "store-copy", stderr=same, code=1)
+      assert len(w.telegram_texts()) == 1 and w.task(b)["stage"]["reason"] == "waiting_config"
+  def test_ordinary_test_failure_is_not_a_config_error(w): ...  # exit 1, assertion output -> correction as today
+  def test_missing_tool_exit_127_is_a_config_error(w): ...
+  # test_heartbeat.py
+  def test_run_without_a_session_is_never_started_after_300s(): ...  # 299 s -> None; 301 s -> "never_started"
+  def test_never_started_restarts_once_then_one_interrupt(w): ...
+  ```
+- [ ] **Step 2: Run them to see them fail.** `uv run pytest -q tests/e2e/test_config_error_once.py tests/test_heartbeat.py -k "config_error or never_started"`; expect failures on the missing `error_kind` and cause.
+- [ ] **Step 3: Implement** the signatures above. `doctor` gains a `validation config` WARN that lists the open `config_error` keys with their plain text.
+- [ ] **Step 4: Run them to pass,** plus `tests/e2e/test_m4_validation*.py tests/e2e/test_m4r*.py tests/test_heartbeat.py`.
+- [ ] **Step 5: Commit** `fix(switchboard): config errors reach the operator once; a run with no session is restarted (Pair Task 18)`.
+
