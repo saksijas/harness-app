@@ -445,6 +445,8 @@ def test_build_seeds_the_persona_presets_once(config) -> None:
         "Helper Researcher",
         # end P2c gate
         "Scout",
+        "Pair Author",  # Pair Task 8
+        "Pair Reviewer",  # Pair Task 8
     ]
 
 

@@ -94,6 +94,8 @@ def test_list_has_the_presets_and_availability(env):
         "Helper Reviewer",  # P2c Task 3
         "Helper Researcher",  # P2c Task 3
         "Scout",
+        "Pair Author",  # Pair Task 8
+        "Pair Reviewer",  # Pair Task 8
     ]
     assert by_name(client, "Planner")["available"] is True
     reviewer = by_name(client, "Reviewer")

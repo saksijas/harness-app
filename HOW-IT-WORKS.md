@@ -154,6 +154,25 @@ and a `pair_messages` conversation per workflow, schema version 20). It is on by
 on a laptop (`pair.enabled`) and refused in server mode until per-task scoped tokens
 exist. The attention gate (`attention_items`) and `tasks.acknowledged_at` arrive with it.
 
+<!-- Pair Task 8 -->
+**The two agents.** Two seeded personas, `pair-author` (Claude, `build`) and
+`pair-reviewer` (Codex, `read_only`), are never a mode's default; a pair workflow looks
+them up by seed key (`pair_personas`).
+
+- **Author.** A build run with the tools Read, Edit, Write, Bash, Glob, Grep, WebSearch,
+  WebFetch and TodoWrite. Its Bash sandbox may reach its repo's hosts plus `github.com`,
+  `api.github.com`, `uploads.github.com`, `codeload.github.com` and `api.linear.app`. It alone
+  gets the daemon's GitHub login: `GH_CONFIG_DIR` in its environment, the gh dir readable
+  again inside the sandbox, and `gh auth git-credential` as git's credential helper (set
+  after the empty helper that clears the operator's own). A plain builder still cannot read
+  the gh dir.
+- **Reviewer.** Runs in its own throwaway detached checkout, never the author's worktree.
+  Its Codex sandbox is `workspaceWrite` with that checkout as the only writable root,
+  `/tmp` excluded and the network off, so `validation.commands` run in it unasked. It cannot
+  push. Any edit it proposes and any request to leave the sandbox is declined, not asked,
+  and so is a network request.
+<!-- end Pair Task 8 -->
+
 ---
 
 ## 4. Stack review

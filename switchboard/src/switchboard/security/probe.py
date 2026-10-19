@@ -293,8 +293,13 @@ class _ProbeEgress(RunEgress):
 
     plans: list[EgressPlan] = field(default_factory=list, compare=False)
 
-    def plan(self, capability: str, repo_alias: str | None) -> EgressPlan:
-        got = super().plan(capability, repo_alias)
+    def plan(
+        self,
+        capability: str,
+        repo_alias: str | None,
+        pair_role: str | None = None,  # Pair Task 8
+    ) -> EgressPlan:
+        got = super().plan(capability, repo_alias, pair_role)
         self.plans.append(got)
         return got
 

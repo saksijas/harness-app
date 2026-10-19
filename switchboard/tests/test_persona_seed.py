@@ -23,6 +23,8 @@ HELPERS = ["Helper Reviewer", "Helper Researcher"]
 PRESETS = [*PRESETS, *HELPERS]
 # end P2c Task 3
 PRESETS = [*PRESETS, "Scout"]  # P5a Task 5: Scout, seeded last
+PAIR = ["Pair Author", "Pair Reviewer"]  # Pair Task 8
+PRESETS = [*PRESETS, *PAIR]
 
 
 def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
@@ -51,7 +53,7 @@ def test_seeding_is_idempotent(core: Core) -> None:
     assert seed_personas(core) == PRESETS
     assert seed_personas(core) == []
     personas = persona_store.list_personas(core)
-    assert len(personas) == 7  # P2c Task 3; P5a Task 5: Scout
+    assert len(personas) == 9  # P2c Task 3; P5a Task 5: Scout; Pair Task 8
     assert {p.seed_key for p in personas} == {
         "planner",
         "builder",
@@ -60,6 +62,8 @@ def test_seeding_is_idempotent(core: Core) -> None:
         "helper-reviewer",  # P2c Task 3
         "helper-researcher",  # P2c Task 3
         "scout",  # P5a Task 5
+        "pair-author",  # Pair Task 8
+        "pair-reviewer",  # Pair Task 8
     }
 
 
@@ -78,6 +82,7 @@ def test_operator_edits_renames_and_archives_survive_reseeding(core: Core) -> No
     assert set(names) == {
         "Architect", "Builder", "Reviewer", "Stack Reviewer", *HELPERS,  # P2c T3
         "Scout",  # P5a Task 5
+        "Pair Author", "Pair Reviewer",  # Pair Task 8
     }  # fmt: skip
     assert names["Architect"].effort == "low" and names["Builder"].archived
 
@@ -174,7 +179,7 @@ def test_a_concurrent_seeder_does_not_crash_startup(
     created = seed_personas(core)
     assert raced == ["planner"]
     assert created == [
-        "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout"  # P2c T3; P5a
+        "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR  # Pair T8
     ]  # fmt: skip
     planners = [p for p in persona_store.list_personas(core) if p.seed_key == "planner"]
     assert [p.id for p in planners] == ["p_other"]
@@ -195,7 +200,7 @@ def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
         )
     with caplog.at_level("WARNING"):
         assert seed_personas(core) == [  # P2c Task 3: *HELPERS
-            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout"  # P5a
+            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR  # Pair T8
         ]  # fmt: skip
     assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
     assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))

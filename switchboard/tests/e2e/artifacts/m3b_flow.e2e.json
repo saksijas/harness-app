@@ -60,6 +60,24 @@
         "role": "plan",
         "runtime": "claude",
         "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "build",
+        "name": "Pair Author",
+        "role": "build",
+        "runtime": "claude",
+        "warnings": [
+          "plugin 'superpowers' is not available"
+        ]
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Pair Reviewer",
+        "role": "review",
+        "runtime": "codex",
+        "warnings": []
       }
     ],
     "plugins": [
@@ -96,6 +114,8 @@
       "Helper Reviewer",
       "Helper Researcher",
       "Scout",
+      "Pair Author",
+      "Pair Reviewer",
       "Fast Builder"
     ],
     "patched_effort": "xhigh",
@@ -301,6 +321,8 @@
       "Helper Reviewer",
       "Helper Researcher",
       "Scout",
+      "Pair Author",
+      "Pair Reviewer",
       "Fast Builder"
     ],
     "named_run_persona": "Builder",
@@ -319,9 +341,9 @@
   },
   {
     "archived_is_error": true,
-    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Fast Builder",
+    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Pair Author, Pair Reviewer, Fast Builder",
     "bad_is_error": true,
-    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Fast Builder",
+    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Pair Author, Pair Reviewer, Fast Builder",
     "ok": {
       "mode": "plan",
       "persona": "Planner",

@@ -183,7 +183,8 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     assert captured is not None and captured["head_sha"] == head
     assert captured["target_sha"] == w.c0 and captured["bundle"] == "candidate.bundle"
     assert head in bundle_heads
-    assert runtimes == ["claude"] and switched == ["Reviewer"]
+    # Pair Task 8: the Pair reviewer (Codex) is switched too
+    assert runtimes == ["claude"] and switched == ["Reviewer", "Pair Reviewer"]
     assert task.status == "done"
     assert gh_calls and all(c == instance_mod.LOGIN_ARGS for c in gh_calls), gh_calls
     assert mirror_after == mirror_before

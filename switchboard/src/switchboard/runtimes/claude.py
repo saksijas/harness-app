@@ -53,6 +53,7 @@ from switchboard.runtimes.policy import GRANT_ALLOWED, decide, excluded_programs
 from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
 from switchboard.runtimes.sandbox import isolation_options
 from switchboard.runtimes.tool_profiles import (  # M4S Task 5; P5a final: WEB_TOOLS
+    PAIR_AUTHOR_TOOLS,  # Pair Task 8
     WEB_TOOLS,
     profile_for,
 )
@@ -222,7 +223,9 @@ class ClaudeRuntime:
         # M4S Task 19: {account config_dir: its model_key_env names}
         model_key_envs: Mapping[Path, Sequence[str]] | None = None,
         own_session: bool = False,  # M4R final fix S-B
+        gh_config_dir: Path | None = None,  # Pair Task 8
     ) -> None:
+        self.gh_config_dir = gh_config_dir  # Pair Task 8
         self.client_factory = client_factory
         self.model_key_envs = dict(model_key_envs or {})  # M4S Task 19
         # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
@@ -274,6 +277,7 @@ class ClaudeRuntime:
             egress=egress or RunEgress(config),  # M4S Task 11
             model_key_envs=model_key_envs(config),  # M4S Task 19
             own_session=own_session,  # M4R final fix S-B
+            gh_config_dir=s.gh_config_dir,  # Pair Task 8
         )
 
     def isolation(
@@ -281,11 +285,12 @@ class ClaudeRuntime:
         config_dir: Path,
         git_dir: Path | None,
         egress: EgressPlan | None = None,  # M4S Task 11
+        pair_role: str | None = None,  # Pair Task 8
     ) -> dict[str, Any]:
         """`env` and `sandbox` options for a run on the account at config_dir
         (M4S Task 11: with the run's egress plan, its sandbox domains, proxy
         port and hop env; without one, exactly the pre-M4S options)."""
-        return isolation_options(
+        options = isolation_options(
             config_dir,
             self.sandbox,
             git_dir=git_dir,
@@ -294,6 +299,20 @@ class ClaudeRuntime:
             egress=egress,  # M4S Task 11
             keep_env=self.model_key_envs.get(config_dir, ()),  # M4S Task 19
         )
+        # Pair Task 8: the author alone gets the daemon's GitHub login, for
+        # its own `git push` and `gh pr`. Every other role (builders included)
+        # keeps the gh config dir in denyRead and out of its env.
+        if pair_role == "author" and self.gh_config_dir is not None:
+            gh = self.gh_config_dir
+            options["env"] = {**options["env"], "GH_CONFIG_DIR": str(gh)}
+            if options["sandbox"] is not None:
+                fs = options["sandbox"].setdefault("filesystem", {})
+                allow = fs.setdefault("allowRead", [])
+                for d in dict.fromkeys((str(gh), str(gh.resolve()))):
+                    if d not in allow:
+                        allow.append(d)
+        # end Pair Task 8
+        return options
 
     def has_session(self, run_id: str) -> bool:
         return run_id in self._sessions
@@ -385,7 +404,12 @@ class ClaudeRuntime:
         # included. The hop env names the namespace and the Bash sandbox gets
         # the run's hosts (and, on a server, the namespace proxy).
         egress = await egress_for_run(self.egress, self.callbacks, spec)
-        isolation = self.isolation(spec.config_dir, spec.git_dir, egress)
+        isolation = self.isolation(
+            spec.config_dir,
+            spec.git_dir,
+            egress,
+            spec.pair_role,  # Pair Task 8
+        )
         # end M4S Task 11
         allow_git = True
         if spec.capability == "build":
@@ -396,6 +420,18 @@ class ClaudeRuntime:
                 worktrees.build_git_env, spec.git_dir, spec.cwd
             )
             isolation["env"] = {**isolation["env"], **git_env}
+            # Pair Task 8: after the empty `credential.helper` that clears the
+            # operator's helpers (last wins), the author's own: gh, signed in
+            # by the daemon's GH_CONFIG_DIR above.
+            if spec.pair_role == "author" and self.gh_config_dir is not None:
+                n = int(isolation["env"].get("GIT_CONFIG_COUNT") or 0)
+                isolation["env"] = {
+                    **isolation["env"],
+                    "GIT_CONFIG_COUNT": str(n + 1),
+                    f"GIT_CONFIG_KEY_{n}": "credential.helper",
+                    f"GIT_CONFIG_VALUE_{n}": "!gh auth git-credential",
+                }
+            # end Pair Task 8
         else:
             # Read-only: the CLI and its commands run git pinned to the repo's
             # real config, never a git dir a build run planted (M3b review I3);
@@ -453,7 +489,14 @@ class ClaudeRuntime:
         # from the persona snapshot: WebFetch, WebSearch and Task do not exist
         # in the session, whatever the repo's settings allow. MCP tools are
         # not built-ins (strict MCP decides those).
-        extra["tools"] = list(spec.tools or profile_for(spec.capability))
+        extra["tools"] = list(
+            spec.tools
+            or (  # Pair Task 8
+                PAIR_AUTHOR_TOOLS
+                if spec.pair_role == "author" and spec.capability == "build"
+                else profile_for(spec.capability)
+            )
+        )
         # end M4S Task 5
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
