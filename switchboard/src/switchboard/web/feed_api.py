@@ -148,11 +148,11 @@ class _Raw:
         return (self.at, _LIFE.index(self.kind), self.seq)
 
 
-# Every read below is bounded (fix round 1): a page never reads the whole
-# history. Items and worktree events are read by time through their indexes
-# (store.READ_INDEXES), the threads of a page by a widening time window, each
-# thread's entries by its task, and the previews from a few runs' newest
-# messages.
+# Every read below is bounded: a page never reads the whole history. Items
+# and worktree events are read newest first below the page's cursor through
+# their migration-20 indexes, in small batches that stop one thread past the
+# page; each thread's entries are read by its task, and the previews from a
+# few runs' newest messages.
 _WAIT_KINDS = sorted(k for k, v in FEED_KINDS.items() if v == "waiting")
 _KINDS = sorted(FEED_KINDS)
 _ITEMS = (
