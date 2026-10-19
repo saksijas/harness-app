@@ -1,0 +1,7 @@
+{
+  "default_for_intake": true,
+  "laptop_enabled": true,
+  "max_rounds": 5,
+  "server_enabled": false,
+  "server_refusal": true
+}

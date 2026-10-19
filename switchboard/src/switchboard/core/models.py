@@ -15,6 +15,9 @@ WORKFLOW_KINDS = ("manual", "deliver")
 # M4b Task 1: a read-only review of an existing PR stack (M4b spec §1).
 WORKFLOW_KINDS = (*WORKFLOW_KINDS, "review_stack")
 # end M4b Task 1
+# Pair Task 1: two agents write and review one change.
+WORKFLOW_KINDS = (*WORKFLOW_KINDS, "pair")
+# end Pair Task 1
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,9 @@ class Task:
     # repolish Task 24: from the task.created event, not a column.
     origin: str | None = None
     # end repolish Task 24
+    # Pair Task 1 (migration 20): when the operator acknowledged the task.
+    acknowledged_at: str | None = None
+    # end Pair Task 1
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:

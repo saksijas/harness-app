@@ -1121,6 +1121,16 @@ restart; an M4R build refuses a schema-10 database) and the five doctor lines (`
 `langgraph tracing`, `graph saves`, `executor`, `graph threads`) are in deploy/README.md,
 step 6e and "Upgrading to M5".
 
+## Pair mode
+
+<!-- Pair Task 1: the settings; the Pair plan's docs task adds the rest. -->
+```yaml
+pair:
+  enabled: null            # null: on for a laptop, off for a server; true is refused when worker_user is set
+  default_for_intake: true # new deliveries start as a pair workflow
+  max_rounds: 5            # 1 to 20 author/reviewer rounds per phase
+```
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a

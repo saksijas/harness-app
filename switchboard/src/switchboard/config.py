@@ -1003,6 +1003,18 @@ class ImproveSettings(BaseModel):
 # end P5a Task 1
 
 
+# Pair Task 1: pair mode (spec 2026-10-19).
+class PairSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None  # None: true on a laptop, false on a server
+    default_for_intake: bool = True
+    max_rounds: int = Field(default=5, ge=1, le=20)
+
+
+# end Pair Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1018,6 +1030,7 @@ class Settings(BaseModel):
     # end P2b Task 1
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
+    pair: PairSettings = Field(default_factory=PairSettings)  # Pair Task 1
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1382,6 +1395,18 @@ class Config(BaseModel):
 
     # end M4S Task 4
 
+    # Pair Task 1
+    @model_validator(mode="after")
+    def _pair_not_on_server(self) -> Self:
+        if self.settings.worker_user and self.settings.pair.enabled is True:
+            raise ValueError(
+                "pair.enabled: true is refused in server mode until per-task "
+                "scoped tokens exist"
+            )
+        return self
+
+    # end Pair Task 1
+
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings
         if s.worker_user and s.codex_worker_cli is not None:
@@ -1740,6 +1765,17 @@ def check_new_repo_paths(candidate: Config, repos: list[RepoConfig]) -> None:
 
 
 # end M3c Task 9 fixes
+
+
+# Pair Task 1
+def pair_enabled(settings: Settings) -> bool:
+    """pair.enabled, else on for a laptop and off for a server."""
+    if settings.pair.enabled is not None:
+        return settings.pair.enabled
+    return not settings.worker_user
+
+
+# end Pair Task 1
 
 
 def load_config(config_dir: Path) -> Config:

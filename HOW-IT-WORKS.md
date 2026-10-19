@@ -7,6 +7,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 1. [What Switchboard is](#1-what-switchboard-is)
 2. [The pieces](#2-the-pieces)
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
+   - [3a. Pair mode](#3a-pair-mode)
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
    - [4b. GitHub issues](#4b-github-issues)
@@ -141,6 +142,17 @@ Its verdict counts only if it names the exact commit, base and evidence it revie
 **11. Notify and merge.** You get "PR opened" on Telegram. A Linear-sourced task gets a comment, and the issue moves to In Review. **You merge**; Switchboard never does.
 
 Telegram only interrupts you for things that need you: the plan gate, failures, configuration and leak questions, escalated questions, stalls and caps, and "PR opened". Everything else shows on the dashboard.
+
+---
+
+## 3a. Pair mode
+
+<!-- Pair Task 1: stub; the Pair plan's docs task fills this in. -->
+Pair mode is a third workflow kind, `pair`: two agents write and review one change, an
+author and a reviewer, and talk to each other through Switchboard (a `pair_state` row
+and a `pair_messages` conversation per workflow, schema version 20). It is on by default
+on a laptop (`pair.enabled`) and refused in server mode until per-task scoped tokens
+exist. The attention gate (`attention_items`) and `tasks.acknowledged_at` arrive with it.
 
 ---
 
@@ -613,7 +625,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, the event log | the Core SQLite database (one writer; additive migrations, now version 19) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, the event log | the Core SQLite database (one writer; additive migrations, now version 20) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
@@ -713,7 +725,7 @@ Other things worth knowing:
 | **Phase 3 evals** | frozen eval tasks harvested from merged PRs, isolated headless eval runs, offline scoring against hidden tests, and `eval report` comparisons with a sign test and a noise floor (008) | #60 |
 | **Phase 2e UI overhaul** | Home, Tasks, Chat and Settings; every task shows its pipeline and one next action; light and dark themes on design tokens; Notice, confirm dialogs and Undo; capacity bars with pace | #61 |
 
-Release **v1.1.0** is every row from "First updates after v1.0.0" down (PRs #30 to #62, schema 19); see the [CHANGELOG](CHANGELOG.md).
+Release **v1.1.0** is every row from "First updates after v1.0.0" down (PRs #30 to #62, schema 20); see the [CHANGELOG](CHANGELOG.md).
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).

@@ -270,7 +270,7 @@ needs root steps in a fixed order (a database backup first, then a new user, the
 sudoers, `egress-setup`, the nftables backstop last); a rollback needs that backup. M5
 needs only the new code and environment, then `switchboard backup` **before** the
 restart (an M4R build refuses the schema-10 database, so a rollback needs that backup).
-v1.1 adds migrations 11 to 19 (permission grants, the PR watcher, GitHub issues, helper
+v1.1 adds migrations 11 to 20 (permission grants, the PR watcher, GitHub issues, helper
 agents, the learning loop and more), changes `sudoers` and `sb-netns-exec`, and builds the
 dashboard with pnpm: run `corepack enable` once, reinstall those two files, and back up
 before the restart again, because a v1.0.0 build refuses the schema-19 database.

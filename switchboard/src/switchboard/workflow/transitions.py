@@ -26,6 +26,9 @@ RECIPE_VERSION = 1
 WORKFLOW_ROW_KINDS = tuple(k for k in WORKFLOW_KINDS if k != "manual")
 FIRST_STEPS = ("plan", "stack_gate", "review_pr")
 # end M4b Task 1
+# Pair Task 1
+FIRST_STEPS = (*FIRST_STEPS, "pair_plan")
+# end Pair Task 1
 OUTPUT_STATUSES = ("accepted", "rejected")
 _STEP_COLS = {
     "run_id",

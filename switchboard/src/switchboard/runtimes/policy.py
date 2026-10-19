@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
 from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
 
 # M4 Task 13a: spelled out here (runtimes/worker_tools.TOOL_ID, checked by
@@ -59,7 +60,12 @@ def is_pattern_ok(value: Any) -> bool:
 
 
 def is_auto_allowed(
-    tool_name: str, tool_input: dict[str, Any], cwd: Path, commands: tuple[str, ...]
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    commands: tuple[str, ...],
+    *,
+    scratch: tuple[Path, ...] = (),  # Pair Task 1: inert until Task 6
 ) -> bool:
     if tool_name in READ_TOOLS | EDIT_TOOLS:
         paths = [tool_input[k] for k in PATH_KEYS if isinstance(tool_input.get(k), str)]
@@ -571,6 +577,11 @@ def decide(
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
     allowed_tools: tuple[str, ...] = (),  # P5a Task 5: the run's frozen profile
+    # Pair Task 1: inert until Task 6
+    pair_tools: frozenset[str] = frozenset(),
+    pair: PairContext | None = None,
+    scratch: tuple[Path, ...] = (),
+    # end Pair Task 1
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 

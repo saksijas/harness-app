@@ -96,7 +96,8 @@ def test_kind_constants():
     # M4b Task 1 (deliberate): M4b appends `review_stack`; M4's two kinds
     # stay first and unchanged.
     assert WORKFLOW_KINDS[:2] == ("manual", "deliver")
-    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack")
+    # Pair Task 1
+    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack", "pair")
     # end M4b Task 1
 
 
