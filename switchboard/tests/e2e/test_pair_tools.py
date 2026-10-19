@@ -397,6 +397,21 @@ def _create_run(w: LinearWorld, task_id: str) -> str:
     return run.id
 
 
+def _pair_roles(w: LinearWorld, task_id: str, author: str, reviewer: str) -> None:
+    from switchboard.workflow import records as wf_records
+    from switchboard.workflow.pair import records as pair_records
+
+    def go() -> None:
+        wf = wf_records.workflow_for_task(w.core, task_id)
+        with w.core.tx():
+            pair_records.create_state_tx(w.core, wf.id, round_cap=5)
+            pair_records.update_state_tx(
+                w.core, wf.id, author_run_id=author, reviewer_run_id=reviewer
+            )
+
+    w.call(go)
+
+
 def test_pair_linear_tools(tmp_path, monkeypatch):
     w = LinearWorld(tmp_path, monkeypatch, linear={})
     w.start()
@@ -407,6 +422,15 @@ def test_pair_linear_tools(tmp_path, monkeypatch):
         task_id = row[4]
         assert task_id, w.linear_rows()
         rid = _create_run(w, task_id)
+        plain = w.call(w.manager.pair_tool, rid, "linear_comment", {"body": "x"})
+        assert "not part of a pair" in plain and w.linear_ops() == []
+        rev = _create_run(w, task_id)
+        _pair_roles(w, task_id, rid, rev)
+        refused = w.call(w.manager.pair_tool, rev, "linear_comment", {"body": "x"})
+        assert "not available to the pair reviewer" in refused
+        assert w.linear_ops() == []
+        refused_read = w.call(w.manager.pair_tool, rev, "linear_read", {"ref": "ENG-1"})
+        assert "<<<DATA" not in refused_read
 
         read = w.call(w.manager.pair_tool, rid, "linear_read", {"ref": "ENG-1"})
         assert "<<<DATA linear_issue_untrusted" in read
@@ -454,6 +478,8 @@ def test_pair_linear_tools(tmp_path, monkeypatch):
             ops=w.linear_ops(),
             posted=w.linear_fake.comment_heads(issue.id),
             no_pair_engine=none,
+            non_pair_run=plain,
+            reviewer_refused=[refused, refused_read],
         )
         w.record("tool lists", **asyncio.run(_runtime_facts(tmp_path / "rt")))
     finally:

@@ -7,6 +7,7 @@
           "That comment is already queued or posted."
         ],
         "no_pair_engine": "Pair mode is not running; this tool has no effect.",
+        "non_pair_run": "This run is not part of a pair; this tool is not available to it.",
         "ops": [
           [
             "ENG-1",
@@ -31,6 +32,10 @@
         "read_is_fenced": true,
         "read_missing": "Linear has no such issue, or the key cannot see it.",
         "reads": 3,
+        "reviewer_refused": [
+          "The linear_comment tool is not available to the pair reviewer.",
+          "The linear_read tool is not available to the pair reviewer."
+        ],
         "step": "Core's Linear tools for a pair author"
       },
       {

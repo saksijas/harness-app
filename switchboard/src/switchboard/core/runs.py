@@ -181,6 +181,10 @@ STEP_PROMPT_EVENT = "run.step_prompt"
 
 
 # Pair Task 6
+NOT_A_PAIR_RUN = "This run is not part of a pair; this tool is not available to it."
+NOT_FOR_ROLE = "The {tool} tool is not available to the pair {role}."
+
+
 class PairHandler(Protocol):
     """What RunManager asks the Pair engine (Task 9 implements it)."""
 
@@ -754,11 +758,20 @@ class RunManager:
         """RuntimeCallbacks: a pair tool call. `linear_*` are Core's own
         (workflow/pair/linear_tools); the rest go to the Pair engine. A run
         that stopped meanwhile is told so."""
+        from switchboard.runtimes import worker_tools
         from switchboard.runtimes.worker_tools import STOPPED
         from switchboard.workflow.pair import linear_tools
 
         try:
             run = self.core.get_run(run_id)
+            # Core checks the role itself; the runtime's tool list is not
+            # the only gate (a reviewer never gets Linear write tools).
+            task = self.core.get_task(run.task_id)
+            role, _ = self._pair_of(run, task, self.config.repo(task.repo))
+            if role is None:
+                return NOT_A_PAIR_RUN
+            if name not in worker_tools.pair_tools_for(role):
+                return NOT_FOR_ROLE.format(tool=name, role=role)
             if name.startswith("linear_"):
                 return await linear_tools.handle(
                     self.core,
