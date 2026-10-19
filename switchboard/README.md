@@ -915,6 +915,7 @@ ignoring `.switchboard/`). The first match wins:
 
 | cause | when | what to do |
 | --- | --- | --- |
+| `never_started` | the run is starting or running with no session id for 300 s (`heartbeat.session_start_seconds`; Pair Task 18) | nothing: it is a crash, restarted once by itself; a second time asks the crash question |
 | `session_gone` | the agent process is gone, or the runtime has no session, for 120 s mid-turn | Continue; if it repeats, `switchboard doctor` |
 | `tool_overrun` | a tool has been open for 90 min (`tool_max_minutes`), whatever its CPU | Take over; for a long suite, raise `tool_max_minutes` |
 | `tool_hung` | a tool is open and its processes used no CPU for 15 min (`tool_idle_minutes`) | Take over: it likely waits for input or a lock |
@@ -961,6 +962,26 @@ starts it again as a new run when it had no session yet, with no question; a sec
 of the same step asks the failure question. A question the run was waiting on is
 cancelled when it crashes. `auto_retry_crash: false` asks at the first crash, as before.
 <!-- end Pair Task 14 -->
+
+<!-- Pair Task 18 -->
+**A run that never got a session.** `heartbeat.session_start_seconds` (default 300,
+30..86400): a run that is starting or running with no session id for that long (the
+agent CLI never reported one, so it holds an account slot and does nothing) is
+`never_started`. It takes the crash path above, not the stall path: the first time it is
+restarted as a new run, quietly; a second time for the same step asks the crash question
+(one interrupt). A run being moved to another account or reopened is never judged.
+
+**A check that cannot run as configured.** A required validation command that fails
+with EPERM or EACCES (or a sandbox deny), exits 126 or 127 (a missing tool) or exits 64
+(a usage error) is the validator's problem, not the change's: it is a `config_error`,
+not a correction. No cycle is spent and the builder is not asked. You get one plain
+sentence ("The jo-loans check `store-copy` can't run as configured: …. Fix it in the
+validator, then Retry."; paths are cut to their last part and SHAs dropped) with Retry
+(re-runs the checks only), Manual and Cancel. Another delivery that meets the same error
+while it is open does not ask again: its check waits ("Waiting on a config fix", an
+unread dot), and runs again when you answer Retry, Manual or Cancel on the open one, or
+its task closes. `switchboard doctor` lists the open ones (`validation config`, WARN).
+<!-- end Pair Task 18 -->
 
 **Where to look.** The task page has a Health card: three bars against the caps, the stall
 list (cause, detail, outcome) and the hook runs; the run page has one heartbeat line ("last
@@ -1371,7 +1392,7 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 

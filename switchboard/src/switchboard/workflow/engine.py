@@ -1733,6 +1733,13 @@ class DeliveryEngine:
                 )
         await self.notify_workflow_question(wf_id)
         self.kick(wf_id)
+        # Pair Task 18 (F11): answering a config error's question (Retry,
+        # Manual, Cancel) releases every delivery waiting on its key.
+        if current.body.get("error_kind") == "config_error":
+            from switchboard.workflow.core_steps import release_config_waits
+
+            release_config_waits(self)
+        # end Pair Task 18
         return self.core.get_question(question.id)
 
     def _close_open_step_tx(self, wf_id: str, state: str, why: str) -> None:
@@ -2051,6 +2058,12 @@ class DeliveryEngine:
                 "cancelled", task, workflow_id=wf.id, cause=f"task_{status}"
             )
         # end M4R Task 11
+        # Pair Task 18 (F11): a config error's question cancelled with its
+        # task releases the deliveries waiting on it.
+        from switchboard.workflow.core_steps import release_config_waits
+
+        release_config_waits(self)
+        # end Pair Task 18
         await self._release_workspaces(task, status)
 
     async def _release_workspaces(self, task: Task, status: str) -> None:

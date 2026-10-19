@@ -3756,7 +3756,13 @@ class RunManager:
             try:
                 if self.core.get_run(verdict.run_id).status not in JUDGED:
                     continue
-                if self.stall_handler is not None:
+                # Pair Task 18: a run that never got a session is a crash
+                # (Task 14's path: restarted once per (task, step), then one
+                # question), never a stall.
+                if verdict.cause == "never_started":
+                    await self.failed(verdict.run_id, "crash", "never_started")
+                # end Pair Task 18
+                elif self.stall_handler is not None:
                     await self.stall_handler(verdict)
                 else:
                     await self.failed(verdict.run_id, "stalled", verdict.detail)

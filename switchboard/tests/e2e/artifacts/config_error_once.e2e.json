@@ -1,0 +1,100 @@
+{
+  "worlds": {
+    "close_releases": [
+      {
+        "first": "cancelled",
+        "pushes": 2,
+        "second": "error",
+        "step": "1 cancel the open item -> the waiting delivery re-validates and asks"
+      }
+    ],
+    "eperm": [
+      {
+        "actions": [
+          "retry_validation",
+          "manual",
+          "cancel"
+        ],
+        "cause": "permission",
+        "error_kind": "config_error",
+        "items": [
+          [
+            "config_error",
+            "interrupt",
+            "open"
+          ]
+        ],
+        "reason": "error",
+        "step": "1 EPERM in store-copy -> one config_error question",
+        "text": "The app check `store-copy` can't run as configured: fatal: cannot write \u2026/exclude at: Operation not permitted. Fix it in the validator, then Retry."
+      },
+      {
+        "detail": "1 open config error(s): config_error:app:store-copy:fatal: cannot write \u2026/exclude at: operation not permitted: The app check `store-copy` can't run as configured: fatal: cannot write \u2026/exclude at: Operation not permitted. Fix it in the validator, then Retry.; fix: correct the validator in repos.yaml, then answer Retry on the delivery",
+        "step": "2 doctor -> validation config WARN"
+      }
+    ],
+    "missing_tool": [
+      {
+        "cause": "missing_tool",
+        "step": "1 exit 127 -> one config_error question",
+        "text": "The app check `store-copy` can't run as configured: sh: pnpm-not-installed-xyz: command not found. Fix it in the validator, then Retry."
+      }
+    ],
+    "never_started": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "interrupts": [
+          "crash.second"
+        ],
+        "runs": [
+          "stopped",
+          "waiting"
+        ],
+        "step": "1 no session for 301 s -> restarted once; again -> one interrupt"
+      }
+    ],
+    "retry_releases": [
+      {
+        "builds": [
+          1,
+          1
+        ],
+        "pushes": 1,
+        "reasons": [
+          "reviewing",
+          "reviewing"
+        ],
+        "step": "1 Retry on the open item -> validate re-runs for both, review next"
+      }
+    ],
+    "second_delivery": [
+      {
+        "items": [
+          [
+            "config_error",
+            "interrupt",
+            "open"
+          ],
+          [
+            "config_error.waiting",
+            "unread",
+            "open"
+          ]
+        ],
+        "pushes": 1,
+        "reason": "waiting_config",
+        "step": "1 the same EPERM on a second delivery -> it waits, Unread"
+      }
+    ],
+    "test_failure": [
+      {
+        "cycles": 1,
+        "purpose": "correction",
+        "step": "1 an assertion failure -> a correction build, as before"
+      }
+    ]
+  }
+}

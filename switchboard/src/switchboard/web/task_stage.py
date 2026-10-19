@@ -160,6 +160,10 @@ def _working(step: Step) -> str:
         if step.purpose == "correction" and source == "review":
             return "fixing_review"
         return "building"
+    # Pair Task 18: waiting on another delivery's config error (F11)
+    if step.kind == "validate" and step.state == "waiting":
+        return "waiting_config"
+    # end Pair Task 18
     if step.kind in ("freeze", "validate"):
         return "checking"
     if step.kind == "review":

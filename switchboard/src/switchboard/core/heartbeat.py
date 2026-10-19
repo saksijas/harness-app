@@ -8,10 +8,11 @@ with an open tool only). A long quiet command is not a stall: while a tool
 is open the run is never `silent`, its CPU decides `tool_hung`, and only
 `tool_max_minutes` overruns it whatever the CPU.
 
-Six causes, in rule order (the first match is the verdict, at most one per
-run per tick): `session_gone`, `tool_overrun`, `tool_hung`, `silent`,
-`tool_loop`, `no_progress`. `evaluate` is the rules as one pure function.
-While a running run has no session (or its pid is dead), nothing but
+Seven causes, in rule order (the first match is the verdict, at most one per
+run per tick): `never_started` (Pair Task 18), `session_gone`,
+`tool_overrun`, `tool_hung`, `silent`, `tool_loop`, `no_progress`.
+`evaluate` is the rules as one pure function. While a running run has no
+session (or its pid is dead), nothing but `never_started` and
 `session_gone` is judged: a CLI that exited mid-turn leaves its tools open
 and goes quiet, and it is gone, not overrunning or silent.
 
@@ -61,9 +62,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 Cause = Literal[
+    "never_started",  # Pair Task 18
     "session_gone", "tool_overrun", "tool_hung", "silent", "tool_loop", "no_progress"
 ]
 CAUSES: tuple[Cause, ...] = (
+    "never_started",  # Pair Task 18
     "session_gone",
     "tool_overrun",
     "tool_hung",
@@ -135,6 +138,9 @@ class HeartbeatState:
     cpu_at: datetime | None = None
     cpu_changed_at: datetime | None = None
     session_missing_since: datetime | None = None
+    # Pair Task 18: the run row has no session id (and is not being moved
+    # or reopened): the CLI never reported one.
+    no_session: bool = False
     probe_error: str | None = None
     snapshot_at: datetime | None = None
 
@@ -256,6 +262,18 @@ def evaluate(
             evidence=_evidence(state, now, hb, last_activity),
         )
 
+    # Pair Task 18: 0. never_started. A run whose CLI never reported a
+    # session (r_5790c8ebef29 held an account slot for 20 h): the crash path
+    # restarts it once (`RunManager.check_stalls`). Before the grace the
+    # other rules judge it as before.
+    if state.no_session:
+        waited = now - floor
+        if waited >= timedelta(seconds=hb.session_start_seconds):
+            return verdict(
+                "never_started",
+                f"the agent's session never started in {_duration(waited)}",
+            )
+    # end Pair Task 18
     # 1. session_gone. While the session is missing nothing else is judged:
     # a CLI that exited mid-turn leaves its tools open and goes quiet, and
     # it is gone, not overrunning or silent (Task 2: session_gone wins).
@@ -655,6 +673,10 @@ class HeartbeatMonitor:
             state.session_missing_since = None
         elif state.session_missing_since is None:
             state.session_missing_since = now
+        # Pair Task 18: no session id on the row (never while it is moved or
+        # reopened: no session for a while by design).
+        state.no_session = run.session_id is None and not self.settling(run.id)
+        # end Pair Task 18
 
     def _pid(self, run: "Run", state: HeartbeatState) -> None:
         runtime = self.runtimes.get(run.runtime)

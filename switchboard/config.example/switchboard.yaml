@@ -356,6 +356,10 @@ sandbox:
 #   # The agent process gone (or the runtime has no session) for this long
 #   # mid-turn: `session_gone`. 10..3600.
 #   session_gone_seconds: 120
+#   # Pair Task 18: a run starting or running with no session id this long is
+#   # `never_started`: restarted once by itself, then the crash question.
+#   # 30..86400.
+#   session_start_seconds: 300
 #   # How often the worktree is probed with git (and process CPU read). 15..600.
 #   git_probe_seconds: 60
 #   # true: the first stall of a step restarts it by itself (one notice).

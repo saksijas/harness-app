@@ -4321,7 +4321,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "draft" | "queued" | "capacity" | "waiting" | "plan_gate" | "question" | "cap" | "budget" | "stalled" | "error" | "planning" | "building" | "fixing_checks" | "fixing_review" | "checking" | "reviewing" | "publishing" | "running" | "idle" | "watching" | "pr_open" | "checks_failing" | "reviewed" | "merged" | "closed" | "done" | "manual" | "cancelled";
+            reason: "draft" | "queued" | "capacity" | "waiting" | "plan_gate" | "question" | "cap" | "budget" | "stalled" | "error" | "planning" | "building" | "fixing_checks" | "fixing_review" | "checking" | "reviewing" | "publishing" | "running" | "idle" | "watching" | "pr_open" | "checks_failing" | "reviewed" | "merged" | "closed" | "done" | "manual" | "cancelled" | "waiting_config";
             /** Round */
             round?: number | null;
             /** Round Cap */

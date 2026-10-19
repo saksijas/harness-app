@@ -4471,3 +4471,54 @@ def orchestrator_account_checks(config: Config) -> list[Check]:
         return [Check("orchestrator account", True, f"using {primary}")]
     detail = f"using {used} while {primary} is unavailable (switches back by itself)"
     return [Check("orchestrator account", True, detail, warn=True)]
+
+
+# Pair Task 18: `validation config`, a WARN listing the open config errors
+# (a required check that cannot run as configured; ruling F11) with the
+# plain sentence the operator got. No line when none is open (or there is
+# no database yet). Read-only and immutable, like the other database lines.
+_run_checks_before_pair_t18 = run_checks
+
+
+def validation_config_check(config: Config) -> Check | None:
+    name = "validation config"
+    path = config.settings.db_path
+    try:
+        db = _read_only_db(path)
+        if db is None:
+            return None
+        try:
+            rows = db.conn.execute(
+                "SELECT json_extract(body_json, '$.config_key') AS key,"
+                " json_extract(body_json, '$.detail') AS text"
+                " FROM workflow_questions WHERE status = 'pending'"
+                " AND kind = 'failure'"
+                " AND json_extract(body_json, '$.error_kind') = 'config_error'"
+                " ORDER BY created_at, rowid"
+            ).fetchall()
+        finally:
+            db.conn.close()
+    except sqlite3.Error:
+        return None
+    if not rows:
+        return None
+    found = "; ".join(f"{r['key']}: {r['text']}" for r in rows)
+    wal = _wal_note(path)
+    return Check(
+        name, True,
+        f"{len(rows)} open config error(s): {found}; fix: correct the "
+        "validator in repos.yaml, then answer Retry on the delivery"
+        + (f"; {wal}" if wal else ""),
+        warn=True,
+    )  # fmt: skip
+
+
+def run_checks(  # the checks above, then `validation config` when one is open
+    config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
+) -> list[Check]:
+    checks = _run_checks_before_pair_t18(config, environ, runner, **kwargs)
+    line = validation_config_check(config)
+    return checks + ([line] if line is not None else [])
+
+
+# end Pair Task 18

@@ -131,6 +131,7 @@ def cause(state: HeartbeatState, minutes: float = 0, *, seconds: float = 0,
 
 def test_causes_in_rule_order():
     assert CAUSES == (
+        "never_started",  # Pair Task 18
         "session_gone", "tool_overrun", "tool_hung", "silent", "tool_loop",
         "no_progress",
     )  # fmt: skip
@@ -190,6 +191,55 @@ def test_a_missing_session_is_only_ever_session_gone():  # (23)
     assert cause(dying, minutes=91) == "session_gone"
     dying.open_tools = {}
     assert cause(dying, minutes=90) is None  # not silent, loop, no_progress
+
+
+# Pair Task 18: a running/starting run with no session id for longer than
+# heartbeat.session_start_seconds (300) is `never_started`; before that the
+# other rules judge it as before; a run being moved or reopened is never.
+def test_run_without_a_session_is_never_started_after_300s():
+    assert HB.session_start_seconds == 300
+    assert cause(st(no_session=True), seconds=299) is None
+    assert cause(st(no_session=True), seconds=301) == "never_started"
+    assert cause(st(no_session=True), seconds=300) == "never_started"
+    assert cause(st(), minutes=19) is None  # a session id: never this rule
+    # It wins over the others (a missing runtime session too).
+    gone = st(no_session=True, session_missing_since=T0)
+    assert cause(gone, seconds=200) == "session_gone"
+    assert cause(gone, seconds=300) == "never_started"
+
+
+async def test_check_stalls_sends_never_started_down_the_crash_path(h, monkeypatch):
+    run = await manual_run(h)
+    other = await manual_run(h, "other")
+    with h.core.tx():
+        h.core.conn.execute("UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,))
+    failed: list[tuple] = []
+
+    async def fake_failed(run_id: str, kind: str, detail: str) -> None:
+        failed.append((run_id, kind, detail))
+
+    async def handler(verdict: Verdict) -> None:
+        raise AssertionError(f"{verdict.cause} went to the stall handler")
+
+    monkeypatch.setattr(h.manager, "failed", fake_failed)
+    h.manager.stall_handler = handler
+    assert await tick(h, seconds=299) == []
+    h.clock.t += timedelta(seconds=2)
+    assert await h.manager.check_stalls() == [run.id]
+    assert failed == [(run.id, "crash", "never_started")]
+    assert other.id not in {f[0] for f in failed}
+    # A run being moved has no session id by design: never judged.
+    h.manager._moving.add(other.id)
+    with h.core.tx():
+        h.core.conn.execute(
+            "UPDATE runs SET session_id = NULL WHERE id = ?", (other.id,)
+        )
+    h.clock.t += timedelta(minutes=10)
+    verdicts = await h.hb.tick(h.clock.t)
+    assert [v.cause for v in verdicts if v.run_id == other.id] == []
+
+
+# end Pair Task 18
 
 
 def test_tool_loop_window():  # (5)
@@ -379,6 +429,9 @@ async def step_run(h, kind: str = "build", title: str = "B"):
         auto_allow_commands=(),
     )  # fmt: skip
     await h.fake.resume(spec, "go")
+    # Pair Task 18: a running step run has its session id (resume does not
+    # report one); without it the run is `never_started` after 300 s.
+    h.core.set_session(run.id, f"sess-{run.id}")
     return h.core.get_run(run.id)
 
 

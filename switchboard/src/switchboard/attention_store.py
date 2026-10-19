@@ -318,6 +318,7 @@ _FAILURE_KINDS = {"budget": "budget.cap", "stalled": "stall.second"}
 # reaches the operator is past its automatic retry, so `crash.second`.
 _FAILURE_KINDS |= {"stuck_repeat": "deliver.stuck_repeat", "crash": "crash.second"}
 # end Pair Task 14 x 3
+_FAILURE_KINDS["config_error"] = "config_error"  # Pair Task 18
 
 
 def _question_kind(q: Question) -> str:
@@ -348,6 +349,11 @@ def event_for_question(core: Core, q: Question, *, seeded: bool = False) -> Even
     shared = q.body.get("attention_key")
     key = shared if isinstance(shared, str) and shared.startswith("blocker:") else None
     # end Pair Task 14 x 3
+    # Pair Task 18 (F11): a config error's item is keyed by the check and its
+    # cause (`config_error:{repo}:{name}:{line}`), one across deliveries.
+    if isinstance(shared, str) and shared.startswith("config_error:"):
+        key = shared
+    # end Pair Task 18
     return Event(
         kind=_question_kind(q),
         key=key or f"question:{q.id}",

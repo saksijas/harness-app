@@ -42,6 +42,9 @@ INTERRUPT_KINDS: frozenset[str] = frozenset(
         # handed to Telegram with no item of its own, GitHub issue intake)
         "core.notice",
         # end Pair Task 3
+        # Pair Task 18: a check that cannot run as configured (F11)
+        "config_error",
+        # end Pair Task 18
     }
 )
 UNREAD_KINDS: frozenset[str] = frozenset(
@@ -62,6 +65,9 @@ UNREAD_KINDS: frozenset[str] = frozenset(
         "prwatch.update",
         "merge_next.drafted",
         "chat.relay",
+        # Pair Task 18: a delivery waiting on an open config error (F11)
+        "config_error.waiting",
+        # end Pair Task 18
     }
 )
 SILENT_KINDS = frozenset({"pr.merged"})
