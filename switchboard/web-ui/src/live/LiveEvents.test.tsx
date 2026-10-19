@@ -23,17 +23,20 @@ describe("keysFor", () => {
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.inbox);
     // A worker's account frees up or fills when its run changes status.
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.accounts);
+    // Pair Task 21: a run's status moves the Feed; a tool call does not
+    expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.feed);
+    expect(keysFor(event({ subject_type: "task", subject_id: "t_1", kind: "task.acknowledged" }))).toContainEqual(keys.feed);
     // A raised question names its run: that run view refreshes.
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList, keys.feed]); // Pair Task 21: feed
     // An answer does not name its run: every open run view refreshes.
     // chat approvals: and the chat's approval cards (a card collapses).
     expect(
       keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList, keys.feed]);
     // chat approvals: an "Always allow" grant's confirmation line.
     expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
       keys.approvals,
@@ -53,12 +56,13 @@ describe("keysFor", () => {
       stackKeys.all, // M4b final fix 12 (deliberate): stack steps move on it
       keys.home,
       keys.taskList,
+      keys.feed, // Pair Task 21
     ]);
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_2", kind: "question.raised", data: { workflow_id: "wf_1" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList, keys.feed]);
     // M3c: a repo add refreshes the repo list, the picker and its status.
     expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
       keys.repos,
@@ -72,6 +76,7 @@ describe("keysFor", () => {
         keys.home,
         keys.taskList,
         keys.tasks,
+        keys.feed, // Pair Task 21
       ]);
     }
     // P2e Task 5: a snooze, pin or top on the Tasks list

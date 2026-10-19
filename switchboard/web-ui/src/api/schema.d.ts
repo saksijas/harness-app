@@ -198,6 +198,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Feed */
+        get: operations["get_feed_api_feed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/feed/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Feed Unread */
+        get: operations["get_feed_unread_api_feed_unread_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/focus": {
         parameters: {
             query?: never;
@@ -2577,6 +2611,64 @@ export interface components {
              * @enum {string}
              */
             setting: "python" | "langgraph";
+        };
+        /** FeedEntryOut */
+        FeedEntryOut: {
+            /** At */
+            at: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "turn_finished" | "waiting" | "worktree_created" | "pr_opened" | "pr_merged";
+            /** Preview */
+            preview: string;
+            /** Text */
+            text: string;
+        };
+        /** FeedOut */
+        FeedOut: {
+            /** Next Before */
+            next_before: string | null;
+            /** Pinned */
+            pinned: components["schemas"]["FeedThreadOut"][];
+            /** Threads */
+            threads: components["schemas"]["FeedThreadOut"][];
+            /** Unread */
+            unread: number;
+        };
+        /** FeedThreadOut */
+        FeedThreadOut: {
+            /** Branch */
+            branch: string | null;
+            /**
+             * Dot
+             * @enum {string}
+             */
+            dot: "attention" | "working" | "success" | "danger" | "neutral";
+            /** Entries */
+            entries: components["schemas"]["FeedEntryOut"][];
+            /** Last At */
+            last_at: string;
+            /** More */
+            more: number;
+            /** Repo */
+            repo: string;
+            /** Running */
+            running: boolean;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Unread */
+            unread: boolean;
+        };
+        /** FeedUnreadOut */
+        FeedUnreadOut: {
+            /** Unread */
+            unread: number;
         };
         /** FileChangeOut */
         FileChangeOut: {
@@ -5527,6 +5619,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feed_api_feed_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedOut"];
+                };
+            };
+            /** @description a bad before or limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_feed_unread_api_feed_unread_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedUnreadOut"];
+                };
             };
             /** @description Validation Error */
             422: {

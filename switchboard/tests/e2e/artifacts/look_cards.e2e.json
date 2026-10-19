@@ -122,7 +122,7 @@
         ],
         "state": "needs_you",
         "step": "plan gate",
-        "unread": false
+        "unread": true
       },
       {
         "children": [],
@@ -181,7 +181,7 @@
         ],
         "state": "working",
         "step": "cycle 2",
-        "unread": false
+        "unread": true
       }
     ],
     "stopped": [
@@ -201,7 +201,7 @@
         ],
         "state": "needs_you",
         "step": "stalled twice",
-        "unread": false
+        "unread": true
       }
     ],
     "unread": [

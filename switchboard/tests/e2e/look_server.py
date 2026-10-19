@@ -28,6 +28,10 @@ leftover, clean}}`: per browser project, four tasks with real git worktrees
 of the world's repo: one with a running run (no Clean up), one resting and
 dirty, one cancelled whose worktree is still on disk (a leftover) and one
 resting that the spec cleans up.
+Pair Task 21: `POST /_test/feed_world` -> `{phone|desktop: {running,
+runningTitle, unread, unreadTitle}}`: per browser project, one manual task
+with a live run and a worktree (pinned in Running) and one whose agent
+finished its turn with a hostile last message (an unread thread).
 """
 
 import argparse
@@ -36,6 +40,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any  # Pair Task 21
 
 import uvicorn
 from fastapi import APIRouter, FastAPI
@@ -289,7 +294,11 @@ def seed_issues(app: FastAPI) -> dict[str, str]:
 
 
 # Pair Task 23
-def seed_worktrees(core: Core, state: Path) -> dict[str, dict[str, str]]:
+def seed_worktrees(
+    core: Core,
+    state: Path,
+    fake: Any = None,  # Pair Task 21: fake
+) -> dict[str, dict[str, str]]:
     """{who: {live, idle, leftover, clean}} (see the module doc)."""
     repo = RepoConfig(alias="app", path=state / "repo")
     tracked = subprocess.run(
@@ -325,14 +334,24 @@ def seed_worktrees(core: Core, state: Path) -> dict[str, dict[str, str]]:
                     "UPDATE tasks SET status = ? WHERE id = ?", (status[name], tid)
                 )
             ids[name] = tid
+        # Pair Task 21: the live run keeps a session (an id, and one in the
+        # fake runtime) and fresh activity, or the heartbeat restarts it as
+        # never started, gone or silent before the desktop project runs
+        now = core.now()
         with core.tx():
             core.conn.execute(
                 "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
-                " branch, status, last_activity_at, created_at)"
+                " branch, status, session_id, last_activity_at, created_at)"
                 " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?, 'running',"
-                " ?, ?)",
-                (f"r_look_wt_{who}", ids["live"], f"sb/{ids['live']}", AT, AT),
-            )
+                " ?, ?, ?)",
+                (
+                    f"r_look_wt_{who}", ids["live"], f"sb/{ids['live']}",
+                    f"sess-look-wt-{who}", now, now,
+                ),
+            )  # fmt: skip
+        if fake is not None:
+            fake._live.add(f"r_look_wt_{who}")
+        # end Pair Task 21
         (Path(core.get_task(ids["idle"]).worktree or "") / tracked).write_text(
             "dirty\n"
         )
@@ -341,6 +360,65 @@ def seed_worktrees(core: Core, state: Path) -> dict[str, dict[str, str]]:
 
 
 # end Pair Task 23
+
+
+# Pair Task 21
+def seed_feed(app: FastAPI) -> dict[str, dict[str, str]]:
+    """{who: {running, runningTitle, unread, unreadTitle}} (see the module doc).
+    The running run has a session id and a session in the fake runtime, so
+    the heartbeat does not read it as never started or gone (and restart it)
+    while the spec runs; its activity is now, so it is not silent either."""
+    core: Core = app.state.core
+    fake = app.state.manager.runtimes["claude"]
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        titles = {
+            "running": f"Running export for {who}",
+            "unread": f"Finished search for {who}",
+        }
+        ids = {k: core.create_task(t, "app").id for k, t in titles.items()}
+        core.set_task_worktree(ids["running"], f"/w/feed-{who}", f"sb/feed-{who}")
+        now = core.now()  # active just now: the heartbeat reads it as live
+        with core.tx():
+            for name, tid in ids.items():
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (tid,)
+                )
+                core.conn.execute(
+                    "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                    " branch, status, session_id, last_activity_at, created_at)"
+                    " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL,"
+                    " ?, ?, ?, ?, ?)",
+                    (
+                        f"r_look_feed_{name}_{who}", tid, f"sb/{tid}",
+                        "running" if name == "running" else "idle",
+                        f"sess-look-feed-{name}-{who}", now, now,
+                    ),
+                )  # fmt: skip
+        fake._live.add(f"r_look_feed_running_{who}")
+        now = core.now()
+        with core.tx():
+            run = f"r_look_feed_unread_{who}"
+            core.conn.execute(
+                "INSERT INTO events (at, subject_type, subject_id, kind, data_json)"
+                " VALUES (?, 'run', ?, 'run.message', ?)",
+                (AT, run, json.dumps({"text": HOSTILE})),
+            )
+            core.conn.execute(
+                "INSERT INTO attention_items(id, task_id, event_kind, key, decision,"
+                " blocking, seeded, silent, created_at) VALUES (?, ?,"
+                " 'run.turn_finished', ?, 'unread', 0, 0, 0, ?)",
+                (f"at_look_feed_{who}", ids["unread"], f"turn:{run}:1", AT),
+            )
+        out[who] = {
+            **ids,
+            "runningTitle": titles["running"],
+            "unreadTitle": titles["unread"],
+        }
+    return out
+
+
+# end Pair Task 21
 
 
 def make_app(port: int, state: Path) -> FastAPI:
@@ -385,10 +463,22 @@ def make_app(port: int, state: Path) -> FastAPI:
     @control.post("/worktrees_world")
     async def worktrees_world() -> dict[str, dict[str, str]]:
         if not trees:
-            trees.update(seed_worktrees(core, state))
+            # Pair Task 21: the fake runtime holds the live run's session
+            fake = app.state.manager.runtimes["claude"]
+            trees.update(seed_worktrees(core, state, fake))
         return trees
 
     # end Pair Task 23
+    # Pair Task 21
+    feeds: dict[str, dict[str, str]] = {}
+
+    @control.post("/feed_world")
+    async def feed_world() -> dict[str, dict[str, str]]:
+        if not feeds:
+            feeds.update(seed_feed(app))
+        return feeds
+
+    # end Pair Task 21
     app.include_router(control)
     return app
 
