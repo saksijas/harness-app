@@ -3747,11 +3747,52 @@ class RunManager:
 def _pair_scan(
     repo: RepoConfig, worktree: Path, task_id: str
 ) -> tuple[str | None, list[str]]:
-    """(deny reason or None, the other findings' lines). Blocking."""
+    """(deny reason or None, the other findings' lines). Blocking.
+
+    Fix round 1: the base is Core's own `refs/switchboard/target/<default>`
+    (gitops.fetch_target, the remote's SHA; never a ref named like
+    origin/<default> or <default>, which the agent can move), and its
+    absence refuses. A ref outside refs/heads/ that git push would take for
+    a task branch (`refs/tags/sb/...`, `refs/sb/...`, `refs/remotes/sb/...`)
+    refuses, as does a second repository inside the worktree (Bash keeps
+    its cwd between calls, so a push could run there)."""
     from switchboard.workflow import exfil_scan, gitops
 
     gitops.refuse_shallow(repo)
     default = gitops._branch(repo.default_branch)
+    target = f"{gitops.TARGET_REF_PREFIX}{default}"
+    gitops._refuse_symref(repo, target)
+    code, out, _ = gitops._git_raw(
+        repo, ["rev-parse", "--verify", "-q", f"{target}^{{commit}}"]
+    )
+    if code != 0:
+        return (
+            f"git push denied: Core's base {target} is missing, so the push"
+            " cannot be scanned (Switchboard fetches it when the task starts)",
+            [],
+        )
+    base = out.strip()
+    refs = gitops._read(repo, "for-each-ref", "--format=%(refname)")
+    for ref in refs.splitlines():
+        if ref.startswith("refs/heads/"):
+            continue
+        short = ref
+        for prefix in ("refs/tags/", "refs/remotes/", "refs/"):
+            if short.startswith(prefix):
+                short = short[len(prefix) :]
+                break
+        if short.startswith("sb/"):
+            return (
+                f"git push denied: {ref} has the short name {short}, which git"
+                " push would take for the branch; delete it (git tag -d) first",
+                [],
+            )
+    if nested := _nested_git(worktree):
+        return (
+            f"git push denied: {nested} is another repository inside the"
+            " worktree; remove it, and push from the worktree's root",
+            [],
+        )
     code, out, err = gitops._git_raw(
         repo,
         ["rev-parse", "--verify", "-q", "HEAD^{commit}"],
@@ -3769,16 +3810,6 @@ def _pair_scan(
         sha, _, ref = line.partition(" ")
         if ref.startswith(own):
             heads.append(sha)
-    base = None
-    for ref in (f"refs/remotes/origin/{default}", f"refs/heads/{default}"):
-        code, out, _ = gitops._git_raw(
-            repo, ["rev-parse", "--verify", "-q", f"{ref}^{{commit}}"]
-        )
-        if code == 0:
-            base = out.strip()
-            break
-    if base is None:
-        raise ValueError(f"neither origin/{default} nor {default} exists")
     blocking: list[str] = []
     notes: list[str] = []
     for head in dict.fromkeys(heads):
@@ -3806,6 +3837,25 @@ def _pair_scan(
             notes,
         )
     return None, notes
+
+
+NESTED_GIT_MAX_DIRS = 50_000
+
+
+def _nested_git(worktree: Path) -> str | None:
+    """The first `.git` below the worktree other than its own (`<wt>/.git`),
+    as a path relative to it; symlinks not followed. More directories than
+    NESTED_GIT_MAX_DIRS is an answer too (fail closed)."""
+    walk = os.walk(worktree, followlinks=False)
+    for seen, (root, dirs, files) in enumerate(walk, start=1):
+        if seen > NESTED_GIT_MAX_DIRS:
+            return f"(more than {NESTED_GIT_MAX_DIRS} directories: not checked)"
+        here = Path(root)
+        if ".git" in dirs or ".git" in files:
+            if here != worktree:
+                return str((here / ".git").relative_to(worktree))
+            dirs[:] = [d for d in dirs if d != ".git"]
+    return None
 
 
 # end Pair Task 7

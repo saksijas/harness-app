@@ -14,6 +14,7 @@ from claude_agent_sdk import SystemMessage, ToolPermissionContext
 from switchboard.core import workspace_env
 from switchboard.core.runs import RunManager
 from switchboard.runtimes.pair_context import PairContext
+from tests.e2e.m4_harness import git
 from tests.e2e.m4s_harness import M4SWorld
 
 CTX = ToolPermissionContext(tool_use_id="tu_pair")
@@ -21,6 +22,7 @@ CTX = ToolPermissionContext(tool_use_id="tu_pair")
 # task id and slug are the brief's literal ones, so the hostile table reads
 # exactly as written (`sb/t_x-...`, `o/r`).
 PAIR_TASK_ID, PAIR_SLUG, PAIR_PR = "t_x", "o/r", 5
+TARGET_REF = "refs/switchboard/target/main"
 
 
 class PairGuardWorld(M4SWorld):
@@ -55,7 +57,11 @@ class PairGuardWorld(M4SWorld):
         monkeypatch.setattr(RunManager, "_spec", _spec)
 
     def start_pair_author(self, title: str) -> dict:
-        """A manual build task on Claude whose run is a Pair author."""
+        """A manual build task on Claude whose run is a Pair author. Core's
+        scan base, refs/switchboard/target/main, is what Task 9's
+        `gitops.fetch_target` writes when it makes the Pair worktree; here the
+        remote's main (the seed) stands in for the fetch."""
+        git("update-ref", TARGET_REF, "main", cwd=self.repo_path)
         self.pair_titles.add(title)
         _, run = self.start_task(title, mode="code", runtime="claude")
         return run

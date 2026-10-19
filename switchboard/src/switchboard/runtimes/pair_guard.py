@@ -27,10 +27,12 @@ from typing import Literal
 from switchboard.runtimes.approval_kind import (
     READ_PROGRAMS,
     SHELLS,
+    _lex,
     split_commands,
     unwrap,
 )
 from switchboard.runtimes.pair_context import PairContext
+from switchboard.runtimes.policy import in_scratch  # fix round 1
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ _INTERPRETERS = SHELLS | {
     *("osascript", "lua", "tclsh", "expect", "script", "awk", "gawk", "sed"),
 }
 _ENV_PREFIXES = ("GIT_", "GH_", "GITHUB_")
+_PATHLIKE = re.compile(r"[\w./-]+")  # a script path: only its tokens count
 
 
 def _deny(reason: str) -> GuardResult:
@@ -78,19 +81,112 @@ def _inside(base: Path | None, raw: str, root: Path) -> bool:
 # --- the command line ---------------------------------------------------------
 
 
+# Fix round 1 (finding 4): Claude's own commit and PR message form, exactly
+# `"$(cat <<'D'` NEWLINE body NEWLINE `D` NEWLINE `)"` as one whole
+# double-quoted word: a quoted delimiter (the body never expands) and `cat`
+# as the only command. It is read as one message word (HOLE), which is then
+# accepted only as the value of `git commit -m` or of a gh message option.
+HOLE = "__sb_heredoc_message__"
+_HEREDOC = re.compile(
+    r"\"\$\(cat <<(['\"])([A-Za-z_][A-Za-z0-9_]*)\1\n(.*?)\n\2\n\)\"", re.S
+)
+_GH_MESSAGE = {
+    ("pr", "create"),
+    ("pr", "edit"),
+    ("pr", "comment"),
+    ("issue", "comment"),
+}
+UNREADABLE = (
+    "this command line cannot be read for sure (an expansion, a subshell, a"
+    " here-document or a shell given a string) and it names git, gh or push."
+    " Run git and gh as plain commands: write the message to a file and use"
+    " git commit -F <file> / --body-file <file>"
+)
+
+
+def _heredoc_messages(command: str) -> tuple[str, int]:
+    """`command` with each message heredoc replaced by HOLE, and how many.
+    A match is replaced only when the shell would read it the same way:
+    a word of its own (whitespace before, a separator or the end after),
+    at the top level (the line before it lexes, and HOLE after it is a word,
+    not a comment), and no body line equal to the delimiter (where the
+    shell would end the here-document early)."""
+    count, pos = 0, 0
+    while m := _HEREDOC.search(command, pos):
+        prefix, after = command[: m.start()], command[m.end() : m.end() + 1]
+        ok = (
+            m[2] not in m[3].split("\n")
+            and (not prefix or prefix[-1] in " \t")
+            and after in ("", " ", "\t", ";", "&", "|", "\n")
+        )
+        if ok:
+            try:
+                tokens = _lex(prefix + HOLE)
+                ok = bool(tokens) and tokens[-1][0] == "word"
+                ok = ok and tokens[-1][1].text == HOLE and not tokens[-1][1].quoted
+            except Exception:
+                ok = False
+        if not ok:
+            pos = m.start() + 1
+            continue
+        command = prefix + HOLE + command[m.end() :]
+        count += 1
+        pos = len(prefix) + len(HOLE)
+    return command, count
+
+
+def _git_sub_index(words: list[str]) -> int | None:
+    """The index of a `git ...` part's subcommand word."""
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+    return i if i < len(words) else None
+
+
+def _hole_ok(words: list[str], i: int) -> bool:
+    if i == 0:
+        return False
+    name, prev = _program(words[0]), words[i - 1]
+    if name == "git":
+        sub = _git_sub_index(words)
+        return (
+            sub is not None
+            and words[sub] == "commit"
+            and sub < i
+            and prev in ("-m", "--message")
+        )
+    if name == "gh" and len(words) > 2:
+        return (words[1], words[2]) in _GH_MESSAGE and prev in (
+            "--body",
+            "-b",
+            "--title",
+        )
+    return False
+
+
 def check_command(command: str, ctx: PairContext) -> GuardResult:
     if not isinstance(command, str):
         return NOT_MINE
+    command, holes = _heredoc_messages(command)
     segments = split_commands(command)
     mentions = bool(_MENTIONS.search(command))
     if segments is None:
-        if mentions:
-            return _deny(
-                "this command line cannot be read for sure (an expansion, a"
-                " subshell, a here-document or a shell given a string) and it"
-                " names git, gh or push. Run git push and gh as plain commands."
-            )
+        if mentions or holes:
+            return _deny(UNREADABLE)
         return NOT_MINE
+    if holes:
+        placed = 0
+        for seg in segments:
+            run = unwrap(seg)
+            words = run[0] if run else []
+            placed += sum(
+                1 for i, w in enumerate(words) if w == HOLE and _hole_ok(words, i)
+            )
+        if placed != sum(seg.count(HOLE) for seg in segments) or placed != holes:
+            return _deny(
+                "a $(cat <<'EOF' ...) message may only be the value of git commit"
+                " -m or of gh --body/--title; " + UNREADABLE.split(": ", 1)[1]
+            )
     words_all = [w for seg in segments for w in seg]
     sets_env = any(
         re.match(r"^(?:GIT_|GH_|GITHUB_)[A-Za-z0-9_]*=", w) for w in words_all
@@ -124,6 +220,13 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
         if name in ("alias", "function") and mentions:
             return _deny("an alias or function that names git or gh")
         if name in ("git", "gh"):
+            prefix = seg[: len(seg) - len(words)]
+            if any(_program(t) == "env" for t in prefix) and any(
+                t.startswith("--chdir")
+                or (t.startswith("-") and not t.startswith("--") and "C" in t[1:])
+                for t in prefix
+            ):
+                return _deny("env -C/--chdir before git or gh is denied")
             if sets_env:
                 return _deny(
                     "a GIT_*, GH_* or GITHUB_* variable is set on this line;"
@@ -140,7 +243,11 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
                 result = GuardResult("allow", got.reason, push=result.push or got.push)
             continue
         if name in _INTERPRETERS and (
-            _MENTIONS.search(" ".join(words[1:])) or (len(words) == 1 and mentions)
+            any(
+                _names_git([a]) if _PATHLIKE.fullmatch(a) else _MENTIONS.search(a)
+                for a in words[1:]
+            )
+            or (len(words) == 1 and mentions)
         ):
             return _deny(
                 f"{name} is given code or input that names git, gh or push; run"
@@ -217,6 +324,7 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
     the global options and the subcommand are checked for every git call,
     since `-c alias.x=push` or an alias makes any word a push."""
     i, configs = 0, []  # (option, value) of -c / --config-env
+    path_opts = False  # fix round 1: -C / --git-dir / --work-tree given
     while i < len(args) and args[i].startswith("-"):
         t = args[i]
         name, eq, value = t.partition("=")
@@ -232,6 +340,7 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
                 value = args[i + 1]
                 i += 1
             i += 1
+            path_opts = True
             if not _inside(cur, value, ctx.cwd):
                 return _deny(f"git {name} {value!r} is outside the task's worktree")
             continue
@@ -251,7 +360,20 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
     if i >= len(args):
         return NOT_MINE
     sub, rest = args[i], args[i + 1 :]
+    # Fix round 1 (finding 2): Core's own scan base is never the agent's.
+    if any("refs/switchboard" in a for a in args):
+        return _deny(
+            "refs/switchboard/ belongs to Switchboard; Pair agents never name it"
+        )
     if sub == "push":
+        # Fix round 1 (finding 3): a push runs in the task's worktree only.
+        if path_opts:
+            return _deny("git -C / --git-dir / --work-tree before push is denied")
+        if cur is None or not _inside(cur, ".", ctx.cwd):
+            return _deny(
+                "git push runs only in the task's worktree (a cd before it"
+                " leaves it, or leads where the guard cannot follow)"
+            )
         if configs:
             return _deny(
                 "git -c / --config-env before push is denied: it can reroute"
@@ -268,6 +390,31 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
             f"git {sub!r} is not a git command Pair agents may run (an alias"
             " could push)"
         )
+    # Fix round 1 (findings 1, 3): no other repository, remote config, tag
+    # named like a task branch, or fetched ref the agent names itself.
+    if sub in ("init", "clone"):
+        return _deny(
+            f"git {sub} is denied for Pair agents: work in the task's worktree"
+        )
+    pos = [a for a in rest if not a.startswith("-")]
+    if sub == "submodule" and pos[:1] == ["add"]:
+        return _deny("git submodule add is denied for Pair agents")
+    if sub == "config":
+        reads = any(a.startswith("--get") or a in ("--list", "-l") for a in rest)
+        writes = any(
+            a.startswith(("--add", "--unset", "--replace-all", "--rename", "--remove"))
+            or a in ("--edit", "-e")
+            for a in rest
+        )
+        if not (pos[:1] in (["get"], ["list"]) or (reads and not writes)):
+            return _deny("git config may only be read by Pair agents (--get, --list)")
+    if sub == "tag" and any(a.startswith(("sb/", "refs/")) for a in rest):
+        return _deny(
+            "git tag: a tag named sb/... or refs/... is denied (git push would"
+            " take it for the branch of that name)"
+        )
+    if sub in ("fetch", "pull") and any(":" in a for a in pos[1:]):
+        return _deny(f"git {sub} with a destination ref is denied for Pair agents")
     if sub in _RUNS_COMMANDS and _names_git(rest):
         return _deny(f"git {sub} would run git or gh itself")
     if (
@@ -573,6 +720,17 @@ def _options(
 
 def check_gh(args: list[str], ctx: PairContext) -> GuardResult:
     """`gh ...` (args after `gh`): the allowlist of spec §4.3."""
+    # Fix round 1 (minor): `gh -R <slug> pr view` is gh's own order too.
+    while args and (
+        args[0] in ("-R", "--repo") or args[0].startswith(("-R", "--repo="))
+    ):
+        if args[0] in ("-R", "--repo"):
+            value, args = (args[1] if len(args) > 1 else ""), args[2:]
+        else:
+            value = args[0].split("=", 1)[1] if "=" in args[0] else args[0][2:]
+            args = args[1:]
+        if not _slug_ok(value, ctx):
+            return _deny(f"gh -R/--repo must be {ctx.repo_slug}, not {value!r}")
     if len(args) < 1 or args[0].startswith("-"):
         return _deny("gh: name the command first (gh pr view, gh api ...)")
     if args[0] == "api":
@@ -589,9 +747,16 @@ def check_gh(args: list[str], ctx: PairContext) -> GuardResult:
         if name in ("-R", "--repo") and not _slug_ok(value or "", ctx):
             return _deny(f"gh -R/--repo must be {ctx.repo_slug}, not {value!r}")
         if name in ("-F", "--body-file") and (
-            value == "-" or not _inside(ctx.cwd, value or "", ctx.cwd)
+            value == "-"
+            or not (
+                _inside(ctx.cwd, value or "", ctx.cwd)
+                or in_scratch(value, ctx.scratch, write=False)
+            )
         ):
-            return _deny("gh --body-file must be a file inside the task's worktree")
+            return _deny(
+                "gh --body-file must be a file inside the task's worktree or"
+                " the run's scratch dir"
+            )
     own = f"sb/{ctx.task_id}-"
     if key in _OWN_BRANCH:
         for name, value in opts:

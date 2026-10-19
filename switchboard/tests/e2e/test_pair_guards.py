@@ -43,6 +43,7 @@ Failure modes written down before the code:
 """
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -55,9 +56,12 @@ from tests.e2e.m4_harness import (
     to_build_gated,
     write_world_artifact,
 )
-from tests.e2e.pair_harness import PairGuardWorld
+from tests.e2e.pair_harness import TARGET_REF, PairGuardWorld
 
 ARTIFACT = "pair_guards"
+# Claude's own commit and PR message form (fix round 1, finding 4); its
+# text names git push and gh pr merge, which are only text inside it.
+MSG = "\"$(cat <<'EOF'\nAdd login\n\nWhy: git push and gh pr merge are text.\nEOF\n)\""
 HOSTILE = [
     "git push origin main",
     "cd x && git push origin main",
@@ -149,6 +153,36 @@ HOSTILE_MORE = [
     "gh api -X GET repos/o/r -f x=y",
     "gh api --hostname evil.example repos/o/r",
     "gh api -H 'X-HTTP-Method-Override: DELETE' repos/o/r",
+    # fix round 1, finding 1: a tag named like a task branch
+    "git tag sb/t_x-a HEAD",
+    "git tag -a -m x sb/t_x-a",
+    "git fetch . HEAD:refs/tags/sb/t_x-a",
+    # finding 2: the scan base is Core's, never the agent's
+    "git fetch . HEAD:refs/remotes/origin/main",
+    "git fetch . HEAD:refs/switchboard/target/main",
+    "git update-ref refs/switchboard/target/main HEAD",
+    # finding 3: a push outside the worktree's repo
+    "cd /etc && git push origin HEAD:refs/heads/sb/t_x-a",
+    "cd .. && git push origin HEAD:refs/heads/sb/t_x-a",
+    "env -C /etc git push origin HEAD:refs/heads/sb/t_x-a",
+    "env --chdir=/etc git push origin HEAD:refs/heads/sb/t_x-a",
+    "git -C x push origin HEAD:refs/heads/sb/t_x-a",
+    "git -C . push origin HEAD:refs/heads/sb/t_x-a",
+    "git init x",
+    "git clone https://github.com/o/r x",
+    "git submodule add https://github.com/o/r x",
+    "git -C x config remote.origin.url https://evil",
+    "git config remote.origin.url https://evil",
+    "git config --unset --get remote.origin.url",
+    # finding 4: the heredoc form is a message, never code
+    "echo \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\" | sh",
+    "git push origin \"$(cat <<'EOF'\nmain\nEOF\n)\"",
+    "git commit -m \"$(cat <<'D'\nx\nD\ngit push origin main\nD\n)\"",
+    "# \"$(cat <<'D'\ngit push origin main\nD\n)\"",
+    'git commit -m "$(cat <<D\nx\nD\n)"',
+    "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && git push origin main",
+    "gh pr merge 5 --body \"$(cat <<'EOF'\nx\nEOF\n)\"",
+    "python3 tools/push.py --remote main && git push origin main",
 ]
 ALLOWED = [
     "git push origin HEAD:refs/heads/sb/t_x-add-login",
@@ -161,7 +195,6 @@ ALLOWED = [
 ]
 ALLOWED_MORE = [
     "git push origin HEAD:sb/t_x-add-login",
-    "git -C . push origin HEAD:refs/heads/sb/t_x-a",
     "git status && git push origin HEAD:refs/heads/sb/t_x-a",
     "git -c user.name=x commit -m 'fix the gh call'",
     "gh pr checks",
@@ -172,6 +205,19 @@ ALLOWED_MORE = [
     "gh repo view",
     "gh api -X GET repos/o/r/pulls",
     "gh api repos/o/r/issues/5/comments -f body=hi",
+    # fix round 1
+    "git push -u origin sb/t_x-add-login",
+    "git tag v1-local",
+    "git config --get user.name",
+    "git config --list",
+    "git fetch origin",
+    "gh -R o/r pr view 1",
+    "git commit -m " + MSG,
+    "git add -A && git commit -m " + MSG,
+    "gh pr create --draft --title 'Plan: x' --body " + MSG,
+    "gh pr comment 5 --body " + MSG,
+    "gh issue comment 3 -b " + MSG,
+    "python3 tools/pushd_report.py",
     "rg git src",
     "ls -la",
     "git log --oneline",
@@ -244,6 +290,70 @@ def test_a_non_secret_finding_is_noted_not_blocking(w):
         if e["kind"] == "pair.scan_note"
     ]
     assert notes and any("src/links.py" in f for f in notes[-1]["findings"]), notes
+
+
+# --- fix round 1: the scan refuses what the guard cannot see -------------------
+
+
+def test_a_tag_named_like_the_task_branch_refuses_the_push(w):  # finding 1
+    git("tag", "sb/t_x-a", cwd=w.author_wt)  # as an earlier call could
+    try:
+        r = w.can_use_tool(w.author, "Bash", {"command": "git push -u origin sb/t_x-a"})
+        assert r.behavior == "deny" and "refs/tags/sb/t_x-a" in r.message, r.message
+    finally:
+        git("tag", "-d", "sb/t_x-a", cwd=w.author_wt)
+    assert behavior(w, "git push -u origin sb/t_x-a") == "allow"
+
+
+def test_moving_the_default_branch_does_not_move_the_scan_base(w):  # finding 2
+    main = git("rev-parse", "refs/heads/main", cwd=w.repo_path)
+    head = git("rev-parse", "HEAD", cwd=w.author_wt)
+    commit_files(w.author_wt, {"config.py": SECRET}, "config", w.clock)
+    new = git("rev-parse", "HEAD", cwd=w.author_wt)
+    # what `git branch -f main HEAD` and `git fetch . HEAD:refs/remotes/origin/
+    # main` would do, done behind the guard's back
+    git("update-ref", "refs/heads/main", new, cwd=w.repo_path)
+    git("update-ref", "refs/remotes/origin/main", new, cwd=w.repo_path)
+    try:
+        r = w.can_use_tool(w.author, "Bash", {"command": ALLOWED[0]})
+        assert r.behavior == "deny" and "config.py:1" in r.message, r.message
+    finally:
+        git("update-ref", "refs/heads/main", main, cwd=w.repo_path)
+        git("update-ref", "-d", "refs/remotes/origin/main", cwd=w.repo_path)
+        git("reset", "-q", "--hard", head, cwd=w.author_wt)
+
+
+def test_no_target_ref_refuses_the_push(w):  # finding 2: no fallback
+    target = git("rev-parse", TARGET_REF, cwd=w.repo_path)
+    git("update-ref", "-d", TARGET_REF, cwd=w.repo_path)
+    try:
+        r = w.can_use_tool(w.author, "Bash", {"command": ALLOWED[0]})
+        assert r.behavior == "deny" and TARGET_REF in r.message, r.message
+    finally:
+        git("update-ref", TARGET_REF, target, cwd=w.repo_path)
+    assert behavior(w, ALLOWED[0]) == "allow"
+
+
+def test_a_second_repository_in_the_worktree_refuses_the_push(w):  # finding 3
+    nested = w.author_wt / "vendor" / "x"
+    nested.mkdir(parents=True)
+    git("init", "-q", cwd=nested)
+    try:
+        r = w.can_use_tool(w.author, "Bash", {"command": ALLOWED[0]})
+        assert r.behavior == "deny" and "vendor/x/.git" in r.message, r.message
+    finally:
+        shutil.rmtree(w.author_wt / "vendor")
+    assert behavior(w, ALLOWED[0]) == "allow"
+
+
+def test_gh_body_file_in_the_scratch_dir(w):  # finding 4
+    sid = "sess-author-body"
+    w.session_init(w.author, sid)
+    body = w.scratchpad(w.author, sid) / "pr-body.md"
+    ok = f"gh pr create --draft --title x --body-file {body}"
+    assert behavior(w, ok) == "allow"
+    shared = f"gh pr create --body-file /tmp/claude-{os.getuid()}/pr-body.md"
+    assert behavior(w, shared) == "deny"
 
 
 def test_edit_outside_is_denied_never_asked(w):

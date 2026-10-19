@@ -170,14 +170,23 @@ Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
   `eval`, `$(...)`, `xargs`, `find -exec`, an interpreter given code that names them).
 - **The scan before every push.** An allowed push is handed to the permission callback
   (the PreToolUse hook answers `ask` for it), which calls `RunManager.pair_push_scan`:
-  `exfil_scan.scan_candidate` over merge-base(`origin/<default>`, head)..head for HEAD
-  and the task's own branches. A secret-class finding, or a range it could not read,
-  denies the push and names `<file>:<line>`; other findings are recorded quietly as
-  `pair.scan_note`.
+  `exfil_scan.scan_candidate` over merge-base(base, head)..head for HEAD and the task's
+  own branches. The base is Core's own `refs/switchboard/target/<default>`
+  (`gitops.fetch_target`); without it the push is denied. A secret-class finding, or a
+  range it could not read, denies the push and names `<file>:<line>`; other findings are
+  recorded quietly as `pair.scan_note`. The push is also denied while a ref outside
+  `refs/heads/` has a short name `sb/...` (a tag git push would take for the branch) or
+  the worktree holds a second repository.
+- **Where git runs.** A push runs only in the worktree: no `cd` out of it, no `env -C`,
+  no `-C`/`--git-dir`/`--work-tree`. `git init`, `clone`, `submodule add`, `config`
+  writes, tags named `sb/...`, `fetch` into a named ref and anything naming
+  `refs/switchboard/` are denied. Claude's own message form,
+  `"$(cat <<'EOF' ... EOF)"`, is read as one message word and accepted only as the
+  value of `git commit -m` or a gh `--body`/`--title`.
 - **`gh`** is an allowlist: `pr create|edit|ready` (own branch and own PR only),
   `pr view|checks|comment|diff|list`, `issue view|list|comment`, `run view|list`,
   `repo view`, `api` GET, and `api -X POST repos/<slug>/issues/<n>/comments`. `-R` must
-  name the task's repo; a `--body-file` must be inside the worktree.
+  name the task's repo; a `--body-file` must be inside the worktree or a scratch dir.
 - **Never asked.** A Pair agent's call that would have asked the operator is denied: an
   edit or read outside the worktree and the run's scratch dirs, `AskUserQuestion`, and
   a Bash command that would run outside the sandbox.

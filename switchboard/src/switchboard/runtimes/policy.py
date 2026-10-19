@@ -1,3 +1,4 @@
+import dataclasses  # Pair Task 7 fix round 1
 import os
 import re
 import shlex
@@ -689,7 +690,9 @@ def decide(
         if tool_name == "Bash" and isinstance(tool_input, dict):
             from switchboard.runtimes import pair_guard
 
-            guard = pair_guard.check_command(tool_input.get("command"), pair)
+            # fix round 1: the guard sees every scratch dir (gh --body-file)
+            ctx = dataclasses.replace(pair, scratch=scratch)
+            guard = pair_guard.check_command(tool_input.get("command"), ctx)
             if guard.verdict == "deny":
                 return Decision("deny", guard.reason)
     # end Pair Task 7
