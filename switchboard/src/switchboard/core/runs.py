@@ -481,6 +481,9 @@ class RunManager:
         # Telegram channel's `post_recorded`; None: recorded only). The stall
         # policy itself is installed as `stall_handler` by app.build.
         self._stalling: set[str] = set()
+        # Pair Task 14: (task, step) pairs whose automatic crash retry is in
+        # flight; a crash inside it is the second, never another retry.
+        self._crash_retrying: set[tuple[str, str | None]] = set()
         self.notify_operator: Callable[[str], None] | None = None
         # end M4R Task 9
         # M4R Task 12: how long a run that reached a cap gets to end its
@@ -2412,16 +2415,21 @@ class RunManager:
     async def _crash_retry(self, run: Run, detail: str) -> bool:
         """The first crash of a (task, step): resumed when the run has a
         session, else restarted as a new run (a step's own launch, or
-        `start_task` for a manual run); event `crash.first` (Unread). True:
-        handled. False: a second crash (event `crash.second`, an interrupt),
-        a helper child, or a restart that could not happen: the caller asks
-        the failure question as before."""
+        `start_task` for a manual run); event `crash.first` (Unread),
+        recorded once the retry went through. True: handled. False: a second
+        crash (event `crash.second`, an interrupt), a crash during the retry
+        itself, an idle run (its turn had ended: nothing to continue), a
+        helper child, or a refused restart: the caller asks the failure
+        question as before."""
         from switchboard.helpers import start as helper_start
 
+        if run.status == "idle":  # fix round 1: the existing path decides
+            return False
         if helper_start.child_row(self.core, run.id) is not None:
             return False
         detail = (detail or "crash")[:500]
-        if self._crashed_before(run):
+        key = (run.task_id, run.step_id)
+        if key in self._crash_retrying or self._crashed_before(run):
             self.core.record_event(
                 "task",
                 run.task_id,
@@ -2432,41 +2440,64 @@ class RunManager:
             )
             self._gate("crash.second", f"crash.second:{run.id}", run.task_id)
             return False
-        mode = "resume" if run.session_id else "restart"
-        self.core.record_event(
-            "task",
-            run.task_id,
-            "crash.first",
-            run_id=run.id,
-            step_id=run.step_id,
-            detail=detail,
-            mode=mode,
-        )
-        self._gate("crash.first", f"crash.first:{run.id}", run.task_id)
-        await self.runtimes[run.runtime].close(run.id)
-        if run.session_id:
-            await self._resume(
-                run,
-                self.CRASH_RESUME_PROMPT.format(detail=detail),
-                failure_prefix="automatic retry failed: ",
-            )
-            return True
-        if run.step_id is not None:
-            guard = self.workflow_guard
-            return guard is not None and guard.restart_crashed(run, detail)
-        self.core.set_run_status(run.id, "stopped", reason="crash_restart")
+        # Fix round 1: a question the run was waiting on dies with its
+        # session, as in `failed()`: cancelled with its waiter, so the
+        # resumed run can ask again and the operator sees no stale card.
+        if (pending := self.core.pending_question_for(run.id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        self._crash_retrying.add(key)
         try:
-            await self.start_task(run.task_id, runtime=run.runtime)
-        except Exception as exc:
-            log.exception("restarting the task of run %s failed", run.id)
-            self.core.set_run_status(run.id, "failed", error_kind="crash")
-            raise_body = {
-                "error_kind": "crash",
-                "detail": f"the restart failed: {exc}"[:2000],
-                "actions": ["retry", "requeue", "stop"],
-            }
-            q = self.core.raise_question(run.id, "failure", raise_body)
-            await self._notify("question", {"question_id": q.id})
+            await self.runtimes[run.runtime].close(run.id)
+            if run.session_id:
+                mode = "resume"
+                await self._resume(
+                    run,
+                    self.CRASH_RESUME_PROMPT.format(detail=detail),
+                    failure_prefix="automatic retry failed: ",
+                )
+                ok = self.core.get_run(run.id).status == "running"
+            elif run.step_id is not None:
+                mode = "restart"
+                guard = self.workflow_guard
+                ok = guard is not None and guard.restart_crashed(run, detail)
+                if not ok:
+                    return False
+            else:
+                mode = "restart"
+                self.core.set_run_status(run.id, "stopped", reason="crash_restart")
+                try:
+                    new = await self.start_task(run.task_id, runtime=run.runtime)
+                except Exception as exc:
+                    log.exception("restarting the task of run %s failed", run.id)
+                    self.core.set_run_status(run.id, "failed", error_kind="crash")
+                    q = self.core.raise_question(
+                        run.id,
+                        "failure",
+                        {
+                            "error_kind": "crash",
+                            "detail": f"the restart failed: {exc}"[:2000],
+                            "actions": ["retry", "requeue", "stop"],
+                        },
+                    )
+                    await self._notify("question", {"question_id": q.id})
+                    return True
+                ok = new is None or new.status == "running"  # None: queued
+        finally:
+            self._crash_retrying.discard(key)
+        if ok:  # a crash during the retry asked already (crash.second)
+            self.core.record_event(
+                "task",
+                run.task_id,
+                "crash.first",
+                run_id=run.id,
+                step_id=run.step_id,
+                detail=detail,
+                mode=mode,
+            )
+            self._gate("crash.first", f"crash.first:{run.id}", run.task_id)
         return True
 
     # end Pair Task 14

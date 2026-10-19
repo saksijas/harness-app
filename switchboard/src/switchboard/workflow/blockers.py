@@ -21,11 +21,16 @@ from typing import Any
 
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
+from switchboard.workflow import questions
 
 # Pair Task 14
 
 STUCK_TEXT = "Stuck on the same issue after {n} rounds: {sentence}"
-STUCK_ACTIONS = ("publish_draft", "manual", "cancel")
+STUCK_ACTIONS = questions.STUCK_ACTIONS  # fix round 1: lives with the others
+# Fix round 1 (ruling): a validation packet's summary is the same sentence for
+# any failure of a check, so it is keyed by its evidence (the failing tests
+# and first error lines) and stops only after this many cycles in a row.
+VALIDATION_STREAK = 3
 STUCK_EVENT = "deliver.stuck_repeat"
 MAX_SENTENCE = 300
 
@@ -34,6 +39,10 @@ _DIGITS = re.compile(r"^\d+$")
 # A git SHA, short or full: hex only, with at least one digit (so plain words
 # such as "deadbeef" or "added" stay).
 _SHA = re.compile(r"^(?=[0-9a-f]*\d)[0-9a-f]{7,64}$")
+# Fix round 1: durations ("0.03s", "(1.2ms)") and memory addresses
+# ("0x7f3a...") change between runs of the same failing check.
+_DURATION = re.compile(r"^\(?\d+(\.\d+)?(ms|s)\)?[.,;:]?$")
+_ADDR = re.compile(r"^0x[0-9a-f]+[>,.:;)]*$")
 
 
 def normalise(text: str) -> str:
@@ -42,7 +51,15 @@ def normalise(text: str) -> str:
     (counts, line numbers) and SHAs. Tokens are split on whitespace, so a
     token with punctuation ("1:", "L42") stays."""
     tokens = _SPACE.split(text.casefold().strip())
-    kept = [t for t in tokens if t and not _DIGITS.match(t) and not _SHA.match(t)]
+    kept = [
+        t
+        for t in tokens
+        if t
+        and not _DIGITS.match(t)
+        and not _SHA.match(t)
+        and not _DURATION.match(t)
+        and not _ADDR.match(t)
+    ]
     return " ".join(kept)
 
 
@@ -56,6 +73,7 @@ class Seen:
     key: str
     first_cycle: int
     repeat: bool
+    rounds: int = 1  # fix round 1: cycles seen (in a row, for a streak key)
 
 
 def _in_tx(core: Core) -> None:
@@ -64,17 +82,26 @@ def _in_tx(core: Core) -> None:
 
 
 def record_tx(
-    core: Core, wf_id: str, cycle: int, items: list[tuple[str | None, str]]
+    core: Core,
+    wf_id: str,
+    cycle: int,
+    items: list[tuple[str | None, str]],
+    *,
+    streak: bool = False,
 ) -> list[Seen]:
     """Inside core.tx(): record each (packet ref, text) of `cycle`. `repeat`
     is True when the key was first seen in an earlier cycle; the same key
-    twice in one cycle (a decision, then the builder's blocker) is not."""
+    twice in one cycle (a decision, then the builder's blocker) is not.
+
+    `streak` (validation packets, fix round 1): the key counts cycles in a
+    row: a gap resets it (`first_cycle` moves to this cycle, `seen` to 1),
+    and `repeat` is True only from VALIDATION_STREAK cycles in a row."""
     _in_tx(core)
     out: list[Seen] = []
     for ref, text in items:
         key = blocker_key(ref, text)
         row = core.conn.execute(
-            "SELECT first_cycle, last_cycle FROM blocker_keys"
+            "SELECT first_cycle, last_cycle, seen FROM blocker_keys"
             " WHERE workflow_id = ? AND key = ?",
             (wf_id, key),
         ).fetchone()
@@ -84,17 +111,25 @@ def record_tx(
                 " first_cycle, last_cycle, seen) VALUES (?,?,?,?,?,?,1)",
                 (wf_id, key, ref, sentence(text), cycle, cycle),
             )
-            out.append(Seen(key, cycle, False))
+            out.append(Seen(key, cycle, False, 1))
             continue
-        first = int(row["first_cycle"])
-        last = int(row["last_cycle"])
+        first, last, seen = (
+            int(row["first_cycle"]),
+            int(row["last_cycle"]),
+            int(row["seen"]),
+        )
         if cycle > last:
+            if streak and cycle != last + 1:
+                first, seen = cycle, 1
+            else:
+                seen += 1
             core.conn.execute(
-                "UPDATE blocker_keys SET last_cycle = ?, seen = seen + 1"
+                "UPDATE blocker_keys SET first_cycle = ?, last_cycle = ?, seen = ?"
                 " WHERE workflow_id = ? AND key = ?",
-                (cycle, wf_id, key),
+                (first, cycle, seen, wf_id, key),
             )
-        out.append(Seen(key, first, first < cycle))
+        repeat = seen >= VALIDATION_STREAK if streak else first < cycle
+        out.append(Seen(key, first, repeat, seen))
     return out
 
 
@@ -256,6 +291,12 @@ def first_repeat(seen: list[Seen]) -> int | None:
 
 def packet_text(p: dict) -> str:
     return str(p.get("summary_plain") or p.get("evidence") or "")
+
+
+def validation_text(p: dict) -> str:
+    """A validation packet's key text: its evidence (the failing check's
+    exit line and output tail), not its fixed summary (fix round 1)."""
+    return str(p.get("evidence") or p.get("summary_plain") or "")
 
 
 def decision_text(body: dict[str, Any]) -> str:

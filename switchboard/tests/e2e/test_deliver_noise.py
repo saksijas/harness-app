@@ -22,6 +22,14 @@ Ways it can fail, written before the code:
    second crash;
 9. a run with no session is "resumed" (there is nothing to resume), or a
    daemon restart before the session started asks instead of restarting.
+Fix round 1:
+10. a crash while a decision is pending resumes a run whose old question
+    still blocks it (every later question refused) and stays on the card;
+11. one failing validation check stops the delivery at its first repeat
+    (its summary is the same for any failure), or a different failure, or
+    the same failure twice, stops it; or the same failure three cycles in a
+    row does not;
+12. the stuck question's Manual or Cancel answers do not end the delivery.
 
 Each test owns one world of `artifacts/deliver_noise.e2e.json`."""
 
@@ -490,3 +498,174 @@ def test_restart_before_session_restarts_the_run(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "boot_restart")
     finally:
         w.stop()
+
+
+# --- fix round 1 ----------------------------------------------------------------
+
+
+def test_crash_while_a_decision_is_pending_resumes_and_asks_again(
+    tmp_path, monkeypatch
+):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        _, r = to_build(w, a, seen)
+        old_task, old_q = _ask(w, r["id"])
+        fail_run(w, r["id"], "crash", "ClosedResourceError()")
+        assert w.call(w.core.get_question, old_q).status == "cancelled"
+        w.wait(lambda: w.call(old_task.done), "the old request ended")
+        assert w.call(w.core.get_run, r["id"]).status == "running"
+        assert pending_for(w, r["id"]) is None and w.question() is None
+        new_task, new_q = _ask(w, r["id"])  # the resumed run asks again
+        assert new_q != old_q
+        w.answer(new_q, {"answers": {DECISION: "409"}}, via="core")
+        assert task_result(w, new_task, "the answer") == {"answers": {DECISION: "409"}}
+        w.record(
+            "1 crash with a decision pending -> cancelled; resumed run asks again",
+            old=w.call(w.core.get_question, old_q).status,
+            new=w.call(w.core.get_question, new_q).status,
+            crashes=crash_events(w, w.workflow()["task_id"]),
+        )
+        write_world_artifact(w, ARTIFACT, "crash_with_question")
+    finally:
+        w.stop()
+
+
+def _failing_test(name: str) -> dict[str, str]:
+    return {f"tests/test_{name}.py": f"def test_{name}():\n    assert 1 == 2\n"}
+
+
+class ChecksLoop:
+    """Builds whose required check fails: each correction build commits
+    `files` (a failing test, or the fix) and answers the validation packets."""
+
+    def __init__(self, w: World) -> None:
+        self.w, self.a, self.seen, self.n = w, Agents(w), set(), 0
+
+    def first(self, files: dict[str, str]) -> None:
+        _, brun = to_build(self.w, self.a, self.seen)
+        self.a.build(brun, files={**CHANGE, **files}, message="queue: first")
+        self.a.finish(brun)
+
+    def correction(self, files: dict[str, str]) -> None:
+        cstep, crun = open_run(self.w, "build", self.seen)
+        assert cstep["purpose"] == "correction"
+        cs = cstep["input"]["correction_set"]
+        assert cs["source"] == "validation"
+        self.n += 1
+        self.a.build(
+            crun,
+            files={**files, "core/queue.py": QUEUE_PY + f"N = {self.n}\n"},
+            message=f"queue: check fix {self.n}",
+            addressed=[
+                {"packet_id": p["ref"], "status": "fixed", "note": "tried"}
+                for p in cs["packets"]
+            ],
+        )
+        self.a.finish(crun)
+
+
+def _streak_rows(w: World) -> list[list]:
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT packet_ref, first_cycle, last_cycle, seen FROM blocker_keys"
+            " ORDER BY rowid"
+        ).fetchall()
+    )
+    return [list(r) for r in rows]
+
+
+def test_the_same_failing_check_three_cycles_in_a_row_stops(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        loop = ChecksLoop(w)
+        loop.first(_failing_test("cap"))  # cycle 1
+        loop.correction(_failing_test("cap"))  # cycle 2: the same failure
+        w.settle()
+        assert w.question() is None  # two in a row: still cycling
+        loop.correction(_failing_test("cap"))  # cycle 3
+        q = w.wait(w.question, "the stuck question")
+        facts = stuck_facts(w, q)
+        assert facts["error_kind"] == "stuck_repeat" and facts["rounds"] == 3
+        assert facts["text"] == (
+            "Stuck on the same issue after 3 rounds: The required check unit failed."
+        )
+        assert facts["interrupts"] == ["deliver.stuck_repeat"]
+        assert _streak_rows(w) == [["c1", 1, 3, 3]]
+        w.record("1 the same failing test 3 cycles in a row -> stuck", stuck=facts)
+        write_world_artifact(w, ARTIFACT, "checks_streak")
+    finally:
+        w.stop()
+
+
+def test_a_different_failing_check_keeps_cycling(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        loop = ChecksLoop(w)
+        cap_ok = {"tests/test_cap.py": "def test_cap():\n    assert 1 == 1\n"}
+        other_ok = {"tests/test_other.py": "def test_other():\n    assert 1 == 1\n"}
+        loop.first(_failing_test("cap"))  # cycle 1: test_cap fails
+        loop.correction({**cap_ok, **_failing_test("other")})  # 2: test_other
+        loop.correction({**other_ok, **_failing_test("cap")})  # 3: test_cap (reset)
+        w.settle()
+        assert w.question() is None
+        assert w.workflow()["cycles_used"] == 3
+        rows = _streak_rows(w)
+        assert [r[3] for r in rows] == [1, 1, 1], rows  # no streak
+        w.record("1 cap, other, cap: a different failure resets", keys=rows)
+        write_world_artifact(w, ARTIFACT, "checks_reset")
+    finally:
+        w.stop()
+
+
+def test_the_same_failing_check_twice_keeps_cycling(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        loop = ChecksLoop(w)
+        loop.first(_failing_test("cap"))  # cycle 1
+        loop.correction(_failing_test("cap"))  # cycle 2: the same failure
+        w.settle()
+        assert w.question() is None
+        fixed = {"tests/test_cap.py": "def test_cap():\n    assert 1 == 1\n"}
+        loop.correction(fixed)  # the check passes: on to review
+        open_run(w, "review", loop.seen)
+        assert _streak_rows(w) == [["c1", 1, 2, 2]]
+        w.record("1 the same failure twice -> fixed -> review", keys=_streak_rows(w))
+        write_world_artifact(w, ARTIFACT, "checks_twice")
+    finally:
+        w.stop()
+
+
+def _to_stuck(w: World) -> dict:
+    loop = Loop(w)
+    loop.first_build()
+    assert review_corrections(loop, [P5]) is None
+    q = review_corrections(loop, [P5])
+    assert q is not None and q["body"]["error_kind"] == "stuck_repeat"
+    return q
+
+
+def test_stuck_question_manual_and_cancel(tmp_path, monkeypatch):
+    out = {}
+    for action, status in (("manual", "manual"), ("cancel", "cancelled")):
+        (tmp_path / action).mkdir()
+        w = World(tmp_path / action, monkeypatch)
+        w.start()
+        try:
+            q = _to_stuck(w)
+            r = w.answer(q["id"], {"action": action})
+            assert r.status_code == 200, r.text
+            w.wait(lambda w=w, s=status: w.workflow()["status"] == s, status)
+            w.settle()
+            assert w.prs() == [] and w.step("build", "running") is None
+            task = w.api("GET", f"/api/tasks/{w.workflow()['task_id']}").json()
+            out[action] = [w.workflow()["status"], task["status"]]
+        finally:
+            w.stop()
+    assert out == {"manual": ["manual", "draft"], "cancel": ["cancelled", "cancelled"]}
+    w.record("1 stuck -> manual / cancel", outcomes=out)
+    write_world_artifact(w, ARTIFACT, "stuck_answers")

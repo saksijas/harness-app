@@ -270,11 +270,17 @@ def return_to_builder_tx(
     # Pair Task 14: a packet seen in an earlier cycle stops the loop with one
     # `stuck_repeat` question (spec §6.4 fix 1; F4: any repeat), before the
     # cap: so the cap's one_more_cycle is offered only when packets differ.
+    # Fix round 1 (ruling): validation packets by their evidence, stopping
+    # after VALIDATION_STREAK cycles in a row; every other packet at its
+    # first repeat in a later cycle.
+    is_validation = source == "validation"
+    key_text = blockers.validation_text if is_validation else blockers.packet_text
     seen = blockers.record_tx(
         core,
         wf.id,
         wf.cycles_used + 1,
-        [(p.get("id"), blockers.packet_text(p)) for p in packets],
+        [(p.get("id"), key_text(p)) for p in packets],
+        streak=is_validation,
     )
     if (i := blockers.first_repeat(seen)) is not None:
         if still_open:

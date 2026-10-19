@@ -53,6 +53,79 @@
         }
       }
     ],
+    "checks_reset": [
+      {
+        "keys": [
+          [
+            "c1",
+            1,
+            1,
+            1
+          ],
+          [
+            "c1",
+            2,
+            2,
+            1
+          ],
+          [
+            "c1",
+            3,
+            3,
+            1
+          ]
+        ],
+        "step": "1 cap, other, cap: a different failure resets"
+      }
+    ],
+    "checks_streak": [
+      {
+        "step": "1 the same failing test 3 cycles in a row -> stuck",
+        "stuck": {
+          "actions": [
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "cycles": [
+            2,
+            5
+          ],
+          "detail": "Stuck on the same issue after 3 rounds: The required check unit failed.",
+          "error_kind": "stuck_repeat",
+          "events": 1,
+          "interrupts": [
+            "deliver.stuck_repeat"
+          ],
+          "kind": "failure",
+          "open_build": false,
+          "packets": [
+            {
+              "file": null,
+              "id": "va1/c1",
+              "line_start": null,
+              "severity": "Critical",
+              "summary_plain": "The required check unit failed."
+            }
+          ],
+          "rounds": 3,
+          "text": "Stuck on the same issue after 3 rounds: The required check unit failed."
+        }
+      }
+    ],
+    "checks_twice": [
+      {
+        "keys": [
+          [
+            "c1",
+            1,
+            2,
+            2
+          ]
+        ],
+        "step": "1 the same failure twice -> fixed -> review"
+      }
+    ],
     "crash_restart": [
       {
         "crashes": [
@@ -98,6 +171,16 @@
           "kind": "failure"
         },
         "step": "1 crash -> resumed quietly; crash again -> the failure question"
+      }
+    ],
+    "crash_with_question": [
+      {
+        "crashes": [
+          "crash.first"
+        ],
+        "new": "answered",
+        "old": "cancelled",
+        "step": "1 crash with a decision pending -> cancelled; resumed run asks again"
       }
     ],
     "decision_repeat": [
@@ -243,6 +326,21 @@
       {
         "drafts": 1,
         "step": "2 publish_draft -> one draft PR"
+      }
+    ],
+    "stuck_answers": [
+      {
+        "outcomes": {
+          "cancel": [
+            "cancelled",
+            "cancelled"
+          ],
+          "manual": [
+            "manual",
+            "draft"
+          ]
+        },
+        "step": "1 stuck -> manual / cancel"
       }
     ]
   }

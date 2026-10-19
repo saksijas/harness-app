@@ -32,6 +32,10 @@ HOOK_CONFIG_ACTIONS = ("restore_hooks", "allow", "manual", "cancel")
 # `engine._check_entry` checks it); `publish_draft` only with a candidate.
 BUDGET_ACTIONS = ("extend_budget", "publish_draft", "manual", "cancel")
 # end M4R Task 12
+# Pair Task 14: the repeated-blocker question (no one_more_cycle: it would
+# only ask the same thing again); publish_draft only with a candidate.
+STUCK_ACTIONS = ("publish_draft", "manual", "cancel")
+# end Pair Task 14
 MAX_FEEDBACK = 8000
 MAX_NOTE = 2000
 # Actions that carry no transition of their own in `body["plan"]`: the engine
