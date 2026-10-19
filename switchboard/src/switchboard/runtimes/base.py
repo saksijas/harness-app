@@ -110,6 +110,11 @@ class RunSpec:
     pair: PairContext | None = None
     scratch_dirs: tuple[Path, ...] = ()
     # end Pair Task 1
+    # Pair Task 7: `pair` turns on the guards in policy.decide (runtimes/
+    # pair_guard); `scratch_dirs` add to the dirs every Claude run may use
+    # unasked (core/workspace_env.scratch_dirs, computed by the runtime with
+    # the live session id).
+    # end Pair Task 7
 
 
 # M4S Task 11
@@ -189,6 +194,8 @@ class RuntimeCallbacks(Protocol):
         raise NotImplementedError
 
     async def pair_push_scan(self, run_id: str) -> str | None:
+        # Pair Task 7: the scan before an allowed push (RunManager); the deny
+        # reason, or None to allow. The Claude runtime denies if it raises.
         raise NotImplementedError
 
     # end Pair Task 1

@@ -199,6 +199,60 @@ them up by seed key (`pair_personas`).
   and so is a network request.
 <!-- end Pair Task 8 -->
 
+<!-- Pair Task 7 -->
+**The author's guards** (`runtimes/pair_guard.py`, applied by `policy.decide` when the
+run has a `PairContext`). Every Bash line the author runs is split into its parts with
+Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
+
+- **`git push`** is allowed only to the literal remote `origin`, with every destination
+  under `refs/heads/sb/<task-id>-` and every source `HEAD` or one of the task's own
+  branches. Force (`-f`, `--force*`, `+refspec`), deletes (`--delete`, `-d`, `:dst`),
+  `--mirror`, `--all`, `--tags`, `--follow-tags`, `--prune`, `--repo`, `--receive-pack`
+  and any option outside a short allowlist are denied. So are `git -c` and
+  `--config-env` before `push`, `-C`/`--git-dir`/`--work-tree` outside the worktree, a
+  `GIT_*`/`GH_*` variable set on the line, a git subcommand Switchboard does not know
+  (an alias could push), and git or gh hidden in a line it cannot read (`sh -c`,
+  `eval`, `$(...)`, `xargs`, `find -exec`, an interpreter given code that names them).
+- **The scan before every push.** An allowed push is handed to the permission callback
+  (the PreToolUse hook answers `ask` for it), which calls `RunManager.pair_push_scan`:
+  `exfil_scan.scan_candidate` over merge-base(base, head)..head for HEAD and the task's
+  own branches. The base is fetched fresh before every scan (`gitops.fetch_target` with
+  Core's credentials: the remote's SHA, never a ref the sandbox could have written); if
+  that fetch fails the push is denied ("couldn't refresh the base; try again"). A secret-class finding, or a
+  range it could not read, denies the push and names `<file>:<line>`; other findings are
+  recorded quietly as `pair.scan_note`. The push is also denied while a ref outside
+  `refs/heads/` has a short name `sb/...` (a tag git push would take for the branch).
+- **Where git runs.** A push runs only at the worktree root: no `cd` anywhere first,
+  no `env -C`, no `-C`/`--git-dir`/`--work-tree`; and the run's env pins `GIT_DIR`,
+  `GIT_COMMON_DIR` and `GIT_WORK_TREE`, so git never discovers a repo from the cwd. `git init`, `clone`, `submodule add`, `config`
+  writes, tags named `sb/...`, `fetch` into a named ref and anything naming
+  `refs/switchboard/` are denied. Claude's own message form,
+  `"$(cat <<'EOF' ... EOF)"`, is read as one message word and accepted only as the
+  value of `git commit -m` or a gh `--body`/`--title`, and only when its body has none
+  of `"`, `` ` ``, `$` or `\` (parentheses and apostrophes are fine). macOS bash 3.2
+  can end the `$(...)` early at a `)` the body hides in quotes, behind a backslash or in
+  backticks, and that cannot be prevented; what keeps it safe is that the rest of the
+  body is still inside the outer double-quoted word, where without those four
+  characters nothing can end the word, expand or run. A body that needs them goes in a
+  file (`git commit -F <file>`, `--body-file <file>`). A Pair agent's Bash runs in
+  `/bin/zsh` (`CLAUDE_CODE_SHELL`) anyway, and a repo's `.claude/settings.json` `env`
+  may not set `CLAUDE_CODE_SHELL` or `CLAUDE_CODE_SHELL_PREFIX` (`agent_setup.UNSAFE_ENV`).
+- **`gh`** is an allowlist: `pr create|edit|ready` (own branch and own PR only),
+  `pr view|checks|comment|diff|list`, `issue view|list|comment`, `run view|list`,
+  `repo view`, `api` GET, and `api -X POST repos/<slug>/issues/<n>/comments`. `-R` must
+  name the task's repo; a `--body-file` must be inside the worktree or a scratch dir.
+- **Never asked.** A Pair agent's call that would have asked the operator is denied: an
+  edit or read outside the worktree and the run's scratch dirs, `AskUserQuestion`, and
+  a Bash command that would run outside the sandbox.
+
+**Scratch dirs** (all Claude runs, noise fix 4; `workspace_env.scratch_dirs`):
+`<worktree>/.switchboard` (with the run's TMPDIR), and the session's own
+`<config_dir>/projects/<encoded cwd>/<session>` (large tool results) and
+`/tmp/claude-<uid>/<encoded cwd>/<session>` (its scratchpad). Reads there, and a build
+run's edits, are allowed without a permission card. A symlink out, a hard link, a
+protected dir or a symlinked root is refused.
+<!-- end Pair Task 7 -->
+
 ---
 
 ## 4. Stack review
