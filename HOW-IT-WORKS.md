@@ -176,14 +176,16 @@ Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
   that fetch fails the push is denied ("couldn't refresh the base; try again"). A secret-class finding, or a
   range it could not read, denies the push and names `<file>:<line>`; other findings are
   recorded quietly as `pair.scan_note`. The push is also denied while a ref outside
-  `refs/heads/` has a short name `sb/...` (a tag git push would take for the branch) or
-  the worktree holds a second repository.
-- **Where git runs.** A push runs only in the worktree: no `cd` out of it, no `env -C`,
-  no `-C`/`--git-dir`/`--work-tree`. `git init`, `clone`, `submodule add`, `config`
+  `refs/heads/` has a short name `sb/...` (a tag git push would take for the branch).
+- **Where git runs.** A push runs only at the worktree root: no `cd` anywhere first,
+  no `env -C`, no `-C`/`--git-dir`/`--work-tree`; and the run's env pins `GIT_DIR`,
+  `GIT_COMMON_DIR` and `GIT_WORK_TREE`, so git never discovers a repo from the cwd. `git init`, `clone`, `submodule add`, `config`
   writes, tags named `sb/...`, `fetch` into a named ref and anything naming
   `refs/switchboard/` are denied. Claude's own message form,
   `"$(cat <<'EOF' ... EOF)"`, is read as one message word and accepted only as the
-  value of `git commit -m` or a gh `--body`/`--title`.
+  value of `git commit -m` or a gh `--body`/`--title`, and only when its parentheses
+  balance (macOS bash 3.2 ends the substitution at an unbalanced `)`). A Pair agent's
+  Bash runs in `/bin/zsh` (`CLAUDE_CODE_SHELL`) anyway.
 - **`gh`** is an allowlist: `pr create|edit|ready` (own branch and own PR only),
   `pr view|checks|comment|diff|list`, `issue view|list|comment`, `run view|list`,
   `repo view`, `api` GET, and `api -X POST repos/<slug>/issues/<n>/comments`. `-R` must

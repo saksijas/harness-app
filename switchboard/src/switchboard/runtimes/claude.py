@@ -174,6 +174,9 @@ def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
 
 
+PAIR_SHELL = "/bin/zsh"  # Pair Task 7 fix round 3
+
+
 # Pair Task 7 (noise fix 4)
 def _scratch(spec: RunSpec, session_id: str | None) -> tuple[Path, ...]:
     """The run's scratch dirs (core/workspace_env.scratch_dirs) plus any the
@@ -445,6 +448,13 @@ class ClaudeRuntime:
             )
             isolation["env"] = {**isolation["env"], **git_env}
         isolation["env"] = {**isolation["env"], **spec.env}  # P1 Task 1
+        # Pair Task 7 fix round 3: a Pair agent's Bash runs in zsh, never
+        # macOS /bin/bash 3.2, which misparses a here-document inside
+        # "$(...)" (runtimes/pair_guard._parens_balanced). The CLI honours
+        # CLAUDE_CODE_SHELL when it names an executable bash or zsh.
+        if spec.pair is not None and os.access(PAIR_SHELL, os.X_OK):
+            isolation["env"]["CLAUDE_CODE_SHELL"] = PAIR_SHELL
+        # end Pair Task 7
         # Persona (M3b): role text appended to Claude Code's own prompt,
         # effort, and operator plugins (each becomes --plugin-dir). Every new
         # session gets the claude_code preset: system_prompt=None makes the

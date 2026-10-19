@@ -116,6 +116,7 @@ def _heredoc_messages(command: str) -> tuple[str, int]:
         prefix, after = command[: m.start()], command[m.end() : m.end() + 1]
         ok = (
             m[2] not in m[3].split("\n")
+            and _parens_balanced(m[3])  # fix round 3: macOS bash 3.2
             and (not prefix or prefix[-1] in " \t")
             and after in ("", " ", "\t", ";", "&", "|", "\n")
         )
@@ -135,6 +136,23 @@ def _heredoc_messages(command: str) -> tuple[str, int]:
     return command, count
 
 
+def _parens_balanced(body: str) -> bool:
+    """Fix round 3: macOS /bin/bash 3.2 counts parentheses through a
+    here-document inside `"$(...)"`, so a body whose `)` count ever passes
+    its `(` count ends the substitution early and the rest of the body runs
+    as commands. Only bodies whose raw depth never goes below zero and ends
+    at zero are messages (`fix(x): don't` passes). Verified against the real
+    bash 3.2 by tests/e2e/test_pair_guards.py (a fuzz of balanced bodies
+    never breaks out; an unbalanced one does)."""
+    depth = 0
+    for ch in body:
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth < 0:
+            return False
+    return depth == 0
+
+
 def _git_sub_index(words: list[str]) -> int | None:
     """The index of a `git ...` part's subcommand word."""
     i = 1
@@ -143,25 +161,43 @@ def _git_sub_index(words: list[str]) -> int | None:
     return i if i < len(words) else None
 
 
-def _hole_ok(words: list[str], i: int) -> bool:
-    if i == 0:
-        return False
-    name, prev = _program(words[0]), words[i - 1]
+def _holes_placed(words: list[str]) -> int:
+    """How many HOLE words of one part sit where a message goes (fix round
+    3: options parsed as pairs, so `--body -b HOLE` makes HOLE the value of
+    `-b`'s neighbour, not of a message option): the value of `git commit
+    -m/--message`, or of `--body/-b/--title` in a gh message command."""
+    if not words:
+        return 0
+    name = _program(words[0])
     if name == "git":
         sub = _git_sub_index(words)
-        return (
-            sub is not None
-            and words[sub] == "commit"
-            and sub < i
-            and prev in ("-m", "--message")
+        if sub is None or words[sub] != "commit":
+            return 0
+        placed, k, rest = 0, 0, words[sub + 1 :]
+        while k < len(rest):
+            if rest[k] in ("-m", "--message") and k + 1 < len(rest):
+                placed += rest[k + 1] == HOLE
+                k += 2
+                continue
+            k += 1
+        return placed
+    if name == "gh":
+        args = words[1:]
+        while args and args[0] in ("-R", "--repo"):
+            args = args[2:]
+        if len(args) < 2 or (args[0], args[1]) not in _GH_MESSAGE:
+            return 0
+        key = (args[0], args[1])
+        parsed = _options(args[2:], {**_COMMON, **GH_ALLOWED[key]})
+        if isinstance(parsed, str):
+            return 0
+        _, opts = parsed
+        return sum(
+            1
+            for opt, value in opts
+            if value == HOLE and opt in ("--body", "-b", "--title", "-t")
         )
-    if name == "gh" and len(words) > 2:
-        return (words[1], words[2]) in _GH_MESSAGE and prev in (
-            "--body",
-            "-b",
-            "--title",
-        )
-    return False
+    return 0
 
 
 def check_command(command: str, ctx: PairContext) -> GuardResult:
@@ -178,10 +214,7 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
         placed = 0
         for seg in segments:
             run = unwrap(seg)
-            words = run[0] if run else []
-            placed += sum(
-                1 for i, w in enumerate(words) if w == HOLE and _hole_ok(words, i)
-            )
+            placed += _holes_placed(run[0] if run else [])
         if placed != sum(seg.count(HOLE) for seg in segments) or placed != holes:
             return _deny(
                 "a $(cat <<'EOF' ...) message may only be the value of git commit"
@@ -369,10 +402,13 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
         # Fix round 1 (finding 3): a push runs in the task's worktree only.
         if path_opts:
             return _deny("git -C / --git-dir / --work-tree before push is denied")
-        if cur is None or not _inside(cur, ".", ctx.cwd):
+        # fix round 3: exactly the worktree root, where git finds the
+        # worktree's own .git first (a subdirectory can hold a bare repo)
+        if cur is None or os.path.realpath(cur) != os.path.realpath(ctx.cwd):
             return _deny(
-                "git push runs only in the task's worktree (a cd before it"
-                " leaves it, or leads where the guard cannot follow)"
+                "git push runs only at the root of the task's worktree (a cd"
+                " before it leaves the root, or leads where the guard cannot"
+                " follow)"
             )
         if configs:
             return _deny(
@@ -757,6 +793,17 @@ def check_gh(args: list[str], ctx: PairContext) -> GuardResult:
                 "gh --body-file must be a file inside the task's worktree or"
                 " the run's scratch dir"
             )
+    # fix round 3: a comment's target is a number, or a URL of this repo
+    if key in (("pr", "comment"), ("issue", "comment")):
+        for p in pos:
+            m = re.fullmatch(
+                r"https://github\.com/([^/]+/[^/]+)/(?:pull|issues)/\d+/?", p
+            )
+            if not (p.lstrip("#").isdigit() or (m and _slug_ok(m[1], ctx))):
+                return _deny(
+                    f"gh {' '.join(key)}: the target must be a number or a URL"
+                    f" of {ctx.repo_slug}, not {p!r}"
+                )
     own = f"sb/{ctx.task_id}-"
     if key in _OWN_BRANCH:
         for name, value in opts:

@@ -3778,8 +3778,8 @@ def _pair_scan(
     (origin/<default>, <default>, or a rewritten
     refs/switchboard/target/<default>). A ref outside refs/heads/ that git
     push would take for a task branch (`refs/tags/sb/...`, `refs/sb/...`,
-    `refs/remotes/sb/...`) refuses, as does a second repository inside the
-    worktree (Bash keeps its cwd between calls, so a push could run there)."""
+    `refs/remotes/sb/...`) refuses. (Round 3: where a push runs is the
+    guard's and the git pin's, not a filesystem walk's.)"""
     from switchboard.workflow import exfil_scan, gitops
 
     gitops.refuse_shallow(repo)
@@ -3800,12 +3800,6 @@ def _pair_scan(
                 " push would take for the branch; delete it (git tag -d) first",
                 [],
             )
-    if nested := _nested_git(worktree):
-        return (
-            f"git push denied: {nested} is another repository inside the"
-            " worktree; remove it, and push from the worktree's root",
-            [],
-        )
     code, out, err = gitops._git_raw(
         repo,
         ["rev-parse", "--verify", "-q", "HEAD^{commit}"],
@@ -3850,25 +3844,6 @@ def _pair_scan(
             notes,
         )
     return None, notes
-
-
-NESTED_GIT_MAX_DIRS = 50_000
-
-
-def _nested_git(worktree: Path) -> str | None:
-    """The first `.git` below the worktree other than its own (`<wt>/.git`),
-    as a path relative to it; symlinks not followed. More directories than
-    NESTED_GIT_MAX_DIRS is an answer too (fail closed)."""
-    walk = os.walk(worktree, followlinks=False)
-    for seen, (root, dirs, files) in enumerate(walk, start=1):
-        if seen > NESTED_GIT_MAX_DIRS:
-            return f"(more than {NESTED_GIT_MAX_DIRS} directories: not checked)"
-        here = Path(root)
-        if ".git" in dirs or ".git" in files:
-            if here != worktree:
-                return str((here / ".git").relative_to(worktree))
-            dirs[:] = [d for d in dirs if d != ".git"]
-    return None
 
 
 # end Pair Task 7

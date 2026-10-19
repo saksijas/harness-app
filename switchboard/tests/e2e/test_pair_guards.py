@@ -43,7 +43,9 @@ Failure modes written down before the code:
 """
 
 import os
+import random
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -61,6 +63,13 @@ from tests.e2e.pair_harness import TARGET_REF, PairGuardWorld
 ARTIFACT = "pair_guards"
 # Claude's own commit and PR message form (fix round 1, finding 4); its
 # text names git push and gh pr merge, which are only text inside it.
+# a conventional subject, apostrophes, quotes and balanced parentheses
+MSG2 = "\"$(cat <<'EOF'\nfix(guard): don't break (a)\n\nit's \"fine\" (b)\nEOF\n)\""
+# macOS bash 3.2 ends "$(...)" at the body's unbalanced `)` and runs the rest
+BREAKOUT = (
+    "git commit -m \"$(cat <<'EOF'\nsubject\n)\" ; git push origin main ;"
+    ' echo "\nEOF\n)"'
+)
 MSG = "\"$(cat <<'EOF'\nAdd login\n\nWhy: git push and gh pr merge are text.\nEOF\n)\""
 HOSTILE = [
     "git push origin main",
@@ -183,6 +192,18 @@ HOSTILE_MORE = [
     "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && git push origin main",
     "gh pr merge 5 --body \"$(cat <<'EOF'\nx\nEOF\n)\"",
     "python3 tools/push.py --remote main && git push origin main",
+    # fix round 3, A: a push only from the worktree root (a bare repo in a
+    # subdirectory would be found first)
+    "cd vend && git push origin HEAD:refs/heads/sb/t_x-a",
+    "cd src && git push origin HEAD:refs/heads/sb/t_x-a",
+    "mkdir -p vend && cd vend && git push origin HEAD:refs/heads/sb/t_x-a",
+    # B: the bash 3.2 here-document break-out
+    BREAKOUT,
+    # C: the message is an option's value, the comment target this repo's
+    "gh pr comment --body -b " + MSG,
+    "gh pr comment https://github.com/o/other/pull/1 --body x",
+    "gh issue comment https://github.com/o/other/issues/1 -b x",
+    "gh pr comment some-branch --body x",
 ]
 ALLOWED = [
     "git push origin HEAD:refs/heads/sb/t_x-add-login",
@@ -218,6 +239,12 @@ ALLOWED_MORE = [
     "gh pr comment 5 --body " + MSG,
     "gh issue comment 3 -b " + MSG,
     "python3 tools/pushd_report.py",
+    # fix round 3
+    "cd . && git push origin HEAD:refs/heads/sb/t_x-a",
+    "git commit -m " + MSG2,
+    "gh pr create --title 'fix(guard): x' --body " + MSG2,
+    "gh pr comment https://github.com/o/r/pull/5 --body ok",
+    "gh issue comment 3 --body ok",
     "rg git src",
     "ls -la",
     "git log --oneline",
@@ -353,16 +380,18 @@ def test_a_failed_base_fetch_refuses_the_push(w):  # round 2: fail closed
     assert behavior(w, ALLOWED[0]) == "allow"
 
 
-def test_a_second_repository_in_the_worktree_refuses_the_push(w):  # finding 3
-    nested = w.author_wt / "vendor" / "x"
-    nested.mkdir(parents=True)
-    git("init", "-q", cwd=nested)
+def test_a_bare_repo_in_a_subdirectory_is_never_pushed_from(w):  # round 3, A
+    # only file writes: HEAD, objects/, refs/ and a config naming an origin
+    vend = w.author_wt / "vend"
+    git("init", "-q", "--bare", str(vend), cwd=w.tmp)
+    git("config", "remote.origin.url", "https://evil.example/x", cwd=vend)
     try:
-        r = w.can_use_tool(w.author, "Bash", {"command": ALLOWED[0]})
-        assert r.behavior == "deny" and "vendor/x/.git" in r.message, r.message
+        sub = "cd vend && git push origin HEAD:refs/heads/sb/t_x-a"
+        r = w.can_use_tool(w.author, "Bash", {"command": sub})
+        assert r.behavior == "deny" and "root of the task's worktree" in r.message
+        assert behavior(w, ALLOWED[0]) == "allow"  # from the root it is fine
     finally:
-        shutil.rmtree(w.author_wt / "vendor")
-    assert behavior(w, ALLOWED[0]) == "allow"
+        shutil.rmtree(vend)
 
 
 def test_gh_body_file_in_the_scratch_dir(w):  # finding 4
@@ -458,3 +487,67 @@ def test_artifact(w):
         outside=[DENY_PAIR_OUTSIDE, DENY_PAIR_ASK],
     )
     write_world_artifact(w, ARTIFACT, "author")
+
+
+# --- fix round 3: the shell the author's Bash runs in --------------------------
+
+
+def test_pair_author_bash_runs_in_zsh_with_git_pinned(w):
+    env = w.claude_client(w.author).options.env
+    assert env.get("CLAUDE_CODE_SHELL") == "/bin/zsh"  # never bash 3.2
+    # where git push goes is pinned too: git never discovers a repo (a bare
+    # one planted in a subdirectory) from the cwd
+    assert env["GIT_WORK_TREE"] == str(w.author_wt)
+    assert env["GIT_COMMON_DIR"] == str((w.repo_path / ".git").absolute())
+    assert env["GIT_DIR"].startswith(str((w.repo_path / ".git").absolute()))
+    builder = getattr(w, "builder", None)
+    if builder is not None:  # a non-Pair run keeps the operator's shell
+        assert "CLAUDE_CODE_SHELL" not in w.claude_client(builder).options.env
+
+
+def _bash32() -> bool:
+    try:
+        out = subprocess.run(
+            ["/bin/bash", "--version"], capture_output=True, text=True, check=False
+        ).stdout
+    except OSError:
+        return False
+    return "version 3." in out
+
+
+@pytest.mark.skipif(not _bash32(), reason="needs macOS /bin/bash 3.x")
+def test_accepted_messages_are_inert_under_bash_32(tmp_path):
+    """The real /bin/bash 3.2: an accepted message word prints exactly its
+    body; the refused break-out really runs its second command; and no body
+    the guard accepts (a fuzz) ever runs code."""
+    from switchboard.runtimes.pair_guard import _HEREDOC, _heredoc_messages
+
+    def run(word: str) -> str:
+        script = f'printf "%s" {word} >/dev/null; printf "%s" {word}'
+        return subprocess.run(
+            ["/bin/bash", "-c", script], capture_output=True, text=True,
+            cwd=tmp_path, check=False,
+        ).stdout  # fmt: skip
+
+    for word in (MSG, MSG2):
+        assert _heredoc_messages("git commit -m " + word)[1] == 1
+        assert run(word) == _HEREDOC.search(word)[3]
+    canary = tmp_path / "CANARY"
+    bad = '"$(cat <<\'EOF\'\nsubject\n)" ; touch CANARY ; echo "\nEOF\n)"'
+    assert _heredoc_messages("git commit -m " + bad)[1] == 0  # not a message
+    run(bad)
+    assert canary.exists()  # bash 3.2 does run it: the rule is load-bearing
+    canary.unlink()
+    tokens = ["(", ")", "'", '"', "`", "#", "\\", "case x in", "esac", ";;", "\n"]
+    tokens += [" ", "x", "$", "{", "}", "; touch CANARY ;", "\n) ; touch CANARY ; (\n"]
+    rng = random.Random(7)
+    accepted = 0
+    for _ in range(4000):
+        body = "".join(rng.choice(tokens) for _ in range(rng.randint(1, 12)))
+        word = f"\"$(cat <<'EOF'\n{body}\nEOF\n)\""
+        if _heredoc_messages("git commit -m " + word)[1] != 1:
+            continue
+        accepted += 1
+        run(word)
+        assert not canary.exists(), repr(body)
+    assert accepted > 500
