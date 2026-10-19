@@ -10,6 +10,10 @@ import { TaskDetail } from "./TaskDetail";
 // a column on a desktop (these tests) and a sheet on a phone (TaskPage.test.tsx).
 beforeEach(() => mockMatchMedia(true));
 
+// Pair Task 16: opening the page POSTs its ack; these tests count the page's
+// other POSTs (close, queue, start).
+const isClosePost = (c: { method: string; path: string }) => c.method === "POST" && !c.path.endsWith("/ack");
+
 /** Open a folded part of the page ("Event log", "Every step"). */
 async function unfold(name: string) {
   await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
@@ -35,13 +39,13 @@ test("runs, timeline and closing with confirmation", async () => {
   const toasted = vi.spyOn(toast, "success").mockReturnValue("t");
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(toasted.mock.calls[0]?.[0]).toMatch(/done/);
-  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  expect(calls.some((c) => isClosePost(c))).toBe(false);
   await act(async () => {
     vi.advanceTimersByTime(5100);
   });
   vi.useRealTimers();
   await waitFor(() =>
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "done" }),
+    expect(calls.find((c) => isClosePost(c))?.body).toEqual({ status: "done" }),
   );
 });
 
@@ -58,7 +62,7 @@ test("Undo on Done closes nothing", async () => {
     vi.advanceTimersByTime(6000);
   });
   vi.useRealTimers();
-  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  expect(calls.some((c) => isClosePost(c))).toBe(false);
 });
 
 /** The text a person sees without opening a Details disclosure (P2e Task 4: or
@@ -129,12 +133,12 @@ test("Cancel task asks first; keeping it closes nothing", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Cancel task" }));
   let dialog = await screen.findByRole("alertdialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
-  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  expect(calls.some((c) => isClosePost(c))).toBe(false);
   await userEvent.click(screen.getByRole("button", { name: "Cancel task" }));
   dialog = await screen.findByRole("alertdialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel task" }));
   await waitFor(() =>
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "cancelled" }),
+    expect(calls.find((c) => isClosePost(c))?.body).toEqual({ status: "cancelled" }),
   );
 });
 
@@ -337,7 +341,7 @@ async function openWithDoneApi(post: () => Response | Promise<Response> = () => 
   await screen.findByRole("list", { name: "Runs" });
   return { calls, view };
 }
-const posts = (calls: { method: string; body: unknown }[]) => calls.filter((c) => c.method === "POST");
+const posts = (calls: { method: string; path: string; body: unknown }[]) => calls.filter((c) => isClosePost(c));
 
 test("Done: neutral toast, a second tap sends nothing, Cancel and Queue are off while it waits", async () => {
   const { calls } = await openWithDoneApi();
@@ -466,4 +470,57 @@ test("a parent lists its helpers and a child says whose helper it is", async () 
   first.unmount();
   renderPage(<TaskDetail />, { path: "/tasks/t_9", route: "/tasks/:taskId" });
   expect(await screen.findByTestId("helper-of")).toHaveTextContent("Review helper of Fix the README");
+});
+
+// Pair Task 16: the shared card heads every Deliver and manual task page, and
+// opening the page acknowledges the task (its unread dot ends). Ways it can
+// fail: the card missing on one kind of task, or below the page's content;
+// no ack, or an ack whose card is never read again (the dot stays).
+test("puts the shared card at the top of every task page", async () => {
+  const cardOf = (title: string) => ({
+    task_id: "t_1", title, state: "working", dot: "working", preview: "Reading the queue",
+    preview_kind: "message", repo: "app", branch: "sb/t_1", age_seconds: 60,
+    primary: { label: "Open", action: "open", href: "/tasks/t_1", question_id: null, item_key: null },
+    menu: [], step: null, children: [], unread: false, settled_at: null,
+  });
+  for (const kind of ["deliver", "manual"] as const) {
+    const title = kind === "deliver" ? "Deliver the export" : "Fix the README";
+    mockApi({
+      "GET /api/tasks/t_1": () =>
+        json(kind === "deliver"
+          ? { ...task({ mode: "deliver", title, stage: DRAFT_STAGE }), runs: [], events: [], delivery: delivery() }
+          : { ...detail, delivery: null }),
+      "GET /api/tasks/t_1/card": () => json(cardOf(title)),
+      "GET /api/workflows/wf_1/candidates": () => json([]),
+      "POST /api/tasks/t_1/ack": () => json({ acknowledged_at: "2026-10-19T10:00:00+00:00" }),
+    });
+    const { unmount } = renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+    const article = await screen.findByRole("article", { name: new RegExp(title) });
+    expect(within(article).getByText("Reading the queue")).toBeInTheDocument();
+    const activity = screen.getByRole("region", { name: "Activity" });
+    expect(article.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+  }
+});
+
+test("opening the task page acknowledges it and its unread dot clears", async () => {
+  let unread = true;
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(detail),
+    "GET /api/tasks/t_1/card": () =>
+      json({
+        task_id: "t_1", title: "Fix the README", state: "working", dot: "working", preview: "",
+        preview_kind: "none", repo: "app", branch: null, age_seconds: 0,
+        primary: { label: "Open", action: "open", href: "/tasks/t_1", question_id: null, item_key: null },
+        menu: [], step: null, children: [], unread, settled_at: null,
+      }),
+    "POST /api/tasks/t_1/ack": () => {
+      unread = false;
+      return json({ acknowledged_at: "2026-10-19T10:00:00+00:00" });
+    },
+  });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("article", { name: /Fix the README/ });
+  await waitFor(() => expect(screen.queryByRole("img", { name: "Unread" })).toBeNull());
+  expect(calls.filter((c) => c.method === "POST" && c.path === "/api/tasks/t_1/ack")).toHaveLength(1);
 });

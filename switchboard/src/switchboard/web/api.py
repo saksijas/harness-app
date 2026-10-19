@@ -890,6 +890,11 @@ def api_router(
 
     router.include_router(home_router(core))
     # end P2e Task 5
+    # Pair Task 16: the shared task card (GET /api/tasks/{id}/card).
+    from switchboard.web.cards import cards_router
+
+    router.include_router(cards_router(core, lambda: manager.config))
+    # end Pair Task 16
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 

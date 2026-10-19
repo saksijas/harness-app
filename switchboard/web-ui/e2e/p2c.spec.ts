@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, test, type Page } from "@playwright/test";
+import { checkPage } from "./look"; // Pair Task 16: the helper moved there
 
 // Phase 2c browser checks: where the operator sees helper agents (the task
 // page's Helpers card, a helper's "Helper of" line, and an implement
@@ -34,20 +34,6 @@ async function seed(request: APIRequestContext): Promise<Record<string, Family>>
   mkdirSync("test-results", { recursive: true });
   writeFileSync(SEEDED, JSON.stringify(seeded));
   return seeded;
-}
-
-/** No sideways scroll, and no serious or critical axe violation. */
-async function checkPage(page: Page, name: string) {
-  const sideways = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-  expect(sideways, `${name}: page scrolls sideways`).toBe(false);
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-  expect(
-    bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`),
-    `${name}: axe`,
-  ).toEqual([]);
 }
 
 /** This project's proposal card on Home (the other project's is on the page too). */

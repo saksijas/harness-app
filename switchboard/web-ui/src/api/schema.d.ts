@@ -1464,6 +1464,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Card */
+        get: operations["task_card_api_tasks__task_id__card_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/close": {
         parameters: {
             query?: never;
@@ -2036,6 +2053,38 @@ export interface components {
             /** Used Percent */
             used_percent: number | null;
         };
+        /** CardActionOut */
+        CardActionOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "approve" | "answer" | "open" | "open_pr" | "start" | "open_task" | "snooze" | "clear" | "stop";
+            /** Href */
+            href?: string | null;
+            /** Item Key */
+            item_key?: string | null;
+            /** Label */
+            label: string;
+            /** Question Id */
+            question_id?: string | null;
+        };
+        /** CardChildOut */
+        CardChildOut: {
+            /** Age Seconds */
+            age_seconds: number;
+            /**
+             * Dot
+             * @enum {string}
+             */
+            dot: "attention" | "working" | "success" | "danger" | "neutral";
+            /** Preview */
+            preview: string;
+            /** Role */
+            role: string;
+            /** Task Id */
+            task_id: string;
+        };
         /** CardOut */
         CardOut: {
             /** Answered At */
@@ -2083,6 +2132,13 @@ export interface components {
             task_title: string;
             /** Tool */
             tool: string;
+        };
+        /** CardStepOut */
+        CardStepOut: {
+            /** Cycle */
+            cycle: number | null;
+            /** Label */
+            label: string;
         };
         /** ChatBody */
         ChatBody: {
@@ -4426,6 +4482,51 @@ export interface components {
             extend_percent: number;
             minutes: components["schemas"]["BudgetPartOut"];
             tokens: components["schemas"]["BudgetPartOut"];
+        };
+        /**
+         * TaskCardOut
+         * @description `CardOut` (below). Its schema name is TaskCardOut: approvals_api has a
+         *     CardOut of its own, and two models of one name rename both in the
+         *     OpenAPI document.
+         */
+        TaskCardOut: {
+            /** Age Seconds */
+            age_seconds: number;
+            /** Branch */
+            branch: string | null;
+            /** Children */
+            children: components["schemas"]["CardChildOut"][];
+            /**
+             * Dot
+             * @enum {string}
+             */
+            dot: "attention" | "working" | "success" | "danger" | "neutral";
+            /** Menu */
+            menu: components["schemas"]["CardActionOut"][];
+            /** Preview */
+            preview: string;
+            /**
+             * Preview Kind
+             * @enum {string}
+             */
+            preview_kind: "question" | "message" | "none";
+            primary: components["schemas"]["CardActionOut"];
+            /** Repo */
+            repo: string;
+            /** Settled At */
+            settled_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "needs_you" | "working" | "done" | "idle";
+            step: components["schemas"]["CardStepOut"] | null;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Unread */
+            unread: boolean;
         };
         /** TaskDetailOut */
         TaskDetailOut: {
@@ -7996,6 +8097,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AckOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_card_api_tasks__task_id__card_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCardOut"];
+                };
+            };
+            /** @description no task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

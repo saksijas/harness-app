@@ -82,7 +82,7 @@ test("task page: From Linear ENG-1; Retry refreshes the task", async () => {
   expect(linear).toHaveTextContent("From Linear ENG-1");
   await userEvent.click(within(linear).getByRole("button", { name: /^Retry/ }));
   await waitFor(() => expect(linear).toHaveTextContent("comment: plan approved · pending"));
-  expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/ack")) /* Pair Task 16: not the ack */).toHaveLength(1);
 });
 
 test("task page: no Linear block without a Linear link", async () => {

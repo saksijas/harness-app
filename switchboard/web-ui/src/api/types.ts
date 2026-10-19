@@ -153,3 +153,10 @@ export type Idea = Schemas["FindingOut"];
 export type LivePlan = Schemas["LivePlanOut"];
 export type DocsPr = Schemas["DocsPrOut"];
 // end Plan docs PR
+
+// Pair Task 16: the shared task card (sb/web/cards.py)
+export type Card = Schemas["TaskCardOut"];
+export type CardAction = Schemas["CardActionOut"];
+export type CardStep = Schemas["CardStepOut"];
+export type CardChild = Schemas["CardChildOut"];
+// end Pair Task 16
