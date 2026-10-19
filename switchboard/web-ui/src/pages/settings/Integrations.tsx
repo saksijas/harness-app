@@ -113,7 +113,10 @@ export function Integrations() {
       <section aria-labelledby="int-accounts-heading">
         <h2 id="int-accounts-heading">Accounts</h2>
         <p>
-          <Link to={data?.accounts_href ?? "/settings/accounts"}>Capacity and health of your agent accounts</Link>
+          {/* Pair Task 17 (review minor 9): a control, so a 44px tap target on touch */}
+          <Link className="tap-link" to={data?.accounts_href ?? "/settings/accounts"}>
+            Capacity and health of your agent accounts
+          </Link>
         </p>
       </section>
     </section>

@@ -426,6 +426,11 @@ test("home is a board of the world's tasks", async ({ page, request }, info) => 
     const capacity = page.getByRole("region", { name: "Capacity" });
     await expect(capacity).toContainText("claude-a");
     await expect(capacity).toContainText("54% left");
+    // R6 (fix round 1): the task waiting for an account says where to look, in its ⋯
+    const blocked = page.locator(`li[data-task="${ids.capacity_blocked}"] article`);
+    await blocked.getByRole("button", { name: /^More actions for/ }).click();
+    await expect(page.getByRole("menuitem", { name: "See accounts" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await checkPage(page, `home ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2e-t5-home-${scheme}-${project}.png`, fullPage: true });
     if (scheme === "light") {

@@ -181,10 +181,14 @@ class _Reads:
         task_ids: list[str],
         now: datetime,
         items: list[inbox.InboxItem] | None = None,  # Pair Task 17
+        unread: set[str] | None = None,  # Pair Task 17
+        children: dict[str, HelperOfOut] | None = None,  # Pair Task 17
     ) -> None:
         self.core = core
         self.now = now
-        self.children: dict[str, HelperOfOut] = helper_children(core)
+        self.children: dict[str, HelperOfOut] = (
+            children if children is not None else helper_children(core)
+        )  # Pair Task 17: or the board's
         kids = [c for c, of in self.children.items() if of.parent_id in task_ids]
         ids = list(dict.fromkeys([*task_ids, *kids]))
         marks = ",".join("?" for _ in ids)
@@ -193,7 +197,9 @@ class _Reads:
         ).fetchall()
         self.tasks: dict[str, Task] = {r["id"]: Task.from_row(r) for r in rows}
         self.reads = PreloadedReads(core, list(self.tasks))
-        self.unread = attention_store.unread_tasks(core)
+        self.unread = (
+            unread if unread is not None else attention_store.unread_tasks(core)
+        )  # Pair Task 17: or the board's
         self.open: dict[str, _Open] = {}
         # Pair Task 17: the board builds the Inbox once and passes it in
         if items is None:
@@ -394,6 +400,14 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             )
     if state == "working" and live is not None:
         menu.append(CardActionOut(label="Stop", action="stop", href=f"/runs/{live.id}"))
+    # Pair Task 17 (P2e R6): a task waiting for a free account says where to look
+    if reason == "capacity":
+        menu.append(
+            CardActionOut(
+                label="See accounts", action="open", href="/settings/accounts"
+            )
+        )
+    # end Pair Task 17
 
     times = [r.last_activity_at for r in runs] + [task.created_at]
     if opened is not None:
@@ -443,12 +457,16 @@ def cards_pass(
     task_ids: Iterable[str],
     now: datetime,
     items: list[inbox.InboxItem] | None = None,
+    *,
+    unread: set[str] | None = None,
+    children: dict[str, HelperOfOut] | None = None,
 ) -> CardsPass:
-    """`cards_for`'s pass; `items` is the Inbox when the caller built it."""
+    """`cards_for`'s pass; `items`, `unread` and `children` are the Inbox,
+    the unread tasks and the helper children when the caller read them."""
     wanted = list(dict.fromkeys(task_ids))
     if not wanted:
         return CardsPass([], {}, {})
-    rd = _Reads(core, wanted, now, items)
+    rd = _Reads(core, wanted, now, items, unread, children)
     built = {tid: _build(rd, t, now) for tid, t in rd.tasks.items()}
     # end Pair Task 17
     out: list[CardOut] = []

@@ -10,6 +10,7 @@ import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
 import { useSwipe } from "../lib/useSwipe";
+import { until } from "../lib/format"; // Pair Task 17
 import { useConfirm } from "./ConfirmDialog"; // P2c Task 7
 import { ErrorNotice, plainError } from "./Notice";
 import { ListSkeleton } from "./Skeleton";
@@ -72,18 +73,7 @@ export function snoozeChoices(now: Date = new Date()): Record<Choice, Date> {
   };
 }
 
-/** "8:00 PM", "tomorrow 8:00 AM" or "Sat 8:00 AM". */
-export function until(when: Date, now: Date = new Date()): string {
-  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const days = Math.round(
-    (new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime() -
-      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
-      86_400_000,
-  );
-  if (days <= 0) return time;
-  if (days === 1) return `tomorrow ${time}`;
-  return `${when.toLocaleDateString([], { weekday: "short" })} ${time}`;
-}
+// Pair Task 17: `until` moved to lib/format.ts (TaskCard and Tasks use it too)
 
 export type Note = { role: "status" | "alert"; text: string };
 

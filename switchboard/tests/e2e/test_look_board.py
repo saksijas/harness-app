@@ -243,6 +243,12 @@ def test_a_folded_childs_question_puts_its_parent_in_needs_you(tmp_path, monkeyp
         assert col_of(b, parent) == "needs_you"
         assert c["primary"]["label"] == "Answer" and c["primary"]["question_id"] == qid
         assert [k["dot"] for k in c["children"]] == ["attention"]
+        # the child's item is acted on from the parent: its question, its
+        # snooze under the parent's own "Open task"
+        assert c["preview"] == "Is this right?" and c["preview_kind"] == "question"
+        menu = [(m["label"], m["href"], m["item_key"]) for m in c["menu"]]
+        assert menu[0] == ("Open task", f"/tasks/{parent}", None)
+        assert ("Snooze 1 hour", None, f"question:{qid}") in menu
         w.record("child asks", **_shape(b))
         write_world_artifact(w, ARTIFACT, "child_asks")
     finally:
@@ -269,6 +275,20 @@ def test_board_reads_once(tmp_path, monkeypatch):
 
         monkeypatch.setattr(inbox, "inbox_items", counted)
         monkeypatch.setattr(cards.inbox, "inbox_items", counted)
+        # the unread tasks and the helper children are read once too
+        reads: list[str] = []
+        for mod, name in (
+            (board_api.attention_store, "unread_tasks"),  # cards' module too
+            (board_api, "helper_children"),
+            (cards, "helper_children"),
+        ):
+            real_fn = getattr(mod, name)
+
+            def wrap(*a, _f=real_fn, _n=name, **k):
+                reads.append(_n)
+                return _f(*a, **k)
+
+            monkeypatch.setattr(mod, name, wrap)
 
         def statements() -> int:
             """The board's own SELECTs in one read, outside the Inbox build
@@ -290,6 +310,7 @@ def test_board_reads_once(tmp_path, monkeypatch):
         get_board(w, idle=True)  # the route: one Inbox build
         builds = len(built)
         assert builds == 1, "the board builds the Inbox once"
+        assert sorted(reads) == ["helper_children", "unread_tasks"], reads
         before = statements()
 
         def more() -> None:

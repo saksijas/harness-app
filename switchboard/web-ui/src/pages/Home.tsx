@@ -6,7 +6,7 @@
 // while a refresh runs or fails. Snooze, clear and stop are in each card's
 // `⋯`; cleared Inbox items can still be restored.
 import { useState } from "react";
-import { useBoard, useInboxAction, useInboxItems } from "../api/queries";
+import { useBoard, useInboxItems } from "../api/queries";
 import { useIsDesktop } from "../components/AppShell";
 import { Board, useShowIdle } from "../components/Board";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
@@ -21,7 +21,6 @@ export function Home() {
   const [showIdle, toggleIdle] = useShowIdle();
   const board = useBoard(showIdle);
   const desktop = useIsDesktop();
-  const restore = useInboxAction().restore;
   // P2b Task 10 fix round 1 (R26): the intake items waiting for the operator count in Needs you
   const intakeWaiting = useLinearNeedsYou().length + useGitHubNeedsYou().length;
   const [showCleared, setShowCleared] = useState(false);
@@ -44,6 +43,12 @@ export function Home() {
         {desktop && <NewTaskButton />}
       </header>
       {board.isError && <ErrorNotice error={board.error} onRetry={() => void board.refetch()} />}
+      {/* an Undo or Restore that failed for an item no longer listed */}
+      {looseRows.orphans.map(([key, n]) => (
+        <p key={key} role="alert">
+          {n.text}
+        </p>
+      ))}
       {board.isPending && <ListSkeleton rows={4} />}
       {shown && (
         <div className="home-sections" aria-busy={board.isFetching || undefined}>
@@ -88,7 +93,8 @@ export function Home() {
             >
               Cleared items
             </button>
-            {showCleared && <ClearedList onRestore={(key) => void restore(key).catch(() => undefined)} notes={{}} />}
+            {/* a failed Restore says why in its row (useInboxRows' notes) */}
+            {showCleared && <ClearedList onRestore={looseRows.undo} notes={looseRows.notes} />}
           </div>
           {desktop && (
             <p className="muted small hint">

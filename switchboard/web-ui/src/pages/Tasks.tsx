@@ -15,7 +15,8 @@ import { keys, useTaskList, useTaskShelf, type ShelfVerb } from "../api/queries"
 import type { Task, TaskRowData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
 import { EmptyState } from "../components/EmptyState";
-import { snoozeChoices, until, type Choice } from "../components/InboxList";
+import { snoozeChoices, type Choice } from "../components/InboxList";
+import { until } from "../lib/format"; // Pair Task 17: moved to lib
 import { NewTaskButton } from "../components/NewTaskButton";
 import { ErrorNotice } from "../components/Notice";
 import { PrWatchList } from "../components/PrWatchList";

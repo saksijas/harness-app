@@ -282,9 +282,7 @@
         "agents": [],
         "general": [],
         "index": [],
-        "integrations": [
-          "a:Capacity and health of your ag 315x18"
-        ],
+        "integrations": [],
         "repositories": []
       }
     },

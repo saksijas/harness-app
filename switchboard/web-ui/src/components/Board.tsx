@@ -97,7 +97,7 @@ export function Board({
     <div className="board" ref={root} data-layout={desktop ? "columns" : "stacked"} data-idle={showIdle || undefined}>
       {shown.map((col) => {
         const cards = data.columns[col];
-        const count = col === "needs_you" ? data.counts.needs_you : data.counts[col];
+        const count = data.counts[col];
         return (
           <section key={col} aria-label={COLUMN_NAMES[col]} className="board-column" data-column={col}>
             <h2>

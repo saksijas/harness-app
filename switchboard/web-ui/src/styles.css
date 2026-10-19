@@ -3239,4 +3239,7 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
   .board .task-card .card-title a, .board .task-card .card-children summary, .board .task-card .card-children a { min-height: var(--tap); }
 }
 .board-loose > h3 { margin: var(--s3) 0 var(--s2); }
+/* a lone link that is a control (Settings -> Integrations' accounts link) */
+.tap-link { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) { .tap-link { min-height: var(--tap); } }
 /* end Pair Task 17 */

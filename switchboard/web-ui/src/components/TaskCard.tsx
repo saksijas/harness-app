@@ -14,7 +14,8 @@ import { cardMeta, dotWord, stateWord, stepLine } from "../lib/cards";
 import type { Tone } from "../lib/status";
 import { useConfirm } from "./ConfirmDialog";
 import { toast } from "sonner"; // Pair Task 17
-import { until } from "./InboxList"; // Pair Task 17
+import { until } from "../lib/format"; // Pair Task 17
+import { plainError } from "../lib/plainError"; // Pair Task 17
 import { ErrorNotice } from "./Notice";
 import { isHttpsUrl } from "./PrLink";
 import { RowMenu, type MenuItem } from "./RowMenu";
@@ -87,8 +88,13 @@ export function TaskCard({
     onSuccess: (out, a) => {
       const key = a.item_key;
       if (!key || (a.action !== "snooze" && a.action !== "clear")) return;
+      // a failed Undo says so (the item stays snoozed or cleared)
       const undo = () =>
-        void unwrap(api.POST("/api/inbox/items/{key}/restore", { params: { path: { key } } })).then(refresh, refresh);
+        void unwrap(api.POST("/api/inbox/items/{key}/restore", { params: { path: { key } } }))
+          .catch((error: unknown) => {
+            toast.error(`Could not undo: ${plainError(error)}`);
+          })
+          .finally(refresh);
       const text =
         a.action === "snooze" && out && typeof out === "object" && "until" in out
           ? `Snoozed until ${until(new Date(String(out.until)))}`

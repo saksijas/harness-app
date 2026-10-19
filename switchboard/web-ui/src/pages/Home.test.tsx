@@ -11,16 +11,24 @@
  *    looking at), or the focus kept while the tab is hidden;
  * 5. a failed refresh blanks the board;
  * 6. the intake rows (From Linear) leave Needs you or its count;
- * 7. j/k and Enter do not reach a card's primary action.
+ * 7. j/k and Enter do not reach a card's primary action;
+ * 8. a Restore or an Undo that fails says nothing (fix round 1).
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { board, boardCard, linearIssue } from "../test/fixtures";
+import { toast } from "sonner";
+import { board, boardCard, inboxItem, linearIssue } from "../test/fixtures";
 import { json, latestSource, mockMatchMedia, renderApp } from "../test/utils";
 
+// sonner captures the pointer on a toast; jsdom has no pointer capture
+beforeAll(() => {
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+});
 afterEach(() => {
+  toast.dismiss();
   vi.unstubAllGlobals();
   try {
     localStorage.clear();
@@ -182,5 +190,50 @@ describe("Home as a board (Pair Task 17)", () => {
     expect(capacity).toHaveTextContent("claude-a");
     expect(capacity).toHaveTextContent("54% left");
     expect(regions().at(-1)).toBe("Capacity");
+  });
+
+  // fix round 1: a failed restore is told, never swallowed
+  it("a failed Restore in Cleared items says why in its row", async () => {
+    mockMatchMedia(true);
+    const cleared = inboxItem({
+      key: "delivery:t_1", kind: "delivery", section: "ready", title: "PR ready: Fix docs drift",
+      detail: "", primary: "Review", href: "/tasks/t_1", role: null, run_id: null, question_id: null,
+    });
+    renderApp(<App />, {
+      route: "/",
+      boardCards: cards,
+      routes: {
+        "GET /api/inbox/items": (_body, url) =>
+          json(url.searchParams.get("cleared") === "true" ? { items: [cleared], needs_you: 0 } : { items: [], needs_you: 0 }),
+        [`POST /api/inbox/items/${encodeURIComponent("delivery:t_1")}/restore`]: () => json({ detail: "The store is busy." }, 500),
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Cleared items" }));
+    const list = await screen.findByRole("region", { name: "Cleared in the last 7 days" });
+    await userEvent.click(await within(list).findByRole("button", { name: "Restore" }));
+    expect(await within(list).findByRole("alert")).toHaveTextContent("The store is busy.");
+  });
+
+  it("a failed Undo of a card's snooze says so", async () => {
+    mockMatchMedia(true);
+    const asks = boardCard({
+      ...approve,
+      menu: [
+        ...approve.menu,
+        { label: "Snooze 1 hour", action: "snooze", href: null, question_id: null, item_key: "question:q_1" },
+      ],
+    });
+    renderApp(<App />, {
+      route: "/",
+      boardCards: [asks],
+      routes: {
+        "POST /api/inbox/items/question%3Aq_1/snooze": () => json({ until: "2026-10-01T13:00:00+00:00" }),
+        "POST /api/inbox/items/question%3Aq_1/restore": () => json({ detail: "The store is busy." }, 500),
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Add login" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Snooze 1 hour" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Could not undo: The store is busy.")).toBeInTheDocument();
   });
 });
