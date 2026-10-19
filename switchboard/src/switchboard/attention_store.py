@@ -12,6 +12,7 @@ from switchboard.attention import (
     Unread,
     decide,
 )
+from switchboard.core.models import Question
 from switchboard.core.service import Core
 from switchboard.core.store import iso, new_id
 
@@ -259,3 +260,39 @@ def close_for_task_tx(core: Core, task_id: str, why: str) -> None:
 
 
 # end Pair Task 2
+
+
+# Pair Task 5 (shim until Task 3)
+def event_for_question(core: Core, q: Question) -> Event:
+    """The gate's event for a question: always blocking (it waits for the
+    operator). Task 3 owns the real mapping; this keeps the signature."""
+    body = q.body if isinstance(q.body, dict) else {}
+    if q.run_id is not None:
+        task_id: str | None = core.get_run(q.run_id).task_id
+    else:
+        from switchboard.workflow import questions as wq
+
+        task_id = wq.task_of(core, q).id
+    if q.kind == "permission":
+        kind = "permission.asked"
+    elif q.kind == "failure":
+        err = str(body.get("error_kind"))
+        kind = {"budget": "budget.cap", "stalled": "deliver.stuck_repeat"}.get(
+            err, "agent.escalate"
+        )
+    elif q.kind == "approval" and body.get("gate") == "plan":
+        kind = "deliver.plan_approval"
+    elif q.kind == "routine":
+        kind = "routine.escalated"
+    else:
+        kind = "decision.asked"
+    return Event(
+        kind=kind,
+        key=f"question:{q.id}",
+        task_id=task_id,
+        at=datetime.fromisoformat(q.created_at),
+        blocking=True,
+    )
+
+
+# end Pair Task 5 (shim until Task 3)

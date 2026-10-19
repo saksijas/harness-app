@@ -884,6 +884,11 @@ def api_router(
 
     router.include_router(inbox_router(core))
     # end repolish Task 14
+    # Pair Task 5: the task view's acknowledgment.
+    from switchboard.web.attention_api import attention_router
+
+    router.include_router(attention_router(core))
+    # end Pair Task 5
     # P2e Task 5: Home and the Tasks list.
     from switchboard.web.home_api import home_router
 

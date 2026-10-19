@@ -1,0 +1,65 @@
+{
+  "worlds": {
+    "closed": [
+      {
+        "cards": 0,
+        "step": "closed"
+      }
+    ],
+    "cycle": [
+      {
+        "at_step": "Build",
+        "cycle": 1,
+        "step": "first cycle"
+      },
+      {
+        "at_step": "Build",
+        "cycle": 2,
+        "step": "second cycle"
+      }
+    ],
+    "merge": [
+      {
+        "keys": [
+          "delivery:t1"
+        ],
+        "step": "open pr"
+      },
+      {
+        "keys": [],
+        "step": "merged"
+      }
+    ],
+    "one per task": [
+      {
+        "cards": 1,
+        "step": "two questions"
+      }
+    ],
+    "plan ready": [
+      {
+        "step": "plan ready",
+        "titles": [
+          "Plan ready"
+        ]
+      },
+      {
+        "step": "after chat and new plan",
+        "titles": [
+          "Plan ready"
+        ]
+      }
+    ],
+    "unread": [
+      {
+        "cards": 0,
+        "step": "dot",
+        "unread": true
+      },
+      {
+        "step": "viewed",
+        "unread": false
+      }
+    ]
+  }
+}

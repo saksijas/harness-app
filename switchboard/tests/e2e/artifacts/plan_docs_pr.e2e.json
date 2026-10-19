@@ -15,14 +15,7 @@
     "step": "1 the planner is told"
   },
   {
-    "no_plan": {
-      "detail": "Plan the export feature",
-      "href": "/runs/r1",
-      "kind": "finished",
-      "primary": "Review",
-      "section": "ready",
-      "title": "Planner finished its turn"
-    },
+    "no_plan": [],
     "plan": {
       "detail": "Plan the export feature",
       "href": "/tasks/t1",
@@ -109,8 +102,8 @@
     "step": "7 a secret is refused"
   },
   {
+    "cards": 0,
     "docs_pr": 409,
-    "item": "Planner finished its turn",
     "live": 404,
     "step": "8 a symlinked plan is refused"
   },
