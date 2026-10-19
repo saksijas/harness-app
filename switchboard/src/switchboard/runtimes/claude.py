@@ -695,6 +695,10 @@ class ClaudeRuntime:
             )
             if answer is None:
                 return _stopped()
+            # Pair Task 14: a repeated decision is denied with the stuck text.
+            if isinstance(answer.get("deny"), str):
+                return PermissionResultDeny(message=answer["deny"])
+            # end Pair Task 14
             return PermissionResultAllow(
                 updated_input={**tool_input, "answers": answer.get("answers", {})}
             )

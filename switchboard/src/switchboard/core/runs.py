@@ -268,6 +268,21 @@ class WorkflowGuard(Protocol):
 
     # end M4R Task 9
 
+    # Pair Task 14
+    async def decision_asked(
+        self, run: Run, body: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """A step run's `decision`, keyed as a blocker: the answer that
+        denies a repeat (the delivery stopped), or None to ask as usual."""
+        ...
+
+    def restart_crashed(self, run: Run, detail: str) -> bool:
+        """Restart a step run that crashed before its session started as a
+        new run of its step; False when its step is not open for it."""
+        ...
+
+    # end Pair Task 14
+
 
 # end M4 Task 8
 
@@ -1936,6 +1951,17 @@ class RunManager:
             # now carry a failure question, while an earlier question was open.
             if self._closed(run_id) or self.core.pending_question_for(run_id):
                 raise RunClosed(run_id)
+            # Pair Task 14: a step run's decision is keyed as a blocker; a
+            # repeat from an earlier cycle is denied with the stuck text (the
+            # delivery stopped with one item) and its session closed.
+            if kind == "decision" and self.workflow_guard is not None:
+                run = self.core.get_run(run_id)
+                if run.step_id is not None:
+                    denied = await self.workflow_guard.decision_asked(run, body)
+                    if denied is not None:
+                        self._spawn_helper(self.close_session(run_id))
+                        return denied
+            # end Pair Task 14
             q = self.core.raise_question(run_id, kind, body)
             future: asyncio.Future[dict[str, Any]] = (
                 asyncio.get_running_loop().create_future()
@@ -2288,6 +2314,14 @@ class RunManager:
             await self._auto_move(run, others[0])
             return
         # end P1 Task 6
+        # Pair Task 14: a crash is retried once by itself (spec §6.4 fix 3).
+        if (
+            error_kind == "crash"
+            and self.config.settings.auto_retry_crash
+            and await self._crash_retry(run, detail)
+        ):
+            return
+        # end Pair Task 14
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
@@ -2342,6 +2376,100 @@ class RunManager:
         # end M4R Task 8
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
+
+    # Pair Task 14: crashes are counted once per (task, step), not per run id
+    # (F5): a restart is a new run of the same step, and its crash is still
+    # the second. A manual run's step is None. Task 11 adds a time window.
+    CRASH_RESUME_PROMPT = (
+        "Your session ended unexpectedly ({detail}). Check the state of the "
+        "worktree and continue the task."
+    )
+
+    def _crashed_before(self, run: Run) -> bool:
+        rows = self.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = 'crash.first'",
+            (run.task_id,),
+        ).fetchall()
+        return any(
+            json.loads(r["data_json"]).get("step_id") == run.step_id for r in rows
+        )
+
+    def _gate(self, kind: str, key: str, task_id: str) -> None:
+        from switchboard import attention, attention_store
+
+        try:
+            with self.core.tx():
+                attention_store.record_tx(
+                    self.core,
+                    attention.Event(
+                        kind=kind, key=key, task_id=task_id, at=self.core.clock()
+                    ),
+                )
+        except Exception:
+            log.exception("attention item %s for task %s failed", kind, task_id)
+
+    async def _crash_retry(self, run: Run, detail: str) -> bool:
+        """The first crash of a (task, step): resumed when the run has a
+        session, else restarted as a new run (a step's own launch, or
+        `start_task` for a manual run); event `crash.first` (Unread). True:
+        handled. False: a second crash (event `crash.second`, an interrupt),
+        a helper child, or a restart that could not happen: the caller asks
+        the failure question as before."""
+        from switchboard.helpers import start as helper_start
+
+        if helper_start.child_row(self.core, run.id) is not None:
+            return False
+        detail = (detail or "crash")[:500]
+        if self._crashed_before(run):
+            self.core.record_event(
+                "task",
+                run.task_id,
+                "crash.second",
+                run_id=run.id,
+                step_id=run.step_id,
+                detail=detail,
+            )
+            self._gate("crash.second", f"crash.second:{run.id}", run.task_id)
+            return False
+        mode = "resume" if run.session_id else "restart"
+        self.core.record_event(
+            "task",
+            run.task_id,
+            "crash.first",
+            run_id=run.id,
+            step_id=run.step_id,
+            detail=detail,
+            mode=mode,
+        )
+        self._gate("crash.first", f"crash.first:{run.id}", run.task_id)
+        await self.runtimes[run.runtime].close(run.id)
+        if run.session_id:
+            await self._resume(
+                run,
+                self.CRASH_RESUME_PROMPT.format(detail=detail),
+                failure_prefix="automatic retry failed: ",
+            )
+            return True
+        if run.step_id is not None:
+            guard = self.workflow_guard
+            return guard is not None and guard.restart_crashed(run, detail)
+        self.core.set_run_status(run.id, "stopped", reason="crash_restart")
+        try:
+            await self.start_task(run.task_id, runtime=run.runtime)
+        except Exception as exc:
+            log.exception("restarting the task of run %s failed", run.id)
+            self.core.set_run_status(run.id, "failed", error_kind="crash")
+            raise_body = {
+                "error_kind": "crash",
+                "detail": f"the restart failed: {exc}"[:2000],
+                "actions": ["retry", "requeue", "stop"],
+            }
+            q = self.core.raise_question(run.id, "failure", raise_body)
+            await self._notify("question", {"question_id": q.id})
+        return True
+
+    # end Pair Task 14
 
     async def _rate_limit(
         self, run: Run, detail: str

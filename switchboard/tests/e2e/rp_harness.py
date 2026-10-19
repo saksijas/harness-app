@@ -144,6 +144,8 @@ class RPWorld(M4RWorld):
             self.call(set_status, run["id"], "failed", error_kind="crash")
             return
         rt = self.runtimes[run["runtime"]]
+        # Pair Task 14: the failure question at once (no automatic retry).
+        self.manager.config.settings.auto_retry_crash = False
         self.call(rt.callbacks.failed, run["id"], "crash", "boom")
         self.settle()
 

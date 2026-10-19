@@ -208,6 +208,7 @@ async def test_retry_or_requeue_of_a_closed_task_is_refused(world, action):
     core, m = world.core, world.manager
     task = core.create_task("m", "app")
     run = await m.start_task(task.id)
+    m.config.settings.auto_retry_crash = False  # Pair Task 14: ask at once
     await m.failed(run.id, "crash", "boom")
     q = core.pending_question_for(run.id)
     core.set_task_status(task.id, "cancelled")

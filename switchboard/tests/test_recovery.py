@@ -50,17 +50,23 @@ async def test_running_run_resumed_on_boot(db_path, config):
     assert fake2.resumed[0][1].startswith("The daemon restarted")
 
 
-async def test_run_without_session_fails_on_boot(db_path, config):
+async def test_run_without_session_restarts_on_boot(db_path, config):
+    config.settings.auto_retry_crash = True  # Pair Task 14
+    # Pair Task 14: a run the daemon stopped before its session started has
+    # nothing to resume: it is restarted as a new run (its first crash),
+    # with no question.
     core, _, _ = boot(db_path, config)
     task = core.create_task("T", "app")
     run = core.create_run(task.id, "claude", "build", "claude-a", "/wt", "b")
-    core2, manager2, _ = boot(db_path, config)
+    core2, manager2, fake2 = boot(db_path, config)
     await manager2.recover()
-    # failed() raises a failure question, which parks the run as waiting
-    assert core2.get_run(run.id).status == "waiting"
-    q = core2.pending_question_for(run.id)
-    assert q.kind == "failure" and q.body["error_kind"] == "crash"
-    assert "before the session started" in q.body["detail"]
+    assert core2.get_run(run.id).status == "stopped"
+    assert core2.pending_question_for(run.id) is None
+    [(spec, _)] = fake2.started
+    assert spec.run_id != run.id and fake2.resumed == []
+    assert core2.get_run(spec.run_id).status == "running"
+    kinds = [e["kind"] for e in core2.events_for("task", task.id)]
+    assert kinds.count("crash.first") == 1
 
 
 async def test_idle_and_finished_runs_untouched_on_boot(db_path, config):
@@ -77,6 +83,7 @@ async def test_idle_and_finished_runs_untouched_on_boot(db_path, config):
 
 
 async def test_one_failing_resume_does_not_strand_other_runs(db_path, config):
+    config.settings.auto_retry_crash = True  # Pair Task 14
     core, manager, _ = boot(db_path, config)
     a = await manager.start_task(core.create_task("A", "app").id)
     b = await manager.start_task(core.create_task("B", "app").id)
@@ -91,8 +98,11 @@ async def test_one_failing_resume_does_not_strand_other_runs(db_path, config):
     fake2.resume = flaky
     await manager2.recover()
     assert [spec.run_id for spec, _ in fake2.resumed] == [b.id]
+    # Pair Task 14: the failed resume is retried once by itself; the second
+    # failure asks.
     q = core2.pending_question_for(a.id)
-    assert q.kind == "failure" and q.body["detail"].startswith("recovery failed")
+    assert q.kind == "failure"
+    assert q.body["detail"] == "automatic retry failed: cannot reopen"
 
 
 async def test_run_with_unknown_account_becomes_failure_question(db_path, config):

@@ -46,6 +46,7 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.core.worktrees import WorktreeError, guard_git_config  # M4S T13
 from switchboard.workflow import (
+    blockers,  # Pair Task 14
     gitops,
     questions,
     records,
@@ -266,6 +267,29 @@ def return_to_builder_tx(
     correction = {
         "correction_set": {"source": source, "source_id": source_id, "packets": packets}
     }
+    # Pair Task 14: a packet seen in an earlier cycle stops the loop with one
+    # `stuck_repeat` question (spec §6.4 fix 1; F4: any repeat), before the
+    # cap: so the cap's one_more_cycle is offered only when packets differ.
+    seen = blockers.record_tx(
+        core,
+        wf.id,
+        wf.cycles_used + 1,
+        [(p.get("id"), blockers.packet_text(p)) for p in packets],
+    )
+    if (i := blockers.first_repeat(seen)) is not None:
+        if still_open:
+            transitions.close_and_next_tx(core, step.id, "succeeded", None)
+        return blockers.raise_stuck_tx(
+            core,
+            wf_id=wf.id,
+            task_id=wf.task_id,
+            step_id=step.id,
+            seen=seen[i],
+            text=blockers.packet_text(packets[i]),
+            packets=packets,
+            source=source,
+        )
+    # end Pair Task 14
     if wf.cycles_used >= wf.cycle_cap:
         if still_open:
             transitions.close_and_next_tx(core, step.id, "succeeded", None)

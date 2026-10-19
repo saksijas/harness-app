@@ -221,6 +221,21 @@ def _path_lines(paths: Any) -> list[str]:
     return [f"• {p}" for p in (paths if isinstance(paths, list) else [])[:MAX_PATHS]]
 
 
+# Pair Task 14
+def stuck_text(q: "Question | dict[str, Any]") -> str:
+    """A `stuck_repeat` question's one line: "Stuck on the same issue after
+    N rounds: <sentence>" (from a Question or its API dict)."""
+    from switchboard.workflow.blockers import STUCK_TEXT
+
+    body = q.get("body", {}) if isinstance(q, dict) else q.body
+    return STUCK_TEXT.format(
+        n=body.get("rounds", "?"), sentence=body.get("sentence", "")
+    )
+
+
+# end Pair Task 14
+
+
 def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered:
     """Plain text (never a parse_mode) within Telegram's limit; the `plan`
     entries of a failure body are never shown."""

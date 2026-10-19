@@ -646,6 +646,7 @@ def test_helper_failures(tmp_path, monkeypatch):
         call = w.request_task(rid, "research", "fail please")
         w.wait(lambda: _row(w)["state"] == "running", "the helper at work")
         child = _child_run(w, _row(w))
+        w.manager.config.settings.auto_retry_crash = False  # Pair Task 14
         w.call(w.manager.failed, child["id"], "crash", "the CLI died")
         w.wait(lambda: w.call(call.done), "the failure answer")
         answer_b = w.call(call.result)
@@ -704,6 +705,7 @@ def test_helper_failures(tmp_path, monkeypatch):
         # E: the parent fails (not stopped): its open request ends.
         call = w.request_task(rid, "review", "the parent dies")
         w.wait(lambda: _row(w)["state"] == "running", "the last helper")
+        w.manager.config.settings.auto_retry_crash = False  # Pair Task 14
         w.call(w.manager.failed, rid, "crash", "the parent died")
         w.wait(lambda: _row(w)["state"] == "failed", "the request ended")
         row = _row(w)
