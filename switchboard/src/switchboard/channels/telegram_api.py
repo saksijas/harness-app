@@ -88,6 +88,7 @@ class TelegramApi:
         *,
         buttons: Buttons | None = None,
         reply_to: int | None = None,
+        disable_notification: bool = False,  # Pair Task 3: a silent push
     ) -> dict[str, Any]:
         # Plain text on purpose: agent output breaks any parse_mode.
         payload: dict[str, Any] = {
@@ -102,6 +103,10 @@ class TelegramApi:
                 "message_id": reply_to,
                 "allow_sending_without_reply": True,
             }
+        # Pair Task 3
+        if disable_notification:
+            payload["disable_notification"] = True
+        # end Pair Task 3
         return await self.call("sendMessage", payload)
 
     async def edit_message_text(self, chat_id: int, message_id: int, text: str) -> None:

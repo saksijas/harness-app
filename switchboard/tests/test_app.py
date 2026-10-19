@@ -189,11 +189,23 @@ def test_lifespan_runs_and_stops_telegram_and_orchestrator(config):
 
 
 def test_questions_from_before_a_restart_reach_the_phone(config):
+    """Pair Task 3 (R8): an interrupt decided before the restart and never
+    sent reaches the phone once; a question no gate saw (restored state) is
+    recorded seeded and left to the web."""
+    from switchboard import attention_store
+
     config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(config.settings.db_path))
     task = core.create_task("Fix readme", "app")
     run = core.create_run(task.id, "claude", "build", "claude-a", "/wt", "b")
     q = core.raise_question(run.id, "decision", {"questions": [{"question": "A?"}]})
+    row = core.record_message("core_to_user", "telegram", "A?", question_id=q.id)
+    attention_store.gate(
+        core, attention_store.event_for_question(core, q), message_id=row.id
+    )
+    other = core.create_task("Restored", "app")
+    run2 = core.create_run(other.id, "claude", "build", "claude-a", "/wt2", "b2")
+    q2 = core.raise_question(run2.id, "decision", {"questions": [{"question": "B?"}]})
     core.conn.close()
     api = FakeApi()
     app, manager = build(
@@ -203,8 +215,10 @@ def test_questions_from_before_a_restart_reach_the_phone(config):
     )  # fmt: skip
     with TestClient(app):
         wait_for(lambda: api.sent)
-    assert "A?" in api.sent[0]["text"]
+    assert ["A?" in m["text"] for m in api.sent] == [True]
     assert manager.core.question_message(q.id, "telegram").external_id is not None
+    seeded = attention_store.item_for_key(manager.core, f"question:{q2.id}")
+    assert seeded is not None and seeded.seeded and seeded.sent_at is None
 
 
 def test_lost_user_messages_are_replayed_before_new_ones(config):

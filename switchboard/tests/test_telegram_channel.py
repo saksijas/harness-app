@@ -20,7 +20,7 @@ import pytest
 import switchboard.channels.telegram as telegram_module
 from switchboard.channels.render import utf16_len
 from switchboard.channels.telegram_api import TelegramError
-from tests.telegram_fakes import BASE, ask_decision, make_env
+from tests.telegram_fakes import BASE, ask_decision, make_env, post
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ async def test_question_is_sent_with_buttons_and_stamped(env) -> None:
 @pytest.mark.parametrize("bad", [None, "soon", -4, 0, True, 3.5e9])
 async def test_malformed_retry_after_falls_back(env, bad) -> None:
     env.api.failures = [TelegramError("sendMessage", 429, "Too Many", retry_after=bad)]
-    env.channel.post("hello")
+    post(env, "hello")
     await env.channel.flush()
     assert env.sleeps == [5.0]
     assert [m["text"] for m in env.api.sent] == ["hello"]
@@ -54,7 +54,7 @@ async def test_malformed_retry_after_falls_back(env, bad) -> None:
 
 async def test_rate_limited_send_waits_retry_after(env) -> None:
     env.api.failures = [TelegramError("sendMessage", 429, "Too Many", retry_after=3)]
-    env.channel.post("hello")
+    post(env, "hello")
     await env.channel.flush()
     assert env.sleeps == [3.0]
     assert [m["text"] for m in env.api.sent] == ["hello"]
@@ -62,14 +62,14 @@ async def test_rate_limited_send_waits_retry_after(env) -> None:
 
 async def test_network_errors_back_off_then_send(env) -> None:
     env.api.failures = [httpx.ConnectError("down"), httpx.ConnectError("down")]
-    env.channel.post("hello")
+    post(env, "hello")
     await env.channel.flush()
     assert env.sleeps == [1.0, 2.0] and len(env.api.sent) == 1
 
 
 async def test_at_most_one_message_per_second(env) -> None:
-    env.channel.post("a")
-    env.channel.post("b")
+    post(env, "a")
+    post(env, "b")
     await env.channel.flush()
     assert env.sleeps == [1.0]
     assert [m["text"] for m in env.api.sent] == ["a", "b"]
@@ -77,8 +77,8 @@ async def test_at_most_one_message_per_second(env) -> None:
 
 async def test_bad_request_is_dropped_and_the_queue_moves_on(env, caplog) -> None:
     env.api.failures = [TelegramError("sendMessage", 400, "message is too long")]
-    env.channel.post("a")
-    env.channel.post("b")
+    post(env, "a")
+    post(env, "b")
     await env.channel.flush()
     assert [m["text"] for m in env.api.sent] == ["b"]
     assert "message is too long" in caplog.text
@@ -107,7 +107,7 @@ async def test_listener_ignores_other_events_and_never_raises(env) -> None:
 
 
 async def test_send_to_user_records_and_truncates(env) -> None:
-    await env.channel.send_to_user("x" * 5000)
+    await env.channel.send_to_user("x" * 5000, wake="user_message")
     await env.channel.flush()
     [row] = env.core.recent_messages()
     assert row.direction == "orch_to_user" and row.text == "x" * 5000
@@ -119,8 +119,8 @@ async def test_send_to_user_records_and_truncates(env) -> None:
 async def test_send_loop_survives_unexpected_errors(env, caplog) -> None:
     env.api.failures = [RuntimeError("boom")]
     loop_task = asyncio.create_task(env.channel.send_loop())
-    env.channel.post("a")
-    env.channel.post("b")
+    post(env, "a")
+    post(env, "b")
     for _ in range(100):
         if env.api.sent:
             break

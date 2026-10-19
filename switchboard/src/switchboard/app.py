@@ -8,8 +8,9 @@ from datetime import timedelta
 from typing import Any
 
 import httpx  # M4L Task 10
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI  # Pair Task 3: Depends
 
+from switchboard import attention_store  # Pair Task 3
 from switchboard.channels.telegram import TelegramChannel
 from switchboard.channels.telegram_api import TelegramApi
 from switchboard.config import (
@@ -202,6 +203,11 @@ def build(
     )
     # end M4R Task 5
     live = streams or EventStreams(core)
+    # Pair Task 3: the daemon's one Presence (which task each dashboard
+    # stream shows). Bound to Core, so every gate call decides with it.
+    presence = attention_store.Presence()
+    attention_store.bind_presence(core, presence)
+    # end Pair Task 3
     repo_adds = RepoAdds()  # M3c Task 10
     for runtime in runtimes.values():
         runtime.callbacks = manager
@@ -214,8 +220,21 @@ def build(
             chat_id=settings.telegram_chat_id,
             base_url=settings.base_url,
             min_interval=telegram_min_interval,
+            presence=presence,  # Pair Task 3
         )
         manager.listeners.append(telegram.listener)
+
+    # Pair Task 3: a task nobody looks at any more (the focus moved or the
+    # stream closed) gets what Telegram held for it.
+    def blur(task_ids: list[str]) -> None:
+        if telegram is None:
+            return
+        for task_id in task_ids:
+            telegram.flush_held(task_id)
+
+    live.presence = presence
+    live.on_blur = blur
+    # end Pair Task 3
 
     # M4 Task 11b: the delivery engine drives deliver tasks (RunManager's
     # workflow guard). Validation never runs unsandboxed: runner_for gives a
@@ -340,9 +359,14 @@ def build(
     event_hooks.on_fatal = engine.hooks.event_hook_failed
     # end M4R Task 11
 
+    # Pair Task 3: the orchestrator's wake (set below when it is on): a
+    # reply to the operator's own message sends, other wakes' text is Unread.
+    wake_ctx: Any = None
+
     async def send_to_user(text: str) -> None:
         if telegram is not None:
-            await telegram.send_to_user(text)
+            wake_kind = wake_ctx.kind if wake_ctx is not None else None
+            await telegram.send_to_user(text, wake=wake_kind)
         else:
             core.record_message("orch_to_user", "web", text)
 
@@ -396,6 +420,7 @@ def build(
         from switchboard.orchestrator.agent import WakeContext
 
         wake = WakeContext()
+        wake_ctx = wake  # Pair Task 3
         brain = factory(
             OrchestratorTools(
                 manager,
@@ -506,14 +531,18 @@ def build(
 
     def post_watch_notice(message_id: str, buttons: list[tuple[str, str]]) -> None:
         assert telegram is not None
-        if not buttons:
-            telegram.post_recorded(message_id)
+        # Pair Task 3: the item notify_once_tx recorded with the row
+        item = attention_store.item_for_message(core, message_id)
+        if not buttons or item is None:
+            telegram.post_recorded(message_id)  # gates a row with no item
             return
+        # end Pair Task 3
         from switchboard.text import truncate
 
         row = core.get_message(message_id)
         telegram.post(
             truncate(row.text, f"{telegram.base_url}/"),
+            item=item,  # Pair Task 3
             buttons=[[{"text": t, "callback_data": d} for t, d in buttons]],
             message_id=message_id,
         )
@@ -643,6 +672,14 @@ def build(
             except Exception:
                 log.exception("job runner tick failed; will retry")
             # end P1 Task 7
+            # Pair Task 3: held Telegram texts whose burst or focus ended (the
+            # channel's own timers do this too; the tick is the backstop)
+            if telegram is not None:
+                try:
+                    telegram.recheck_held()
+                except Exception:
+                    log.exception("re-checking held Telegram texts failed")
+            # end Pair Task 3
 
     async def close_live_sessions() -> None:
         # Leave DB statuses alone so recover() resumes these runs on next boot.
@@ -710,6 +747,10 @@ def build(
             live.stop()
             for task in background:
                 await _stop(task)
+            # Pair Task 3: no held-text timer outlives the loop
+            if telegram is not None:
+                telegram.cancel_timers()
+            # end Pair Task 3
             await job_runner.shutdown()  # final-fix 6: jobs in flight end
             # M4R Task 5: heartbeat probes still in flight are dropped.
             try:
@@ -773,6 +814,16 @@ def build(
         ),
         prefix="/api",
     )
+    # Pair Task 3: POST /api/focus (Task 5 adds ack), behind the API's guards
+    from switchboard.web.attention_api import attention_router
+    from switchboard.web.auth import require_login, require_same_origin
+
+    app.include_router(
+        attention_router(core, presence, blur),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end Pair Task 3
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:
@@ -784,6 +835,7 @@ def build(
     app.state.telegram = telegram
     app.state.orchestrator = orchestrator
     app.state.streams = live
+    app.state.presence = presence  # Pair Task 3
     app.state.health = monitor  # M3c Task 3
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner

@@ -3,8 +3,10 @@
 Failure modes pinned here:
 1. a restart loses a question that was queued but never sent (the phone must
    get every question), or re-sends one that was delivered;
-2. a question with no messages row at all is never posted;
-3. record_message failing drops the notification instead of sending it;
+2. (Pair Task 3, R8) a pending question no gate ever saw (restored state) is
+   pushed at a restart instead of being recorded seeded and left to the web;
+3. (Pair Task 3) recording the question's row and item failing breaks the
+   agent's question (the listener must never raise) or is not logged;
 4. a failure stamping the external id is logged as "message dropped";
 5. a 5xx is retried without backoff; a 403 (blocked bot) blocks the queue.
 6. a restart loses an orchestrator reply that was queued but never sent (the
@@ -21,8 +23,9 @@ import logging
 
 import pytest
 
+from switchboard import attention_store  # Pair Task 3
 from switchboard.channels.telegram_api import TelegramError
-from tests.telegram_fakes import BASE, ask_decision, make_env
+from tests.telegram_fakes import BASE, ask_decision, make_env, post
 
 
 @pytest.fixture
@@ -51,15 +54,18 @@ async def test_restart_requeues_unsent_questions_only(env) -> None:
     p2.cancel()
 
 
-async def test_restart_posts_a_question_that_has_no_message_row(env) -> None:
+async def test_restart_seeds_a_question_no_gate_saw(env) -> None:
     env.manager.listeners.clear()  # the question was raised with no channel
     _run, q, pending = await ask_decision(env)
     assert env.core.question_message(q.id, "telegram") is None
     env.channel.resend_undelivered()
     await env.channel.flush()
-    [msg] = env.api.sent
-    assert "Colour?" in msg["text"]
-    assert env.core.question_message(q.id, "telegram").external_id is not None
+    assert env.api.sent == []  # Pair Task 3: restored state is never news
+    item = attention_store.item_for_key(env.core, f"question:{q.id}")
+    assert item is not None and item.seeded and item.decision == "interrupt"
+    env.channel.resend_undelivered()  # seeded once, never sent
+    await env.channel.flush()
+    assert env.api.sent == []
     pending.cancel()
 
 
@@ -81,16 +87,18 @@ async def test_answered_questions_are_not_resent(env) -> None:
     assert env.api.sent == []
 
 
-async def test_record_message_failure_still_sends(env, monkeypatch, caplog) -> None:
+async def test_record_failure_is_logged_and_the_question_stays(
+    env, monkeypatch, caplog
+) -> None:
     def boom(*args, **kwargs):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(env.core, "record_message", boom)
-    _run, _q, pending = await ask_decision(env)
+    monkeypatch.setattr(env.core, "_record_message_tx", boom)
+    run, q, pending = await ask_decision(env)
     await env.channel.flush()
-    [msg] = env.api.sent
-    assert "Colour?" in msg["text"] and msg["buttons"] is not None
+    assert env.api.sent == []  # no item, no send (Pair Task 3)
     assert "disk full" in caplog.text
+    assert env.core.pending_question_for(run.id).id == q.id
     pending.cancel()
 
 
@@ -99,7 +107,7 @@ async def test_stamp_failure_is_logged_accurately(env, monkeypatch, caplog) -> N
         raise RuntimeError("db locked")
 
     monkeypatch.setattr(env.core, "set_message_external_id", boom)
-    env.channel.post("hello", message_id="m_x")
+    post(env, "hello", message_id="m_x")
     with caplog.at_level(logging.WARNING):
         task = asyncio.create_task(env.channel.send_loop())
         for _ in range(100):
@@ -120,7 +128,7 @@ async def test_server_errors_back_off_then_send(env) -> None:
         TelegramError("sendMessage", 502, "Bad Gateway"),
         TelegramError("sendMessage", 500, "oops"),
     ]
-    env.channel.post("hello")
+    post(env, "hello")
     await env.channel.flush()
     assert env.sleeps == [1.0, 2.0]
     assert [m["text"] for m in env.api.sent] == ["hello"]
@@ -128,17 +136,18 @@ async def test_server_errors_back_off_then_send(env) -> None:
 
 async def test_forbidden_is_dropped_and_the_queue_moves_on(env, caplog) -> None:
     env.api.failures = [TelegramError("sendMessage", 403, "bot was blocked")]
-    env.channel.post("a")
-    env.channel.post("b")
+    post(env, "a")
+    post(env, "b")
     await env.channel.flush()
     assert [m["text"] for m in env.api.sent] == ["b"]
     assert "bot was blocked" in caplog.text
 
 
 async def test_restart_resends_an_unsent_orchestrator_reply_once(env) -> None:
-    await env.channel.send_to_user("delivered")
+    await env.channel.send_to_user("delivered", wake="user_message")
     await env.channel.flush()
-    await env.channel.send_to_user("y" * 5000)  # queued; the crash loses it
+    # queued; the crash loses it
+    await env.channel.send_to_user("y" * 5000, wake="user_message")
     env.api.sent.clear()
     restarted = env.new_channel()
     restarted.resend_undelivered()
@@ -156,7 +165,7 @@ async def test_restart_resends_an_unsent_orchestrator_reply_once(env) -> None:
 
 async def test_resend_skips_web_replies_and_replies_queued_now(env) -> None:
     env.core.record_message("orch_to_user", "web", "no telegram back then")
-    await env.channel.send_to_user("queued right now")
+    await env.channel.send_to_user("queued right now", wake="user_message")
     env.channel.resend_undelivered()
     await env.channel.flush()
     assert [m["text"] for m in env.api.sent] == ["queued right now"]
@@ -164,8 +173,8 @@ async def test_resend_skips_web_replies_and_replies_queued_now(env) -> None:
 
 async def test_old_undeliverable_reply_is_not_resent_forever(env) -> None:
     env.api.failures = [TelegramError("sendMessage", 403, "bot was blocked")]
-    await env.channel.send_to_user("rejected")
-    await env.channel.send_to_user("later, delivered")
+    await env.channel.send_to_user("rejected", wake="user_message")
+    await env.channel.send_to_user("later, delivered", wake="user_message")
     await env.channel.flush()
     env.api.sent.clear()
     restarted = env.new_channel()
@@ -194,7 +203,7 @@ async def test_buttonless_retry_happens_once(env) -> None:
         TelegramError("sendMessage", 400, "Bad Request: one"),
         TelegramError("sendMessage", 400, "Bad Request: two"),
     ]
-    env.channel.post("next")
+    post(env, "next")
     await env.channel.flush()
     assert [m["text"] for m in env.api.sent] == ["next"]
     assert env.core.question_message(q.id, "telegram").external_id is None

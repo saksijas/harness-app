@@ -38,6 +38,10 @@ INTERRUPT_KINDS: frozenset[str] = frozenset(
         "prwatch.needs_operator",
         "advice.change",
         "chat.reply",
+        # Pair Task 3: a Core notice to the operator (account health, a row
+        # handed to Telegram with no item of its own, GitHub issue intake)
+        "core.notice",
+        # end Pair Task 3
     }
 )
 UNREAD_KINDS: frozenset[str] = frozenset(
@@ -62,6 +66,10 @@ UNREAD_KINDS: frozenset[str] = frozenset(
 )
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
+# Pair Task 3: a delivery's task is done once its PR is open, and the PR
+# watcher's notices are about that PR (closed, failed checks, comments)
+CLOSE_EXEMPT = CLOSE_EXEMPT | {"prwatch.closed", "prwatch.needs_operator"}
+# end Pair Task 3
 CLOSED_STATUSES = frozenset({"done", "cancelled"})
 
 

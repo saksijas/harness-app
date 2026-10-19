@@ -1,8 +1,10 @@
 """The attention gate's records and in-memory presence (Pair Task 2)."""
 
 import sqlite3
-from dataclasses import dataclass
+import weakref  # Pair Task 3
+from dataclasses import dataclass, replace  # Pair Task 3: replace
 from datetime import datetime
+from typing import Literal  # Pair Task 3
 
 from switchboard.attention import (
     Drop,
@@ -12,6 +14,7 @@ from switchboard.attention import (
     Unread,
     decide,
 )
+from switchboard.core.models import Question  # Pair Task 3
 from switchboard.core.service import Core
 from switchboard.core.store import iso, new_id
 
@@ -31,6 +34,11 @@ class Item:
     message_id: str | None
     sent_at: str | None
     closed_at: str | None
+    # Pair Task 3: the push the gate decided for this item when record_tx
+    # made it ("now", "hold" or "none"); None for an item read back (a
+    # repeated key, item_for_message), which was decided earlier.
+    push: Literal["now", "hold", "none"] | None = None
+    # end Pair Task 3
 
 
 def _item(row: sqlite3.Row) -> Item:
@@ -80,6 +88,35 @@ class Presence:
         if not self._streams:
             return None
         return task_id in self._streams.values()
+
+    # Pair Task 3
+    def has(self, stream_id: str) -> bool:
+        """A stream this daemon opened and has not dropped."""
+        return stream_id in self._streams
+
+    # end Pair Task 3
+
+
+# Pair Task 3: the daemon's one Presence. Every record_tx/gate without an
+# explicit `presence` uses it, so no caller can decide "unknown presence"
+# (push now) for a task the operator has open.
+_PRESENCE: "weakref.WeakKeyDictionary[Core, Presence]" = weakref.WeakKeyDictionary()
+
+
+def bind_presence(core: Core, presence: Presence | None) -> None:
+    """The daemon's Presence for `core` (None: unbind)."""
+    if presence is None:
+        _PRESENCE.pop(core, None)
+    else:
+        _PRESENCE[core] = presence
+
+
+def presence_of(core: Core) -> Presence:
+    """The bound Presence, else an empty one (no stream known: push now)."""
+    return _PRESENCE.get(core) or Presence()
+
+
+# end Pair Task 3
 
 
 def owner_task(core: Core, task_id: str | None) -> str | None:
@@ -136,7 +173,11 @@ def record_tx(
         return _item(existing)
     owner = owner_task(core, event.task_id)
     now = core.clock()
-    facts = task_facts(core, owner, now, presence or Presence())
+    # Pair Task 3: the daemon's Presence unless the caller passes one
+    facts = task_facts(
+        core, owner, now, presence if presence is not None else presence_of(core)
+    )
+    # end Pair Task 3
     d = decide(event, facts, now)
     item_id = new_id("at")
     stamp = iso(now)
@@ -187,7 +228,9 @@ def record_tx(
     row = core.conn.execute(
         "SELECT * FROM attention_items WHERE id = ?", (item_id,)
     ).fetchone()
-    return _item(row)
+    # Pair Task 3: the push decision travels with the item it was made for
+    return replace(_item(row), push=d.push if isinstance(d, Interrupt) else None)
+    # end Pair Task 3
 
 
 def gate(
@@ -259,3 +302,82 @@ def close_for_task_tx(core: Core, task_id: str, why: str) -> None:
 
 
 # end Pair Task 2
+
+# Pair Task 3: the question classifier (ruling F19: Task 5's Inbox calls it
+# too, so one question is one item) and the Telegram channel's reads.
+
+_RUN_QUESTION_KINDS = {
+    "permission": "permission.asked",
+    "decision": "decision.asked",
+    "approval": "plan_mode.ready",
+    "routine": "routine.escalated",
+}
+_FAILURE_KINDS = {"budget": "budget.cap", "stalled": "stall.second"}
+
+
+def _question_kind(q: Question) -> str:
+    if q.kind == "failure":
+        return _FAILURE_KINDS.get(str(q.body.get("error_kind")), "agent.escalate")
+    if q.run_id is None and q.kind == "approval":
+        if q.body.get("gate") == "plan":
+            return "deliver.plan_approval"
+        return "decision.asked"
+    return _RUN_QUESTION_KINDS.get(q.kind, "decision.asked")
+
+
+def event_for_question(core: Core, q: Question, *, seeded: bool = False) -> Event:
+    """A pending question as an attention event: blocking (R6), keyed by the
+    question, under the task of its run or its workflow. `seeded`: restored
+    at startup, never decided before (shown, not pushed)."""
+    if q.run_id is not None:
+        row = core.conn.execute(
+            "SELECT task_id FROM runs WHERE id = ?", (q.run_id,)
+        ).fetchone()
+    else:
+        row = core.conn.execute(
+            "SELECT task_id FROM workflows WHERE id = ?", (q.workflow_id,)
+        ).fetchone()
+    return Event(
+        kind=_question_kind(q),
+        key=f"question:{q.id}",
+        task_id=str(row["task_id"]) if row else None,
+        at=core.clock(),
+        seeded=seeded,
+        blocking=True,
+    )
+
+
+def item_for_key(core: Core, key: str) -> Item | None:
+    row = core.conn.execute(
+        "SELECT * FROM attention_items WHERE key = ?", (key,)
+    ).fetchone()
+    return _item(row) if row else None
+
+
+def get_item(core: Core, item_id: str) -> Item | None:
+    row = core.conn.execute(
+        "SELECT * FROM attention_items WHERE id = ?", (item_id,)
+    ).fetchone()
+    return _item(row) if row else None
+
+
+def replaced(core: Core, item_id: str) -> bool:
+    row = core.conn.execute(
+        "SELECT replaced_by FROM attention_items WHERE id = ?", (item_id,)
+    ).fetchone()
+    return bool(row and row["replaced_by"])
+
+
+def unsent_interrupts(core: Core) -> list[Item]:
+    """R8: interrupts decided live, still open and never sent (a restart
+    sends each once), with the message that carries them."""
+    rows = core.conn.execute(
+        "SELECT * FROM attention_items WHERE decision = 'interrupt'"
+        " AND sent_at IS NULL AND seeded = 0 AND closed_at IS NULL"
+        " AND message_id IS NOT NULL ORDER BY created_at, rowid"
+    )
+    return [_item(r) for r in rows]
+
+
+# end Pair Task 3
+

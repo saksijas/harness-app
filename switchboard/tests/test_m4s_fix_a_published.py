@@ -49,7 +49,7 @@ from switchboard.workflow import body, exfil_scan, publication, records
 from switchboard.workflow.stack import export
 from switchboard.workflow.stack import records as srec
 from tests import workflow_fixtures
-from tests.telegram_fakes import BASE, make_env
+from tests.telegram_fakes import BASE, make_env, post
 from tests.test_api_stack import api, complete, pr_packet  # noqa: F401
 from tests.test_publication import _count_pushes
 from tests.test_stack_cli import started  # noqa: F401
@@ -356,9 +356,9 @@ def env(tmp_path, config):
 
 async def test_a_telegram_message_with_a_token_is_withheld(env) -> None:
     buttons = [[{"text": "Allow", "callback_data": "x"}]]
-    env.channel.post(f"The agent says: {TOKEN}", buttons=buttons)
-    await env.channel.send_to_user(f"orchestrator reply {ENCODED}")
-    env.channel.post("hello")
+    post(env, f"The agent says: {TOKEN}", buttons=buttons)
+    await env.channel.send_to_user(f"orchestrator reply {ENCODED}", wake="user_message")
+    post(env, "hello")
     await env.channel.flush()
     first, second, third = env.api.sent
     for msg in (first, second):
