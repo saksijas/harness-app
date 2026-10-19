@@ -27,6 +27,7 @@ def config(tmp_path: Path) -> Config:
             # reach the failure question; the automatic retry has its own
             # tests (test_recovery, e2e/test_deliver_noise).
             auto_retry_crash=False,
+            yolo=False,  # Pair Task 20: these tests pin the asks
         ),
         accounts=[
             AccountConfig(

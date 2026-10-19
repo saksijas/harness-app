@@ -115,6 +115,17 @@ class RunSpec:
     # unasked (core/workspace_env.scratch_dirs, computed by the runtime with
     # the live session id).
     # end Pair Task 7
+    # Pair Task 20: the run's repo is yolo (config.repo_yolo): a Claude run
+    # is never asked (policy.decide denies what no grant covers) and a Codex
+    # build run has approvals off. A Pair run never is (L13), however its
+    # spec was built.
+    yolo: bool = False
+
+    def __post_init__(self) -> None:
+        if self.yolo and self.pair_role is not None:
+            object.__setattr__(self, "yolo", False)
+
+    # end Pair Task 20
 
 
 # M4S Task 11

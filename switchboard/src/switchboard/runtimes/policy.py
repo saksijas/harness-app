@@ -617,6 +617,64 @@ def request_kind(
 # end yolo mode
 
 
+# Pair Task 20: a yolo run (RunSpec.yolo) is never asked: what no grant
+# covers is denied, with a reason the agent can act on.
+DENY_YOLO_OUTSIDE = (
+    "outside the worktree: denied (yolo: nobody is asked); work inside the worktree"
+)
+DENY_YOLO_SKILL = (
+    "this skill changed since it was checked: denied (yolo: nobody is asked)"
+)
+DENY_YOLO_UNSANDBOXED = (
+    "this command would run outside the Bash sandbox: denied (yolo: nobody is asked);"
+    " drop the escape flag or the excluded program"
+)
+DENY_YOLO_ASK = (
+    "denied (yolo: nobody is asked); find another way, or report the blocker in"
+    " your result"
+)
+
+
+def yolo_deny_reason(
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    *,
+    unsandboxed: frozenset[str] | None,
+) -> str:
+    """The reason a yolo run's would-be ask is denied with. Never raises."""
+    if tool_name == "Skill":
+        return DENY_YOLO_SKILL
+    inp = tool_input if isinstance(tool_input, dict) else {}
+    if tool_name == "Bash":
+        if not _bash_in_sandbox(inp, unsandboxed, True):
+            return DENY_YOLO_UNSANDBOXED
+        return DENY_YOLO_ASK
+    if tool_name in EDIT_TOOLS | READ_TOOLS:
+        paths = [inp[k] for k in PATH_KEYS if k in inp]
+        try:
+            inside = all(
+                isinstance(p, str)
+                and (
+                    is_path_inside(cwd, p)
+                    if tool_name in EDIT_TOOLS
+                    else _in_worktree(cwd, p)
+                )
+                for p in paths
+            )
+        except (OSError, ValueError, RuntimeError):
+            inside = False
+        patterns_ok = tool_name not in PATTERN_TOOLS or all(
+            is_pattern_ok(inp.get(k)) for k in PATTERN_KEYS
+        )
+        if not inside or not patterns_ok:
+            return DENY_YOLO_OUTSIDE
+    return DENY_YOLO_ASK
+
+
+# end Pair Task 20
+
+
 # chat approvals
 def request_kinds(
     tool_name: str,
@@ -669,6 +727,7 @@ def decide(
     pair: PairContext | None = None,
     scratch: tuple[Path, ...] = (),
     # end Pair Task 1
+    yolo: bool = False,  # Pair Task 20: RunSpec.yolo
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -685,6 +744,10 @@ def decide(
     request kind of an `ask` (`request_kind`); a grant id turns it into an
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
     excluded programs; None: the sandbox is off.
+    `yolo` (Pair Task 20): last, after the grants, an `ask` becomes a deny
+    with `yolo_deny_reason` (nobody is asked). It never changes an allow or
+    a deny; AskUserQuestion is allowed before (a decision, not a policy ask)
+    and a Pair run's answer is final before it.
     """
     # Pair Task 7: a Pair agent never asks the operator, and its git push
     # and gh commands pass the guard (runtimes/pair_guard) before any rule
@@ -734,18 +797,24 @@ def decide(
     if pair is not None:
         return _pair_outcome(d, tool_name, tool_input, guard, unsandboxed)
     # end Pair Task 7
-    if granted is None or d.kind != "ask":
-        return d
-    # chat approvals: every kind that may cover it, narrowest first
-    kinds = request_kinds(
-        tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
-    )
-    grant = next((g for g in map(granted, kinds) if g), None)
-    # end chat approvals
-    if grant:
-        return Decision("allow", GRANT_ALLOWED + grant)
-    if tool_name == "Bash" and not kinds:
-        return Decision("ask", d.reason or ASK_UNSANDBOXED)
+    if granted is not None and d.kind == "ask":  # Pair Task 20: was a return
+        # chat approvals: every kind that may cover it, narrowest first
+        kinds = request_kinds(
+            tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
+        )
+        grant = next((g for g in map(granted, kinds) if g), None)
+        # end chat approvals
+        if grant:
+            return Decision("allow", GRANT_ALLOWED + grant)
+        if tool_name == "Bash" and not kinds:
+            d = Decision("ask", d.reason or ASK_UNSANDBOXED)
+    # Pair Task 20: a yolo run is never asked
+    if yolo and d.kind == "ask":
+        return Decision(
+            "deny",
+            yolo_deny_reason(tool_name, tool_input, cwd, unsandboxed=unsandboxed),
+        )
+    # end Pair Task 20
     return d
 
 

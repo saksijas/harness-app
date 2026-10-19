@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 
 from switchboard.activity import summarize_tool
-from switchboard.config import AccountConfig, Config, RepoConfig
+from switchboard.config import (  # Pair Task 20: repo_yolo
+    AccountConfig,
+    Config,
+    RepoConfig,
+    repo_yolo,
+)
 from switchboard.core import account_state as st
 from switchboard.core import (  # M4R Task 8: hook_guard
     agent_setup,
@@ -741,6 +746,8 @@ class RunManager:
             pair_role=pair_role,
             pair=pair_ctx,
             # end Pair Task 6
+            # Pair Task 20: Pair runs ignore yolo (L13)
+            yolo=repo_yolo(self.config, task.repo) and pair_role is None,
         )
 
     # Pair Task 6

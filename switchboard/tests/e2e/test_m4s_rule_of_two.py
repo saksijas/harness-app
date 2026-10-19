@@ -86,6 +86,7 @@ def make_config(tmp_path: Path, *, server: bool, allow_mcp: bool = False) -> Con
         "linear_config_dir": tmp_path / "linear",
         "telegram_token_file": tmp_path / "telegram" / "token",
         "sandbox": SandboxConfig(),
+        "yolo": False,  # Pair Task 20: these tests pin the non-yolo verdicts
     }
     if server:
         settings.update(

@@ -47,7 +47,13 @@ from dataclasses import dataclass, field, replace  # M4S final fix A: replace
 from pathlib import Path
 from typing import Any
 
-from switchboard.config import AccountConfig, Config, RepoConfig, Settings
+from switchboard.config import (  # Pair Task 20: repo_yolo
+    AccountConfig,
+    Config,
+    RepoConfig,
+    Settings,
+    repo_yolo,
+)
 from switchboard.core import capacity, persona_seed, persona_store
 from switchboard.core.persona_resolve import (  # Pair Task 15
     PersonaMismatch,
@@ -660,12 +666,22 @@ def _hosts(config: Config, repo_alias: str | None) -> tuple[frozenset[str], ...]
 
 # yolo mode
 def _yolo(world: "_RoleWorld", role: str, runtime: str, alias: str) -> bool:
-    """Bash runs unasked for this role on this repo: its `yolo: true` or a
-    grant in force covering Bash (core/grants.py). Never Codex."""
-    repo = next((r for r in world.config.repos if r.alias == alias), None)
-    return runtime == "claude" and (
-        (repo is not None and repo.yolo)
-        or any(g.covers(alias, role, "bash") for g in world.grants)
+    """Bash runs unasked for this role on this repo: its `yolo` (Pair Task
+    20: config.repo_yolo, inherited or set) or a grant in force covering
+    Bash (core/grants.py). Claude and Codex (Pair Task 20: effective_codex
+    reads approvals off the params sent, and the spec's yolo); never a Pair
+    role or the orchestrator."""
+    if role in PAIR_RUNTIME or role == "orchestrator":  # Pair Task 20 (L13)
+        return False
+    # the probe's own config: the operator's settings and repo entries (a
+    # placeholder repo inherits the default, as its runs do)
+    known = any(r.alias == alias for r in world.probe_config.repos)
+    return runtime in ("claude", "codex") and (
+        (known and repo_yolo(world.probe_config, alias))  # Pair Task 20
+        or (
+            runtime == "claude"  # a grant never reaches Codex
+            and any(g.covers(alias, role, "bash") for g in world.grants)
+        )
     )
 
 
@@ -764,6 +780,7 @@ async def _probe_role(
                 capability=spec.capability,
                 secrets=secrets,
                 exposed=codex_readable(world.config, secrets),  # M4S final fix A
+                yolo=spec.yolo,  # Pair Task 20: a read-only role's escapes declined
             )
         return RoleVerdict(
             role,
@@ -1588,7 +1605,7 @@ async def assess(
                 # end Pair Task 15
                 # yolo mode: the other roles on every yolo repo too (their
                 # runs there are judged differently).
-                yolo = [r.alias for r in config.repos if r.yolo]
+                yolo = [r.alias for r in config.repos if repo_yolo(config, r.alias)]
                 yolo += [g.repo for g in grants if g.repo in aliases]
                 some = list(dict.fromkeys([*aliases[:1], *yolo]))
                 if role == "scout" or role in PAIR_RUNTIME:  # P5a final; Pair 15

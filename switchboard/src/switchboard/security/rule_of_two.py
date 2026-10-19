@@ -761,6 +761,9 @@ def _codex_loaded(config_read: Any, thread_config: Mapping[str, Any]) -> frozens
     )
 
 
+APPROVAL_NEVER = "never"  # Pair Task 20: runtimes/codex.APPROVAL_YOLO
+
+
 def effective_codex(
     role: str,
     thread_params: Mapping[str, Any],
@@ -773,6 +776,7 @@ def effective_codex(
     capability: str | None = None,
     secrets: SecretSurface | None = None,
     exposed: Collection[str] = (),  # M4S final fix A: codex_readable's
+    yolo: bool = False,  # Pair Task 20: the RunSpec's (a read-only role's)
 ) -> RunFacts:
     """RunFacts of a Codex run from the `thread/start` (or `thread/resume`)
     and `turn/start` params a CodexRuntime sent, the env it gave the
@@ -857,6 +861,12 @@ def effective_codex(
         widenings=tuple(widen),
         exposed_secrets=frozenset(exposed),  # M4S final fix A
         write_scope=scope,  # Pair Task 15
+        # Pair Task 20: approvals off (a yolo build run) as sent: nothing is
+        # asked, every command runs unasked inside the Codex sandbox.
+        yolo=yolo
+        or APPROVAL_NEVER
+        in (thread_params.get("approvalPolicy"), turn_params.get("approvalPolicy")),
+        # end Pair Task 20
     )
 
 
@@ -954,7 +964,9 @@ def external_of(
     # end local binding
     # yolo mode: unasked commands with a sandbox that could fall back to
     # running them unsandboxed reach whatever the host reaches.
-    if f.yolo and not f.sandbox_ok:
+    # Pair Task 20: not Codex: approvals off means no command leaves its
+    # sandbox (an escape needs an approval).
+    if f.yolo and not f.sandbox_ok and f.runtime != "codex":
         out.append("yolo:bash_unasked_unsandboxed")
     # end yolo mode
     return tuple(out)
@@ -986,7 +998,9 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
     # its own checkout through Bash (the sandbox lets it; nothing asks).
     if f.yolo:
         out.append("bash_unasked")
-        if not f.writes_worktree:
+        # Pair Task 20: not Codex: its readOnly sandbox writes nothing and a
+        # yolo run's escape is declined, never asked
+        if not f.writes_worktree and f.runtime != "codex":
             out.append("writes_checkout")
     # end yolo mode
     return tuple(out)
