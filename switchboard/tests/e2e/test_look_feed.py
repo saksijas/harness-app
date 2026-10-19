@@ -24,7 +24,7 @@ Ways it could fail, written down before the code:
    delivery, not these rows: it stays until the PR merges or closes.)
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -504,9 +504,14 @@ def feed_reads(stats: dict[str, int]) -> int:
 
 
 def old_history(w: P2World, tasks: int, items: int) -> None:
-    """`tasks` closed tasks, 30 days back, with `items` finished turns and a
-    worktree each (raw rows, as the writers store them)."""
-    at = iso(w.clock.now - timedelta(days=30))
+    """`tasks` closed tasks, 30 days back (one minute apart), with `items`
+    finished turns and a worktree each (raw rows, as the writers store
+    them)."""
+    base = w.clock.now - timedelta(days=30)
+    at = iso(base)
+
+    def at_of(n: int, k: int = 0) -> str:
+        return iso(base + timedelta(minutes=n, seconds=k))
 
     def go() -> None:
         template = w.core.create_task("Template", "app").id
@@ -530,14 +535,14 @@ def old_history(w: P2World, tasks: int, items: int) -> None:
                 w.core.conn.execute(
                     "INSERT INTO events (at, subject_type, subject_id, kind,"
                     " data_json) VALUES (?, 'task', ?, 'task.worktree', '{}')",
-                    (at, tid),
+                    (at_of(n), tid),
                 )
                 for k in range(items):
                     w.core.conn.execute(
                         "INSERT INTO attention_items(id, task_id, event_kind, key,"
                         " decision, created_at) VALUES (?, ?, 'run.turn_finished',"
                         " ?, 'unread', ?)",
-                        (f"at_old{n}_{k}", tid, f"turn:r_old{n}:{k}", at),
+                        (f"at_old{n}_{k}", tid, f"turn:r_old{n}:{k}", at_of(n, k)),
                     )
                     w.core.conn.execute(
                         "UPDATE attention_items SET closed_at = ? WHERE id = ?",
@@ -545,6 +550,9 @@ def old_history(w: P2World, tasks: int, items: int) -> None:
                     )
 
     w.call(go)
+
+
+DEEP_CAP = 150  # hundreds of VM steps for a page into the old history
 
 
 def test_a_page_reads_a_bounded_number_of_rows(tmp_path, monkeypatch):
@@ -561,6 +569,24 @@ def test_a_page_reads_a_bounded_number_of_rows(tmp_path, monkeypatch):
         old_history(w, tasks=2000, items=10)  # 20,000 old items, 2,000 threads
         big = feed_reads(steps_of(w, page))
         assert big <= small + 10, (small, big)  # 8: not the whole history
+        # a deep page reads as little: page 3, and a page 100 threads down
+        deep = None
+        for _ in range(2):
+            deep = feed_api.feed(
+                w.core, w.config, w.clock.now, before=deep, limit=5
+            ).next_before
+            deep = datetime.fromisoformat(deep)
+        for before in (deep, w.clock.now - timedelta(days=30, minutes=-1900)):
+            stats = steps_of(
+                w,
+                lambda b=before: feed_api.feed(
+                    w.core, w.config, w.clock.now, before=b, limit=5
+                ),
+            )
+            # its own threads' entries (about 60 rows here), never the
+            # history above the cursor: a scan of the 20,000 items is
+            # thousands of hundreds of steps
+            assert feed_reads(stats) <= DEEP_CAP, (before, feed_reads(stats))
         badge = steps_of(w, lambda: feed_api.feed_unread(w.core, w.clock.now))
         assert feed_reads(badge) <= 2, badge
         f = get(w, "/api/feed?limit=5")

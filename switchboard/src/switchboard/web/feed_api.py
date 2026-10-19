@@ -19,8 +19,9 @@ the run's newest message at or before the entry, through
 `cards.preview_text` (two plain lines). The dashboard renders both as text.
 """
 
+import heapq
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -162,7 +163,9 @@ _ITEMS = (
     " OR (closed_at IS NULL AND created_at <= ?))"
 )
 _WORKTREES = "subject_type = 'task' AND kind = 'task.worktree'"
-WINDOW = timedelta(days=1)  # the first look back; it widens 4x until full
+# rows read per batch, newest first, by the time indexes: a first batch of
+# _FIRST_ROWS (a page usually needs no more), doubling up to _SCAN_ROWS
+_FIRST_ROWS, _SCAN_ROWS = 16, 256
 _BATCH = 20  # rows read per thread and source (five shown, ties kept)
 _RUNS = 3  # a thread's newest runs read for the previews of non-turn entries
 
@@ -176,41 +179,23 @@ def _item_args(now: datetime) -> tuple:
     return (*_KINDS, *_WAIT_KINDS, _stamp(now - WAITING_DELAY))
 
 
-def _last_times(core: Core, now: datetime, since: str | None) -> dict[str, str]:
-    """Each task's newest entry time among the entries at or after `since`
-    (every entry: None)."""
-    out: dict[str, str] = {}
-    lower = " AND created_at >= ?" if since else ""
-    for r in core.conn.execute(
-        # by time, not by task (SQLite has no statistics to choose it)
-        "SELECT task_id AS t, MAX(created_at) AS at FROM attention_items"
-        f" INDEXED BY attention_items_created WHERE {_ITEMS}{lower}"
-        " GROUP BY task_id",
-        (*_item_args(now), *([since] if since else [])),
-    ):
-        out[r["t"]] = r["at"]
-    lower = " AND at >= ?" if since else ""
-    for r in core.conn.execute(
-        "SELECT subject_id AS t, MAX(at) AS at FROM events"
-        f" INDEXED BY events_task_worktree WHERE {_WORKTREES}{lower}"
-        " GROUP BY subject_id",
-        tuple([since] if since else []),
-    ):
-        if r["at"] > out.get(r["t"], ""):
-            out[r["t"]] = r["at"]
-    return out
-
-
-def _oldest(core: Core) -> str | None:
-    """The oldest entry time there is (two index reads)."""
-    a = core.conn.execute(
-        "SELECT MIN(created_at) FROM attention_items INDEXED BY attention_items_created"
-    ).fetchone()[0]
-    b = core.conn.execute(
-        f"SELECT MIN(at) FROM events INDEXED BY events_task_worktree WHERE {_WORKTREES}"
-    ).fetchone()[0]
-    got = [x for x in (a, b) if x]
-    return min(got) if got else None
+def _has_newer(core: Core, now: datetime, tid: str, cap: str) -> bool:
+    """The task has an entry at or after `cap` (it was on an earlier page):
+    two index reads of that task only."""
+    if core.conn.execute(
+        f"SELECT 1 FROM attention_items WHERE task_id = ? AND {_ITEMS}"
+        " AND created_at >= ? LIMIT 1",
+        (tid, *_item_args(now), cap),
+    ).fetchone():
+        return True
+    return (
+        core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = ? AND at >= ? LIMIT 1",
+            (tid, WORKTREE_EVENT, cap),
+        ).fetchone()
+        is not None
+    )
 
 
 def _tasks(core: Core, ids: list[str]) -> dict[str, Task]:
@@ -363,34 +348,93 @@ def _threaded(task: Task) -> bool:
     return task.parent_id is None and task.workflow != "pair"
 
 
+def _items_desc(core: Core, now: datetime, cap: str | None) -> Iterator[tuple]:
+    """(time, task) of every item entry older than `cap`, newest first, read
+    in batches by keyset on the time index: only what the page consumes."""
+    key: tuple[str, int] | None = None
+    batch = _FIRST_ROWS
+    while True:
+        if key is not None:
+            bound, args = " AND (created_at, rowid) < (?, ?)", list(key)
+        elif cap is not None:
+            bound, args = " AND created_at < ?", [cap]
+        else:
+            bound, args = "", []
+        rows = core.conn.execute(
+            # by time, not by task (SQLite has no statistics to choose it)
+            "SELECT rowid, task_id, created_at FROM attention_items"
+            f" INDEXED BY attention_items_created WHERE {_ITEMS}{bound}"
+            " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (*_item_args(now), *args, batch),
+        ).fetchall()
+        for r in rows:
+            yield (r["created_at"], r["task_id"])
+        if len(rows) < batch:
+            return
+        key = (rows[-1]["created_at"], rows[-1]["rowid"])
+        batch = min(batch * 2, _SCAN_ROWS)
+
+
+def _worktrees_desc(core: Core, cap: str | None) -> Iterator[tuple]:
+    """(time, task) of every `task.worktree` event older than `cap`, newest
+    first, in batches by keyset on its partial index."""
+    key: tuple[str, int] | None = None
+    batch = _FIRST_ROWS
+    while True:
+        if key is not None:
+            bound, args = " AND (at, id) < (?, ?)", list(key)
+        elif cap is not None:
+            bound, args = " AND at < ?", [cap]
+        else:
+            bound, args = "", []
+        rows = core.conn.execute(
+            "SELECT id, subject_id, at FROM events INDEXED BY events_task_worktree"
+            f" WHERE {_WORKTREES}{bound} ORDER BY at DESC, id DESC LIMIT ?",
+            (*args, batch),
+        ).fetchall()
+        for r in rows:
+            yield (r["at"], r["subject_id"])
+        if len(rows) < batch:
+            return
+        key = (rows[-1]["at"], rows[-1]["id"])
+        batch = min(batch * 2, _SCAN_ROWS)
+
+
 def _page(
     core: Core, now: datetime, before: datetime | None, limit: int, live: set[str]
 ) -> tuple[list[tuple[str, str]], bool, dict[str, Task]]:
     """The stream's threads older than `before`: [(task id, last time)]
     newest first, at most `limit` plus those tied with the last, whether
-    more follow, and their tasks. The look back starts at WINDOW and widens
-    until it holds more than `limit` threads or reaches the oldest entry."""
-    anchor = before or now
+    more follow, and their tasks. Both sources are read newest first below
+    the cursor and merged; reading stops one thread past the page, so a
+    page (deep or not) reads about its own threads' entries, never the
+    history above its cursor or below its last thread."""
     cap = _stamp(before) if before is not None else None
-    oldest = _oldest(core)
-    span = WINDOW
-    while True:
-        since = _stamp(anchor - span)
-        whole = oldest is None or since <= oldest
-        times = _last_times(core, now, None if whole else since)
-        ids = [
-            t for t, at in times.items() if t not in live and (cap is None or at < cap)
-        ]
-        tasks = _tasks(core, ids)
-        ranked = sorted(((times[t], t) for t in tasks), reverse=True)
-        if len(ranked) > limit or whole:
+    merged = heapq.merge(
+        _items_desc(core, now, cap),
+        _worktrees_desc(core, cap),
+        key=lambda row: row[0],
+        reverse=True,
+    )
+    seen: set[str] = set()
+    ranked: list[tuple[str, str]] = []
+    tasks: dict[str, Task] = {}
+    more = False
+    for at, tid in merged:
+        if tid in seen:
+            continue
+        seen.add(tid)
+        if tid in live or (cap is not None and _has_newer(core, now, tid, cap)):
+            continue  # pinned, or on an earlier page
+        got = _tasks(core, [tid])
+        if not got:
+            continue  # a helper child or a Pair task: no thread
+        if len(ranked) >= limit and at != ranked[-1][1]:
+            more = True  # one thread past the page (ties stay on it)
             break
-        span *= 4
-    page = ranked[:limit]
-    # a cursor is a time: threads that share the page's last time stay on it
-    while page and len(page) < len(ranked) and ranked[len(page)][0] == page[-1][0]:
-        page.append(ranked[len(page)])
-    return [(t, at) for at, t in page], len(page) < len(ranked), tasks
+        tasks.update(got)
+        ranked.append((tid, at))
+    return ranked, more, tasks
 
 
 def feed(

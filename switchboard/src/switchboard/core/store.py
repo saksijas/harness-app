@@ -77,26 +77,8 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
     migrate(conn)
-    conn.executescript(READ_INDEXES)  # Pair Task 21
     ensure_install_secret(conn)  # M4L wave-1 fixes (I4)
     return conn
-
-
-# Pair Task 21: indexes the Feed reads by (no migration: the pair-mode plan
-# has exactly one, 20; an index is additive, so it is created at connect, as
-# SCHEMA's are). A task's items newest first, every item by time, and the
-# `task.worktree` events by time, and the open Unread items (`unread_tasks`,
-# the badge); the partial ones hold nothing else.
-READ_INDEXES = """
-CREATE INDEX IF NOT EXISTS attention_items_task_created
-  ON attention_items(task_id, created_at);
-CREATE INDEX IF NOT EXISTS attention_items_created ON attention_items(created_at);
-CREATE INDEX IF NOT EXISTS attention_items_unread ON attention_items(task_id)
-  WHERE decision = 'unread' AND closed_at IS NULL;
-CREATE INDEX IF NOT EXISTS events_task_worktree
-  ON events(at) WHERE subject_type = 'task' AND kind = 'task.worktree';
-"""
-# end Pair Task 21
 
 
 def checkpoint_passive(conn: sqlite3.Connection) -> None:
