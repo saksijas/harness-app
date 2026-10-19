@@ -154,6 +154,20 @@ and a `pair_messages` conversation per workflow, schema version 20). It is on by
 on a laptop (`pair.enabled`) and refused in server mode until per-task scoped tokens
 exist. The attention gate (`attention_items`) and `tasks.acknowledged_at` arrive with it.
 
+<!-- Pair Task 6 -->
+**The pair tools.** The two agents act only through tools on Switchboard's own
+`switchboard_worker` server (Claude) or as Codex dynamic tools. The reviewer has
+`send_to_peer` and `verdict` (`approve`, `changes`, `escalate`). The author has those
+two (`ready_for_review`, `agree`, `escalate`), `done` (the pull request URL, which must
+be a GitHub pull request), `request_agent`, and two Linear tools Core runs itself:
+`linear_read` (the issue comes back fenced as data) and `linear_comment` (journaled in
+the Linear outbox on the task's own issue, so it gets the same leak scan and no
+double post). The tool checks the shape of a call (a message over 20 KB is refused, not
+cut) and Core decides everything else. The policy allows these tool ids only when
+Switchboard served them, never a repo MCP server that borrows the name, and a Codex
+pair run whose app-server refuses the tools fails instead of running without them.
+<!-- end Pair Task 6 -->
+
 ---
 
 ## 4. Stack review

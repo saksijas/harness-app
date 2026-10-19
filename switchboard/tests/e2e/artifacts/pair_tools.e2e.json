@@ -1,0 +1,65 @@
+{
+  "worlds": {
+    "linear": [
+      {
+        "comment_answers": [
+          "Queued the comment for Linear. Core posts it after a leak check.",
+          "That comment is already queued or posted."
+        ],
+        "no_pair_engine": "Pair mode is not running; this tool has no effect.",
+        "ops": [
+          [
+            "ENG-1",
+            "comment",
+            "pair_comment_1",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "ENG-1",
+            "comment",
+            "pair_comment_2",
+            "failed",
+            0,
+            false
+          ]
+        ],
+        "posted": [
+          "Pair: PR up"
+        ],
+        "read_is_fenced": true,
+        "read_missing": "Linear has no such issue, or the key cannot see it.",
+        "reads": 3,
+        "step": "Core's Linear tools for a pair author"
+      },
+      {
+        "claude_author": [
+          "done",
+          "linear_comment",
+          "linear_read",
+          "request_agent",
+          "send_to_peer",
+          "verdict"
+        ],
+        "claude_reviewer": [
+          "send_to_peer",
+          "verdict"
+        ],
+        "codex_author": [
+          "request_agent",
+          "send_to_peer",
+          "verdict",
+          "done",
+          "linear_read",
+          "linear_comment"
+        ],
+        "codex_reviewer": [
+          "send_to_peer",
+          "verdict"
+        ],
+        "step": "tool lists"
+      }
+    ]
+  }
+}

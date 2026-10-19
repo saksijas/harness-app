@@ -10,6 +10,7 @@ config still never load (M3b). Codex gets the same spec as a dynamic tool
 behind `delivery.codex_routine_tool` (Task 13b).
 """
 
+import re  # Pair Task 6
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -80,9 +81,12 @@ def _handler(ask: Ask) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
 def build_worker_server(
     ask: Ask | None,
     request: "Request | None" = None,  # P2c Task 2
+    pair: "PairCall | None" = None,  # Pair Task 6
+    pair_tools: tuple[str, ...] = (),  # Pair Task 6
 ) -> McpSdkServerConfig:
-    """The in-process server: `ask_orchestrator` when `ask` is given and
-    (P2c Task 2) `request_agent` when `request` is; at least one."""
+    """The in-process server: `ask_orchestrator` when `ask` is given,
+    (P2c Task 2) `request_agent` when `request` is and (Pair Task 6) the
+    `pair_tools` named when `pair` is; at least one."""
     tools = []
     if ask is not None:
         tools.append(tool(TOOL, DESCRIPTION, INPUT_SCHEMA)(_handler(ask)))
@@ -90,9 +94,18 @@ def build_worker_server(
     if request is not None:
         helper = tool(HELPER_TOOL, HELPER_DESCRIPTION, HELPER_SCHEMA)
         tools.append(helper(_helper_handler(request)))
+    # end P2c Task 2
+    # Pair Task 6: the role is the tool list's: only an author has `done`.
+    if pair is not None:
+        role = "author" if DONE_TOOL in pair_tools else "reviewer"
+        for name in pair_tools:
+            if name not in _PAIR_SPECS:
+                raise ValueError(f"unknown pair tool {name!r}")
+            desc, schema = _PAIR_SPECS[name]
+            tools.append(tool(name, desc, schema)(_pair_handler(name, role, pair)))
+    # end Pair Task 6
     if not tools:
         raise ValueError("the worker server needs at least one tool")
-    # end P2c Task 2
     return create_sdk_mcp_server(SERVER, tools=tools)
 
 
@@ -175,3 +188,198 @@ def codex_helper_tool() -> dict[str, Any]:
 
 
 # end P2c Task 2
+
+
+# Pair Task 6: the pair tools (spec 2026-10-19). Core decides everything
+# (RunManager.pair_tool -> the Pair engine); the tools only carry the call and
+# check its shape. Served from the same server (Claude) and as Codex dynamic
+# tools (reviewer: send_to_peer and verdict; the author gets all five).
+PEER_TOOL, VERDICT_TOOL, DONE_TOOL = "send_to_peer", "verdict", "done"
+LINEAR_READ_TOOL, LINEAR_COMMENT_TOOL = "linear_read", "linear_comment"
+AUTHOR_TOOLS = (
+    PEER_TOOL,
+    VERDICT_TOOL,
+    DONE_TOOL,
+    LINEAR_READ_TOOL,
+    LINEAR_COMMENT_TOOL,
+)
+REVIEWER_TOOLS = (PEER_TOOL, VERDICT_TOOL)
+AUTHOR_VERDICTS = ("ready_for_review", "agree", "escalate")  # R21
+REVIEWER_VERDICTS = ("approve", "changes", "escalate")  # R21
+PAIR_TOOL_IDS = frozenset(f"mcp__{SERVER}__{t}" for t in AUTHOR_TOOLS)
+PAIR_TEXT_MAX_BYTES = 20 * 1024
+PAIR_PR_URL = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+$")
+_ISSUE_REF = re.compile(
+    r"^(?:[A-Z][A-Z0-9]{0,9}-\d{1,7}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
+    r"-[0-9a-f]{4}-[0-9a-f]{12})$"
+)
+PairCall = Callable[[str, dict[str, Any]], Awaitable[str]]  # (name, body) -> text
+
+_PEER_DESC = (
+    "Send a message to your peer (the other agent of this pair) and wait for "
+    "the reply. At most 20 KB; put long detail in a file and name it."
+)
+_VERDICT_DESC = (
+    "State your verdict for this round. Author kinds: ready_for_review, "
+    "agree, escalate. Reviewer kinds: approve, changes, escalate. Say why "
+    "in text."
+)
+_DONE_DESC = (
+    "Author only: the pull request is open and approved work is pushed. "
+    "Give its URL (https://github.com/<owner>/<repo>/pull/<n>)."
+)
+_LINEAR_READ_DESC = (
+    "Author only: read the Linear issue (an identifier like ENG-123 or a "
+    "UUID). Returns the issue as data."
+)
+_LINEAR_COMMENT_DESC = (
+    "Author only: post a comment on this task's Linear issue. Core sends it "
+    "later and checks it for leaks first."
+)
+_PAIR_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
+    PEER_TOOL: (
+        _PEER_DESC,
+        {
+            "type": "object",
+            "properties": {"text": {"type": "string", "minLength": 1}},
+            "required": ["text"],
+            "additionalProperties": False,
+        },
+    ),
+    VERDICT_TOOL: (
+        _VERDICT_DESC,
+        {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": sorted({*AUTHOR_VERDICTS, *REVIEWER_VERDICTS}),
+                },
+                "text": {"type": "string"},
+            },
+            "required": ["kind"],
+            "additionalProperties": False,
+        },
+    ),
+    DONE_TOOL: (
+        _DONE_DESC,
+        {
+            "type": "object",
+            "properties": {"pr_url": {"type": "string"}},
+            "required": ["pr_url"],
+            "additionalProperties": False,
+        },
+    ),
+    LINEAR_READ_TOOL: (
+        _LINEAR_READ_DESC,
+        {
+            "type": "object",
+            "properties": {"ref": {"type": "string"}},
+            "required": ["ref"],
+            "additionalProperties": False,
+        },
+    ),
+    LINEAR_COMMENT_TOOL: (
+        _LINEAR_COMMENT_DESC,
+        {
+            "type": "object",
+            "properties": {"body": {"type": "string", "minLength": 1}},
+            "required": ["body"],
+            "additionalProperties": False,
+        },
+    ),
+}
+
+
+def pair_tools_for(role: str) -> tuple[str, ...]:
+    """The tool names a pair role is served."""
+    return AUTHOR_TOOLS if role == "author" else REVIEWER_TOOLS
+
+
+def pair_tool_ids(role: str) -> frozenset[str]:
+    """The Claude tool ids (`decide`'s `pair_tools`) of a pair role."""
+    return frozenset(f"mcp__{SERVER}__{t}" for t in pair_tools_for(role))
+
+
+def _text(args: dict[str, Any], key: str, *, required: bool) -> str:
+    value = args.get(key, "")
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be a string")
+    if len(value.encode()) > PAIR_TEXT_MAX_BYTES:
+        raise ValueError(
+            f"{key} is over 20 KB; put the detail in a file and name it, "
+            "nothing was sent"
+        )
+    if required and not value.strip():
+        raise ValueError(f"{key} must not be empty")
+    return value
+
+
+def pair_body(name: str, role: str, args: Any) -> dict[str, Any]:
+    """The body Core gets for a pair tool call; ValueError on an unknown tool
+    for the role, a verdict kind outside the role's list, text over 20 KB or
+    a `done.pr_url` that is not a GitHub pull request URL."""
+    if name not in pair_tools_for(role):
+        raise ValueError(f"unknown tool {name!r} for the {role}")
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be an object")
+    keys = {
+        PEER_TOOL: {"text"},
+        VERDICT_TOOL: {"kind", "text"},
+        DONE_TOOL: {"pr_url"},
+        LINEAR_READ_TOOL: {"ref"},
+        LINEAR_COMMENT_TOOL: {"body"},
+    }[name]
+    if set(args) - keys:
+        raise ValueError(f"arguments may only be {', '.join(sorted(keys))}")
+    if name == PEER_TOOL:
+        return {"text": _text(args, "text", required=True)}
+    if name == VERDICT_TOOL:
+        kinds = AUTHOR_VERDICTS if role == "author" else REVIEWER_VERDICTS
+        kind = args.get("kind")
+        if kind not in kinds:
+            raise ValueError(f"kind must be one of {', '.join(kinds)}")
+        return {"kind": kind, "text": _text(args, "text", required=False)}
+    if name == DONE_TOOL:
+        url = args.get("pr_url")
+        if not isinstance(url, str) or not PAIR_PR_URL.fullmatch(url):
+            raise ValueError("pr_url must be https://github.com/<owner>/<repo>/pull/<n>")
+        return {"pr_url": url}
+    if name == LINEAR_READ_TOOL:
+        ref = args.get("ref")
+        if not isinstance(ref, str) or not _ISSUE_REF.fullmatch(ref):
+            raise ValueError("ref must be an issue identifier like ENG-123 or a UUID")
+        return {"ref": ref}
+    return {"body": _text(args, "body", required=True)}
+
+
+def _pair_handler(
+    name: str, role: str, pair: PairCall
+) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
+    async def handler(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            body = pair_body(name, role, args)
+        except ValueError as exc:
+            return {
+                "content": [{"type": "text", "text": f"invalid {name} call: {exc}"}],
+                "is_error": True,
+            }
+        return {"content": [{"type": "text", "text": await pair(name, body)}]}
+
+    return handler
+
+
+def codex_pair_tools(role: str) -> list[dict[str, Any]]:
+    """The Codex `DynamicToolSpec`s of a pair role (reviewer: REVIEWER_TOOLS)."""
+    return [
+        {
+            "type": "function",
+            "name": n,
+            "description": _PAIR_SPECS[n][0],
+            "inputSchema": _PAIR_SPECS[n][1],
+        }
+        for n in pair_tools_for(role)
+    ]
+
+
+# end Pair Task 6
