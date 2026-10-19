@@ -350,6 +350,9 @@ class RunFacts:
     readable_secrets: frozenset[str] = frozenset()  # labels
     # Other option-level widenings, already in external_of's spelling.
     widenings: tuple[str, ...] = field(default=())
+    # Local binding: widenings the operator's own config switched on and a
+    # laptop accepts (LAPTOP_ACCEPTED, only when the switch is set).
+    accepted_widenings: frozenset[str] = frozenset()
     # M4S final fix A: B, secrets the run can read with no read sandbox at
     # all (Codex: `codex_readable`); they leave only through C.
     exposed_secrets: frozenset[str] = frozenset()
@@ -553,6 +556,7 @@ def effective_claude(
     environ: Mapping[str, str] | None = None,
     secrets: SecretSurface | None = None,
     yolo: bool = False,  # yolo mode: the RunSpec's
+    accepted: frozenset[str] = frozenset(),  # local binding: operator's switch
 ) -> RunFacts:
     """RunFacts of a Claude session from the ClaudeAgentOptions a runtime
     built. `capability`: the RunSpec's (from the persona snapshot); None:
@@ -655,6 +659,7 @@ def effective_claude(
         readable_secrets=frozenset(readable),
         widenings=tuple(widen),
         yolo=yolo,  # yolo mode
+        accepted_widenings=accepted,  # local binding
     )
 
 
@@ -853,7 +858,8 @@ def external_of(
     # Local binding: on a laptop the operator's own switch
     # (sandbox.allow_local_binding) is an accepted risk, like the CLIs'
     # unconfined connections (doctor WARNs); on a server it stays C.
-    accepted = LAPTOP_ACCEPTED if f.egress_mode in ("laptop", "off") else ()
+    laptop = f.egress_mode in ("laptop", "off")
+    accepted = (LAPTOP_ACCEPTED & f.accepted_widenings) if laptop else frozenset()
     out += [w for w in f.widenings if w not in accepted]
     # end local binding
     # yolo mode: unasked commands with a sandbox that could fall back to
