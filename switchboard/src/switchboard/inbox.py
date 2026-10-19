@@ -211,12 +211,17 @@ def _through_gate(core: Core, items: list[InboxItem], now: datetime) -> list[Inb
     row. A viewed plan stays viewed. One item per task: a blocking one, then
     the newest."""
     presence = attention_store.Presence()
-    kept: dict[str, InboxItem] = {}
+    kept: dict[str, tuple[tuple[bool, datetime], InboxItem]] = {}
+    facts_of: dict[str | None, Any] = {}
     out: list[InboxItem] = []
     for item in items:
         try:
             event = event_of(item, core)
-            facts = attention_store.task_facts(core, item.task_id, now, presence)
+            if item.task_id not in facts_of:
+                facts_of[item.task_id] = attention_store.task_facts(
+                    core, item.task_id, now, presence
+                )
+            facts = facts_of[item.task_id]
             if (
                 event.kind == "plan_mode.ready"
                 and facts is not None
@@ -232,14 +237,11 @@ def _through_gate(core: Core, items: list[InboxItem], now: datetime) -> list[Inb
         if item.task_id is None:
             out.append(item)
             continue
+        rank = (event.blocking, _when(item.at))
         old = kept.get(item.task_id)
-        if old is None or _rank(item) > _rank(old):
-            kept[item.task_id] = item
-    return out + list(kept.values())
-
-
-def _rank(item: InboxItem) -> tuple[bool, datetime]:
-    return (item.section == "needs_you", _when(item.at))
+        if old is None or rank > old[0]:
+            kept[item.task_id] = (rank, item)
+    return out + [item for _, item in kept.values()]
 
 
 # end Pair Task 5

@@ -1426,6 +1426,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ack
+         * @description The operator looked at the task: its unread dot and its viewed plan
+         *     notice end.
+         */
+        post: operations["ack_api_tasks__task_id__ack_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/close": {
         parameters: {
             query?: never;
@@ -1796,6 +1817,11 @@ export interface components {
             usage: components["schemas"]["UsageOut"][];
             /** Usage At */
             usage_at?: string | null;
+        };
+        /** AckOut */
+        AckOut: {
+            /** Acknowledged At */
+            acknowledged_at: string;
         };
         /** ActiveRunOut */
         ActiveRunOut: {
@@ -2762,7 +2788,7 @@ export interface components {
             capacity: components["schemas"]["AccountCapacityOut"][];
             counts: components["schemas"]["HomeCountsOut"];
             /** Moving */
-            moving: components["schemas"]["TaskOut"][];
+            moving: components["schemas"]["MovingOut"][];
             /** Needs You */
             needs_you: components["schemas"]["InboxItemOut"][];
             /** Needs You Tasks */
@@ -3053,6 +3079,64 @@ export interface components {
             question_id: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * MovingOut
+         * @description A Moving row: the task, the open Deliver step ("Plan", "Build",
+         *     "Review", ...), the correction cycle while that step is a build or a
+         *     review, how long the step has been open, and whether the task has news.
+         */
+        MovingOut: {
+            /**
+             * Age Seconds
+             * @default 0
+             */
+            age_seconds: number;
+            /** Body */
+            body: string;
+            /** Branch */
+            branch: string | null;
+            /** Created At */
+            created_at: string;
+            /** Cycle */
+            cycle?: number | null;
+            /** Default Runtime */
+            default_runtime: string;
+            /** Id */
+            id: string;
+            /** Linear Id */
+            linear_id: string | null;
+            /** Mode */
+            mode: string;
+            next_action: components["schemas"]["NextActionOut"];
+            /** Origin */
+            origin?: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Persona Id */
+            persona_id: string | null;
+            /** Phase */
+            phase: string;
+            /** Queue Pos */
+            queue_pos: number | null;
+            /** Repo */
+            repo: string;
+            /** Short Title */
+            readonly short_title: string;
+            stage: components["schemas"]["StageOut"];
+            /** Status */
+            status: string;
+            /** Step */
+            step?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Unread
+             * @default false
+             */
+            unread: boolean;
+            /** Worktree */
+            worktree: string | null;
         };
         /** NewPrWatchIn */
         NewPrWatchIn: {
@@ -4480,6 +4564,11 @@ export interface components {
             /** Snoozed Until */
             snoozed_until: string | null;
             task: components["schemas"]["TaskOut"];
+            /**
+             * Unread
+             * @default false
+             */
+            unread: boolean;
         };
         /** TopRunOut */
         TopRunOut: {
@@ -7811,6 +7900,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ack_api_tasks__task_id__ack_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckOut"];
                 };
             };
             /** @description Validation Error */
