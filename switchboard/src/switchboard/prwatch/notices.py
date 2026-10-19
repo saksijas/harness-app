@@ -21,6 +21,8 @@ import weakref
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
+from switchboard import attention_store  # Pair Task 3
+from switchboard.attention import Event  # Pair Task 3
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 
@@ -60,7 +62,41 @@ def notify_once_tx(
         "UPDATE pr_watch_notices SET message_id = ? WHERE watch_id = ? AND key = ?",
         (message_id, watch_id, key),
     )
+    # Pair Task 3: the gate decides what reaches the phone
+    attention_store.record_tx(
+        core, watch_event(core, watch_id, key), message_id=message_id
+    )
+    # end Pair Task 3
     return message_id
+
+
+# Pair Task 3
+_NEEDS_OPERATOR = frozenset({"parked", "comments", "checks_failed", "delta", "next"})
+
+
+def watch_event(core: Core, watch_id: str, key: str) -> Event:
+    """A watch condition as an attention event, under the watch's task:
+    merged (silent), closed and "needs the operator" interrupt; every other
+    condition (checks passed, no CI, the judge's "all addressed") is Unread.
+    "Needs the operator": paused after failed reads, stopped at the
+    deadline, and every notice that carries action buttons (new comments
+    and failed checks: Send to builder; a delta draft and merge-next
+    drafts: Start), which would be unreachable on the web-only path."""
+    row = core.conn.execute(
+        "SELECT task_id FROM pr_watches WHERE id = ?", (watch_id,)
+    ).fetchone()
+    task_id = row["task_id"] if row else None
+    k, now = f"prwatch:{watch_id}:{key}", core.clock()
+    if key == "merged":
+        return Event("pr.merged", k, task_id, now)
+    if key == "closed":
+        return Event("prwatch.closed", k, task_id, now)
+    if key == "timeout" or key.split(":", 1)[0] in _NEEDS_OPERATOR:
+        return Event("prwatch.needs_operator", k, task_id, now)
+    return Event("prwatch.update", k, task_id, now)
+
+
+# end Pair Task 3
 
 
 # P2b Task 6
@@ -71,7 +107,16 @@ def record_notice_tx(core: Core, text: str) -> str:
     if not core.conn.in_transaction:
         raise AssertionError("record_notice_tx needs core.tx()")
     channel = "telegram" if core in _POSTERS else "web"
-    return core._record_message_tx("core_to_user", channel, text, kind="notice")
+    message_id = core._record_message_tx("core_to_user", channel, text, kind="notice")
+    # Pair Task 3: GitHub issue intake's notices (refused, waiting for your
+    # Start, gh login rejected) need the operator
+    attention_store.record_tx(
+        core,
+        Event("core.notice", f"msg:{message_id}", None, core.clock()),
+        message_id=message_id,
+    )
+    # end Pair Task 3
+    return message_id
 
 
 # end P2b Task 6

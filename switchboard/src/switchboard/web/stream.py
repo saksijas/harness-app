@@ -10,6 +10,11 @@ per second.
 
 Protocol:
 - `retry: 3000` first, so EventSource reconnects after 3 s.
+- Pair Task 3: then `event: hello` with `{"stream_id": "<id>"}` when the
+  daemon tracks presence: the page reports what it looks at with
+  `POST /api/focus` under that id; the stream's end drops its focus, and the
+  tasks nobody looks at any more go to `on_blur` (Telegram sends what it
+  held for them).
 - Each row is a default ("message") event with `id: <events.id>` and the
   row as JSON; EventSource resends the last id as Last-Event-ID on
   reconnect, and the stream resumes after it.
@@ -24,6 +29,7 @@ Protocol:
 
 import asyncio
 import json
+import logging  # Pair Task 3
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict
@@ -31,8 +37,12 @@ from typing import Any
 
 from starlette.responses import StreamingResponse
 
+from switchboard.attention_store import Presence  # Pair Task 3
 from switchboard.core.service import Core
+from switchboard.core.store import new_id  # Pair Task 3
 from switchboard.steps import step_dict  # repolish Task 8
+
+log = logging.getLogger(__name__)  # Pair Task 3
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -51,7 +61,14 @@ class EventStreams:
         send_grace: float = 30.0,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        # Pair Task 3: the daemon's Presence and what to do with the tasks a
+        # closed stream stopped looking at (None: no hello, no presence)
+        presence: Presence | None = None,
+        on_blur: Callable[[list[str]], None] | None = None,
     ) -> None:
+        self.presence = presence
+        self.on_blur = on_blur
+        # end Pair Task 3
         self.core = core
         self.max_streams = max_streams
         self.poll_interval = poll_interval
@@ -89,8 +106,16 @@ class EventStreams:
         """The slot is taken on the first `anext` (before the first yield) and
         given back when the generator finishes, fails or is closed."""
         self.active += 1
+        stream_id: str | None = None  # Pair Task 3
         try:
             yield "retry: 3000\n\n"
+            # Pair Task 3
+            if self.presence is not None:
+                stream_id = new_id("st")
+                self.presence.focus(stream_id, None)
+                hello = json.dumps({"stream_id": stream_id})
+                yield f"event: hello\ndata: {hello}\n\n"
+            # end Pair Task 3
             last = self.core.last_event_id()
             if after is None or after > last or last - after > self.max_backlog:
                 after = last
@@ -118,6 +143,15 @@ class EventStreams:
                     await self._sleep(self.poll_interval)
         finally:
             self.active -= 1
+            # Pair Task 3
+            if stream_id is not None and self.presence is not None:
+                lost = self.presence.drop(stream_id)
+                if lost and self.on_blur is not None:
+                    try:
+                        self.on_blur(lost)
+                    except Exception:
+                        log.exception("releasing held Telegram texts failed")
+            # end Pair Task 3
 
     async def open(self, after: int | None) -> "EventStreamResponse | None":
         """A response holding a slot, or None when every slot is taken.

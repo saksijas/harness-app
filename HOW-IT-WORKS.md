@@ -697,6 +697,22 @@ Every event that wants your eye passes one pure function, `attention.decide`, an
 Records live in `attention_items` (keyed by a unique event key, so a repeat is one item); a Pair reviewer's events report under its Pair task. Code: `attention.py` (rules) and `attention_store.py` (records, presence).
 <!-- end Pair Task 2 -->
 
+<!-- Pair Task 3 -->
+**Telegram goes through the gate.** Every message to your phone carries the item the gate recorded with it, in the same transaction as its message row. `TelegramChannel.post` needs that item, and a guard test fails when any code path writes the outbox, calls the Bot API's send or records an operator message without one.
+- **What still reaches the phone:**
+  - questions and approval cards;
+  - grant and helper proposals;
+  - a reply to your own message or tap (`chat.reply`, also every command answer);
+  - Core notices (`core.notice`: account health, the orchestrator's warnings, GitHub issue intake, and any recorded row handed over without an item, which is logged);
+  - a merged PR, sent **silently** (no sound);
+  - a closed PR, or a watch that needs you (paused after failed reads, or past its deadline).
+- **What is now web only (Unread):** the orchestrator's text from any wake other than your message (`chat.relay`), waiting for capacity, and the PR watcher's other notices (comments, checks, the judge, drafts). A closed task's notice is dropped.
+- **Held, then merged.** A held interrupt waits per task. The channel checks it again when the 30-second burst ends (a timer, and the daemon's tick as a backstop), and when you leave the task. Everything it held then goes out as one message: the texts joined by a blank line, with the newest one's buttons. A text whose question was answered meanwhile is left out.
+- **Focus.** Each dashboard event stream starts with an `event: hello` frame carrying its `stream_id`. The page reports what it shows with `POST /api/focus {"stream_id", "task_id"}` (404 for a stream that is not live). When a stream moves to another task or closes, the tasks nobody looks at any more are released. The daemon has one `Presence`, bound to Core, and every gate call decides with it.
+- **Restarts (R8).** An interrupt decided live but never sent (held, or still in the in-memory outbox) is sent once by `resend_undelivered`. A pending question no gate has seen is recorded **seeded**: shown, never pushed. A message Telegram rejects for good is not tried again.
+- **Questions.** `attention_store.event_for_question` is the one mapping from a question to an event: blocking, keyed `question:<id>`, under its run's or workflow's task.
+<!-- end Pair Task 3 -->
+
 ---
 
 ## 8. The engine and its two executors

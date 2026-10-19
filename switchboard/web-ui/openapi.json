@@ -2199,6 +2199,30 @@
         "title": "FixedOut",
         "type": "object"
       },
+      "FocusIn": {
+        "properties": {
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "stream_id"
+        ],
+        "title": "FocusIn",
+        "type": "object"
+      },
       "GhLineOut": {
         "properties": {
           "detail": {
@@ -10205,6 +10229,55 @@
           }
         },
         "summary": "Get Executor"
+      }
+    },
+    "/api/focus": {
+      "post": {
+        "operationId": "focus_api_focus_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Focus"
       }
     },
     "/api/github": {

@@ -374,6 +374,11 @@ async def test_unescalated_routine_questions_are_not_resent(world):
     q1 = await world.raise_routine_question(escalated=False)
     q2 = await world.raise_routine_question(escalated=True)
     assert q1.id != q2.id
+    # Pair Task 3 (R8): the daemon's channel saw both (and gated the
+    # escalated one) but stopped before sending anything
+    first, _ = workflow_fixtures.telegram_channel(world)
+    await first.listener("question", {"question_id": q1.id})
+    await first.listener("question_escalated", {"question_id": q2.id})
     assert world.resend_after_restart() == [q2.id]
 
 

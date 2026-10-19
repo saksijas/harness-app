@@ -478,12 +478,17 @@ class StackWorld(World):
         questions) is posted; the first lines sent (M4L's helper)."""
 
         def done() -> bool:
+            # Pair Task 3: only rows the gate lets reach Telegram (an Unread
+            # or dropped row stays on the web)
             rows = self.call(
                 lambda: self.core.conn.execute(
-                    "SELECT external_id FROM messages WHERE direction ="
-                    " 'core_to_user' AND channel = 'telegram'"
+                    "SELECT m.external_id FROM messages m"
+                    " LEFT JOIN attention_items a ON a.message_id = m.id"
+                    " WHERE m.direction = 'core_to_user' AND m.channel = 'telegram'"
+                    " AND (a.id IS NULL OR a.decision = 'interrupt')"
                 ).fetchall()
             )
+            # end Pair Task 3
             posted = all(r[0] is not None for r in rows)
             return posted and len(self.telegram.sent) == len(rows)
 

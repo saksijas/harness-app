@@ -4,11 +4,13 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+from switchboard import attention_store  # Pair Task 3
+from switchboard.attention import Event  # Pair Task 3
 from switchboard.channels.telegram import TelegramChannel
 from switchboard.core import capacity
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
-from switchboard.core.store import connect
+from switchboard.core.store import connect, new_id  # Pair Task 3: new_id
 from switchboard.runtimes.fake import FakeRuntime
 from tests.test_worktrees import make_repo
 
@@ -29,7 +31,9 @@ class FakeApi:
         self.closed = False
         self._next_id = 100
 
-    async def send_message(self, chat_id, text, *, buttons=None, reply_to=None):
+    async def send_message(
+        self, chat_id, text, *, buttons=None, reply_to=None, disable_notification=False
+    ):
         if self.failures:
             raise self.failures.pop(0)
         message_id = self._next_id
@@ -41,6 +45,7 @@ class FakeApi:
                 "buttons": buttons,
                 "reply_to": reply_to,
                 "message_id": message_id,
+                "disable_notification": disable_notification,  # Pair Task 3
             }
         )
         return {"message_id": message_id}
@@ -108,3 +113,17 @@ async def ask_decision(env, question="Colour?", options=("red", "blue")):
     pending = env.fake.ask(run.id, "decision", body)
     await asyncio.sleep(0)  # the question is raised and the listener has run
     return run, env.core.pending_question_for(run.id), pending
+
+
+# Pair Task 3
+def post(env, text, *, channel=None, **kw):
+    """`text` through the gate as a reply to the operator (no task, so
+    never held): what the send-side tests post."""
+    item = attention_store.gate(
+        env.core,
+        Event("chat.reply", f"reply:{new_id('rp')}", None, env.core.clock()),
+    )
+    (channel or env.channel).post(text, item=item, **kw)
+
+
+# end Pair Task 3

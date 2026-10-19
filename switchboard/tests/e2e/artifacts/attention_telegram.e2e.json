@@ -1,0 +1,292 @@
+{
+  "worlds": {
+    "burst": [
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "advice.change",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          }
+        ],
+        "merged_buttons": null,
+        "merged_last_line": "Advice changed for this task.",
+        "step": "burst",
+        "telegram": [
+          [
+            "\u2753 Builder \u00b7 Burst task",
+            "https://box.ts.net/q/q1"
+          ],
+          [
+            "\u2753 Builder \u00b7 Burst task",
+            "https://box.ts.net/q/q2"
+          ]
+        ]
+      },
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "advice.change",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 0,
+            "silent": 0,
+            "task_id": "t1"
+          }
+        ],
+        "step": "answered_while_held",
+        "telegram": [
+          [
+            "\u2753 Builder \u00b7 Burst task",
+            "https://box.ts.net/q/q1"
+          ],
+          [
+            "\u2753 Builder \u00b7 Burst task",
+            "https://box.ts.net/q/q2"
+          ]
+        ]
+      }
+    ],
+    "focus": [
+      {
+        "items": [
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          }
+        ],
+        "step": "stream_closed",
+        "telegram": [
+          [
+            "\u2753 Builder \u00b7 Focused task",
+            "https://box.ts.net/q/q1"
+          ]
+        ]
+      },
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          }
+        ],
+        "step": "focus_moved",
+        "telegram": [
+          [
+            "\u2753 Builder \u00b7 Focused task",
+            "https://box.ts.net/q/q1"
+          ],
+          [
+            "\u2753 Builder \u00b7 Focused task",
+            "https://box.ts.net/q/q2"
+          ]
+        ]
+      }
+    ],
+    "merged": [
+      {
+        "items": [
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "pr.merged",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 1,
+            "task_id": null
+          }
+        ],
+        "silent": [
+          true
+        ],
+        "step": "merged",
+        "telegram": [
+          [
+            "PR #7 merged (octo/app); stopped watching it.",
+            "https://github.com/octo/app/pull/7"
+          ]
+        ],
+        "watch": "pw1"
+      }
+    ],
+    "quiet": [
+      {
+        "decisions": [
+          [
+            "chat.relay",
+            "unread"
+          ],
+          [
+            "prwatch.update",
+            "drop"
+          ],
+          [
+            "prwatch.update",
+            "unread"
+          ]
+        ],
+        "step": "quiet",
+        "telegram": [
+          [
+            "Account claude-a needs a login."
+          ]
+        ],
+        "watch": "pw1"
+      }
+    ],
+    "restart": [
+      {
+        "items": [
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 1,
+            "sent": 0,
+            "silent": 0,
+            "task_id": "t2"
+          }
+        ],
+        "step": "first_restart",
+        "telegram": [
+          [
+            "\u2753 Builder \u00b7 Restart task",
+            "https://box.ts.net/q/q1"
+          ]
+        ]
+      },
+      {
+        "items": [
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 1,
+            "sent": 0,
+            "silent": 0,
+            "task_id": "t2"
+          },
+          {
+            "closed": 1,
+            "decision": "interrupt",
+            "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "advice.change",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          }
+        ],
+        "step": "held_then_restarts",
+        "telegram": [
+          [
+            "\u2753 Builder \u00b7 Restart task",
+            "https://box.ts.net/q/q1"
+          ],
+          [
+            "\u2753 Builder \u00b7 Restart task",
+            "https://box.ts.net/q/q2"
+          ],
+          [
+            "Advice changed for this task."
+          ]
+        ]
+      }
+    ]
+  }
+}

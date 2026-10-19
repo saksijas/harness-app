@@ -155,7 +155,7 @@
         "combined": "waiting_capacity",
         "events_added_by_1000_queue_passes": 0,
         "step": "5 the combined review waits for claude-a",
-        "telegram_count": 2,
+        "telegram_count": 1,
         "waiting_reason": "Whole-stack review waiting for a claude account: claude-a: weekly cooldown until 2026-10-05 12:00Z"
       },
       {
@@ -338,7 +338,6 @@
         "task": "done",
         "telegram": [
           "\ud83e\udded Stack review of 3 PRs on octo/app",
-          "Claude accounts are all at their limit. Waiting: Stack review: octo/app #11, #12, #13 (resumes ~12:00)",
           "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 2 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1"
         ],
         "workflow": "completed"
