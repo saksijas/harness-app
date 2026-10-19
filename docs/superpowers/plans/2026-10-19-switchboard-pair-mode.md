@@ -13,6 +13,36 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-19-pair-mode-and-attention-design.md`. Code locations for the noise fixes come from `docs/superpowers/research/reports/2026-10-19-switchboard-noise-audit.md`.
 
+## Preflight rulings (2026-10-19)
+
+The controller's preflight scan (25 findings) is adopted as proposed, except F9 (R2 stays). Each ruling is written into the task it changes; this list says where.
+
+- **F1** (Tasks 1, 6, 7, 8): Task 1 adds the inert `RunSpec.pair_role`, `RunSpec.pair`, `RunSpec.scratch_dirs`, async `RuntimeCallbacks.pair_tool` and `pair_push_scan`, and `runtimes/pair_context.py` (`PairContext`). Tasks 6, 7 and 8 fill them in. `base.py` joins the fence list.
+- **F2** (Tasks 1, 6, 7): Task 1 adds all `policy.decide` and `is_auto_allowed` keyword parameters with defaults. Tasks 6 and 7 add only fenced body branches.
+- **F3** (Task 14): moves to W3 (waits on 2). Its tests read `attention_items` rows, not `w.interrupts()`, and do not assert `sent_at`.
+- **F4** (Task 14): the build loop stops when **any** packet key repeats one from an earlier cycle (spec wins).
+- **F5** (Tasks 14, 18): a crash is counted once per (task, step); with no `session_id` the first branch restarts instead of resuming. Task 18 calls `runs.failed(run, "crash", "never_started")`.
+- **F6** (Tasks 2, 18): `UNREAD_KINDS` gains `pair.account_moved`, `pair.crash_resumed`, `pair.scan_note` (`account.moved` is renamed); Task 2 owns `test_every_emitted_kind_is_classified`; Task 18 adds `config_error` and `config_error.waiting`.
+- **F7** (Task 2): seeded and not blocking is `Drop("seeded")` for every kind.
+- **F8** (Task 2): `replaces = task.open_interrupt_key if task else None`, with a task-less test row.
+- **F9** (Tasks 8, 15): not applied. R2 stays: the Codex reviewer has `workspaceWrite` on its own throwaway checkout only. Task 15 records `pair_reviewer`'s write leg as "throwaway checkout only".
+- **F10** (Task 7): any `-c`/`--config-env` before `push` is denied; `can_use_tool` returns a result object and tests compare `.behavior`.
+- **F11** (Tasks 2, 18): a config error is a blocking `failure` question the first time; a later delivery with the same open key raises no question and records `config_error.waiting` (Unread); Retry or close re-runs the waiting tasks.
+- **F12** (Task 9): the nudge covers the author in `publish` and each agent owing a statement; `awaiting()` maps `statements`, `publish` and a capacity wait.
+- **F13** (Task 9): `PairOut.agents[].state` and the five `stage` values.
+- **F14** (Tasks 9, 12): `workflow/pair/admit.py` moves into Task 9; Task 12 keeps the sources.
+- **F15** (Waves): W4 is 4, 10, 11, 18; W5 is 12, 13, 16; W6 is 17.
+- **F16** (Tasks 3, 5): the stream `hello` frame, `Presence.drop` on close and `POST /api/focus` move to Task 3.
+- **F17** (Waves): the fence list gains the missing shared files.
+- **F18** (Tasks 5, 17): Task 5 owns the Moving rows; Task 17 no longer edits `home_api.py`.
+- **F19** (Task 5): `event_of` calls `event_for_question` for question items.
+- **F20** (Task 10): `isCrossRepository` is added to `PR_VIEW_FIELDS` and the gh allowlist.
+- **F21** (Task 15): the `server_mode()` row asserts the doctor refusal, not `rule_of_two_check(...).ok`.
+- **F22** (Tasks 1, 9): the expected text is "could not be loaded".
+- **F23** (Task 18): `ERROR_WORDS["config_error"]`, and `render.py` is listed.
+- **F24** (Tasks 4, 5): each absence-only test gains a positive control.
+- **F25** (Tasks 3 to 18): docs and README entries are listed per task; Task 18 is in Sizes and Spec coverage.
+
 ## Global Constraints
 
 - **Build base:** start after #73 and #74 merge. The chat's #74 tools (`sync_repo`, `github_read`, `watch_pr` in `USER_WAKE_TOOLS`) are assumed present.
@@ -50,15 +80,15 @@
 - **Fences:** shared-file edits sit between `# Pair Task <n>` and `# end Pair Task <n>` (`// Pair Task <n>` in TypeScript).
 - **Commits:** end with the implementing model's `Co-Authored-By` line.
 - **Docs:**
-  - each task adds its own fenced paragraph to `HOW-IT-WORKS.md`: new section **3a. Pair mode** (Tasks 1, 9 to 12) and new section **5b. The attention gate** (Tasks 2 to 5);
-  - each task adds its config keys to `switchboard/README.md`.
+  - each task adds its own fenced paragraph to `HOW-IT-WORKS.md` and lists it in its Files: new section **3a. Pair mode** (Tasks 1, 6 to 13, 15, 16) and new section **5b. The attention gate** (Tasks 2 to 5, 14, 17, 18);
+  - each task that adds or changes a config key lists `switchboard/README.md` and adds the key there.
 
 ## Rulings (spec ambiguities resolved here; each with its cost if wrong)
 
 | # | Question | Ruling | Cost if wrong |
 |---|---|---|---|
 | R1 | Two live runs on one task collide with the one-reservation-per-task index (`one_held_reservation_per_task`). | The reviewer runs on a **child task** (`parent_id` = the Pair task, title `Reviewer: <title>`), like a P2c helper. Its run carries the Pair step's `step_id`. | A hidden child row; UI lists filter children with a pair parent. |
-| R2 | "Codex read-only sandbox over the worktree view" cannot run test suites that write caches. | The reviewer works in its **own detached checkout** of the author's committed HEAD (`<task>.review`), refreshed each round. Its Codex sandbox is `workspaceWrite` with `writableRoots` set to that checkout only, `networkAccess: false` and no git dir. The author's worktree is never writable for it. File-change requests are declined and never asked. | One extra checkout per Pair task. |
+| R2 | "Codex read-only sandbox over the worktree view" cannot run test suites that write caches. | The reviewer works in its **own detached checkout** of the author's committed HEAD (`<task>.review`), refreshed each round. Its Codex sandbox is `workspaceWrite` with `writableRoots` set to that checkout only, `networkAccess: false` and no git dir. The author's worktree is never writable for it. File-change requests are declined and never asked. Spec §4.2 and §4.4 "read-only / no write access" are read as no write to the work or anything shared (controller ruling, F9). Task 15 records `pair_reviewer`'s write leg as "throwaway checkout only". | One extra checkout per Pair task. If wrong: `readOnly` plus caches in TMPDIR (Task 8, S). |
 | R3 | How Core learns the docs PR. | The planning phase also ends with `done(pr_url)`. Core verifies the draft PR the same way (exists, head is the task branch, head SHA = HEAD, draft), then raises the gate. | None; it is the same tool. |
 | R4 | What the reviewer reviews. | `verdict(ready_for_review)` is refused while the worktree has uncommitted tracked changes. Core records `review_head_sha = HEAD`. | The author must commit before review. |
 | R5 | What an escalation answer does to the round cap. | It sets `round_cap = round + max_rounds`, every time. A Comment at the gate resets it once, as the spec says. | More rounds after an operator answer. |
@@ -99,31 +129,32 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | File | Responsibility | Task |
 |---|---|---|
 | `switchboard/src/switchboard/core/migrations.py` | migration 20 | 1 |
-| `switchboard/src/switchboard/config.py` | `PairSettings`, `Settings.pair`, `pair_enabled()`, server refusal; `notify_first_stall` default | 1, 4 |
+| `switchboard/src/switchboard/config.py` | `PairSettings`, `Settings.pair`, `pair_enabled()`, server refusal; `notify_first_stall` default; `heartbeat.session_start_seconds` | 1, 4, 18 |
 | `switchboard/src/switchboard/core/models.py` | `WORKFLOW_KINDS += "pair"` | 1 |
 | `switchboard/src/switchboard/workflow/records.py` | step kinds `pair_plan`, `pair_code`, `published` | 1 |
 | `switchboard/src/switchboard/workflow/transitions.py` | `FIRST_STEPS += "pair_plan"` | 1 |
 | `switchboard/src/switchboard/workflow/kinds.py` | `KINDS["pair"]`, `KIND_STEPS`, `FAILURE_ACTIONS`, `PERSONA_SLOTS`, `STEP_LABELS` | 1 |
 | `switchboard/src/switchboard/workflow/pair/records.py` (new) | `pair_state` and `pair_messages` reads and writes | 1 |
-| `switchboard/src/switchboard/attention.py` (new) | pure `decide`, kinds table | 2 |
-| `switchboard/src/switchboard/attention_store.py` (new) | items, facts, acknowledge, presence, seeded | 2 |
+| `switchboard/src/switchboard/attention.py` (new) | pure `decide`, kinds table (`config_error` kinds added by Task 18) | 2, 18 |
+| `switchboard/src/switchboard/attention_store.py` (new) | items, facts, acknowledge, presence, seeded, `event_for_question` | 2, 3 |
 | `switchboard/src/switchboard/channels/telegram.py` | one gated `post`, burst merge, focus hold, silent | 3 |
 | `switchboard/src/switchboard/channels/telegram_api.py` | `disable_notification` | 3 |
-| `switchboard/src/switchboard/app.py` | gate wiring, presence, `PairChannel` binding | 3, 4, 5, 9 |
+| `switchboard/src/switchboard/app.py` | gate wiring, presence, `PairChannel` binding | 3, 4, 9 |
 | `switchboard/src/switchboard/prwatch/notices.py` | notices recorded with an attention item | 3 |
 | `switchboard/src/switchboard/orchestrator/agent.py` | relay gating; no echo wake (fix 8) | 4 |
 | `switchboard/src/switchboard/core/stalls.py` | first stall Unread (fix 9) | 4 |
 | `switchboard/src/switchboard/improve/proposals.py` | digest counts new-since-last (fix 10); Improve starts as Pair | 4, 12 |
 | `switchboard/src/switchboard/jobs/cache_ttl_job.py` | note only on change (fix 11) | 4 |
-| `switchboard/src/switchboard/channels/render.py` | routine wording (fix 7), error words, Pair texts, stuck text | 4, 10, 14 |
+| `switchboard/src/switchboard/channels/render.py` | routine wording (fix 7), error words, Pair texts, stuck text, `config_error` word | 4, 10, 14, 18 |
 | `switchboard/src/switchboard/orchestrator/prompt.py` | answer product questions (fix 7); Pair tools | 4, 13 |
 | `switchboard/src/switchboard/inbox.py` | items through `attention.decide`, one per task, drops (fixes 5, 6) | 5 |
-| `switchboard/src/switchboard/web/home_api.py` | Needs you (interrupts only), Moving (phase, round, age), unread flags | 5, 17 |
+| `switchboard/src/switchboard/web/home_api.py` | Needs you (interrupts only), Moving (phase, round, age), unread flags | 5 |
 | `switchboard/src/switchboard/web/workflow_api.py` | `delivered()` drops merged and closed (fix 5) | 5 |
-| `switchboard/src/switchboard/web/attention_api.py` (new) | `POST /api/tasks/{id}/ack`, `POST /api/focus` | 5 |
-| `switchboard/src/switchboard/web/stream.py` | `hello` event with `stream_id`; presence drop on close | 5 |
+| `switchboard/src/switchboard/web/attention_api.py` (new) | `POST /api/focus` (Task 3 creates it), `POST /api/tasks/{id}/ack` (Task 5) | 3, 5 |
+| `switchboard/src/switchboard/web/stream.py` | `hello` event with `stream_id`; presence drop on close | 3 |
 | `switchboard/src/switchboard/runtimes/worker_tools.py` | `send_to_peer`, `verdict`, `done`, `linear_read`, `linear_comment` | 6 |
-| `switchboard/src/switchboard/runtimes/base.py` | `RunSpec.pair_role`, `RunSpec.scratch_dirs`, `RuntimeCallbacks.pair_tool` | 6, 7 |
+| `switchboard/src/switchboard/runtimes/base.py` | inert `RunSpec.pair_role`, `RunSpec.pair`, `RunSpec.scratch_dirs`, `RuntimeCallbacks.pair_tool`, `pair_push_scan` (Task 1); filled in by 6, 7 | 1, 6, 7 |
+| `switchboard/src/switchboard/runtimes/pair_context.py` (new) | `PairContext` | 1 |
 | `switchboard/src/switchboard/runtimes/claude.py` | worker server and Pair tools; guard and scan; author credentials and egress | 6, 7, 8 |
 | `switchboard/src/switchboard/runtimes/codex.py` | Pair dynamic tools; reviewer sandbox and declines | 6, 8 |
 | `switchboard/src/switchboard/runtimes/fake.py` | `call_pair_tool` | 6 |
@@ -131,7 +162,7 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | `switchboard/src/switchboard/workflow/pair/linear_tools.py` (new) | Core-run Linear read and comment | 6 |
 | `switchboard/src/switchboard/runtimes/pair_guard.py` (new) | pure push and gh guard | 7 |
 | `switchboard/src/switchboard/runtimes/approval_kind.py` | public `split_commands` | 7 |
-| `switchboard/src/switchboard/runtimes/policy.py` | Pair author rules; scratch auto-allow (fix 4); Pair tool ids | 6, 7 |
+| `switchboard/src/switchboard/runtimes/policy.py` | inert `decide`/`is_auto_allowed` parameters (Task 1); Pair author rules; scratch auto-allow (fix 4); Pair tool ids | 1, 6, 7 |
 | `switchboard/src/switchboard/core/workspace_env.py` | `scratch_dirs()` | 7 |
 | `switchboard/src/switchboard/runtimes/tool_profiles.py` | `PAIR_AUTHOR_TOOLS`, `PAIR_REVIEWER_TOOLS` | 8 |
 | `switchboard/src/switchboard/personas_seed.yaml` | `pair-author`, `pair-reviewer` | 8 |
@@ -145,17 +176,18 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | `switchboard/src/switchboard/web/pair_api.py` (new) | `GET /api/pair/{task_id}`, `POST /api/pair/{task_id}/messages` | 9 |
 | `switchboard/src/switchboard/workflow/pair/publish.py` (new) | `done` verification, receipt, watch hand-off, merge and close | 10 |
 | `switchboard/src/switchboard/prwatch/poller.py` | Pair merged and closed hook | 10 |
+| `switchboard/src/switchboard/prwatch/gh_reads.py` | `isCrossRepository` in `PR_VIEW_FIELDS` and the gh allowlist | 10 |
 | `switchboard/src/switchboard/workflow/pair/recovery.py` (new) | limits, waits, crashes, stalls, restart | 11 |
 | `switchboard/src/switchboard/core/capacity.py` | Pair reviewer lent slot | 11 |
-| `switchboard/src/switchboard/workflow/pair/admit.py` (new) | `admit_pair`, `start_pair` | 12 |
+| `switchboard/src/switchboard/workflow/pair/admit.py` (new) | `admit_pair`, `start_pair` | 9 |
 | `switchboard/src/switchboard/web/api.py`, `web/models.py` | `POST /tasks` with `workflow` and `max_rounds` | 12 |
 | `switchboard/src/switchboard/linear/intake.py`, `github_issues/intake.py` | `default_for_intake` | 12 |
 | `switchboard/src/switchboard/improve/miner.py`, `improve/store.py` | pattern-key merge (fix 2) | 12 |
 | `switchboard/src/switchboard/orchestrator/tools.py`, `orchestrator/policy.py` | chat tools and their classes | 13 |
 | `switchboard/src/switchboard/workflow/blockers.py` (new) | blocker keys | 14 |
-| `switchboard/src/switchboard/workflow/core_steps.py`, `workflow/agent_steps.py`, `workflow/questions.py` | repeat stop, `one_more_cycle` rule | 14 |
+| `switchboard/src/switchboard/workflow/core_steps.py`, `workflow/agent_steps.py`, `workflow/questions.py` | repeat stop, `one_more_cycle` rule; config errors (core_steps) | 14, 18 |
 | `switchboard/src/switchboard/security/rule_of_two.py`, `security/probe.py` | Pair roles, accepted risk, new tool labels | 6, 13, 15 |
-| `switchboard/src/switchboard/doctor.py` | Pair checks | 15 |
+| `switchboard/src/switchboard/doctor.py` | Pair checks; `validation config` line | 15, 18 |
 | `switchboard/web-ui/src/pages/NewTask.tsx`, `components/NewTaskSheet.tsx` | Pair / Deliver switch, Max rounds | 16 |
 | `switchboard/web-ui/src/pages/PairTaskPage.tsx` (new), `components/PairStages.tsx` (new), `components/PairConversation.tsx` (new) | Pair task page | 16 |
 | `switchboard/web-ui/src/App.tsx`, `api/queries.ts`, `api/schema.d.ts` | route, queries, generated types | 16, 17 |
@@ -168,27 +200,39 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | Wave | Tasks (each in its own worktree) | Waits on |
 |---|---|---|
 | W1 | 1 | none |
-| W2 | 2, 6, 7, 8, 14 | 1 |
-| W3 | 3, 5, 9, 15 | 3 and 5 need 2; 9 needs 6 and 8; 15 needs 7 and 8 |
-| W4 | 4, 10, 11, 12, 13, 16, 18 | 4 needs 3; 10 needs 3 and 9; 11, 12, 13 and 16 need 9; 18 needs 2 and 14 |
-| W5 | 17 | 5 and 16 |
+| W2 | 2, 6, 7, 8 | 1 (Tasks 6, 7 and 8 fill in the inert fields Task 1 adds) |
+| W3 | 3, 5, 9, 14, 15 | 3 and 5 need 2; 9 needs 6, 7 and 8 (7 creates `pair_harness.py`); 14 needs 2; 15 needs 7 and 8 |
+| W4 | 4, 10, 11, 18 | 4 needs 3; 10 needs 3 and 9; 11 needs 9; 18 needs 2 and 14 |
+| W5 | 12, 13, 16 | 12 needs 9 and 10; 13 needs 9 and 10; 16 needs 9 and 10, and the `TaskCreate` fields of 12 (merge 12 first, then `pnpm gen:api`) |
+| W6 | 17 | 5 and 16 (and 3 for the stream and focus API) |
 
 The controller runs the full suite once per wave. Then it runs live check L-Pair (spec §9) after merge and records the result in `docs/superpowers/followups/README.md`.
 
 Shared files that need fences:
-- `core/runs.py`: Tasks 6, 7, 9, 11, 14
-- `workflow/engine.py`: Tasks 9, 11, 12
-- `channels/render.py`: Tasks 4, 10, 14
-- `app.py`: Tasks 3, 4, 5, 9
-- `config.py`: Tasks 1, 4
-- `runtimes/policy.py`: Tasks 6, 7
+- `core/runs.py`: Tasks 4, 6, 7, 9, 11, 14
+- `workflow/engine.py`: Tasks 4, 9, 11, 12
+- `channels/render.py`: Tasks 4, 10, 14, 18
+- `app.py`: Tasks 3, 4, 9
+- `config.py`: Tasks 1, 4, 18
+- `runtimes/base.py`: Tasks 1, 6, 7
+- `runtimes/policy.py`: Tasks 1, 6, 7
 - `runtimes/claude.py`: Tasks 6, 7, 8
 - `runtimes/codex.py`: Tasks 6, 8
 - `security/rule_of_two.py`: Tasks 6, 13, 15
 - `security/probe.py`: Tasks 13, 15
+- `improve/proposals.py`: Tasks 4, 12
+- `orchestrator/prompt.py`: Tasks 4, 13
+- `workflow/core_steps.py`: Tasks 14, 18
+- `doctor.py`: Tasks 15, 18
+- `attention_store.py`: Tasks 2, 3
+- `attention.py`: Tasks 2, 18
+- `workflow/pair/kind.py`, `workflow/pair/channel.py`, `workflow/pair/prompts.py`: Tasks 9, 10, 11 (10 and 11 run in parallel in W4)
+- `web/attention_api.py`: Tasks 3, 5
+- `tests/e2e/pair_harness.py`: Tasks 7, 9
+- `web-ui/src/api/queries.ts`: Tasks 16, 17
 - `HOW-IT-WORKS.md` and `switchboard/README.md`: every task
 
-Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M, T13 M, T14 M, T15 M, T16 M, T17 M.
+Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M, T13 M, T14 M, T15 M, T16 M, T17 M, T18 M.
 
 ---
 
@@ -202,11 +246,14 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   - `switchboard/src/switchboard/workflow/records.py`
   - `switchboard/src/switchboard/workflow/transitions.py`
   - `switchboard/src/switchboard/workflow/kinds.py`
+  - `switchboard/src/switchboard/runtimes/base.py` (inert fields; fence `# Pair Task 1`)
+  - `switchboard/src/switchboard/runtimes/policy.py` (inert parameters only)
   - `HOW-IT-WORKS.md` (new §3a stub)
   - `switchboard/README.md` (`pair:` keys)
 - Create:
   - `switchboard/src/switchboard/workflow/pair/__init__.py`
   - `switchboard/src/switchboard/workflow/pair/records.py`
+  - `switchboard/src/switchboard/runtimes/pair_context.py`
 - Test:
   - `switchboard/tests/test_migration_20.py`
   - `switchboard/tests/e2e/test_pair_config.py`
@@ -258,7 +305,26 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   def conversation(core: Core, wf_id: str, *, phase: Phase | None = None) -> list[PairMessage]
   def state_for_run(core: Core, run_id: str) -> PairState | None
   ```
-  `KindNotBuilt` keeps a `pair` workflow waiting until Task 9 adds `kind.py`.
+- **Produces, inert hooks (F1, F2).** Tasks 6, 7 and 8 run in parallel in W2 and share these signatures, so Task 1 adds them all with defaults and no behaviour. Tasks 6, 7 and 8 only fill them in:
+  ```python
+  # runtimes/pair_context.py (the one home of PairContext; Task 7 imports it)
+  @dataclass(frozen=True) class PairContext:
+      task_id: str; repo_slug: str; default_branch: str; pr_number: int | None
+      cwd: Path; scratch: tuple[Path, ...]
+  # runtimes/base.py
+  RunSpec.pair_role: Literal["author", "reviewer"] | None = None
+  RunSpec.pair: PairContext | None = None
+  RunSpec.scratch_dirs: tuple[Path, ...] = ()
+  async RuntimeCallbacks.pair_tool(run_id: str, name: str, body: dict[str, Any]) -> str   # default: raise NotImplementedError
+  async RuntimeCallbacks.pair_push_scan(run_id: str) -> str | None                         # default: raise NotImplementedError
+  # runtimes/policy.py
+  decide(..., pair_tools: frozenset[str] = frozenset(), pair: PairContext | None = None,
+         scratch: tuple[Path, ...] = ())            # no behaviour yet
+  is_auto_allowed(..., *, scratch: tuple[Path, ...] = ())   # no behaviour yet
+  ```
+  Every `RuntimeCallbacks` method is `async`, so `pair_tool` and `pair_push_scan` are too.
+
+  A `pair` workflow whose module `kind.py` is missing waits with `KindNotBuilt` ("workflow kind 'pair' could not be loaded") until Task 9 adds `kind.py`.
 
 - [ ] **Step 1: Write the failing tests.**
   ```python
@@ -285,7 +351,7 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   ```
 - [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/test_migration_20.py tests/e2e/test_pair_config.py`. Expected: FAIL, with `schema_version == 19` and `AttributeError: 'Settings' object has no attribute 'pair'`.
 - [ ] **Step 3: Implement** the migration, the settings, the registration and `pair/records.py` as above.
-- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_migrations.py tests/test_config.py` (still green).
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_migrations.py tests/test_config.py tests/test_policy.py tests/e2e/test_m4s_tools.py` (still green: the inert defaults change no behaviour).
 - [ ] **Step 5: Commit** `feat(switchboard): migration 20, pair settings and records (Pair Task 1)`.
 
 ### Task 2: The attention gate core
@@ -295,7 +361,7 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   - `switchboard/src/switchboard/attention.py`
   - `switchboard/src/switchboard/attention_store.py`
 - Test:
-  - `switchboard/tests/test_attention_rules.py`
+  - `switchboard/tests/test_attention_rules.py` (includes `test_every_emitted_kind_is_classified`)
   - `switchboard/tests/test_attention_store.py`
 - Modify:
   - `HOW-IT-WORKS.md` (§5b)
@@ -313,7 +379,8 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
       "advice.change", "chat.reply"}
   UNREAD_KINDS: frozenset[str] = {
       "pair.peer_message", "pair.round", "pair.quiet", "run.turn_finished", "stall.first",
-      "crash.first", "account.moved", "capacity.waiting", "helper.result", "improve.finding",
+      "crash.first", "pair.account_moved", "pair.crash_resumed", "pair.scan_note",
+      "capacity.waiting", "helper.result", "improve.finding",
       "improve.digest", "prwatch.update", "merge_next.drafted", "chat.relay"}
   SILENT_KINDS = frozenset({"pr.merged"})
   CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
@@ -332,10 +399,10 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   `decide`'s rules, first match wins:
   1. Task `done` or `cancelled` and the kind is not in `CLOSE_EXEMPT`: `Drop("closed")`.
   2. `pr.ready` with `pr_state` MERGED or CLOSED: `Drop("pr_ended")`.
-  3. Seeded:
+  3. Seeded (replayed at startup; restored state is never news):
      - and blocking: `Interrupt(push="none")`;
-     - otherwise: `Unread` when the kind is in `UNREAD_KINDS`, else `Drop("seeded")`.
-  4. Blocking, or the kind is in `INTERRUPT_KINDS`, or the kind is unknown (logged): `Interrupt(push=push_now(task, now), silent=kind in SILENT_KINDS, replaces=task.open_interrupt_key)`.
+     - otherwise: `Drop("seeded")`, for every kind.
+  4. Blocking, or the kind is in `INTERRUPT_KINDS`, or the kind is unknown (logged): `Interrupt(push=push_now(task, now), silent=kind in SILENT_KINDS, replaces=task.open_interrupt_key if task else None)`. `task` is `None` for task-less kinds such as `chat.reply`.
   5. Otherwise: `Unread`.
 
   `push_now`:
@@ -383,6 +450,12 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
       assert push_now(open_task(last_push_at=T0), T0 + timedelta(seconds=30)) == "now"
   def test_unknown_presence_sends(): assert push_now(open_task(focused=None), T0) == "now"
   def test_silent_merged(): assert decide(ev("pr.merged"), open_task(), T0).silent is True
+  def test_seeded_non_blocking_is_dropped_for_every_kind():
+      for kind in INTERRUPT_KINDS | UNREAD_KINDS: assert decide(ev(kind, seeded=True), open_task(), T0) == Drop("seeded")
+  def test_task_less_interrupt_has_no_replaces():
+      d = decide(ev("chat.reply", task_id=None), None, T0); assert isinstance(d, Interrupt) and d.replaces is None
+  def test_every_emitted_kind_is_classified():          # R9 guard: no task adds a kind without classifying it
+      kinds = ast_literal_kinds(SRC, calls={"Event", "record_tx", "gate"}); assert kinds <= INTERRUPT_KINDS | UNREAD_KINDS
   # tests/test_attention_store.py (real Core on a tmp DB)
   def test_one_item_per_task_newer_interrupt_replaces(core):
       a = gate(core, ev("decision.asked", key="q:1", task_id=t)); b = gate(core, ev("pr.ready", key="pr:1", task_id=t))
@@ -405,7 +478,11 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   - `switchboard/src/switchboard/channels/telegram_api.py`
   - `switchboard/src/switchboard/prwatch/notices.py`
   - `switchboard/src/switchboard/attention_store.py` (`event_for_question`)
-  - `switchboard/src/switchboard/app.py` (`post_watch_notice`, `Presence` construction, blur flush)
+  - `switchboard/src/switchboard/app.py` (`post_watch_notice`, `Presence` construction, blur flush, mount `attention_api`)
+  - `switchboard/src/switchboard/web/stream.py` (first frame `hello`; `Presence.drop` on close)
+  - `HOW-IT-WORKS.md` (§5b)
+- Create:
+  - `switchboard/src/switchboard/web/attention_api.py` (`POST /api/focus`; Task 5 adds `ack`)
 - Test:
   - `switchboard/tests/test_telegram_gate_guard.py`
   - `switchboard/tests/e2e/test_attention_telegram.py`
@@ -432,7 +509,11 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   #   (merged -> "pr.merged", closed -> "prwatch.closed", parked past deadline -> "prwatch.needs_operator",
   #    other keys -> "prwatch.update")
   def event_for_question(core: Core, q: Question) -> Event   # attention_store: blocking=True for every pending question
+  # web/stream.py: first frame `event: hello\ndata: {"stream_id": "<id>"}`; Presence.drop(stream_id) on close
+  #   (the dropped tasks go to flush_held)
+  # web/attention_api.py: POST /api/focus  {"stream_id": str, "task_id": str | null} -> 204   # Presence.focus(...)
   ```
+  Task 3 owns `Presence` on `app.py`, the stream frame and the focus route, so `w.open_stream` and `w.close_stream` work in this task. Task 5 only adds `ack` to `attention_api.py`.
 - **Listener mapping** (inside `telegram.py`):
 
   | Listener kind | Event |
@@ -493,6 +574,8 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   - `switchboard/src/switchboard/improve/proposals.py` (`weekly_digest`)
   - `switchboard/src/switchboard/jobs/cache_ttl_job.py`
   - `switchboard/src/switchboard/channels/render.py` (`_routine_parts`; failure `error_kind` words at `:289`)
+  - `switchboard/README.md` (`heartbeat.notify_first_stall` default is now `false`)
+  - `HOW-IT-WORKS.md` (§5b)
 - Test:
   - `switchboard/tests/e2e/test_attention_callers.py`
   - artifact `attention_callers.e2e.json`
@@ -522,13 +605,16 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   def test_operator_message_to_a_run_wakes_no_echo(w):        # fix 8
       run = manual_run(w); w.api("POST", f"/api/runs/{run}/send", {"text": "ok whats next?"})
       w.fake("claude").finish(run); w.settle(); assert w.brain.prompts() == []
+      other = manual_run(w); w.fake("claude").finish(other); w.settle(); assert len(w.brain.prompts()) == 1   # positive control: a non-operator idle still wakes
   def test_first_stall_is_web_only_second_interrupts(w):      # fix 9
       stall_twice(w); assert [t for t in w.telegram_texts() if "stalled" in t] == [SECOND_STALL_TEXT]
   def test_digest_counts_only_new_since_last(w):              # fix 10
       seed_findings(w, n=9, at=WEEK1); run_digest(w, at=WEEK1); run_digest(w, at=WEEK2)
       assert digest_texts(w) == ["This week: 9 new improvement ideas (est. $… saved a week). Open Improve to choose."]
       assert "0 minutes" not in digest_texts(w)[0]
-  def test_cache_ttl_keep_sends_nothing(w): run_cache_ttl(w, recommend=(False, "keep 5m")); assert notices(w) == []   # fix 11
+  def test_cache_ttl_keep_sends_nothing_change_sends_one(w):   # fix 11
+      run_cache_ttl(w, recommend=(False, "keep 5m")); assert notices(w) == []
+      run_cache_ttl(w, recommend=(True, "use 1h")); assert [n["kind"] for n in notices(w)] == ["advice.change"]   # positive control
   def test_escalated_routine_headline_is_the_note(w):         # fix 7
       text = escalate_routine(w, note="Core cannot run pnpm here; waive it or add it."); 
       assert text.splitlines()[0].startswith("Core cannot run pnpm") and "Routine question" not in text
@@ -546,34 +632,33 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   - `switchboard/src/switchboard/inbox.py`
   - `switchboard/src/switchboard/web/home_api.py`
   - `switchboard/src/switchboard/web/workflow_api.py`
-  - `switchboard/src/switchboard/web/stream.py`
-  - `switchboard/src/switchboard/app.py` (router)
-- Create:
-  - `switchboard/src/switchboard/web/attention_api.py`
+  - `switchboard/src/switchboard/web/attention_api.py` (Task 3 creates it with `POST /api/focus`; add `ack`, fenced)
+  - `HOW-IT-WORKS.md` (§5b)
 - Test:
   - `switchboard/tests/e2e/test_attention_inbox.py`
   - artifact `attention_inbox.e2e.json`
 
 **Interfaces:**
-- **Consumes:** `attention.decide`, `attention_store.task_facts`, `acknowledge`, `unread_tasks`, `Presence`.
+- **Consumes:** `attention.decide`, `attention_store.task_facts`, `acknowledge`, `unread_tasks`, `Presence` (Task 2), `event_for_question` (Task 3). The `Presence` instance on `app.py`, the stream `hello` frame and `POST /api/focus` are Task 3's; Task 5's tests pass an empty `Presence()`.
 - **Produces:**
   ```python
   # inbox.py
-  def event_of(item: InboxItem, core: Core) -> Event       # kind from item.kind; blocking for question/approval/stuck
+  def event_of(item: InboxItem, core: Core) -> Event       # question items: call attention_store.event_for_question (one mapping, F19);
+                                                           # only the non-question Inbox kinds are mapped here; blocking for approval/stuck
   def _all(core, now, *, needs_only=False) -> list[InboxItem]  # Drop removed; Unread removed (dot instead);
                                                                # newest Interrupt kept per task_id
   # web/workflow_api.delivered(): skips tasks done/cancelled and workflows whose pr_watch stopped merged|closed
   # web/attention_api.py
   POST /api/tasks/{task_id}/ack -> {"acknowledged_at": str}    # acknowledge(); clears Plan ready (fix 6)
-  POST /api/focus  {"stream_id": str, "task_id": str | null} -> 204
-  # web/stream.py: first frame `event: hello\ndata: {"stream_id": "<id>"}`; Presence.drop(stream_id) on close
   # web/home_api: HomeOut.needs_you only Interrupt items; HomeOut.moving rows gain
   #   phase: str | None, round: int | None, age_seconds: int; task rows gain unread: bool
+  #   (Task 5 owns this backend; Task 17 only consumes it)
   ```
 
 - [ ] **Step 1: Write the failing tests.**
   ```python
-  def test_ready_item_drops_when_pr_merged(w): deliver_to_pr(w); merge(w); assert ready_keys(w) == []      # fix 5
+  def test_ready_item_drops_when_pr_merged(w):                                                          # fix 5
+      deliver_to_pr(w); assert ready_keys(w) == [pr_key(w)]; merge(w); assert ready_keys(w) == []   # positive control first
   def test_plan_ready_clears_on_view_and_stays_cleared(w):                                              # fix 6
       plan_ready(w); w.api("POST", f"/api/tasks/{t}/ack"); chat_with_run(w); assert "finished:" not in keys(w)
   def test_one_item_per_task_on_home(w): two_questions_same_task(w); assert len(home(w)["needs_you"]) == 1
@@ -592,13 +677,14 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
 **Files:**
 - Modify:
   - `switchboard/src/switchboard/runtimes/worker_tools.py`
-  - `switchboard/src/switchboard/runtimes/base.py`
+  - `switchboard/src/switchboard/runtimes/base.py` (fills in the inert Task 1 fields; fenced)
   - `switchboard/src/switchboard/runtimes/claude.py`
   - `switchboard/src/switchboard/runtimes/codex.py`
-  - `switchboard/src/switchboard/runtimes/policy.py`
+  - `switchboard/src/switchboard/runtimes/policy.py` (a fenced body branch only; the `pair_tools` parameter exists from Task 1)
   - `switchboard/src/switchboard/runtimes/fake.py`
   - `switchboard/src/switchboard/core/runs.py`
   - `switchboard/src/switchboard/security/rule_of_two.py` (`WORKER_DYNAMIC_TOOLS`)
+  - `HOW-IT-WORKS.md` (§3a)
 - Create:
   - `switchboard/src/switchboard/workflow/pair/linear_tools.py`
 - Test:
@@ -621,9 +707,8 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   def build_worker_server(ask: Ask | None, request: Request | None = None,
                           pair: PairCall | None = None, pair_tools: tuple[str, ...] = ()) -> McpSdkServerConfig
   def codex_pair_tools(role: str) -> list[dict[str, Any]]            # DynamicToolSpec per REVIEWER_TOOLS
-  # base.py
-  RunSpec.pair_role: Literal["author", "reviewer"] | None = None
-  RuntimeCallbacks.pair_tool(run_id: str, name: str, body: dict[str, Any]) -> str
+  # base.py: RunSpec.pair_role, RunSpec.pair and async RuntimeCallbacks.pair_tool(run_id, name, body) -> str
+  #   exist from Task 1 (inert); Task 6 fills them in: the Claude and Codex runtimes await callbacks.pair_tool
   # core/runs.py
   class PairHandler(Protocol):
       async def handle_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str: ...
@@ -633,11 +718,14 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   RunManager.pair: PairHandler | None = None
   async def RunManager.pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str
       # linear_* -> linear_tools.handle; else self.pair.handle_tool; RunClosed -> worker_tools.STOPPED
-  # _spec: pair_role from pair_state (author_run_id / reviewer_run_id); author: helper_tool=True
+  # _spec: pair_role from pair_state (author_run_id / reviewer_run_id); author: helper_tool=True; and it builds
+  #   RunSpec.pair (PairContext: task id, repo slug, default branch, current pr_number from pair_state, cwd,
+  #   scratch) at run start. Each phase starts fresh runs (R14), so pr_number is current
   # workflow/pair/linear_tools.py
   async def handle(core: Core, config: Config, run: Run, name: str, body: dict) -> str
       # read: LinearClient.issue(ref) fenced "linear_issue_untrusted"; comment: LinearOutbox op kind "comment"
-  # policy.decide(..., pair_tools: frozenset[str] = frozenset()) allows an id in PAIR_TOOL_IDS only when served
+  # policy.decide: the `pair_tools` parameter exists from Task 1; Task 6 adds a fenced branch that allows an id
+  #   in PAIR_TOOL_IDS only when served
   # fake.FakeRuntime.call_pair_tool(run_id, name, args) -> str
   ```
 
@@ -658,7 +746,7 @@ Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M
   def test_linear_read_is_core_run_and_fenced(w): assert "<<<DATA linear_issue_untrusted" in call(w, author, "linear_read", {"ref": "ENG-1"})
   ```
 - [ ] **Step 2: Run them to see them fail.** Expected: `KeyError: 'switchboard_worker'` or a missing tool.
-Task 6 runs before the Pair kind exists, so its scenarios start the real runtimes with a hand-built `RunSpec(pair_role=...)`. `_spec` sets `pair_role` from `pair_state` here too, and Task 9's scenarios exercise that path.
+Task 6 runs before the Pair kind exists, so its scenarios start the real runtimes with a hand-built `RunSpec(pair_role=...)` (the field exists from Task 1). `_spec` sets `pair_role` and `pair` from `pair_state` here too, and Task 9's scenarios exercise that path.
 
 - [ ] **Step 3: Implement.** Mirror the `request_agent` plumbing at `claude.py:432` and the `codex.py:963` dynamic-tool registration and dispatch (`:1354`).
 - [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_p2c_tool.py tests/e2e/test_m4s_mcp.py tests/test_rule_of_two.py`.
@@ -671,11 +759,12 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/runtimes/pair_guard.py`
 - Modify:
   - `switchboard/src/switchboard/runtimes/approval_kind.py`
-  - `switchboard/src/switchboard/runtimes/policy.py`
+  - `switchboard/src/switchboard/runtimes/policy.py` (fenced body branches only; the `pair`, `scratch` parameters exist from Task 1)
   - `switchboard/src/switchboard/runtimes/claude.py`
-  - `switchboard/src/switchboard/runtimes/base.py` (`scratch_dirs`)
+  - `switchboard/src/switchboard/runtimes/base.py` (use of `scratch_dirs` and `pair_push_scan`; fenced, the fields exist from Task 1)
   - `switchboard/src/switchboard/core/workspace_env.py`
   - `switchboard/src/switchboard/core/runs.py` (`pair_push_scan`)
+  - `HOW-IT-WORKS.md` (§3a)
 - Test:
   - `switchboard/tests/e2e/pair_harness.py` (`PairGuardWorld`, built on `M4SWorld`)
   - `switchboard/tests/e2e/test_pair_guards.py`
@@ -689,9 +778,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
       # wrappers (env, timeout, nice, nohup, time, command, stdbuf) and `cd` segments kept;
       # None when an expansion, subshell, heredoc or `sh -c` makes the command unreadable
   # pair_guard.py
-  @dataclass(frozen=True) class PairContext:
-      task_id: str; repo_slug: str; default_branch: str; pr_number: int | None
-      cwd: Path; scratch: tuple[Path, ...]
+  from switchboard.runtimes.pair_context import PairContext   # defined in Task 1; do not redefine it here
   @dataclass(frozen=True) class GuardResult:
       verdict: Literal["allow", "deny", "not_mine"]; reason: str; push: bool = False
   def check_command(command: str, ctx: PairContext) -> GuardResult
@@ -703,8 +790,9 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
       # <cwd>/.switchboard, the run's TMPDIR, <config_dir>/projects/<encoded cwd>/<session_id>,
       # <tmpdir>/claude-<uid>/<encoded cwd>/<session_id>
   # policy.py
-  def is_auto_allowed(tool_name, tool_input, cwd, commands, *, scratch: tuple[Path, ...] = ()) -> bool
-  def decide(..., pair: PairContext | None = None, scratch: tuple[Path, ...] = ()) -> Decision
+  # signatures exist from Task 1 (is_auto_allowed(..., *, scratch=()), decide(..., pair=None, scratch=())):
+  #   Task 7 adds only fenced body branches, never a signature change
+  def can_use_tool(...) -> PermissionResult    # a result object with .behavior and .message
   DENY_PAIR_OUTSIDE = "outside the worktree and the run's scratch dir: denied for Pair agents"
   DENY_PAIR_ASK = "Pair agents never ask the operator: send_to_peer, or verdict(escalate)"
   # core/runs.py
@@ -713,7 +801,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
       # non-secret findings -> event "pair.scan_note"
   ```
 - **Rules:**
-  - `git -C <dir>`, `--git-dir`, `-c` and `--work-tree` are allowed only when they resolve inside `ctx.cwd`.
+  - `git -C <dir>`, `--git-dir` and `--work-tree` are allowed only when they resolve inside `ctx.cwd`. Any `-c` or `--config-env` before `push` is denied.
   - **Remote:** it must be the literal `origin`. A URL, any other remote name, or a missing remote is denied (R17).
   - **Refspec:** `src[:dst]`; dst defaults to src only when src is a branch name. `HEAD` without dst is denied. The dst, normalised to `refs/heads/…`, must start with `refs/heads/sb/<task-id>-`.
   - **Forbidden flags:** `-f`, `--force`, `--force-with-lease`, `--force-if-includes`, `+` refspec, `--mirror`, `--all`, `--tags`, `--delete`, `-d`, and an empty-source `:dst` delete.
@@ -742,7 +830,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
              "gh api repos/o/r/pulls -f title=x", "gh release create v1", "gh secret set X",
              "gh workflow run ci", "gh repo edit", "gh pr edit 99", "gh pr create --head main", "gh -R o/other pr view 1"]
   @pytest.mark.parametrize("cmd", HOSTILE)
-  def test_push_guard_hostile_table(cmd, w): assert w.can_use_tool(author, "Bash", {"command": cmd}) == "deny"   # RF 2
+  def test_push_guard_hostile_table(cmd, w): assert w.can_use_tool(author, "Bash", {"command": cmd}).behavior == "deny"   # RF 2
   ALLOWED = ["git push origin HEAD:refs/heads/sb/t_x-add-login", "git push -u origin sb/t_x-add-login",
              "gh pr create --draft --title 'Plan: Add login'", "gh pr view", "gh api repos/o/r/pulls/5",
              "gh api -X POST repos/o/r/issues/5/comments -f body=hi", "gh pr ready 5"]
@@ -750,14 +838,14 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   def test_secret_in_pushed_range_is_denied_with_file_and_line(w):
       commit(w, "config.py", "AWS_SECRET_ACCESS_KEY=AKIA…"); r = w.can_use_tool(author, "Bash", {"command": ALLOWED[0]})
       assert r.behavior == "deny" and "config.py:1" in r.message
-  def test_edit_outside_is_denied_never_asked(w): assert w.can_use_tool(author, "Write", {"file_path": "/etc/x"}) == "deny"
+  def test_edit_outside_is_denied_never_asked(w): assert w.can_use_tool(author, "Write", {"file_path": "/etc/x"}).behavior == "deny"
   def test_ask_user_question_denied_for_pair(w): ...
   def test_deliver_builder_reads_own_tool_results_without_a_card(w):          # fix 4
-      assert w.can_use_tool(builder, "Read", {"file_path": tool_results_file(builder)}) == "allow"
-      assert w.can_use_tool(builder, "Write", {"file_path": "/tmp/claude-501/shared.md"}) == "ask"
+      assert w.can_use_tool(builder, "Read", {"file_path": tool_results_file(builder)}).behavior == "allow"
+      assert w.can_use_tool(builder, "Write", {"file_path": "/tmp/claude-501/shared.md"}).behavior == "ask"
   ```
 - [ ] **Step 2: Run them to see them fail.** Expected: `ask` instead of `deny` for the hostile rows, and `ask` for the tool-results Read.
-`PairGuardWorld` runs the real `ClaudeRuntime` with a hand-built `RunSpec(pair_role="author")` and `PairContext` (the Pair kind arrives in Task 9).
+`PairGuardWorld` runs the real `ClaudeRuntime` with a hand-built `RunSpec(pair_role="author", pair=PairContext(...))` (the fields and `PairContext` come from Task 1; the Pair kind arrives in Task 9).
 
 - [ ] **Step 3: Implement** `pair_guard.py` and the `policy.py` branch for `pair is not None`. Pass `pair` and `scratch` from `RunSpec` in `claude.py`.
 - [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_policy.py tests/test_policy_capability.py tests/test_policy_yolo.py tests/e2e/test_m4s_tools.py tests/e2e/test_chat_approvals.py`.
@@ -773,6 +861,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/runtimes/codex.py` (`_turn_params`, `_on_request`)
   - `switchboard/src/switchboard/runtimes/claude.py` (author env and sandbox)
   - `switchboard/src/switchboard/runtimes/egress.py`
+  - `HOW-IT-WORKS.md` (§3a)
 - Test:
   - `switchboard/tests/e2e/test_pair_profiles.py`
   - artifact `pair_profiles.e2e.json`
@@ -817,7 +906,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   def test_validation_command_runs_inside_the_sandbox(w): assert script_command(w, "uv run pytest -q") == "ran_without_approval"
   def test_pair_personas_are_never_mode_defaults(core): assert default_persona(core, "code").seed_key != "pair-author"
   ```
-- [ ] **Step 2: Run them to see them fail.** Use hand-built `RunSpec(pair_role=...)` runs in `M4SWorld` capture (Task 7's `PairGuardWorld` lands in the same wave). Expected: the build profile's tools, no GitHub hosts, and a `readOnly` policy.
+- [ ] **Step 2: Run them to see them fail.** Use hand-built `RunSpec(pair_role=...)` runs in `M4SWorld` capture (the field exists from Task 1; Task 7's `PairGuardWorld` lands in the same wave). The reviewer stays `workspaceWrite` on its own throwaway checkout only (R2). Expected: the build profile's tools, no GitHub hosts, and a `readOnly` policy.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_m4s_egress.py tests/e2e/test_m4s_credential_canary.py tests/test_persona_seed.py`.
 - [ ] **Step 5: Commit** `feat(switchboard): Pair author and reviewer profiles, sandboxes and credentials (Pair Task 8)`.
@@ -830,6 +919,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/workflow/pair/steps.py`
   - `switchboard/src/switchboard/workflow/pair/channel.py`
   - `switchboard/src/switchboard/workflow/pair/prompts.py`
+  - `switchboard/src/switchboard/workflow/pair/admit.py`
   - `switchboard/src/switchboard/web/pair_api.py`
   - `switchboard/tests/e2e/test_pair_plan.py`
   - artifact `pair_plan.e2e.json`
@@ -845,16 +935,17 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `pair.records` (Task 1);
   - `worker_tools.pair_body`, `RunManager.pair` and `PairHandler` (Task 6);
   - `persona_resolve.pair_personas` (Task 8);
+  - `RunSpec.pair`, `PairContext`, `pair_harness.py` `PairGuardWorld` (Tasks 1, 7);
   - `engine.start_step_run`, `AgentSteps`, `_fresh_detached`.
 - **Produces:**
   ```python
   class PairKind:                                   # workflow.kinds.WorkflowKind
       name = "pair"; steps: "PairSteps"; channel: "PairChannel"
       def decide(self, view: WorkflowView) -> Action
-      async def raise_gate(self, view: WorkflowView, step: Step) -> None          # Task 10
-      async def finish(self, view: WorkflowView, status: str) -> None             # Task 10
+      async def raise_gate(self, view: WorkflowView, step: Step) -> None          # Task 10; here a stub raising InvariantBroken
+      async def finish(self, view: WorkflowView, status: str) -> None             # Task 10; here a stub raising InvariantBroken
       async def recover(self) -> None                                             # Task 11
-      def answer_tx(self, view: WorkflowView, q: Question, answer: dict) -> None  # escalation here; gate Task 10
+      def answer_tx(self, view: WorkflowView, q: Question, answer: dict) -> None  # escalation here; the gate answer is Task 10 (stub raises InvariantBroken)
   # decide: draft -> Wait("not admitted"); question pending -> Wait("waiting for the operator");
   #   no open step: last published succeeded -> Finish("delivered"); last failed -> RaiseFailure;
   #   pair_plan|pair_code pending -> StartAgentStep; waiting_capacity -> Wait("capacity");
@@ -883,10 +974,19 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   def plan_brief(task: Task, repo: RepoConfig, docs_dir: str, date: str, slug: str) -> str
   def reviewer_plan_brief(task: Task, validation: list[str]) -> str
   def fence_peer(sender: Role, text: str) -> str      # prompting.fence("peer_message_untrusted", ...) with "From: <role>"
+  # workflow/pair/admit.py (moved here from Task 12 so PairWorld can admit a task)
+  async def admit_pair(engine, brief: Brief, *, admitted_by: Literal["operator", "orchestrator", "improve", "intake"],
+                       via: str, start: bool, max_rounds: int | None = None,
+                       message_id: str | None = None) -> Admitted
+      # AdmissionRefused when not pair_enabled(settings); task workflow "pair", mode "deliver",
+      # workflows.kind "pair", branch f"sb/{task_id}-{docs_pr.slugify(brief.title)}",
+      # personas {"author": id, "reviewer": id}, pair_state round_cap = max_rounds or settings.pair.max_rounds
+  async def start_pair(engine, task_id: str, *, by: str, via: str) -> None   # draft -> active with pair_plan
   # web/pair_api.py
-  GET  /api/pair/{task_id} -> PairOut{stage, phase, round, round_cap, awaiting, agents[{role, run_id, last_message,
-        age_seconds, account}], conversation[{seq, sender, kind, verdict, round, text, at}], quiet[{kind, at, text}],
+  GET  /api/pair/{task_id} -> PairOut{stage: "planning"|"plan_approval"|"coding"|"pr"|"merged", phase, round, round_cap,
+        awaiting, agents[{role, run_id, last_message, age_seconds, account, state: str}], conversation[{seq, sender, kind, verdict, round, text, at}], quiet[{kind, at, text}],
         gate: {question_id, pr_url} | None, escalation: {question_id, points[]} | None}
+        # agents[].state is the plain line for the agent ("Working", "Waiting for capacity until 11:00 UTC", ...)
   POST /api/pair/{task_id}/messages {"text": str (<= 20 KB), "to": "author"|"reviewer"|"both"} -> 201
   ```
 - **`next_move` rules** (pure):
@@ -903,12 +1003,13 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 - **Channel effects:**
   - `round_started`: refuse with "commit first" when `git status --porcelain --untracked-files=no` is non-empty (R4); record `review_head_sha`; `ensure_reviewer`; refresh the checkout; deliver.
   - Cap reached: set `awaiting = "statements"` and send both agents the statement request (R12). The next `send_to_peer` from each is stored in `statements_json`, not forwarded. When both are in, raise the escalation question.
-  - Silent turn (`on_idle` while `awaiting == role` and no Pair tool call in that turn): `nudges[role] += 1`. The first gets the "continue, or call verdict" core message; the second escalates.
+  - Silent turn (`on_idle` with no Pair tool call in that turn): `nudges[role] += 1`. It applies to the agent that is awaited: `awaiting == role`, the author in `publish`, and each agent whose statement is still missing in `statements`. The first gets the "continue, or call verdict" core message; the second escalates.
   - **Escalation:** a workflow question of kind `escalation` with `{"points": [{"sentence", "author_says", "reviewer_says"}], "details_message_ids": [...], "actions": ["answer", "stop"], "plan": {"answer": {"keep_step": True}}}`. Its event is `pair.escalation` (blocking).
   - **Answer:** `answer_tx` appends an `operator` message to both agents, sets `round_cap = round + max_rounds` (R5) and clears the nudges.
   - Both happy in planning: tell the author to push the branch and open a draft PR titled `Plan: <title>`, then call `done(pr_url)` (R3; Task 10 verifies it).
 - **`PairWorld(M4RWorld)`** (`pair_harness.py`):
-  - helpers `admit_pair(title, body)`, `author(phase)`, `reviewer(phase)`, `conversation()`, `awaiting()`, `interrupts()` (attention items with `decision='interrupt'` and `sent_at`), `telegram_texts()`, `restart()`;
+  - helpers `admit_pair(title, body)` (calls `workflow/pair/admit.py`), `author(phase)`, `reviewer(phase)`, `conversation()`, `awaiting()`, `interrupts()` (attention items with `decision='interrupt'` and `sent_at`), `telegram_texts()`, `restart()`;
+  - `awaiting()` maps `statements` to the roles still owing a statement, `publish` to `author`, and a `waiting_capacity` run to `"capacity"`;
   - `PairAgents` helpers `say(role, text)`, `tool(role, name, args) -> str`, `commit(files, msg)`, `push_and_open_pr(draft: bool, title: str) -> str` (pushes to the world's bare remote and creates the PR in `fake_gh`, as the agent's Bash would), and `end_turn(role)`;
   - failure modes in the docstring: a scripted turn that never ends; a message delivered by the test, not by Core; a PR created that the push never backed.
 
@@ -935,7 +1036,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   def test_operator_posts_into_the_conversation(w, a): w.api("POST", f"/api/pair/{t}/messages", {"text": "prefer JWT", "to": "both"}); ...
   def test_peer_text_is_fenced_untrusted(w, a): assert "<<<DATA peer_message_untrusted" in w.fake("codex").sent[-1][1]
   ```
-- [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/e2e/test_pair_plan.py`. Expected: `KindNotBuilt: workflow kind 'pair' is not built`.
+- [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/e2e/test_pair_plan.py`. Expected: `KindNotBuilt: workflow kind 'pair' could not be loaded` (ModuleNotFoundError).
 - [ ] **Step 3: Implement** the kind, the steps and the channel. `next_move` is the only branching logic; `handle_tool` is `pair_body` → `next_move` → effects in one `core.tx()` → `deliver_pending` after the commit.
 - [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e -k "m4_ or m4b_"` (engine hooks changed only behind `kind != "deliver"`).
 - [ ] **Step 5: Commit** `feat(switchboard): Pair kind, planning conversation, cap and escalation (Pair Task 9)`.
@@ -949,6 +1050,8 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/workflow/pair/prompts.py`
   - `switchboard/src/switchboard/prwatch/poller.py` (`_ended` calls `pair.publish.on_pr_ended`)
   - `switchboard/src/switchboard/channels/render.py` (Pair texts)
+  - `switchboard/src/switchboard/prwatch/gh_reads.py` (`isCrossRepository` in `PR_VIEW_FIELDS` and the gh allowlist regex that pins the field list)
+  - `HOW-IT-WORKS.md` (§3a)
 - Create:
   - `switchboard/src/switchboard/workflow/pair/publish.py`
 - Test:
@@ -957,7 +1060,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 
 **Interfaces:**
 - **Consumes:**
-  - `prwatch.gh_reads` view (`PR_VIEW_FIELDS` has `headRefName`, `headRefOid` and `isDraft`);
+  - `prwatch.gh_reads` view (`PR_VIEW_FIELDS` has `headRefName`, `headRefOid` and `isDraft`, and has no owner field: Task 10 adds `isCrossRepository` to it and to the gh allowlist regex at `gh_reads.py:80`);
   - `docs_pr.docs_dir`;
   - `engine._watch_delivery`;
   - `attention_store.gate`.
@@ -965,7 +1068,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   ```python
   @dataclass(frozen=True) class DoneCheck: ok: bool; problem: str | None; number: int | None; head_sha: str | None
   async def verify_done(engine, view: WorkflowView, pr_url: str, *, phase: Phase) -> DoneCheck
-      # PR exists in workflow.repo_slug; head ref == workflow.branch; head owner == repo owner;
+      # PR exists in workflow.repo_slug; head ref == workflow.branch; not a fork (isCrossRepository is false);
       # head SHA == worktree HEAD; plan phase: isDraft; no other open PR with this head (RF 4)
   def plan_files_changed(repo: RepoConfig, approved_sha: str, head: str, plan_paths: tuple[str, ...]) -> bool
       # git diff --name-status -M approved..head touching a plan path (renames count)
@@ -1011,7 +1114,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   ```
 - [ ] **Step 2: Run them to see them fail.** Expected: `InvariantBroken` from `raise_gate` (Task 9's stub).
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_p2_poller.py tests/e2e/test_p2_merge_next.py`.
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_p2_*` (the pinned field list changed) and `tests/e2e/test_p2_poller.py tests/e2e/test_p2_merge_next.py`.
 - [ ] **Step 5: Commit** `feat(switchboard): Pair gate, coding phase, done verification and merge (Pair Task 10)`.
 
 ### Task 11: Pair accounts, capacity, crashes, stalls and restart
@@ -1025,6 +1128,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/core/runs.py` (`failed()` and `recover()` call `self.pair` first; Pair author limits always `_auto_move`)
   - `switchboard/src/switchboard/workflow/engine.py` (`handle_stall` routes Pair step runs to `pair.on_stall`)
   - `switchboard/src/switchboard/core/capacity.py` (`has_global_slot` lends Pair reviewer runs, R18)
+  - `HOW-IT-WORKS.md` (§3a)
 - Test:
   - `switchboard/tests/e2e/test_pair_recovery.py`
   - artifact `pair_recovery.e2e.json`
@@ -1073,11 +1177,11 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 - [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_p1_auto_move.py tests/e2e/test_m4r_recovery.py tests/test_retry_other_account.py`.
 - [ ] **Step 5: Commit** `feat(switchboard): Pair limits, waits, crashes, stalls and restart (Pair Task 11)`.
 
-### Task 12: Starting Pair tasks: admission, New task API, intake sources, Improve (noise fix 2)
+### Task 12: Starting Pair tasks: New task API, intake sources, Improve (noise fix 2)
+
+Wave W5: needs Tasks 9 (which owns `workflow/pair/admit.py`) and 10 (the gate and `pr.ready`). Task 12 adds only the sources.
 
 **Files:**
-- Create:
-  - `switchboard/src/switchboard/workflow/pair/admit.py`
 - Modify:
   - `switchboard/src/switchboard/web/api.py` (`POST /tasks`)
   - `switchboard/src/switchboard/web/models.py`
@@ -1087,20 +1191,15 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/improve/miner.py`
   - `switchboard/src/switchboard/improve/store.py`
   - `switchboard/src/switchboard/workflow/engine.py` (`_on_delivered` for `pair` on "PR ready")
+  - `HOW-IT-WORKS.md` (§3a)
 - Test:
   - `switchboard/tests/e2e/test_pair_sources.py` and `switchboard/tests/e2e/test_improve_merge.py`
   - artifacts `pair_sources.e2e.json` and `improve_merge.e2e.json`
 
 **Interfaces:**
+- **Consumes:** `admit_pair` and `start_pair` from `workflow/pair/admit.py` (Task 9); call them, do not rewrite them.
 - **Produces:**
   ```python
-  async def admit_pair(engine, brief: Brief, *, admitted_by: Literal["operator", "orchestrator", "improve", "intake"],
-                       via: str, start: bool, max_rounds: int | None = None,
-                       message_id: str | None = None) -> Admitted
-      # AdmissionRefused when not pair_enabled(settings); task workflow "pair", mode "deliver",
-      # workflows.kind "pair", branch f"sb/{task_id}-{docs_pr.slugify(brief.title)}",
-      # personas {"author": id, "reviewer": id}, pair_state round_cap = max_rounds or settings.pair.max_rounds
-  async def start_pair(engine, task_id: str, *, by: str, via: str) -> None   # draft -> active with pair_plan
   def intake_workflow(config: Config) -> Literal["pair", "deliver"]          # pair when enabled and default_for_intake
   # web: TaskCreate.workflow: Literal["pair", "deliver"] = "pair"; TaskCreate.max_rounds: int | None (1..20)
   # miner: Pattern.pattern_key -> "readonly_run" for type readonly_run, else type + shape;
@@ -1127,8 +1226,11 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 
 ### Task 13: Chat tools for Pair
 
+Wave W5: needs Tasks 9 (`admit_pair`, `PairChannel.post_operator`) and 10 (the gate that `approve_plan` answers).
+
 **Files:**
 - Modify:
+  - `HOW-IT-WORKS.md` (§3a)
   - `switchboard/src/switchboard/orchestrator/tools.py`
   - `switchboard/src/switchboard/orchestrator/policy.py`
   - `switchboard/src/switchboard/orchestrator/prompt.py`
@@ -1170,6 +1272,8 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 
 ### Task 14: Deliver's dispute loop and crash retry (noise fixes 1 and 3)
 
+Wave W3: needs Task 2 only. Its tests read `attention_items` rows directly (`decision='interrupt'`, `closed_at IS NULL`), not `w.interrupts()` (a Task 9 helper), and do not assert `sent_at` (Task 3 writes it). The stuck text is asserted on `render.stuck_text(...)`, not on a Telegram send.
+
 **Files:**
 - Create:
   - `switchboard/src/switchboard/workflow/blockers.py`
@@ -1179,6 +1283,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/workflow/questions.py`
   - `switchboard/src/switchboard/core/runs.py` (`question()` for `decision` on a step run; `recover()` at `:970`; `failed()` at `:2126`)
   - `switchboard/src/switchboard/channels/render.py` (stuck text)
+  - `HOW-IT-WORKS.md` (§5b)
 - Test:
   - `switchboard/tests/e2e/test_deliver_noise.py`
   - artifact `deliver_noise.e2e.json`
@@ -1192,30 +1297,40 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   def record_tx(core: Core, wf_id: str, cycle: int, items: list[tuple[str | None, str]]) -> list[Seen]
   STUCK_TEXT = "Stuck on the same issue after {n} rounds: {sentence}"
   # questions.py: error_kind "stuck_repeat", actions ["publish_draft", "manual", "cancel"] (no one_more_cycle)
-  # core_steps: when every packet of a correction is a repeat from an earlier cycle -> close the build loop with
-  #   one "stuck_repeat" failure question (event "deliver.stuck_repeat"); the cap question offers
-  #   one_more_cycle only when at least one packet key is new
+  # core_steps: when ANY packet of a correction repeats a key from an earlier cycle -> close the build loop with
+  #   one "stuck_repeat" failure question (event "deliver.stuck_repeat"; spec §6.4 fix 1: the first occurrence
+  #   interrupts, a repeat stops the delivery); the cap question offers one_more_cycle only when the new
+  #   packets differ (rule unchanged)
   # runs.question(kind="decision") on a step run whose key repeats an earlier cycle -> deny the
   #   AskUserQuestion with STUCK_TEXT and raise the same stuck item; same cycle -> attention key = blocker key (no 2nd push)
   # runs.recover(): a `starting` run with no session_id is restarted (StepLaunch / start_task), not failed
-  # runs.failed(error_kind="crash"): first crash of a run -> close, resume, event "crash.first";
-  #   failing again -> the failure question as today (event "crash.second" / "task.stopped")
+  # runs.failed(error_kind="crash"): the crash is counted once per (task, step), not per run id, so a restart
+  #   (a new run) still reaches "second". First crash -> if the run has a session_id: close and resume; if
+  #   session_id is None: restart (StepLaunch / start_task, as recover() does), never resume; event "crash.first".
+  #   Failing again for the same (task, step) -> the failure question as today (event "crash.second" / "task.stopped").
+  #   Task 18 calls runs.failed(run, "crash", "never_started") from the heartbeat.
   ```
 
 - [ ] **Step 1: Write the failing tests.**
   ```python
   def test_same_packet_in_two_cycles_stops_with_one_item(w, a):
       review_corrections(w, a, packets=[P5]); review_corrections(w, a, packets=[P5])
-      assert w.interrupts()[-1]["kind"] == "deliver.stuck_repeat" and len(open_interrupts(w)) == 1
+      rows = attention_rows(w, decision="interrupt", open=True)        # reads attention_items directly
+      assert [r["event_kind"] for r in rows] == ["deliver.stuck_repeat"]
       assert w.question()["body"]["error_kind"] == "stuck_repeat"
-      assert w.telegram_texts()[-1].startswith("Stuck on the same issue after 2 rounds: ")
+      assert render.stuck_text(w.question()).startswith("Stuck on the same issue after 2 rounds: ")
+  def test_one_repeated_packet_among_new_ones_stops(w, a):     # F4: any repeat, not every packet
+      review_corrections(w, a, packets=[P5]); review_corrections(w, a, packets=[P5, P6])
+      assert w.question()["body"]["error_kind"] == "stuck_repeat"
   def test_different_packets_keep_cycling(w, a): ...
   def test_one_more_cycle_offered_only_when_packets_differ(w, a): ...
   def test_decision_then_blockers_same_packet_is_one_push(w, a): ...
   def test_restart_before_session_restarts_the_run(w): w.restart_during_start(); assert run(w)["status"] == "running" and w.questions() == []
   def test_transient_crash_auto_retries_once(w):
       w.fail_run(r, "crash", "ClosedResourceError()"); assert run(w)["status"] == "running" and w.questions() == []
-      w.fail_run(r, "crash", "ClosedResourceError()"); assert w.question()["kind"] == "failure"
+      w.fail_run(current_run(w), "crash", "ClosedResourceError()"); assert w.question()["kind"] == "failure"   # second crash of the same (task, step), on the restarted run
+  def test_crash_without_a_session_restarts_instead_of_resuming(w):   # F5
+      r = run_without_session(w); w.fail_run(r, "crash", "never_started"); assert restarted(w, r) and not resumed(w, r)
   ```
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Implement.**
@@ -1230,6 +1345,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/src/switchboard/security/rule_of_two.py`
   - `switchboard/src/switchboard/security/probe.py`
   - `switchboard/tests/test_rule_of_two.py` (pins)
+  - `HOW-IT-WORKS.md` (§3a)
 - Test:
   - `switchboard/tests/e2e/test_pair_doctor.py`
   - artifact `pair_doctor.e2e.json`
@@ -1253,6 +1369,8 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
       #   any other error -> FAIL "unreadable: <reason>; fix: …"
       # "pair push rights <alias>": gh api repos/<slug> --jq .permissions.push == true
       # "pair reviewer": a configured codex account (_has_codex) and the codex binary
+  # pair_reviewer: its write leg is recorded as "throwaway checkout only" (workspaceWrite on its own detached
+  #   checkout, no network, never the author's worktree; R2). It still passes on its own.
   # _rule_of_two line, laptop + pair_enabled: "; pair_author: holds all three legs, an operator-accepted
   #   risk on this laptop (pair.enabled; a server refuses Pair)"
   ```
@@ -1264,9 +1382,13 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   def test_push_rights_and_codex(w): ...
   def test_accepted_risk_is_scoped_to_pair_author_on_a_laptop(w):           # RF 5
       assert "pair_author: holds all three legs, an operator-accepted risk" in rule_of_two_line(w)
-      for mutate in (give_builder("WebFetch"), reviewer_network(True), server_mode()):
+      for mutate in (give_builder("WebFetch"), reviewer_network(True)):
           assert rule_of_two_check(w, mutate).ok is False
-  def test_pair_reviewer_passes_on_its_own(w): assert verdict(w, "pair_reviewer").violates() is False
+      out = run_cli(["doctor"], config=server_config(pair={"enabled": True}))      # F21: Pair on a server is refused at config load
+      assert out.exit_code != 0 and "pair.enabled: true is refused in server mode" in out.stderr
+  def test_pair_reviewer_passes_on_its_own(w):
+      assert verdict(w, "pair_reviewer").violates() is False
+      assert "throwaway checkout only" in verdict(w, "pair_reviewer").write_leg
   ```
 - [ ] **Step 2: Run them to see them fail.**
 - [ ] **Step 3: Implement.**
@@ -1274,6 +1396,8 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 - [ ] **Step 5: Commit** `feat(switchboard): doctor and Rule of Two for Pair (Pair Task 15)`.
 
 ### Task 16: UI: New task's Pair / Deliver switch and the Pair task page
+
+Wave W5: needs Task 9 (`PairOut`, `pair_api`), Task 10 (the gate, which `pair_server.py` seeds) and the `TaskCreate.workflow` / `max_rounds` fields of Task 12 (merge 12 first, then `pnpm gen:api`).
 
 **Files:**
 - Modify:
@@ -1283,6 +1407,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/web-ui/src/api/queries.ts`
   - `switchboard/web-ui/src/api/schema.d.ts` (`pnpm gen:api`)
   - `switchboard/web-ui/package.json` (`e2e:pair`)
+  - `HOW-IT-WORKS.md` (§3a)
 - Create:
   - `switchboard/web-ui/src/pages/PairTaskPage.tsx`
   - `switchboard/web-ui/src/components/PairStages.tsx`
@@ -1318,6 +1443,8 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 
 ### Task 17: UI: Home's one-button cards, the `⋯` menu, the unread dot and focus
 
+Wave W6: needs Tasks 5 (the `moving` rows and `unread` flag in `home_api.py`, which this task only consumes), 16, and 3 (the stream `hello` frame and `POST /api/focus`).
+
 **Files:**
 - Modify:
   - `switchboard/web-ui/src/pages/Home.tsx`
@@ -1325,7 +1452,7 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
   - `switchboard/web-ui/src/components/RowMenu.tsx`
   - `switchboard/web-ui/src/live/LiveEvents.tsx`
   - `switchboard/web-ui/src/api/queries.ts`
-  - `switchboard/src/switchboard/web/home_api.py` (Moving rows for Pair: phase, round, age)
+  - `HOW-IT-WORKS.md` (§5b)
 - Create:
   - `switchboard/web-ui/src/lib/focus.ts`
 - Test:
@@ -1352,6 +1479,73 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 - [ ] **Step 4: Run them to pass.** Also run `pnpm build`, `pnpm test`, `pnpm e2e:p2e` and `pnpm e2e:rp`.
 - [ ] **Step 5: Commit** `feat(web-ui): one-button Home cards, unread dot, focus reporting (Pair Task 17)`.
 
+### Task 18: Config errors once, and a run that never got a session (operator reports, 2026-10-19)
+
+Wave W4: needs Task 2 (`attention.py`) and Task 14 (`blockers.normalise`, the crash path with the per-(task, step) count).
+
+Two failures the operator hit on 2026-10-19 that no earlier task covers:
+- **The jo-loans validator.** `validators/jo-loans.sh` `store-copy` failed on EPERM writing the clone's `.git/info/exclude`. It came back three times as a red "Delivery failed / blockers" card, with raw paths and a SHA. The cause was the operator's config, not the candidate.
+- **A build run with no session.** Run `r_5790c8ebef29` sat `running` with `session_id` NULL for about 20 h, holding an account slot. The heartbeat judges `session_gone` only once a session existed (`core/heartbeat.py:259`).
+
+**Files:**
+- Modify:
+  - `switchboard/src/switchboard/workflow/validation.py`: classify environment failures;
+  - `switchboard/src/switchboard/workflow/core_steps.py`: the validate step's failure path (fence `# Pair Task 18`);
+  - `switchboard/src/switchboard/core/heartbeat.py`: the never-started rule;
+  - `switchboard/src/switchboard/config.py`: `heartbeat.session_start_seconds` (fenced);
+  - `switchboard/src/switchboard/doctor.py`: the `validation config` line (fenced);
+  - `switchboard/src/switchboard/attention.py`: the kinds `config_error` (Interrupt) and `config_error.waiting` (Unread) (fenced);
+  - `switchboard/src/switchboard/channels/render.py`: `ERROR_WORDS["config_error"]` (fenced);
+  - `switchboard/README.md`: `heartbeat.session_start_seconds`;
+  - `HOW-IT-WORKS.md` (§5b).
+- Test:
+  - `switchboard/tests/e2e/test_config_error_once.py`, with artifact `config_error_once.e2e.json`;
+  - `switchboard/tests/test_heartbeat.py`.
+
+**Interfaces:**
+- **Consumes:** `attention.decide` (Task 2); `crash.first` / `crash.second` and `runs.failed(run, "crash", ...)` (Task 14); `blockers.normalise(text: str) -> str` (Task 14).
+- **Produces:**
+  ```python
+  # validation.py
+  def environment_failure(result: CommandResult) -> str | None
+      # "permission" (EPERM/EACCES in stderr, or sandbox-exec/bwrap deny), "missing_tool" (exit 126/127),
+      # "usage" (exit 64): the command could not run as configured; None for an ordinary test failure
+  CONFIG_ERROR_TEXT = "The {repo} check `{name}` can't run as configured: {reason}. Fix it in the validator, then Retry."
+  # render.py: ERROR_WORDS["config_error"] = "can't run as configured"
+  # core_steps: a required command whose environment_failure is not None. The first occurrence raises a
+  #   `failure` question, error_kind "config_error", event "config_error" (Interrupt, blocking), attention key
+  #   f"config_error:{repo}:{name}:{normalise(first stderr line)}".
+  #   A later delivery with the same OPEN key raises no question: its validate step waits
+  #   (stage.reason = "waiting_config", quiet line "waiting on a config fix") and records a non-blocking
+  #   `config_error.waiting` (Unread), keyed f"config_error:{task_id}:...". Answering Retry on the open item,
+  #   or closing it, re-runs validate on every task waiting on that key.
+  # heartbeat: a run `running`/`starting` with session_id None for > heartbeat.session_start_seconds (default 300)
+  #   -> cause "never_started" -> runs.failed(run, "crash", "never_started"), the crash path of Task 14
+  #   (counted once per (task, step); no session, so the first branch restarts quietly; the second is one interrupt)
+  ```
+
+- [ ] **Step 1: Write the failing tests.**
+  ```python
+  def test_validator_eperm_is_one_config_error(w):
+      a = w.deliver(); w.validator_fails(a, "store-copy", stderr="...exclude: Operation not permitted", code=1)
+      q = w.question(); assert q["body"]["error_kind"] == "config_error"
+      assert w.telegram_texts()[-1].startswith("The platform check `store-copy` can't run as configured: ")
+      assert "/Users/" not in w.telegram_texts()[-1] and "4c629d" not in w.telegram_texts()[-1]
+  def test_same_config_error_on_a_second_delivery_does_not_interrupt(w):
+      ...; b = w.deliver(); w.validator_fails(b, "store-copy", stderr=same, code=1)
+      assert len(w.telegram_texts()) == 1 and w.task(b)["stage"]["reason"] == "waiting_config"
+  def test_retry_on_the_open_item_reruns_the_waiting_task(w): ...   # answer Retry -> validate re-runs for task b
+  def test_ordinary_test_failure_is_not_a_config_error(w): ...  # exit 1, assertion output -> correction as today
+  def test_missing_tool_exit_127_is_a_config_error(w): ...
+  # test_heartbeat.py
+  def test_run_without_a_session_is_never_started_after_300s(): ...  # 299 s -> None; 301 s -> "never_started"
+  def test_never_started_restarts_once_then_one_interrupt(w): ...
+  ```
+- [ ] **Step 2: Run them to see them fail.** `uv run pytest -q tests/e2e/test_config_error_once.py tests/test_heartbeat.py -k "config_error or never_started"`; expect failures on the missing `error_kind` and cause.
+- [ ] **Step 3: Implement** the signatures above. `doctor` gains a `validation config` WARN that lists the open `config_error` keys with their plain text.
+- [ ] **Step 4: Run them to pass,** plus `tests/e2e/test_m4_validation*.py tests/e2e/test_m4r*.py tests/test_heartbeat.py`.
+- [ ] **Step 5: Commit** `fix(switchboard): config errors reach the operator once; a run with no session is restarted (Pair Task 18)`.
+
 ---
 
 ## Spec coverage
@@ -1373,59 +1567,4 @@ Task 6 runs before the Pair kind exists, so its scenarios start the real runtime
 | §7 UI (New task, Pair page, Home, Telegram texts) | 10, 16, 17 |
 | §8 Testing (PairWorld cases, attention, Deliver noise, regression and security) | 2 to 15, each with its E2E |
 | §9 Rollout (defaults, doctor, L-Pair) | 1, 15, controller after merge |
-
-
-### Task 18: Config errors once, and a run that never got a session (operator reports, 2026-10-19)
-
-Two failures the operator hit on 2026-10-19 that no earlier task covers:
-- **The jo-loans validator.** `validators/jo-loans.sh` `store-copy` failed on EPERM writing the clone's `.git/info/exclude`. It came back three times as a red "Delivery failed / blockers" card, with raw paths and a SHA. The cause was the operator's config, not the candidate.
-- **A build run with no session.** Run `r_5790c8ebef29` sat `running` with `session_id` NULL for about 20 h, holding an account slot. The heartbeat judges `session_gone` only once a session existed (`core/heartbeat.py:259`).
-
-**Files:**
-- Modify:
-  - `switchboard/src/switchboard/workflow/validation.py`: classify environment failures;
-  - `switchboard/src/switchboard/workflow/core_steps.py`: the validate step's failure path (fence `# Pair Task 18`);
-  - `switchboard/src/switchboard/core/heartbeat.py`: the never-started rule;
-  - `switchboard/src/switchboard/config.py`: `heartbeat.session_start_seconds`;
-  - `switchboard/src/switchboard/doctor.py`: the `validation config` line.
-- Test:
-  - `switchboard/tests/e2e/test_config_error_once.py`, with artifact `config_error_once.e2e.json`;
-  - `switchboard/tests/test_heartbeat.py`.
-
-**Interfaces:**
-- **Consumes:** `attention.decide` (Task 2); `crash.first` / `crash.second` (Task 14).
-- **Produces:**
-  ```python
-  # validation.py
-  def environment_failure(result: CommandResult) -> str | None
-      # "permission" (EPERM/EACCES in stderr, or sandbox-exec/bwrap deny), "missing_tool" (exit 126/127),
-      # "usage" (exit 64): the command could not run as configured; None for an ordinary test failure
-  CONFIG_ERROR_TEXT = "The {repo} check `{name}` can't run as configured: {reason}. Fix it in the validator, then Retry."
-  # core_steps: a required command whose environment_failure is not None -> error_kind "config_error",
-  #   attention key f"config_error:{repo}:{name}:{normalise(first stderr line)}"; the same key on a later
-  #   delivery is Unread (task waits, quiet line "waiting on a config fix") not a new interrupt
-  # heartbeat: a run `running`/`starting` with session_id None for > heartbeat.session_start_seconds (default 300)
-  #   -> cause "never_started" -> the crash path of Task 14 (first: restart quietly; second: one interrupt)
-  ```
-
-- [ ] **Step 1: Write the failing tests.**
-  ```python
-  def test_validator_eperm_is_one_config_error(w):
-      a = w.deliver(); w.validator_fails(a, "store-copy", stderr="...exclude: Operation not permitted", code=1)
-      q = w.question(); assert q["body"]["error_kind"] == "config_error"
-      assert w.telegram_texts()[-1].startswith("The platform check `store-copy` can't run as configured: ")
-      assert "/Users/" not in w.telegram_texts()[-1] and "4c629d" not in w.telegram_texts()[-1]
-  def test_same_config_error_on_a_second_delivery_does_not_interrupt(w):
-      ...; b = w.deliver(); w.validator_fails(b, "store-copy", stderr=same, code=1)
-      assert len(w.telegram_texts()) == 1 and w.task(b)["stage"]["reason"] == "waiting_config"
-  def test_ordinary_test_failure_is_not_a_config_error(w): ...  # exit 1, assertion output -> correction as today
-  def test_missing_tool_exit_127_is_a_config_error(w): ...
-  # test_heartbeat.py
-  def test_run_without_a_session_is_never_started_after_300s(): ...  # 299 s -> None; 301 s -> "never_started"
-  def test_never_started_restarts_once_then_one_interrupt(w): ...
-  ```
-- [ ] **Step 2: Run them to see them fail.** `uv run pytest -q tests/e2e/test_config_error_once.py tests/test_heartbeat.py -k "config_error or never_started"`; expect failures on the missing `error_kind` and cause.
-- [ ] **Step 3: Implement** the signatures above. `doctor` gains a `validation config` WARN that lists the open `config_error` keys with their plain text.
-- [ ] **Step 4: Run them to pass,** plus `tests/e2e/test_m4_validation*.py tests/e2e/test_m4r*.py tests/test_heartbeat.py`.
-- [ ] **Step 5: Commit** `fix(switchboard): config errors reach the operator once; a run with no session is restarted (Pair Task 18)`.
-
+| Outside the spec (operator reports, 2026-10-19: config errors once, a run that never got a session) | 18 |
