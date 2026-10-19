@@ -59,6 +59,7 @@ from switchboard.core.runs import (
 from switchboard.core.service import Core, NotFound, TaskClosedError
 from switchboard.core.workspace_copy import WorkspaceCopyError  # P1 Task 3
 from switchboard.workflow import (  # M4b Task 2: kinds
+    blockers,  # Pair Task 14
     executors,  # M5 Task 3
     kinds,
     questions,
@@ -2109,6 +2110,111 @@ class DeliveryEngine:
         return self.builder_accounts(step.workflow_id)
 
     # M4R Task 9: the stall policy for step runs (spec §4, §5, §6; R5-R11).
+    # Pair Task 14
+    def _own_open_step(self, run: Run) -> tuple[WorkflowView, Step] | None:
+        """In a transaction: the active workflow's open step this run serves
+        (and no question pending), or None."""
+        if run.step_id is None:
+            return None
+        try:
+            wf_id = records.get_step(self.core, run.step_id).workflow_id
+        except NotFound:
+            return None
+        view = records.load_view(self.core, wf_id)
+        step = view.open_step
+        if (
+            step is None
+            or step.id != run.step_id
+            or step.run_id != run.id
+            or view.question is not None
+            or view.workflow.status != "active"
+        ):
+            return None
+        return view, step
+
+    async def decision_asked(
+        self, run: Run, body: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """WorkflowGuard: a step run asks a `decision`. Keyed as a blocker of
+        the workflow's current cycle (spec §6.4 fix 1): seen in an earlier
+        cycle, the step fails, the delivery stops with the one stuck item and
+        the returned answer denies the question with the stuck text; else
+        its attention item is keyed by the blocker (so the builder's blocker
+        on the same issue is not a second push) and None asks as usual."""
+        text = blockers.decision_text(body)
+        if run.step_id is None or not text.strip():
+            return None
+        core = self.core
+        with core.tx():
+            found = self._own_open_step(run)
+            if found is None:
+                return None
+            view, step = found
+            wf = records.get_workflow(core, view.workflow.id)
+            [seen] = blockers.record_tx(core, wf.id, wf.cycles_used, [(None, text)])
+            if not seen.repeat:
+                blockers.gate_tx(
+                    core,
+                    "decision.asked",
+                    blockers.attention_key(wf.id, seen.key),
+                    wf.task_id,
+                )
+                return None
+            n = blockers.rounds(core, wf.id, seen.key)
+            core._set_run_status_tx(
+                run.id, "done", reason="stuck_repeat", step_id=step.id
+            )
+            if not transitions.cas_step_tx(
+                core,
+                step.id,
+                OPEN_STATES,
+                "failed",
+                error=f"the same decision again: {blockers.sentence(text)}"[:2000],
+            ):
+                raise Conflict(f"step {step.id} is not open")
+            blockers.raise_stuck_tx(
+                core,
+                wf_id=wf.id,
+                task_id=wf.task_id,
+                step_id=step.id,
+                seen=seen,
+                text=text,
+            )
+        await self.notify_workflow_question(wf.id)
+        return blockers.deny_answer(body, blockers.stuck_text(n, text))
+
+    def restart_crashed(self, run: Run, detail: str) -> bool:
+        """WorkflowGuard: a step run crashed before its session started (the
+        first crash of its step, F5): the run is stopped and its step goes
+        back to `pending`, so the engine starts it again as a new run with
+        the step's own launch (hooks, guard, prompt). False: not this run's
+        open step (the caller asks as before)."""
+        core = self.core
+        with core.tx():
+            found = self._own_open_step(run)
+            if found is None:
+                return False
+            view, step = found
+            core._set_run_status_tx(
+                run.id, "stopped", reason="crash_restart", step_id=step.id
+            )
+            if not transitions.cas_step_tx(
+                core, step.id, ("running", "waiting_capacity"), "pending"
+            ):
+                raise Conflict(f"step {step.id} is not running")
+            core._event(
+                "workflow",
+                view.workflow.id,
+                "step.crash_restart",
+                step_id=step.id,
+                run_id=run.id,
+                detail=detail[:500],
+            )
+        self.kick(view.workflow.id)
+        return True
+
+    # end Pair Task 14
+
     async def handle_stall(self, run: Run, verdict: Verdict) -> None:
         """WorkflowGuard: the heartbeat judged a step run stalled. Under the
         workflow's lock: the first stall of the step's lineage closes the

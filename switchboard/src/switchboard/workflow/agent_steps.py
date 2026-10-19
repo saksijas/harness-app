@@ -36,6 +36,7 @@ from switchboard.core.models import Run, agent_title  # M4L Task 6
 from switchboard.core.runs import StepLaunch, lease_or_wait  # P1 Task 2
 from switchboard.core.workspace_copy import copy_workspace_files  # P1 Task 3
 from switchboard.workflow import (
+    blockers,  # Pair Task 14
     checkpoint,  # M4R Task 9
     gitops,
     outputs,
@@ -1117,13 +1118,42 @@ class AgentSteps:
                         error=f"the builder reported blockers: {detail}"[:2000],
                     ):
                         raise Conflict(f"step {step.id} is not open")
-                    questions.raise_tx(
-                        core,
-                        wf_id=wf.id,
-                        step_id=step.id,
-                        kind="failure",
-                        body=self._failure(step, "blockers", detail),
+                    # Pair Task 14: a blocker seen in an earlier cycle stops
+                    # the delivery (one stuck item); else the blockers
+                    # question, its attention item keyed by the blocker (a
+                    # decision on the same issue this cycle was that item).
+                    texts = [str(b) for b in got.body["blockers"]]
+                    cycle = records.get_workflow(core, wf.id).cycles_used
+                    seen = blockers.record_tx(
+                        core, wf.id, cycle, [(None, t) for t in texts]
                     )
+                    if (i := blockers.first_repeat(seen)) is not None:
+                        blockers.raise_stuck_tx(
+                            core,
+                            wf_id=wf.id,
+                            task_id=wf.task_id,
+                            step_id=step.id,
+                            seen=seen[i],
+                            text=texts[i],
+                        )
+                    else:
+                        questions.raise_tx(
+                            core,
+                            wf_id=wf.id,
+                            step_id=step.id,
+                            kind="failure",
+                            body=self._failure(step, "blockers", detail),
+                        )
+                        if seen:
+                            blockers.gate_tx(
+                                core,
+                                "agent.escalate",
+                                blockers.attention_key(
+                                    wf.id, blockers.known_key(core, wf.id, seen)
+                                ),
+                                wf.task_id,
+                            )
+                    # end Pair Task 14
                 else:
                     self.complete_tx(
                         view,

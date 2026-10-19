@@ -727,6 +727,18 @@ open Deliver step (`step`, from `stalls.step_label`), the correction `cycle`
 while that step is a build or a review, and `age_seconds`.
 <!-- end Pair Task 5 -->
 
+<!-- Pair Task 14 -->
+**Deliver's noise fixes 1 and 3.**
+- **The same blocker twice stops the delivery.** Every blocker of a delivery is keyed by its packet id plus a hash of its normalised text (casefolded, whitespace collapsed, numbers and SHAs dropped) and recorded in `blocker_keys` with the cycle it appeared in. A blocker is a correction packet (review, validation, agent config), a builder's `blockers` entry, or a step run's `decision`.
+  - The first time, the delivery carries on: a correction cycles, and a blocker or decision asks you once (its attention item is keyed by the blocker, so a decision and the builder's blocker on the same issue are one push).
+  - If **any** key comes back in a later cycle, the loop stops with one `stuck_repeat` question and one `deliver.stuck_repeat` interrupt: "Stuck on the same issue after N rounds: <sentence>". It offers Publish draft (when there is a candidate), Manual and Cancel, never One more cycle. A repeated decision is denied with that sentence and its step fails.
+  - The check runs before the cap, so the cap question's One more cycle is only ever offered when the new packets differ.
+  - **Validation packets** follow their own rule, because a check's summary ("The required check unit failed.") is the same for any failure. They are keyed by their evidence (the failing tests and first error lines, with durations and addresses dropped), and they stop the delivery only when the same evidence comes back **3 cycles in a row**. A different failure, or a cycle without it, resets the count.
+- **A crash is retried once by itself.** The count is per (task, step), not per run, so a restart (a new run) still reaches "second". A question the run was waiting on is cancelled first, and a run that had finished its turn (`idle`) is not retried. Once the retry goes through, the first crash records `crash.first` (Unread); it resumes the run's session, or, with no session yet, restarts it: a step goes back to `pending` and the engine starts it again as a new run, and a manual run starts again with `start_task`. A daemon restart before a session started takes the same path. A second crash for the same (task, step) records `crash.second` (Interrupt) and asks the failure question as before. `settings.auto_retry_crash: false` turns the automatic retry off.
+
+Code: `workflow/blockers.py`, `core_steps.return_to_builder_tx`, `engine.decision_asked` / `restart_crashed`, `runs.RunManager._crash_retry`.
+<!-- end Pair Task 14 -->
+
 ---
 
 ## 8. The engine and its two executors

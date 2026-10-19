@@ -1101,6 +1101,11 @@ class Settings(BaseModel):
     # account by itself (off: the failure question is asked, as before).
     auto_move_on_limit: bool = True
     # end P1 Task 6
+    # Pair Task 14: a crashed run is retried once by itself (resumed, or
+    # restarted with no session) per (task, step); off: the failure question
+    # is asked at the first crash, as before (spec §6.4 fix 3).
+    auto_retry_crash: bool = True
+    # end Pair Task 14
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
     delivery: DeliverySettings = Field(default_factory=DeliverySettings)

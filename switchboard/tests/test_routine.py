@@ -197,6 +197,7 @@ async def test_orchestrator_answers_only_pending_routine_questions(world):
 async def test_orchestrator_never_answers_failure_or_workflow_questions(world):
     workflow_fixtures.routine_world(world)
     run = await world.start_step_run()
+    world.manager.config.settings.auto_retry_crash = False  # Pair Task 14
     await world.manager.failed(run.id, "crash", "boom")
     failure = world.core.pending_question_for(run.id)
     assert failure.kind == "failure"
