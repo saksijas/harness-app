@@ -206,6 +206,11 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | idea | L | Pair mode |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
+| [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | ready | M | Pair build |
+| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
+| [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
+| [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
+| [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | idea | S | Pair |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -463,6 +468,78 @@ Brainstorm after Pair lands.
 - Learned text is untrusted input when it comes from agent or PR text. It is trusted only when it comes from the operator's own words or actions.
 - Memory lines carry their provenance.
 - No learned rule may widen a permission or skip a gate.
+
+---
+
+### 034 — Prove it live: a week of real Pair use, the eval baseline, attention metrics
+
+**Status:** ready (after the Pair build). **Effort:** M (mostly operator time). **Order:** before 031.
+
+**Problem.** Phases 2b, 2c, 2e, 3, 5a and Pair shipped with their Phase 0 live checks still open, and the eval baseline (L-P3) has never run. The 2026-10-19 bugs came from real use, not from tests:
+- a run that sat for 20 h without a session;
+- the validator EPERM;
+- 88 questions in 7 days.
+
+**Done looks like:**
+- one week of real Pair tasks;
+- L-Pair, L-P2e and L-P5a recorded;
+- the L-P3 baseline and an A/A run;
+- an attention dashboard counting interrupts per day, with a target of 5 or fewer.
+
+---
+
+### 035 — A fast test suite: parallel runs, tiers, no known flakes
+
+**Status:** ready. **Effort:** S–M. **Order:** before 031.
+
+**Problem.** The full suite takes about 2 h (7.5k tests, serial). Every build wave and every final gate pays that.
+
+**Idea:**
+- `pytest-xdist`, with per-world isolation checked;
+- tiers: about 5 min for the touched-area tier, with the full run only at final gates;
+- fix the known flakes (`test_m4r_long_command`, the `test_account_health` timeouts, the `test_stack_kind` crash-in-findings, the `test_heartbeat` planted repo, the time-of-day ChatUi tests, `test_routine[on]`, `test_m4l_auth_key`).
+
+---
+
+### 036 — Pay down the laptop accepted risks: a per-task scoped GitHub token, Pair on servers
+
+**Status:** idea. **Effort:** L.
+
+**Problem.** The laptop now carries several accepted risks:
+- YOLO everywhere;
+- a gh token readable by the Pair author;
+- local binding;
+- Codex reading home.
+
+That is fine while the operator watches. It is not fine unattended, which is where 032 and 033 lead.
+
+**Idea:**
+- a GitHub App installation token per task, scoped to one repo and to `sb/<task>-*` pushes, minted by Core, short-lived, and never the operator's gh login;
+- with it, Pair runs in server mode, and doctor's accepted-risk lines go away.
+
+---
+
+### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note
+
+**Status:** idea. **Effort:** S.
+
+**Problem.** Pair runs two agents across up to 5 rounds per phase, and the budget caps are off.
+
+**Idea:**
+- per-task and per-week cost on the board and the task page;
+- an Unread note when a task passes 3× the median cost of its kind (never an interrupt).
+
+---
+
+### 038 — A reviewer fallback when Codex is out
+
+**Status:** idea. **Effort:** S.
+
+**Problem.** The reviewer has one Codex account (codex-a). When it is out of quota, every Pair task waits.
+
+**Idea:**
+- when codex-a is out, review falls back to Claude on a *different* account from the author's, marked "same-vendor review" in the PR;
+- it is configurable as `pair.reviewer_fallback: claude | wait`.
 
 ---
 
