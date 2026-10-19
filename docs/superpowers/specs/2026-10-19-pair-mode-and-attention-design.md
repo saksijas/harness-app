@@ -366,7 +366,62 @@ A guard test fails if any `telegram.post_*` call bypasses it.
 
 ## 10. Out of scope (later)
 
-- **The Look spec:** Orca-style cards, the usage strip and the phone digest.
+- **The Look spec:** the usage strip and the phone digest. The Orca-style cards, the board, the Feed, Issues and Worktrees moved into this spec (Addendum A).
 - **Pair on a server:** this needs a per-task scoped GitHub token.
 - **Configurable roles** (Codex authoring, Claude reviewing), and a third agent.
 - **Removing Deliver.** The operator chose to keep it.
+
+## Addendum (2026-10-19): Look and YOLO everywhere
+
+The operator approved two more scopes on 2026-10-19. They bring the Look forward from §10 (the Orca-style cards; the usage strip and the phone digest stay out of scope) and widen yolo mode. The plan's Tasks 16, 17 and 20 to 25 build them; its "Addendum rulings" (L1 to L15) settle the details.
+
+### A. Look
+
+**Navigation:** Home · Feed · Tasks · Issues · Worktrees · Chat · Settings. The phone gets a bottom bar of Home, Feed, Chat and More; More holds Tasks, Issues, Worktrees and Settings.
+
+**One card, everywhere.** Home's board, the Feed's thread headers and the top of every task page use the same card:
+- a state dot, the title, and a 2-line preview of the last agent message or of the pending question, as escaped plain text;
+- then `repo · branch · age`;
+- one primary button, with the rest in `⋯`;
+- Pair cards show the phase and round;
+- reviewer and helper agents fold under their parent;
+- an unread dot until the task is opened (`acknowledged_at`, the attention gate's acknowledgement).
+
+**Home is a board** (it replaces §7's Home bullets):
+- columns Needs you / Working / Done / Idle; Idle is hidden behind "Show idle";
+- only Needs you (amber) and Done (green) are tinted;
+- on a phone, the columns are stacked sections with counts.
+
+**Feed** (new):
+- one chronological stream, threaded by task;
+- entries: a turn finished, waiting on input (only after a delay), a worktree created, a PR opened or merged, each with a short preview;
+- running threads are pinned at the top;
+- an unread badge in the nav; opening a thread acknowledges it, with the same acknowledgement as the attention gate.
+
+**Task page:** the Pair task page of §7 (stage strip, conversation thread, gate buttons), with the shared card as its header.
+
+**Issues** (new):
+- one table of GitHub issues and PRs and Linear issues, with tabs All / Me / PRs / Issues and assignee and status pills;
+- "Start work" on a row hands the issue to the supervisor, which calls `start_work(workflow="auto")`;
+- `GET /api/issues` uses the existing read-only gh and Linear read paths, is cached for 60 s, and escapes untrusted text.
+
+**Worktrees** (new):
+- every worktree with its repo, branch, task, agent state, age, disk use and whether it is dirty;
+- actions: Open task; Clean up (only when no run is live, with a confirm, through the existing worktree removal path, which keeps the plan via `plan_keep`); New task here (New task prefilled with the repo);
+- `GET /api/worktrees`, and `POST` for the cleanup.
+
+**Chat → Decisions tab:** the supervisor's `task.workflow_choice` and `task.steered` events, the escalations it relayed, and links to Pair conversations, from a read API over events.
+
+**Settings → Integrations** (read-mostly):
+- GitHub: the login, and push rights and branch protection per repo (Task 15's doctor checks);
+- Linear and Telegram: status, with the existing connect flows only;
+- MCP: each repo's servers, pinned or not, `allow_mcp`, and when last used;
+- Accounts: a link to the Accounts page.
+
+### B. YOLO everywhere
+
+- **The default:** `yolo: true` in `switchboard.yaml`, on by default. A repo inherits it unless it sets `yolo: false` in `repos.yaml`.
+- **Codex workers** run with approvals off (`approvalPolicy: "never"`), still inside their sandbox.
+- **No asks left:** every remaining policy "ask" for a yolo run becomes a **deny with a reason to the agent**, never an operator question. This covers edits outside the worktree, a changed-skill Skill call, and excluded commands or a sandbox escape.
+- **Unchanged:** the sandbox, Pair's push and gh guards, the secrets scan, the plan gate, the PR, and the orchestrator's closed tool list. The chat is never yolo.
+- **doctor and the Rule of Two:** doctor WARNs for each yolo repo, and the rule-of-two pins are updated.

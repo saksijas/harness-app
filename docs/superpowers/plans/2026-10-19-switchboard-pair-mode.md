@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (- [ ]) syntax for tracking.
 
-**Goal:** Add **Pair**, a new workflow kind where a Claude author and a Codex reviewer talk through Core until both are satisfied, with one operator gate between planning and coding. Add **one attention gate** that decides what reaches the operator on the Inbox, Home and Telegram. Ship the Deliver noise fixes from the 2026-10-19 audit.
+**Goal:** Add **Pair**, a new workflow kind where a Claude author and a Codex reviewer talk through Core until both are satisfied, with one operator gate between planning and coding. Add **one attention gate** that decides what reaches the operator on the Inbox, Home and Telegram. Ship the Deliver noise fixes from the 2026-10-19 audit. **Addendum (operator-approved 2026-10-19):** the Look (one task card; Home as a board; Feed, Issues and Worktrees; Chat's Decisions tab; Settings → Integrations; the new nav) in Tasks 16, 17 and 21 to 25, and YOLO everywhere in Task 20.
 
 **Architecture:**
 - Pair is a fourth `workflows.kind` (`pair`) on M4's engine, plugged in through `workflow/kinds.py` like `review_stack`.
@@ -11,7 +11,7 @@
 
 **Tech Stack:** Python 3.13 and uv, SQLite migrations, FastAPI, the Claude Agent SDK and the Codex app-server, pytest and the in-process E2E worlds in `switchboard/tests/e2e/`, React with Vite, Vitest and Playwright.
 
-**Spec:** `docs/superpowers/specs/2026-10-19-pair-mode-and-attention-design.md`. Code locations for the noise fixes come from `docs/superpowers/research/reports/2026-10-19-switchboard-noise-audit.md`.
+**Spec:** `docs/superpowers/specs/2026-10-19-pair-mode-and-attention-design.md`, with its "Addendum (2026-10-19): Look and YOLO everywhere". Code locations for the noise fixes come from `docs/superpowers/research/reports/2026-10-19-switchboard-noise-audit.md`.
 
 ## Preflight rulings (2026-10-19)
 
@@ -80,7 +80,7 @@ The controller's preflight scan (25 findings) is adopted as proposed, except F9 
 - **Fences:** shared-file edits sit between `# Pair Task <n>` and `# end Pair Task <n>` (`// Pair Task <n>` in TypeScript).
 - **Commits:** end with the implementing model's `Co-Authored-By` line.
 - **Docs:**
-  - each task adds its own fenced paragraph to `HOW-IT-WORKS.md` and lists it in its Files: new section **3a. Pair mode** (Tasks 1, 6 to 13, 15, 16) and new section **5b. The attention gate** (Tasks 2 to 5, 14, 17, 18);
+  - each task adds its own fenced paragraph to `HOW-IT-WORKS.md` and lists it in its Files: new section **3a. Pair mode** (Tasks 1, 6 to 13, 15, 16, 19) and new section **5b. The attention gate** (Tasks 2 to 5, 14, 17, 18); the Look tasks (16, 17, 21 to 25) also write §11 "The dashboard", and Task 20 rewrites the yolo bullet of §6;
   - each task that adds or changes a config key lists `switchboard/README.md` and adds the key there.
 
 ## Rulings (spec ambiguities resolved here; each with its cost if wrong)
@@ -108,6 +108,28 @@ The controller's preflight scan (25 findings) is adopted as proposed, except F9 
 | R19 | The author's Linear access. | `linear_read(ref)` and `linear_comment(ref, text)` run in Core (the Linear key never enters the sandbox). A comment goes through `LinearOutbox` as a `comment` op. | None. |
 | R20 | `pr.merged` arrives after the task closes on merge. | `pr.merged` and the task's own final outcome are exempt from "Drop for closed tasks". | None. |
 | R21 | §3.2 lists only `approve`/`changes` for the reviewer, but D4 says "either agent may also escalate". | The reviewer's verdicts are `approve`, `changes` and `escalate`. | One more reviewer verdict kind. |
+
+## Addendum rulings: Look and YOLO (2026-10-19)
+
+The operator approved the Look and YOLO everywhere on 2026-10-19 (spec Addendum). These rulings settle what the addendum leaves open.
+
+| # | Question | Ruling | Cost if wrong |
+|---|---|---|---|
+| L1 | Where the board and the card read from, given F18 (Task 17 does not edit `home_api.py`). | Task 16 adds `web/cards.py` (`CardOut`, `card_for`, `cards_for`, `GET /api/tasks/{id}/card`). Task 17 adds `GET /api/board` in `web/board_api.py`. `/api/home` stays Task 5's and is still served; the Home page stops calling it. The Feed and Worktrees reuse the card's dot and state rules. | One more read path over the same rows. |
+| L2 | The card's columns. | `cards.state_of`: an open Interrupt → Needs you; a live run or an active stage → Working; done, PR ready or merged → Done; else Idle. A Done card leaves the board 24 h after it settled once it is read (`DONE_KEEP`); an unread one stays. | A finished task can leave Home before it is noticed, but only once read. |
+| L3 | The Feed's source and "waiting only after a delay". | The Feed reads `attention_items` (Interrupt and Unread rows; `FEED_KINDS`) plus `task.worktree` events. A waiting entry appears once its item has been open 60 s (`WAITING_DELAY`); one answered sooner never shows. | A question answered inside a minute leaves no trace in the Feed (the task's own history keeps it). |
+| L4 | "The existing read-only gh and Linear read paths" for Issues. | GitHub: `IssuesApi.list_updated(..., include_prs=True)` (the issues endpoint already returns PRs; no new gh argv) and `viewer_login`. Linear: `LinearClient.discover(label=settings.linear.label)` and `viewer`, so the Linear tab shows only Switchboard-labelled issues; no new GraphQL document. | A wider Linear list needs a new `Sb…` document later. |
+| L5 | How "Start work" calls `start_work(workflow="auto")`, which the supervisor decides. | `POST /api/issues/start` sends the operator's own chat message `Start work on <ref>.` with only the validated ref, never the issue's text, so the user wake carries no untrusted text. The supervisor reads the issue fenced and calls `start_work`. It is refused (409) when the orchestrator is off. | One chat round trip; nothing starts without the orchestrator. |
+| L6 | What Clean up does with a task that is still open. | Clean up appears only when no run is live. An open task is closed as `cancelled` through `RunManager.close_task`, the existing removal path (`plan_keep` first, `before_remove`, `release_worktree`); the confirm says so. A closed task's leftover goes through the sweep's one-task path (`workspace_sweep.sweep_task`). Workflow workspaces (candidates, a Pair review checkout) are listed, never cleaned. | Clean up cancels the task; the branch and the plan stay. |
+| L7 | Reading a worktree safely. | `worktrees.is_dirty` uses the admin-dir pin `changed_files` uses, never the worktree's own `.git` file. `disk_bytes` walks with `os.scandir`, never follows a symlink, and stops at 200,000 entries. Both are cached for 60 s. | Disk use reads "unknown" for a huge tree. |
+| L8 | Integrations and the existing Connections page. | Integrations replaces Connections (`/settings/connections` redirects) and embeds the existing `GithubLogin`, `LinearCard` and `GitHubIssuesCard` flows. Telegram has no web connect flow, so it shows status only. The per-repo GitHub rows run Task 15's two probes (lifted into `doctor.github_repo_checks`) for every repo with `github` set, Pair or not, cached for 60 s. | Two gh calls per repo a minute while the page is open. |
+| L9 | "The escalations it relayed". | `question.escalated` events, plus `attention_items` of kind `pair.escalation`. | A relay with neither record is not listed. |
+| L10 | Keys for the new places. | `g f` Feed, `g i` Issues (the old "Home (was Inbox)" alias goes), `g w` Worktrees. | Muscle memory for `g i`. |
+| L11 | One browser world or one per page. | One: Task 16's `tests/e2e/pair_server.py` and `playwright.pair.config.ts`, whose `testMatch` covers `pair.spec.ts` and `look-*.spec.ts`. Each later task adds its own fenced seed route and spec. Screenshots are `e2e/screens/look-t<n>-<view>-<scheme>-<who>.png`, committed and never compared. | A shared file with a fence per task. |
+| L12 | Where the yolo default lives. | `Settings.yolo: bool = True` in the model (switchboard.yaml); `RepoConfig.yolo: bool \| None = None` inherits it, and `repo_yolo(config, alias)` resolves it. Test config builders that pin an ask or a non-yolo verdict set `yolo: false` explicitly. | A broad, mechanical test-config diff in Task 20. If wrong: `switchboard init` writes `yolo: true` instead and the model default goes back to false. |
+| L13 | Which runs yolo covers. | Every Claude and Codex worker run of a yolo repo, except Pair runs: the author never asks already (Task 7) and the reviewer declines (Task 8, R2). The orchestrator is never yolo. `AskUserQuestion` is an agent's decision question, not a policy ask, so it is unchanged. | Pair keeps its own stricter rules. |
+| L14 | What "Codex approvals off" changes. | `approvalPolicy: "never"` at thread start and on every turn for a yolo run; `sandboxPolicy` is untouched. A command the sandbox blocks fails inside Codex; nothing runs outside it. | Codex can no longer ask for a one-off escape on a yolo repo. |
+| L15 | The Pair page's switch on `task.workflow`, which `TaskOut` does not carry. | Task 16 adds `TaskOut.workflow` (`task_stage.task_out` fills it). | None. |
 
 ## Review Focus
 
@@ -189,11 +211,20 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | `switchboard/src/switchboard/security/rule_of_two.py`, `security/probe.py` | Pair roles, accepted risk, new tool labels | 6, 13, 15 |
 | `switchboard/src/switchboard/doctor.py` | Pair checks; `validation config` line | 15, 18 |
 | `switchboard/web-ui/src/pages/NewTask.tsx`, `components/NewTaskSheet.tsx` | Pair / Deliver switch, Max rounds | 16 |
-| `switchboard/web-ui/src/pages/PairTaskPage.tsx` (new), `components/PairStages.tsx` (new), `components/PairConversation.tsx` (new) | Pair task page | 16 |
-| `switchboard/web-ui/src/App.tsx`, `api/queries.ts`, `api/schema.d.ts` | route, queries, generated types | 16, 17 |
-| `switchboard/web-ui/src/pages/Home.tsx`, `components/InboxList.tsx`, `components/RowMenu.tsx`, `live/LiveEvents.tsx`, `lib/focus.ts` (new) | one-button cards, `⋯`, unread dot, focus | 17 |
+| `switchboard/src/switchboard/web/cards.py` (new), `web-ui/src/components/TaskCard.tsx` (new), `web-ui/src/lib/cards.ts` (new) | the shared card: state, dot, preview, actions, children, unread | 16 |
+| `switchboard/src/switchboard/web/models.py`, `web/task_stage.py` | `TaskOut.workflow` (L15) | 16 |
+| `switchboard/web-ui/src/pages/PairTaskPage.tsx` (new), `components/PairStages.tsx` (new), `components/PairConversation.tsx` (new), `pages/TaskDetail.tsx` | Pair task page; the card header on every task page | 16 |
+| `switchboard/web-ui/src/App.tsx`, `api/queries.ts`, `api/schema.d.ts`, `styles.css` | routes, queries, generated types, card styles | 16, 17, 21 to 25 |
+| `switchboard/src/switchboard/web/api.py` | router mounts | 12, 16, 17, 21 to 24 |
+| `switchboard/src/switchboard/web/board_api.py` (new), `web-ui/src/components/Board.tsx` (new), `pages/Home.tsx`, `lib/focus.ts` (new), `live/LiveEvents.tsx` | Home as a board; focus reporting | 17 |
+| `switchboard/src/switchboard/runtimes/codex.py`, `core/grants.py`, `doctor.py`, `security/probe.py` | yolo everywhere: Codex approvals, inherited grants, WARN, probe | 20 |
+| `switchboard/src/switchboard/web/feed_api.py` (new), `web-ui/src/pages/Feed.tsx` (new), `components/FeedThread.tsx` (new) | the Feed | 21 |
+| `switchboard/src/switchboard/web/issues_api.py` (new), `github_issues/api.py`, `web-ui/src/pages/Issues.tsx` (new) | Issues; `include_prs` | 22 |
+| `switchboard/src/switchboard/web/worktrees_api.py` (new), `core/worktrees.py`, `core/workspace_sweep.py`, `web-ui/src/pages/Worktrees.tsx` (new) | Worktrees; `is_dirty`, `sweep_task` | 23 |
+| `switchboard/src/switchboard/web/decisions_api.py` (new), `web/integrations_api.py` (new), `web-ui/src/components/DecisionsList.tsx` (new), `pages/ChatPage.tsx`, `pages/settings/Integrations.tsx` (new), `pages/settings/SettingsLayout.tsx` | Decisions tab; Integrations | 24 |
+| `switchboard/web-ui/src/components/AppShell.tsx`, `components/MoreSheet.tsx` (new), `components/icons.tsx`, `components/KeyboardMap.tsx` | the seven places; the phone's bottom bar | 17 (focus hook only), 25 |
 | `switchboard/tests/e2e/pair_harness.py` (new) | `PairGuardWorld` (Task 7 creates it), then `PairWorld` and `PairAgents` | 7, 9 |
-| `switchboard/tests/e2e/pair_server.py` (new), `web-ui/e2e/pair.spec.ts` (new), `web-ui/playwright.pair.config.ts` (new) | browser world | 16, 17 |
+| `switchboard/tests/e2e/pair_server.py` (new), `web-ui/playwright.pair.config.ts` (new), `web-ui/e2e/look.ts` (new), `web-ui/e2e/pair.spec.ts` (new), `web-ui/e2e/look-*.spec.ts` (new) | the one browser world (L11) | 16, 17, 21 to 25 |
 
 ## Waves (AGENTS.md parallel execution)
 
@@ -202,37 +233,47 @@ These five failure modes would bite the operator, and no task's ordinary tests w
 | W1 | 1 | none |
 | W2 | 2, 6, 7, 8 | 1 (Tasks 6, 7 and 8 fill in the inert fields Task 1 adds) |
 | W3 | 3, 5, 9, 14, 15 | 3 and 5 need 2; 9 needs 6, 7 and 8 (7 creates `pair_harness.py`); 14 needs 2; 15 needs 7 and 8 |
-| W4 | 4, 10, 11, 18 | 4 needs 3; 10 needs 3 and 9; 11 needs 9; 18 needs 2 and 14 |
-| W5 | 12, 13, 16 | 12 needs 9 and 10; 13 needs 9 and 10; 16 needs 9 and 10, and the `TaskCreate` fields of 12 (merge 12 first, then `pnpm gen:api`) |
-| W6 | 17, 19 | 17: 5 and 16 (and 3 for the stream and focus API); 19: 13 (and 11 for account moves, 10 for rounds) |
+| W4 | 4, 10, 11, 18, 20 | 4 needs 3; 10 needs 3 and 9; 11 needs 9; 18 needs 2 and 14; 20 needs 7, and 15 (the `m4s_rule_of_two` artifact is regenerated by 15, then 20, then 13) |
+| W5 | 12, 13, 16 | 12 needs 9 and 10; 13 needs 9 and 10; 16 needs 5, 9 and 10, and the `TaskCreate` fields of 12 (merge 12 first, then `pnpm gen:api`) |
+| W6 | 17, 19, 21, 23 | 17: 3, 5 and 16; 19: 13 (and 11 for account moves, 10 for rounds); 21: 3, 5, 9 and 16; 23: 5 and 16 |
+| W7 | 22, 24 | 22: 19 (`start_work`), 12 and 16; 24: 19 (its events), 15 (the doctor probes), 3 and 16 |
+| W8 | 25 | 21 (the Feed route and badge), 22, 23 and 24 (the pages its links open) |
 
 The controller runs the full suite once per wave. Then it runs live check L-Pair (spec §9) after merge and records the result in `docs/superpowers/followups/README.md`.
 
 Shared files that need fences:
-- `core/runs.py`: Tasks 4, 6, 7, 9, 11, 14
+- `core/runs.py`: Tasks 4, 6, 7, 9, 11, 14, 20
 - `workflow/engine.py`: Tasks 4, 9, 11, 12
 - `channels/render.py`: Tasks 4, 10, 14, 18
 - `app.py`: Tasks 3, 4, 9
-- `config.py`: Tasks 1, 4, 18
-- `runtimes/base.py`: Tasks 1, 6, 7
-- `runtimes/policy.py`: Tasks 1, 6, 7
-- `runtimes/claude.py`: Tasks 6, 7, 8
-- `runtimes/codex.py`: Tasks 6, 8
-- `security/rule_of_two.py`: Tasks 6, 13, 15
-- `security/probe.py`: Tasks 13, 15
+- `config.py`: Tasks 1, 4, 18, 20
+- `runtimes/base.py`: Tasks 1, 6, 7, 20
+- `runtimes/policy.py`: Tasks 1, 6, 7, 20
+- `runtimes/claude.py`: Tasks 6, 7, 8, 20
+- `runtimes/codex.py`: Tasks 6, 8, 20
+- `security/rule_of_two.py`: Tasks 6, 13, 15, 20
+- `security/probe.py`: Tasks 13, 15, 19, 20
 - `improve/proposals.py`: Tasks 4, 12
-- `orchestrator/prompt.py`: Tasks 4, 13
+- `orchestrator/prompt.py`: Tasks 4, 13, 19, 22
 - `workflow/core_steps.py`: Tasks 14, 18
-- `doctor.py`: Tasks 15, 18
+- `doctor.py`: Tasks 15, 18, 20, 24
 - `attention_store.py`: Tasks 2, 3
 - `attention.py`: Tasks 2, 18
 - `workflow/pair/kind.py`, `workflow/pair/channel.py`, `workflow/pair/prompts.py`: Tasks 9, 10, 11 (10 and 11 run in parallel in W4)
 - `web/attention_api.py`: Tasks 3, 5
 - `tests/e2e/pair_harness.py`: Tasks 7, 9
-- `web-ui/src/api/queries.ts`: Tasks 16, 17
+- `web-ui/src/api/queries.ts`: Tasks 16, 17, 21, 22, 23, 24
+- `web-ui/src/App.tsx`: Tasks 16, 21, 22, 23, 24
+- `web-ui/src/styles.css`: Tasks 16, 17, 21 to 25
+- `web-ui/src/live/LiveEvents.tsx`: Tasks 17, 21
+- `web-ui/src/components/AppShell.tsx`: Tasks 17, 25
+- `web/api.py`: Tasks 12, 16, 17, 21, 22, 23, 24
+- `web/models.py`: Tasks 12, 16
+- `tests/e2e/pair_server.py`: Tasks 16, 17, 21 to 25
+- the test config builders (`tests/conftest.py` and the E2E worlds' config writers): Task 20 (fenced `# Pair Task 20`)
 - `HOW-IT-WORKS.md` and `switchboard/README.md`: every task
 
-Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M, T13 M, T14 M, T15 M, T16 M, T17 M, T18 M.
+Sizes: T1 S, T2 M, T3 M, T4 M, T5 M, T6 M, T7 M, T8 M, T9 L, T10 L, T11 M, T12 M, T13 M, T14 M, T15 M, T16 L, T17 M, T18 M, T19 M, T20 M, T21 M, T22 M, T23 M, T24 M, T25 S.
 
 ---
 
@@ -1395,89 +1436,278 @@ Wave W3: needs Task 2 only. Its tests read `attention_items` rows directly (`dec
 - [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_doctor.py tests/test_rule_of_two.py tests/e2e/test_m4s_rule_of_two.py`.
 - [ ] **Step 5: Commit** `feat(switchboard): doctor and Rule of Two for Pair (Pair Task 15)`.
 
-### Task 16: UI: New task's Pair / Deliver switch and the Pair task page
+### Task 16: UI: the shared task card, New task's Pair / Deliver switch, and the Pair task page
 
-Wave W5: needs Task 9 (`PairOut`, `pair_api`), Task 10 (the gate, which `pair_server.py` seeds) and the `TaskCreate.workflow` / `max_rounds` fields of Task 12 (merge 12 first, then `pnpm gen:api`).
+Wave W5: needs Task 9 (`PairOut`, `pair_api`), Task 10 (the gate, which `pair_server.py` seeds), Task 5 (`POST /api/tasks/{id}/ack`, the Interrupt items) and the `TaskCreate.workflow` / `max_rounds` fields of Task 12 (merge 12 first, then `pnpm gen:api`). Every later Look task (17, 21 to 25) builds on the card and the browser world made here (L1, L11).
 
 **Files:**
-- Modify:
-  - `switchboard/web-ui/src/pages/NewTask.tsx`
-  - `switchboard/web-ui/src/components/NewTaskSheet.tsx`
-  - `switchboard/web-ui/src/App.tsx`
-  - `switchboard/web-ui/src/api/queries.ts`
-  - `switchboard/web-ui/src/api/schema.d.ts` (`pnpm gen:api`)
-  - `switchboard/web-ui/package.json` (`e2e:pair`)
-  - `HOW-IT-WORKS.md` (§3a)
 - Create:
+  - `switchboard/src/switchboard/web/cards.py` (`CardOut`, `card_for`, `cards_for`, `GET /api/tasks/{task_id}/card`)
+  - `switchboard/web-ui/src/components/TaskCard.tsx` (`TaskCard`, `StateDot`, `UnreadDot`)
+  - `switchboard/web-ui/src/lib/cards.ts`
   - `switchboard/web-ui/src/pages/PairTaskPage.tsx`
   - `switchboard/web-ui/src/components/PairStages.tsx`
   - `switchboard/web-ui/src/components/PairConversation.tsx`
-  - `switchboard/tests/e2e/pair_server.py`
-  - `switchboard/web-ui/e2e/pair.spec.ts`
+  - `switchboard/tests/e2e/pair_server.py` (the one Look browser world, L11)
   - `switchboard/web-ui/playwright.pair.config.ts`
+  - `switchboard/web-ui/e2e/look.ts` (shared `checkPage`, `seed`, `shoot`)
+  - `switchboard/web-ui/e2e/pair.spec.ts`
+- Modify:
+  - `switchboard/src/switchboard/web/models.py` (`TaskOut.workflow`, L15; fence `# Pair Task 16`)
+  - `switchboard/src/switchboard/web/task_stage.py` (`task_out` fills `workflow`)
+  - `switchboard/src/switchboard/web/api.py` (mount `cards_router`, fenced)
+  - `switchboard/web-ui/src/pages/NewTask.tsx`
+  - `switchboard/web-ui/src/components/NewTaskSheet.tsx`
+  - `switchboard/web-ui/src/pages/TaskDetail.tsx` (the card header; `PairTaskPage` when `task.workflow === "pair"`)
+  - `switchboard/web-ui/src/App.tsx` (fenced; the route stays `/tasks/:taskId`)
+  - `switchboard/web-ui/src/api/queries.ts` (fenced)
+  - `switchboard/web-ui/src/api/schema.d.ts` (`pnpm gen:api`)
+  - `switchboard/web-ui/src/styles.css` (card, dot and tint rules on the 2e tokens; fenced)
+  - `switchboard/web-ui/package.json` (`e2e:pair`)
+  - `HOW-IT-WORKS.md` (§3a, and §11 "The dashboard")
 - Test:
+  - `switchboard/tests/e2e/test_look_cards.py`, artifact `look_cards.e2e.json`
+  - `switchboard/web-ui/src/components/TaskCard.test.tsx`
   - `switchboard/web-ui/src/pages/PairTaskPage.test.tsx`
   - `switchboard/web-ui/src/pages/NewTask.test.tsx` (additions)
-  - `pair.spec.ts`
+  - `switchboard/web-ui/e2e/pair.spec.ts`, screenshots `e2e/screens/look-t16-*.png`
 
 **Interfaces:**
-- **Consumes:** `GET /api/pair/{task_id}`, `POST /api/pair/{task_id}/messages`, `POST /api/questions/{id}/answer`, `POST /api/tasks` (`workflow`, `max_rounds`) and `POST /api/tasks/{id}/ack`.
-- **Produces:**
-  - `<PairStages stage={"planning"|"plan_approval"|"coding"|"pr"|"merged"} />`;
-  - `<PairConversation messages round onPost(text, to) />`, with role badges (Author, Reviewer, You, Core), verdict chips and agent text rendered as plain text, never as Markdown or HTML;
-  - `PairTaskPage` at `/tasks/:id` when `task.workflow === "pair"`. It shows the stage strip, the conversation, one live line per agent (last message and age), quiet event lines, the gate (Plan PR link, Approve, Comment), Open PR and Stop. It calls `ack` on mount;
-  - NewTask: a segmented switch with Pair first, the repo picker and an optional "Max rounds" (1 to 20).
-- **`pair_server.py`** seeds one Pair task per browser project, at planning, at the gate and at coding, with hostile peer text (pattern: `p2c_world.py`).
+- **Consumes:**
+  - `GET /api/pair/{task_id}`, `POST /api/pair/{task_id}/messages` (Task 9);
+  - `POST /api/questions/{id}/answer`, `POST /api/tasks` with `workflow` and `max_rounds` (Task 12);
+  - `POST /api/tasks/{id}/ack` and the Interrupt items (Task 5);
+  - `attention_store.unread_tasks` (Task 2), `pair.records.get_state` (Task 1);
+  - `core.latest_run_activity(run_id)`, `steps.clean`, `home_api.helper_children`, `task_stage.task_out`.
+- **Produces, `web/cards.py`:**
+  ```python
+  CardState = Literal["needs_you", "working", "done", "idle"]
+  Dot = Literal["attention", "working", "success", "danger", "neutral"]   # the Tone names of web-ui/src/lib/status.ts
+  PREVIEW_LINES = 2
+  DONE_KEEP = timedelta(hours=24)
+  STOP_KINDS = frozenset({"task.stopped", "crash.second", "stall.second"})   # Needs you with a red dot
+  class CardActionOut(BaseModel):
+      label: str
+      action: Literal["approve", "answer", "open", "open_pr", "start", "open_task", "snooze", "clear", "stop"]
+      href: str | None = None; question_id: str | None = None; item_key: str | None = None
+  class CardPairOut(BaseModel): phase: Literal["plan", "code"]; round: int; round_cap: int
+  class CardChildOut(BaseModel): task_id: str; role: str; dot: Dot; preview: str; age_seconds: int
+  class CardOut(BaseModel):
+      task_id: str; title: str; state: CardState; dot: Dot
+      preview: str; preview_kind: Literal["question", "message", "none"]
+      repo: str; branch: str | None; age_seconds: int
+      primary: CardActionOut; menu: list[CardActionOut]
+      pair: CardPairOut | None; children: list[CardChildOut]; unread: bool
+      settled_at: str | None                       # when it became done (the board's Done window)
+  def preview_text(text: str | None) -> str        # the first PREVIEW_LINES non-empty lines, each steps.clean,
+                                                   # joined by "\n"; "" for None. Plain text: tags and controls removed
+  def state_of(*, status: str, open_interrupt: bool, live_run: bool, stage_reason: str | None) -> CardState
+  def card_for(core: Core, config: Config, task_id: str, now: datetime) -> CardOut
+  def cards_for(core: Core, config: Config, task_ids: Iterable[str], now: datetime) -> list[CardOut]
+      # one read pass for many cards; a task whose parent is in task_ids is folded into the parent's
+      # children (a Pair reviewer child, R1; a helper child, home_api.helper_children) and not returned
+  # cards_router(core, config): GET /api/tasks/{task_id}/card -> CardOut (404 unknown task)
+  ```
+  `state_of`, first match wins:
+  1. an open Interrupt attention item for the task (`decision='interrupt' AND closed_at IS NULL`): `needs_you` (dot `danger` when the item's kind is in `STOP_KINDS`, else `attention`);
+  2. a run `starting` or `running`, or the stage reason is not in `home_api.NEEDS | SETTLED | READY` while the task is `active`: `working` (dot `working`);
+  3. status `done`, or the stage reason in `READY | {"merged"}`: `done` (dot `success`);
+  4. otherwise: `idle` (dot `neutral`).
 
-- [ ] **Step 1: Write the failing tests.**
+  The preview is the pending question's summary (`preview_kind="question"`) when one is open, else the newest `run.message` of the task's newest run (`latest_run_activity`, `"message"`), else `""` (`"none"`). The age runs from the newest of the task's run `last_activity_at`, its open item's `created_at` and the task's `created_at`.
+
+  The primary action:
+  - Needs you on an approval question (`pair.plan_ready`, `deliver.plan_approval`, `plan_mode.ready`, `gate.*`): **Approve**;
+  - Needs you on any other question: **Answer** (`/questions/{id}`);
+  - `pr.ready`: **Open PR** (the PR URL);
+  - an idle draft: **Start**;
+  - otherwise: **Open** (`/tasks/{id}`).
+
+  The menu (`⋯`) holds Open task, then Snooze 1 hour and Clear for a Needs-you item (the existing `/api/inbox/items/{key}/snooze|clear`), then Stop for a working task.
+- **Produces, web UI:**
+  - `<TaskCard card={CardOut} variant={"board" | "header"} selected? onOpen? />`:
+    - `data-tint="attention"` on `needs_you`, `data-tint="success"` on `done`, no tint otherwise (`--attention-surface`/`--attention-edge`, `--success-surface`/`--success-edge`);
+    - the preview is a text node in `<p className="card-preview">` clamped to 2 lines by CSS, never Markdown or HTML;
+    - the meta line is `cardMeta(card)`;
+    - exactly one `.button-primary`; the rest is a `RowMenu` labelled `More actions for <title>`;
+    - a Pair card shows `pairLine(card.pair)`;
+    - children sit behind a disclosure `<n> agents`;
+    - `<UnreadDot />` while `card.unread`.
+  - `<StateDot dot label />` (`role="img"`, `aria-label` = the state word: "Needs you", "Working", "Done", "Idle", "Stopped").
+  - `lib/cards.ts`: `cardMeta(card: CardOut, now?: Date): string` (`"app · sb/t_x-add-login · 4m"`; the branch is left out when null) and `pairLine(pair: CardPairOut): string` (`"Planning · round 2"`, `"Coding · round 1"`).
+  - `queries.ts` (fenced): `keys.card = (id: string) => ["task", id, "card"] as const` (under the `keys.task` prefix, so run events refresh it); `useTaskCard(taskId: string)`.
+  - `<PairStages stage={"planning" | "plan_approval" | "coding" | "pr" | "merged"} />`.
+  - `<PairConversation messages round onPost(text, to) />`, with role badges (Author, Reviewer, You, Core), verdict chips and agent text rendered as plain text, never as Markdown or HTML.
+  - `PairTaskPage`, rendered by `TaskDetail` at `/tasks/:taskId` when `task.workflow === "pair"`. Below the card header it shows the stage strip, the conversation, one live line per agent (last message and age), quiet event lines, the gate (Plan PR link, Approve, Comment), Open PR and Stop. It calls `ack` on mount. The Deliver and manual task pages get the same card header and keep the rest.
+  - New task: a segmented switch with Pair first, the repo picker and an optional "Max rounds" (1 to 20).
+- **`pair_server.py`** (pattern: `p2c_server.py` on `p2e_server.make_app`):
+  - `POST /_test/pair_world` -> `{phone|desktop: {planning, gate, coding}}` seeds one Pair task per browser project at each of those stages, with hostile peer text and a hostile last agent message (`<img src=x onerror=alert(1)>`, `**bold**`, a 3-line message);
+  - later tasks add their own seed routes, each fenced `# Pair Task <n>`.
+- **`playwright.pair.config.ts`:** phone (390x844, touch) and desktop (1280x800), UTC, en-US, `serviceWorkers: "block"`; `testMatch: ["pair.spec.ts", "look-*.spec.ts"]`; web server `uv run python -m tests.e2e.pair_server --port ${PORT}`. Screenshots go to `e2e/screens/look-*.png` (committed, never compared).
+- **`e2e/look.ts`:** `checkPage(page, name)` (no sideways scroll, no serious or critical axe violation; the p2c helper moved here), `seed(request, route)` (one seed per server, cached in `test-results/`), `shoot(page, name, scheme, who)` -> `e2e/screens/look-<name>-<scheme>-<who>.png`.
+
+- [ ] **Step 1: Write the failing tests.** `test_look_cards.py`'s docstring lists the failure modes first: a card in the wrong column for its state; an agent's markup or a third line in the preview; a pending question hidden behind the last message; a Pair card with no phase or round; a reviewer child shown as its own card; the unread dot surviving a view.
+  ```python
+  # tests/e2e/test_look_cards.py (PairWorld, Task 9)
+  def test_card_state_follows_the_task(w, a):
+      t = w.admit_pair("Add login", "Add a login page."); assert card(w, t)["state"] == "working"
+      reach_gate(w, a, t); c = card(w, t)
+      assert c["state"] == "needs_you" and c["dot"] == "attention" and c["primary"]["label"] == "Approve"
+      w.tap("Approve"); code_to_pr(w, a, t); assert card(w, t)["primary"]["action"] == "open_pr"
+      w.merge(pr_of(w, t)); w.tick(seconds=60); assert card(w, t)["state"] == "done" and card(w, t)["dot"] == "success"
+      w.write_artifact("look_cards")
+  def test_preview_is_two_clean_lines_of_the_last_message(w, a):
+      a.say("author", "<img src=x onerror=alert(1)> one\n\n**two**\nthree")
+      assert card(w, t)["preview"] == "one\n**two**" and card(w, t)["preview_kind"] == "message"
+  def test_pending_question_preview_wins(w, a):
+      escalate(w, a, t); c = card(w, t); assert c["preview_kind"] == "question" and c["primary"]["label"] == "Answer"
+  def test_pair_card_shows_phase_and_round(w, a):
+      two_rounds(w, a, t); assert card(w, t)["pair"] == {"phase": "plan", "round": 2, "round_cap": 5}
+  def test_reviewer_child_folds_under_its_parent(w, a):
+      start_round(w, a, t)
+      assert [c["task_id"] for c in cards_for_ids(w, [t, reviewer_task(w, t)])] == [t]
+      assert card(w, t)["children"][0]["role"] == "Reviewer"
+  def test_unread_until_the_task_is_opened(w, a):
+      peer_round(w, a, t); assert card(w, t)["unread"] is True
+      w.api("POST", f"/api/tasks/{t}/ack"); assert card(w, t)["unread"] is False
+  def test_stopped_task_is_needs_you_with_a_red_dot(w, a): ...   # third done failure -> dot "danger"
+  ```
   ```ts
+  // TaskCard.test.tsx
+  it("tints only Needs you and Done", ...)        // data-tint for needs_you/done; none for working/idle
+  it("renders a hostile preview as text", ...)     // "<img onerror>" shown literally; no <img>, no <strong>
+  it("has one primary button and the rest in ⋯", ...)
+  it("shows phase and round on a Pair card", ...)  // "Planning · round 2"
+  it("folds children behind '2 agents'", ...)
+  // PairTaskPage.test.tsx and NewTask.test.tsx
   it("defaults New task to Pair and sends workflow and max_rounds", ...)   // body {workflow:"pair", max_rounds:3}
   it("renders peer text as text", ...)                                      // "<img onerror>" shown literally
   it("shows Approve and Plan PR only at the gate", ...)
-  // pair.spec.ts: phone + desktop: open gate task -> Approve -> stage strip moves to Coding; post a message to both
+  it("puts the shared card at the top of every task page", ...)             // pair, deliver and manual
   ```
-- [ ] **Step 2: Run them to see them fail.** Run `pnpm test -- PairTaskPage NewTask` and `pnpm e2e:pair`.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them to pass.** Also run `pnpm build` and `pnpm test`.
-- [ ] **Step 5: Commit** `feat(web-ui): Pair switch on New task and the Pair task page (Pair Task 16)`.
+  ```ts
+  // e2e/pair.spec.ts. Ways it can fail, written first: 1. agent text rendered as HTML or Markdown;
+  // 2. Approve shown before the gate or missing at it; 3. the stage strip not moving after Approve;
+  // 4. the card header missing or tinted on a working task; 5. sideways scroll or axe failure,
+  // light or dark, phone or desktop.
+  test("the gate task: Approve moves the strip to Coding; a message reaches both", async ({ page, request }, info) => {
+    const ids = (await seed(request, "/_test/pair_world"))[info.project.name]!;
+    for (const scheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`/app/tasks/${ids.gate}`);
+      await expect(page.getByRole("article", { name: /Add login/ })).toHaveAttribute("data-tint", "attention");
+      await expect(page.getByText("<img src=x onerror=alert(1)>", { exact: false })).toBeVisible();
+      await checkPage(page, `gate-${scheme}`); await shoot(page, "t16-pair-gate", scheme, info.project.name);
+    }
+    await page.getByRole("button", { name: "Approve" }).click();
+    await expect(page.getByRole("listitem", { name: "Coding", current: "step" })).toBeVisible();
+    // post "prefer JWT" to both; it shows in the thread as You
+  });
+  ```
+- [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/e2e/test_look_cards.py`, then `pnpm test -- TaskCard PairTaskPage NewTask` and `pnpm e2e:pair`. Expected: `ModuleNotFoundError: switchboard.web.cards`, 404 on `/api/tasks/{id}/card`, and missing components.
+- [ ] **Step 3: Implement** `cards.py` (one read pass in `cards_for`), the components, the page and the browser world.
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_p2e_home.py tests/e2e/test_p2e_stage.py` (`TaskOut` gained a field), `pnpm build`, `pnpm test`, `pnpm e2e:p2c` and `pnpm e2e:p2e`.
+- [ ] **Step 5: Commit** `feat(web-ui): the shared task card, Pair switch on New task and the Pair task page (Pair Task 16)`.
 
-### Task 17: UI: Home's one-button cards, the `⋯` menu, the unread dot and focus
+### Task 17: UI: Home as a board, and focus
 
-Wave W6: needs Tasks 5 (the `moving` rows and `unread` flag in `home_api.py`, which this task only consumes), 16, and 3 (the stream `hello` frame and `POST /api/focus`).
+Wave W6: needs Tasks 16 (the card, `cards_for`, the browser world), 5 (the Interrupt items and `ack`) and 3 (the stream `hello` frame and `POST /api/focus`). `home_api.py` stays Task 5's (F18): the board is a new read (L1).
 
 **Files:**
-- Modify:
-  - `switchboard/web-ui/src/pages/Home.tsx`
-  - `switchboard/web-ui/src/components/InboxList.tsx`
-  - `switchboard/web-ui/src/components/RowMenu.tsx`
-  - `switchboard/web-ui/src/live/LiveEvents.tsx`
-  - `switchboard/web-ui/src/api/queries.ts`
-  - `HOW-IT-WORKS.md` (§5b)
 - Create:
+  - `switchboard/src/switchboard/web/board_api.py`
+  - `switchboard/web-ui/src/components/Board.tsx`
   - `switchboard/web-ui/src/lib/focus.ts`
+  - `switchboard/web-ui/e2e/look-home.spec.ts`
+- Modify:
+  - `switchboard/src/switchboard/web/api.py` (mount `board_router`, fenced)
+  - `switchboard/web-ui/src/components/AppShell.tsx` (mounts `useFocusReporting`; fenced)
+  - `switchboard/web-ui/src/pages/Home.tsx` (the board replaces Needs you / Moving / Ready)
+  - `switchboard/web-ui/src/live/LiveEvents.tsx` (`keysFor` adds `keys.board`; fenced)
+  - `switchboard/web-ui/src/api/queries.ts` (fenced)
+  - `switchboard/web-ui/src/styles.css` (fenced)
+  - `switchboard/tests/e2e/pair_server.py` (`/_test/board_world`, fenced)
+  - `HOW-IT-WORKS.md` (§11 "The dashboard", and §5b for focus)
 - Test:
-  - `switchboard/web-ui/src/pages/HomeInbox.test.tsx` (additions)
-  - `switchboard/web-ui/e2e/pair.spec.ts` (additions)
+  - `switchboard/tests/e2e/test_look_board.py`, artifact `look_board.e2e.json`
+  - `switchboard/web-ui/src/pages/Home.test.tsx` and `HomeInbox.test.tsx` (rewritten for the board; each removed case is named in the report)
+  - `switchboard/web-ui/e2e/look-home.spec.ts`, screenshots `e2e/screens/look-t17-*.png`
 
 **Interfaces:**
-- **Consumes:** `HomeOut.needs_you` (interrupts only), `moving[].phase/round/age_seconds`, `task.unread`, the stream `hello` event and `POST /api/focus`.
+- **Consumes:** `cards.cards_for`, `CardOut`, `DONE_KEEP` (Task 16); `capacity_view.capacity_dicts`; `POST /api/tasks/{id}/ack` (Task 5); the stream `hello` event and `POST /api/focus` (Task 3).
 - **Produces:**
-  - each Needs-you card has exactly one primary button, its action from the item kind (Approve, Answer, Open); Snooze, Clear and Open task go into `⋯` (`RowMenu`);
-  - Moving rows show `Planning · round 2 · 4m`;
-  - `<UnreadDot />` on task rows;
-  - `focus.ts`: `reportFocus(streamId: string, taskId: string | null): void`, called on route change and on `visibilitychange` (hidden sends `null`).
-
-- [ ] **Step 1: Write the failing tests.**
-  ```ts
-  it("each Needs you card has one primary button and a ⋯ menu", ...)
-  it("shows the unread dot until the task page is opened", ...)
-  it("reports focus on the task page and clears it when hidden", ...)
-  // pair.spec.ts: open the gate task -> no Telegram (test server's fake) ; close the tab -> one push
+  ```python
+  # web/board_api.py
+  class BoardColumnsOut(BaseModel):
+      needs_you: list[CardOut]; working: list[CardOut]; done: list[CardOut]; idle: list[CardOut]
+  class BoardCountsOut(BaseModel): needs_you: int; working: int; done: int; idle: int
+  class BoardOut(BaseModel):
+      columns: BoardColumnsOut; counts: BoardCountsOut; idle_shown: bool
+      capacity: list[AccountCapacityOut]
+  def board(core: Core, config: Config, now: datetime, *, idle: bool) -> BoardOut
+      # every task that is open, or done with settled_at within DONE_KEEP, or unread; children folded (cards_for);
+      # order: needs_you oldest first (waiting longest), working and done newest activity first, idle newest first;
+      # idle=False leaves columns.idle empty but counts.idle real
+  # board_router(core, config): GET /api/board?idle=false -> BoardOut
   ```
-- [ ] **Step 2: Run them to see them fail.**
+  ```ts
+  // queries.ts (fenced)
+  keys.board = (idle: boolean) => ["board", idle] as const;  export const useBoard = (idle: boolean) => ...
+  // components/Board.tsx
+  export function Board({ data, showIdle, onToggleIdle }: { data: BoardOut; showIdle: boolean; onToggleIdle: () => void })
+      // desktop: a grid of columns, each a <section aria-label="Needs you|Working|Done|Idle"> with <h2>Name · n>;
+      // phone (useIsDesktop false): the same sections stacked; "Show idle" is a toggle button (aria-pressed),
+      // remembered in localStorage "sb.board.idle" (try/catch: storage may throw)
+  // lib/focus.ts
+  export function reportFocus(streamId: string, taskId: string | null): void   // POST /api/focus
+  export function useFocusReporting(): void   // on route change (the task id of /tasks/:id, else null) and on
+                                              // visibilitychange (hidden sends null); mounted once in Home's parent shell
+  ```
+  - Home keeps the Linear and GitHub intake rows (`<LinearIssues filter="needs_you" />`, `<GitHubIssues filter="needs_you" />`) under the Needs you column, and the Capacity strip below the board.
+  - `j`/`k` move the selection across cards and `Enter` runs the selected card's primary action. The old clear, snooze and undo keys go, because those actions now sit in `⋯`.
+
+- [ ] **Step 1: Write the failing tests.** `test_look_board.py`'s docstring lists the failure modes: a task on two columns or none; Idle shown by default or its count hidden; a read Done card staying forever; a child on its own card; the blocking item of a task that is not shown.
+  ```python
+  # tests/e2e/test_look_board.py (PairWorld + an M4R Deliver task, a manual draft, a helper child)
+  def test_each_task_in_exactly_one_column(w, a):
+      seed_one_of_each(w, a); b = w.api("GET", "/api/board?idle=true")
+      ids = [c["task_id"] for col in b["columns"].values() for c in col]; assert len(ids) == len(set(ids))
+      assert col_of(b, gate_task) == "needs_you" and col_of(b, coding_task) == "working"
+      assert col_of(b, merged_task) == "done" and col_of(b, draft) == "idle"; w.write_artifact("look_board")
+  def test_idle_hidden_but_counted(w, a):
+      b = w.api("GET", "/api/board"); assert b["columns"]["idle"] == [] and b["counts"]["idle"] == 1 and b["idle_shown"] is False
+  def test_read_done_leaves_after_24h_unread_stays(w, a):
+      merge(w, a, t); w.api("POST", f"/api/tasks/{t}/ack"); w.tick(hours=25); assert t not in ids_of(board(w))
+      merge(w, a, u); w.tick(hours=25); assert u in ids_of(board(w))           # positive control: unread stays
+  def test_children_fold_under_their_parent(w, a): ...                         # reviewer child and helper child
+  def test_needs_you_oldest_first(w, a): ...
+  ```
+  ```ts
+  // Home.test.tsx
+  it("shows Needs you, Working and Done; Idle only after Show idle", ...)
+  it("tints only Needs you and Done cards", ...)
+  it("stacks the columns as sections with counts on a phone", ...)
+  it("reports focus on a task page and clears it when hidden", ...)
+  // e2e/look-home.spec.ts. Ways it can fail, written first: 1. a column missing or Idle shown by default;
+  // 2. a working card tinted; 3. the unread dot surviving a visit to the task; 4. focus not reported, so a
+  // gate on the open task still pushes; or the push lost when the tab closes; 5. sideways scroll or axe.
+  test("the board: columns, Show idle, tints and the unread dot", async ({ page, request }, info) => {
+    const ids = (await seed(request, "/_test/board_world"))[info.project.name]!;
+    for (const scheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.goto("/app/");
+      await expect(page.getByRole("region", { name: "Idle" })).toHaveCount(0);
+      await checkPage(page, `home-${scheme}`); await shoot(page, "t17-home", scheme, info.project.name);
+    }
+    await page.getByRole("button", { name: "Show idle" }).click();
+    await expect(page.getByRole("region", { name: "Idle" })).toBeVisible();
+    // open the unread done card's task, come back: its dot is gone
+  });
+  test("focus: no push while the gate task is open; one push when the tab closes", ...)   // the server's Telegram fake
+  ```
+- [ ] **Step 2: Run them to see them fail.** Expected: 404 on `/api/board`, and the old sections rendered.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them to pass.** Also run `pnpm build`, `pnpm test`, `pnpm e2e:p2e` and `pnpm e2e:rp`.
-- [ ] **Step 5: Commit** `feat(web-ui): one-button Home cards, unread dot, focus reporting (Pair Task 17)`.
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/e2e/test_p2e_home.py`, `pnpm build`, `pnpm test`, `pnpm e2e:p2e` and `pnpm e2e:rp`. The p2e and rp Home screenshots change on purpose; list them in the report.
+- [ ] **Step 5: Commit** `feat(web-ui): Home as a board of cards; focus reporting (Pair Task 17)`.
 
 ### Task 18: Config errors once, and a run that never got a session (operator reports, 2026-10-19)
 
@@ -1619,6 +1849,606 @@ Wave W6: needs Task 13 (the chat tools), Task 10 (rounds and the gate) and Task 
 - [ ] **Step 4: Run them to pass,** plus `tests/e2e/test_pair_chat.py`, `tests/test_m4s_wake.py`, the orchestrator pins and `tests/e2e/test_m4s_rule_of_two.py` (regenerate once and read the diff: only the new rows).
 - [ ] **Step 5: Commit** `feat(switchboard): the supervisor picks the workflow and steers (Pair Task 19)`.
 
+### Task 20: YOLO everywhere (operator-approved 2026-10-19)
+
+Wave W4: needs Task 7 (the policy's Pair branches and `PairGuardWorld`) and Task 15 (it regenerates `m4s_rule_of_two.e2e.json` first; Task 20 regenerates it next, and Task 13 after it in W5). It must land before W5.
+
+**Files:**
+- Modify:
+  - `switchboard/src/switchboard/config.py` (`Settings.yolo`, `RepoConfig.yolo: bool | None`, `repo_yolo`; fence `# Pair Task 20`)
+  - `switchboard/src/switchboard/core/grants.py` (`config_grants` reads `repo_yolo`; the source in the reason)
+  - `switchboard/src/switchboard/runtimes/base.py` (`RunSpec.yolo`; fenced)
+  - `switchboard/src/switchboard/core/runs.py` (`_spec` sets `yolo`; fenced)
+  - `switchboard/src/switchboard/runtimes/policy.py` (`decide(..., yolo=False)`, the yolo deny; fenced)
+  - `switchboard/src/switchboard/runtimes/claude.py` (passes `yolo=spec.yolo`; fenced)
+  - `switchboard/src/switchboard/runtimes/codex.py` (`approval_for(spec)` at thread start and in `_turn_params`; fenced)
+  - `switchboard/src/switchboard/security/rule_of_two.py` (Codex on a yolo repo; fenced)
+  - `switchboard/src/switchboard/security/probe.py` (`_yolo` uses `repo_yolo` and covers Codex; fenced)
+  - `switchboard/src/switchboard/doctor.py` (`_yolo_checks` text; fenced)
+  - the test config builders that pin an ask or a non-yolo verdict set `yolo: false` (L12; fenced `# Pair Task 20`): at least `switchboard/tests/conftest.py` (`config`), `tests/test_rule_of_two.py` (`make_config`) and `tests/e2e/test_m4s_rule_of_two.py` (`make_config`), plus each E2E world config writer that the full run shows failing on an ask
+  - `switchboard/tests/test_policy_yolo.py`, `tests/test_rule_of_two_yolo.py`, `tests/test_doctor_yolo.py`, `tests/test_grants.py` (pins; failure mode 6 of `test_rule_of_two_yolo.py` is reversed)
+  - `switchboard/README.md` (the `yolo` settings key; the "Yolo mode" section)
+  - `HOW-IT-WORKS.md` (§6, the yolo bullet)
+- Test:
+  - `switchboard/tests/e2e/test_yolo_everywhere.py`, artifact `yolo_everywhere.e2e.json`
+  - regenerated `m4s_rule_of_two.e2e.json`
+
+**Interfaces:**
+- **Consumes:** `grants.config_grants`, `policy.decide`/`_decide`/`request_kinds`/`excluded_programs`, the Pair branch of `decide` (Task 7), `RunSpec.pair_role` (Task 1), Codex `APPROVAL` and `_turn_params`, probe `_yolo`, doctor `_yolo_checks`.
+- **Produces:**
+  ```python
+  # config.py
+  Settings.yolo: bool = True                    # switchboard.yaml; the global default (L12)
+  RepoConfig.yolo: bool | None = None           # repos.yaml; None inherits Settings.yolo
+  def repo_yolo(config: Config, alias: str) -> bool    # repo.yolo if not None else config.settings.yolo; KeyError unknown alias
+  # core/grants.py
+  def config_grants(config: Config) -> list[Grant]
+      # one `yolo:<alias>` grant per repo where repo_yolo is true; reason "repos.yaml yolo: true" when the repo
+      # sets it, "switchboard.yaml yolo: true (inherited)" when inherited; the revoke refusal says
+      # "set yolo: false on <alias> in repos.yaml"
+  # runtimes/base.py
+  RunSpec.yolo: bool = False
+  # core/runs.py _spec: yolo = repo_yolo(config, task.repo) and spec.pair_role is None   (L13: Pair runs ignore it)
+  # runtimes/policy.py
+  DENY_YOLO_OUTSIDE = "outside the worktree: denied (yolo: nobody is asked); work inside the worktree"
+  DENY_YOLO_SKILL = "this skill changed since it was checked: denied (yolo: nobody is asked)"
+  DENY_YOLO_UNSANDBOXED = ("this command would run outside the Bash sandbox: denied (yolo: nobody is asked);"
+                           " drop the escape flag or the excluded program")
+  DENY_YOLO_ASK = "denied (yolo: nobody is asked); find another way, or report the blocker in your result"
+  def yolo_deny_reason(tool_name: str, tool_input: dict[str, Any], cwd: Path, *,
+                       unsandboxed: frozenset[str] | None) -> str
+      # Skill -> DENY_YOLO_SKILL; Bash (escape flag, excluded program, sandbox off) -> DENY_YOLO_UNSANDBOXED;
+      # an edit or read tool with a path outside cwd -> DENY_YOLO_OUTSIDE; anything else -> DENY_YOLO_ASK
+  decide(..., yolo: bool = False) -> Decision
+      # last, after grants: yolo and the result is "ask" -> Decision("deny", yolo_deny_reason(...)).
+      # Never turns a deny into anything else; AskUserQuestion is not a policy ask (L13) and stays as it is
+  # runtimes/codex.py
+  APPROVAL_YOLO = "never"
+  def approval_for(spec: RunSpec) -> str    # APPROVAL_YOLO when spec.yolo, else APPROVAL ("on-request");
+      # used in the thread/start params and in _turn_params. sandboxPolicy is unchanged; a Pair reviewer
+      # (spec.yolo is False, L13) keeps Task 8's handling
+  # security/probe.py
+  def _yolo(world, role, runtime, alias) -> bool
+      # repo_yolo(world.config, alias) or a grant covering bash; Claude and Codex; never pair_author,
+      # pair_reviewer or the orchestrator
+  # security/rule_of_two.py: a Codex run with yolo: RunFacts.yolo True -> "bash_unasked" in sensitive_access,
+  #   no "operator_answers_asked_calls" human gate, and no "yolo:bash_unasked_unsandboxed" (approvals off means
+  #   no command leaves the Codex sandbox)
+  # doctor._yolo_checks: one WARN per yolo repo naming its source ("from switchboard.yaml" or "set in repos.yaml");
+  #   the "still holding" text: "edits outside the worktree, a changed-skill Skill call and excluded commands are
+  #   denied with a reason to the agent, never asked"; and "Codex runs with approvals off (approvalPolicy never),
+  #   inside its sandbox"; fix: "set yolo: false on <alias> in repos.yaml, or yolo: false in switchboard.yaml"
+  ```
+- **Unchanged, and each pinned by a test row below:** the Bash sandbox, the egress allowlist and the credential scrub; Pair's push and gh guards (Task 7); the pre-push secrets scan; the plan gate; the PR; the orchestrator's closed tool list and `orchestrator/policy.py` (the chat is never yolo).
+
+- [ ] **Step 1: Write the failing tests.** `test_yolo_everywhere.py`'s docstring lists the failure modes first: a repo that does not inherit the default, or one that cannot opt out; a remaining ask still raising an operator question; a deny with no reason for the agent; Codex still asking, or leaving its sandbox; the guards, the scan, the plan gate or the orchestrator loosened by yolo; doctor silent about an inherited yolo.
+  ```python
+  # tests/e2e/test_yolo_everywhere.py (M4SWorld capture; PairGuardWorld for the guard row)
+  def test_repos_inherit_the_global_default(tmp_path):
+      cfg = load_config(tmp_path, settings={}, repos=[{"alias": "app"}, {"alias": "lib", "yolo": False}])
+      assert cfg.settings.yolo is True and repo_yolo(cfg, "app") is True and repo_yolo(cfg, "lib") is False
+      assert [g.id for g in grants.config_grants(cfg)] == ["yolo:app"]
+      assert "inherited" in grants.config_grants(cfg)[0].reason
+  def test_global_off_and_one_repo_on(tmp_path):
+      cfg = load_config(tmp_path, settings={"yolo": False}, repos=[{"alias": "app", "yolo": True}, {"alias": "lib"}])
+      assert [g.id for g in grants.config_grants(cfg)] == ["yolo:app"]
+  @pytest.mark.parametrize("tool,inp,reason", [
+      ("Write", {"file_path": "/etc/x"}, DENY_YOLO_OUTSIDE),
+      ("Bash", {"command": "docker ps"}, DENY_YOLO_UNSANDBOXED),                     # an excluded program
+      ("Bash", {"command": "ls", "dangerouslyDisableSandbox": True}, DENY_YOLO_UNSANDBOXED),
+      ("Skill", CHANGED_SKILL_INPUT, DENY_YOLO_SKILL)])
+  def test_remaining_asks_are_denied_with_a_reason_never_asked(w, tool, inp, reason):
+      r = w.can_use_tool(builder(w), tool, inp)
+      assert r.behavior == "deny" and r.message == reason and w.questions() == []
+  def test_in_worktree_work_runs_unasked_and_is_audited(w):
+      assert w.can_use_tool(builder(w), "Bash", {"command": "uv run pytest -q"}).behavior == "allow"
+      assert w.events("permission.auto_allowed")[-1]["grant_id"] == "yolo:app"
+  def test_repo_with_yolo_false_still_asks(w):                       # positive control
+      assert w.can_use_tool(builder(w, repo="lib"), "Write", {"file_path": "/etc/x"}).behavior == "ask"
+  def test_codex_worker_runs_with_approvals_off_inside_its_sandbox(w):
+      start_codex_builder(w, repo="app")
+      assert w.codex_log("thread/start")[-1]["params"]["approvalPolicy"] == "never"
+      p = w.codex_log("turn/start")[-1]["params"]
+      assert p["approvalPolicy"] == "never" and p["sandboxPolicy"]["type"] == "workspaceWrite"
+      assert p["sandboxPolicy"]["networkAccess"] is False
+      start_codex_builder(w, repo="lib"); assert w.codex_log("turn/start")[-1]["params"]["approvalPolicy"] == "on-request"
+      w.write_artifact("yolo_everywhere")
+  def test_what_yolo_never_changes(w, guard_world):
+      assert claude_facts(w.claude_client(builder(w)).options)["sandbox"]["enabled"] is True
+      assert guard_world.can_use_tool(author(guard_world), "Bash", {"command": "git push origin main"}).behavior == "deny"
+      assert guard_world.run_spec(author(guard_world)).yolo is False                     # Pair runs ignore yolo (L13)
+      assert set(TOOL_NAMES) == USER_WAKE_TOOLS | set(UNGATED_TOOLS)                   # orchestrator: the closed list, unchanged
+      assert "yolo" not in inspect.getsource(orchestrator_policy)
+  def test_ask_user_question_is_unchanged(w):                         # L13: a decision, not a policy ask
+      assert w.can_use_tool(builder(w), "AskUserQuestion", {"questions": [Q]}).behavior == "allow"
+  # tests/test_rule_of_two_yolo.py (mode 6 reversed)
+  async def test_codex_run_of_a_yolo_repo_is_yolo_without_an_unsandboxed_leg(tmp_path):
+      v = await one(yolo_config(tmp_path), tmp_path, "builder", runtime="codex")
+      assert v.facts.yolo is True and "bash_unasked" in v.legs.sensitive_access
+      assert "yolo:bash_unasked_unsandboxed" not in v.legs.external
+      assert "operator_answers_asked_calls" not in v.legs.human_gate
+  async def test_pair_roles_and_orchestrator_are_never_yolo(tmp_path): ...
+  # tests/test_doctor_yolo.py
+  def test_inherited_yolo_line_names_its_source(config): assert "from switchboard.yaml" in by_name(checks, "yolo app").detail
+  def test_yolo_line_says_denied_never_asked_and_codex_never(config): ...
+  ```
+- [ ] **Step 2: Run them to see them fail.** Run `uv run pytest -q tests/e2e/test_yolo_everywhere.py tests/test_rule_of_two_yolo.py tests/test_doctor_yolo.py`. Expected: `AttributeError: 'Settings' object has no attribute 'yolo'`, `ask` instead of `deny`, and `"on-request"`.
+- [ ] **Step 3: Implement** the signatures above. In each test config builder that the full run shows failing on an ask, set `yolo: false`, and list every builder in the report.
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_policy.py tests/test_policy_yolo.py tests/test_grants.py tests/e2e/test_yolo_grants.py tests/e2e/test_repolish_presets.py tests/e2e/test_m4s_tools.py tests/e2e/test_chat_approvals.py tests/e2e/test_pair_guards.py tests/e2e/test_pair_profiles.py`. Then run `tests/e2e/test_m4s_rule_of_two.py` with `SWITCHBOARD_UPDATE_ARTIFACTS=1` once and read the diff: only the yolo rows may change.
+- [ ] **Step 5: Commit** `feat(switchboard): yolo everywhere: on by default, Codex approvals off, remaining asks denied (Pair Task 20)`.
+
+### Task 21: UI: the Feed
+
+Wave W6: needs Task 16 (the card's dot and preview rules, the browser world), Task 5 (`ack`), Task 3 (`sent_at`, the attention items the callers record) and Task 9 (Pair rounds as entries).
+
+**Files:**
+- Create:
+  - `switchboard/src/switchboard/web/feed_api.py`
+  - `switchboard/web-ui/src/pages/Feed.tsx`
+  - `switchboard/web-ui/src/components/FeedThread.tsx`
+  - `switchboard/web-ui/e2e/look-feed.spec.ts`
+- Modify:
+  - `switchboard/src/switchboard/web/api.py` (mount `feed_router`, fenced)
+  - `switchboard/web-ui/src/App.tsx` (route `/feed`, fenced)
+  - `switchboard/web-ui/src/api/queries.ts` (fenced)
+  - `switchboard/web-ui/src/live/LiveEvents.tsx` (`keysFor` adds `keys.feed`; fenced)
+  - `switchboard/web-ui/src/styles.css` (fenced)
+  - `switchboard/tests/e2e/pair_server.py` (`/_test/feed_world`, fenced)
+  - `HOW-IT-WORKS.md` (§11 "The dashboard")
+- Test:
+  - `switchboard/tests/e2e/test_look_feed.py`, artifact `look_feed.e2e.json`
+  - `switchboard/web-ui/src/pages/Feed.test.tsx`
+  - `switchboard/web-ui/e2e/look-feed.spec.ts`, screenshots `e2e/screens/look-t21-*.png`
+
+**Interfaces:**
+- **Consumes:** `attention_items` rows (Tasks 2 to 5; decisions `interrupt` and `unread`), `task.worktree` events, `cards.preview_text` and `Dot` (Task 16), `attention_store.unread_tasks` and `POST /api/tasks/{id}/ack` (Tasks 2, 5).
+- **Produces** (L3):
+  ```python
+  # web/feed_api.py
+  WAITING_DELAY = timedelta(seconds=60)
+  ENTRIES_PER_THREAD = 5
+  FeedKind = Literal["turn_finished", "waiting", "worktree_created", "pr_opened", "pr_merged"]
+  FEED_KINDS: dict[str, FeedKind] = {
+      "run.turn_finished": "turn_finished", "pair.round": "turn_finished",
+      "pair.plan_ready": "waiting", "deliver.plan_approval": "waiting", "plan_mode.ready": "waiting",
+      "permission.asked": "waiting", "decision.asked": "waiting", "pair.escalation": "waiting",
+      "agent.escalate": "waiting", "routine.escalated": "waiting", "budget.cap": "waiting",
+      "gate.grant": "waiting", "gate.helper_proposal": "waiting", "gate.linear_held": "waiting",
+      "pr.ready": "pr_opened", "review.ready": "pr_opened", "pr.merged": "pr_merged"}
+      # plus the `task.worktree` event -> "worktree_created"; any other kind is not a feed entry
+  def entry_kind(event_kind: str) -> FeedKind | None
+  class FeedEntryOut(BaseModel): id: str; kind: FeedKind; at: str; text: str; preview: str
+      # text: Core's plain sentence ("Author finished its turn", "Waiting for you: Plan ready",
+      #   "Worktree created on sb/t_x-add-login", "PR #12 opened", "PR #12 merged");
+      # preview: preview_text of the run's newest run.message at or before `at` ("" when none)
+  class FeedThreadOut(BaseModel):
+      task_id: str; title: str; repo: str; branch: str | None; dot: Dot
+      running: bool; unread: bool; last_at: str; more: int; entries: list[FeedEntryOut]   # newest first, at most 5
+  class FeedOut(BaseModel):
+      pinned: list[FeedThreadOut]; threads: list[FeedThreadOut]; unread: int; next_before: str | None
+  def feed(core: Core, config: Config, now: datetime, *, before: datetime | None, limit: int) -> FeedOut
+      # a "waiting" entry is shown only while its item is open and created_at <= now - WAITING_DELAY (an item
+      #   answered sooner never appears); threads with a live run are `pinned`, whatever their age; the rest
+      #   newest last_at first, paged by `before`; unread = threads whose task is in unread_tasks
+  # feed_router(core, config):
+  GET /api/feed?before=<iso>&limit=30 -> FeedOut        # limit 1..100
+  GET /api/feed/unread -> {"unread": int}                # the nav badge (Task 25)
+  ```
+  ```ts
+  // queries.ts (fenced)
+  keys.feed = ["feed"] as const;  export const useFeed = () => ...;  export const useFeedUnread = () => ...
+  // FeedThread.tsx: <FeedThread thread onOpen /> is a disclosure; opening it calls POST /api/tasks/{id}/ack
+  //   (the attention gate's acknowledgement) and invalidates keys.feed, the ["board"] prefix and keys.card(id);
+  //   the entry text and preview are text nodes
+  // Feed.tsx at /feed: <h1>Feed</h1>, a "Running" group (pinned), then the stream, "Older" pages by next_before
+  ```
+
+- [ ] **Step 1: Write the failing tests.** `test_look_feed.py`'s docstring lists the failure modes first: a waiting entry shown at once, or never; an answered question still listed as waiting; a running thread scrolled out of sight; an opened thread still unread on Home; agent text rendered as markup; entries of two tasks mixed in one thread.
+  ```python
+  # tests/e2e/test_look_feed.py (PairWorld; an M4R Deliver task for worktree and turn entries)
+  def test_entries_by_kind_threaded_by_task(w, a):
+      t = run_pair_to_merge(w, a); kinds = [e["kind"] for e in thread(w, t)["entries"]]
+      assert {"worktree_created", "turn_finished", "pr_opened", "pr_merged"} <= set(kinds)
+      assert all(e_task(w, e) == t for e in thread(w, t)["entries"]); w.write_artifact("look_feed")
+  def test_waiting_shows_only_after_the_delay(w, a):
+      reach_gate(w, a, t); w.tick(seconds=59); assert "waiting" not in kinds_of(w, t)
+      w.tick(seconds=2); assert "waiting" in kinds_of(w, t)
+  def test_answered_in_time_is_never_waiting(w, a):
+      reach_gate(w, a, t); w.tick(seconds=30); w.tap("Approve"); w.tick(seconds=60); assert "waiting" not in kinds_of(w, t)
+  def test_running_threads_are_pinned(w, a):
+      old = start_long_run(w); w.tick(hours=3); make_noise_elsewhere(w, n=40)
+      f = w.api("GET", "/api/feed?limit=5"); assert old in [p["task_id"] for p in f["pinned"]]
+  def test_opening_a_thread_acknowledges_through_the_gate(w, a):
+      peer_round(w, a, t); assert w.api("GET", "/api/feed/unread")["unread"] == 1
+      w.api("POST", f"/api/tasks/{t}/ack")
+      assert w.api("GET", "/api/feed/unread")["unread"] == 0 and t not in attention_store.unread_tasks(w.core)
+  def test_preview_is_plain_text(w, a): ...   # the hostile message -> its cleaned first two lines
+  ```
+  ```ts
+  // Feed.test.tsx
+  it("pins running threads above the stream", ...)
+  it("opening a thread posts ack and clears its unread mark", ...)
+  it("renders entry previews as text", ...)
+  // e2e/look-feed.spec.ts. Ways it can fail, written first: 1. a running thread not at the top; 2. an
+  // opened thread still unread on Home or in the badge; 3. agent text as HTML; 4. sideways scroll or axe.
+  test("the feed: pinned running threads; opening a thread acknowledges it", async ({ page, request }, info) => {
+    const ids = (await seed(request, "/_test/feed_world"))[info.project.name]!;
+    for (const scheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.goto("/app/feed");
+      await expect(page.getByRole("region", { name: "Running" }).getByText(ids.runningTitle)).toBeVisible();
+      await checkPage(page, `feed-${scheme}`); await shoot(page, "t21-feed", scheme, info.project.name);
+    }
+    await page.getByRole("button", { name: new RegExp(ids.unreadTitle) }).click();
+    await page.goto("/app/"); // the card's unread dot is gone
+  });
+  ```
+- [ ] **Step 2: Run them to see them fail.** Expected: 404 on `/api/feed`, and no `/feed` route.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them to pass.** Also run `pnpm build` and `pnpm test`.
+- [ ] **Step 5: Commit** `feat(web-ui): the Feed, threaded by task, with running threads pinned (Pair Task 21)`.
+
+### Task 22: UI: Issues
+
+Wave W7: needs Task 19 (`start_work` and its rubric), Task 16 (the browser world) and Task 12 (intake links a task to its issue).
+
+**Files:**
+- Create:
+  - `switchboard/src/switchboard/web/issues_api.py`
+  - `switchboard/web-ui/src/pages/Issues.tsx`
+  - `switchboard/web-ui/e2e/look-issues.spec.ts`
+- Modify:
+  - `switchboard/src/switchboard/github_issues/api.py` (`list_updated(..., include_prs=False)`; fence `# Pair Task 22`)
+  - `switchboard/src/switchboard/web/api.py` (mount `issues_router` with the `chat` callable that `POST /api/chat` uses; fenced)
+  - `switchboard/src/switchboard/orchestrator/prompt.py` (one line for "Start work on <ref>."; fenced)
+  - `switchboard/web-ui/src/App.tsx` (route `/issues`, fenced)
+  - `switchboard/web-ui/src/api/queries.ts` (fenced)
+  - `switchboard/web-ui/src/styles.css` (fenced)
+  - `switchboard/tests/e2e/pair_server.py` (`/_test/issues_world` with the fake gh runner of `p2b_server.py` and the fake Linear transport of `m4l_server.py`; fenced)
+  - `HOW-IT-WORKS.md` (§11 "The dashboard")
+- Test:
+  - `switchboard/tests/e2e/test_look_issues.py`, artifact `look_issues.e2e.json` (a `LookIssuesWorld` there, composing `IssuesWorld` from `p2b_harness.py` and `LinearWorld` from `m4l_harness.py`, with the M4S `SteeringBrain`)
+  - `switchboard/web-ui/src/pages/Issues.test.tsx`
+  - `switchboard/web-ui/e2e/look-issues.spec.ts`, screenshots `e2e/screens/look-t22-*.png`
+
+**Interfaces:**
+- **Consumes:** `IssuesApi.list_updated` and `viewer_login` (the allowlisted read-only gh calls); `LinearClient.discover` and `viewer` (the existing GraphQL documents); `settings.linear.label`; `RepoConfig.github`; `tasks.github_issue` and `task_sources`; `steps.clean`; the `chat` callable of `POST /api/chat`; `start_work` (Task 19).
+- **Produces** (L4, L5):
+  ```python
+  # github_issues/api.py
+  async def list_updated(self, slug, *, label, assignee, since, include_prs: bool = False) -> Listed
+      # include_prs keeps the rows the issues endpoint returns for PRs (is_pr), so no new gh argv is needed
+  # web/issues_api.py
+  ISSUES_CACHE_S = 60
+  REF_RE = re.compile(r"^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|linear:[A-Z][A-Z0-9]*-[0-9]+)$")
+  class IssueRowOut(BaseModel):
+      ref: str                     # "github:o/r#12" | "linear:ENG-12"
+      source: Literal["github", "linear"]; kind: Literal["issue", "pr"]
+      repo: str | None             # the alias whose `github` slug matches; Linear: the routed repo or None
+      title: str                   # steps.clean: one plain line, tags and controls removed
+      url: str; assignees: list[str]; mine: bool
+      status: str                  # GitHub: "Open" | "Open PR"; Linear: state.name (cleaned); a linked task: its stage word
+      updated_at: str; task_id: str | None
+  class IssuesOut(BaseModel): rows: list[IssueRowOut]; fetched_at: str; problems: list[str]
+      # problems: one plain line per source that failed ("GitHub: not signed in", "Linear: rate limited until 11:00 UTC")
+  def issue_rows(core, config, gh: IssuesApi | None, linear: LinearClient | None) -> IssuesOut   # async
+      # GitHub: every repo with `github` set, list_updated(slug, label=None, assignee=None, since=None,
+      #   include_prs=True); mine = viewer_login() in assignees. Linear: discover(label=settings.linear.label,
+      #   since=None, after=...) up to 2 pages; mine = assignee id == viewer().id. Cached ISSUES_CACHE_S as a whole
+  # issues_router(core, config, chat):
+  GET  /api/issues?tab=all|me|prs|issues -> IssuesOut     # the tab filters the cached rows
+  POST /api/issues/start {"ref": str} -> 202 {"status": "queued"}
+      # 422 unless REF_RE; 404 unless the ref is in the cached rows; 409 when the row already has a task, or the
+      # orchestrator is off; otherwise chat(f"Start work on {ref}.") — the operator's own message, carrying only
+      # the validated ref, never the issue's text (L5)
+  # orchestrator/prompt.py (one line, fenced): '"Start work on <ref>." comes from the Issues page: read the issue
+  #   with github_read or linear_read, then call start_work(repo, brief, workflow="auto") with your reason.'
+  ```
+  ```ts
+  // queries.ts (fenced): keys.issues = (tab) => ["issues", tab] as const; useIssues(tab); useStartWork()
+  // Issues.tsx at /issues: <h1>Issues</h1>; tabs All · Me · PRs · Issues (role="tablist"; ?tab=); a table on
+  //   desktop, a list on a phone; per row: source icon, ref, title (text), assignee pills, a status pill, age,
+  //   and "Start work" (disabled with the reason when the row has a task — it links "Open task" instead — or
+  //   the orchestrator is off); problems shown as one notice each
+  ```
+
+- [ ] **Step 1: Write the failing tests.** `test_look_issues.py`'s docstring lists the failure modes first: a PR missing, or an issue counted twice; "Me" built from the wrong identity; an issue title reaching the chat or the page as markup; a second Start for a linked issue; gh or Linear asked again inside 60 s; one failing source hiding the other.
+  ```python
+  # tests/e2e/test_look_issues.py
+  def test_lists_github_issues_prs_and_linear(w):
+      w.gh.issues("o/app", [issue(12, assignees=["me"]), pr(13)]); w.linear.issues([lin("ENG-1", assignee=w.linear.viewer_id)])
+      rows = w.api("GET", "/api/issues")["rows"]
+      assert {(r["ref"], r["kind"]) for r in rows} == {("github:o/app#12", "issue"), ("github:o/app#13", "pr"),
+                                                       ("linear:ENG-1", "issue")}
+      assert [r["ref"] for r in w.api("GET", "/api/issues?tab=me")["rows"]] == ["github:o/app#12", "linear:ENG-1"]
+      w.write_artifact("look_issues")
+  def test_cached_for_60s(w): get(w); get(w); assert w.gh.calls("issues") == 1; w.tick(seconds=61); get(w); assert w.gh.calls("issues") == 2
+  def test_untrusted_title_is_cleaned(w):
+      w.gh.issues("o/app", [issue(14, title="<img src=x onerror=alert(1)> Fix\nlogin")])
+      assert row(w, "github:o/app#14")["title"] == "Fix"
+  def test_start_work_sends_only_the_ref(w):
+      w.api("POST", "/api/issues/start", {"ref": "github:o/app#14"}, status=202)
+      assert w.operator_messages()[-1] == "Start work on github:o/app#14."
+      w.brain.script_tool("start_work", {"repo": "app", "brief": "github:o/app#14", "workflow": "pair", "reason": "a code change"})
+      w.settle(); assert row(w, "github:o/app#14")["task_id"] is not None
+  def test_start_refused_for_a_linked_row_or_an_unknown_ref(w):
+      w.api("POST", "/api/issues/start", {"ref": "github:o/app#999"}, status=404)
+      w.api("POST", "/api/issues/start", {"ref": "github:o/app#14; rm -rf"}, status=422)
+      link_task(w, "github:o/app#12"); w.api("POST", "/api/issues/start", {"ref": "github:o/app#12"}, status=409)
+  def test_one_source_down_keeps_the_other(w):
+      w.linear.fail("RATELIMITED"); out = w.api("GET", "/api/issues")
+      assert any(r["source"] == "github" for r in out["rows"]) and out["problems"][0].startswith("Linear: ")
+  ```
+  ```ts
+  // Issues.test.tsx
+  it("filters by tab and keeps the tab in the URL", ...)
+  it("renders titles as text", ...)
+  it("disables Start work on a row with a task and links the task", ...)
+  // e2e/look-issues.spec.ts. Ways it can fail, written first: 1. a tab showing the wrong rows; 2. a title as
+  // HTML; 3. Start work enabled on a linked row; 4. sideways scroll on a phone (a wide table) or axe.
+  test("issues: tabs, pills, Start work", async ({ page, request }, info) => { /* seed /_test/issues_world;
+     each scheme: goto /app/issues, checkPage, shoot("t22-issues"); click "Me" -> rows; Start work -> a toast
+     "Asked the supervisor to start github:o/app#12" */ });
+  ```
+- [ ] **Step 2: Run them to see them fail.** Expected: 404 on `/api/issues`, and `TypeError: list_updated() got an unexpected keyword argument 'include_prs'`.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_p2b_api.py tests/e2e/test_p2b_intake.py tests/e2e/test_m4l_intake.py tests/e2e/test_supervisor_steer.py`, `pnpm build` and `pnpm test`.
+- [ ] **Step 5: Commit** `feat(web-ui): Issues from GitHub and Linear, with Start work through the supervisor (Pair Task 22)`.
+
+### Task 23: UI: Worktrees
+
+Wave W6: needs Task 16 (the card's `Dot` and state words, New task's prefill, the browser world) and Task 5.
+
+**Files:**
+- Create:
+  - `switchboard/src/switchboard/web/worktrees_api.py`
+  - `switchboard/web-ui/src/pages/Worktrees.tsx`
+  - `switchboard/web-ui/e2e/look-worktrees.spec.ts`
+- Modify:
+  - `switchboard/src/switchboard/core/worktrees.py` (`is_dirty`; fence `# Pair Task 23`)
+  - `switchboard/src/switchboard/core/workspace_sweep.py` (`sweep_task`, the loop body for one task; `sweep_closed_workspaces` calls it)
+  - `switchboard/src/switchboard/web/api.py` (mount `worktrees_router`, fenced)
+  - `switchboard/web-ui/src/App.tsx` (route `/worktrees`, fenced)
+  - `switchboard/web-ui/src/api/queries.ts` (fenced)
+  - `switchboard/web-ui/src/styles.css` (fenced)
+  - `switchboard/tests/e2e/pair_server.py` (`/_test/worktrees_world`, fenced)
+  - `HOW-IT-WORKS.md` (§11 "The dashboard")
+- Test:
+  - `switchboard/tests/e2e/test_look_worktrees.py`, artifact `look_worktrees.e2e.json` (`M4RWorld`: real git worktrees)
+  - `switchboard/web-ui/src/pages/Worktrees.test.tsx`
+  - `switchboard/web-ui/e2e/look-worktrees.spec.ts`, screenshots `e2e/screens/look-t23-*.png`
+
+**Interfaces:**
+- **Consumes:** `tasks.worktree`, `records.live_workspaces`, `RunManager.close_task` (the removal path: `plan_keep.keep_plan_for_task`, `before_remove`, `worktrees.release_worktree`), `workspace_sweep`, `plan_keep.list_plans`, `cards.Dot`, `NewTaskApi.open({ repo })`.
+- **Produces** (L6, L7):
+  ```python
+  # core/worktrees.py
+  def is_dirty(repo: RepoConfig, worktree: Path) -> bool | None
+      # `status --porcelain --untracked-files=no` through the admin-dir pin and timeout changed_files uses
+      #   (never the worktree's own .git file); None when the admin dir is missing or git fails. Blocking
+  # core/workspace_sweep.py
+  async def sweep_task(core: Core, lifecycle: Any, task_id: str) -> bool   # one closed task's leftovers; True if cleaned
+  # web/worktrees_api.py
+  WORKTREES_CACHE_S = 60          # disk use and dirty only; the rows themselves are read fresh
+  DISK_WALK_CAP = 200_000         # entries; past it disk_bytes is None
+  def disk_bytes(path: Path, *, cap: int = DISK_WALK_CAP) -> int | None   # os.scandir walk, never follows symlinks
+  class WorktreeRowOut(BaseModel):
+      path: str; repo: str; branch: str | None
+      task_id: str | None; task_title: str | None; task_status: str | None
+      kind: Literal["task", "workspace", "leftover"]
+          # task: an open task's worktree; workspace: a live workflow workspace (a candidate or a Pair review
+          # checkout); leftover: a closed task's worktree still on disk
+      dot: Dot; state: str               # the card's state word for the task ("Working", "Needs you", ...)
+      age_seconds: int; disk_bytes: int | None; dirty: bool | None
+      live_run: bool; can_clean: bool    # can_clean: kind task with no live run, or kind leftover
+  class WorktreesOut(BaseModel): rows: list[WorktreeRowOut]; total_bytes: int
+  # worktrees_router(manager, lifecycle):
+  GET  /api/worktrees -> WorktreesOut
+  POST /api/worktrees/cleanup {"task_id": str} -> {"removed": str, "plan_kept": bool}
+      # 404 unknown task or no worktree; 409 "a run is live" while a run is starting/running; 409 for kind
+      #   workspace ("in use by its delivery"); open task -> manager.close_task(task_id, "cancelled");
+      #   leftover -> sweep_task; plan_kept = plan_keep.list_plans(state_dir, task_id) is non-empty
+  ```
+  ```ts
+  // queries.ts (fenced): keys.worktrees = ["worktrees"] as const; useWorktrees(); useCleanWorktree()
+  // Worktrees.tsx at /worktrees: <h1>Worktrees</h1>; a table on desktop (Repo, Branch, Task, Agent, Age, Disk,
+  //   Dirty), a list on a phone; per row: "Open task" (a link), "Clean up" only when can_clean, through
+  //   useConfirm: "Close <title> and remove its worktree? The branch and its commits stay; the plan is kept."
+  //   (an open task) or "Remove the leftover worktree of <title>?" (a leftover); "New task here" calls
+  //   useNewTask().open({ repo })
+  ```
+
+- [ ] **Step 1: Write the failing tests.** `test_look_worktrees.py`'s docstring lists the failure modes first: a worktree missing, or listed twice; Clean up offered or accepted while a run is live; the plan lost by a cleanup; a dirty flag read through the worktree's own `.git` file; a disk walk that follows a symlink out of the worktree or never ends.
+  ```python
+  # tests/e2e/test_look_worktrees.py
+  def test_lists_every_worktree(w):
+      live = running_task(w); idle = idle_task(w); left = leftover_task(w)
+      rows = {r["task_id"]: r for r in w.api("GET", "/api/worktrees")["rows"]}
+      assert rows[live]["live_run"] is True and rows[live]["can_clean"] is False
+      assert rows[idle]["can_clean"] is True and rows[left]["kind"] == "leftover"; w.write_artifact("look_worktrees")
+  def test_cleanup_refused_while_a_run_is_live(w): w.api("POST", "/api/worktrees/cleanup", {"task_id": live}, status=409)
+  def test_cleanup_keeps_the_plan_and_removes_the_dir(w):
+      write_plan(w, idle); out = w.api("POST", "/api/worktrees/cleanup", {"task_id": idle})
+      assert out["plan_kept"] is True and not Path(out["removed"]).exists() and w.task(idle)["status"] == "cancelled"
+  def test_leftover_is_swept(w): ...
+  def test_dirty_flag(w):
+      (worktree(w, idle) / "tracked.py").write_text("changed"); assert row(w, idle)["dirty"] is True
+  def test_disk_walk_never_follows_symlinks(w):
+      (worktree(w, idle) / "root").symlink_to("/"); assert row(w, idle)["disk_bytes"] < 50_000_000
+  ```
+  ```ts
+  // Worktrees.test.tsx
+  it("shows Clean up only when can_clean and asks first", ...)
+  it("New task here opens New task with the repo", ...)
+  // e2e/look-worktrees.spec.ts. Ways it can fail, written first: 1. Clean up shown on a live row; 2. no
+  // confirm; 3. the row still listed after a cleanup; 4. sideways scroll on a phone or axe.
+  ```
+- [ ] **Step 2: Run them to see them fail.** Expected: 404 on `/api/worktrees`, and `AttributeError: module 'switchboard.core.worktrees' has no attribute 'is_dirty'`.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_worktrees.py tests/e2e/test_p1_port_lease.py tests/e2e/test_m4r_recovery.py`, `pnpm build` and `pnpm test`.
+- [ ] **Step 5: Commit** `feat(web-ui): Worktrees with state, disk use and a safe Clean up (Pair Task 23)`.
+
+### Task 24: UI: Chat's Decisions tab and Settings → Integrations
+
+Wave W7: needs Task 19 (the `task.workflow_choice` and `task.steered` events), Task 15 (the GitHub doctor probes), Task 3 (`attention_items.sent_at`) and Task 16 (the browser world).
+
+**Files:**
+- Create:
+  - `switchboard/src/switchboard/web/decisions_api.py`
+  - `switchboard/src/switchboard/web/integrations_api.py`
+  - `switchboard/web-ui/src/components/DecisionsList.tsx`
+  - `switchboard/web-ui/src/pages/settings/Integrations.tsx`
+  - `switchboard/web-ui/e2e/look-settings.spec.ts`
+- Modify:
+  - `switchboard/src/switchboard/doctor.py` (`github_repo_checks`, lifted out of Task 15's `pair_checks`, which now calls it; fenced)
+  - `switchboard/src/switchboard/web/api.py` (mount both routers, fenced)
+  - `switchboard/web-ui/src/pages/ChatPage.tsx` (tabs Chat · Decisions)
+  - `switchboard/web-ui/src/pages/settings/SettingsLayout.tsx` (`integrations` replaces `connections`)
+  - `switchboard/web-ui/src/App.tsx` (route `settings/integrations`; `settings/connections` redirects to it; fenced)
+  - `switchboard/web-ui/src/api/queries.ts` (fenced)
+  - `switchboard/web-ui/src/styles.css` (fenced)
+  - `switchboard/tests/e2e/pair_server.py` (`/_test/settings_world`, fenced)
+  - `HOW-IT-WORKS.md` (§11 "The dashboard")
+- Test:
+  - `switchboard/tests/e2e/test_look_decisions.py`, artifact `look_decisions.e2e.json` (the Task 19 world)
+  - `switchboard/tests/e2e/test_look_integrations.py`, artifact `look_integrations.e2e.json`
+  - `switchboard/web-ui/src/pages/settings/SettingsLayout.test.tsx` (the group list), `src/components/DecisionsList.test.tsx`
+  - `switchboard/web-ui/e2e/look-settings.spec.ts`, screenshots `e2e/screens/look-t24-*.png`
+
+**Interfaces:**
+- **Consumes:** events `task.workflow_choice` and `task.steered` (Task 19) and `question.escalated`; `attention_items` of kind `pair.escalation`; `doctor.pair_checks` (Task 15); `GET /api/github`; `LinearCard`, `GithubLogin`, `GitHubIssuesCard` (the existing connect flows); `mcp_pins.live_pins`, `read_claude_defs_at`, `default_rev`; `run.tool` events; `settings.telegram_chat_id`, `telegram_token_file`.
+- **Produces** (L8, L9):
+  ```python
+  # web/decisions_api.py
+  DECISION_EVENTS = ("task.workflow_choice", "task.steered", "question.escalated")
+  class DecisionRowOut(BaseModel):
+      id: str; at: str; kind: Literal["workflow_choice", "steered", "escalation"]
+      task_id: str | None; title: str | None; pair: bool
+      text: str                    # "Chose Pair: a code change", "Extended rounds to 7", "Added a second look",
+                                   # "Moved to claude-b", "Reprioritised", "Escalated: <cleaned summary>"
+      href: str | None             # /tasks/<id> (a Pair task: /tasks/<id>#conversation); none without a task
+  class DecisionsOut(BaseModel): rows: list[DecisionRowOut]; next_before: str | None
+  # decisions_router(core): GET /api/decisions?before=<iso>&limit=50 -> DecisionsOut   (newest first; events
+  #   by kind whatever their subject, plus pair.escalation items, merged by time)
+  # doctor.py
+  def github_repo_checks(config: Config, runner: Runner, alias: str) -> tuple[Check, Check]
+      # (push rights, branch protection) for one repo with `github` set: Task 15's two probes, same text;
+      # pair_checks calls it per repo, so Task 15's tests stay green unchanged
+  # web/integrations_api.py
+  INTEGRATIONS_CACHE_S = 60
+  class GithubRepoOut(BaseModel):
+      alias: str; slug: str; push: Literal["yes", "no", "unknown"]
+      protection: Literal["protected", "unprotected", "unreadable"]; detail: str
+  class GithubIntegrationOut(BaseModel): signed_in: bool; login: str | None; repos: list[GithubRepoOut]
+  class TelegramOut(BaseModel): configured: bool; chat_bound: bool; last_sent_at: str | None   # max(attention_items.sent_at)
+  class McpRowOut(BaseModel):
+      repo: str; runtime: Literal["claude", "codex"]; name: str
+      defined: bool; pinned: bool; allow_mcp: bool; last_used_at: str | None
+      # defined: in the repo's committed .mcp.json at default_rev (Claude); Codex rows come from its pins;
+      # last_used_at: the newest run.tool event named mcp__<name>__* on a run of that repo's tasks
+  class IntegrationsOut(BaseModel):
+      github: GithubIntegrationOut; telegram: TelegramOut; mcp: list[McpRowOut]
+      accounts_href: str = "/settings/accounts"
+  # integrations_router(manager, auth, runner): GET /api/integrations -> IntegrationsOut (cached 60 s;
+  #   Linear's status stays GET /api/linear)
+  ```
+  ```ts
+  // queries.ts (fenced): keys.decisions; useDecisions(); keys.integrations; useIntegrations()
+  // ChatPage.tsx: a tablist "Chat" | "Decisions" (?tab=decisions); Decisions renders <DecisionsList />
+  // DecisionsList.tsx: rows newest first, each a kind chip, the text (a text node), the task link, the age
+  // settings/Integrations.tsx: GitHub (<GithubLogin />, then a per-repo table: push, protection, detail);
+  //   Linear (<LinearCard />); GitHub issues (<GitHubIssuesCard />); Telegram (status words, no new connect
+  //   flow); MCP (Repo, Runtime, Server, Pinned, allow_mcp, Last used); Accounts (a link)
+  // SettingsLayout: SETTINGS_PAGES "connections" becomes { slug: "integrations", label: "Integrations",
+  //   hint: "GitHub, Linear, Telegram and MCP" }
+  ```
+
+- [ ] **Step 1: Write the failing tests.** Each test file's docstring lists the failure modes first:
+  - **Decisions:** a choice or a steer missing; an escalation shown that was not relayed; a reason rendered as markup; a link to the wrong task.
+  - **Integrations:** gh asked on every load; protection read as PASS on a 404; an MCP server shown as pinned when its pin is superseded; Telegram's token leaking into the response.
+  ```python
+  # tests/e2e/test_look_decisions.py (the Task 19 world)
+  def test_lists_choices_steers_and_escalations(w, a):
+      w.chat("add a login button"); w.brain.call_in_wake("run_idle", "steer", {"task": t, "action": "extend_rounds"})
+      cap_and_escalate(w, a, t); rows = w.api("GET", "/api/decisions")["rows"]
+      assert [r["kind"] for r in rows] == ["escalation", "steered", "workflow_choice"]
+      assert rows[2]["text"].startswith("Chose Pair: ") and rows[0]["href"] == f"/tasks/{t}#conversation"
+      w.write_artifact("look_decisions")
+  # tests/e2e/test_look_integrations.py
+  def test_github_rows_reuse_the_doctor_probes(w):
+      w.gh.protection("o/app", 404, ruleset=None); out = w.api("GET", "/api/integrations")
+      assert out["github"]["repos"][0]["protection"] == "unprotected"
+      w.api("GET", "/api/integrations"); assert w.gh.calls("protection") == 1     # cached 60 s
+  def test_mcp_rows(w):
+      pin(w, "app", "claude", "docs"); w.run_tool(app_run(w), "mcp__docs__search")
+      row = mcp_row(w, "docs"); assert row["pinned"] is True and row["last_used_at"] is not None
+  def test_telegram_status_never_carries_the_token(w): assert TOKEN not in json.dumps(w.api("GET", "/api/integrations"))
+  ```
+  ```ts
+  // e2e/look-settings.spec.ts. Ways it can fail, written first: 1. the Decisions tab empty with seeded
+  // events; 2. /settings/connections not redirecting; 3. a server's name or a reason as HTML;
+  // 4. sideways scroll on a phone or axe. Screenshots: look-t24-decisions-*, look-t24-integrations-*.
+  ```
+- [ ] **Step 2: Run them to see them fail.** Expected: 404 on `/api/decisions` and `/api/integrations`, and no Decisions tab.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them to pass.** Also run `uv run pytest -q tests/test_doctor.py tests/e2e/test_pair_doctor.py tests/test_mcp_pins.py`, `pnpm build`, `pnpm test` and `pnpm e2e:p2e` (the settings screens change on purpose; list them).
+- [ ] **Step 5: Commit** `feat(web-ui): Chat's Decisions tab and Settings Integrations (Pair Task 24)`.
+
+### Task 25: UI: navigation and the phone's bottom bar
+
+Wave W8: needs Tasks 21 (the Feed route and `useFeedUnread`), 22, 23 and 24 (the pages its links open).
+
+**Files:**
+- Create:
+  - `switchboard/web-ui/src/components/MoreSheet.tsx`
+  - `switchboard/web-ui/e2e/look-nav.spec.ts`
+- Modify:
+  - `switchboard/web-ui/src/components/AppShell.tsx` (`TABS`, `PHONE_TABS`, badges, `GoToKeys`; fenced)
+  - `switchboard/web-ui/src/components/icons.tsx` (`feed`, `issues`, `worktree`, `more`)
+  - `switchboard/web-ui/src/components/KeyboardMap.tsx` (the new keys)
+  - `switchboard/web-ui/src/styles.css` (fenced)
+  - `switchboard/tests/e2e/pair_server.py` (`/_test/nav_world`, fenced)
+  - `HOW-IT-WORKS.md` (§11 "The dashboard")
+- Test:
+  - `switchboard/web-ui/src/components/AppShell.test.tsx` (rewritten nav cases), `src/lib/hotkeys.test.ts` (the `g` keys)
+  - `switchboard/web-ui/e2e/look-nav.spec.ts`, screenshots `e2e/screens/look-t25-*.png`
+
+**Interfaces:**
+- **Consumes:** `useOverview` (Home's Needs-you badge, unchanged), `useFeedUnread` (Task 21), the routes `/feed`, `/issues`, `/worktrees` and `/settings/integrations` (Tasks 21 to 24), `Sheet`.
+- **Produces** (L10):
+  ```ts
+  // AppShell.tsx
+  const TABS: Tab[]        // desktop rail, in order: Home "/", Feed "/feed", Tasks "/tasks", Issues "/issues",
+                           //   Worktrees "/worktrees", Chat "/chat", Settings "/settings"
+  const PHONE_TABS: Tab[]  // the bottom bar: Home, Feed, Chat, More (a button, aria-haspopup="dialog")
+  type Tab = { to: string; label: string; icon: IconName; owns: (p: string) => boolean }
+  // badges: Home = overview.needs_you ("<n> need you"); Feed = useFeedUnread().unread ("<n> unread");
+  //   Tasks keeps its pulse dot (on More on a phone when Tasks is behind it)
+  // GoToKeys: g h Home, g f Feed, g t Tasks, g i Issues, g w Worktrees, g c Chat, g s Settings
+  //   ("g i" was "Home (was Inbox)"; "g a" stays an alias of Tasks)
+  // MoreSheet.tsx
+  export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void })
+      // a Sheet titled "More" with links to Tasks, Issues, Worktrees and Settings; More is aria-current when the
+      // path belongs to one of them; a link closes the sheet
+  ```
+
+- [ ] **Step 1: Write the failing tests.**
+  ```ts
+  // AppShell.test.tsx
+  it("the desktop rail lists the seven places in order", ...)
+  it("the phone bar has exactly Home, Feed, Chat and More", ...)
+  it("More lists Tasks, Issues, Worktrees and Settings, and is current on those pages", ...)
+  it("shows the Feed unread badge", ...)
+  it("g f, g i and g w go to Feed, Issues and Worktrees", ...)
+  // e2e/look-nav.spec.ts. Ways it can fail, written first: 1. a place unreachable on a phone; 2. two places
+  // current at once; 3. the Feed badge stale after a thread is opened; 4. the bar covering page content
+  // or axe failing. Every link opens a page whose <h1> names it; screenshots look-t25-nav-<scheme>-<who>.png
+  // and look-t25-more-<scheme>-phone.png.
+  ```
+- [ ] **Step 2: Run them to see them fail.** Run `pnpm test -- AppShell hotkeys` and `pnpm e2e:pair -- look-nav.spec.ts`.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them to pass.** Also run `pnpm build`, `pnpm test`, `pnpm e2e:p2e` and `pnpm e2e:rp`. The nav shows in their screenshots, which change on purpose; list them.
+- [ ] **Step 5: Commit** `feat(web-ui): Home, Feed, Tasks, Issues, Worktrees, Chat and Settings; the phone's bottom bar (Pair Task 25)`.
+
 ## Spec coverage
 
 | Spec section | Tasks |
@@ -1635,7 +2465,17 @@ Wave W6: needs Task 13 (the chat tools), Task 10 (rounds and the gate) and Task 
 | §6.4 fix 4 | 7 |
 | §6.4 fixes 5, 6 | 5 |
 | §6.4 fixes 7 to 11 | 4 |
-| §7 UI (New task, Pair page, Home, Telegram texts) | 10, 16, 17 |
+| §7 UI (New task, Pair page, Telegram texts) | 10, 16 |
+| §7 Home (superseded by Addendum A's board) | 17 |
+| Addendum A, the card and the task page | 16 |
+| Addendum A, Home as a board | 17 |
+| Addendum A, Feed | 21 |
+| Addendum A, Issues | 22 |
+| Addendum A, Worktrees | 23 |
+| Addendum A, Chat → Decisions and Settings → Integrations | 24 |
+| Addendum A, navigation and the phone's bottom bar | 25 |
+| Addendum B, YOLO everywhere | 20 |
 | §8 Testing (PairWorld cases, attention, Deliver noise, regression and security) | 2 to 15, each with its E2E |
 | §9 Rollout (defaults, doctor, L-Pair) | 1, 15, controller after merge |
 | Outside the spec (operator reports, 2026-10-19: config errors once, a run that never got a session) | 18 |
+| Outside the spec (operator-approved 2026-10-19: the supervisor picks the workflow and steers, design A) | 19 |
