@@ -1318,7 +1318,8 @@ class RunManager:
             full = not capacity.has_global_slot(
                 self.core,
                 self.config.settings.max_concurrent_runs
-                + self._lent_slots(),  # P2c Task 3 (H6)
+                + self._lent_slots()  # P2c Task 3 (H6)
+                + len(self._limit_waits),  # Pair Task 11 fix round 1
             )
             if account is None or full:
                 self._record_no_capacity(task_id, runtime, selection, not full)
@@ -2468,11 +2469,12 @@ class RunManager:
         "worktree and continue the task."
     )
 
-    def _crashed_before(self, run: Run) -> bool:
+    def _crashed_before(self, run: Run, detail: str | None = None) -> bool:
         # Pair Task 11: only a first crash within the last 30 minutes counts
+        # (a never_started one always does: fix round 1)
         from switchboard.core import run_recovery
 
-        return run_recovery.second_crash(self.core, run, self.core.clock())
+        return run_recovery.second_crash(self.core, run, self.core.clock(), detail)
         # end Pair Task 11
 
     def _gate(self, kind: str, key: str, task_id: str) -> None:
@@ -2506,7 +2508,9 @@ class RunManager:
             return False
         detail = (detail or "crash")[:500]
         key = (run.task_id, run.step_id)
-        if key in self._crash_retrying or self._crashed_before(run):
+        if key in self._crash_retrying or self._crashed_before(
+            run, detail  # Pair Task 11 fix round 1
+        ):
             self.core.record_event(
                 "task",
                 run.task_id,

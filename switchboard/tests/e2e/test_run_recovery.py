@@ -141,6 +141,23 @@ def sent(w: M4RWorld) -> int:
     return len(w.telegram.sent)
 
 
+def pushed(w: M4RWorld, base: int) -> int:
+    """Fix round 1 (positive control): an interrupt in this world reaches
+    Telegram, so the quiet assertions above are not vacuous."""
+    w.wait(lambda: sent(w) > base, "an interrupt on Telegram")
+    return sent(w) - base
+
+
+def control(w: M4RWorld, run_id: str, base: int) -> None:
+    """A logged-out account is a failure question (an interrupt): it must
+    reach Telegram in the same world the quiet paths stayed off it."""
+    fail(w, run_id, "auth", "Invalid API key · Please run /login")
+    assert pending(w, run_id) is not None
+    w.record(
+        "control: a failure question in this world is pushed", pushed=pushed(w, base)
+    )
+
+
 # --- limits -------------------------------------------------------------------
 
 
@@ -168,6 +185,7 @@ def test_limit_moves_the_run_quietly(tmp_path, monkeypatch):
             telegram=len(w.telegram.sent[base:]),
             resumed_with=last["prompt"][: len(CONTINUE)],
         )
+        control(w, r["id"], sent(w))
         write_world_artifact(w, ARTIFACT, "limit_moves")
     finally:
         w.stop()
@@ -212,6 +230,7 @@ def test_no_other_account_waits_quietly_then_resumes(tmp_path, monkeypatch):
             telegram=0,
             stalls=len(w.stall_rows()),
         )
+        control(w, r["id"], sent(w))
         write_world_artifact(w, ARTIFACT, "limit_waits")
     finally:
         w.stop()
@@ -351,6 +370,8 @@ def test_manual_run_first_stall_resumes_quietly_second_interrupts(
             items=items(w, "stall.first", "stall.second"),
             stalls=[[s["seq"], s["outcome"]] for s in w.stall_rows()],
         )
+        # control: the second stall's interrupt is pushed in this world
+        w.record("control: the second stall is pushed", pushed=pushed(w, base))
         write_world_artifact(w, ARTIFACT, "manual_stalls")
     finally:
         w.stop()
@@ -377,6 +398,7 @@ def test_restart_reattaches_and_sends_nothing(tmp_path, monkeypatch):
         w.record(
             "1 a restart reattaches the live run, says nothing", run=row(w, r["id"])
         )
+        control(w, r["id"], sent(w))
         write_world_artifact(w, ARTIFACT, "restart_reattaches")
     finally:
         w.stop()
@@ -419,6 +441,7 @@ def test_restart_rearms_a_quiet_wait(tmp_path, monkeypatch):
             how=[p["how"] for p in new],
             items=items(w, "capacity.waiting"),
         )
+        control(w, r["id"], sent(w))
         write_world_artifact(w, ARTIFACT, "restart_rearms")
     finally:
         w.stop()
@@ -445,6 +468,89 @@ def test_a_wait_moves_when_another_account_frees_first(tmp_path, monkeypatch):
             run=moved,
             items=items(w, "capacity.waiting", "run.account_moved"),
         )
+        control(w, r["id"], sent(w))
         write_world_artifact(w, ARTIFACT, "wait_then_move")
+    finally:
+        w.stop()
+
+
+# --- fix round 1 --------------------------------------------------------------
+
+
+def test_never_started_restart_queued_past_the_window_still_asks(tmp_path, monkeypatch):
+    """The restart waits 40 min in the queue (every Claude account cools):
+    the restarted run's never_started comes ~50 min after the first, outside
+    the 30-minute window, and must still be the second crash."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        first = manual_run(w, "Never starts")
+        tid = first["task_id"]
+        drop_session(w, first["id"])
+        for alias in ("claude-a", "claude-b"):
+            cool_down(w, alias, 40 * timedelta(minutes=1))
+        w.tick(minutes=6)  # never_started at 5 min: restarted, queued
+        assert row(w, first["id"])["status"] == "stopped"
+        assert w.call(w.core.get_task, tid).status == "queued"
+        assert crash_kinds(w, tid) == ["crash.first"]
+        w.tick(minutes=36)  # the accounts reset: the restart starts
+        second = newest_run(w, tid)
+        assert second["id"] != first["id"]
+        drop_session(w, second["id"])
+        w.tick(minutes=6)
+        assert newest_run(w, tid)["id"] == second["id"], "restarted a second time"
+        assert pending(w, second["id"]) == {"kind": "failure", "error": "crash"}
+        assert crash_kinds(w, tid) == ["crash.first", "crash.second"]
+        w.record(
+            "1 never_started, the restart queued 40 min, never_started again:"
+            " one question",
+            crashes=crash_kinds(w, tid),
+        )
+        write_world_artifact(w, ARTIFACT, "never_started_queued")
+    finally:
+        w.stop()
+
+
+def test_waiting_runs_lend_their_global_slots(tmp_path, monkeypatch):
+    """max_concurrent_runs 2, both taken by Claude runs waiting for a reset:
+    a Codex task still starts (the account slots stay held)."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.edit_settings(max_concurrent_runs=2)
+    w.start()
+    try:
+        runs = [manual_run(w, "First"), manual_run(w, "Second")]
+        assert sorted(r["account"] for r in runs) == ["claude-a", "claude-b"]
+        for r in runs:
+            fail(w, r["id"], "rate_limit", limit_text(w, 2 * H))
+            assert row(w, r["id"])["live"] is False and pending(w, r["id"]) is None
+        cx = w.api(
+            "POST",
+            "/api/tasks",
+            json={"title": "Codex work", "repo": "app", "runtime": "codex",
+                  "start": True},
+        )  # fmt: skip
+        assert cx.status_code == 201, cx.text
+        got = w.wait(
+            lambda: (
+                (rs := w.api("GET", f"/api/tasks/{cx.json()['id']}").json()["runs"])
+                and rs[0]
+            ),
+            "the Codex run",
+        )
+        assert got["account"] == "codex-a" and got["status"] == "running"
+        # the waiting runs' cards say so, with the reset time
+        cards = [w.api("GET", f"/api/tasks/{r['task_id']}/card").json() for r in runs]
+        assert all(c["waiting_until"] for c in cards)
+        assert all(c["state"] == "working" for c in cards)
+        assert (
+            w.api("GET", f"/api/tasks/{cx.json()['id']}/card").json()["waiting_until"]
+            is None
+        )
+        w.record(
+            "1 two Claude runs wait for a reset; a Codex task still starts",
+            codex={"account": got["account"], "status": got["status"]},
+            waiting_until=[c["waiting_until"] for c in cards],
+        )
+        write_world_artifact(w, ARTIFACT, "waits_lend_slots")
     finally:
         w.stop()

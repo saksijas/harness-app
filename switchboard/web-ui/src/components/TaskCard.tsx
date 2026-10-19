@@ -10,7 +10,7 @@ import { Link, useNavigate } from "react-router";
 import { api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
 import type { Card, CardAction } from "../api/types";
-import { cardMeta, dotWord, stateWord, stepLine } from "../lib/cards";
+import { cardMeta, dotWord, stateWord, stepLine, waitingLine } from "../lib/cards"; // Pair Task 11: waitingLine
 import type { Tone } from "../lib/status";
 import { useConfirm } from "./ConfirmDialog";
 import { ErrorNotice } from "./Notice";
@@ -108,6 +108,7 @@ export function TaskCard({
     .map((a) => ({ label: a.label, onSelect: () => run(a), disabled: act.isPending }));
   const tint = card.state === "needs_you" ? "attention" : card.state === "done" ? "success" : undefined;
   const n = card.children.length;
+  const waiting = waitingLine(card); // Pair Task 11 fix round 1
 
   return (
     <article
@@ -131,6 +132,8 @@ export function TaskCard({
         {card.unread && <UnreadDot />}
       </div>
       {card.step && <p className="card-step small">{stepLine(card.step)}</p>}
+      {/* Pair Task 11 fix round 1: a quiet limit wait, not "running" */}
+      {waiting && <p className="card-waiting small">{waiting}</p>}
       {/* Agent text: a text node, clamped to two lines by CSS. */}
       {card.preview && <p className={`card-preview card-preview-${card.preview_kind}`}>{card.preview}</p>}
       <p className="card-meta small muted">{cardMeta(card)}</p>

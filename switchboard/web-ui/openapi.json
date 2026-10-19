@@ -9386,6 +9386,17 @@
           "unread": {
             "title": "Unread",
             "type": "boolean"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
           }
         },
         "required": [

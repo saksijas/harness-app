@@ -967,11 +967,12 @@ cancelled when it crashes. `auto_retry_crash: false` asks at the first crash, as
 
 <!-- Pair Task 18 -->
 **A run that never got a session.** `heartbeat.session_start_seconds` (default 300,
-30..86400): a run that is starting or running with no session id for that long (the
+30..1500; Pair Task 11: a larger value, valid before, now fails to load, so it stays
+under the 30-minute crash window): a run that is starting or running with no session id for that long (the
 agent CLI never reported one, so it holds an account slot and does nothing) is
 `never_started`. It takes the crash path above, not the stall path: the first time it is
 restarted as a new run, quietly; a second time for the same step asks the crash question
-(one interrupt). A run being moved to another account or reopened is never judged.
+(one interrupt), however long the restart waited in the queue (Pair Task 11). A run being moved to another account or reopened is never judged.
 
 **A check that cannot run as configured.** A required validation command that fails
 with EPERM or EACCES (or a sandbox deny), exits 126 or 127 (a missing tool) or exits 64

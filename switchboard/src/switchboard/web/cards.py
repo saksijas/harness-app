@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from switchboard import attention_store, inbox
 from switchboard.config import Config
-from switchboard.core import stalls
+from switchboard.core import run_recovery, stalls  # Pair Task 11: run_recovery
 from switchboard.core.models import Event, Question, Task
 from switchboard.core.service import Core
 from switchboard.steps import clean
@@ -99,6 +99,10 @@ class TaskCardOut(BaseModel):
     children: list[CardChildOut]
     unread: bool
     settled_at: str | None  # when it became done (the board's Done window)
+    # Pair Task 11 fix round 1: the reset a live run waits for quietly (a
+    # usage limit, no other account; UTC ISO), else None
+    waiting_until: str | None = None
+    # end Pair Task 11
 
 
 CardOut = TaskCardOut
@@ -366,6 +370,13 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
         children=[],
         unread=task.id in rd.unread,
         settled_at=rd.settled_at(task) if state == "done" else None,
+        # Pair Task 11 fix round 1
+        waiting_until=(
+            run_recovery.waiting_until(rd.core, live.id, live.status)
+            if live is not None
+            else None
+        ),
+        # end Pair Task 11
     )
 
 

@@ -800,13 +800,17 @@ manual runs; `core/run_recovery.py`, called first by `runs.failed`).
 - **No other account and a known reset:** the session closes and the run
   waits quietly: it stays `running` with no session, records `run.limit_wait`
   (with the reset) and `capacity.waiting` (Unread). No question, no push, and
-  the heartbeat leaves it alone. Each tick resumes its session at the reset,
+  the heartbeat leaves it alone. It lends its global run slot (its account
+  slot stays held), and its task card reads "Waiting for capacity until
+  <time>" (`waiting_until`). Each tick resumes its session at the reset,
   or moves it as soon as another account frees (`run.limit_wait_ended`). With
   no reset time known, the failure question is asked as before.
 - **Crashes:** a first crash counts for 30 minutes (`CRASH_WINDOW`, inclusive),
   so a task that crashed long ago retries once again. `heartbeat.session_start_seconds`
   is capped at 1500 s, so a restarted run that never starts either is the
-  second crash (one question), never restarted for ever.
+  second crash (one question), never restarted for ever. A `never_started`
+  crash after a `never_started` first one is the second whatever the time,
+  so a restart that waited in the queue is not restarted again.
 - **Stalls:** the first restarts quietly (`stall.first`), the second is one
   interrupt (`stall.second`), for step runs (their workflow) and manual runs
   (Task 10's policy) alike.

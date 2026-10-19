@@ -4768,6 +4768,8 @@ export interface components {
             title: string;
             /** Unread */
             unread: boolean;
+            /** Waiting Until */
+            waiting_until?: string | null;
         };
         /** TaskDetailOut */
         TaskDetailOut: {

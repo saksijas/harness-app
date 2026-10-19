@@ -64,6 +64,10 @@
         },
         "step": "1 a step run's usage limit moves it to the free account, quietly",
         "telegram": 0
+      },
+      {
+        "pushed": 1,
+        "step": "control: a failure question in this world is pushed"
       }
     ],
     "limit_waits": [
@@ -94,6 +98,10 @@
         "stalls": 0,
         "step": "2 at the reset the run resumes its session, quietly",
         "telegram": 0
+      },
+      {
+        "pushed": 2,
+        "step": "control: a failure question in this world is pushed"
       }
     ],
     "manual_stalls": [
@@ -119,6 +127,10 @@
           ]
         ],
         "step": "1 a manual run's first stall resumes quietly; the second asks once"
+      },
+      {
+        "pushed": 1,
+        "step": "control: the second stall is pushed"
       }
     ],
     "never_started_cap": [
@@ -132,6 +144,15 @@
           "waiting"
         ],
         "step": "1 never_started at session_start_seconds 1500: one restart, one question"
+      }
+    ],
+    "never_started_queued": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "step": "1 never_started, the restart queued 40 min, never_started again: one question"
       }
     ],
     "restart_rearms": [
@@ -151,6 +172,10 @@
           "status": "running"
         },
         "step": "1 a step run's quiet wait survives a restart and resumes at the reset"
+      },
+      {
+        "pushed": 1,
+        "step": "control: a failure question in this world is pushed"
       }
     ],
     "restart_reattaches": [
@@ -161,6 +186,10 @@
           "status": "running"
         },
         "step": "1 a restart reattaches the live run, says nothing"
+      },
+      {
+        "pushed": 2,
+        "step": "control: a failure question in this world is pushed"
       }
     ],
     "unknown_reset": [
@@ -190,6 +219,23 @@
           "status": "running"
         },
         "step": "1 waiting for a 2 h reset; claude-b frees at 30 min: moved there"
+      },
+      {
+        "pushed": 2,
+        "step": "control: a failure question in this world is pushed"
+      }
+    ],
+    "waits_lend_slots": [
+      {
+        "codex": {
+          "account": "codex-a",
+          "status": "running"
+        },
+        "step": "1 two Claude runs wait for a reset; a Codex task still starts",
+        "waiting_until": [
+          "2026-10-05T11:00:00+00:00",
+          "2026-10-05T11:00:00+00:00"
+        ]
       }
     ]
   }

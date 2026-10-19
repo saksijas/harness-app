@@ -24,9 +24,22 @@ export function stepLine(step: CardStep): string {
   return step.cycle === null || step.cycle === undefined ? step.label : `${step.label} · round ${step.cycle}`;
 }
 
+// Pair Task 11 fix round 1
+/** "Waiting for capacity until 14:30" (local time) for a run that waits
+ * quietly for its account's reset; null otherwise. */
+export function waitingLine(card: Pick<Card, "waiting_until">): string | null {
+  if (!card.waiting_until) return null;
+  const at = new Date(card.waiting_until);
+  if (Number.isNaN(at.getTime())) return "Waiting for capacity";
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `Waiting for capacity until ${time}`;
+}
+// end Pair Task 11
+
 /** The state in words, for the dot's label: a red dot reads "Stopped". */
-export function stateWord(card: Pick<Card, "state" | "dot">): string {
+export function stateWord(card: Pick<Card, "state" | "dot"> & Partial<Pick<Card, "waiting_until">>): string {
   if (card.dot === "danger") return "Stopped";
+  if (card.waiting_until) return "Waiting for capacity"; // Pair Task 11 fix round 1
   return { needs_you: "Needs you", working: "Working", done: "Done", idle: "Idle" }[card.state];
 }
 

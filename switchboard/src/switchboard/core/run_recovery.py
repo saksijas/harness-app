@@ -51,17 +51,29 @@ def crash_key(run: "Run") -> tuple[str, str | None]:
     return (run.task_id, run.step_id)
 
 
-def second_crash(core: "Core", run: "Run", now: datetime) -> bool:
+NEVER_STARTED = "never_started"
+
+
+def second_crash(
+    core: "Core", run: "Run", now: datetime, detail: str | None = None
+) -> bool:
     """A `crash.first` of the same `crash_key` at most `CRASH_WINDOW` before
-    `now` (Task 14's count, windowed: exactly 30 min is still the second)."""
+    `now` (Task 14's count, windowed: exactly 30 min is still the second).
+    A `never_started` crash after a `never_started` first one is the second
+    whatever the time (fix round 1: a restart that waited in the queue
+    starts its own clock late, so the window alone would restart it for
+    ever)."""
     rows = core.conn.execute(
         "SELECT at, data_json FROM events WHERE subject_type = 'task'"
         " AND subject_id = ? AND kind = 'crash.first' ORDER BY id DESC",
         (run.task_id,),
     ).fetchall()
     for r in rows:
-        if json.loads(r["data_json"]).get("step_id") != run.step_id:
+        data = json.loads(r["data_json"])
+        if data.get("step_id") != run.step_id:
             continue
+        if detail == NEVER_STARTED and data.get("detail") == NEVER_STARTED:
+            return True
         if now - datetime.fromisoformat(r["at"]) <= CRASH_WINDOW:
             return True
     return False
@@ -223,24 +235,40 @@ async def on_stall(manager: "RunManager", run: "Run", verdict: "Verdict") -> boo
 # --- restart ------------------------------------------------------------------
 
 
+def open_wait(core: "Core", run_id: str) -> datetime | None:
+    """The reset a running run still waits for: its last `run.limit_wait`
+    was not followed by a status change or the wait's end. None: no wait.
+    A wait with no readable reset is due now (never forgotten)."""
+    row: Any = core.conn.execute(
+        "SELECT kind, data_json FROM events WHERE subject_type = 'run'"
+        " AND subject_id = ? AND kind IN (?, ?, 'run.status')"
+        " ORDER BY id DESC LIMIT 1",
+        (run_id, WAIT_EVENT, WAIT_ENDED),
+    ).fetchone()
+    if row is None or row["kind"] != WAIT_EVENT:
+        return None
+    try:
+        return datetime.fromisoformat(json.loads(row["data_json"])["until"])
+    except (KeyError, TypeError, ValueError):
+        log.warning("run %s has a limit wait with no reset time", run_id)
+        return core.clock()
+
+
+def waiting_until(core: "Core", run_id: str, status: str) -> str | None:
+    """The card's and the API's `waiting_until` (UTC ISO) for a run."""
+    if status != "running":
+        return None
+    until = open_wait(core, run_id)
+    return None if until is None else st.utc_iso(until)
+
+
 def armed_waits(core: "Core") -> dict[str, datetime]:
-    """The runs still waiting for a reset: running, and their last
-    `run.limit_wait` was not followed by a status change or its end."""
+    """The running runs still waiting for a reset."""
     out: dict[str, datetime] = {}
     for run in core.list_runs(statuses=("running",)):
-        row: Any = core.conn.execute(
-            "SELECT kind, data_json FROM events WHERE subject_type = 'run'"
-            " AND subject_id = ? AND kind IN (?, ?, 'run.status')"
-            " ORDER BY id DESC LIMIT 1",
-            (run.id, WAIT_EVENT, WAIT_ENDED),
-        ).fetchone()
-        if row is None or row["kind"] != WAIT_EVENT:
-            continue
-        try:
-            out[run.id] = datetime.fromisoformat(json.loads(row["data_json"])["until"])
-        except (KeyError, TypeError, ValueError):
-            log.warning("run %s has a limit wait with no reset time", run.id)
-            out[run.id] = core.clock()  # resumed at once: never forgotten
+        until = open_wait(core, run.id)
+        if until is not None:
+            out[run.id] = until
     return out
 
 

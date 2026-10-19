@@ -28,6 +28,7 @@ export function card(over: Partial<Card> = {}): Card {
     children: [],
     unread: false,
     settled_at: null,
+    waiting_until: null,
     ...over,
   };
 }
@@ -150,4 +151,21 @@ describe("StateDot and the lines", () => {
     expect(stepLine({ label: "Build", cycle: 2 })).toBe("Build · round 2");
     expect(stepLine({ label: "Plan", cycle: null })).toBe("Plan");
   });
+
+  // Pair Task 11 fix round 1: a run waiting quietly for its account's reset
+  it("shows a quiet limit wait instead of working", () => {
+    const until = "2026-10-19T14:30:00Z";
+    const time = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    show(card({ waiting_until: until }));
+    expect(screen.getByText(`Waiting for capacity until ${time}`)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Waiting for capacity" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Working" })).toBeNull();
+  });
+
+  it("shows no wait line for a working run", () => {
+    show(card());
+    expect(screen.queryByText(/Waiting for capacity/)).toBeNull();
+    expect(screen.getByRole("img", { name: "Working" })).toBeInTheDocument();
+  });
+  // end Pair Task 11
 });
