@@ -66,9 +66,10 @@ UNREAD_KINDS: frozenset[str] = frozenset(
 )
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
-# Pair Task 3: a delivery's task is done once its PR is open, and the PR
-# watcher's notices are about that PR (closed, failed checks, comments)
-CLOSE_EXEMPT = CLOSE_EXEMPT | {"prwatch.closed", "prwatch.needs_operator"}
+# Pair Task 3: a delivery's task is `done` once its PR is open, and the PR
+# watcher's notices are about that PR (closed, failed checks, comments).
+# Exempt for done tasks only: a cancelled task's watch notices drop.
+DONE_EXEMPT = frozenset({"prwatch.closed", "prwatch.needs_operator"})
 # end Pair Task 3
 CLOSED_STATUSES = frozenset({"done", "cancelled"})
 
@@ -132,6 +133,9 @@ def decide(
         task is not None
         and task.status in CLOSED_STATUSES
         and event.kind not in CLOSE_EXEMPT
+        # Pair Task 3
+        and not (task.status == "done" and event.kind in DONE_EXEMPT)
+        # end Pair Task 3
     ):
         return Drop("closed")
     if event.kind == "pr.ready" and event.pr_state in ("MERGED", "CLOSED"):

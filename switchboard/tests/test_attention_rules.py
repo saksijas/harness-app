@@ -139,3 +139,13 @@ def test_every_emitted_kind_is_classified():  # R9 guard
     assert kinds <= INTERRUPT_KINDS | UNREAD_KINDS, kinds - (
         INTERRUPT_KINDS | UNREAD_KINDS
     )
+
+
+# Pair Task 3
+def test_watch_notices_push_for_a_done_task_but_not_a_cancelled_one():
+    for kind in ("prwatch.closed", "prwatch.needs_operator"):
+        assert isinstance(decide(ev(kind), task(status="done"), T0), Interrupt)
+        assert decide(ev(kind), task(status="cancelled"), T0) == Drop("closed")
+
+
+# end Pair Task 3

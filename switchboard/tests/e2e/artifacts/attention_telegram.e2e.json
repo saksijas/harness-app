@@ -254,9 +254,18 @@
             "task_id": "t2"
           },
           {
-            "closed": 0,
+            "closed": 1,
             "decision": "interrupt",
             "event_kind": "decision.asked",
+            "seeded": 0,
+            "sent": 1,
+            "silent": 0,
+            "task_id": "t1"
+          },
+          {
+            "closed": 0,
+            "decision": "interrupt",
+            "event_kind": "advice.change",
             "seeded": 0,
             "sent": 1,
             "silent": 0,
@@ -272,6 +281,9 @@
           [
             "\u2753 Builder \u00b7 Restart task",
             "https://box.ts.net/q/q2"
+          ],
+          [
+            "Advice changed for this task."
           ]
         ]
       }

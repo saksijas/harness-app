@@ -369,11 +369,14 @@ def replaced(core: Core, item_id: str) -> bool:
 
 
 def unsent_interrupts(core: Core) -> list[Item]:
-    """R8: interrupts decided live, still open and never sent (a restart
-    sends each once), with the message that carries them."""
+    """R8: interrupts decided live and never sent (a restart sends each
+    once), with the message that carries them: the open ones, and those a
+    newer interrupt of their task replaced while they were held (the
+    channel skips one whose question is no longer pending)."""
     rows = core.conn.execute(
         "SELECT * FROM attention_items WHERE decision = 'interrupt'"
-        " AND sent_at IS NULL AND seeded = 0 AND closed_at IS NULL"
+        " AND sent_at IS NULL AND seeded = 0"
+        " AND (closed_at IS NULL OR replaced_by IS NOT NULL)"
         " AND message_id IS NOT NULL ORDER BY created_at, rowid"
     )
     return [_item(r) for r in rows]

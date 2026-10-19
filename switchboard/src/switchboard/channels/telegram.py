@@ -249,7 +249,10 @@ class TelegramChannel:
 
     def _push(self, item: Item) -> str:
         """The push for an item decided earlier (read back by message or
-        key): seeded ones are never pushed; others by the task's facts now."""
+        key): seeded ones are never pushed; others are re-decided from the
+        task's facts now, on purpose. Inside one daemon the facts are the
+        ones record_tx used; after a restart the decision must be made
+        again (the focus and the outbox it was held for are gone)."""
         if item.seeded:
             return "none"
         now = self.core.clock()

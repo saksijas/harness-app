@@ -265,13 +265,37 @@ def test_restart_sends_no_seeded_and_resends_unsent_once(tmp_path, monkeypatch):
         live = [x.id for x in run_now if x.task_id == task and x.status == "running"]
         assert live, "the run resumed"
         ask(w, live[0], "Held at the stop?")
+        # a second interrupt for the task replaces the held question's item
+        # (closed, replaced_by) while both are held
+        w.clock.advance(timedelta(seconds=5))
+
+        def advice() -> None:
+            core = w.core
+            with core.tx():
+                mid = core._record_message_tx(
+                    "core_to_user", "telegram", "Advice changed for this task."
+                )
+                item = attention_store.record_tx(
+                    core,
+                    Event("advice.change", f"advice:{task}", task, core.clock()),
+                    message_id=mid,
+                )
+            w.app.state.telegram.post(
+                "Advice changed for this task.", item=item, message_id=mid
+            )
+
+        w.call(advice)
         assert len(shown(w)) == 1
         w.clock.advance(timedelta(seconds=40))  # past the first push's burst
         w.restart()  # with the stream still open
+        w.tick(seconds=30)  # the second one waits out the first one's burst
         texts = [m["text"] for m in pump(w)[1:]]
-        assert len(texts) == 1 and "Held at the stop?" in texts[0]
+        assert len(texts) == 2, texts
+        assert sum("Held at the stop?" in t for t in texts) == 1
+        assert sum("Advice changed for this task." in t for t in texts) == 1
         w.restart()
-        assert len(pump(w)) == 2  # once
+        w.tick(seconds=30)
+        assert len(pump(w)) == 3  # each once
         w.record("held_then_restarts", telegram=shown(w), items=items(w))
         write_world_artifact(w, ARTIFACT, "restart")
     finally:
