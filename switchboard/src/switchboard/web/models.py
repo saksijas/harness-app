@@ -37,6 +37,7 @@ StageReason = Literal[
     "reviewing", "publishing", "running",
     "idle", "watching", "pr_open", "checks_failing", "reviewed",
     "merged", "closed", "done", "manual", "cancelled",
+    "waiting_config",  # Pair Task 18
 ]  # fmt: skip
 
 

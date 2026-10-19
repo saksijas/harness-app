@@ -235,6 +235,11 @@ def stuck_text(q: "Question | dict[str, Any]") -> str:
 
 # end Pair Task 14
 
+# Pair Task 18 (ruling F23): the plain words of a failure's error_kind. Task 4
+# adds the other kinds to this table; merged, it is one dict.
+ERROR_WORDS: dict[str, str] = {"config_error": "can't run as configured"}
+# end Pair Task 18
+
 
 def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered:
     """Plain text (never a parse_mode) within Telegram's limit; the `plan`
@@ -311,6 +316,11 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         # M4R Task 13: a stall or cap question reads its own facts.
         lines = failure_lines(q.body) or lines
         # end M4R Task 13
+        # Pair Task 18: a config error is Core's one plain sentence (no
+        # error_kind code, no path, no SHA).
+        if q.body.get("error_kind") == "config_error":
+            lines = [str(q.body.get("detail", ""))]
+        # end Pair Task 18
         # M4R final fix P (security review 4): Allow is the dashboard's.
         if q.body.get("error_kind") == "hook_config" and any(
             _hidden_on_telegram(q, a) for a in q.body.get("actions", [])

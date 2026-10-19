@@ -8894,7 +8894,8 @@
               "closed",
               "done",
               "manual",
-              "cancelled"
+              "cancelled",
+              "waiting_config"
             ],
             "title": "Reason",
             "type": "string"

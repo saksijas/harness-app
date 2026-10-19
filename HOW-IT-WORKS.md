@@ -739,6 +739,15 @@ while that step is a build or a review, and `age_seconds`.
 Code: `workflow/blockers.py`, `core_steps.return_to_builder_tx`, `engine.decision_asked` / `restart_crashed`, `runs.RunManager._crash_retry`.
 <!-- end Pair Task 14 -->
 
+<!-- Pair Task 18 -->
+**Config errors once; a run that never got a session.**
+- **A check that cannot run as configured** (a required command with EPERM or EACCES in its output or a sandbox deny, exit 126 or 127, or exit 64: `validation.environment_failure`) is not a correction: the builder could not fix the operator's validator. The validate step fails with one `config_error` failure question and one `config_error` interrupt, keyed `config_error:{repo}:{check}:{normalised first line}`. Its text is one plain sentence, "The {repo} check `{name}` can't run as configured: {reason}. Fix it in the validator, then Retry." (paths cut to their last part, SHAs dropped). Retry is `retry_validation`: it re-runs the validate step, never the builder. No cycle is spent.
+- **The same error on another delivery** raises no question. Its validate step waits (step state `waiting`, its key in the step input; stage reason `waiting_config`, "Waiting on a config fix") and records a `config_error.waiting` Unread keyed by its task. Any answer to the open question (Retry, Manual, Cancel), or its task closing, kicks every delivery waiting on that key; the waiting step runs again once no question with the key is pending. Doctor's `validation config` WARN lists the open ones.
+- **A run with no session.** The heartbeat's first rule, `never_started`: a starting or running run with no session id for `heartbeat.session_start_seconds` (300; never while it is moved or reopened). `check_stalls` sends it down Task 14's crash path (`runs.failed(run, "crash", "never_started")`): restarted once per (task, step), then one `crash.second` interrupt.
+
+Code: `validation.environment_failure` / `config_error`, `core_steps.ValidateStep._config_error` / `release_config_waits`, `heartbeat.evaluate`, `runs.RunManager.check_stalls`.
+<!-- end Pair Task 18 -->
+
 ---
 
 ## 8. The engine and its two executors

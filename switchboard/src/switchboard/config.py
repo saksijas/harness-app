@@ -334,6 +334,10 @@ class HeartbeatSettings(BaseModel):
     tool_idle_minutes: int = Field(default=15, ge=1, le=1440)
     tool_max_minutes: int = Field(default=90, ge=5, le=1440)
     session_gone_seconds: int = Field(default=120, ge=10, le=3600)
+    # Pair Task 18: a starting/running run with no session id this long is
+    # `never_started` (the crash path: restarted once, then one question).
+    session_start_seconds: int = Field(default=300, ge=30, le=86400)
+    # end Pair Task 18
     git_probe_seconds: int = Field(default=60, ge=15, le=600)
     auto_restart: bool = True  # false: every stall asks
     notify_first_stall: bool = True
