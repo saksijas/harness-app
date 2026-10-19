@@ -907,6 +907,108 @@
         "title": "CapacityWindowOut",
         "type": "object"
       },
+      "CardActionOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "answer",
+              "open",
+              "open_pr",
+              "start",
+              "open_task",
+              "snooze",
+              "clear",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Key"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          }
+        },
+        "required": [
+          "label",
+          "action"
+        ],
+        "title": "CardActionOut",
+        "type": "object"
+      },
+      "CardChildOut": {
+        "properties": {
+          "age_seconds": {
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "role",
+          "dot",
+          "preview",
+          "age_seconds"
+        ],
+        "title": "CardChildOut",
+        "type": "object"
+      },
       "CardOut": {
         "properties": {
           "answered_at": {
@@ -1058,6 +1160,31 @@
           "grant_id"
         ],
         "title": "CardOut",
+        "type": "object"
+      },
+      "CardStepOut": {
+        "properties": {
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "cycle"
+        ],
+        "title": "CardStepOut",
         "type": "object"
       },
       "ChatBody": {
@@ -8747,6 +8874,133 @@
         "title": "TaskBudgetOut",
         "type": "object"
       },
+      "TaskCardOut": {
+        "description": "`CardOut` (below). Its schema name is TaskCardOut: approvals_api has a\nCardOut of its own, and two models of one name rename both in the\nOpenAPI document.",
+        "properties": {
+          "age_seconds": {
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CardChildOut"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "menu": {
+            "items": {
+              "$ref": "#/components/schemas/CardActionOut"
+            },
+            "title": "Menu",
+            "type": "array"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "preview_kind": {
+            "enum": [
+              "question",
+              "message",
+              "none"
+            ],
+            "title": "Preview Kind",
+            "type": "string"
+          },
+          "primary": {
+            "$ref": "#/components/schemas/CardActionOut"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "state": {
+            "enum": [
+              "needs_you",
+              "working",
+              "done",
+              "idle"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "state",
+          "dot",
+          "preview",
+          "preview_kind",
+          "repo",
+          "branch",
+          "age_seconds",
+          "primary",
+          "menu",
+          "step",
+          "children",
+          "unread",
+          "settled_at"
+        ],
+        "title": "TaskCardOut",
+        "type": "object"
+      },
       "TaskDetailOut": {
         "properties": {
           "body": {
@@ -15014,6 +15268,64 @@
           }
         },
         "summary": "Ack"
+      }
+    },
+    "/api/tasks/{task_id}/card": {
+      "get": {
+        "operationId": "task_card_api_tasks__task_id__card_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no task"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Card"
       }
     },
     "/api/tasks/{task_id}/close": {

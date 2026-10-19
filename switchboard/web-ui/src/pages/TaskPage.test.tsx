@@ -163,7 +163,7 @@ describe("the plan gate", () => {
     expect(screen.queryByTestId("sticky-bar")).toBeNull(); // the card's own group is the decision here
     await userEvent.click(within(plan).getByRole("button", { name: "Approve plan" }));
     await waitFor(() =>
-      expect(calls.find((c) => c.method === "POST")?.body).toEqual({ answer: { action: "approve", plan_output_id: "so_1" } }),
+      expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/answer"))?.body).toEqual({ answer: { action: "approve", plan_output_id: "so_1" } }), // Pair Task 16: not the ack
     );
   });
 

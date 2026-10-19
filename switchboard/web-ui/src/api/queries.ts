@@ -34,6 +34,9 @@ export const keys = {
   approvals: ["approvals"] as const, // chat approvals
   home: ["home"] as const, // P2e Task 5
   taskList: ["task-list"] as const, // P2e Task 5
+  // Pair Task 16: under the task prefix, so run events refresh it too
+  card: (id: string) => ["task", id, "card"] as const,
+  // end Pair Task 16
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -898,3 +901,33 @@ export const useStartIdea = () => {
 export const dismissIdea = (id: string) =>
   unwrap(api.POST("/api/improve/findings/{finding_id}/dismiss", { params: { path: { finding_id: id } } }));
 // end P5a Task 8
+
+// Pair Task 16: the shared task card, and the operator looking at the task
+export const useTaskCard = (taskId: string) =>
+  useQuery({
+    queryKey: keys.card(taskId),
+    queryFn: () => unwrap(api.GET("/api/tasks/{task_id}/card", { params: { path: { task_id: taskId } } })),
+    enabled: taskId !== "",
+  });
+
+/** POST /api/tasks/{id}/ack once per task opened: its unread dot ends, and
+ * every list that shows the dot is read again. */
+export function useAckOnOpen(taskId: string): void {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!taskId) return;
+    let live = true;
+    void unwrap(api.POST("/api/tasks/{task_id}/ack", { params: { path: { task_id: taskId } } })).then(
+      () => {
+        if (!live) return;
+        for (const key of [keys.card(taskId), keys.home, keys.taskList])
+          void client.invalidateQueries({ queryKey: key });
+      },
+      () => undefined, // an ack that fails leaves the dot; the page still works
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, taskId]);
+}
+// end Pair Task 16
