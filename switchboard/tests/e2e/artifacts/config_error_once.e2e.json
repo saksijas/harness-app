@@ -26,10 +26,10 @@
         ],
         "reason": "error",
         "step": "1 EPERM in store-copy -> one config_error question",
-        "text": "The app check `store-copy` can't run as configured: fatal: cannot write \u2026/exclude at: Operation not permitted. Fix it in the validator, then Retry."
+        "text": "The app check `store-copy` can't run as configured: fatal: cannot write \u2026/exclude: Operation not permitted. Fix it in the validator, then Retry."
       },
       {
-        "detail": "1 open config error(s): config_error:app:store-copy:fatal: cannot write \u2026/exclude at: operation not permitted: The app check `store-copy` can't run as configured: fatal: cannot write \u2026/exclude at: Operation not permitted. Fix it in the validator, then Retry.; fix: correct the validator in repos.yaml, then answer Retry on the delivery",
+        "detail": "1 open config error(s): config_error:app:store-copy:fatal: cannot write \u2026/exclude: operation not permitted: The app check `store-copy` can't run as configured: fatal: cannot write \u2026/exclude: Operation not permitted. Fix it in the validator, then Retry.; fix: correct the validator in repos.yaml, then answer Retry on the delivery",
         "step": "2 doctor -> validation config WARN"
       }
     ],
@@ -56,6 +56,34 @@
         "step": "1 no session for 301 s -> restarted once; again -> one interrupt"
       }
     ],
+    "permission_test": [
+      {
+        "classified": [
+          [
+            "None",
+            "AssertionError: expected error \"Operatio"
+          ],
+          [
+            "None",
+            "FAILED tests/test_store.py::test_save - "
+          ],
+          [
+            "None",
+            "npm ERR! code EACCES\nTests: 1 failed, 3 "
+          ],
+          [
+            "permission",
+            "cp: /Users/op/x: Operation not permitted"
+          ],
+          [
+            "permission",
+            "fatal: cannot write /Users/op/repos/jo-l"
+          ]
+        ],
+        "purpose": "correction",
+        "step": "1 PermissionError in a test -> a correction build; EPERM -> config"
+      }
+    ],
     "retry_releases": [
       {
         "builds": [
@@ -63,9 +91,9 @@
           1
         ],
         "pushes": 1,
-        "reasons": [
-          "reviewing",
-          "reviewing"
+        "stages": [
+          "review",
+          "review"
         ],
         "step": "1 Retry on the open item -> validate re-runs for both, review next"
       }

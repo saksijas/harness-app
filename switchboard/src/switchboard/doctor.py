@@ -4488,21 +4488,16 @@ def validation_config_check(config: Config) -> Check | None:
         if db is None:
             return None
         try:
-            rows = db.conn.execute(
-                "SELECT json_extract(body_json, '$.config_key') AS key,"
-                " json_extract(body_json, '$.detail') AS text"
-                " FROM workflow_questions WHERE status = 'pending'"
-                " AND kind = 'failure'"
-                " AND json_extract(body_json, '$.error_kind') = 'config_error'"
-                " ORDER BY created_at, rowid"
-            ).fetchall()
+            from switchboard.workflow.core_steps import open_config_errors
+
+            rows = open_config_errors(db.conn)
         finally:
             db.conn.close()
     except sqlite3.Error:
         return None
     if not rows:
         return None
-    found = "; ".join(f"{r['key']}: {r['text']}" for r in rows)
+    found = "; ".join(f"{key}: {text}" for key, text in rows)
     wal = _wal_note(path)
     return Check(
         name, True,

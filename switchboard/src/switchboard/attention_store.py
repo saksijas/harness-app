@@ -318,7 +318,9 @@ _FAILURE_KINDS = {"budget": "budget.cap", "stalled": "stall.second"}
 # reaches the operator is past its automatic retry, so `crash.second`.
 _FAILURE_KINDS |= {"stuck_repeat": "deliver.stuck_repeat", "crash": "crash.second"}
 # end Pair Task 14 x 3
-_FAILURE_KINDS["config_error"] = "config_error"  # Pair Task 18
+# Pair Task 18
+_FAILURE_KINDS["config_error"] = "config_error"
+# end Pair Task 18
 
 
 def _question_kind(q: Question) -> str:

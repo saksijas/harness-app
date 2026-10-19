@@ -34,6 +34,7 @@ from pathlib import Path
 
 from switchboard import doctor
 from switchboard.channels import render
+from switchboard.workflow import validation
 from tests.e2e.m4_harness import (
     CHANGE,
     Agents,
@@ -234,8 +235,17 @@ def test_retry_on_the_open_item_reruns_the_waiting_task(tmp_path, monkeypatch):
         r = w.answer(q["id"], {"action": "retry_validation"})
         assert r.status_code == 200, r.text
         for wf in (first, second):
+            # validate re-ran and passed: review is next. Both reviews want
+            # the one Codex account, so one of them may wait for capacity.
             on(w, wf)
-            open_run(w, "review", seen, 60)  # validate re-ran and passed
+            w.wait(
+                lambda: (
+                    (r := w.step("review")) is not None
+                    and r["state"] in ("running", "waiting_capacity")
+                ),
+                "the review step",
+                60,
+            )
         after = _builds(w, first, second)
         assert after == builds  # the builder never ran again
         for wf in (first, second):
@@ -248,7 +258,7 @@ def test_retry_on_the_open_item_reruns_the_waiting_task(tmp_path, monkeypatch):
         w.record(
             "1 Retry on the open item -> validate re-runs for both, review next",
             builds=after,
-            reasons=[task_of(w, wf)["stage"]["reason"] for wf in (first, second)],
+            stages=[task_of(w, wf)["stage"]["current"] for wf in (first, second)],
             pushes=len(config_texts(w)),
         )
         write_world_artifact(w, ARTIFACT, "retry_releases")
@@ -314,6 +324,52 @@ def test_ordinary_test_failure_is_not_a_config_error(tmp_path, monkeypatch):
             cycles=w.workflow()["cycles_used"],
         )
         write_world_artifact(w, ARTIFACT, "test_failure")
+    finally:
+        w.stop()
+
+
+PERMISSION_TEST = (
+    "def test_save():\n"
+    "    raise PermissionError(13, 'Permission denied', '/var/data/x.db')\n"
+)
+
+
+def test_permission_error_in_a_test_is_a_correction(tmp_path, monkeypatch):
+    """Fix round 1: a test that fails with `PermissionError: … Permission
+    denied` is the candidate's bug (a correction build), not a config
+    error; the jo-loans EPERM line still is one."""
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        _, brun = to_build(w, a, seen)
+        failing = {"tests/test_store.py": PERMISSION_TEST}
+        a.build(brun, files={**CHANGE, **failing}, message="queue: store")
+        a.finish(brun)
+        cstep, _ = open_run(w, "build", seen, 60)
+        assert cstep["purpose"] == "correction"
+        assert cstep["input"]["correction_set"]["source"] == "validation"
+        assert w.question() is None and items(w) == []
+        # The classifier on the reviewer's lines, and the operator's line.
+        cases = {
+            "FAILED tests/test_store.py::test_save - PermissionError: [Errno 13]"
+            " Permission denied: '/var/data/x.db'": None,
+            'AssertionError: expected error "Operation not permitted"': None,
+            "npm ERR! code EACCES\nTests: 1 failed, 3 passed": None,
+            EPERM: "permission",
+            "cp: /Users/op/x: Operation not permitted": "permission",
+        }
+        got = {
+            line: validation.environment_failure(validation.CommandResult(1, line))
+            for line in cases
+        }
+        assert got == cases
+        w.record(
+            "1 PermissionError in a test -> a correction build; EPERM -> config",
+            purpose=cstep["purpose"],
+            classified=sorted([str(v), k[:40]] for k, v in got.items()),
+        )
+        write_world_artifact(w, ARTIFACT, "permission_test")
     finally:
         w.stop()
 

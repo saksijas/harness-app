@@ -41,7 +41,11 @@ import hashlib
 import json
 import os
 import platform as platform_mod
-import re  # Pair Task 18
+
+# Pair Task 18
+import re
+
+# end Pair Task 18
 import secrets
 import shutil
 import signal
@@ -1189,11 +1193,22 @@ CONFIG_ERROR_TEXT = (
     "The {repo} check `{name}` can't run as configured: {reason}. "
     "Fix it in the validator, then Retry."
 )
-# EPERM / EACCES as errno names or their strerror, and a sandbox's deny.
+# Fix round 1: EPERM / EACCES counts only on a command-level line (`fatal:`,
+# `error:`, a lowercase command name such as `cp:` or `git:`, npm's `ERR!`),
+# or a sandbox's deny line; never a test's own exception or assertion text
+# (`PermissionError: … Permission denied` is the candidate's bug).
+_DENIED = r"(?i:\bEPERM\b|\bEACCES\b|operation not permitted|permission denied)"
 _PERMISSION = re.compile(
-    r"\bEPERM\b|\bEACCES\b|operation not permitted|permission denied"
-    r"|^bwrap: |sandbox-exec: |\bdeny\(\d+\)",
-    re.IGNORECASE | re.MULTILINE,
+    rf"^\s*(?:(?:fatal|error|[a-z][\w.\-]*):.*{_DENIED}"
+    rf"|npm (?:ERR!|error) .*{_DENIED})"
+    r"|^\s*bwrap: |sandbox-exec: |\bdeny\(\d+\)",
+    re.MULTILINE,
+)
+# A test runner reported failing tests: the command ran, its tests failed.
+_TEST_FAILURE = re.compile(
+    r"^\s*FAILED |AssertionError|^Traceback \(most recent call last\)"
+    r"|\b\d+ failed\b|^\s*Tests:.*\bfailed\b",
+    re.MULTILINE,
 )
 _MISSING = re.compile(r"not found|no such file", re.IGNORECASE)
 _CAUSE_WORDS = {
@@ -1202,7 +1217,10 @@ _CAUSE_WORDS = {
     "usage": "it was called the wrong way (exit {code})",
 }
 _ABS_PATH = re.compile(r"(?<![\w.~])(?:~|/)[^\s:'\"]*/([^\s/:'\"]+)")
-_HEX_SHA = re.compile(r"\b(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{7,64}\b")
+# Fix round 1: a SHA goes with the word that introduced it ("at <sha>").
+_HEX_SHA = re.compile(
+    r"(?:\b(?:at|@|commit|in|of)\s+)?\b(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{7,64}\b"
+)
 _SPACES = re.compile(r"\s+")
 REASON_LINE_MAX = 200
 
@@ -1211,8 +1229,13 @@ def environment_failure(result: CommandResult) -> str | None:
     """One of "permission" (EPERM/EACCES in the output, or a sandbox-exec/bwrap
     deny), "missing_tool" (exit 126/127), "usage" (exit 64): the command
     could not run as configured. None for an ordinary failure (a test that
-    failed, a timeout, a pass)."""
+    failed, a timeout, a pass). Fix round 1: None whenever a test runner
+    reported failures (`FAILED `, `AssertionError`, a traceback, `N
+    failed`, `Tests: … failed`), and a permission error counts only on a
+    command-level line."""
     if result.timed_out or result.exit_code in (None, 0):
+        return None
+    if _TEST_FAILURE.search(result.output):
         return None
     if result.exit_code in (126, 127):
         return "missing_tool"

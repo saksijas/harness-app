@@ -921,9 +921,10 @@ def config_error_open(core: Core, key: Any) -> bool:
     return row is not None
 
 
-def open_config_errors(core: Core) -> list[tuple[str, str]]:
-    """(key, plain text) of every pending config error, oldest first."""
-    rows = core.conn.execute(
+def open_config_errors(conn: Any) -> list[tuple[str, str]]:
+    """(key, plain text) of every pending config error, oldest first, from
+    `conn` (Core's, or doctor's read-only one; rows by column name)."""
+    rows = conn.execute(
         "SELECT json_extract(body_json, '$.config_key') AS key,"
         " json_extract(body_json, '$.detail') AS text FROM workflow_questions"
         " WHERE status = 'pending' AND kind = 'failure'"
