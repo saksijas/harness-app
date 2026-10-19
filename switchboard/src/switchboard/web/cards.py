@@ -265,6 +265,9 @@ class _Reads:
         }
         self.preloaded = set(newest)
         # end Pair Task 17
+        # Pair Task 17 x 11 merge: every live run's wait, one query
+        self.waits = run_recovery.waiting_untils(core, list(self.tasks))
+        # end Pair Task 17 x 11 merge
 
     def message(self, run_id: str) -> str:
         """The run's newest agent message that previews to something."""
@@ -433,9 +436,9 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
         unread=task.id in rd.unread,
         settled_at=rd.settled_at(task) if state == "done" else None,
         # Pair Task 11 fix round 1
-        waiting_until=(
-            run_recovery.waiting_until(rd.core, live.id, live.status)
-            if live is not None
+        waiting_until=(  # Pair Task 17 x 11 merge: preloaded
+            rd.waits.get(live.id)
+            if live is not None and live.status == "running"
             else None
         ),
         # end Pair Task 11

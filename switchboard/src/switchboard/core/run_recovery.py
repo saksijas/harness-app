@@ -277,6 +277,10 @@ def open_wait(core: "Core", run_id: str) -> datetime | None:
         " ORDER BY id DESC LIMIT 1",
         (run_id, WAIT_EVENT, WAIT_ENDED),
     ).fetchone()
+    return _wait_of(core, run_id, row)
+
+
+def _wait_of(core: "Core", run_id: str, row: Any) -> datetime | None:
     if row is None or row["kind"] != WAIT_EVENT:
         return None
     try:
@@ -284,6 +288,33 @@ def open_wait(core: "Core", run_id: str) -> datetime | None:
     except (KeyError, TypeError, ValueError):
         log.warning("run %s has a limit wait with no reset time", run_id)
         return core.clock()
+
+
+# Pair Task 17 x 11 merge: the board's cards read every wait at once
+def waiting_untils(core: "Core", task_ids: list[str]) -> dict[str, str]:
+    """`waiting_until` of every running run of `task_ids`, one query per 500
+    tasks (one for the board whatever its runs): run id -> UTC ISO, only the
+    runs that wait. `open_wait`, batched."""
+    out: dict[str, str] = {}
+    for i in range(0, max(len(task_ids), 1), 500):
+        chunk = task_ids[i : i + 500]
+        marks = ",".join("?" for _ in chunk)
+        for row in core.conn.execute(
+            "SELECT subject_id, kind, data_json FROM (SELECT e.subject_id,"
+            " e.kind, e.data_json, ROW_NUMBER() OVER (PARTITION BY e.subject_id"
+            " ORDER BY e.id DESC) AS n FROM events e JOIN runs r"
+            " ON r.id = e.subject_id WHERE e.subject_type = 'run'"
+            f" AND r.status = 'running' AND r.task_id IN ({marks})"
+            " AND e.kind IN (?, ?, 'run.status')) WHERE n = 1",
+            (*chunk, WAIT_EVENT, WAIT_ENDED),
+        ):
+            until = _wait_of(core, row["subject_id"], row)
+            if until is not None:
+                out[row["subject_id"]] = st.utc_iso(until)
+    return out
+
+
+# end Pair Task 17 x 11 merge
 
 
 def waiting_until(core: "Core", run_id: str, status: str) -> str | None:
