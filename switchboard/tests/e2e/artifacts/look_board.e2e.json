@@ -1,0 +1,290 @@
+{
+  "worlds": {
+    "child_asks": [
+      {
+        "counts": {
+          "done": 2,
+          "idle": 2,
+          "needs_you": 3,
+          "working": 3
+        },
+        "done": [
+          [
+            "Ship the receipts for two",
+            "success",
+            "Open",
+            true,
+            []
+          ],
+          [
+            "Ship the receipts for one",
+            "success",
+            "Open",
+            true,
+            []
+          ]
+        ],
+        "idle": [],
+        "idle_shown": false,
+        "needs_you": [
+          [
+            "Approve the login for one",
+            "attention",
+            "Approve",
+            false,
+            []
+          ],
+          [
+            "Approve the login for two",
+            "attention",
+            "Approve",
+            false,
+            []
+          ],
+          [
+            "Build the report for one",
+            "attention",
+            "Answer",
+            false,
+            [
+              "review"
+            ]
+          ]
+        ],
+        "step": "child asks",
+        "working": [
+          [
+            "Plan the search for two",
+            "working",
+            "Open",
+            false,
+            []
+          ],
+          [
+            "Build the report for two",
+            "working",
+            "Open",
+            false,
+            [
+              "review"
+            ]
+          ],
+          [
+            "Plan the search for one",
+            "working",
+            "Open",
+            false,
+            []
+          ]
+        ]
+      }
+    ],
+    "columns": [
+      {
+        "counts": {
+          "done": 2,
+          "idle": 2,
+          "needs_you": 2,
+          "working": 4
+        },
+        "done": [
+          [
+            "Ship the receipts for two",
+            "success",
+            "Open",
+            true,
+            []
+          ],
+          [
+            "Ship the receipts for one",
+            "success",
+            "Open",
+            true,
+            []
+          ]
+        ],
+        "idle": [
+          [
+            "Tidy the docs for two",
+            "neutral",
+            "Start",
+            false,
+            []
+          ],
+          [
+            "Tidy the docs for one",
+            "neutral",
+            "Start",
+            false,
+            []
+          ]
+        ],
+        "idle_shown": true,
+        "needs_you": [
+          [
+            "Approve the login for one",
+            "attention",
+            "Approve",
+            false,
+            []
+          ],
+          [
+            "Approve the login for two",
+            "attention",
+            "Approve",
+            false,
+            []
+          ]
+        ],
+        "step": "board",
+        "working": [
+          [
+            "Plan the search for two",
+            "working",
+            "Open",
+            false,
+            []
+          ],
+          [
+            "Build the report for two",
+            "working",
+            "Open",
+            false,
+            [
+              "review"
+            ]
+          ],
+          [
+            "Plan the search for one",
+            "working",
+            "Open",
+            false,
+            []
+          ],
+          [
+            "Build the report for one",
+            "working",
+            "Open",
+            false,
+            [
+              "review"
+            ]
+          ]
+        ]
+      }
+    ],
+    "done_window": [
+      {
+        "done": [
+          "Ship the receipts for two"
+        ],
+        "step": "after 25 hours"
+      },
+      {
+        "done": [],
+        "step": "looked at"
+      }
+    ],
+    "idle": [
+      {
+        "counts": {
+          "done": 2,
+          "idle": 2,
+          "needs_you": 2,
+          "working": 4
+        },
+        "done": [
+          [
+            "Ship the receipts for two",
+            "success",
+            "Open",
+            true,
+            []
+          ],
+          [
+            "Ship the receipts for one",
+            "success",
+            "Open",
+            true,
+            []
+          ]
+        ],
+        "idle": [],
+        "idle_shown": false,
+        "needs_you": [
+          [
+            "Approve the login for one",
+            "attention",
+            "Approve",
+            false,
+            []
+          ],
+          [
+            "Approve the login for two",
+            "attention",
+            "Approve",
+            false,
+            []
+          ]
+        ],
+        "step": "hidden",
+        "working": [
+          [
+            "Plan the search for two",
+            "working",
+            "Open",
+            false,
+            []
+          ],
+          [
+            "Build the report for two",
+            "working",
+            "Open",
+            false,
+            [
+              "review"
+            ]
+          ],
+          [
+            "Plan the search for one",
+            "working",
+            "Open",
+            false,
+            []
+          ],
+          [
+            "Build the report for one",
+            "working",
+            "Open",
+            false,
+            [
+              "review"
+            ]
+          ]
+        ]
+      }
+    ],
+    "reads": [
+      {
+        "inbox_builds": 1,
+        "same": true,
+        "step": "reads"
+      }
+    ],
+    "stop_row": [
+      {
+        "primary": [
+          "Answer",
+          "attention"
+        ],
+        "step": "question and stop row"
+      }
+    ],
+    "watched": [
+      {
+        "column": "done",
+        "step": "watched after 25 hours"
+      }
+    ]
+  }
+}

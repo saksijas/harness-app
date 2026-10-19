@@ -147,7 +147,7 @@ export function PrRow({
                 id: watch.id,
                 send: () => act.mutateAsync({ id: watch.id, verb: "stop" }),
                 afterKeepalive: () => {
-                  for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.taskList])
+                  for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.taskList, keys.boards]) // Pair Task 17
                     void client.invalidateQueries({ queryKey });
                 },
                 reset: () => {

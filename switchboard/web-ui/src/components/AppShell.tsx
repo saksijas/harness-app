@@ -9,6 +9,7 @@ import { NamedIcon, type IconName } from "./icons";
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 import { Toaster } from "sonner"; // repolish Task 15
 import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
+import { useFocusReporting } from "../lib/focus"; // Pair Task 17
 
 // repolish Task 4: four places. Detail pages keep their parent tab active.
 // P2e Task 5: Home · Tasks · Chat · Settings. A question belongs to Home
@@ -119,6 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const theme = useResolvedTheme(); // P2e Task 1
   const status = useLiveStatus();
   const banner = useBanner(status); // repolish final fix (T4)
+  useFocusReporting(); // Pair Task 17: the task page in view holds its Telegram pushes
   // repolish Task 15: the browser tab title shows the same count as the badge (R5)
   const needsYou = useOverview().data?.needs_you ?? 0;
   useEffect(() => {

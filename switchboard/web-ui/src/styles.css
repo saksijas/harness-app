@@ -3217,3 +3217,29 @@ table.worktrees .worktree-actions { display: flex; flex-wrap: wrap; gap: var(--s
 table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { margin-top: 0; }
 @media (min-width: 640px) { table.worktrees td, table.worktrees th { vertical-align: middle; } }
 /* end Pair Task 23 */
+
+/* Pair Task 17: Home as a board. A desktop shows the columns side by side
+   (Idle only after "Show idle"); a phone stacks them as sections. */
+.home-board { grid-template-columns: minmax(0, 1fr); }
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.board[data-layout="columns"] { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.board[data-layout="columns"][data-idle] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.board-column { min-width: 0; }
+.board-column > h2 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.board[data-layout="columns"] .board-column { padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2, var(--surface-1)); }
+.board-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.board-cards > li { min-width: 0; }
+.board-cards .task-card { margin: 0; }
+.board-idle-toggle { justify-self: start; }
+.board[data-layout="columns"] .board-idle-toggle { grid-column: 1 / -1; }
+/* a card's title link and its helpers' links are controls: 24px with a
+   mouse, 44px on touch (P2e Task 1) */
+.board .task-card .card-title a, .board .task-card .card-children summary, .board .task-card .card-children a { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) {
+  .board .task-card .card-title a, .board .task-card .card-children summary, .board .task-card .card-children a { min-height: var(--tap); }
+}
+.board-loose > h3 { margin: var(--s3) 0 var(--s2); }
+/* a lone link that is a control (Settings -> Integrations' accounts link) */
+.tap-link { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) { .tap-link { min-height: var(--tap); } }
+/* end Pair Task 17 */

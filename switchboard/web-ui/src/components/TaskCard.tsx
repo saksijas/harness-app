@@ -13,6 +13,9 @@ import type { Card, CardAction } from "../api/types";
 import { cardMeta, dotWord, stateWord, stepLine, waitingLine } from "../lib/cards"; // Pair Task 11: waitingLine
 import type { Tone } from "../lib/status";
 import { useConfirm } from "./ConfirmDialog";
+import { toast } from "sonner"; // Pair Task 17
+import { until } from "../lib/format"; // Pair Task 17
+import { plainError } from "../lib/plainError"; // Pair Task 17
 import { ErrorNotice } from "./Notice";
 import { isHttpsUrl } from "./PrLink";
 import { RowMenu, type MenuItem } from "./RowMenu";
@@ -58,7 +61,8 @@ export function TaskCard({
   const navigate = useNavigate();
   const { confirm, dialog } = useConfirm();
   const refresh = () => {
-    for (const key of [keys.card(card.task_id), keys.home, keys.taskList, keys.inbox])
+    // Pair Task 17: keys.boards
+    for (const key of [keys.card(card.task_id), keys.home, keys.taskList, keys.inbox, keys.boards])
       void client.invalidateQueries({ queryKey: key });
   };
   const act = useMutation({
@@ -79,6 +83,25 @@ export function TaskCard({
       return undefined;
     },
     onSettled: refresh,
+    // Pair Task 17: a snooze or clear from the board's ⋯ says so, with Undo
+    // (the Inbox's restore), as the Inbox's rows did
+    onSuccess: (out, a) => {
+      const key = a.item_key;
+      if (!key || (a.action !== "snooze" && a.action !== "clear")) return;
+      // a failed Undo says so (the item stays snoozed or cleared)
+      const undo = () =>
+        void unwrap(api.POST("/api/inbox/items/{key}/restore", { params: { path: { key } } }))
+          .catch((error: unknown) => {
+            toast.error(`Could not undo: ${plainError(error)}`);
+          })
+          .finally(refresh);
+      const text =
+        a.action === "snooze" && out && typeof out === "object" && "until" in out
+          ? `Snoozed until ${until(new Date(String(out.until)))}`
+          : "Cleared";
+      toast(text, { action: { label: "Undo", onClick: undo } });
+    },
+    // end Pair Task 17
   });
 
   const run = (a: CardAction) => {

@@ -72,8 +72,9 @@ export class FakeEventSource {
     this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(event) }));
   }
 
-  dispatch(type: string): void {
-    for (const listener of this.listeners.get(type) ?? []) listener(new MessageEvent(type));
+  dispatch(type: string, data?: string): void {
+    // Pair Task 17: `data` (the hello frame's stream id)
+    for (const listener of this.listeners.get(type) ?? []) listener(new MessageEvent(type, { data }));
   }
 
   fail(closed: boolean): void {
@@ -135,6 +136,8 @@ import type { Overview } from "../api/types";
 import type { InboxItem } from "../api/types"; // repolish Task 15
 import { home as homeFixture } from "./fixtures"; // P2e Task 5
 import type { Home, TaskRowData } from "../api/types"; // P2e Task 5
+import { board as boardFixture } from "./fixtures"; // Pair Task 17
+import type { Card } from "../api/types"; // Pair Task 17
 
 /** Stub `window.matchMedia`: every query answers `matches`. */
 export function mockMatchMedia(matches: boolean): void {
@@ -158,6 +161,7 @@ export function renderApp(
     routes = {},
     home = {}, // P2e Task 5
     taskRows = [], // P2e Task 5
+    boardCards = [], // Pair Task 17
   }: {
     route?: string;
     overview?: Partial<Overview>;
@@ -166,6 +170,8 @@ export function renderApp(
     /** P2e Task 5: GET /api/home; its inbox lists come from `inboxItems`. */
     home?: Partial<Home>;
     taskRows?: TaskRowData[];
+    /** Pair Task 17: GET /api/board's cards (Idle listed when ?idle=true). */
+    boardCards?: Card[];
   } = {},
 ) {
   const items = () => (typeof inboxItems === "function" ? inboxItems() : inboxItems);
@@ -179,6 +185,9 @@ export function renderApp(
     "GET /api/task-list": () =>
       json({ rows: taskRows, done_count: taskRows.filter((r) => r.section === "done").length }),
     // end P2e Task 5
+    // Pair Task 17
+    "GET /api/board": (_body, url) => json(boardFixture(boardCards, url.searchParams.get("idle") === "true")),
+    // end Pair Task 17
     ...routes,
   });
   // end repolish Task 15

@@ -558,6 +558,103 @@
         "title": "ApprovalsOut",
         "type": "object"
       },
+      "BoardColumnsOut": {
+        "properties": {
+          "done": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Done",
+            "type": "array"
+          },
+          "idle": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Idle",
+            "type": "array"
+          },
+          "needs_you": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Needs You",
+            "type": "array"
+          },
+          "working": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Working",
+            "type": "array"
+          }
+        },
+        "required": [
+          "needs_you",
+          "working",
+          "done",
+          "idle"
+        ],
+        "title": "BoardColumnsOut",
+        "type": "object"
+      },
+      "BoardCountsOut": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "idle": {
+            "title": "Idle",
+            "type": "integer"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "working": {
+            "title": "Working",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you",
+          "working",
+          "done",
+          "idle"
+        ],
+        "title": "BoardCountsOut",
+        "type": "object"
+      },
+      "BoardOut": {
+        "properties": {
+          "capacity": {
+            "items": {
+              "$ref": "#/components/schemas/AccountCapacityOut"
+            },
+            "title": "Capacity",
+            "type": "array"
+          },
+          "columns": {
+            "$ref": "#/components/schemas/BoardColumnsOut"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/BoardCountsOut"
+          },
+          "idle_shown": {
+            "title": "Idle Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "counts",
+          "idle_shown",
+          "capacity"
+        ],
+        "title": "BoardOut",
+        "type": "object"
+      },
       "BucketIn": {
         "properties": {
           "etag": {
@@ -10994,6 +11091,62 @@
           }
         },
         "summary": "Always"
+      }
+    },
+    "/api/board": {
+      "get": {
+        "operationId": "get_board_api_board_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "idle",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Idle",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Board"
       }
     },
     "/api/chat": {

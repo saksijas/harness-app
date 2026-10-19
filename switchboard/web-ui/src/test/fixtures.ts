@@ -624,3 +624,30 @@ export function githubIssueLink(overrides: Partial<GitHubIssueLink> = {}): GitHu
   };
 }
 // end P2b Task 10
+
+// Pair Task 17: Home's board (GET /api/board) and its cards
+import type { Board, Card } from "../api/types";
+
+export function boardCard(over: Partial<Card> = {}): Card {
+  const id = over.task_id ?? "t_1";
+  return {
+    task_id: id, title: "Add login", state: "working", dot: "working", preview: "", preview_kind: "none",
+    repo: "app", branch: `sb/${id}`, age_seconds: 240,
+    primary: { label: "Open", action: "open", href: `/tasks/${id}`, question_id: null, item_key: null },
+    menu: [{ label: "Open task", action: "open_task", href: `/tasks/${id}`, question_id: null, item_key: null }],
+    step: null, children: [], unread: false, settled_at: null,
+    ...over,
+  };
+}
+
+/** A board; `idle` cards are listed only when `idleShown`, counted always. */
+export function board(cards: Card[] = [], idleShown = false, capacity: Board["capacity"] = []): Board {
+  const of = (s: Card["state"]) => cards.filter((c) => c.state === s);
+  return {
+    columns: { needs_you: of("needs_you"), working: of("working"), done: of("done"), idle: idleShown ? of("idle") : [] },
+    counts: { needs_you: of("needs_you").length, working: of("working").length, done: of("done").length, idle: of("idle").length },
+    idle_shown: idleShown,
+    capacity,
+  };
+}
+// end Pair Task 17

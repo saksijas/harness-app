@@ -902,6 +902,11 @@ def api_router(
 
     router.include_router(cards_router(core, lambda: manager.config))
     # end Pair Task 16
+    # Pair Task 17: Home as a board (GET /api/board).
+    from switchboard.web.board_api import board_router
+
+    router.include_router(board_router(core, lambda: manager.config))
+    # end Pair Task 17
     # Pair Task 23: the Worktrees page (GET /api/worktrees, POST .../cleanup).
     from switchboard.web.worktrees_api import worktrees_router
 
