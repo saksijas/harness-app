@@ -203,7 +203,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # M4b Task 13, a deliberate change: + create/rerun_stack_review.
     # yolo mode, a deliberate change: + propose_grant.
     # P2b Task 8, a deliberate change: + deliver_github_issue.
-    assert len(options.allowed_tools) == 19  # M4 Task 16: + 3 delivery tools
+    # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
+    assert len(options.allowed_tools) == 21  # M4 Task 16: + 3 delivery tools
     assert all(t.startswith("mcp__switchboard__") for t in options.allowed_tools)
     assert not {"Read", "Glob", "Grep"} & set(options.allowed_tools)
     assert list(options.mcp_servers) == ["switchboard"]

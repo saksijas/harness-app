@@ -416,6 +416,8 @@ It lives at Settings → Improve (not a main tab). It shows the new ideas in pla
 
 So text from one agent can never steer the orchestrator into acting on another run, or reach your conversation unmarked. A test probe that tries exactly this attack now finds nothing.
 
+**Repos and GitHub from the chat.** The orchestrator has no shell and no GitHub access of its own, so Core does that work through three closed tools. `sync_repo` fetches a registered repo's default branch from GitHub over Switchboard's own git path and fast-forwards the clone. It never merges, resets or forces, and refuses a diverged branch, a dirty clone or an unknown repo. `github_read` reads one PR or issue of a registered repo (`owner/repo#N`, `alias#N` or a github.com link) through the allowlisted, read-only `gh` reads, with all GitHub text fenced and capped. `watch_pr` hands a PR to the PR watcher. `sync_repo` and `watch_pr` act only on your own message. A push or code change is never a command: the chat creates a task or a delivery, and Core publishes it.
+
 ---
 
 ## 5a. Helpers

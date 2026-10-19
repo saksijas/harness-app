@@ -80,6 +80,8 @@ _ALLOWED = (
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json {PR_VIEW_FIELDS}$"),
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json files$"),
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json mergeCommit$"),  # P2 Task 9
+    # Orchestrator repo tools: github_read's PR title (fenced as untrusted)
+    re.compile(rf"^pr view [0-9]+ --repo {_S} --json title$"),
     re.compile(rf"^pr checks [0-9]+ --repo {_S} --json {CHECK_FIELDS}( --required)?$"),
     re.compile(
         rf"^api --paginate repos/{_S}/(issues|pulls)/[0-9]+/(comments|reviews) --jq JQ$"
@@ -504,6 +506,25 @@ async def pr_merge_sha(
 
 
 # end P2 Task 9
+
+
+# Orchestrator repo tools
+async def pr_title(
+    auth: GitHubAuth, slug: str, number: int, *, runner: Runner = run_cmd
+) -> str:
+    """The PR's title (anyone's text: callers fence it)."""
+    res = await _gh(
+        auth,
+        ["pr", "view", str(_num(number)), "--repo", _slug(slug), "--json", "title"],
+        runner,
+    )
+    obj = _json(res.out)
+    if not isinstance(obj, dict):
+        raise ReadError("junk", "reply is not an object")
+    return _str(obj, "title")
+
+
+# end Orchestrator repo tools
 
 
 async def compare(

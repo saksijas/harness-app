@@ -445,7 +445,8 @@ def test_tool_list_policy_and_prompt_agree():
     # yolo mode, a deliberate change: propose_grant follows them.
     # P2 Task 5, a deliberate change: + watch_pr, pr_watch_status.
     # P2b Task 8, a deliberate change: + deliver_github_issue.
-    assert names[-6:-4] == ("create_stack_review", "rerun_stack_review")
+    # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
+    assert names[-8:-6] == ("create_stack_review", "rerun_stack_review")
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):
         assert orchestrator_allows(f"{MCP_PREFIX}{name}", {}, [])

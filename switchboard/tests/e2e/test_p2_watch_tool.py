@@ -5,7 +5,8 @@ Ways it can fail, written before the code:
 2. a bad URL (wrong host, an issue URL, free text) crashes the tool or
    starts a watch instead of returning a tool error;
 3. the status of an unwatched PR reads as a state instead of `not_watched`;
-4. the two tools are not in the orchestrator's closed, classified tool list.
+4. the two tools are not in the orchestrator's closed, classified tool list
+   (Orchestrator repo tools: watch_pr is a user-wake tool since then).
 """
 
 from switchboard.orchestrator import policy
@@ -21,11 +22,17 @@ def test_orchestrator_watch_pr_tool(tmp_path, monkeypatch):
     try:
         brain = w.brain
 
+        # Orchestrator repo tools, a deliberate change: watch_pr starts Core's
+        # polling, so it runs only in a user-message wake; the status stays
+        # ungated.
         def call(name, args):
-            return w.call(brain.call, name, args)
+            return w.call(brain.call_in_wake, "user_message", name, args)
 
-        assert {"watch_pr", "pr_watch_status"} <= set(policy.UNGATED_TOOLS)
-        w.record("0 both tools are ungated", tools=["watch_pr", "pr_watch_status"])
+        assert "watch_pr" in policy.USER_WAKE_TOOLS
+        assert "pr_watch_status" in policy.UNGATED_TOOLS
+        w.record("0 watch_pr is a user-wake tool, pr_watch_status ungated",
+                 tools=["watch_pr", "pr_watch_status"])  # fmt: skip
+        # end Orchestrator repo tools
 
         out = call("pr_watch_status", {"url": URL})
         w.record("1 unwatched", result=out["content"][0]["text"])

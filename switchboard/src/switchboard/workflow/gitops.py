@@ -269,6 +269,7 @@ class TargetMismatch(WorktreeError):
 
 
 TARGET_REF_PREFIX = "refs/switchboard/target/"
+SYNC_REF_PREFIX = "refs/switchboard/sync/"  # Orchestrator repo tools
 
 
 def _refuse_symref(repo: RepoConfig, ref: str) -> None:
@@ -285,7 +286,14 @@ def _refuse_symref(repo: RepoConfig, ref: str) -> None:
 
 
 def fetch_target(
-    auth: GitHubAuth, repo: RepoConfig, slug: str, base_ref: str
+    auth: GitHubAuth,
+    repo: RepoConfig,
+    slug: str,
+    base_ref: str,
+    # Orchestrator repo tools: sync_repo fetches into its own ref
+    # (SYNC_REF_PREFIX), so a delivery's target ref never moves under it.
+    ref_prefix: str = TARGET_REF_PREFIX,
+    # end Orchestrator repo tools
 ) -> Fetched:
     """Plan review C1: the target SHA is what the remote says (ls-remote, read
     from git's stdout by the daemon), never a ref a worker can write. That exact
@@ -296,7 +304,7 @@ def fetch_target(
     refused as a symbolic ref before and after the fetch."""
     base = _branch(base_ref)
     url = remote_url(slug)
-    ref = f"{TARGET_REF_PREFIX}{base}"
+    ref = f"{ref_prefix}{base}"
     _refuse_symref(repo, ref)
     listed = _remote(auth, repo, ["ls-remote", url, f"refs/heads/{base}"])
     shas = [

@@ -1,6 +1,6 @@
 [
   {
-    "step": "0 both tools are ungated",
+    "step": "0 watch_pr is a user-wake tool, pr_watch_status ungated",
     "tools": [
       "watch_pr",
       "pr_watch_status"
