@@ -76,6 +76,17 @@
         "step": "2 tabs"
       }
     ],
+    "long_repo": [
+      {
+        "newest": 205,
+        "oldest_shown": 6,
+        "problems": [
+          "GitHub: octo/app has more open items than are shown"
+        ],
+        "shown": 200,
+        "step": "1 newest kept"
+      }
+    ],
     "one_down": [
       {
         "problems": [

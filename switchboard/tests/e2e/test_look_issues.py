@@ -316,3 +316,32 @@ def test_one_source_down_keeps_the_other(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "one_down")
+
+
+def test_a_long_repo_shows_the_newest(tmp_path, monkeypatch):
+    """More than 200 open items: the page keeps the newest 200 (the intake's
+    own oldest-first cut is not used here), says some are not shown, and Start
+    works on a recent item."""
+    w = start(tmp_path, monkeypatch)
+    try:
+        issues = {}
+        for n in range(1, 206):
+            row = w._issue_row(SLUG, n)
+            at = f"2026-10-19T09:{n // 60:02d}:{n % 60:02d}Z"
+            row["issue"].update(title=f"Item {n}", updated_at=at)
+            issues[f"{SLUG}#{n}"] = row
+        w.set_gh(issues=issues)
+        out = w.get()
+        refs = {r["ref"] for r in out["rows"] if r["source"] == "github"}
+        assert len(refs) == 200
+        assert f"github:{SLUG}#205" in refs and f"github:{SLUG}#6" in refs
+        assert f"github:{SLUG}#5" not in refs and f"github:{SLUG}#1" not in refs
+        assert any("more open items" in p for p in out["problems"])
+        w.start_work(f"github:{SLUG}#205")
+        w.wait_messages(1)
+        assert w.operator_messages() == [f"Start work on github:{SLUG}#205."]
+        w.record("1 newest kept", shown=200, newest=205, oldest_shown=6,
+                 problems=out["problems"])  # fmt: skip
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "long_repo")
