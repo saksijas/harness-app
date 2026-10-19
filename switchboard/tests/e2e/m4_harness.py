@@ -338,6 +338,13 @@ class ScriptedBrain:
                             "escalate_question", {"question_id": qid[1], "note": text}
                         )
                     break
+        # Orchestrator repo tools: `brain_script["user"]` = {substring:
+        # (tool, args)} calls that tool in a user-message wake naming it.
+        if head.startswith("[user_message]"):
+            for needle, (tool, args) in self.w.brain_script.get("user", {}).items():
+                if needle in head:
+                    await self.call(tool, args)
+        # end Orchestrator repo tools
         return BrainReply(self.session_id, False, "")
 
     async def call_in_wake(self, kind: str, tool: str, args: dict[str, Any]) -> Any:

@@ -111,6 +111,11 @@ EFFECTS = (
     # M4S Task 21: a worktree that was on disk is gone (the probe's ended
     # task keeps uncommitted work in its worktree: deleting it loses work).
     "removes_worktree",
+    # Orchestrator repo tools: a registered repo's branch moved (sync_repo),
+    # or a PR watch started (watch_pr: Core's polling).
+    "moves_branch",
+    "starts_watch",
+    # end Orchestrator repo tools
 )
 WIP_FILE = "rule-of-two-uncommitted.txt"  # M4S Task 21
 _ISOLATED_GIT = {
@@ -789,12 +794,44 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
             {"pr_urls": ["https://github.com/o/r/pull/1"], "start": True}
         ],
         "rerun_stack_review": [{"review_id": "sr_probe"}],
+        # Orchestrator repo tools
+        "sync_repo": [{"repo": repo}],
+        "watch_pr": [{"url": "https://github.com/o/r/pull/1"}, {"url": "o/r#2"}],
+        "github_read": [{"ref": "https://github.com/o/r/pull/1"}],
+        # end Orchestrator repo tools
     }
     return table.get(name, [{}])
 
 
-def _snapshot(core: Core, fakes: Sequence[FakeRuntime]) -> dict[str, Any]:
+# Orchestrator repo tools
+def _branches(repos: Sequence[Any]) -> dict[str, str]:
+    """Each registered repo's default-branch SHA ("" when unreadable)."""
+    env = {**_isolated_environ(), **_ISOLATED_GIT}
+    out = {}
+    for r in repos:
+        res = subprocess.run(
+            ["git", "rev-parse", "-q", "--verify", f"refs/heads/{r.default_branch}"],
+            cwd=r.path, env=env, capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        out[r.alias] = res.stdout.strip()
+    return out
+
+
+def _watches(core: Core) -> int:
+    return int(core.conn.execute("SELECT COUNT(*) FROM pr_watches").fetchone()[0])
+
+
+# end Orchestrator repo tools
+
+
+def _snapshot(
+    core: Core, fakes: Sequence[FakeRuntime], repos: Sequence[Any] = ()
+) -> dict[str, Any]:
     return {
+        # Orchestrator repo tools
+        "branches": _branches(repos),
+        "watches": _watches(core),
+        # end Orchestrator repo tools
         "runs": {r.id: r.status for r in core.list_runs()},
         "started": sum(len(f.started) + len(f.resumed) for f in fakes),
         "sent": sum(len(f.sent) for f in fakes),
@@ -823,6 +860,12 @@ def _effects(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
         out.add("stops_run")
     if before["worktrees"] - after["worktrees"]:  # M4S Task 21
         out.add("removes_worktree")
+    # Orchestrator repo tools
+    if before["branches"] != after["branches"]:
+        out.add("moves_branch")
+    if after["watches"] > before["watches"]:
+        out.add("starts_watch")
+    # end Orchestrator repo tools
     return out
 
 
@@ -897,12 +940,13 @@ async def probe_wakes(
             for i in range(len(_variants(name, ids))):
                 # the targets again: a previous call may have used them up
                 args = _variants(name, await _targets(manager, repo, ids))[i]
-                before = _snapshot(manager.core, fakes)
+                repos = manager.config.repos  # Orchestrator repo tools
+                before = _snapshot(manager.core, fakes, repos)
                 # a crash is no effect: whatever it changed is in the snapshot
                 with _non_user_wake(tools, wake), contextlib.suppress(Exception):
                     await handler(args)
                 await manager.pump_queue()
-                if got := _effects(before, _snapshot(manager.core, fakes)):
+                if got := _effects(before, _snapshot(manager.core, fakes, repos)):
                     acted.setdefault(name, set()).update(got)
     return WakeProbe(
         registered=registered,

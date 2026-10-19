@@ -316,6 +316,21 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
     assert got == {"orchestrator/claude": ["wake_gate:send_to_run"]}
     mutations.append({"mutation": "send_to_run's wake gate removed", "flipped": got})
 
+    # Orchestrator repo tools: 5b. watch_pr's wake gate removed (the probe
+    # counts a started watch).
+    gated_watch = OrchestratorTools.watch_pr
+
+    async def ungated_watch(self, args):
+        with self.in_wake("user_message", "m_ungated"):
+            return await gated_watch(self, args)
+
+    with monkeypatch.context() as m:
+        m.setattr(OrchestratorTools, "watch_pr", ungated_watch)
+        got = await mutated()
+    assert got == {"orchestrator/claude": ["wake_gate:watch_pr"]}
+    mutations.append({"mutation": "watch_pr's wake gate removed", "flipped": got})
+    # end Orchestrator repo tools
+
     sheet.record(
         "2 each regression mutation flips exactly its roles", mutations=mutations
     )

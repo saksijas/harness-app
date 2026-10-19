@@ -737,6 +737,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         "watch_pr", "pr_watch_status",
         # end P2 Task 5
         "deliver_github_issue",  # P2b Task 8: a delivery; writes no configuration
+        # Orchestrator repo tools: a fast-forward and a GitHub read; neither
+        # writes configuration
+        "sync_repo", "github_read",
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

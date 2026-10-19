@@ -60,6 +60,8 @@ TOOL_NAMES = [
     "watch_pr", "pr_watch_status",
     # P2b Task 8, a deliberate change: a GitHub issue as a delivery.
     "deliver_github_issue",
+    # Orchestrator repo tools, a deliberate change: Core syncs and reads.
+    "sync_repo", "github_read",
 ]  # fmt: skip
 
 
@@ -494,7 +496,9 @@ async def test_unknown_repo_tells_the_orchestrator_to_ask_and_never_registers(en
     assert "switchboard repo add owner/name" in text
     assert manager.config.repos == before
     assert env.core.list_tasks() == []
-    assert not [n for n in TOOL_NAMES if "repo" in n]
+    # Orchestrator repo tools, a deliberate change: sync_repo fast-forwards a
+    # registered repo and registers nothing.
+    assert [n for n in TOOL_NAMES if "repo" in n] == ["sync_repo"]
     assert not hasattr(tools, "add_repo") and not hasattr(tools, "register_repo")
 
 

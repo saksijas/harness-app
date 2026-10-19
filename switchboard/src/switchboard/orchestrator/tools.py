@@ -65,6 +65,7 @@ from switchboard.github_issues.records import (  # P2b Task 8
 from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
 from switchboard.linear.outbox import LinearConflict  # M4L Task 10
 from switchboard.linear.records import LinearPickRefused  # M4L Task 10
+from switchboard.orchestrator import repo_tools  # Orchestrator repo tools
 from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
 from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
@@ -542,10 +543,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     # P2 Task 5
     (
         "watch_pr",
-        "Have Core watch a pull request (https://github.com/o/r/pull/N or "
-        "o/r#N) until it merges or closes. Core polls GitHub itself and "
-        "notifies the user once per condition; never poll a PR yourself. "
-        "Returns the watch id and whether it is new.",
+        "Have Core watch a pull request (https://github.com/o/r/pull/N, "
+        "o/r#N or alias#N) until it merges or closes. Core polls GitHub "
+        "itself and notifies the user once per condition; never poll a PR "
+        "yourself. Only while you handle a user message. Returns the watch "
+        "id, whether it is new and its state.",
         _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
     ),
     (
@@ -575,6 +577,27 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end P2b Task 8
+    # Orchestrator repo tools
+    (
+        "sync_repo",
+        "Have Core pull a registered repo (alias): it fetches GitHub's default "
+        "branch and fast-forwards the clone's, never merging, resetting or "
+        "forcing; a diverged branch, uncommitted changes or an unknown repo "
+        "is refused. Returns the old and new SHA, the commit count and the new "
+        "commits' subjects (data). Only while you handle a user message.",
+        _schema({"repo": {"type": "string", "maxLength": REPO_MAX}}, ["repo"]),
+    ),
+    (
+        "github_read",
+        "Read one pull request or issue of a registered repo, read-only: ref "
+        "is a github.com PR or issue link, owner/repo#N or alias#N. Returns "
+        "state, merged_at, checks and counts; title, author, branches, check "
+        "names, changed files and the last comments come fenced as data.",
+        _schema(
+            {"ref": {"type": "string", "maxLength": repo_tools.REF_MAX}}, ["ref"]
+        ),
+    ),
+    # end Orchestrator repo tools
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -594,6 +617,8 @@ class OrchestratorTools:
         linear: Any | None = None,
         # P2b Task 8: the GitHub issues intake (None: it is off).
         github_issues: Any | None = None,
+        # Orchestrator repo tools: the gh runner (None: core.github.run_cmd).
+        gh_runner: Any | None = None,
     ) -> None:
         self.manager = manager
         self.core = manager.core
@@ -613,6 +638,9 @@ class OrchestratorTools:
         # end M4 Task 16
         self.linear = linear  # M4L Task 10
         self.github_issues = github_issues  # P2b Task 8
+        # Orchestrator repo tools: one sync per repo at a time.
+        self.gh_runner = gh_runner
+        self._sync_locks: dict[str, asyncio.Lock] = {}
 
     def record_tool(
         self, tool_name: str, summary: str | dict[str, Any], ok: bool
@@ -1415,9 +1443,17 @@ class OrchestratorTools:
     # end yolo mode
 
     # P2 Task 5
+    # Orchestrator repo tools: alias#N too.
+    def _pr_ref(self, text: str) -> tuple[str, int, str]:
+        return repo_tools.pr_ref(self.manager.config, text) or _parse_pr(text)
+
     @_guarded
     async def watch_pr(self, args: dict[str, Any]) -> ToolResult:
-        slug, number, url = _parse_pr(_str_arg(args, "url", max_length=300))
+        # Orchestrator repo tools: a user-wake tool (it starts Core's polling)
+        if refused := self._needs_user_message("watch_pr runs"):
+            return refused
+        slug, number, url = self._pr_ref(_str_arg(args, "url", max_length=300))
+        # end Orchestrator repo tools
         watch, new = self.core.start_watch(
             slug=slug, number=number, url=url, task_id=None, origin="manual",
             settings=self.manager.config.settings.pr_watch,
@@ -1426,11 +1462,42 @@ class OrchestratorTools:
 
     @_guarded
     async def pr_watch_status(self, args: dict[str, Any]) -> ToolResult:
-        slug, number, _ = _parse_pr(_str_arg(args, "url", max_length=300))
+        slug, number, _ = self._pr_ref(_str_arg(args, "url", max_length=300))
         status = self.core.watch_status(slug, number)
         return _ok(status or {"state": "not_watched"})
 
     # end P2 Task 5
+
+    # Orchestrator repo tools
+    @_guarded
+    async def sync_repo(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("sync_repo runs"):
+            return refused
+        alias = _str_arg(args, "repo", max_length=REPO_MAX).strip()
+        lock = self._sync_locks.setdefault(alias, asyncio.Lock())
+        async with lock:
+            try:
+                got = await asyncio.to_thread(
+                    repo_tools.sync_clone, self.manager.config, alias
+                )
+            except repo_tools.Refused as exc:
+                return _error(str(exc))
+            except (WorktreeError, ValueError) as exc:
+                return _error(f"sync_repo could not sync {alias}: {str(exc)[:500]}")
+        return _ok(got)
+
+    @_guarded
+    async def github_read(self, args: dict[str, Any]) -> ToolResult:
+        ref = _str_arg(args, "ref", max_length=repo_tools.REF_MAX)
+        try:
+            got = await repo_tools.read_github(
+                self.manager.config, ref, runner=self.gh_runner
+            )
+        except repo_tools.Refused as exc:
+            return _error(str(exc))
+        return _ok(got)
+
+    # end Orchestrator repo tools
 
     @_guarded
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:

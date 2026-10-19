@@ -403,6 +403,7 @@ def build(
                 wake=wake,
                 linear=linear,  # M4L Task 10
                 github_issues=github_issues,  # P2b Task 8
+                gh_runner=gh_runner,  # Orchestrator repo tools
             )
         )
         # orchestrator failover: each wake runs on the configured account

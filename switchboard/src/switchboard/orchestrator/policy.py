@@ -43,6 +43,11 @@ TOOL_NAMES = (
     # P2b Task 8: a GitHub issue as a delivery (M4's wake rules apply).
     "deliver_github_issue",
     # end P2b Task 8
+    # Orchestrator repo tools: Core syncs a clone and reads GitHub for the
+    # chat (no shell, no gh of its own); pushes stay tasks.
+    "sync_repo",
+    "github_read",
+    # end Orchestrator repo tools
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -66,6 +71,11 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # yolo mode: only when the operator asks (a worker's text must not
         # get a grant proposed; the operator's tap is the second wall).
         "propose_grant",
+        # Orchestrator repo tools: they change the clone's branch or start
+        # Core's polling, so only when the operator asks.
+        "sync_repo",
+        "watch_pr",
+        # end Orchestrator repo tools
     }
 )
 # The rest, with the reason each is safe from any wake.
@@ -87,11 +97,15 @@ UNGATED_TOOLS: dict[str, str] = {
     "escalate_question": "escalation: hands a routine question to the user, "
     "from that question's own session or a user wake",
     # end M4S final fix C
-    # P2 Task 5
-    "watch_pr": "starts Core's own read-only watch of a PR; it posts nothing "
-    "to GitHub and starts, steers or stops no run",
+    # P2 Task 5 (watch_pr moved to USER_WAKE_TOOLS: Orchestrator repo tools)
     "pr_watch_status": "read-only: the stored state of one PR watch",
     # end P2 Task 5
+    # Orchestrator repo tools
+    "github_read": "read-only: Core reads one PR or issue of a registered "
+    "repo through its allowlisted gh reads; it writes nothing to GitHub, "
+    "starts, steers or stops no run, and its fenced result goes to the "
+    "operator's session",
+    # end Orchestrator repo tools
 }
 # end M4S Task 2
 
