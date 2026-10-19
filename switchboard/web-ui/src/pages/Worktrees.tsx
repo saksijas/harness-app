@@ -123,7 +123,7 @@ export function Worktrees() {
                       Open task
                     </Link>
                   )}
-                  {row.can_clean && (
+                  {row.can_clean && row.kind !== "workspace" && (
                     <button type="button" className="danger" disabled={clean.isPending} onClick={() => void cleanUp(row)}>
                       Clean up
                     </button>

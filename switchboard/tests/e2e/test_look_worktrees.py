@@ -20,6 +20,7 @@ Ways it could fail, written down before the code:
 import subprocess
 from pathlib import Path
 
+from switchboard.core import worktrees
 from switchboard.web import worktrees_api
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4r_harness import M4RWorld
@@ -229,6 +230,9 @@ def test_disk_walk_never_follows_symlinks(tmp_path, monkeypatch):
         assert worktrees_api.disk_bytes(big, cap=3) is None  # past the cap
         assert worktrees_api.disk_bytes(big) == 10
         assert worktrees_api.disk_bytes(tmp_path / "missing") is None
+        link = tmp_path / "link"
+        link.symlink_to(big)  # a top-level link is not walked
+        assert worktrees_api.disk_bytes(link) is None
         w.record("walked", bounded=True)
         write_world_artifact(w, ARTIFACT, "walked")
     finally:
@@ -264,3 +268,110 @@ def _add_workspace(w: M4RWorld, tid: str, path: str) -> None:
 
     with w.core.tx():
         transitions.add_workspace_tx(w.core, task_id=tid, kind="candidate", path=path)
+
+
+def _boom(*args, **kwargs):
+    raise RuntimeError("git worktree remove failed")
+
+
+def _set(w: M4RWorld, tid: str, **cols: str) -> None:
+    def go() -> None:
+        with w.core.tx():
+            for col, val in cols.items():
+                w.core.conn.execute(
+                    f"UPDATE tasks SET {col} = ? WHERE id = ?", (val, tid)
+                )
+
+    w.call(go)
+
+
+def test_a_delivery_task_is_never_cleanable(tmp_path, monkeypatch):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        both = idle_task(w)  # a delivery whose worktree is also a live workspace
+        plain = idle_task(w)  # a delivery with only its build worktree
+        _set(w, both, workflow="deliver")
+        _set(w, plain, workflow="deliver")
+        path = str(worktree(w, both))
+        w.call(lambda: _add_workspace(w, both, path))
+        got = row(w, both)
+        assert got["kind"] == "workspace" and got["can_clean"] is False
+        assert len([r for r in rows(w) if r["task_id"] == both]) == 1
+        got = row(w, plain)
+        assert got["kind"] == "task" and got["can_clean"] is False
+        for tid in (both, plain):
+            out = call(
+                w, "POST", "/api/worktrees/cleanup", {"task_id": tid}, status=409
+            )
+            assert "delivery" in str(out)
+            assert worktree(w, tid).is_dir()
+            assert w.api("GET", f"/api/tasks/{tid}").json()["status"] == "active"
+        w.record("delivery", kinds=sorted(r["kind"] for r in rows(w)))
+        write_world_artifact(w, ARTIFACT, "delivery")
+    finally:
+        w.stop()
+
+
+def test_a_leftover_with_a_live_run_has_no_button(tmp_path, monkeypatch):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        tid = running_task(w)
+        _set(w, tid, status="cancelled")
+        got = row(w, tid)
+        assert got["kind"] == "leftover" and got["live_run"] is True
+        assert got["can_clean"] is False
+        call(w, "POST", "/api/worktrees/cleanup", {"task_id": tid}, status=409)
+        w.record("live_leftover", can_clean=False)
+        write_world_artifact(w, ARTIFACT, "live_leftover")
+    finally:
+        w.stop()
+
+
+def test_a_failed_removal_says_what_happens_next(tmp_path, monkeypatch):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        idle = idle_task(w)
+        left = leftover_task(w)
+        monkeypatch.setattr(worktrees, "release_worktree", _boom)
+        # an open task: closed, its worktree still there, now a leftover
+        out = call(w, "POST", "/api/worktrees/cleanup", {"task_id": idle}, status=502)
+        text = str(out)
+        assert "still on disk" in text and "leftover" in text and "10 minutes" in text
+        assert w.api("GET", f"/api/tasks/{idle}").json()["status"] == "cancelled"
+        assert row(w, idle)["kind"] == "leftover"
+        # a leftover whose sweep fails
+        out = call(w, "POST", "/api/worktrees/cleanup", {"task_id": left}, status=502)
+        assert "10 minutes" in str(out) and worktree(w, left).is_dir()
+        # the retry works once git does
+        monkeypatch.undo()
+        call(w, "POST", "/api/worktrees/cleanup", {"task_id": idle})
+        assert not worktree(w, idle).exists()
+        w.record("retried", ok=True)
+        write_world_artifact(w, ARTIFACT, "retry")
+    finally:
+        w.stop()
+
+
+def test_an_unregistered_repo_names_the_path(tmp_path, monkeypatch):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        idle = idle_task(w)
+        left = leftover_task(w)
+        _set(w, idle, repo="ghost")
+        _set(w, left, repo="ghost")
+        for tid in (idle, left):
+            out = call(
+                w, "POST", "/api/worktrees/cleanup", {"task_id": tid}, status=502
+            )
+            assert "no sweep will remove" in str(out)
+            assert str(worktree(w, tid)) in str(out)
+            assert worktree(w, tid).is_dir()
+        assert w.api("GET", f"/api/tasks/{idle}").json()["status"] == "active"
+        w.record("unregistered", refused=True)
+        write_world_artifact(w, ARTIFACT, "unregistered")
+    finally:
+        w.stop()

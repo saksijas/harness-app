@@ -121,4 +121,10 @@ describe("Worktrees (Pair Task 23)", () => {
     open([]);
     expect(await screen.findByRole("heading", { name: "No worktrees" })).toBeInTheDocument();
   });
+
+  it("never offers Clean up on a delivery's workspace, whatever the server says", async () => {
+    open([row({ kind: "workspace", can_clean: true, task_title: "A delivery" })]);
+    const delivery = (await screen.findByText("A delivery")).closest("tr") as HTMLElement;
+    expect(within(delivery).queryByRole("button", { name: "Clean up" })).toBeNull();
+  });
 });

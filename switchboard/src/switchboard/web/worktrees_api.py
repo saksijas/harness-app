@@ -61,6 +61,8 @@ def disk_bytes(path: Path, *, cap: int = DISK_WALK_CAP) -> int | None:
     that never follows a symlink (a link counts as nothing and is not entered)
     and gives up past `cap` entries (None). None too when `path` cannot be
     read. Blocking: call it with asyncio.to_thread."""
+    if os.path.islink(path):  # a top-level link would walk what it points at
+        return None
     total = 0
     seen = 0
     stack = [str(path)]
@@ -195,6 +197,10 @@ def worktrees_router(
         ).fetchall()
         tasks = [Task.from_row(r) for r in task_rows]
         own = {t.worktree for t in tasks}
+        all_spaces = core.conn.execute(
+            "SELECT path FROM workspaces WHERE released_at IS NULL"
+        ).fetchall()
+        space_paths = {r["path"] for r in all_spaces}
         spaces = [
             ws
             for ws in core.conn.execute(
@@ -229,7 +235,13 @@ def worktrees_router(
 
         out: list[WorktreeRowOut] = []
 
-        def add(task: Task, path: str, kind: str, age: int | None = None) -> None:
+        def add(
+            task: Task,
+            path: str,
+            kind: str,
+            age: int | None = None,
+            delivery: bool = False,
+        ) -> None:
             exists, disk, dirty = found[path]
             if not exists:
                 return
@@ -259,12 +271,23 @@ def worktrees_router(
                     disk_bytes=disk,
                     dirty=dirty,
                     live_run=is_live,
-                    can_clean=kind == "leftover" or (kind == "task" and not is_live),
+                    # a delivery's worktree is never cleaned from here
+                    can_clean=not is_live
+                    and not delivery
+                    and kind in ("task", "leftover"),
                 )
             )
 
         for t in tasks:
-            add(t, t.worktree or "", "leftover" if t.status in CLOSED else "task")
+            if t.status in CLOSED:
+                add(t, t.worktree or "", "leftover")
+            elif t.workflow != "manual":
+                # an open delivery: its worktree is its delivery's (a live
+                # workspace path too, when it is registered as one)
+                same = t.worktree in space_paths
+                add(t, t.worktree or "", "workspace" if same else "task", delivery=True)
+            else:
+                add(t, t.worktree or "", "task")
         for ws in spaces:
             task = space_tasks.get(ws["task_id"])
             if task is not None:
@@ -291,11 +314,25 @@ def worktrees_router(
             if any([await asyncio.to_thread(os.path.isdir, p) for p in spaces]):
                 raise HTTPException(409, "That workspace is in use by its delivery.")
             raise HTTPException(404, "That task has no worktree.")
+        if task.status not in CLOSED and task.workflow != "manual":
+            raise HTTPException(409, "That worktree is in use by its delivery.")
         if task.id in live_tasks():
             raise HTTPException(409, "A run is live: stop it before cleaning up.")
+        try:
+            manager.config.repo(task.repo)
+        except KeyError as exc:
+            raise HTTPException(
+                502,
+                f"The repository {task.repo!r} is not registered, so no sweep will"
+                f" remove {path}: delete it by hand, or register the repository.",
+            ) from exc
         if task.status in CLOSED:
             if not await workspace_sweep.sweep_task(core, sweeper, task.id):
-                raise HTTPException(502, "The worktree could not be removed.")
+                raise HTTPException(
+                    502,
+                    "The worktree could not be removed. Switchboard retries every"
+                    " 10 minutes, or use Clean up again.",
+                )
         else:
             try:
                 await manager.close_task(task.id, "cancelled")
@@ -304,7 +341,9 @@ def worktrees_router(
             if await asyncio.to_thread(path.exists):
                 raise HTTPException(
                     502,
-                    "The task is closed, but its worktree could not be removed yet.",
+                    "The task is closed, but its worktree is still on disk. It now"
+                    " shows as a leftover; Switchboard retries every 10 minutes, or"
+                    " use Clean up again.",
                 )
         _CACHE.pop(str(path), None)
         kept = bool(plan_keep.list_plans(state_dir(), task.id))
