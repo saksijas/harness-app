@@ -205,6 +205,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | idea | L | Pair mode |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
+| [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -436,6 +437,32 @@ Brainstorm after Pair lands.
 - Pair re-plans every started proposal, so a poisoned README yields at most a bad proposal the operator skips.
 
 **Builds on:** 5a Scout and Improve, Pair mode, the attention gate, and design B (031) for spawning study agents.
+
+---
+
+### 033 — Learn the operator's preferences, then earn autonomy
+
+**Status:** idea (operator, 2026-10-19). **Effort:** L. **Order:** after 032. **Builds on:** CC7 (capped operator memory), 003 (self-improvement), 032 (Research Scout), and the Phase 3 evals.
+
+**Problem.** Proposals are reviewed by hand for now. Over time Switchboard should learn from what the operator actually did, so that it proposes, ranks and finally acts the way the operator would.
+
+**Signals:**
+- proposals started versus dismissed, and their ratings;
+- PRs merged as-is, merged after changes, or closed;
+- plan comments and escalation answers;
+- follow-up fixes to the same files after a merge;
+- what the Friday digest skips.
+
+**A ladder of trust:**
+1. **Remember.** A capped preferences memory (CC7). Each line cites its source events. Planner and reviewer agents read it, and the operator can see and edit it on the Improve page.
+2. **Re-rank.** The 032 star scores are adjusted by the accept and dismiss rate per proposal kind.
+3. **Propose its own changes.** A repeated correction pattern becomes a proposed prompt or checklist change. It is eval-gated (Phase 3) before it can ship (003).
+4. **Earn autonomy.** For each category, a high accept rate with clean merges (for example 9 of the last 10) allows auto-start of that category. The operator still merges the PR, and one dismissal steps the category back down.
+
+**Rule of Two.**
+- Learned text is untrusted input when it comes from agent or PR text. It is trusted only when it comes from the operator's own words or actions.
+- Memory lines carry their provenance.
+- No learned rule may widen a permission or skip a gate.
 
 ---
 
