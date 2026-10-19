@@ -230,7 +230,8 @@ def test_different_packets_keep_cycling(tmp_path, monkeypatch):
         assert review_corrections(loop, [P7]) is None
         assert w.question() is None
         assert w.workflow()["cycles_used"] == 3
-        assert attention_rows(w) == []
+        # x 3: the plan gate's question has its own item (Task 3); no other
+        assert [r["event_kind"] for r in attention_rows(w)] == ["deliver.plan_approval"]
         loop.review([])
         w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
         keys = w.call(
@@ -305,8 +306,13 @@ def test_decision_then_blockers_same_packet_is_one_push(tmp_path, monkeypatch):
         loop.a.finish(brun)
         q = w.wait(w.question, "the blockers question")
         assert q["body"]["error_kind"] == "blockers"
-        items = all_attention(w)
+        # x 3: every question has an item (Task 3); the decision and the
+        # blockers question share the blocker's one item.
+        items = [
+            i for i in all_attention(w) if i["event_kind"] != "deliver.plan_approval"
+        ]
         assert len(items) == 1 and items[0]["event_kind"] == "decision.asked"
+        assert items[0]["key"].startswith("blocker:")
         w.record(
             "1 decision then the same blocker -> one attention item",
             items=[[i["event_kind"], i["decision"]] for i in items],

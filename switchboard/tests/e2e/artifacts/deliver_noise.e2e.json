@@ -155,6 +155,10 @@
         ],
         "attention": [
           [
+            "deliver.plan_approval",
+            "interrupt"
+          ],
+          [
             "crash.first",
             "unread"
           ],

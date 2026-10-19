@@ -156,25 +156,9 @@ def stuck_text(n: int, text: str) -> str:
 
 def attention_key(wf_id: str, key: str) -> str:
     """The attention item key of a blocker: the blocker key, scoped to its
-    workflow (`attention_items.key` is unique across the daemon)."""
+    workflow (`attention_items.key` is unique across the daemon). It goes in
+    the question's body as `attention_key`; the question's item uses it."""
     return f"blocker:{wf_id}:{key}"
-
-
-def gate_tx(core: Core, kind: str, key: str, task_id: str | None) -> None:
-    """Inside core.tx(): the attention item for a blocker (one per key: the
-    same key again returns the first item, so it is never pushed twice)."""
-    from switchboard import attention, attention_store
-
-    attention_store.record_tx(
-        core,
-        attention.Event(
-            kind=kind,
-            key=key,
-            task_id=task_id,
-            at=core.clock(),
-            blocking=True,
-        ),
-    )
 
 
 def stuck_body(
@@ -266,7 +250,8 @@ def raise_stuck_tx(
         rounds=body["rounds"],
         first_cycle=seen.first_cycle,
     )
-    gate_tx(core, STUCK_EVENT, f"stuck:{wf_id}:{seen.key}", task_id)
+    # Pair Task 14 x 3: the question carries the one item
+    # (attention_store.event_for_question maps stuck_repeat to STUCK_EVENT).
     return qid
 
 

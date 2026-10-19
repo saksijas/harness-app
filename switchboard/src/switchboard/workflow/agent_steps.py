@@ -1137,22 +1137,18 @@ class AgentSteps:
                             text=texts[i],
                         )
                     else:
+                        body = self._failure(step, "blockers", detail)
+                        if seen:
+                            body["attention_key"] = blockers.attention_key(
+                                wf.id, blockers.known_key(core, wf.id, seen)
+                            )
                         questions.raise_tx(
                             core,
                             wf_id=wf.id,
                             step_id=step.id,
                             kind="failure",
-                            body=self._failure(step, "blockers", detail),
+                            body=body,
                         )
-                        if seen:
-                            blockers.gate_tx(
-                                core,
-                                "agent.escalate",
-                                blockers.attention_key(
-                                    wf.id, blockers.known_key(core, wf.id, seen)
-                                ),
-                                wf.task_id,
-                            )
                     # end Pair Task 14
                 else:
                     self.complete_tx(

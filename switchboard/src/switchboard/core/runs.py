@@ -1994,6 +1994,7 @@ class RunManager:
             if kind == "decision" and self.workflow_guard is not None:
                 run = self.core.get_run(run_id)
                 if run.step_id is not None:
+                    body = dict(body)  # x 3: the guard adds `attention_key`
                     denied = await self.workflow_guard.decision_asked(run, body)
                     if denied is not None:
                         self._spawn_helper(self.close_session(run_id))
@@ -2472,7 +2473,7 @@ class RunManager:
                 step_id=run.step_id,
                 detail=detail,
             )
-            self._gate("crash.second", f"crash.second:{run.id}", run.task_id)
+            # x 3: the failure question carries the one `crash.second` item
             return False
         # Fix round 1: a question the run was waiting on dies with its
         # session, as in `failed()`: cancelled with its waiter, so the

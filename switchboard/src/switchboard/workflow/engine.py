@@ -2153,12 +2153,8 @@ class DeliveryEngine:
             wf = records.get_workflow(core, view.workflow.id)
             [seen] = blockers.record_tx(core, wf.id, wf.cycles_used, [(None, text)])
             if not seen.repeat:
-                blockers.gate_tx(
-                    core,
-                    "decision.asked",
-                    blockers.attention_key(wf.id, seen.key),
-                    wf.task_id,
-                )
+                # Pair Task 14 x 3: the question's item takes the blocker key
+                body["attention_key"] = blockers.attention_key(wf.id, seen.key)
                 return None
             n = blockers.rounds(core, wf.id, seen.key)
             core._set_run_status_tx(

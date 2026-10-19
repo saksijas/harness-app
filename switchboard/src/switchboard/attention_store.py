@@ -313,6 +313,11 @@ _RUN_QUESTION_KINDS = {
     "routine": "routine.escalated",
 }
 _FAILURE_KINDS = {"budget": "budget.cap", "stalled": "stall.second"}
+# Pair Task 14 x 3: the stuck and crash questions carry their own items (one
+# item, one push): a repeated blocker is `deliver.stuck_repeat`; a crash that
+# reaches the operator is past its automatic retry, so `crash.second`.
+_FAILURE_KINDS |= {"stuck_repeat": "deliver.stuck_repeat", "crash": "crash.second"}
+# end Pair Task 14 x 3
 
 
 def _question_kind(q: Question) -> str:
@@ -337,9 +342,15 @@ def event_for_question(core: Core, q: Question, *, seeded: bool = False) -> Even
         row = core.conn.execute(
             "SELECT task_id FROM workflows WHERE id = ?", (q.workflow_id,)
         ).fetchone()
+    # Pair Task 14 x 3: a decision and the builder's blocker on the same
+    # issue share the blocker's key (`attention_key` in the body), so the
+    # second question is the first one's item: no second push.
+    shared = q.body.get("attention_key")
+    key = shared if isinstance(shared, str) and shared.startswith("blocker:") else None
+    # end Pair Task 14 x 3
     return Event(
         kind=_question_kind(q),
-        key=f"question:{q.id}",
+        key=key or f"question:{q.id}",
         task_id=str(row["task_id"]) if row else None,
         at=core.clock(),
         seeded=seeded,
