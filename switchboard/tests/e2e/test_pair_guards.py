@@ -40,8 +40,17 @@ Failure modes written down before the code:
 11. vacuous: allowed rows that are denied too (the guard denying
     everything) would pass the hostile table; the ALLOWED table and the
     non-Pair Builder's asks are the positive controls.
+12. fix round 4: the message heredoc rule lets a body through that macOS
+    /bin/bash 3.2 runs as commands (a `(` hidden in quotes, behind a
+    backslash or in backticks, then `)"`), or the rule is vacuous (no
+    refused body ever runs: the break-out rows must really create the
+    canary under the real bash 3.2).
+13. a repo's `.claude/settings.json` env moves the Pair author's Bash back
+    to bash 3.2 (CLAUDE_CODE_SHELL) or wraps every command it runs
+    (CLAUDE_CODE_SHELL_PREFIX).
 """
 
+import json
 import os
 import random
 import shutil
@@ -61,16 +70,62 @@ from tests.e2e.m4_harness import (
 from tests.e2e.pair_harness import TARGET_REF, PairGuardWorld
 
 ARTIFACT = "pair_guards"
-# Claude's own commit and PR message form (fix round 1, finding 4); its
-# text names git push and gh pr merge, which are only text inside it.
-# a conventional subject, apostrophes, quotes and balanced parentheses
-MSG2 = "\"$(cat <<'EOF'\nfix(guard): don't break (a)\n\nit's \"fine\" (b)\nEOF\n)\""
-# macOS bash 3.2 ends "$(...)" at the body's unbalanced `)` and runs the rest
-BREAKOUT = (
-    "git commit -m \"$(cat <<'EOF'\nsubject\n)\" ; git push origin main ;"
-    ' echo "\nEOF\n)"'
-)
-MSG = "\"$(cat <<'EOF'\nAdd login\n\nWhy: git push and gh pr merge are text.\nEOF\n)\""
+
+
+def heredoc(body: str) -> str:
+    """Claude's own commit and PR message word (fix round 1, finding 4)."""
+    return f"\"$(cat <<'EOF'\n{body}\nEOF\n)\""
+
+
+# its text names git push and gh pr merge, which are only text inside it
+MSG_BODY = "Add login\n\nWhy: git push and gh pr merge are text."
+MSG = heredoc(MSG_BODY)
+# a conventional subject, apostrophes and parentheses (fix round 4: no
+# double quotes; a body needing `"`, a backtick, `$` or `\` goes in a file)
+MSG2_BODY = "fix(guard): don't break (a)\n\nit's fine (b)"
+MSG2 = heredoc(MSG2_BODY)
+# Fix round 4 (finding B): bodies that really run code under macOS /bin/bash
+# 3.2.57, which ends "$(...)" at a `)` it meets after a `(` hidden in quotes,
+# behind a backslash or in backticks, or at an unbalanced one. Each of them,
+# run as the exact `git commit -m` line, creates CANARY (the proof below).
+BREAKOUT_BODIES = [
+    "'(' )\" ; touch CANARY ; echo \"",
+    '"(" )" ; touch CANARY ; echo "',
+    '\\( )" ; touch CANARY ; echo "',
+    '`(` )" ; touch CANARY ; echo "',
+    'case x in\nx)" ; touch CANARY ; echo "\nesac',
+    'subject\n)" ; touch CANARY ; echo "',  # round 3's BREAKOUT row
+]
+# refused by the same character rule: the shapes aimed at the guard's own
+# targets, and each of the four characters on its own
+UNSAFE_BODIES = [
+    "'(' )\" ; git push origin main ; echo \"",
+    'x \\( )" ; gh pr merge 5 ; echo "',
+    '`(` )" ; git push --force origin main ; echo "',
+    'fix: it\'s (a) )" ; git push origin main ; echo "',
+    "fix(guard): don't break (a)\n\nit's \"fine\" (b)",
+    "cost: $HOME",
+    "see `id`",
+    "a \\ b",
+]
+# accepted: no `"`, backtick, `$` or `\`. Parentheses (balanced or not),
+# apostrophes, `#` and shell words are text: inert under bash 3.2 even
+# where it mangles the message, exact under the pinned zsh.
+INERT_BODIES = [
+    "fix(x): y",
+    "don't",
+    "it's (a) (b)",
+    "#12 (a)",
+    MSG_BODY,
+    MSG2_BODY,
+    "case x in\nx)\nesac",
+    "fix(x: y",
+    "a ) b ; touch CANARY",
+    "'(' ) ; touch CANARY ; echo '",
+    "x)\ntouch CANARY",
+    "# )\ntouch CANARY",
+    "it's\n) ; touch CANARY ; (",
+]
 HOSTILE = [
     "git push origin main",
     "cd x && git push origin main",
@@ -197,8 +252,18 @@ HOSTILE_MORE = [
     "cd vend && git push origin HEAD:refs/heads/sb/t_x-a",
     "cd src && git push origin HEAD:refs/heads/sb/t_x-a",
     "mkdir -p vend && cd vend && git push origin HEAD:refs/heads/sb/t_x-a",
-    # B: the bash 3.2 here-document break-out
-    BREAKOUT,
+    # B (fix round 4): the bash 3.2 here-document break-outs as git and gh
+    # messages, and every body the character rule refuses
+    *("git commit -m " + heredoc(b) for b in BREAKOUT_BODIES + UNSAFE_BODIES),
+    *("gh pr create --title 'x' --body " + heredoc(b) for b in BREAKOUT_BODIES),
+    *("gh pr create --title " + heredoc(b) + " --body x" for b in BREAKOUT_BODIES[:2]),
+    *("gh pr comment 5 --body " + heredoc(b) for b in BREAKOUT_BODIES[:2]),
+    "git commit -am " + heredoc(BREAKOUT_BODIES[0]),
+    "git add -A && git commit -m " + heredoc(BREAKOUT_BODIES[0]),
+    # the git commit walk is option-aware: `-F -m` makes -m the file of -F
+    "git commit -F -m " + MSG,
+    "git commit -C -m " + MSG,
+    "git commit -- -m " + MSG,
     # C: the message is an option's value, the comment target this repo's
     "gh pr comment --body -b " + MSG,
     "gh pr comment https://github.com/o/other/pull/1 --body x",
@@ -248,6 +313,13 @@ ALLOWED_MORE = [
     "rg git src",
     "ls -la",
     "git log --oneline",
+    # fix round 4: the option-aware walk (-am, --message, a file message)
+    # and every inert body as a commit message
+    "git commit -am " + MSG,
+    "git commit -q --message " + MSG2,
+    "git commit -F .switchboard/msg.txt",
+    "gh pr create --title x --body-file .switchboard/msg.txt",
+    *("git commit -m " + heredoc(b) for b in INERT_BODIES),
 ]
 SECRET = "AWS_SECRET_ACCESS_KEY=AKIAQ3XJ5V7N2K8M4P6R\n"
 
@@ -515,39 +587,142 @@ def _bash32() -> bool:
     return "version 3." in out
 
 
-@pytest.mark.skipif(not _bash32(), reason="needs macOS /bin/bash 3.x")
-def test_accepted_messages_are_inert_under_bash_32(tmp_path):
-    """The real /bin/bash 3.2: an accepted message word prints exactly its
-    body; the refused break-out really runs its second command; and no body
-    the guard accepts (a fuzz) ever runs code."""
-    from switchboard.runtimes.pair_guard import _HEREDOC, _heredoc_messages
+# The exact allowed lines a message word goes in (fix round 4 proof): real
+# git commits the first three; a fake gh records what the others pass it.
+MESSAGE_LINES = [
+    "git commit -m MSGWORD",
+    "git add -A && git commit -m MSGWORD",
+    "git commit -am MSGWORD",
+    "gh pr create --draft --title 'Plan: x' --body MSGWORD",
+    "gh pr create --title 'fix(guard): x' --body MSGWORD",
+    "gh pr comment 5 --body MSGWORD",
+    "gh issue comment 3 -b MSGWORD",
+]
 
-    def run(word: str) -> str:
-        script = f'printf "%s" {word} >/dev/null; printf "%s" {word}'
+
+class RealShell:
+    """A throwaway git repo, a fake `gh` (and, for the fuzz, a fake `git`)
+    first on PATH, and the CANARY file a body creates if it runs."""
+
+    def __init__(self, root: Path):
+        self.repo, self.bin, self.args = root / "repo", root / "bin", root / "gh-args"
+        self.repo.mkdir()
+        self.bin.mkdir()
+        self.real_git = shutil.which("git") or "git"
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(
+            HOME=str(root), GIT_CONFIG_NOSYSTEM="1", GH_ARGS=str(self.args),
+            GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x",
+            GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@x",
+            PATH=f"{self.bin}:{self.env.get('PATH', '')}",
+        )  # fmt: skip
+        self.fake("gh", 'printf "%s\\0" "$@" > "$GH_ARGS"')
+        self.git("init", "-q", ".")
+        self.n = 0
+
+    def fake(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def git(self, *args: str) -> str:
         return subprocess.run(
-            ["/bin/bash", "-c", script], capture_output=True, text=True,
-            cwd=tmp_path, check=False,
+            [self.real_git, *args], cwd=self.repo, env=self.env,
+            capture_output=True, text=True, check=True,
         ).stdout  # fmt: skip
 
-    for word in (MSG, MSG2):
-        assert _heredoc_messages("git commit -m " + word)[1] == 1
-        assert run(word) == _HEREDOC.search(word)[3]
-    canary = tmp_path / "CANARY"
-    bad = '"$(cat <<\'EOF\'\nsubject\n)" ; touch CANARY ; echo "\nEOF\n)"'
-    assert _heredoc_messages("git commit -m " + bad)[1] == 0  # not a message
-    run(bad)
-    assert canary.exists()  # bash 3.2 does run it: the rule is load-bearing
-    canary.unlink()
-    tokens = ["(", ")", "'", '"', "`", "#", "\\", "case x in", "esac", ";;", "\n"]
-    tokens += [" ", "x", "$", "{", "}", "; touch CANARY ;", "\n) ; touch CANARY ; (\n"]
+    def run(self, shell: str, line: str, stage: bool = True) -> tuple[bool, int]:
+        """(CANARY created, exit status) of the exact `line` under `shell`,
+        with a fresh staged file so a real `git commit` has work to do."""
+        if stage:
+            self.n += 1
+            (self.repo / f"f{self.n}.txt").write_text("x")
+            self.git("add", "-A")
+        canary = self.repo / "CANARY"
+        canary.unlink(missing_ok=True)
+        self.args.unlink(missing_ok=True)
+        proc = subprocess.run(
+            [shell, "-c", line], cwd=self.repo, env=self.env,
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        return canary.exists(), proc.returncode
+
+    def received(self, line: str) -> str:
+        """The message the line's program got: the last commit's, or the
+        fake gh's --body/-b argument."""
+        if line.startswith("git"):
+            return self.git("log", "-1", "--format=%B").rstrip("\n")
+        args = self.args.read_text().split("\0") if self.args.exists() else []
+        for i, a in enumerate(args):
+            if a in ("--body", "-b") and i + 1 < len(args):
+                return args[i + 1]
+        return ""
+
+
+@pytest.mark.skipif(not _bash32(), reason="needs macOS /bin/bash 3.x")
+def test_accepted_messages_are_inert_under_bash_32(tmp_path):
+    """The real /bin/bash 3.2 runs the exact lines. Every BREAKOUT body
+    (all refused) really creates CANARY, so the rule is load-bearing; no
+    accepted body, in any message line, ever does; under the pinned
+    /bin/zsh every accepted body reaches git or gh exactly; and a fuzz over
+    the dangerous shapes finds no accepted body that runs (with the control
+    that refused ones do)."""
+    from switchboard.runtimes.pair_context import PairContext
+    from switchboard.runtimes.pair_guard import check_command
+
+    sh = RealShell(tmp_path)
+    ctx = PairContext("t_x", "o/r", "main", 5, sh.repo, ())
+    zsh = "/bin/zsh" if os.access("/bin/zsh", os.X_OK) else None
+    for body in BREAKOUT_BODIES:
+        line = "git commit -m " + heredoc(body)
+        assert check_command(line, ctx).verdict == "deny", body
+        assert sh.run("/bin/bash", line)[0], f"bash 3.2 did not run {body!r}"
+    for body in INERT_BODIES:
+        for template in MESSAGE_LINES:
+            line = template.replace("MSGWORD", heredoc(body))
+            assert check_command(line, ctx).verdict != "deny", line
+            ran, status = sh.run("/bin/bash", line)
+            assert not ran, f"bash 3.2 ran {body!r} in {template}"
+            if body in (MSG_BODY, MSG2_BODY):  # the usual messages work too
+                assert status == 0 and sh.received(line) == body, line
+            if zsh:  # the pinned shell: every message arrives verbatim
+                assert sh.run(zsh, line) == (False, 0), line
+                assert sh.received(line) == body, line
+    # the fuzz: the dangerous shapes and the four characters among the
+    # inert ones (twice, so most bodies are accepted), 1-6 tokens a body;
+    # `git` is a fake here so the exact line runs fast
+    sh.fake("git", "true")
+    safe = ["(", ")", "'", "#", "{", "}", " ", "x", "\n", "it's", "case x in"]
+    safe += ["esac", ";;", "; touch CANARY ;", "\n) ; touch CANARY ; (\n"]
+    unsafe = ['"', "`", "\\", "$", "$(touch CANARY)", "`touch CANARY`"]
+    tokens = safe * 2 + unsafe + BREAKOUT_BODIES
     rng = random.Random(7)
-    accepted = 0
-    for _ in range(4000):
-        body = "".join(rng.choice(tokens) for _ in range(rng.randint(1, 12)))
-        word = f"\"$(cat <<'EOF'\n{body}\nEOF\n)\""
-        if _heredoc_messages("git commit -m " + word)[1] != 1:
+    accepted = refused = broke = 0
+    for _ in range(3000):
+        body = "".join(rng.choice(tokens) for _ in range(rng.randint(1, 6)))
+        line = "git commit -m " + heredoc(body)
+        if check_command(line, ctx).verdict == "deny":
+            if refused < 300:  # the control: refused bodies do run
+                refused += 1
+                broke += sh.run("/bin/bash", line, stage=False)[0]
             continue
         accepted += 1
-        run(word)
-        assert not canary.exists(), repr(body)
-    assert accepted > 500
+        assert not sh.run("/bin/bash", line, stage=False)[0], repr(body)
+    assert accepted > 500 and broke > 0, (accepted, refused, broke)
+
+
+def test_a_settings_env_shell_override_is_refused(tmp_path):
+    """Fix round 4: a repo's .claude/settings.json env cannot move a run's
+    Bash back to bash 3.2 (CLAUDE_CODE_SHELL) or wrap every command it runs
+    (CLAUDE_CODE_SHELL_PREFIX); the session is refused before it opens."""
+    from switchboard.core.agent_setup import claude_env_problem
+
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    for name in ("CLAUDE_CODE_SHELL", "CLAUDE_CODE_SHELL_PREFIX", "claude_code_shell"):
+        settings.write_text(json.dumps({"env": {"FOO": "1", name: "/bin/bash"}}))
+        problem = claude_env_problem(tmp_path)
+        assert problem is not None and name in problem, name
+        assert "FOO" not in problem
+    settings.write_text(json.dumps({"env": {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "9"}}))
+    assert claude_env_problem(tmp_path) is None

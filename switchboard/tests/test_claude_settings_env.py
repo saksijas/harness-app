@@ -74,6 +74,10 @@ UNSAFE = [
     "NODE_OPTIONS",
     "PROMPT_COMMAND",
     "ZDOTDIR",
+    # Pair Task 7 fix round 4: the CLI's shell pick and command wrapper
+    "CLAUDE_CODE_SHELL",
+    "CLAUDE_CODE_SHELL_PREFIX",
+    "claude_code_shell",
 ]
 
 

@@ -183,9 +183,15 @@ Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
   writes, tags named `sb/...`, `fetch` into a named ref and anything naming
   `refs/switchboard/` are denied. Claude's own message form,
   `"$(cat <<'EOF' ... EOF)"`, is read as one message word and accepted only as the
-  value of `git commit -m` or a gh `--body`/`--title`, and only when its parentheses
-  balance (macOS bash 3.2 ends the substitution at an unbalanced `)`). A Pair agent's
-  Bash runs in `/bin/zsh` (`CLAUDE_CODE_SHELL`) anyway.
+  value of `git commit -m` or a gh `--body`/`--title`, and only when its body has none
+  of `"`, `` ` ``, `$` or `\` (parentheses and apostrophes are fine). macOS bash 3.2
+  can end the `$(...)` early at a `)` the body hides in quotes, behind a backslash or in
+  backticks, and that cannot be prevented; what keeps it safe is that the rest of the
+  body is still inside the outer double-quoted word, where without those four
+  characters nothing can end the word, expand or run. A body that needs them goes in a
+  file (`git commit -F <file>`, `--body-file <file>`). A Pair agent's Bash runs in
+  `/bin/zsh` (`CLAUDE_CODE_SHELL`) anyway, and a repo's `.claude/settings.json` `env`
+  may not set `CLAUDE_CODE_SHELL` or `CLAUDE_CODE_SHELL_PREFIX` (`agent_setup.UNSAFE_ENV`).
 - **`gh`** is an allowlist: `pr create|edit|ready` (own branch and own PR only),
   `pr view|checks|comment|diff|list`, `issue view|list|comment`, `run view|list`,
   `repo view`, `api` GET, and `api -X POST repos/<slug>/issues/<n>/comments`. `-R` must

@@ -102,21 +102,31 @@ UNREADABLE = (
     " Run git and gh as plain commands: write the message to a file and use"
     " git commit -F <file> / --body-file <file>"
 )
+# fix round 4: the characters a message body may not hold (see _inert_body)
+_NOT_INERT = frozenset('"`$\\')
+UNSAFE_MESSAGE = (
+    "a $(cat <<'EOF' ...) message body may not contain \", `, $ or \\ (macOS"
+    " bash 3.2 can run such a body as commands); write the message to a file"
+    " and use git commit -F <file> / --body-file <file>"
+)
 
 
-def _heredoc_messages(command: str) -> tuple[str, int]:
-    """`command` with each message heredoc replaced by HOLE, and how many.
+def _heredoc_messages(command: str) -> tuple[str, int, bool]:
+    """`command` with each message heredoc replaced by HOLE, how many, and
+    whether one was refused for a body that is not inert (_inert_body).
     A match is replaced only when the shell would read it the same way:
     a word of its own (whitespace before, a separator or the end after),
     at the top level (the line before it lexes, and HOLE after it is a word,
     not a comment), and no body line equal to the delimiter (where the
     shell would end the here-document early)."""
-    count, pos = 0, 0
+    count, pos, unsafe = 0, 0, False
     while m := _HEREDOC.search(command, pos):
         prefix, after = command[: m.start()], command[m.end() : m.end() + 1]
+        inert = _inert_body(m[3])
+        unsafe = unsafe or not inert
         ok = (
             m[2] not in m[3].split("\n")
-            and _parens_balanced(m[3])  # fix round 3: macOS bash 3.2
+            and inert  # fix round 4: macOS bash 3.2
             and (not prefix or prefix[-1] in " \t")
             and after in ("", " ", "\t", ";", "&", "|", "\n")
         )
@@ -133,24 +143,24 @@ def _heredoc_messages(command: str) -> tuple[str, int]:
         command = prefix + HOLE + command[m.end() :]
         count += 1
         pos = len(prefix) + len(HOLE)
-    return command, count
+    return command, count, unsafe
 
 
-def _parens_balanced(body: str) -> bool:
-    """Fix round 3: macOS /bin/bash 3.2 counts parentheses through a
-    here-document inside `"$(...)"`, so a body whose `)` count ever passes
-    its `(` count ends the substitution early and the rest of the body runs
-    as commands. Only bodies whose raw depth never goes below zero and ends
-    at zero are messages (`fix(x): don't` passes). Verified against the real
-    bash 3.2 by tests/e2e/test_pair_guards.py (a fuzz of balanced bodies
-    never breaks out; an unbalanced one does)."""
-    depth = 0
-    for ch in body:
-        depth += ch == "("
-        depth -= ch == ")"
-        if depth < 0:
-            return False
-    return depth == 0
+def _inert_body(body: str) -> bool:
+    """Fix round 4: a message body is accepted only when it holds none of
+    `"`, backtick, `$` or backslash; parentheses and apostrophes are fine
+    (`fix(x): don't`). macOS /bin/bash 3.2 finds the end of `"$(...)"` by
+    scanning, and a `)` it meets after a quoted, escaped or backticked `(`
+    ends the substitution early (round 3's balanced-parentheses rule missed
+    exactly those). That cannot be prevented, so the rule makes the body
+    inert instead: whatever bash 3.2 does with the `$(`, the rest of the
+    body is still inside the outer double-quoted word, and inside double
+    quotes only those four characters can end the word, expand or run.
+    An unbalanced `(` can only leave the substitution unterminated (a syntax
+    error) or put a `)` right after the here-document (a syntax error).
+    Verified against the real bash 3.2 by tests/e2e/test_pair_guards.py:
+    the exact accepted lines never run their body, the refused ones do."""
+    return not any(ch in _NOT_INERT for ch in body)
 
 
 def _git_sub_index(words: list[str]) -> int | None:
@@ -159,6 +169,48 @@ def _git_sub_index(words: list[str]) -> int | None:
     while i < len(words) and words[i].startswith("-"):
         i += 2 if words[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
     return i if i < len(words) else None
+
+
+# `git commit` options that take the next word as their value (fix round 4:
+# the walk is option-aware, so `-F -m HOLE` makes `-m` the file of `-F` and
+# HOLE a pathspec, not a message). Short ones may end a bundle (`-am HOLE`).
+_COMMIT_VALUED_LONG = frozenset(
+    {
+        *("--message", "--file", "--reuse-message", "--reedit-message"),
+        *("--fixup", "--squash", "--author", "--date", "--template"),
+        *("--cleanup", "--trailer", "--pathspec-from-file"),
+    }
+)
+_COMMIT_VALUED_SHORT = frozenset("mFCct")
+
+
+def _commit_message_holes(rest: list[str]) -> int:
+    """How many HOLE words in `git commit <rest>` are the value of `-m` or
+    `--message`: every valued option consumes its value, a short bundle's
+    trailing valued letter takes the next word (`-am HOLE`) and a letter
+    inside the bundle takes the rest of it (`-mx`), and after `--` every
+    word is a pathspec."""
+    placed, k = 0, 0
+    while k < len(rest):
+        t = rest[k]
+        k += 1
+        if t == "--":
+            break
+        if t.startswith("--"):
+            name = t.partition("=")[0]
+            if name in _COMMIT_VALUED_LONG and "=" not in t and k < len(rest):
+                placed += name == "--message" and rest[k] == HOLE
+                k += 1
+            continue
+        if t.startswith("-") and len(t) > 1:
+            for j, letter in enumerate(t[1:], start=1):
+                if letter not in _COMMIT_VALUED_SHORT:
+                    continue
+                if j == len(t) - 1 and k < len(rest):  # the bundle's last letter
+                    placed += letter == "m" and rest[k] == HOLE
+                    k += 1
+                break  # a letter inside the bundle: the rest is its value
+    return placed
 
 
 def _holes_placed(words: list[str]) -> int:
@@ -173,14 +225,7 @@ def _holes_placed(words: list[str]) -> int:
         sub = _git_sub_index(words)
         if sub is None or words[sub] != "commit":
             return 0
-        placed, k, rest = 0, 0, words[sub + 1 :]
-        while k < len(rest):
-            if rest[k] in ("-m", "--message") and k + 1 < len(rest):
-                placed += rest[k + 1] == HOLE
-                k += 2
-                continue
-            k += 1
-        return placed
+        return _commit_message_holes(words[sub + 1 :])
     if name == "gh":
         args = words[1:]
         while args and args[0] in ("-R", "--repo"):
@@ -203,10 +248,12 @@ def _holes_placed(words: list[str]) -> int:
 def check_command(command: str, ctx: PairContext) -> GuardResult:
     if not isinstance(command, str):
         return NOT_MINE
-    command, holes = _heredoc_messages(command)
+    command, holes, unsafe = _heredoc_messages(command)
     segments = split_commands(command)
     mentions = bool(_MENTIONS.search(command))
     if segments is None:
+        if unsafe and (mentions or holes):  # fix round 4: say what to do
+            return _deny(UNSAFE_MESSAGE)
         if mentions or holes:
             return _deny(UNREADABLE)
         return NOT_MINE
