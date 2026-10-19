@@ -183,6 +183,7 @@ WORKFLOW_OWNED_MESSAGE = "this task is driven by its delivery workflow"
 STOP_REASON_CLOSE = "close"
 # w1b I3: the run event holding a step run's launch prompt (`text`).
 STEP_PROMPT_EVENT = "run.step_prompt"
+TURN_SOURCE_EVENT = "run.turn_source"  # Pair Task 4: who sent a turn's message
 
 
 # Pair Task 6
@@ -2297,8 +2298,40 @@ class RunManager:
             notify=self.notify_operator,
         )
         # end Plan docs PR
+        self._turn_finished_item(run_id)  # Pair Task 4
         await self._notify("run_idle", {"run_id": run_id})
         await self.pump_queue()
+
+    # Pair Task 4
+    def _turn_finished_item(self, run_id: str) -> None:
+        """A finished turn is Unread on its task (a dot, never a push): one
+        item per turn, keyed by the run and the turn's idle count. Never
+        raises."""
+        from switchboard import attention_store
+        from switchboard.attention import Event
+
+        try:
+            with self.core.tx():
+                run = self.core.get_run(run_id)
+                n = self.core.conn.execute(
+                    "SELECT COUNT(*) FROM events WHERE subject_type = 'run'"
+                    " AND subject_id = ? AND kind = 'run.status'"
+                    " AND json_extract(data_json, '$.status') = 'idle'",
+                    (run_id,),
+                ).fetchone()[0]
+                attention_store.record_tx(
+                    self.core,
+                    Event(
+                        "run.turn_finished",
+                        f"turn:{run_id}:{n}",
+                        run.task_id,
+                        self.core.clock(),
+                    ),
+                )
+        except Exception:
+            log.exception("recording the finished turn of %s failed", run_id)
+
+    # end Pair Task 4
 
     async def failed(self, run_id: str, error_kind: str, detail: str) -> None:
         run = self.core.get_run(run_id)
@@ -3061,9 +3094,9 @@ class RunManager:
         # posted after the commit.
         from switchboard.core import stalls as stall_facts
 
-        notify = body is None and bool(
-            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
-        )
+        # Pair Task 4 (noise fix 9): the notice is the web's; no poster needed
+        notify = body is None and self.config.settings.heartbeat.notify_first_stall
+        # end Pair Task 4
         notice: dict[str, Any] = {}
         # end M4R Task 15 fix
         with core.tx():
@@ -3087,6 +3120,8 @@ class RunManager:
                     detail=detail,
                 )
                 notice = {"notice": facts, "notice_message_id": message_id}
+            elif body is None:  # Pair Task 4: the first stall is a dot all the same
+                stall_facts.first_stall_item_tx(core, run.task_id, stall["id"])
             # end M4R Task 15 fix
             conn.execute(
                 "INSERT INTO stalls (id, run_id, task_id, workflow_id, step_id,"
@@ -3136,13 +3171,7 @@ class RunManager:
                 stall_id=stall["id"],
             )
             core._event("stall", stall["id"], "stall.restarted", run_id=run.id)
-        # M4R Task 15 fix
-        if notice and self.notify_operator is not None:
-            try:
-                self.notify_operator(notice["notice_message_id"])
-            except Exception:
-                log.exception("posting the stall notice of run %s failed", run.id)
-        # end M4R Task 15 fix
+        # Pair Task 4 (noise fix 9): the notice stays on the web (Unread)
         return str(stall["id"])
 
     def _raise_question_tx(self, run_id: str, kind: str, body: dict[str, Any]) -> str:
@@ -3592,6 +3621,10 @@ class RunManager:
             raise RunClosed(run_id)
         if run.status == "idle":
             self.core.set_run_status(run_id, "running")
+        # Pair Task 4 (fix 8): who started the turn this message opens; the
+        # orchestrator is not woken to retell a turn the operator started.
+        self.core.record_event("run", run_id, TURN_SOURCE_EVENT, source=source)
+        # end Pair Task 4
         await self._deliver(run, text, mode)
         self.core.record_run_message(run_id, f"[{source}] {text}")
 

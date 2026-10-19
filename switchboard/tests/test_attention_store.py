@@ -136,3 +136,32 @@ def test_presence_tracks_streams():
     assert p.drop("s1") == [] and p.focused("t") is True
     assert p.drop("s2") == ["t"]
     assert p.focused("t") is None
+
+
+# Pair Task 4 fix round 1: one key per question, wherever it is built. Ways it
+# can fail: a blocker question keyed `blocker:…` is recorded under that key
+# but closed under `question:<id>` (its row never closes), or the reverse.
+def test_answer_and_cancel_close_the_questions_own_key(core):
+    from switchboard import attention_store
+
+    t = core.create_task("a", "app")
+    run = core.create_run(t.id, "claude", "builder", "claude-a", "/w", "p")
+    plain = core.raise_question(run.id, "decision", {"question": "A?"})
+    assert attention_store.question_key(plain) == f"question:{plain.id}"
+    gate(core, attention_store.event_for_question(core, plain))
+    core.answer_question(plain.id, {"answers": {"A?": "yes"}}, by="me", via="api")
+    blocker = core.raise_question(
+        run.id, "decision", {"question": "B?", "attention_key": "blocker:wf:k1"}
+    )
+    event = attention_store.event_for_question(core, blocker)
+    assert event.key == "blocker:wf:k1" == attention_store.question_key(blocker)
+    gate(core, event)
+    core.cancel_question(blocker.id)
+    rows = core.conn.execute(
+        "SELECT key, closed_at IS NOT NULL AS closed FROM attention_items"
+        " ORDER BY created_at, rowid"
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        (f"question:{plain.id}", 1),
+        ("blocker:wf:k1", 1),
+    ]

@@ -371,9 +371,10 @@ def build(
             core.record_message("orch_to_user", "web", text)
 
     # repolish Task 18: notices are not replies (spec §13.2).
-    async def send_notice(text: str) -> None:
+    async def send_notice(text: str, *, event: str | None = None) -> None:
+        # Pair Task 4: `event` names the notice's attention kind
         if telegram is not None:
-            await telegram.send_to_user(text, kind="notice")
+            await telegram.send_to_user(text, kind="notice", event=event)
         else:
             core.record_message("orch_to_user", "web", text, kind="notice")
 
@@ -506,7 +507,11 @@ def build(
     from switchboard.jobs import cache_ttl_job
 
     async def run_cache_ttl(job_core: Any, now: Any) -> None:
-        await cache_ttl_job.run(job_core, now, notify=send_notice, config=config)
+        # Pair Task 4 (noise fix 11): advice to change a setting
+        async def advise(text: str) -> None:
+            await send_notice(text, event=cache_ttl_job.EVENT)
+
+        await cache_ttl_job.run(job_core, now, notify=advise, config=config)
 
     job_runner.register(Job("cache_ttl", cache_ttl_job.EVERY, run_cache_ttl))
     # end P1 Task 8

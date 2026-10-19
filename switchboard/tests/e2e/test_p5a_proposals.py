@@ -247,6 +247,9 @@ def test_digest_restart_and_next_week(tmp_path, monkeypatch):
         w.restart()
         assert w.call(proposals.weekly_digest, w.core) is None
         w.clock.advance(timedelta(days=7))
+        # Pair Task 4 (noise fix 10): g1 was in last week's digest
+        assert w.call(proposals.weekly_digest, w.core) is None
+        add(w, "g2", "rule", est_usd_saved=1, est_minutes_saved=10)
         text = w.call(proposals.weekly_digest, w.core)
         assert text and text.startswith("This week: 1 new improvement ideas")
         w.record("12 once per week across a restart", second_week=True)

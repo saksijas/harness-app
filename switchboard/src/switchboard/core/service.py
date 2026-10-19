@@ -363,6 +363,11 @@ class Core:
             raise NotFound(task_id)
         # end M4 Task 1 fixes
         if status in ("done", "cancelled"):
+            # Pair Task 4: a closed task's attention items are over
+            from switchboard import attention_store
+
+            attention_store.close_for_task_tx(self, task_id, f"task {status}")
+            # end Pair Task 4
             # RunManager.close_task stops every live run first, which
             # already released; this is the backstop. A claim whose run is
             # still starting/running/waiting stays held until that run
@@ -829,6 +834,12 @@ class Core:
                 self._event(
                     "question", question_id, "question.answered", by=by, via=via
                 )
+                # Pair Task 4: the question's attention item is over
+                from switchboard import attention_store
+
+                key = attention_store.question_key(question)
+                attention_store.close_key_tx(self, key, "answered")
+                # end Pair Task 4
         if cur.rowcount != 1:
             raise AlreadyAnswered(self.get_question(question_id))
         return self.get_question(question_id)
@@ -845,6 +856,12 @@ class Core:
             )
             if cur.rowcount == 1:
                 self._event("question", question_id, "question.cancelled")
+                # Pair Task 4
+                from switchboard import attention_store
+
+                key = attention_store.question_key(self.get_question(question_id))
+                attention_store.close_key_tx(self, key, "cancelled")
+                # end Pair Task 4
                 if resume_run:
                     run_id = self.get_question(question_id).run_id
                     resumed = self.conn.execute(

@@ -43,9 +43,15 @@ def upsert_finding_tx(
     (id, created)."""
     _in_tx(conn, "upsert_finding_tx")
     row = conn.execute(
-        "SELECT id FROM improve_findings WHERE fingerprint = ?", (fingerprint,)
+        "SELECT id, state, evidence_json FROM improve_findings WHERE fingerprint = ?",
+        (fingerprint,),
     ).fetchone()
     if row is not None:
+        # Pair Task 4 (noise fix 2): a finding still `new` takes the new
+        # evidence's sessions; any other state is left as it is.
+        if row["state"] == "new":
+            _merge_sessions_tx(conn, row, evidence, now)
+        # end Pair Task 4
         return str(row["id"]), False
     fid = new_id("imp")
     at = iso(now)
@@ -58,6 +64,36 @@ def upsert_finding_tx(
          at, at),
     )  # fmt: skip
     return fid, True
+
+
+# Pair Task 4 (noise fix 2)
+def _merge_sessions_tx(
+    conn: sqlite3.Connection, row: sqlite3.Row, evidence: dict[str, Any], now: datetime
+) -> None:
+    """Join `evidence`'s session ids into the finding's. The counts
+    (occurrences, tokens, cost) are summed only over sessions counted once:
+    a re-mine that saw every known session too brings the whole total; one
+    that saw none of them is added; a partial overlap keeps the larger."""
+    old = json.loads(row["evidence_json"] or "{}")
+    known = {str(i) for i in old.get("session_ids") or []}
+    incoming = {str(i) for i in evidence.get("session_ids") or []}
+    if incoming <= known:
+        return
+    merged = {**old, "session_ids": sorted(known | incoming)}
+    merged["sessions"] = len(merged["session_ids"])
+    for k in ("occurrences", "tokens", "usd"):
+        if k not in evidence:
+            continue
+        a, b = float(old.get(k) or 0), float(evidence[k] or 0)
+        total = b if incoming >= known else a + b if not incoming & known else max(a, b)
+        merged[k] = round(total, 4) if k == "usd" else int(total)
+    conn.execute(
+        "UPDATE improve_findings SET evidence_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(merged, sort_keys=True), iso(now), row["id"]),
+    )
+
+
+# end Pair Task 4
 
 
 def set_state_tx(

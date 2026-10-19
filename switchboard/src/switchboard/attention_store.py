@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Literal  # Pair Task 3
 
 from switchboard.attention import (
+    CLOSE_EXEMPT,  # Pair Task 4
+    DONE_EXEMPT,  # Pair Task 4
     Drop,
     Event,
     Interrupt,
@@ -257,6 +259,70 @@ def mark_sent(core: Core, item_id: str, at: datetime) -> None:
         core.conn.execute(
             "UPDATE attention_items SET sent_at = ? WHERE id = ?", (iso(at), item_id)
         )
+        # Pair Task 4: a reply to the operator's own message or tap, and
+        # the notice of an ended PR, are done once Telegram has them; so is
+        # an item of a cancelled task (close_for_task_tx kept it open only
+        # until it was sent). A `done` task (a delivery whose PR is open)
+        # keeps its PR's items open (OPEN_AFTER_DONE) until the PR ends
+        # (poller._ended); its other items close once sent.
+        core.conn.execute(
+            "UPDATE attention_items SET closed_at = ? WHERE id = ?"
+            " AND closed_at IS NULL AND (event_kind IN ("
+            + ",".join("?" * len(CLOSED_WHEN_SENT))
+            + ") OR task_id IN (SELECT id FROM tasks WHERE status = 'cancelled')"
+            " OR (task_id IN (SELECT id FROM tasks WHERE status = 'done')"
+            " AND event_kind NOT IN ("
+            + ",".join("?" * len(OPEN_AFTER_DONE))
+            + ")))",
+            (iso(at), item_id, *sorted(CLOSED_WHEN_SENT), *sorted(OPEN_AFTER_DONE)),
+        )
+        # end Pair Task 4
+
+
+# Pair Task 4
+CLOSED_WHEN_SENT = frozenset({"chat.reply", "pr.merged", "prwatch.closed"})
+# Final notices a closed task still sends (attention.CLOSE_EXEMPT and
+# DONE_EXEMPT): close_for_task_tx leaves them open until they are sent.
+KEEP_UNTIL_SENT = CLOSE_EXEMPT | DONE_EXEMPT
+# Items of a `done` task that stay open after they are sent: the PR is still
+# open and may still need the operator (fix round 1).
+OPEN_AFTER_DONE = frozenset({"pr.ready", "review.ready"} | DONE_EXEMPT)
+
+
+def question_key(q: Question) -> str:
+    """The attention key of a question: its body's `attention_key` (a
+    repeated blocker's, `blocker:…`) or `question:<id>`."""
+    key = q.body.get("attention_key") if isinstance(q.body, dict) else None
+    return str(key) if key else f"question:{q.id}"
+
+
+def close_key_tx(core: Core, key: str, why: str) -> bool:
+    """Inside core.tx(): the item of `key` is over (its question answered or
+    cancelled). True when an open item was closed. Raw SQL, so Core can call
+    it lazily from inside its own transactions."""
+    del why  # the caller's own event says why (question.answered, ...)
+    cur = core.conn.execute(
+        "UPDATE attention_items SET closed_at = ? WHERE key = ?"
+        " AND closed_at IS NULL",
+        (core.now(), key),
+    )
+    return cur.rowcount > 0
+
+
+def open_interrupts(core: Core) -> list[Item]:
+    """Interrupts still waiting for the operator (what an Inbox read of the
+    items shows): open, and never a reply, which closes when sent."""
+    marks = ",".join("?" * len(CLOSED_WHEN_SENT))
+    rows = core.conn.execute(
+        "SELECT * FROM attention_items WHERE decision = 'interrupt'"
+        f" AND closed_at IS NULL AND event_kind NOT IN ({marks})"
+        " ORDER BY created_at, rowid",
+        tuple(sorted(CLOSED_WHEN_SENT)),
+    )
+    return [_item(r) for r in rows]
+
+
+# end Pair Task 4
 
 
 def held(core: Core, task_id: str) -> list[Item]:
@@ -292,13 +358,23 @@ def unread_tasks(core: Core) -> set[str]:
 
 
 def close_for_task_tx(core: Core, task_id: str, why: str) -> None:
-    """Inside core.tx(): the task is over, nothing of it stays open."""
-    core.conn.execute(
+    """Inside core.tx(): the task is over, nothing of it stays open.
+
+    Pair Task 4: except a final notice still on its way to Telegram (an
+    unsent, unseeded interrupt with a message row whose kind a closed task
+    still sends: "PR opened", the merged PR...): closing it would make the
+    channel drop it (`_wanted`). It closes once sent (`mark_sent`)."""
+    marks = ",".join("?" * len(KEEP_UNTIL_SENT))
+    cur = core.conn.execute(
         "UPDATE attention_items SET closed_at = ? WHERE task_id = ?"
-        " AND closed_at IS NULL",
-        (core.now(), task_id),
+        " AND closed_at IS NULL AND NOT (decision = 'interrupt'"
+        " AND sent_at IS NULL AND seeded = 0"
+        " AND message_id IN (SELECT id FROM messages WHERE channel = 'telegram')"
+        f" AND event_kind IN ({marks}))",
+        (core.now(), task_id, *sorted(KEEP_UNTIL_SENT)),
     )
-    core._event("task", task_id, "attention.closed", why=why)
+    if cur.rowcount:  # Pair Task 4: an event only when something closed
+        core._event("task", task_id, "attention.closed", why=why, items=cur.rowcount)
 
 
 # end Pair Task 2
@@ -346,19 +422,18 @@ def event_for_question(core: Core, q: Question, *, seeded: bool = False) -> Even
             "SELECT task_id FROM workflows WHERE id = ?", (q.workflow_id,)
         ).fetchone()
     # Pair Task 14 x 3: a decision and the builder's blocker on the same
-    # issue share the blocker's key (`attention_key` in the body), so the
-    # second question is the first one's item: no second push.
-    shared = q.body.get("attention_key")
-    key = shared if isinstance(shared, str) and shared.startswith("blocker:") else None
+    # issue share the blocker's key (`attention_key` in the body, `blocker:…`),
+    # so the second question is the first one's item: no second push.
     # end Pair Task 14 x 3
     # Pair Task 18 (F11): a config error's item is keyed by the check and its
-    # cause (`config_error:{repo}:{name}:{line}`), one across deliveries.
-    if isinstance(shared, str) and shared.startswith("config_error:"):
-        key = shared
+    # cause (`config_error:{repo}:{name}:{line}`, its body's `attention_key`),
+    # one across deliveries.
     # end Pair Task 18
     return Event(
         kind=_question_kind(q),
-        key=key or f"question:{q.id}",
+        # Pair Task 4 (fix round 1): question_key is the one key rule, so
+        # closing an answered question by question_key closes this item.
+        key=question_key(q),
         task_id=str(row["task_id"]) if row else None,
         at=core.clock(),
         seeded=seeded,

@@ -155,6 +155,10 @@
         ],
         "attention": [
           [
+            "run.turn_finished",
+            "unread"
+          ],
+          [
             "deliver.plan_approval",
             "interrupt"
           ],

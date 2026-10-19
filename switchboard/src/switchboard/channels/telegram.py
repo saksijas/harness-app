@@ -412,27 +412,35 @@ class TelegramChannel:
         )
 
     async def send_to_user(
-        self, text: str, kind: str | None = None, *, wake: str | None = None
+        self,
+        text: str,
+        kind: str | None = None,
+        *,
+        wake: str | None = None,
+        event: str | None = None,  # Pair Task 4: a notice's own kind
     ) -> None:
         """A message from the orchestrator to me: recorded with its item,
         then posted. A reply to the operator's own message (`wake ==
         "user_message"`) is `chat.reply` and sends; text from any other wake
         is `chat.relay` (Unread: the web chat only, R16). A Core notice
         (`kind == "notice"`: account health, the orchestrator's warnings)
-        is `core.notice` and sends."""
+        is `core.notice` and sends. Pair Task 4: a notice with its own
+        `event` kind (the cache-TTL advice: `advice.change`) is that kind."""
         now = self.core.clock()
         with self.core.tx():
             mid = self.core._record_message_tx(
                 "orch_to_user", "telegram", text, kind=kind
             )
-            if kind == "notice":
-                event = Event("core.notice", f"msg:{mid}", None, now)
+            if event is not None:  # Pair Task 4
+                gated = Event(event, f"msg:{mid}", None, now)
+            elif kind == "notice":
+                gated = Event("core.notice", f"msg:{mid}", None, now)
             elif wake == "user_message":
-                event = Event("chat.reply", f"msg:{mid}", None, now)
+                gated = Event("chat.reply", f"msg:{mid}", None, now)
             else:
-                event = Event("chat.relay", f"msg:{mid}", None, now)
+                gated = Event("chat.relay", f"msg:{mid}", None, now)
             item = attention_store.record_tx(
-                self.core, event, message_id=mid, presence=self.presence
+                self.core, gated, message_id=mid, presence=self.presence
             )
         self.post(truncate(text, f"{self.base_url}/"), item=item, message_id=mid)
 

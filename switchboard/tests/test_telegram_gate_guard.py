@@ -36,20 +36,17 @@ ALLOWED = {
 }
 
 # Functions that record a `core_to_user` row in their producer's transaction
-# and hand its id to `post_recorded`, which gates it (item_for_message, else
-# a `core.notice` item); or that write the web only. A NEW function that
-# records an operator row must call record_tx/gate itself, or be listed
-# here with the reason.
-POSTED_BY_ID = {
-    "core/plan_ready.py:on_idle",
-    "core/stalls.py:notice_tx",
-    "improve/proposals.py:weekly_digest",  # web only
-    "linear/intake.py:LinearIntake._notify_once",
-    "linear/intake.py:LinearIntake._post",
-    "linear/outbox.py:LinearOutbox._leak_held",
-    "workflow/stack/kind.py:StackKind.finish",
-    "workflow/transitions.py:deliver_tx",
-}
+# and hand its id to `post_recorded` WITHOUT an attention item of their own
+# (post_recorded then gates it as a taskless `core.notice`), or that write
+# the web only. A NEW function that records an operator row must call
+# record_tx/gate itself, or be listed here with the reason.
+# Pair Task 4: empty. Every producer now records its own item in its own
+# transaction: "PR opened" (`pr.ready`), plan ready (`plan_mode.ready`), the
+# stack review (`review.ready`), the first stall (`stall.first`), Linear's
+# notices (`core.notice`, `gate.linear_held`) and the digest
+# (`improve.digest`). `post_recorded`'s fallback stays for a row recorded
+# before this build (an upgrade's unsent row).
+POSTED_BY_ID: set[str] = set()
 
 
 @dataclass(frozen=True)

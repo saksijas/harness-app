@@ -129,9 +129,9 @@
     "telegram": [
       [
         "\u2753 Builder \u00b7 Queue 409",
-        "Routine question: may I rename the public queue_status function?",
-        "Escalated: renaming a public function changes scope",
-        "Reply to this message with your answer."
+        "renaming a public function changes scope",
+        "Reply to this message with your answer.",
+        "Question: may I rename the public queue_status function?"
       ]
     ]
   },
@@ -157,9 +157,9 @@
     "telegram": [
       [
         "\u2753 Builder \u00b7 Queue 409",
-        "Routine question: what does 'runtime-locked' mean in the brief?",
-        "Escalated: the orchestrator did not answer",
-        "Reply to this message with your answer."
+        "the orchestrator did not answer",
+        "Reply to this message with your answer.",
+        "Question: what does 'runtime-locked' mean in the brief?"
       ]
     ]
   },
@@ -564,9 +564,9 @@
         "telegram": [
           [
             "\u2753 Builder \u00b7 Queue 409",
-            "Routine question: where do the queue tests live?",
-            "Escalated: the orchestrator did not answer",
-            "Reply to this message with your answer."
+            "the orchestrator did not answer",
+            "Reply to this message with your answer.",
+            "Question: where do the queue tests live?"
           ]
         ]
       }

@@ -230,8 +230,12 @@ def test_different_packets_keep_cycling(tmp_path, monkeypatch):
         assert review_corrections(loop, [P7]) is None
         assert w.question() is None
         assert w.workflow()["cycles_used"] == 3
-        # x 3: the plan gate's question has its own item (Task 3); no other
-        assert [r["event_kind"] for r in attention_rows(w)] == ["deliver.plan_approval"]
+        # x 3: the plan gate's question has its own item (Task 3); no other.
+        # Pair Task 4: answered, it is closed, so no interrupt is open.
+        assert attention_rows(w) == []
+        assert [
+            r["event_kind"] for r in attention_rows(w, open_only=False)
+        ] == ["deliver.plan_approval"]
         loop.review([])
         w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
         keys = w.call(
@@ -308,8 +312,11 @@ def test_decision_then_blockers_same_packet_is_one_push(tmp_path, monkeypatch):
         assert q["body"]["error_kind"] == "blockers"
         # x 3: every question has an item (Task 3); the decision and the
         # blockers question share the blocker's one item.
+        # Pair Task 4: a finished turn is its own Unread item; leave those out.
         items = [
-            i for i in all_attention(w) if i["event_kind"] != "deliver.plan_approval"
+            i
+            for i in all_attention(w)
+            if i["event_kind"] not in ("deliver.plan_approval", "run.turn_finished")
         ]
         assert len(items) == 1 and items[0]["event_kind"] == "decision.asked"
         assert items[0]["key"].startswith("blocker:")

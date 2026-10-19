@@ -110,7 +110,7 @@ def test_heartbeat_defaults_are_spec_8():  # (1)
         "session_gone_seconds": 120,
         "git_probe_seconds": 60,
         "auto_restart": True,
-        "notify_first_stall": True,
+        "notify_first_stall": False,  # Pair Task 4 (noise fix 9)
     }
     assert settings().heartbeat == h
 

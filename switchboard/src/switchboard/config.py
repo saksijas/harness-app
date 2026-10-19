@@ -340,7 +340,9 @@ class HeartbeatSettings(BaseModel):
     # end Pair Task 18
     git_probe_seconds: int = Field(default=60, ge=15, le=600)
     auto_restart: bool = True  # false: every stall asks
-    notify_first_stall: bool = True
+    # Pair Task 4 (noise fix 9): the first stall is Unread; on, it also
+    # writes a notice row to the web's messages (never Telegram).
+    notify_first_stall: bool = False
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:

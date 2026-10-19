@@ -144,7 +144,6 @@
         "step": "4 the restart's process dies under a live session: session_gone",
         "telegram": [
           "question",
-          "notice",
           "question",
           "question"
         ],

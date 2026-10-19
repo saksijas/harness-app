@@ -77,7 +77,8 @@ def _question(q: dict) -> dict:
 
 
 def test_m4r_manual(tmp_path, monkeypatch):
-    w = M4RWorld(tmp_path, monkeypatch)
+    # Pair Task 4: the first-stall notice is a web row, written when on
+    w = M4RWorld(tmp_path, monkeypatch, heartbeat={"notify_first_stall": True})
     w.start()
     try:
         a = w.agents
