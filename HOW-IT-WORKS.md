@@ -15,6 +15,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - [4d. Improve: Switchboard working on itself](#4d-improve-switchboard-working-on-itself)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
    - [5a. Helpers](#5a-helpers)
+   - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
@@ -563,6 +564,23 @@ Each hook is fatal or non-fatal according to a policy table.
 A difference refuses the start and asks you, and **Restore** puts the base version back.
 
 The dashboard's **Health** card shows a task's heartbeat, its caps and its hook runs.
+
+---
+
+## 5b. The attention gate
+
+<!-- Pair Task 2 -->
+Every event that wants your eye passes one pure function, `attention.decide`, and comes out as one of three things:
+- **Interrupt:** a push to you. A task has at most one open interrupt, and a newer one replaces the older (the older is closed and points at its replacement).
+- **Unread:** a badge on the task and no push. Opening the task acknowledges it and closes its unread items.
+- **Drop:** nothing. A finished task drops everything except final outcomes (`pr.merged`, `task.stopped`, `pr.ready`, `review.ready`), and a Ready item for a PR that is already merged or closed is dropped.
+
+**Rules, first match wins.** Closed task, then ended PR, then seeded (state replayed at startup is never news: dropped, unless it is blocking, which is shown but never pushed), then blocking or interrupt-class or unknown kind (interrupt), else unread. A blocking event is never unread and never dropped. Every emitted kind must be classified in `INTERRUPT_KINDS` or `UNREAD_KINDS`; a test scans the source for a kind that is not.
+
+**When an interrupt pushes.** It is held while you are looking at that task (the dashboard reports focus per stream; focus ends when the stream moves or drops) and for 30 seconds after the task's last push, so a burst merges into one. With no dashboard connected the push goes out. Held items are listed until sent.
+
+Records live in `attention_items` (keyed by a unique event key, so a repeat is one item); a Pair reviewer's events report under its Pair task. Code: `attention.py` (rules) and `attention_store.py` (records, presence).
+<!-- end Pair Task 2 -->
 
 ---
 
