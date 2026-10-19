@@ -194,6 +194,7 @@ def build(
 
             runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
+    manager.linear_transport = linear_transport  # Pair Task 6
     # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
     # CPU with the host's probe unless one is injected.
     manager.heartbeat.probe = (

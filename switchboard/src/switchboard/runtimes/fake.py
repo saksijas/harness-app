@@ -1,6 +1,7 @@
 import asyncio
 from typing import Any, Literal
 
+from switchboard.runtimes import worker_tools  # Pair Task 6
 from switchboard.runtimes.base import (  # M4R Task 1: UsageSample
     RunSpec,
     RuntimeCallbacks,
@@ -106,6 +107,29 @@ class FakeRuntime:
         assert self.callbacks
         await self.callbacks.activity(run_id)
         await self.callbacks.usage(run_id, sample)
+
+    # Pair Task 6: a pair tool call as the real runtimes make it: the same
+    # checks (`worker_tools.pair_body`), then Core's answer.
+    async def call_pair_tool(self, run_id: str, name: str, args: Any) -> str:
+        assert self.callbacks
+        role = next(
+            (
+                s.pair_role
+                for s, _ in reversed([*self.started, *self.resumed])
+                if s.run_id == run_id and s.pair_role
+            ),
+            None,
+        )
+        if role is None:
+            return f"invalid {name} call: this run has no pair role"
+        try:
+            body = worker_tools.pair_body(name, role, args)
+        except ValueError as exc:
+            return f"invalid {name} call: {exc}"
+        await self.callbacks.activity(run_id)
+        return await self.callbacks.pair_tool(run_id, name, body)
+
+    # end Pair Task 6
 
     def die(self, run_id: str) -> None:
         """The session disappears with no result: no callback, no close."""

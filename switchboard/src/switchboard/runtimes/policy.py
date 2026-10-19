@@ -18,6 +18,13 @@ WORKER_TOOL_ID = "mcp__switchboard_worker__ask_orchestrator"
 # P2c Task 2: runtimes/worker_tools.HELPER_TOOL_ID, spelled out the same way.
 HELPER_TOOL_ID = "mcp__switchboard_worker__request_agent"
 # end P2c Task 2
+# Pair Task 6: runtimes/worker_tools.PAIR_TOOL_IDS, spelled out the same way
+# (checked by tests/e2e/test_pair_tools.py).
+PAIR_TOOL_IDS = frozenset(
+    f"mcp__switchboard_worker__{t}"
+    for t in ("send_to_peer", "verdict", "done", "linear_read", "linear_comment")
+)
+# end Pair Task 6
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -599,6 +606,12 @@ def decide(
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
     excluded programs; None: the sandbox is off.
     """
+    # Pair Task 6: a pair tool only asks Core (which decides); allowed only
+    # when Switchboard served it (`pair_tools`), never a repo server's tool of
+    # the same name.
+    if tool_name in pair_tools and tool_name in PAIR_TOOL_IDS:
+        return Decision("allow")
+    # end Pair Task 6
     # yolo mode
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,

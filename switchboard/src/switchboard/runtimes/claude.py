@@ -195,6 +195,7 @@ def _capability_hooks(
             allowed_tools=tuple(spec.tools),  # P5a Task 5
             helper_tool=spec.helper_tool,  # P2c Task 2
             helper=spec.helper,  # P2c Task 3 fix round 1
+            pair_tools=_pair_ids(spec),  # Pair Task 6
         )
         if d.kind == "allow":
             return {}
@@ -207,6 +208,15 @@ def _capability_hooks(
         }
 
     return {"PreToolUse": [HookMatcher(matcher=None, hooks=[pre_tool_use])]}
+
+
+# Pair Task 6
+def _pair_ids(spec: RunSpec) -> frozenset[str]:
+    """The pair tool ids the run's server serves (decide's `pair_tools`)."""
+    return worker_tools.pair_tool_ids(spec.pair_role) if spec.pair_role else frozenset()
+
+
+# end Pair Task 6
 
 
 class ClaudeRuntime:
@@ -430,13 +440,19 @@ class ClaudeRuntime:
         # is unchanged, so with it on only this server loads (repo .mcp.json,
         # user and plugin MCP config stay ignored).
         # P2c Task 2: `request_agent` on the same server.
-        if spec.routine_tool or spec.helper_tool:
+        # Pair Task 6: and the pair tools of the run's role.
+        if spec.routine_tool or spec.helper_tool or spec.pair_role:
             extra["mcp_servers"] = {
                 worker_tools.SERVER: worker_tools.build_worker_server(
                     partial(self._routine, spec) if spec.routine_tool else None,
                     partial(self._request_agent, spec) if spec.helper_tool else None,
+                    partial(self._pair_tool, spec) if spec.pair_role else None,
+                    worker_tools.pair_tools_for(spec.pair_role)
+                    if spec.pair_role
+                    else (),
                 )
             }
+        # end Pair Task 6
         # end P2c Task 2
         # end M4 Task 13a
         # M4S Task 12: with allow_mcp, the worktree's .mcp.json servers load
@@ -605,6 +621,23 @@ class ClaudeRuntime:
 
     # end P2c Task 2
 
+    # Pair Task 6
+    async def _pair_tool(self, spec: RunSpec, name: str, body: dict[str, Any]) -> str:
+        """A pair tool call: Core answers (`RunManager.pair_tool`); STOPPED
+        when the run stopped while it waited."""
+        assert self.callbacks
+        try:
+            return await self.callbacks.pair_tool(spec.run_id, name, body)
+        except RunClosed:
+            return worker_tools.STOPPED
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return worker_tools.STOPPED
+
+    # end Pair Task 6
+
     # yolo mode
     def _unsandboxed(self) -> frozenset[str] | None:
         """What would run outside the Bash sandbox: its excluded programs;
@@ -676,6 +709,7 @@ class ClaudeRuntime:
             allowed_tools=tuple(spec.tools),  # P5a Task 5
             helper_tool=spec.helper_tool,  # P2c Task 2
             helper=spec.helper,  # P2c Task 3 fix round 1
+            pair_tools=_pair_ids(spec),  # Pair Task 6
             granted=self._granted(spec),  # yolo mode
             unsandboxed=self._unsandboxed(),  # yolo mode
         )

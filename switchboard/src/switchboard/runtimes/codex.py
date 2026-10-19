@@ -422,6 +422,7 @@ class _Session:
     routine_notice: str = ""
     # end M4 Task 13b
     helper: bool = False  # P2c Task 2: `request_agent` is served
+    pair: tuple[str, ...] = ()  # Pair Task 6: the pair tools served
     # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
     signals: SessionSignals = field(default_factory=SessionSignals)
     # end M4R Task 3
@@ -929,16 +930,22 @@ class CodexRuntime:
         # falls back to none, never fails the run.
         routine, refused = spec.routine_tool, None
         helper = spec.helper_tool  # P2c Task 2
+        # Pair Task 6: a pair run cannot work without its tools, so a refusal
+        # of the experimental API or of the tools fails the run, never falls
+        # back (the tools are registered on thread/start only; a resumed
+        # thread keeps them).
+        pair = spec.pair_role is not None
         session.conn = self._connection(
-            spec, env, session, EXPERIMENTAL if routine or helper else None
+            spec, env, session, EXPERIMENTAL if routine or helper or pair else None
         )
+        # end Pair Task 6
         # end M4 Task 13b
         try:
             # M4 Task 13b
             try:
                 await session.conn.start()
             except CodexRpcError:
-                if not (routine or helper):  # P2c Task 2
+                if not (routine or helper) or pair:  # P2c Task 2; Pair Task 6
                     raise
                 # start() closed the refused connection: a plain one instead
                 routine, refused = False, "the experimental API"
@@ -959,15 +966,19 @@ class CodexRuntime:
             else:
                 params = {**self._new_thread_params(spec), **config}
                 # M4 Task 13b
-                if routine or helper:  # P2c Task 2
+                if routine or helper or pair:  # P2c Task 2; Pair Task 6
                     tools = [worker_tools.codex_dynamic_tool()] if routine else []
                     if helper:  # P2c Task 2
                         tools.append(worker_tools.codex_helper_tool())
+                    if spec.pair_role:  # Pair Task 6
+                        tools += worker_tools.codex_pair_tools(spec.pair_role)
                     try:
                         result = await session.conn.request(
                             "thread/start", {**params, "dynamicTools": tools}
                         )
                     except CodexRpcError:
+                        if pair:  # Pair Task 6
+                            raise
                         routine, refused = False, "the dynamic tool"
                         helper = False  # P2c Task 2
                         result = await session.conn.request("thread/start", params)
@@ -982,6 +993,8 @@ class CodexRuntime:
             raise
         session.routine = routine  # M4 Task 13b
         session.helper = helper  # P2c Task 2
+        if spec.pair_role:  # Pair Task 6
+            session.pair = worker_tools.pair_tools_for(spec.pair_role)
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
         # only now: the thread accepted the overrides (M4S Task 12: two notes)
@@ -1365,6 +1378,14 @@ class CodexRuntime:
         ):
             return await self._helper_call(session, params)
         # end P2c Task 2
+        # Pair Task 6: exactly the role's pair tools, un-namespaced.
+        if (
+            method == "item/tool/call"
+            and params.get("tool") in session.pair
+            and params.get("namespace") is None
+        ):
+            return await self._pair_call(session, params)
+        # end Pair Task 6
         raise CodexRpcError(METHOD_NOT_FOUND, f"{method} is not supported")
 
     # M4 Task 13b
@@ -1421,6 +1442,38 @@ class CodexRuntime:
         return result(text, True)
 
     # end P2c Task 2
+
+    # Pair Task 6
+    async def _pair_call(
+        self, session: _Session, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A pair tool: Core answers; a malformed call is refused back to the
+        agent and reaches nobody."""
+
+        def result(text: str, success: bool) -> dict[str, Any]:
+            return {
+                "contentItems": [{"type": "inputText", "text": text}],
+                "success": success,
+            }
+
+        name, role = str(params.get("tool")), session.spec.pair_role or "reviewer"
+        try:
+            body = worker_tools.pair_body(name, role, params.get("arguments"))
+        except ValueError as exc:
+            return result(f"invalid {name} call: {exc}", False)
+        assert self.callbacks
+        try:
+            text = await self.callbacks.pair_tool(session.spec.run_id, name, body)
+        except RunClosed:
+            return result(worker_tools.STOPPED, False)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return result(worker_tools.STOPPED, False)
+        return result(text, True)
+
+    # end Pair Task 6
 
     async def _user_input(
         self, session: _Session, params: dict[str, Any]

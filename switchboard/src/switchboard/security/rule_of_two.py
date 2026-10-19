@@ -257,7 +257,11 @@ WORKER_SERVER = "switchboard_worker"  # runtimes/worker_tools.SERVER
 ROUTINE_TOOL = "ask_orchestrator"  # runtimes/worker_tools.TOOL (Codex dynamic)
 # P2c Task 2: runtimes/worker_tools.HELPER_TOOL, the other Codex dynamic tool.
 HELPER_TOOL = "request_agent"
-WORKER_DYNAMIC_TOOLS = frozenset({ROUTINE_TOOL, HELPER_TOOL})
+# Pair Task 6: runtimes/worker_tools.AUTHOR_TOOLS / REVIEWER_TOOLS.
+PAIR_REVIEWER_TOOLS = frozenset({"send_to_peer", "verdict"})
+PAIR_TOOLS = PAIR_REVIEWER_TOOLS | {"done", "linear_read", "linear_comment"}
+WORKER_DYNAMIC_TOOLS = frozenset({ROUTINE_TOOL, HELPER_TOOL, *PAIR_TOOLS})
+# end Pair Task 6
 # Fix round 1 (ruling R3): reviewers are never served request_agent, so on a
 # reviewer it is a widening like any unknown tool.
 REVIEWER_ROLES = frozenset({"reviewer", "stack_reviewer"})
@@ -736,7 +740,9 @@ def effective_codex(
     for tool in thread_params.get("dynamicTools") or ():
         name = tool.get("name") if isinstance(tool, dict) else tool
         allowed = (
-            {ROUTINE_TOOL} if role in REVIEWER_ROLES else WORKER_DYNAMIC_TOOLS
+            {ROUTINE_TOOL, *PAIR_REVIEWER_TOOLS}  # Pair Task 6
+            if role in REVIEWER_ROLES
+            else WORKER_DYNAMIC_TOOLS
         )  # P2c Task 2 (fix round 1: R3)
         if name not in allowed:  # P2c Task 2
             widen.append(f"dynamic_tool:{name}")

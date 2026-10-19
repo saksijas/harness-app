@@ -61,6 +61,7 @@ from switchboard.runtimes.base import (
     WorkerRuntime,
 )
 from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
+from switchboard.runtimes.pair_context import PairContext  # Pair Task 6
 from switchboard.runtimes.tool_profiles import HELPER_TOOLS  # P2c Task 3
 from switchboard.steps import plan_items  # repolish Task 9
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
@@ -177,6 +178,35 @@ WORKFLOW_OWNED_MESSAGE = "this task is driven by its delivery workflow"
 STOP_REASON_CLOSE = "close"
 # w1b I3: the run event holding a step run's launch prompt (`text`).
 STEP_PROMPT_EVENT = "run.step_prompt"
+
+
+# Pair Task 6
+NOT_A_PAIR_RUN = "This run is not part of a pair; this tool is not available to it."
+NOT_FOR_ROLE = "The {tool} tool is not available to the pair {role}."
+
+
+class PairHandler(Protocol):
+    """What RunManager asks the Pair engine (Task 9 implements it)."""
+
+    async def handle_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
+        """A pair tool call (`send_to_peer`, `verdict`, `done`); the text the
+        agent is told."""
+        ...
+
+    async def on_idle(self, run_id: str) -> bool:
+        """A pair run's turn ended: True when Pair handled the idle."""
+        ...
+
+    async def on_failed(self, run: Run, error_kind: str, detail: str) -> bool:
+        """A pair run failed: True when Pair handled it."""
+        ...
+
+    async def on_stall(self, run: Run, verdict: Any) -> bool:
+        """The heartbeat judged a pair run: True when Pair handled it."""
+        ...
+
+
+# end Pair Task 6
 
 
 class WorkflowGuard(Protocol):
@@ -413,6 +443,12 @@ class RunManager:
         # M4 Task 8: the delivery engine (set by app.build, Task 11b); None:
         # no workflows in this daemon, every task is manual.
         self.workflow_guard: WorkflowGuard | None = None
+        # Pair Task 6: the Pair engine (set by app.build, Task 9); None: no
+        # pair workflows. The Linear transport the pair tools read through
+        # (None: the real one; tests and app.build set it).
+        self.pair: PairHandler | None = None
+        self.linear_transport: Any = None
+        # end Pair Task 6
         # end M4 Task 8
         # M4R Task 5: the Core-measured heartbeat (core/heartbeat.py), fed by
         # the callbacks below; check_stalls runs its tick. app.build gives it
@@ -611,6 +647,7 @@ class RunManager:
             model, effort = improve.scout_model, improve.scout_effort
             budget = scout.run_budget(self.core, self.config.settings, run.task_id)
         # end P5a final
+        pair_role, pair_ctx = self._pair_of(run, task, repo)  # Pair Task 6
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
@@ -668,7 +705,8 @@ class RunManager:
             # end M4 Task 13a
             # P2c Task 2: Codex behind the same switch as the routine tool (the
             # experimental API); a resumed thread only if its start had it.
-            helper_tool=self._helper_allowed(run)
+            helper_tool=pair_role == "author"  # Pair Task 6
+            or (self._helper_allowed(run)
             and self._helper_server_ours(run, eff)
             and (
                 run.runtime == "claude"
@@ -679,9 +717,77 @@ class RunManager:
                         or self._thread_registered(run.session_id, HELPER_EVENT)
                     )
                 )
-            ),
+            )),
             # end P2c Task 2
+            # Pair Task 6: the pair tools; the author gets `request_agent` too.
+            pair_role=pair_role,
+            pair=pair_ctx,
+            # end Pair Task 6
         )
+
+    # Pair Task 6
+    def _pair_of(
+        self, run: Run, task: Task, repo: RepoConfig
+    ) -> tuple[Literal["author", "reviewer"] | None, PairContext | None]:
+        """The run's pair role and context, read at every open: each phase
+        starts fresh runs (R14), so `pr_number` is the current one."""
+        from switchboard.workflow.pair import records as pair_records
+
+        state = pair_records.state_for_run(self.core, run.id)
+        if state is None:
+            return None, None
+        role: Literal["author", "reviewer"] | None = None
+        if state.author_run_id == run.id:
+            role = "author"
+        elif state.reviewer_run_id == run.id:
+            role = "reviewer"
+        if role is None:
+            return None, None
+        cwd = Path(run.worktree or "")
+        ctx = PairContext(
+            task_id=task.id,
+            repo_slug=repo.github or repo.alias,
+            default_branch=repo.default_branch,
+            pr_number=state.pr_number,
+            cwd=cwd,
+            scratch=(cwd / ".switchboard",),
+        )
+        return role, ctx
+
+    async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
+        """RuntimeCallbacks: a pair tool call. `linear_*` are Core's own
+        (workflow/pair/linear_tools); the rest go to the Pair engine. A run
+        that stopped meanwhile is told so."""
+        from switchboard.runtimes import worker_tools
+        from switchboard.runtimes.worker_tools import STOPPED
+        from switchboard.workflow.pair import linear_tools
+
+        try:
+            run = self.core.get_run(run_id)
+            # Core checks the role itself; the runtime's tool list is not
+            # the only gate (a reviewer never gets Linear write tools).
+            task = self.core.get_task(run.task_id)
+            role, _ = self._pair_of(run, task, self.config.repo(task.repo))
+            if role is None:
+                return NOT_A_PAIR_RUN
+            if name not in worker_tools.pair_tools_for(role):
+                return NOT_FOR_ROLE.format(tool=name, role=role)
+            if name.startswith("linear_"):
+                return await linear_tools.handle(
+                    self.core,
+                    self.config,
+                    run,
+                    name,
+                    body,
+                    transport=self.linear_transport,
+                )
+            if self.pair is None:
+                return "Pair mode is not running; this tool has no effect."
+            return await self.pair.handle_tool(run_id, name, body)
+        except RunClosed:
+            return STOPPED
+
+    # end Pair Task 6
 
     def _usable_plugins(self, run_id: str, paths: tuple[str, ...]) -> tuple[str, ...]:
         """The run's frozen plugin directories that still pass validation
