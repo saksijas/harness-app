@@ -204,6 +204,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
 | [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | idea | L | Pair mode |
+| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -397,6 +398,44 @@ The supervisor gets `spawn_agent(role, runtime, brief)`, `message_agent`, `wait_
 - How to measure it against Pair with the Phase 3 evals.
 
 Brainstorm after Pair lands.
+
+---
+
+### 032 — Research Scout: weekly study of similar projects, rated proposals, Friday upgrade digest
+
+**Status:** idea (shaped with the operator, 2026-10-19). **Effort:** L. **Order:** after 031 (design B).
+
+**Problem.** The operator finds similar projects (agentico, Orca, CAO, T3 Code) and asks for a study, a comparison and roadmap items by hand. A dedicated LLM should do that every week and queue rated proposals, so the end of the working week can be spent upgrading Switchboard.
+
+**Decisions (operator):**
+- **Sources** (all four):
+  - links dropped in chat ("study github.com/x/y");
+  - automatic GitHub discovery (agent orchestrators, coding-agent UIs, MCP tooling; skip projects already studied);
+  - follow-ups on past reports (new releases, new ideas);
+  - papers and blogs (web fetch only).
+- **Autonomy: research and propose only.** It never starts work. On Friday the operator taps Start on a proposal, which becomes a Pair task with its own plan gate.
+- **Cadence:** research Monday to Thursday on spare quota; one Friday "Upgrade" digest through the attention gate, with the ranked list.
+- **Budget:** `improve.max_usd_per_week` rises to $20 (about 4–5 deep studies). It stops at the cap and carries the rest over.
+
+**Each study:**
+- clones read-only into a throwaway sandbox;
+- reads the README, docs, screenshots and code;
+- compares against HOW-IT-WORKS, the roadmap and Switchboard's screenshots;
+- writes a report in `docs/superpowers/research/reports/` (shipped as a docs PR the operator approves).
+
+**Each proposal** is on the Improve queue with:
+- a ⭐ 1–5 rating (value to the operator, effort S/M/L, risk, roadmap fit);
+- "why it's good", with evidence links into the other project;
+- where it lands in Switchboard;
+- a draft brief ready for Pair.
+
+**Rule of Two.** It reads untrusted code and READMEs (A) and Switchboard's own repo (B). So:
+- no write access to anything real;
+- network for git clone and web fetch only;
+- its one output is untrusted proposals on the Improve page: it cannot start work, message anyone or write outside its sandbox;
+- Pair re-plans every started proposal, so a poisoned README yields at most a bad proposal the operator skips.
+
+**Builds on:** 5a Scout and Improve, Pair mode, the attention gate, and design B (031) for spawning study agents.
 
 ---
 
