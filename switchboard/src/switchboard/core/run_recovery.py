@@ -164,6 +164,34 @@ def waiting(manager: "RunManager", run_id: str) -> bool:
     return run_id in manager._limit_waits
 
 
+def lent(manager: "RunManager") -> int:
+    """The global run slots the waits lend: one per waiting run still
+    `running` (fix round 2: a stopped one no longer counts)."""
+    ids = list(manager._limit_waits)
+    if not ids:
+        return 0
+    marks = ",".join("?" for _ in ids)
+    row = manager.core.conn.execute(
+        f"SELECT COUNT(*) FROM runs WHERE id IN ({marks}) AND status = 'running'",
+        ids,
+    ).fetchone()
+    return int(row[0])
+
+
+def _slot_free(manager: "RunManager") -> bool:
+    """Fix round 2: a waiting run takes its session back only when a global
+    slot is free. The active count includes every wait (this one too), and
+    each lends its slot, so this is live runs < max_concurrent_runs."""
+    from switchboard.core import capacity
+
+    return capacity.has_global_slot(
+        manager.core,
+        manager.config.settings.max_concurrent_runs
+        + manager._lent_slots()
+        + lent(manager),
+    )
+
+
 def _end(manager: "RunManager", run_id: str, how: str) -> None:
     manager._limit_waits.pop(run_id, None)
     manager.core.record_event("run", run_id, WAIT_ENDED, how=how)
@@ -197,15 +225,19 @@ async def _tick_one(manager: "RunManager", run_id: str) -> None:
     ):
         _end(manager, run_id, "changed")  # stopped, reopened or asked meanwhile
         return
-    if core.clock() >= until:
+    due = core.clock() >= until
+    others: list[str] = []
+    if not due and manager.config.settings.auto_move_on_limit:
+        others = manager._other_accounts(run, "rate_limit")
+    if (due or others) and not _slot_free(manager):
+        return  # every slot is taken: still waiting, tried again next tick
+    if due:
         _end(manager, run_id, "reset")
         await manager._resume(
             run, RESET_PROMPT, failure_prefix="resuming after the limit failed: "
         )
         return
-    if manager.config.settings.auto_move_on_limit and (
-        others := manager._other_accounts(run, "rate_limit")
-    ):
+    if others:
         _end(manager, run_id, "moved")
         await move(manager, run, others[0])
 

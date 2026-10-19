@@ -192,6 +192,28 @@
         "step": "control: a failure question in this world is pushed"
       }
     ],
+    "resume_respects_cap": [
+      {
+        "after_reset": [
+          false,
+          true
+        ],
+        "after_stop": [
+          true,
+          true
+        ],
+        "peak": 2,
+        "step": "1 cap 2, two waits and a Codex run: one wait resumes at the reset, the other when the Codex run stops"
+      }
+    ],
+    "stopped_wait": [
+      {
+        "ended": [
+          "changed"
+        ],
+        "step": "1 a stopped wait lends no slot"
+      }
+    ],
     "unknown_reset": [
       {
         "question": {

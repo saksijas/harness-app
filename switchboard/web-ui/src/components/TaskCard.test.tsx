@@ -7,7 +7,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Card } from "../api/types";
-import { cardMeta, stepLine } from "../lib/cards";
+import { cardMeta, stepLine, waitingLine } from "../lib/cards";
 import { mockApi, renderPage } from "../test/utils";
 import { StateDot, TaskCard } from "./TaskCard";
 
@@ -160,6 +160,20 @@ describe("StateDot and the lines", () => {
     expect(screen.getByText(`Waiting for capacity until ${time}`)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Waiting for capacity" })).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "Working" })).toBeNull();
+  });
+
+  it("names the day when the reset is not today", () => {
+    const now = new Date(2026, 9, 19, 9, 0); // Monday 19 October, local
+    const today = new Date(2026, 9, 19, 14, 30);
+    const thursday = new Date(2026, 9, 22, 14, 30);
+    const hm = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const wd = thursday.toLocaleDateString([], { weekday: "short" });
+    expect(waitingLine({ waiting_until: today.toISOString() }, now)).toBe(
+      `Waiting for capacity until ${hm(today)}`,
+    );
+    expect(waitingLine({ waiting_until: thursday.toISOString() }, now)).toBe(
+      `Waiting for capacity until ${wd} ${hm(thursday)}`,
+    );
   });
 
   it("shows no wait line for a working run", () => {

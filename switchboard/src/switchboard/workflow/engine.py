@@ -1994,7 +1994,7 @@ class DeliveryEngine:
         if not capacity.has_global_slot(
             self.core,
             settings.max_concurrent_runs
-            + len(getattr(self.manager, "_limit_waits", ())),  # Pair Task 11
+            + getattr(self.manager, "_lent_waits", lambda: 0)(),  # Pair Task 11
         ):
             return StartWaiting(runtime, "slot")
         sel = capacity.select_account(
@@ -2874,7 +2874,7 @@ class DeliveryEngine:
         if not capacity.has_global_slot(
             self.core,
             settings.max_concurrent_runs
-            + len(getattr(self.manager, "_limit_waits", ())),  # Pair Task 11
+            + getattr(self.manager, "_lent_waits", lambda: 0)(),  # Pair Task 11
         ):
             parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
         elif sel.alias is not None:

@@ -1319,7 +1319,7 @@ class RunManager:
                 self.core,
                 self.config.settings.max_concurrent_runs
                 + self._lent_slots()  # P2c Task 3 (H6)
-                + len(self._limit_waits),  # Pair Task 11 fix round 1
+                + self._lent_waits(),  # Pair Task 11 fix rounds 1, 2
             )
             if account is None or full:
                 self._record_no_capacity(task_id, runtime, selection, not full)
@@ -2261,6 +2261,17 @@ class RunManager:
             (task_id,),
         ).fetchone()
         return (row[0],) if row and row[0] else ()
+
+    # Pair Task 11 fix round 2
+    def _lent_waits(self) -> int:
+        """Run slots lent by runs waiting quietly for a usage limit's reset
+        (no session, `running`): only those still running count (a stopped
+        one leaves `_limit_waits` at the next tick)."""
+        from switchboard.core import run_recovery
+
+        return run_recovery.lent(self)
+
+    # end Pair Task 11 fix round 2
 
     def _lent_slots(self) -> int:
         """Run slots lent by waiting parents: a run `waiting` on its own open

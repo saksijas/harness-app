@@ -972,7 +972,9 @@ under the 30-minute crash window): a run that is starting or running with no ses
 agent CLI never reported one, so it holds an account slot and does nothing) is
 `never_started`. It takes the crash path above, not the stall path: the first time it is
 restarted as a new run, quietly; a second time for the same step asks the crash question
-(one interrupt), however long the restart waited in the queue (Pair Task 11). A run being moved to another account or reopened is never judged.
+(one interrupt), however long the restart waited in the queue (Pair Task 11). A second
+`never_started` crash for the same task and step asks at once, with no time window:
+other crashes count as the second only within 30 minutes of the first. A run being moved to another account or reopened is never judged.
 
 **A check that cannot run as configured.** A required validation command that fails
 with EPERM or EACCES (or a sandbox deny), exits 126 or 127 (a missing tool) or exits 64

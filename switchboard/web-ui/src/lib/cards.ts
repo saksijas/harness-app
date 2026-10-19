@@ -26,13 +26,15 @@ export function stepLine(step: CardStep): string {
 
 // Pair Task 11 fix round 1
 /** "Waiting for capacity until 14:30" (local time) for a run that waits
- * quietly for its account's reset; null otherwise. */
-export function waitingLine(card: Pick<Card, "waiting_until">): string | null {
+ * quietly for its account's reset, "until Thu 14:30" when the reset is not
+ * today (fix round 2); null otherwise. */
+export function waitingLine(card: Pick<Card, "waiting_until">, now: Date = new Date()): string | null {
   if (!card.waiting_until) return null;
   const at = new Date(card.waiting_until);
   if (Number.isNaN(at.getTime())) return "Waiting for capacity";
   const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return `Waiting for capacity until ${time}`;
+  const day = at.toDateString() === now.toDateString() ? "" : `${at.toLocaleDateString([], { weekday: "short" })} `;
+  return `Waiting for capacity until ${day}${time}`;
 }
 // end Pair Task 11
 

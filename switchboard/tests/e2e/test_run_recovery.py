@@ -554,3 +554,92 @@ def test_waiting_runs_lend_their_global_slots(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "waits_lend_slots")
     finally:
         w.stop()
+
+
+# --- fix round 2 --------------------------------------------------------------
+
+
+def live_sessions(w: M4RWorld) -> int:
+    def go() -> int:
+        return sum(
+            1
+            for r in w.core.list_runs(statuses=("starting", "running"))
+            if w.manager.runtimes[r.runtime].has_session(r.id)
+        )
+
+    return w.call(go)
+
+
+def test_resumed_waits_never_exceed_the_cap(tmp_path, monkeypatch):
+    """max_concurrent_runs 2: two Claude runs wait (their slots lent), a
+    Codex run takes one; at the reset only one wait resumes (2 live), the
+    other resumes once the Codex run stops. The heartbeat is slowed so the
+    Codex run stays live for the hour."""
+    w = M4RWorld(
+        tmp_path,
+        monkeypatch,
+        heartbeat={"silent_minutes": 240, "no_progress_minutes": 240},
+    )
+    w.edit_settings(max_concurrent_runs=2)
+    w.start()
+    try:
+        runs = [manual_run(w, "First"), manual_run(w, "Second")]
+        for r in runs:
+            fail(w, r["id"], "rate_limit", limit_text(w, H))
+        assert w.call(w.manager._lent_waits) == 2
+        cx = w.api(
+            "POST",
+            "/api/tasks",
+            json={"title": "Codex work", "repo": "app", "runtime": "codex",
+                  "start": True},
+        )  # fmt: skip
+        assert cx.status_code == 201, cx.text
+        codex = w.wait(
+            lambda: (
+                (rs := w.api("GET", f"/api/tasks/{cx.json()['id']}").json()["runs"])
+                and rs[0]
+            ),
+            "the Codex run",
+        )
+        assert live_sessions(w) == 1
+        peak = 0
+        for _ in range(62):  # past the reset, one minute at a time
+            w.tick(minutes=1)
+            peak = max(peak, live_sessions(w))
+        assert peak == 2, "more live sessions than max_concurrent_runs"
+        live = [row(w, r["id"])["live"] for r in runs]
+        assert sorted(live) == [False, True]
+        assert w.call(w.manager._lent_waits) == 1
+        w.call(w.manager.stop, codex["id"])
+        w.tick(minutes=1)
+        assert [row(w, r["id"])["live"] for r in runs] == [True, True]
+        assert live_sessions(w) == 2 and w.call(w.manager._lent_waits) == 0
+        w.record(
+            "1 cap 2, two waits and a Codex run: one wait resumes at the reset,"
+            " the other when the Codex run stops",
+            peak=peak,
+            after_reset=sorted(live),
+            after_stop=[True, True],
+        )
+        write_world_artifact(w, ARTIFACT, "resume_respects_cap")
+    finally:
+        w.stop()
+
+
+def test_a_stopped_wait_lends_no_slot(tmp_path, monkeypatch):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        cool_down(w, "claude-b", 3 * H)
+        r = manual_run(w, "Stopped while waiting")
+        fail(w, r["id"], "rate_limit", limit_text(w, H))
+        assert w.call(w.manager._lent_waits) == 1
+        w.call(w.manager.stop, r["id"])
+        assert w.call(w.manager._lent_waits) == 0  # before any tick
+        w.tick(minutes=1)
+        ended = [e["how"] for e in w.run_events(r, "run.limit_wait_ended")]
+        assert ended == ["changed"]
+        w.record("1 a stopped wait lends no slot", ended=ended)
+        write_world_artifact(w, ARTIFACT, "stopped_wait")
+    finally:
+        w.stop()
