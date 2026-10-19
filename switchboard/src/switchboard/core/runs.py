@@ -1646,6 +1646,32 @@ class RunManager:
 
     # end M4R Task 1
 
+    # Pair Task 7
+    async def pair_push_scan(self, run_id: str) -> str | None:
+        """The scan before a Pair author's push (spec §4.3): every commit
+        HEAD and the task's own `sb/<task-id>-*` branches hold beyond
+        merge-base(origin/<default>, them), through `exfil_scan.
+        scan_candidate` in a thread. A secret-class finding, or a range it
+        could not read, is the deny reason (`<file>:<line>: <label>`); other
+        findings are recorded quietly as `pair.scan_note`. Fails closed."""
+        run = self.core.get_run(run_id)
+        task = self.core.get_task(run.task_id)
+        repo = self.config.repo(task.repo)
+        try:
+            refused, notes = await asyncio.to_thread(
+                _pair_scan, repo, Path(run.worktree or ""), task.id
+            )
+        except Exception as exc:
+            log.exception("pair push scan of %s failed", run_id)
+            return f"git push denied: Core could not scan what it would upload ({exc})"
+        if notes:
+            self.core.record_event(
+                "task", task.id, "pair.scan_note", run_id=run_id, findings=notes
+            )
+        return refused
+
+    # end Pair Task 7
+
     # M4 Task 13a
     async def record_runtime_event(
         self, run_id: str, event_kind: str, data: dict[str, Any]
@@ -3715,3 +3741,71 @@ class RunManager:
         await self._resume(self.core.get_run(run.id), text)
 
     # end M4R Task 12
+
+
+# Pair Task 7
+def _pair_scan(
+    repo: RepoConfig, worktree: Path, task_id: str
+) -> tuple[str | None, list[str]]:
+    """(deny reason or None, the other findings' lines). Blocking."""
+    from switchboard.workflow import exfil_scan, gitops
+
+    gitops.refuse_shallow(repo)
+    default = gitops._branch(repo.default_branch)
+    code, out, err = gitops._git_raw(
+        repo,
+        ["rev-parse", "--verify", "-q", "HEAD^{commit}"],
+        admin_dir=gitops.admin_dir(repo, worktree),
+        work_tree=worktree,
+    )
+    if code != 0:
+        raise ValueError(f"the worktree's HEAD cannot be read: {err.strip()[:200]}")
+    heads = [out.strip()]
+    own = f"refs/heads/sb/{task_id}-"
+    listed = gitops._read(
+        repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/sb/"
+    )
+    for line in listed.splitlines():
+        sha, _, ref = line.partition(" ")
+        if ref.startswith(own):
+            heads.append(sha)
+    base = None
+    for ref in (f"refs/remotes/origin/{default}", f"refs/heads/{default}"):
+        code, out, _ = gitops._git_raw(
+            repo, ["rev-parse", "--verify", "-q", f"{ref}^{{commit}}"]
+        )
+        if code == 0:
+            base = out.strip()
+            break
+    if base is None:
+        raise ValueError(f"neither origin/{default} nor {default} exists")
+    blocking: list[str] = []
+    notes: list[str] = []
+    for head in dict.fromkeys(heads):
+        code, out, err = gitops._git_raw(repo, ["merge-base", base, head])
+        if code != 0:
+            blocking.append(f"(the branch): no common history with {default}")
+            continue
+        mb = out.strip()
+        if mb == head:
+            continue
+        found = exfil_scan.scan_candidate(repo, mb, head)
+        for f in found.findings:
+            line = exfil_scan.display(f)
+            if f.kind in exfil_scan.SECRET_KINDS or f.kind == "unscanned":
+                blocking.append(line)
+            else:
+                notes.append(line)
+    notes = list(dict.fromkeys(notes))[:50]
+    if blocking:
+        shown = "; ".join(list(dict.fromkeys(blocking))[:10])
+        return (
+            "git push denied: the scan before the push found a secret (or a"
+            f" range it could not read) in what it would upload: {shown}. Remove"
+            " it from the branch's history (amend or rebase), then push again.",
+            notes,
+        )
+    return None, notes
+
+
+# end Pair Task 7

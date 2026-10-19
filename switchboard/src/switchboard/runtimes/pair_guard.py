@@ -1,0 +1,666 @@
+"""The Pair author's `git push` and `gh` guards (Pair Task 7, spec §4.3).
+
+`check_command(command, ctx)` reads one Bash command line with Core's own
+lexer (`approval_kind.split_commands`) and answers:
+
+- `deny` (with the reason the agent is told) when any part pushes anywhere
+  but `origin`'s `refs/heads/sb/<task-id>-*`, force-pushes, deletes, pushes
+  tags or mirrors, runs a `gh` command outside the allowlist, or hides git
+  or gh where the line cannot be read for sure;
+- `allow` when the line runs git push or gh and every such part passes
+  (`push=True` when it pushes: the runtime runs the scan before it allows);
+- `not_mine` when the line runs neither: the policy decides as usual.
+
+The rules are allowlists (push options, git global options, gh commands and
+their flags): anything not listed is denied, never guessed. What a line
+does NOT show (a script file, an interpreter's own code, a shell alias from
+the operator's rc files) is out of reach here; spec §4.4 lists that risk
+and the branch protection behind it.
+"""
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Literal
+
+from switchboard.runtimes.approval_kind import (
+    READ_PROGRAMS,
+    SHELLS,
+    split_commands,
+    unwrap,
+)
+from switchboard.runtimes.pair_context import PairContext
+
+
+@dataclass(frozen=True)
+class GuardResult:
+    verdict: Literal["allow", "deny", "not_mine"]
+    reason: str
+    push: bool = False
+
+
+NOT_MINE = GuardResult("not_mine", "")
+_MENTIONS = re.compile(r"(?<![\w.-])(?:git|gh|push)(?![\w-])")
+_TOKEN = re.compile(r"[^\s'\";|&<>()`=]+")
+# Programs that only read or print their arguments: a `git` word there is
+# text, not a command (`rg git`, `echo gh`). find/fd run programs (-exec).
+_TEXT_PROGRAMS = READ_PROGRAMS - {"find", "fd", "cd", "xargs", "bat"}  # bat --pager
+_INTERPRETERS = SHELLS | {
+    *("python", "python3", "node", "perl", "ruby", "php", "deno", "bun"),
+    *("osascript", "lua", "tclsh", "expect", "script", "awk", "gawk", "sed"),
+}
+_ENV_PREFIXES = ("GIT_", "GH_", "GITHUB_")
+
+
+def _deny(reason: str) -> GuardResult:
+    return GuardResult("deny", f"Pair guard: {reason}")
+
+
+def _program(word: str) -> str:
+    return PurePosixPath(word).name if "/" in word else word
+
+
+def _inside(base: Path | None, raw: str, root: Path) -> bool:
+    """`raw` (relative to `base`) resolves, symlinks followed, inside `root`.
+    Never raises."""
+    if base is None or not raw or raw.startswith("~"):
+        return False
+    try:
+        joined = Path(raw) if Path(raw).is_absolute() else base / raw
+        real = Path(os.path.realpath(joined))
+        top = Path(os.path.realpath(root))
+    except (OSError, ValueError):
+        return False
+    return real == top or real.is_relative_to(top)
+
+
+# --- the command line ---------------------------------------------------------
+
+
+def check_command(command: str, ctx: PairContext) -> GuardResult:
+    if not isinstance(command, str):
+        return NOT_MINE
+    segments = split_commands(command)
+    mentions = bool(_MENTIONS.search(command))
+    if segments is None:
+        if mentions:
+            return _deny(
+                "this command line cannot be read for sure (an expansion, a"
+                " subshell, a here-document or a shell given a string) and it"
+                " names git, gh or push. Run git push and gh as plain commands."
+            )
+        return NOT_MINE
+    words_all = [w for seg in segments for w in seg]
+    sets_env = any(
+        re.match(r"^(?:GIT_|GH_|GITHUB_)[A-Za-z0-9_]*=", w) for w in words_all
+    ) or any(
+        seg
+        and _program(seg[0]) in ("export", "declare", "typeset", "readonly", "unset")
+        and any(w.startswith(_ENV_PREFIXES) for w in seg[1:])
+        for seg in segments
+    )
+    cur: Path | None = ctx.cwd
+    result = NOT_MINE
+    for seg in segments:
+        run = unwrap(seg)
+        if run is None:
+            return _deny("a wrapper hides the command it runs (env -S)")
+        words, _assigns = run
+        if not words:
+            continue
+        name = _program(words[0])
+        if name in ("cd", "pushd"):
+            args = [a for a in words[1:] if not a.startswith("-")]
+            cur = (
+                Path(os.path.normpath(cur / args[-1]))
+                if args and cur is not None and not args[-1].startswith("~")
+                else None
+            )
+            continue
+        if name == "popd":
+            cur = None
+            continue
+        if name in ("alias", "function") and mentions:
+            return _deny("an alias or function that names git or gh")
+        if name in ("git", "gh"):
+            if sets_env:
+                return _deny(
+                    "a GIT_*, GH_* or GITHUB_* variable is set on this line;"
+                    " git and gh run with the run's own environment"
+                )
+            got = (
+                _check_git(words[1:], ctx, cur)
+                if name == "git"
+                else check_gh(words[1:], ctx)
+            )
+            if got.verdict == "deny":
+                return got
+            if got.verdict == "allow":
+                result = GuardResult("allow", got.reason, push=result.push or got.push)
+            continue
+        if name in _INTERPRETERS and (
+            _MENTIONS.search(" ".join(words[1:])) or (len(words) == 1 and mentions)
+        ):
+            return _deny(
+                f"{name} is given code or input that names git, gh or push; run"
+                " git push and gh as plain commands"
+            )
+        if name not in _TEXT_PROGRAMS and _names_git(words[1:]):
+            return _deny(
+                f"git or gh run through {name}; run git push and gh as plain commands"
+            )
+    return result
+
+
+def _names_git(args: list[str]) -> bool:
+    for arg in args:
+        for tok in _TOKEN.findall(arg):
+            if _program(tok) in ("git", "gh"):
+                return True
+    return False
+
+
+# --- git ------------------------------------------------------------------------
+
+# git's global options allowed before any subcommand (the pin keeps GIT_DIR
+# and GIT_WORK_TREE on the run's repo; these change nothing else).
+_GIT_PLAIN = frozenset(
+    {
+        "--no-pager",
+        "-P",
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "--no-replace-objects",
+        "--version",
+        "--help",
+    }
+)
+_GIT_PATH_OPTIONS = ("-C", "--git-dir", "--work-tree")
+# `-c` keys allowed on commands other than push: none of these runs a
+# program or reroutes a remote.
+_SAFE_CONFIG = re.compile(
+    r"^(?:user\.(?:name|email)|commit\.gpgsign|tag\.gpgsign|color\.[\w.-]+"
+    r"|core\.quotepath|init\.defaultbranch|advice\.[\w.-]+|log\.[\w.-]+"
+    r"|diff\.(?:renames|algorithm|context|noprefix|mnemonicprefix)"
+    r"|status\.[\w.-]+|merge\.conflictstyle|rerere\.enabled|pull\.rebase"
+    r"|column\.ui|format\.pretty)=",
+    re.IGNORECASE,
+)
+# Every git subcommand a Pair author may run; an unknown word may be an
+# alias (`git p` for `push --force`) and is denied.
+GIT_SUBCOMMANDS = frozenset(
+    {
+        *("status", "diff", "log", "show", "blame", "ls-files", "ls-tree"),
+        *("rev-parse", "describe", "shortlog", "merge-base", "cat-file"),
+        *("rev-list", "name-rev", "for-each-ref", "show-ref", "reflog"),
+        *("whatchanged", "count-objects", "grep", "branch", "tag", "stash"),
+        *("worktree", "config", "add", "commit", "checkout", "switch"),
+        *("restore", "reset", "rm", "mv", "merge", "rebase", "cherry-pick"),
+        *("revert", "apply", "am", "clean", "notes", "fetch", "pull", "push"),
+        *("remote", "ls-remote", "format-patch", "range-diff", "check-ignore"),
+        *("check-attr", "hash-object", "var", "version", "help", "fsck"),
+        *("symbolic-ref", "update-index", "write-tree", "diff-tree"),
+        *("diff-files", "diff-index", "mktree", "verify-commit", "archive"),
+        *("bisect", "submodule", "init", "gc", "prune", "show-branch"),
+    }
+)
+# Subcommands whose arguments can run a command (`rebase -x`, `bisect run`,
+# `submodule foreach`): denied when they name git or gh.
+_RUNS_COMMANDS = frozenset(
+    {"rebase", "bisect", "submodule", "filter-branch", "difftool", "mergetool"}
+)
+
+
+def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResult:
+    """One `git ...` part (args after `git`): only push is the guard's, but
+    the global options and the subcommand are checked for every git call,
+    since `-c alias.x=push` or an alias makes any word a push."""
+    i, configs = 0, []  # (option, value) of -c / --config-env
+    while i < len(args) and args[i].startswith("-"):
+        t = args[i]
+        name, eq, value = t.partition("=")
+        if t in _GIT_PLAIN:
+            i += 1
+            continue
+        if name in _GIT_PATH_OPTIONS or (t.startswith("-C") and len(t) > 2):
+            if t.startswith("-C") and len(t) > 2:
+                value = t[2:]
+            elif not eq:
+                if i + 1 >= len(args):
+                    return _deny(f"git {t} without a value")
+                value = args[i + 1]
+                i += 1
+            i += 1
+            if not _inside(cur, value, ctx.cwd):
+                return _deny(f"git {name} {value!r} is outside the task's worktree")
+            continue
+        if t in ("-c", "--config-env"):
+            if i + 1 >= len(args):
+                return _deny(f"git {t} without a value")
+            configs.append((t, args[i + 1]))
+            i += 2
+            continue
+        if name == "--config-env" or t.startswith("-c"):
+            configs.append(
+                ("--config-env", value) if name == "--config-env" else ("-c", t[2:])
+            )
+            i += 1
+            continue
+        return _deny(f"git option {t} is not allowed for Pair agents")
+    if i >= len(args):
+        return NOT_MINE
+    sub, rest = args[i], args[i + 1 :]
+    if sub == "push":
+        if configs:
+            return _deny(
+                "git -c / --config-env before push is denied: it can reroute"
+                " the remote or run a program"
+            )
+        return check_git_push(rest, ctx)
+    for opt, c in configs:
+        if opt == "--config-env" or not _SAFE_CONFIG.match(c):
+            return _deny(
+                f"git {opt} {c.split('=', 1)[0]} is not allowed for Pair agents"
+            )
+    if sub not in GIT_SUBCOMMANDS:
+        return _deny(
+            f"git {sub!r} is not a git command Pair agents may run (an alias"
+            " could push)"
+        )
+    if sub in _RUNS_COMMANDS and _names_git(rest):
+        return _deny(f"git {sub} would run git or gh itself")
+    if (
+        sub == "remote"
+        and rest
+        and rest[0] not in ("-v", "--verbose", "show", "get-url")
+    ):
+        return _deny("git remote may only be read by Pair agents")
+    return NOT_MINE
+
+
+# push options a Pair author may give (anything else is denied).
+_PUSH_LONG = frozenset(
+    {
+        *("--set-upstream", "--quiet", "--verbose", "--progress", "--no-progress"),
+        *("--dry-run", "--porcelain", "--atomic", "--no-atomic", "--no-verify"),
+        *("--verify", "--thin", "--no-thin", "--ipv4", "--ipv6"),
+        *("--no-recurse-submodules", "--recurse-submodules=no"),
+        *("--recurse-submodules=check", "--no-follow-tags", "--no-signed"),
+    }
+)
+_PUSH_SHORT = frozenset("uqvn46")
+_FORBIDDEN = {
+    "-f": "force push",
+    "--force": "force push",
+    "--force-with-lease": "force push",
+    "--force-if-includes": "force push",
+    "--mirror": "--mirror",
+    "--all": "--all (every branch)",
+    "--branches": "--branches",
+    "--tags": "--tags",
+    "--follow-tags": "pushing tags",
+    "--delete": "deleting a branch",
+    "-d": "deleting a branch",
+    "--prune": "--prune (deletes remote branches)",
+    "--repo": "--repo (another remote)",
+    "--receive-pack": "--receive-pack (runs a program)",
+    "--exec": "--exec (runs a program)",
+}
+_SAFE_REF = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+def check_git_push(args: list[str], ctx: PairContext) -> GuardResult:
+    """`git push` (args after `push`): remote `origin` only, every
+    destination `refs/heads/sb/<task-id>-*`, no force, delete, tags, mirror
+    or option outside the allowlist."""
+    positionals: list[str] = []
+    end = False
+    for t in args:
+        if end or not t.startswith("-") or t == "-":
+            positionals.append(t)
+            continue
+        if t == "--":
+            end = True
+            continue
+        name = t.split("=", 1)[0]
+        if name in _FORBIDDEN or t in _FORBIDDEN:
+            return _deny(
+                f"git push: {_FORBIDDEN.get(name, _FORBIDDEN.get(t))} is denied"
+            )
+        if t.startswith("--"):
+            if t not in _PUSH_LONG:
+                return _deny(f"git push option {name} is not allowed")
+            continue
+        bad = [c for c in t[1:] if c not in _PUSH_SHORT]
+        if bad:
+            what = (
+                "force push"
+                if "f" in bad
+                else ("deleting a branch" if "d" in bad else f"option -{bad[0]}")
+            )
+            return _deny(f"git push: {what} is denied")
+    if not positionals:
+        return _deny(
+            "git push needs the remote `origin` and a refspec, e.g."
+            f" `git push origin HEAD:refs/heads/sb/{ctx.task_id}-<slug>`"
+        )
+    remote, refspecs = positionals[0], positionals[1:]
+    if remote != "origin":
+        return _deny(f"git push may only push to the remote `origin`, not {remote!r}")
+    if not refspecs:
+        return _deny(
+            "git push needs a refspec: "
+            f"`git push origin HEAD:refs/heads/sb/{ctx.task_id}-<slug>`"
+        )
+    own = f"sb/{ctx.task_id}-"
+    for spec in refspecs:
+        if spec.startswith("+"):
+            return _deny("git push: a + refspec is a force push and is denied")
+        src, colon, dst = spec.partition(":")
+        if colon and not src:
+            return _deny("git push: an empty source (:branch) deletes a branch")
+        if "*" in spec or "@{" in spec or ".." in spec:
+            return _deny(f"git push: refspec {spec!r} is not allowed")
+        if not colon:
+            if src in ("HEAD", "@"):
+                return _deny(
+                    "git push: name the destination for HEAD, e.g."
+                    f" HEAD:refs/heads/{own}<slug>"
+                )
+            dst = src
+        if not _SAFE_REF.fullmatch(dst) or dst.endswith((".lock", "/")):
+            return _deny(f"git push: destination {dst!r} is not a branch name")
+        full = dst if dst.startswith("refs/") else f"refs/heads/{dst}"
+        if not full.startswith(f"refs/heads/{own}") or full == f"refs/heads/{own}":
+            return _deny(
+                f"git push may only update the task's own branches"
+                f" refs/heads/{own}*, not {full!r}"
+            )
+        if not _src_ok(src, own):
+            return _deny(
+                f"git push: source {src!r} must be HEAD or one of the task's"
+                f" own branches ({own}*): only those are scanned before a push"
+            )
+    return GuardResult("allow", "git push to the task's own branch", push=True)
+
+
+def _src_ok(src: str, own: str) -> bool:
+    if src in ("HEAD", "@"):
+        return True
+    name = src.removeprefix("refs/heads/")
+    return name.startswith(own) and _SAFE_REF.fullmatch(name) is not None
+
+
+# --- gh -------------------------------------------------------------------------
+
+# Allowed `gh <group> <sub>`, each with the options it may take (valued
+# options take the next word or `=value`; boolean ones take nothing).
+_V, _B = "valued", "bool"
+_COMMON = {"-R": _V, "--repo": _V, "--help": _B, "-h": _B}
+_JSON = {"--json": _V, "-q": _V, "--jq": _V, "-t": _V, "--template": _V}
+_BODY = {"-b": _V, "--body": _V, "-F": _V, "--body-file": _V}
+_PR_CREATE = {
+    **_BODY,
+    "-t": _V,
+    "--title": _V,
+    "-B": _V,
+    "--base": _V,
+    "-H": _V,
+    "--head": _V,
+    "-a": _V,
+    "--assignee": _V,
+    "-l": _V,
+    "--label": _V,
+    "-m": _V,
+    "--milestone": _V,
+    "-r": _V,
+    "--reviewer": _V,
+    "-p": _V,
+    "--project": _V,
+    "-T": _V,
+    "--template": _V,
+    "-d": _B,
+    "--draft": _B,
+    "-f": _B,
+    "--fill": _B,
+    "--fill-first": _B,
+    "--fill-verbose": _B,
+    "--no-maintainer-edit": _B,
+    "--dry-run": _B,
+}
+_PR_EDIT = {
+    **_BODY,
+    "-t": _V,
+    "--title": _V,
+    "-B": _V,
+    "--base": _V,
+    "--add-assignee": _V,
+    "--remove-assignee": _V,
+    "--add-label": _V,
+    "--remove-label": _V,
+    "--add-reviewer": _V,
+    "--remove-reviewer": _V,
+    "--add-project": _V,
+    "--remove-project": _V,
+    "-m": _V,
+    "--milestone": _V,
+    "--remove-milestone": _B,
+}
+_LIST = {
+    **_JSON,
+    "-L": _V,
+    "--limit": _V,
+    "-s": _V,
+    "--state": _V,
+    "-l": _V,
+    "--label": _V,
+    "-A": _V,
+    "--author": _V,
+    "-a": _V,
+    "--assignee": _V,
+    "-S": _V,
+    "--search": _V,
+    "-B": _V,
+    "--base": _V,
+    "-H": _V,
+    "--head": _V,
+    "-d": _B,
+    "--draft": _B,
+    "-b": _V,
+    "--branch": _V,
+    "-w": _V,
+    "--workflow": _V,
+    "-u": _V,
+    "--user": _V,
+    "-e": _V,
+    "--event": _V,
+    "-c": _V,
+    "--commit": _V,
+    "--app": _V,
+    "--created": _V,
+    "-m": _V,
+    "--milestone": _V,
+    "--mention": _V,
+}
+GH_ALLOWED: dict[tuple[str, str], dict[str, str]] = {
+    ("pr", "create"): _PR_CREATE,
+    ("pr", "edit"): _PR_EDIT,
+    ("pr", "ready"): {"--undo": _B},
+    ("pr", "view"): {**_JSON, "-c": _B, "--comments": _B},
+    ("pr", "checks"): {
+        **_JSON,
+        "--watch": _B,
+        "-i": _V,
+        "--interval": _V,
+        "--fail-fast": _B,
+        "--required": _B,
+    },
+    ("pr", "comment"): {**_BODY, "--edit-last": _B, "--create-if-none": _B},
+    ("pr", "diff"): {"--patch": _B, "--name-only": _B, "--color": _V},
+    ("pr", "list"): _LIST,
+    ("issue", "view"): {**_JSON, "-c": _B, "--comments": _B},
+    ("issue", "list"): _LIST,
+    ("issue", "comment"): {**_BODY, "--edit-last": _B, "--create-if-none": _B},
+    ("run", "view"): {
+        **_JSON,
+        "--log": _B,
+        "--log-failed": _B,
+        "-j": _V,
+        "--job": _V,
+        "-v": _B,
+        "--verbose": _B,
+        "--exit-status": _B,
+        "-a": _V,
+        "--attempt": _V,
+    },
+    ("run", "list"): _LIST,
+    ("repo", "view"): {**_JSON, "-b": _V, "--branch": _V},
+}
+_OWN_BRANCH = {("pr", "create"), ("pr", "edit"), ("pr", "ready")}
+_API_VALUED = frozenset(
+    {"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header"}
+    | {"--input", "-q", "--jq", "-t", "--template", "--hostname", "-p"}
+    | {"--preview", "--cache"}
+)
+_API_BOOL = frozenset(
+    {"-i", "--include", "--paginate", "--silent", "--slurp", "--verbose"}
+)
+_API_FIELDS = frozenset({"-f", "--raw-field", "-F", "--field"})
+
+
+def _slug_ok(value: str, ctx: PairContext) -> bool:
+    """The task's repo: its slug, or gh's own `{owner}/{repo}` (filled from
+    the checkout's origin, which is that repo)."""
+    return value == "{owner}/{repo}" or value.casefold() == ctx.repo_slug.casefold()
+
+
+def _options(
+    args: list[str], allowed: dict[str, str]
+) -> tuple[list[str], list[tuple[str, str | None]]] | str:
+    """(positionals, [(option, value)]) or a deny reason."""
+    pos: list[str] = []
+    opts: list[tuple[str, str | None]] = []
+    i, end = 0, False
+    while i < len(args):
+        t = args[i]
+        i += 1
+        if end or not t.startswith("-") or t == "-":
+            pos.append(t)
+            continue
+        if t == "--":
+            end = True
+            continue
+        name, eq, value = t.partition("=")
+        if not t.startswith("--") and len(t) > 2 and allowed.get(t[:2]) == _V:
+            name, value, eq = t[:2], t[2:], "="  # `-Ro/r`
+        kind = allowed.get(name)
+        if kind is None:
+            return f"option {name}"
+        if kind == _B:
+            if eq:
+                return f"option {t}"
+            opts.append((name, None))
+            continue
+        if not eq:
+            if i >= len(args):
+                return f"option {name} without a value"
+            value = args[i]
+            i += 1
+        opts.append((name, value))
+    return pos, opts
+
+
+def check_gh(args: list[str], ctx: PairContext) -> GuardResult:
+    """`gh ...` (args after `gh`): the allowlist of spec §4.3."""
+    if len(args) < 1 or args[0].startswith("-"):
+        return _deny("gh: name the command first (gh pr view, gh api ...)")
+    if args[0] == "api":
+        return _check_api(args[1:], ctx)
+    if len(args) < 2 or (args[0], args[1]) not in GH_ALLOWED:
+        what = " ".join(args[:2])
+        return _deny(f"`gh {what}` is not a gh command Pair agents may run")
+    key = (args[0], args[1])
+    parsed = _options(args[2:], {**_COMMON, **GH_ALLOWED[key]})
+    if isinstance(parsed, str):
+        return _deny(f"gh {' '.join(key)}: {parsed} is not allowed")
+    pos, opts = parsed
+    for name, value in opts:
+        if name in ("-R", "--repo") and not _slug_ok(value or "", ctx):
+            return _deny(f"gh -R/--repo must be {ctx.repo_slug}, not {value!r}")
+        if name in ("-F", "--body-file") and (
+            value == "-" or not _inside(ctx.cwd, value or "", ctx.cwd)
+        ):
+            return _deny("gh --body-file must be a file inside the task's worktree")
+    own = f"sb/{ctx.task_id}-"
+    if key in _OWN_BRANCH:
+        for name, value in opts:
+            if name in ("-H", "--head") and not (value or "").startswith(own):
+                return _deny(
+                    f"gh {' '.join(key)}: --head must be the task's own branch {own}*"
+                )
+        if key == ("pr", "create") and pos:
+            return _deny("gh pr create takes no arguments")
+        for p in pos:
+            if not _own_pr(p, ctx, own):
+                return _deny(
+                    f"gh {' '.join(key)} may only change the task's own pull request"
+                    f" (#{ctx.pr_number}), not {p!r}"
+                )
+    return GuardResult("allow", f"gh {' '.join(key)}")
+
+
+def _own_pr(ref: str, ctx: PairContext, own: str) -> bool:
+    if ref.lstrip("#").isdigit():
+        return ctx.pr_number is not None and int(ref.lstrip("#")) == ctx.pr_number
+    m = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)/?", ref)
+    if m:
+        return _slug_ok(m[1], ctx) and ctx.pr_number == int(m[2])
+    return ref.startswith(own) and _SAFE_REF.fullmatch(ref) is not None
+
+
+def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
+    allowed = dict.fromkeys(_API_VALUED, _V) | dict.fromkeys(_API_BOOL, _B)
+    parsed = _options(args, allowed)
+    if isinstance(parsed, str):
+        return _deny(f"gh api: {parsed} is not allowed")
+    pos, opts = parsed
+    if len(pos) != 1:
+        return _deny("gh api takes exactly one endpoint")
+    endpoint = pos[0].lstrip("/")
+    method = None
+    fields = []
+    for name, value in opts:
+        if name in ("-X", "--method"):
+            method = (value or "").upper()
+        elif name == "--hostname":
+            return _deny("gh api --hostname is not allowed")
+        elif name == "--input":
+            return _deny("gh api --input is not allowed")
+        elif name in ("-H", "--header") and "method" in (value or "").lower():
+            return _deny("gh api: a method-override header is not allowed")
+        elif name in _API_FIELDS:
+            fields.append((name, value or ""))
+    if endpoint.split("?", 1)[0] == "graphql":
+        return _deny("gh api graphql is not allowed (it can write)")
+    if method is None:
+        method = "POST" if fields else "GET"  # gh's own default
+    if method == "GET" and not fields:
+        return GuardResult("allow", "gh api GET")
+    m = re.fullmatch(r"repos/([^/?#]+/[^/?#]+)/issues/\d+/comments", endpoint)
+    if method == "POST" and m and _slug_ok(m[1], ctx):
+        for name, value in fields:
+            key, _, val = value.partition("=")
+            if key != "body":
+                return _deny(f"gh api comment: only the body field, not {key!r}")
+            if (
+                name in ("-F", "--field")
+                and val.startswith("@")
+                and (val == "@-" or not _inside(ctx.cwd, val[1:], ctx.cwd))
+            ):
+                return _deny("gh api: a @file field must be inside the task's worktree")
+        return GuardResult("allow", "gh api comment")
+    return _deny(
+        "gh api may only GET, or POST a comment to"
+        f" repos/{ctx.repo_slug}/issues/<n>/comments"
+    )

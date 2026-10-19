@@ -59,13 +59,74 @@ def is_pattern_ok(value: Any) -> bool:
     return not PROTECTED_DIRS & {part.casefold() for part in value.split("/")}
 
 
+# Pair Task 7 (noise fix 4)
+def _trusted_root(root: Path) -> Path | None:
+    """`root` resolved, or None when a symlink on its way was not made by
+    the system (owned by uid 0: macOS /tmp, /var) or the root itself is a
+    symlink: a run could plant one to point its scratch dir anywhere."""
+    try:
+        if root.is_symlink() or not root.is_absolute():
+            return None
+        probe = Path(root.anchor)
+        for part in root.parts[1:]:
+            probe = probe / part
+            st = os.lstat(probe) if os.path.lexists(probe) else None
+            if st is not None and stat.S_ISLNK(st.st_mode) and st.st_uid != 0:
+                return None
+        return root.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def in_scratch(raw: Any, scratch: tuple[Path, ...], *, write: bool) -> bool:
+    """True for an absolute path strictly inside one of the run's scratch
+    dirs (core/workspace_env.scratch_dirs) once symlinks are resolved, and
+    not in a protected dir under it. An existing file must be a plain file
+    with one link (a directory too, for a read): a hard link planted there
+    could share the inode of a file anywhere. Never raises."""
+    if not scratch or not isinstance(raw, str) or not raw or raw.startswith("~"):
+        return False
+    try:
+        joined = Path(raw)
+        if not joined.is_absolute():
+            return False
+        target = joined.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False
+    for root in scratch:
+        top = _trusted_root(root)
+        if top is None or target == top or not target.is_relative_to(top):
+            continue
+        if PROTECTED_DIRS & {x.casefold() for x in target.relative_to(top).parts}:
+            continue
+        ok = True
+        for path in (joined, target):
+            try:
+                st = os.lstat(path)
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError):
+                ok = False
+                break
+            plain = stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+            if not (plain or (not write and stat.S_ISDIR(st.st_mode))):
+                ok = False
+                break
+        if ok:
+            return True
+    return False
+
+
+# end Pair Task 7
+
+
 def is_auto_allowed(
     tool_name: str,
     tool_input: dict[str, Any],
     cwd: Path,
     commands: tuple[str, ...],
     *,
-    scratch: tuple[Path, ...] = (),  # Pair Task 1: inert until Task 6
+    scratch: tuple[Path, ...] = (),  # Pair Task 1; Pair Task 7: in_scratch
 ) -> bool:
     if tool_name in READ_TOOLS | EDIT_TOOLS:
         paths = [tool_input[k] for k in PATH_KEYS if isinstance(tool_input.get(k), str)]
@@ -80,7 +141,13 @@ def is_auto_allowed(
         ):
             return False
         try:
-            return all(is_path_inside(cwd, p) for p in paths)
+            # Pair Task 7 (noise fix 4): or inside one of the run's scratch dirs
+            write = tool_name in EDIT_TOOLS
+            return all(
+                is_path_inside(cwd, p) or in_scratch(p, scratch, write=write)
+                for p in paths
+            )
+            # end Pair Task 7
         except (OSError, ValueError):  # e.g. a NUL byte: ask the operator
             return False
     if tool_name == "Bash":
@@ -230,6 +297,18 @@ DENY_EDIT = (
     "this is a read-only role: it may only write files under "
     f"{ARTIFACTS_DIR}/ in the worktree"
 )
+
+
+# Pair Task 7
+DENY_PAIR_OUTSIDE = (
+    "outside the worktree and the run's scratch dir: denied for Pair agents"
+)
+DENY_PAIR_ASK = "Pair agents never ask the operator: send_to_peer, or verdict(escalate)"
+DENY_PAIR_UNSANDBOXED = (
+    "this command would run outside the Bash sandbox: denied for Pair agents"
+)
+PAIR_PUSH = "pair:push"  # Decision.reason of an allowed push: scan it first
+# end Pair Task 7
 
 
 @dataclass(frozen=True)
@@ -599,6 +678,21 @@ def decide(
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
     excluded programs; None: the sandbox is off.
     """
+    # Pair Task 7: a Pair agent never asks the operator, and its git push
+    # and gh commands pass the guard (runtimes/pair_guard) before any rule
+    # that could allow them.
+    guard = None
+    if pair is not None:
+        scratch = (*scratch, *pair.scratch)
+        if tool_name == "AskUserQuestion":
+            return Decision("deny", DENY_PAIR_ASK)
+        if tool_name == "Bash" and isinstance(tool_input, dict):
+            from switchboard.runtimes import pair_guard
+
+            guard = pair_guard.check_command(tool_input.get("command"), pair)
+            if guard.verdict == "deny":
+                return Decision("deny", guard.reason)
+    # end Pair Task 7
     # yolo mode
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,
@@ -607,6 +701,22 @@ def decide(
         helper_tool=helper_tool,  # P2c Task 2
         helper=helper,  # P2c Task 3 fix round 1
     )  # fmt: skip
+    # Pair Task 7 (noise fix 4): a read (any capability) or an edit (build)
+    # inside the run's scratch dirs is allowed without asking.
+    if (
+        d.kind == "ask"
+        and scratch
+        and isinstance(tool_input, dict)
+        and (
+            tool_name in READ_TOOLS
+            or (capability == "build" and tool_name in EDIT_TOOLS)
+        )
+        and is_auto_allowed(tool_name, tool_input, cwd, (), scratch=scratch)
+    ):
+        d = Decision("allow")
+    if pair is not None:
+        return _pair_outcome(d, tool_name, tool_input, guard, unsandboxed)
+    # end Pair Task 7
     if granted is None or d.kind != "ask":
         return d
     # chat approvals: every kind that may cover it, narrowest first
@@ -620,6 +730,40 @@ def decide(
     if tool_name == "Bash" and not kinds:
         return Decision("ask", d.reason or ASK_UNSANDBOXED)
     return d
+
+
+# Pair Task 7
+def _pair_outcome(
+    d: Decision,
+    tool_name: str,
+    tool_input: Any,
+    guard: Any,
+    unsandboxed: frozenset[str] | None,
+) -> Decision:
+    """A Pair agent's answer: never `ask` (spec §4.3). Bash runs when the
+    guard did not deny it and it stays in the sandbox; an allowed push
+    carries PAIR_PUSH so the runtime scans it first; anything else that
+    would have asked is denied."""
+    push = guard is not None and guard.push
+    if tool_name == "Bash":
+        if d.kind == "deny":
+            return d
+        # a repo's auto-allowed command too: only the sandbox runs Pair Bash
+        if not _bash_in_sandbox(
+            tool_input if isinstance(tool_input, dict) else {}, unsandboxed, True
+        ):
+            return Decision("deny", DENY_PAIR_UNSANDBOXED)
+        return Decision("allow", PAIR_PUSH) if push else Decision("allow")
+    if d.kind != "ask":
+        return d
+    if tool_name in BASH_TOOLS:
+        return Decision("allow")  # its own background shell's output / stop
+    if tool_name in READ_TOOLS | EDIT_TOOLS:
+        return Decision("deny", DENY_PAIR_OUTSIDE)
+    return Decision("deny", DENY_PAIR_ASK)
+
+
+# end Pair Task 7
 
 
 def _decide(

@@ -154,6 +154,42 @@ and a `pair_messages` conversation per workflow, schema version 20). It is on by
 on a laptop (`pair.enabled`) and refused in server mode until per-task scoped tokens
 exist. The attention gate (`attention_items`) and `tasks.acknowledged_at` arrive with it.
 
+<!-- Pair Task 7 -->
+**The author's guards** (`runtimes/pair_guard.py`, applied by `policy.decide` when the
+run has a `PairContext`). Every Bash line the author runs is split into its parts with
+Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
+
+- **`git push`** is allowed only to the literal remote `origin`, with every destination
+  under `refs/heads/sb/<task-id>-` and every source `HEAD` or one of the task's own
+  branches. Force (`-f`, `--force*`, `+refspec`), deletes (`--delete`, `-d`, `:dst`),
+  `--mirror`, `--all`, `--tags`, `--follow-tags`, `--prune`, `--repo`, `--receive-pack`
+  and any option outside a short allowlist are denied. So are `git -c` and
+  `--config-env` before `push`, `-C`/`--git-dir`/`--work-tree` outside the worktree, a
+  `GIT_*`/`GH_*` variable set on the line, a git subcommand Switchboard does not know
+  (an alias could push), and git or gh hidden in a line it cannot read (`sh -c`,
+  `eval`, `$(...)`, `xargs`, `find -exec`, an interpreter given code that names them).
+- **The scan before every push.** An allowed push is handed to the permission callback
+  (the PreToolUse hook answers `ask` for it), which calls `RunManager.pair_push_scan`:
+  `exfil_scan.scan_candidate` over merge-base(`origin/<default>`, head)..head for HEAD
+  and the task's own branches. A secret-class finding, or a range it could not read,
+  denies the push and names `<file>:<line>`; other findings are recorded quietly as
+  `pair.scan_note`.
+- **`gh`** is an allowlist: `pr create|edit|ready` (own branch and own PR only),
+  `pr view|checks|comment|diff|list`, `issue view|list|comment`, `run view|list`,
+  `repo view`, `api` GET, and `api -X POST repos/<slug>/issues/<n>/comments`. `-R` must
+  name the task's repo; a `--body-file` must be inside the worktree.
+- **Never asked.** A Pair agent's call that would have asked the operator is denied: an
+  edit or read outside the worktree and the run's scratch dirs, `AskUserQuestion`, and
+  a Bash command that would run outside the sandbox.
+
+**Scratch dirs** (all Claude runs, noise fix 4; `workspace_env.scratch_dirs`):
+`<worktree>/.switchboard` (with the run's TMPDIR), and the session's own
+`<config_dir>/projects/<encoded cwd>/<session>` (large tool results) and
+`/tmp/claude-<uid>/<encoded cwd>/<session>` (its scratchpad). Reads there, and a build
+run's edits, are allowed without a permission card. A symlink out, a hard link, a
+protected dir or a symlinked root is refused.
+<!-- end Pair Task 7 -->
+
 ---
 
 ## 4. Stack review
