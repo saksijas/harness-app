@@ -31,6 +31,36 @@
         "step": "answered in 30 s"
       }
     ],
+    "bounded": [
+      {
+        "grows_with_history": false,
+        "step": "bounded"
+      }
+    ],
+    "held stopped": [
+      {
+        "kinds": [
+          "pr_opened",
+          "turn_finished",
+          "turn_finished",
+          "turn_finished",
+          "worktree_created"
+        ],
+        "step": "held, then stopped"
+      }
+    ],
+    "held unwatched": [
+      {
+        "kinds": [
+          "pr_opened",
+          "turn_finished",
+          "turn_finished",
+          "turn_finished",
+          "worktree_created"
+        ],
+        "step": "held, unwatched"
+      }
+    ],
     "operator stop": [
       {
         "dot": "attention",
@@ -109,6 +139,15 @@
         "step": "preview",
         "task_id": "t1",
         "unread": true
+      }
+    ],
+    "previews": [
+      {
+        "previews": [
+          "Second answer 59.",
+          "First answer."
+        ],
+        "step": "previews"
       }
     ],
     "threads": [

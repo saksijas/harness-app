@@ -1,8 +1,9 @@
 // Pair Task 21: one Feed thread (one task) as a disclosure. Closed, it shows
 // the task's dot, title, unread mark and newest entry; opened, its newest
 // entries (at most five, "and n more") with the agent's last words before
-// each. Opening it is the attention gate's acknowledgement (POST
-// /api/tasks/{id}/ack): its unread mark ends here, on Home and in the badge.
+// each. Opening an unread thread is the attention gate's acknowledgement
+// (POST /api/tasks/{id}/ack): its unread mark ends here, on Home and in the
+// badge.
 // Entry text and previews are text nodes, never Markdown or HTML.
 import { useId, useState } from "react";
 import { Link } from "react-router";
@@ -23,7 +24,7 @@ export function FeedThread({ thread, onOpen }: { thread: Thread; onOpen?: (taskI
     const next = !open;
     setOpen(next);
     if (next) {
-      ack.mutate(thread.task_id);
+      if (thread.unread) ack.mutate(thread.task_id); // only news is acknowledged
       onOpen?.(thread.task_id);
     }
   };

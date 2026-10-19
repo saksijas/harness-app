@@ -13,6 +13,10 @@ Ways it could fail, written down before the code:
 4. an opened thread still unread on Home or in the badge;
 5. agent text rendered as markup (the preview is not plain text);
 6. entries of two tasks mixed in one thread;
+8. (fix round 1) a page that reads the whole history (it slows with every
+   old row), or previews that lose an older entry's message;
+9. (fix round 1) a held Linear write-back left "Waiting for you" after its
+   delivery's watch ended, or after the operator allowed it.
 7. (carried from Task 4's review) a done delivery's "PR opened" or watch
    notice row left open forever (a stale "needs you" row for every reader of
    the stored items), when the watch is stopped by the operator, times out,
@@ -26,6 +30,9 @@ from typing import Any
 from urllib.parse import quote
 
 from switchboard import attention_store
+from switchboard.attention import Event
+from switchboard.core.store import iso
+from switchboard.web import feed_api
 from tests.e2e.m4_harness import Agents, admit_to_review, write_world_artifact
 from tests.e2e.p2_harness import P2World
 
@@ -361,7 +368,8 @@ def test_a_timed_out_watch_closes_the_pr_rows_once_sent(tmp_path, monkeypatch):
         w.advance(15 * 24 * 60)  # past deadline_days (14)
         w.poll()
         w.settle()
-        assert any(n.startswith("Stopped watching PR #1") for n in w.notices())
+        stops = [n for n in w.notices() if n.startswith("Stopped watching PR #1")]
+        assert len(stops) == 1, stops  # one timeout notice
         sent(w, t, "prwatch.needs_operator")  # the timeout notice went out
         assert open_rows(w, t) == []  # 7: timed out
         assert "waiting" not in kinds_of(w, t) and not open_interrupts(w, t)
@@ -388,5 +396,210 @@ def test_an_unwatched_delivery_closes_pr_ready_once_sent(tmp_path, monkeypatch):
         assert "waiting" not in kinds_of(w, t)
         w.record("never watched", open=open_rows(w, t), **facts(th))
         write_world_artifact(w, ARTIFACT, "unwatched")
+    finally:
+        w.stop()
+
+
+# --- 9. fix round 1: a held Linear write-back ends with the watch ------------------
+
+
+def hold_write_back(w: P2World, tid: str, op: str) -> None:
+    """A Linear write-back held by the exfil scan, recorded as the outbox
+    does (a Telegram row and its `gate.linear_held` item), then posted."""
+
+    def go() -> str:
+        with w.core.tx():
+            mid = w.core._record_message_tx("core_to_user", "telegram", "Held.")
+            attention_store.record_tx(
+                w.core,
+                Event("gate.linear_held", f"linear_held:{op}", tid, w.core.clock()),
+                message_id=mid,
+            )
+        return mid
+
+    w.call(w.app.state.telegram.post_recorded, w.call(go))
+
+
+def test_a_held_write_back_ends_with_the_watch(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch, orchestrator=False)
+    try:
+        f = deliver(w)
+        t = f["task"]
+        sent(w, t, "pr.ready")
+        hold_write_back(w, t, "op_held")
+        sent(w, t, "gate.linear_held")
+        w.tick(seconds=61)
+        waits = [e for e in thread(w, t)["entries"] if e["kind"] == "waiting"]
+        assert [e["text"] for e in waits] == ["Waiting for you: A Linear update held"]
+        [watch] = w.watch_rows()
+        r = w.api("POST", f"/api/pr-watches/{watch['id']}/stop")
+        assert r.status_code == 200, r.text
+        assert "waiting" not in kinds_of(w, t)  # 9: the watch ended
+        assert open_rows(w, t) == []
+        w.record("held, then stopped", kinds=kinds_of(w, t))
+        write_world_artifact(w, ARTIFACT, "held stopped")
+    finally:
+        w.stop()
+
+
+def test_a_held_write_back_of_an_unwatched_delivery_closes_once_sent(
+    tmp_path, monkeypatch
+):
+    w = world(
+        tmp_path, monkeypatch, orchestrator=False,
+        pr_watch={"auto_watch_deliveries": False},
+    )  # fmt: skip
+    try:
+        f = deliver(w)
+        t = f["task"]
+        hold_write_back(w, t, "op_held")
+        sent(w, t, "gate.linear_held")
+        w.tick(seconds=61)
+        assert "waiting" not in kinds_of(w, t)  # 9: never watched
+        assert open_rows(w, t) == []
+        w.record("held, unwatched", kinds=kinds_of(w, t))
+        write_world_artifact(w, ARTIFACT, "held unwatched")
+    finally:
+        w.stop()
+
+
+# --- 8. fix round 1: a page's reads are bounded ------------------------------------
+
+
+def steps_of(w: P2World, fn: Any) -> dict[str, int]:
+    """SQLite VM steps (in hundreds) `fn` takes on the daemon's connection,
+    by statement."""
+
+    def go() -> dict[str, int]:
+        stats: dict[str, int] = {}
+        current = [""]
+
+        def trace(sql: str) -> None:
+            current[0] = sql
+
+        def tick() -> int:
+            stats[current[0]] = stats.get(current[0], 0) + 1
+            return 0
+
+        w.core.conn.set_trace_callback(trace)
+        w.core.conn.set_progress_handler(tick, 100)
+        try:
+            fn()
+        finally:
+            w.core.conn.set_progress_handler(None, 0)
+            w.core.conn.set_trace_callback(None)
+        return stats
+
+    return w.call(go)
+
+
+def feed_reads(stats: dict[str, int]) -> int:
+    """The steps of the statements that read the Feed's sources (the items
+    and the worktree events); the card's own reads are Task 16's."""
+    return sum(
+        n
+        for sql, n in stats.items()
+        if "attention_items" in sql or "task.worktree" in sql
+    )
+
+
+def old_history(w: P2World, tasks: int, items: int) -> None:
+    """`tasks` closed tasks, 30 days back, with `items` finished turns and a
+    worktree each (raw rows, as the writers store them)."""
+    at = iso(w.clock.now - timedelta(days=30))
+
+    def go() -> None:
+        template = w.core.create_task("Template", "app").id
+        cols = [
+            r["name"]
+            for r in w.core.conn.execute("PRAGMA table_info(tasks)")
+            if r["name"] not in ("id", "title", "status", "created_at")
+        ]
+        rest = ", ".join(cols)
+        with w.core.tx():
+            for n in range(tasks):
+                tid = f"t_old{n:06d}"
+                w.core.conn.execute(
+                    f"INSERT INTO tasks (id, title, status, created_at, {rest})"
+                    f" SELECT ?, ?, 'done', ?, {rest} FROM tasks WHERE id = ?",
+                    (tid, f"Old {n}", at, template),
+                )
+            w.core.conn.execute("DELETE FROM tasks WHERE id = ?", (template,))
+            for n in range(tasks):
+                tid = f"t_old{n:06d}"
+                w.core.conn.execute(
+                    "INSERT INTO events (at, subject_type, subject_id, kind,"
+                    " data_json) VALUES (?, 'task', ?, 'task.worktree', '{}')",
+                    (at, tid),
+                )
+                for k in range(items):
+                    w.core.conn.execute(
+                        "INSERT INTO attention_items(id, task_id, event_kind, key,"
+                        " decision, created_at) VALUES (?, ?, 'run.turn_finished',"
+                        " ?, 'unread', ?)",
+                        (f"at_old{n}_{k}", tid, f"turn:r_old{n}:{k}", at),
+                    )
+                    w.core.conn.execute(
+                        "UPDATE attention_items SET closed_at = ? WHERE id = ?",
+                        (at, f"at_old{n}_{k}"),
+                    )
+
+    w.call(go)
+
+
+def test_a_page_reads_a_bounded_number_of_rows(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch, orchestrator=False)
+    try:
+        for n in range(12):
+            w.clock.advance(timedelta(seconds=1))
+            task = w.call(w.core.create_task, f"Recent {n}", "app")
+            w.call(w.core.set_task_worktree, task.id, f"/w/r{n}", f"sb/r{n}")
+        page = lambda: feed_api.feed(  # noqa: E731
+            w.core, w.config, w.clock.now, before=None, limit=5
+        )
+        small = feed_reads(steps_of(w, page))
+        old_history(w, tasks=2000, items=10)  # 20,000 old items, 2,000 threads
+        big = feed_reads(steps_of(w, page))
+        assert big <= small + 10, (small, big)  # 8: not the whole history
+        badge = steps_of(w, lambda: feed_api.feed_unread(w.core, w.clock.now))
+        assert feed_reads(badge) <= 2, badge
+        f = get(w, "/api/feed?limit=5")
+        assert [t["title"] for t in f["threads"]] == [
+            f"Recent {n}" for n in (11, 10, 9, 8, 7)
+        ]
+        # the old threads are still reached by paging, after the recent ones
+        seen, before = [], f["next_before"]
+        while before is not None:
+            got = get(w, f"/api/feed?limit=100&before={quote(before)}")
+            seen += [t["title"] for t in got["threads"]]
+            before = got["next_before"]
+        assert seen[:7] == [f"Recent {n}" for n in range(6, -1, -1)]
+        assert len(seen) == 7 + 2000 and len(set(seen)) == len(seen)
+        w.record("bounded", grows_with_history=big > small + 10)
+        write_world_artifact(w, ARTIFACT, "bounded")
+    finally:
+        w.stop()
+
+
+def test_an_older_entry_keeps_its_own_preview(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch, orchestrator=False)
+    try:
+        t, run = manual(w, "Chatty task")
+        w.agents.say(run, "First answer.")
+        w.wait(lambda: get(w, f"/api/tasks/{t}/card")["preview"], "the message")
+        end_turn(w, run)
+        w.clock.advance(timedelta(seconds=5))
+        w.call(w.core.set_run_status, run["id"], "running")  # its next turn
+        for n in range(60):  # more messages than one run's scan
+            w.agents.say(run, f"Second answer {n}.")
+        w.wait(
+            lambda: get(w, f"/api/tasks/{t}/card")["preview"] == "Second answer 59.",
+            "the last message",
+        )
+        end_turn(w, run)
+        turns = [e for e in thread(w, t)["entries"] if e["kind"] == "turn_finished"]
+        assert [e["preview"] for e in turns] == ["Second answer 59.", "First answer."]
+        w.record("previews", previews=[e["preview"] for e in turns])
+        write_world_artifact(w, ARTIFACT, "previews")
     finally:
         w.stop()

@@ -770,11 +770,15 @@ held notice is never swallowed. A merged or closed PR's notice also closes
 once sent when it has no task.
 <!-- Pair Task 21 -->
 A delivery's task is `done` once its PR is open, so its PR items ("PR
-opened", a watch notice that needs you) stay open after they are sent, but
-only while the PR's watch lives. When you stop the watch, or it times out,
-those items close (`close_watch_items_tx`; the timeout notice itself closes
-once sent), and a delivery that is never watched closes "PR opened" once it
-is sent. None of them is left open for ever.
+opened", a watch notice that needs you, a Linear write-back held for a
+possible leak) stay open after they are sent, but only while the PR's watch
+lives. When you stop the watch, or it times out, those items close
+(`close_watch_items_tx`; the timeout notice itself closes once sent), and a
+delivery that is never watched closes them once they are sent. A held
+write-back also closes when you allow it (`outbox.retry`). None of them is
+left open for ever. Stopping a watch does not end the card's "PR ready" (the
+Inbox reads it from the delivery while the PR is open); you can clear it
+there.
 <!-- end Pair Task 21 -->
 
 **Noise fixes 2 and 7 to 11.**

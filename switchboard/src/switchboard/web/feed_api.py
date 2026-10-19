@@ -21,7 +21,7 @@ the run's newest message at or before the entry, through
 
 import json
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -31,6 +31,7 @@ from switchboard import attention_store
 from switchboard.config import Config
 from switchboard.core.models import Task
 from switchboard.core.service import Core
+from switchboard.core.store import iso
 from switchboard.inbox import _when
 from switchboard.status import role_name
 from switchboard.web.cards import LIVE_RUN, Dot, cards_for, preview_text
@@ -146,40 +147,138 @@ class _Raw:
         return (self.at, _LIFE.index(self.kind), self.seq)
 
 
-def _entries(core: Core, now: datetime) -> dict[str, list[_Raw]]:
-    """Every feed entry, by task, newest first."""
-    out: dict[str, list[_Raw]] = {}
-    kinds = sorted(FEED_KINDS)
-    marks = ",".join("?" * len(kinds))
-    shown_before = now - WAITING_DELAY
+# Every read below is bounded (fix round 1): a page never reads the whole
+# history. Items and worktree events are read by time through their indexes
+# (store.READ_INDEXES), the threads of a page by a widening time window, each
+# thread's entries by its task, and the previews from a few runs' newest
+# messages.
+_WAIT_KINDS = sorted(k for k, v in FEED_KINDS.items() if v == "waiting")
+_KINDS = sorted(FEED_KINDS)
+_ITEMS = (
+    "task_id IS NOT NULL AND decision IN ('interrupt', 'unread')"
+    f" AND event_kind IN ({','.join('?' * len(_KINDS))})"
+    # a wait counts only while open and once it has waited WAITING_DELAY
+    f" AND (event_kind NOT IN ({','.join('?' * len(_WAIT_KINDS))})"
+    " OR (closed_at IS NULL AND created_at <= ?))"
+)
+_WORKTREES = "subject_type = 'task' AND kind = 'task.worktree'"
+WINDOW = timedelta(days=1)  # the first look back; it widens 4x until full
+_BATCH = 20  # rows read per thread and source (five shown, ties kept)
+_RUNS = 3  # a thread's newest runs read for the previews of non-turn entries
+
+
+def _stamp(at: datetime) -> str:
+    """A time as Core stores it (UTC, whole seconds)."""
+    return iso(at.astimezone(UTC))
+
+
+def _item_args(now: datetime) -> tuple:
+    return (*_KINDS, *_WAIT_KINDS, _stamp(now - WAITING_DELAY))
+
+
+def _last_times(core: Core, now: datetime, since: str | None) -> dict[str, str]:
+    """Each task's newest entry time among the entries at or after `since`
+    (every entry: None)."""
+    out: dict[str, str] = {}
+    lower = " AND created_at >= ?" if since else ""
     for r in core.conn.execute(
-        "SELECT rowid, id, task_id, event_kind, key, closed_at, created_at"
-        " FROM attention_items WHERE task_id IS NOT NULL"
-        f" AND decision IN ('interrupt', 'unread') AND event_kind IN ({marks})",
-        kinds,
+        # by time, not by task (SQLite has no statistics to choose it)
+        "SELECT task_id AS t, MAX(created_at) AS at FROM attention_items"
+        f" INDEXED BY attention_items_created WHERE {_ITEMS}{lower}"
+        " GROUP BY task_id",
+        (*_item_args(now), *([since] if since else [])),
     ):
-        kind = FEED_KINDS[r["event_kind"]]
-        at = _when(r["created_at"])
-        if kind == "waiting" and (r["closed_at"] is not None or at > shown_before):
-            continue  # answered (or over), or not waited long enough yet
-        out.setdefault(r["task_id"], []).append(
-            _Raw(r["id"], kind, at, r["event_kind"], r["key"], {}, r["rowid"])
-        )
+        out[r["t"]] = r["at"]
+    lower = " AND at >= ?" if since else ""
     for r in core.conn.execute(
-        "SELECT id, at, subject_id, data_json FROM events"
-        " WHERE subject_type = 'task' AND kind = ?",
-        (WORKTREE_EVENT,),
+        "SELECT subject_id AS t, MAX(at) AS at FROM events"
+        f" INDEXED BY events_task_worktree WHERE {_WORKTREES}{lower}"
+        " GROUP BY subject_id",
+        tuple([since] if since else []),
+    ):
+        if r["at"] > out.get(r["t"], ""):
+            out[r["t"]] = r["at"]
+    return out
+
+
+def _oldest(core: Core) -> str | None:
+    """The oldest entry time there is (two index reads)."""
+    a = core.conn.execute(
+        "SELECT MIN(created_at) FROM attention_items INDEXED BY attention_items_created"
+    ).fetchone()[0]
+    b = core.conn.execute(
+        f"SELECT MIN(at) FROM events INDEXED BY events_task_worktree WHERE {_WORKTREES}"
+    ).fetchone()[0]
+    got = [x for x in (a, b) if x]
+    return min(got) if got else None
+
+
+def _tasks(core: Core, ids: list[str]) -> dict[str, Task]:
+    """The threaded tasks among `ids`."""
+    out: dict[str, Task] = {}
+    for i in range(0, len(ids), 500):  # old SQLite caps bound variables
+        chunk = ids[i : i + 500]
+        q = ",".join("?" * len(chunk))
+        for row in core.conn.execute(f"SELECT * FROM tasks WHERE id IN ({q})", chunk):
+            task = Task.from_row(row)
+            if _threaded(task):
+                out[task.id] = task
+    return out
+
+
+def _live(core: Core) -> dict[str, datetime]:
+    """Tasks with a live run: their newest run activity."""
+    live: dict[str, datetime] = {}
+    marks = ",".join("?" * len(LIVE_RUN))
+    for r in core.conn.execute(
+        "SELECT task_id, last_activity_at, created_at FROM runs"
+        f" WHERE status IN ({marks})",
+        LIVE_RUN,
+    ):
+        at = _when(r["last_activity_at"] or r["created_at"])
+        live[r["task_id"]] = max(at, live.get(r["task_id"], at))
+    return live
+
+
+def _thread_entries(core: Core, tid: str, now: datetime) -> tuple[list[_Raw], int]:
+    """The task's newest entries (newest first, at most _BATCH per source)
+    and how many it has in all."""
+    rows: list[_Raw] = []
+    for r in core.conn.execute(
+        "SELECT rowid, id, event_kind, key, created_at FROM attention_items"
+        f" WHERE task_id = ? AND {_ITEMS} ORDER BY created_at DESC, rowid DESC"
+        " LIMIT ?",
+        (tid, *_item_args(now), _BATCH),
+    ):
+        rows.append(
+            _Raw(
+                r["id"], FEED_KINDS[r["event_kind"]], _when(r["created_at"]),
+                r["event_kind"], r["key"], {}, r["rowid"],
+            )
+        )  # fmt: skip
+    for r in core.conn.execute(
+        "SELECT id, at, data_json FROM events WHERE subject_type = 'task'"
+        " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT ?",
+        (tid, WORKTREE_EVENT, _BATCH),
     ):
         data = json.loads(r["data_json"] or "{}")
-        out.setdefault(r["subject_id"], []).append(
+        rows.append(
             _Raw(
                 f"ev_{r['id']}", "worktree_created", _when(r["at"]),
                 WORKTREE_EVENT, "", data if isinstance(data, dict) else {}, r["id"],
             )
         )  # fmt: skip
-    for rows in out.values():
-        rows.sort(key=_Raw.order, reverse=True)
-    return out
+    rows.sort(key=_Raw.order, reverse=True)
+    n = core.conn.execute(
+        f"SELECT COUNT(*) FROM attention_items WHERE task_id = ? AND {_ITEMS}",
+        (tid, *_item_args(now)),
+    ).fetchone()[0]
+    n += core.conn.execute(
+        "SELECT COUNT(*) FROM events WHERE subject_type = 'task'"
+        " AND subject_id = ? AND kind = ?",
+        (tid, WORKTREE_EVENT),
+    ).fetchone()[0]
+    return rows, int(n)
 
 
 def _number(core: Core, e: _Raw) -> int | None:
@@ -224,27 +323,39 @@ def _text(core: Core, e: _Raw, roles: dict[str, str]) -> str:
     return f"{pr} {'merged' if e.kind == 'pr_merged' else 'opened'}"
 
 
-def _preview(core: Core, run_ids: list[str], at: datetime) -> str:
-    """The newest of the runs' messages at or before `at` that previews to
-    something ("" when none)."""
-    if not run_ids:
-        return ""
-    marks = ",".join("?" * len(run_ids))
-    rows = core.conn.execute(
-        "SELECT at, data_json FROM events WHERE subject_type = 'run'"
-        f" AND subject_id IN ({marks}) AND kind = 'run.message'"
-        " ORDER BY id DESC LIMIT ?",
-        (*run_ids, _SCAN * 4),
-    )
-    for row in rows:
-        if _when(row["at"]) > at:
-            continue
-        data = json.loads(row["data_json"] or "{}")
-        said = data.get("text") if isinstance(data, dict) else None
-        text = preview_text(str(said or ""))
-        if text:
-            return text
-    return ""
+class _Messages:
+    """Previews from a thread's runs: per (run, time), the newest message at
+    or before that time that previews to something. The time bound is in the
+    query, so an older entry gets its own message however much the run said
+    since; each (run, time) is read once."""
+
+    def __init__(self, core: Core) -> None:
+        self.core = core
+        self.seen: dict[tuple[str, str], tuple[str, str] | None] = {}
+
+    def _newest(self, run_id: str, upto: str) -> tuple[str, str] | None:
+        key = (run_id, upto)
+        if key not in self.seen:
+            self.seen[key] = None
+            for r in self.core.conn.execute(
+                "SELECT at, data_json FROM events WHERE subject_type = 'run'"
+                " AND subject_id = ? AND kind = 'run.message' AND at <= ?"
+                " ORDER BY id DESC LIMIT ?",
+                (run_id, upto, _SCAN),
+            ):
+                data = json.loads(r["data_json"] or "{}")
+                said = data.get("text") if isinstance(data, dict) else None
+                text = preview_text(str(said or ""))
+                if text:
+                    self.seen[key] = (r["at"], text)
+                    break
+        return self.seen[key]
+
+    def preview(self, run_ids: list[str], at: datetime) -> str:
+        """The newest message of `run_ids` at or before `at` ("" when none)."""
+        upto = _stamp(at)
+        got = [m for rid in run_ids if (m := self._newest(rid, upto)) is not None]
+        return max(got)[1] if got else ""
 
 
 def _threaded(task: Task) -> bool:
@@ -252,31 +363,34 @@ def _threaded(task: Task) -> bool:
     return task.parent_id is None and task.workflow != "pair"
 
 
-def _threads(
-    core: Core, now: datetime
-) -> tuple[dict[str, list[_Raw]], dict[str, datetime], dict[str, Task]]:
-    """Every thread's raw entries, the live tasks (their newest run activity)
-    and the threaded tasks: those with an entry or a live run."""
-    raw = _entries(core, now)
-    live: dict[str, datetime] = {}
-    marks = ",".join("?" * len(LIVE_RUN))
-    for r in core.conn.execute(
-        "SELECT task_id, last_activity_at, created_at FROM runs"
-        f" WHERE status IN ({marks})",
-        LIVE_RUN,
-    ):
-        at = _when(r["last_activity_at"] or r["created_at"])
-        live[r["task_id"]] = max(at, live.get(r["task_id"], at))
-    ids = list(dict.fromkeys([*raw, *live]))
-    tasks: dict[str, Task] = {}
-    for i in range(0, len(ids), 500):  # old SQLite caps bound variables
-        chunk = ids[i : i + 500]
-        q = ",".join("?" * len(chunk))
-        for row in core.conn.execute(f"SELECT * FROM tasks WHERE id IN ({q})", chunk):
-            task = Task.from_row(row)
-            if _threaded(task):
-                tasks[task.id] = task
-    return raw, live, tasks
+def _page(
+    core: Core, now: datetime, before: datetime | None, limit: int, live: set[str]
+) -> tuple[list[tuple[str, str]], bool, dict[str, Task]]:
+    """The stream's threads older than `before`: [(task id, last time)]
+    newest first, at most `limit` plus those tied with the last, whether
+    more follow, and their tasks. The look back starts at WINDOW and widens
+    until it holds more than `limit` threads or reaches the oldest entry."""
+    anchor = before or now
+    cap = _stamp(before) if before is not None else None
+    oldest = _oldest(core)
+    span = WINDOW
+    while True:
+        since = _stamp(anchor - span)
+        whole = oldest is None or since <= oldest
+        times = _last_times(core, now, None if whole else since)
+        ids = [
+            t for t, at in times.items() if t not in live and (cap is None or at < cap)
+        ]
+        tasks = _tasks(core, ids)
+        ranked = sorted(((times[t], t) for t in tasks), reverse=True)
+        if len(ranked) > limit or whole:
+            break
+        span *= 4
+    page = ranked[:limit]
+    # a cursor is a time: threads that share the page's last time stay on it
+    while page and len(page) < len(ranked) and ranked[len(page)][0] == page[-1][0]:
+        page.append(ranked[len(page)])
+    return [(t, at) for at, t in page], len(page) < len(ranked), tasks
 
 
 def feed(
@@ -289,64 +403,54 @@ def feed(
 ) -> FeedOut:
     """The Feed's page (see the module doc). `before`: the older pages, by
     the previous page's `next_before` (no pinned threads then)."""
-    raw, live, tasks = _threads(core, now)
+    live = _live(core)
+    page, more, tasks = _page(core, now, before, limit, set(live))
+    pinned_ids: list[str] = []
+    if before is None:
+        tasks.update(_tasks(core, list(live)))
+        pinned_ids = [t for t in live if t in tasks]
+    entries = {
+        t: _thread_entries(core, t, now) for t in [*pinned_ids, *(t for t, _ in page)]
+    }
 
     def last_at(tid: str) -> datetime:
-        got = [e.at for e in raw.get(tid, [])[:1]]
+        got = [e.at for e in entries[tid][0][:1]]
         if tid in live:
             got.append(live[tid])
         return max(got) if got else _when(tasks[tid].created_at)
 
-    unread_all = attention_store.unread_tasks(core)
-    pinned_ids = sorted(
-        (t for t in tasks if t in live), key=lambda t: (last_at(t), t), reverse=True
-    )
-    rest = sorted(
-        (t for t in tasks if t not in live and raw.get(t)),
-        key=lambda t: (last_at(t), t),
-        reverse=True,
-    )
-    if before is not None:
-        pinned_ids = []
-        rest = [t for t in rest if last_at(t) < before]
-    page = rest[:limit]
-    # a cursor is a time: threads that share the page's last time stay on it
-    while page and len(page) < len(rest):
-        if last_at(rest[len(page)]) != last_at(page[-1]):
-            break
-        page.append(rest[len(page)])
-    next_before = (
-        last_at(page[-1]).isoformat() if page and len(page) < len(rest) else None
-    )
-
-    wanted = [*pinned_ids, *page]
+    pinned_ids.sort(key=lambda t: (last_at(t), t), reverse=True)
+    wanted = [*pinned_ids, *(t for t, _ in page)]
     cards = {c.task_id: c for c in cards_for(core, config, wanted, now)}
-    roles: dict[str, str] = {}
-    runs_of: dict[str, list[str]] = {tid: [] for tid in wanted}
-    if wanted:
-        q = ",".join("?" * len(wanted))
-        for r in core.conn.execute(
-            f"SELECT id, task_id, role FROM runs WHERE task_id IN ({q})"
-            " ORDER BY created_at, rowid",
-            wanted,
-        ):
-            roles[r["id"]] = r["role"]
-            runs_of[r["task_id"]].append(r["id"])
+    unread_all = attention_store.unread_tasks(core)
 
     def build(tid: str) -> FeedThreadOut:
         task = tasks[tid]
         card = cards.get(tid)
-        shown = raw.get(tid, [])[:ENTRIES_PER_THREAD]
-        entries = []
+        rows, total = entries[tid]
+        shown = rows[:ENTRIES_PER_THREAD]
+        runs = core.conn.execute(
+            "SELECT id, role, created_at FROM runs WHERE task_id = ?"
+            " ORDER BY created_at DESC, rowid DESC",
+            (tid,),
+        ).fetchall()
+        roles = {r["id"]: r["role"] for r in runs}
+        said = _Messages(core)
+        out = []
         for e in shown:
             run = _turn_run(e) if e.kind == "turn_finished" else None
-            entries.append(
+            if run is None:  # the task's newest runs started by then
+                started = [r["id"] for r in runs if _when(r["created_at"]) <= e.at]
+                ids = started[:_RUNS]
+            else:
+                ids = [run]
+            out.append(
                 FeedEntryOut(
                     id=e.id,
                     kind=e.kind,
                     at=e.at.isoformat(),
                     text=_text(core, e, roles),
-                    preview=_preview(core, [run] if run else runs_of[tid], e.at),
+                    preview=said.preview(ids, e.at),
                 )
             )
         return FeedThreadOut(
@@ -358,22 +462,45 @@ def feed(
             running=tid in live,
             unread=tid in unread_all,
             last_at=last_at(tid).isoformat(),
-            more=max(0, len(raw.get(tid, [])) - ENTRIES_PER_THREAD),
-            entries=entries,
+            more=max(0, total - ENTRIES_PER_THREAD),
+            entries=out,
         )
 
     return FeedOut(
         pinned=[build(t) for t in pinned_ids],
-        threads=[build(t) for t in page],
-        unread=len(unread_all & tasks.keys()),
-        next_before=next_before,
+        threads=[build(t) for t, _ in page],
+        unread=feed_unread(core, now),
+        next_before=last_at(page[-1][0]).isoformat() if page and more else None,
     )
 
 
 def feed_unread(core: Core, now: datetime) -> int:
-    """Threads whose task is unread (the nav badge; FeedOut.unread)."""
-    _, _, tasks = _threads(core, now)
-    return len(attention_store.unread_tasks(core) & tasks.keys())
+    """Threads whose task is unread (the nav badge; FeedOut.unread): an
+    unread task with a thread (an entry or a live run). Starts from
+    `unread_tasks` and checks only those."""
+    unread = sorted(attention_store.unread_tasks(core))
+    if not unread:
+        return 0
+    live = set(_live(core))
+    n = 0
+    for tid, task in _tasks(core, unread).items():
+        del task
+        if tid in live:
+            n += 1
+            continue
+        has = (
+            core.conn.execute(
+                f"SELECT 1 FROM attention_items WHERE task_id = ? AND {_ITEMS} LIMIT 1",
+                (tid, *_item_args(now)),
+            ).fetchone()
+            or core.conn.execute(
+                "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+                " AND kind = ? LIMIT 1",
+                (tid, WORKTREE_EVENT),
+            ).fetchone()
+        )
+        n += 1 if has else 0
+    return n
 
 
 def feed_router(core: Core, config: Callable[[], Config]) -> APIRouter:

@@ -83,9 +83,10 @@ describe("Feed (Pair Task 21)", () => {
     expect(screen.getByRole("link", { name: "Open task" })).toHaveAttribute("href", "/tasks/t_new");
   });
 
-  it("renders entry previews as text", async () => {
-    const { container } = open([{ pinned: [], threads: [EVIL] }]);
+  it("renders entry previews as text, and a read thread is not acked", async () => {
+    const { container, calls } = open([{ pinned: [], threads: [EVIL] }]);
     await userEvent.click(await screen.findByRole("button", { name: /Hostile/ }));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
     expect(await screen.findByText(/onerror/)).toBeInTheDocument();
     expect(container.querySelector("img, strong")).toBeNull();
   });

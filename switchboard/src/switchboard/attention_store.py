@@ -299,10 +299,10 @@ KEEP_UNTIL_SENT = CLOSE_EXEMPT | DONE_EXEMPT
 # Items of a `done` task that stay open after they are sent: the PR is still
 # open and may still need the operator (fix round 1).
 OPEN_AFTER_DONE = frozenset({"pr.ready", "review.ready"} | DONE_EXEMPT)
-# Pair Task 21: the OPEN_AFTER_DONE items that are about the PR its watch
-# follows; they end with the watch. A Linear write-back held by the exfil scan
-# (`gate.linear_held`) is the operator's decision, whatever the watch does.
-WATCH_ITEMS = OPEN_AFTER_DONE - {"gate.linear_held"}
+# Pair Task 21: the OPEN_AFTER_DONE items end with the PR's watch (fix round
+# 1: a held Linear write-back too; the operator's Allow, `outbox.retry`,
+# closes it sooner). Nothing else would ever close them.
+WATCH_ITEMS = OPEN_AFTER_DONE
 # end Pair Task 21
 
 
