@@ -171,8 +171,9 @@ Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
 - **The scan before every push.** An allowed push is handed to the permission callback
   (the PreToolUse hook answers `ask` for it), which calls `RunManager.pair_push_scan`:
   `exfil_scan.scan_candidate` over merge-base(base, head)..head for HEAD and the task's
-  own branches. The base is Core's own `refs/switchboard/target/<default>`
-  (`gitops.fetch_target`); without it the push is denied. A secret-class finding, or a
+  own branches. The base is fetched fresh before every scan (`gitops.fetch_target` with
+  Core's credentials: the remote's SHA, never a ref the sandbox could have written); if
+  that fetch fails the push is denied ("couldn't refresh the base; try again"). A secret-class finding, or a
   range it could not read, denies the push and names `<file>:<line>`; other findings are
   recorded quietly as `pair.scan_note`. The push is also denied while a ref outside
   `refs/heads/` has a short name `sb/...` (a tag git push would take for the branch) or

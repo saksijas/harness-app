@@ -1657,9 +1657,17 @@ class RunManager:
         run = self.core.get_run(run_id)
         task = self.core.get_task(run.task_id)
         repo = self.config.repo(task.repo)
+        # Fix round 2: the base is fetched fresh from GitHub (ls-remote's
+        # SHA, Core's credentials) before every scan; never a ref the
+        # sandbox could have written. A failed fetch denies the push.
+        try:
+            base = await asyncio.to_thread(_pair_base, self.config, repo)
+        except Exception:
+            log.exception("pair push scan of %s: base fetch failed", run_id)
+            return "git push denied: couldn't refresh the base; try again"
         try:
             refused, notes = await asyncio.to_thread(
-                _pair_scan, repo, Path(run.worktree or ""), task.id
+                _pair_scan, repo, Path(run.worktree or ""), task.id, base
             )
         except Exception as exc:
             log.exception("pair push scan of %s failed", run_id)
@@ -3744,34 +3752,39 @@ class RunManager:
 
 
 # Pair Task 7
+def _pair_base(config: Config, repo: RepoConfig) -> str:
+    """The remote default branch's SHA, fetched now (fix round 2):
+    `gitops.fetch_target` reads it from ls-remote, fetches it into Core's
+    refs/switchboard/target/<default> and checks the ref against it. Raises
+    when there is no GitHub auth or slug, or the fetch fails. Blocking."""
+    from switchboard.core.github import github_auth
+    from switchboard.workflow import gitops
+
+    auth = github_auth(config)
+    if auth is None or not repo.github:
+        raise RuntimeError("no GitHub auth or repo slug to fetch the base with")
+    remote = gitops.remote_auth(auth, config.settings.db_path.parent)
+    fetched = gitops.fetch_target(remote, repo, repo.github, repo.default_branch)
+    return fetched.target_sha
+
+
 def _pair_scan(
-    repo: RepoConfig, worktree: Path, task_id: str
+    repo: RepoConfig, worktree: Path, task_id: str, base: str
 ) -> tuple[str | None, list[str]]:
     """(deny reason or None, the other findings' lines). Blocking.
 
-    Fix round 1: the base is Core's own `refs/switchboard/target/<default>`
-    (gitops.fetch_target, the remote's SHA; never a ref named like
-    origin/<default> or <default>, which the agent can move), and its
-    absence refuses. A ref outside refs/heads/ that git push would take for
-    a task branch (`refs/tags/sb/...`, `refs/sb/...`, `refs/remotes/sb/...`)
-    refuses, as does a second repository inside the worktree (Bash keeps
-    its cwd between calls, so a push could run there)."""
+    Fix rounds 1-2: `base` is the remote default branch's SHA from a fresh
+    `gitops.fetch_target` (_pair_base), never a ref the agent can move
+    (origin/<default>, <default>, or a rewritten
+    refs/switchboard/target/<default>). A ref outside refs/heads/ that git
+    push would take for a task branch (`refs/tags/sb/...`, `refs/sb/...`,
+    `refs/remotes/sb/...`) refuses, as does a second repository inside the
+    worktree (Bash keeps its cwd between calls, so a push could run there)."""
     from switchboard.workflow import exfil_scan, gitops
 
     gitops.refuse_shallow(repo)
     default = gitops._branch(repo.default_branch)
-    target = f"{gitops.TARGET_REF_PREFIX}{default}"
-    gitops._refuse_symref(repo, target)
-    code, out, _ = gitops._git_raw(
-        repo, ["rev-parse", "--verify", "-q", f"{target}^{{commit}}"]
-    )
-    if code != 0:
-        return (
-            f"git push denied: Core's base {target} is missing, so the push"
-            " cannot be scanned (Switchboard fetches it when the task starts)",
-            [],
-        )
-    base = out.strip()
+    base = gitops._sha(base)  # the fresh fetch's SHA (_pair_base)
     refs = gitops._read(repo, "for-each-ref", "--format=%(refname)")
     for ref in refs.splitlines():
         if ref.startswith("refs/heads/"):

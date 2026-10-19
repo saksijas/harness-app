@@ -323,14 +323,33 @@ def test_moving_the_default_branch_does_not_move_the_scan_base(w):  # finding 2
         git("reset", "-q", "--hard", head, cwd=w.author_wt)
 
 
-def test_no_target_ref_refuses_the_push(w):  # finding 2: no fallback
-    target = git("rev-parse", TARGET_REF, cwd=w.repo_path)
-    git("update-ref", "-d", TARGET_REF, cwd=w.repo_path)
+def test_a_rewritten_target_ref_file_does_not_move_the_scan_base(w):  # round 2
+    head = git("rev-parse", "HEAD", cwd=w.author_wt)
+    commit_files(w.author_wt, {"config.py": SECRET}, "config", w.clock)
+    new = git("rev-parse", "HEAD", cwd=w.author_wt)
+    # what a sandboxed `echo <sha> > .git/refs/switchboard/target/main` does
+    # (the sandbox may write the repo's .git, all but hooks/ and config)
+    loose = w.repo_path / ".git" / TARGET_REF
+    loose.parent.mkdir(parents=True, exist_ok=True)
+    loose.write_text(new + "\n")
     try:
         r = w.can_use_tool(w.author, "Bash", {"command": ALLOWED[0]})
-        assert r.behavior == "deny" and TARGET_REF in r.message, r.message
+        assert r.behavior == "deny" and "config.py:1" in r.message, r.message
+        remote_main = git("rev-parse", "refs/heads/main", cwd=w.bare)
+        assert git("rev-parse", TARGET_REF, cwd=w.repo_path) == remote_main
     finally:
-        git("update-ref", TARGET_REF, target, cwd=w.repo_path)
+        git("reset", "-q", "--hard", head, cwd=w.author_wt)
+
+
+def test_a_failed_base_fetch_refuses_the_push(w):  # round 2: fail closed
+    remote_main = git("rev-parse", "refs/heads/main", cwd=w.bare)
+    git("update-ref", "-d", "refs/heads/main", cwd=w.bare)  # no main to fetch
+    try:
+        r = w.can_use_tool(w.author, "Bash", {"command": ALLOWED[0]})
+        assert r.behavior == "deny", r.message
+        assert r.message == "git push denied: couldn't refresh the base; try again"
+    finally:
+        git("update-ref", "refs/heads/main", remote_main, cwd=w.bare)
     assert behavior(w, ALLOWED[0]) == "allow"
 
 
