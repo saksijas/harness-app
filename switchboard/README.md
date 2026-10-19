@@ -1527,27 +1527,43 @@ locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 
 ### Yolo mode
 
-`yolo: true` on a repo in `repos.yaml` stops the permission questions for that repo's
-Claude runs (builder, planner, reviewer, stack reviewer and manual runs). It works like
-`claude --dangerously-skip-permissions`, but only inside the sandbox. Every Bash command
-runs without asking, chained ones included, and so do edits inside the worktree.
+Yolo is **on by default** (Pair Task 20). The `yolo` key in `switchboard.yaml`
+(default `true`) is the global default; every repo in `repos.yaml` inherits it unless
+its entry sets `yolo: false` (or `yolo: true` while the global default is `false`).
+A yolo repo's Claude runs (builder, planner, reviewer, stack reviewer and manual runs)
+are never asked anything. It works like `claude --dangerously-skip-permissions`, but
+only inside the sandbox. Every Bash command runs without asking, chained ones
+included, and so do edits inside the worktree.
+
+What used to ask is now **denied with a reason to the agent**, never asked of you:
+edits or reads outside the worktree, writes to `.git`/`.claude`, a `Skill` call while
+the worktree's skills changed, a command in `sandbox.excluded_commands` or with
+`dangerouslyDisableSandbox`, and any command while the sandbox is off. The agent reads
+the reason ("denied (yolo: nobody is asked); ...") and works around it or reports the
+blocker in its result.
+
+Codex build runs of a yolo repo run with approvals off (`approvalPolicy: "never"`)
+inside their sandbox (`workspaceWrite`, no network): nothing is asked and no command
+leaves the sandbox. A read-only Codex role keeps on-request approvals, because its
+`.switchboard/` artifacts arrive only as file-change approvals (decided by Switchboard,
+never asked); its requests to run a command outside the sandbox are declined, never
+asked.
 
 These still hold:
 - the Claude Bash sandbox, the egress allowlist, the credential scrub and read
   confinement;
 - web tools stay denied;
-- these still ask: edits or reads outside the worktree, writes to `.git`/`.claude`, a
-  `Skill` call while the worktree's skills changed, a command in
-  `sandbox.excluded_commands`, and any command while the sandbox is off;
-- `AskUserQuestion` still reaches you;
+- `AskUserQuestion` still reaches you (a decision, not a permission ask);
+- Pair's push and gh guards and the pre-push secrets scan; Pair runs ignore yolo;
 - every operator gate (plan, agent/CI config, exfil scan, hooks, stall and cap
   questions) is unchanged, and Core alone publishes.
 
-Codex still asks: a Codex approval means running outside its sandbox. The orchestrator
-is never in yolo.
+The orchestrator is never in yolo: its tool list is closed. To be asked again, set
+`yolo: false` on the repo in `repos.yaml`, or `yolo: false` in `switchboard.yaml`.
 
-**Permission grants** are the narrower form. `yolo: true` is the config-level grant
-(repo, all roles, all requests). A grant has:
+**Permission grants** are the narrower form. A yolo repo has the config-level grant
+`yolo:<alias>` (repo, all roles, all requests); its reason says whether it was set in
+`repos.yaml` or inherited from `switchboard.yaml`. A grant has:
 - a repo alias or `*`;
 - roles, or `*`: `planner`, `builder`, `reviewer`, `stack_reviewer`, `manual`;
 - request kinds, or `*`: `bash`, `edit_in_worktree`, `read` (inside the worktree),
@@ -1557,7 +1573,7 @@ is never in yolo.
 
 Core decides inside the policy check, before a question is raised. No model is
 involved, and the decision is deterministic and instant. A grant never covers the
-"still ask" list above, Codex approvals, or the orchestrator's own session. Grants are
+list above that a yolo run is denied (outside a yolo repo, those still ask), Codex approvals, or the orchestrator's own session. Grants are
 made or revoked in four places:
 - the dashboard's Settings > **Permission grants** card (active grants with Revoke,
   and a "+ Grant" form);
@@ -1573,7 +1589,8 @@ covers that are already waiting.
 
 Each call a grant answers is a `permission.auto_allowed` event on the run's timeline,
 with the grant id, the tool and a short summary. `switchboard doctor` prints a
-`WARN yolo <alias>` line per yolo repo and a `WARN grant <id>` line per stored grant
+`WARN yolo <alias>` line per yolo repo (naming its source: "from switchboard.yaml" or
+"set in repos.yaml") and a `WARN grant <id>` line per stored grant
 (and, separately, an `orchestrator account` line naming the account the orchestrator uses,
 a WARN while it has fallen back to another one).
 Its `rule of two` line names them too: the evaluator counts the lost "operator answers

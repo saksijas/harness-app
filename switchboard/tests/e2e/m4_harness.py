@@ -531,6 +531,11 @@ class World:
             # calls) runs in a world that is not about them.
             "improve": {"enabled": self.improve_enabled},
             # end P5a Task 9
+            # Pair Task 20: yolo is on by default in code; these worlds pin
+            # the operator's permission questions (test_yolo_everywhere and
+            # edit_repo(yolo=True) turn it back on)
+            "yolo": False,
+            # end Pair Task 20
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),

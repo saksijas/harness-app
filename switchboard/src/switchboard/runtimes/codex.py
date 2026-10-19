@@ -3,7 +3,9 @@
 Switchboard owns the process and the thread; it never attaches to desktop-owned
 chats. The Codex sandbox (workspace-write, no network) and on-request approvals
 are set on every thread and turn; approvals become the same permission
-questions the Claude runtime raises.
+questions the Claude runtime raises. Pair Task 20: a yolo build run
+(RunSpec.yolo) sets `approvalPolicy: "never"` instead (`approval_for`):
+nothing is asked and no command leaves the sandbox.
 
 Unlike Claude, a Codex command approval is a sandbox escape: the command would
 run outside the workspace-write sandbox, with network and writes beyond the
@@ -115,6 +117,20 @@ SHELLS = {
     *(f"/usr/bin/{n}" for n in SHELL_NAMES),
 }
 APPROVAL = "on-request"
+# Pair Task 20: a yolo build run has approvals off: nothing is asked and no
+# command leaves the sandbox (Codex returns the refusal to the model).
+APPROVAL_YOLO = "never"
+
+
+def approval_for(spec: RunSpec) -> str:
+    """APPROVAL_YOLO for a yolo build run, else APPROVAL. A read-only role
+    keeps on-request: its readOnly sandbox writes nothing, so its
+    `.switchboard/` artifacts arrive only as file-change approvals (decided
+    here, never asked). A Pair reviewer is never yolo (RunSpec)."""
+    return APPROVAL_YOLO if spec.yolo and spec.capability == "build" else APPROVAL
+
+
+# end Pair Task 20
 ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
 # A read-only role's sandbox writes nothing, so an approved escape is the one
 # way its command could change product source: the title says so (M3b M3).
@@ -548,7 +564,7 @@ class CodexRuntime:
     def _thread_params(spec: RunSpec) -> dict[str, Any]:
         params: dict[str, Any] = {
             "cwd": str(spec.cwd),
-            "approvalPolicy": APPROVAL,
+            "approvalPolicy": approval_for(spec),  # Pair Task 20
             "sandbox": "workspace-write" if spec.capability == "build" else "read-only",
         }
         if spec.model:
@@ -848,7 +864,7 @@ class CodexRuntime:
             "threadId": thread_id,
             "input": [{"type": "text", "text": text, "text_elements": []}],
             "cwd": str(spec.cwd),
-            "approvalPolicy": APPROVAL,
+            "approvalPolicy": approval_for(spec),  # Pair Task 20
             "sandboxPolicy": {
                 "type": "workspaceWrite",
                 "writableRoots": roots,
@@ -1304,6 +1320,17 @@ class CodexRuntime:
                 )
                 return {"decision": "decline"}
             # end Pair Task 8
+            # Pair Task 20: a yolo run is never asked (a read-only role keeps
+            # on-request for its artifacts): an escape is declined.
+            if spec.yolo:
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id,
+                    "[switchboard] declined a command outside the Codex sandbox "
+                    "(yolo: nobody is asked)",
+                )
+                return {"decision": "decline"}
+            # end Pair Task 20
             # A command approval is a sandbox escape: always the operator's
             # call, whatever the command, its cwd or `kind` (M3: `writeStdin`
             # is input to a terminal already running outside the sandbox).

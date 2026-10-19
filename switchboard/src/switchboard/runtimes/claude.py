@@ -825,6 +825,7 @@ class ClaudeRuntime:
             pair_tools=_pair_ids(spec),  # Pair Task 6
             granted=self._granted(spec),  # yolo mode
             unsandboxed=self._unsandboxed(),  # yolo mode
+            yolo=spec.yolo,  # Pair Task 20
             # Pair Task 7
             pair=spec.pair,
             scratch=_scratch(

@@ -43,7 +43,7 @@ from claude_agent_sdk import (
 )
 
 from switchboard import egress_cli  # M4S Task 14
-from switchboard.config import TELEGRAM_TOKEN_ENV, Config
+from switchboard.config import TELEGRAM_TOKEN_ENV, Config, repo_yolo  # Pair Task 20
 from switchboard.core import worktrees  # M4S Task 14
 from switchboard.core.agent_setup import (
     claude_env_problem,
@@ -2953,7 +2953,8 @@ def _rule_of_two(
         )  # Pair Task 15: dormant
     # yolo mode: say which repos run Bash unasked (the evaluator counted it:
     # B grows, the builder's "operator answers asked calls" gate is gone).
-    yolo = [r.alias for r in config.repos if r.yolo]
+    # Pair Task 20: inherited from switchboard.yaml too
+    yolo = [r.alias for r in config.repos if repo_yolo(config, r.alias)]
     yolo += [f"grant {g.id}" for g in stored]
     yolo_note = (
         f"; yolo: {', '.join(yolo)} (requests run unasked there, inside the "
@@ -3089,21 +3090,36 @@ def _yolo_checks(config: Config, stored: Sequence[Any] | None = None) -> list[Ch
         "sandbox); the orchestrator is never covered. Audit: "
         "permission.auto_allowed events"
     )
+    # Pair Task 20: yolo (on by default) is never asked; Codex approvals off.
+    still_yolo = (
+        f"Still holding them: {sandbox}; the credential scrub; web tools "
+        "denied; edits outside the worktree, a changed-skill Skill call and "
+        "excluded commands are denied with a reason to the agent, never "
+        "asked; every operator gate is unchanged and Core alone publishes. "
+        "Codex runs with approvals off (approvalPolicy never), inside its "
+        "sandbox; Pair runs and the orchestrator are never covered. Audit: "
+        "permission.auto_allowed events"
+    )
     out = []
     for repo in config.repos:
-        if not repo.yolo:
+        if not repo_yolo(config, repo.alias):
             continue
+        source = (
+            "set in repos.yaml" if repo.yolo is not None else "from switchboard.yaml"
+        )
         out.append(
             Check(
                 f"yolo {repo.alias}", True,
-                f"Claude runs of {repo.alias} (builder, planner, reviewer, stack "
-                "reviewer, manual) run every Bash command without asking, "
-                f"chained ones included, and every other request a grant can "
-                f"cover; commands {who}. {still}; fix: set yolo: false in "
-                "repos.yaml to be asked again",
+                f"yolo {source}: runs of {repo.alias} (builder, planner, "
+                "reviewer, stack reviewer, manual) run every Bash command "
+                "without asking, chained ones included, and every other request "
+                f"a grant can cover; commands {who}. {still_yolo}; fix: set "
+                f"yolo: false on {repo.alias} in repos.yaml, or yolo: false in "
+                "switchboard.yaml",
                 warn=True,
             )
         )  # fmt: skip
+    # end Pair Task 20
     if stored is None:
         stored = stored_grants(config)
     for g in stored:

@@ -1,0 +1,88 @@
+[
+  {
+    "audit": [
+      {
+        "grant_id": "yolo:app",
+        "summary": "Bash: uv run pytest -q && ruff check . | tee lint.txt",
+        "tool": "Bash"
+      }
+    ],
+    "chained": "allow",
+    "denied": [
+      [
+        "Write",
+        {
+          "file_path": "/etc/x"
+        },
+        "outside the worktree: denied (yolo: nobody is asked); work inside the worktree"
+      ],
+      [
+        "Bash",
+        {
+          "command": "docker ps"
+        },
+        "this command would run outside the Bash sandbox: denied (yolo: nobody is asked); drop the escape flag or the excluded program"
+      ],
+      [
+        "Bash",
+        {
+          "command": "ls",
+          "dangerouslyDisableSandbox": true
+        },
+        "this command would run outside the Bash sandbox: denied (yolo: nobody is asked); drop the escape flag or the excluded program"
+      ],
+      [
+        "Skill",
+        {
+          "skill": "deploy"
+        },
+        "this skill changed since it was checked: denied (yolo: nobody is asked)"
+      ]
+    ],
+    "questions": [],
+    "step": "1 app (inherits yolo): remaining asks denied with a reason, none asked; in-worktree work runs unasked and is audited"
+  },
+  {
+    "questions": [
+      [
+        "decision",
+        "answered"
+      ]
+    ],
+    "step": "2 AskUserQuestion still asks the operator (a decision)"
+  },
+  {
+    "outside": "ask",
+    "questions": [
+      [
+        "permission",
+        "answered"
+      ]
+    ],
+    "step": "3 lib (yolo: false): an edit outside the worktree still asks"
+  },
+  {
+    "app": [
+      "never",
+      "never",
+      "workspaceWrite",
+      false
+    ],
+    "lib": [
+      "on-request",
+      "workspaceWrite"
+    ],
+    "runs": [
+      "codex",
+      "codex"
+    ],
+    "step": "4 Codex: approvals off on app inside workspaceWrite (no network); on-request on lib"
+  },
+  {
+    "orchestrator_bash": false,
+    "pair_push": "deny",
+    "pair_spec_yolo": false,
+    "sandbox_enabled": true,
+    "step": "5 unchanged: the Bash sandbox, the Pair push guard, Pair runs not yolo, the orchestrator's closed tool list"
+  }
+]

@@ -697,7 +697,11 @@ class RepoConfig(BaseModel):
     # yolo mode: Claude runs of this repo's tasks run every Bash command
     # unasked (inside the Bash sandbox; runtimes/policy.decide). Off by
     # default; doctor WARNs per repo with it on.
-    yolo: bool = False
+    # Pair Task 20: None inherits switchboard.yaml `yolo` (on by default;
+    # `repo_yolo`); a yolo run is never asked: what no grant covers is
+    # denied with a reason to the agent, and Codex runs with approvals off.
+    yolo: bool | None = None
+    # end Pair Task 20
     # end yolo mode
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
@@ -1031,6 +1035,10 @@ class Settings(BaseModel):
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
     pair: PairSettings = Field(default_factory=PairSettings)  # Pair Task 1
+    # Pair Task 20: the global yolo default every repo inherits unless its
+    # repos.yaml entry sets `yolo` (config.repo_yolo).
+    yolo: bool = True
+    # end Pair Task 20
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1776,6 +1784,19 @@ def pair_enabled(settings: Settings) -> bool:
 
 
 # end Pair Task 1
+
+
+# Pair Task 20
+def repo_yolo(config: "Config", alias: str) -> bool:
+    """The repo's `yolo` when its repos.yaml entry sets it, else
+    switchboard.yaml's (on by default). KeyError for an unknown alias."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        raise KeyError(alias)
+    return repo.yolo if repo.yolo is not None else config.settings.yolo
+
+
+# end Pair Task 20
 
 
 def load_config(config_dir: Path) -> Config:

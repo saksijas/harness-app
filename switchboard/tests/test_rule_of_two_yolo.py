@@ -13,8 +13,11 @@ Failure modes written down before the code:
    sandbox (C), or the violation is hidden;
 5. the probe judges read-only roles only on the first repo, so a yolo repo
    that is not first is never assessed for them;
-6. a Codex run of a yolo repo is reported as yolo (it never is);
-7. a repo without yolo changes its verdict.
+6. (reversed by Pair Task 20) a Codex run of a yolo repo is not reported
+   as yolo (it runs with approvals off now), or it is said to leave its
+   sandbox (approvals off means no command escapes);
+7. a repo without yolo changes its verdict;
+8. (Pair Task 20) a Pair role or the orchestrator is reported as yolo.
 """
 
 from typing import Any
@@ -47,9 +50,41 @@ async def test_yolo_read_only_roles_can_write_their_checkout(tmp_path) -> None:
         assert {"bash_unasked", "writes_checkout"} <= set(v.legs.sensitive_access)
 
 
-async def test_yolo_never_reaches_codex(tmp_path) -> None:
+# Pair Task 20: mode 6 reversed (Codex workers run with approvals off).
+async def test_codex_run_of_a_yolo_repo_is_yolo_without_an_unsandboxed_leg(
+    tmp_path,
+) -> None:
     v = await one(yolo_config(tmp_path), tmp_path, "builder", runtime="codex")
-    assert v.facts.yolo is False
+    assert v.facts.yolo is True and "bash_unasked" in v.legs.sensitive_access
+    assert "yolo:bash_unasked_unsandboxed" not in v.legs.external
+    assert "operator_answers_asked_calls" not in v.legs.human_gate
+    off = await one(make_config(tmp_path, server=True), tmp_path, "builder",
+                    runtime="codex")  # fmt: skip
+    assert off.facts.yolo is False
+
+
+async def test_codex_read_only_role_of_a_yolo_repo_writes_nothing(tmp_path) -> None:
+    v = await one(yolo_config(tmp_path), tmp_path, "planner", runtime="codex")
+    assert v.facts.yolo is True and "bash_unasked" in v.legs.sensitive_access
+    assert "writes_checkout" not in v.legs.sensitive_access
+    assert v.captured.turn_params["approvalPolicy"] == "on-request"
+
+
+async def test_pair_roles_and_orchestrator_are_never_yolo(tmp_path) -> None:
+    cfg = yolo_config(tmp_path)
+    cfg.settings.yolo = True  # every repo, the global default too
+    for role, runtime in (("pair_author", "claude"), ("pair_reviewer", "codex")):
+        v = await one(cfg, tmp_path, role, runtime=runtime)
+        assert v.facts.yolo is False, role
+        assert "bash_unasked" not in v.legs.sensitive_access, role
+    report = await assess(cfg, tmp_path, roles=(), orchestrator=True)
+    o = report.get("orchestrator", "claude")
+    assert o.error is None
+    assert not any("yolo" in x or "unasked" in x for x in (
+        *o.legs.sensitive_access, *o.legs.external))  # fmt: skip
+
+
+# end Pair Task 20
 
 
 async def test_yolo_without_a_fail_closed_sandbox_is_a_violation(
