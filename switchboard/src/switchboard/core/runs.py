@@ -490,6 +490,11 @@ class RunManager:
         # Pair Task 14: (task, step) pairs whose automatic crash retry is in
         # flight; a crash inside it is the second, never another retry.
         self._crash_retrying: set[tuple[str, str | None]] = set()
+        # Pair Task 11: runs waiting quietly for a usage limit's reset (run
+        # id -> the reset); runs Core is moving to another account itself.
+        self._limit_waits: dict[str, datetime] = {}
+        self._core_moves: set[str] = set()
+        # end Pair Task 11
         self.notify_operator: Callable[[str], None] | None = None
         # end M4R Task 9
         # M4R Task 12: how long a run that reached a cap gets to end its
@@ -1081,7 +1086,15 @@ class RunManager:
 
     async def recover(self) -> None:
         self.core.reconcile_reservations()
+        # Pair Task 11: a run waiting for a limit's reset is re-armed, never
+        # resumed now on its limited account
+        from switchboard.core import run_recovery
+
+        waits = run_recovery.arm(self)
+        # end Pair Task 11
         for run in self.core.list_runs(statuses=("starting", "running")):
+            if run.id in waits:  # Pair Task 11
+                continue
             try:
                 # M3c Task 7 fixes: the daemon stopped during a "retry on
                 # another account" move. Resuming on the old account would
@@ -1108,6 +1121,7 @@ class RunManager:
                 except Exception:
                     log.exception("could not mark run %s failed", run.id)
         await self._recover_helpers()  # P2c Task 2
+        await run_recovery.recover(self)  # Pair Task 11
 
     # --- starting --------------------------------------------------------
 
@@ -2380,26 +2394,17 @@ class RunManager:
                 return
         elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
-        # P1 Task 6: a usage limit moves the run on by itself when another
-        # account can take it (a refused move falls back to the question).
-        if (
-            error_kind == "rate_limit"
-            and limit is not None
-            and self.config.settings.auto_move_on_limit
-            and run_id not in self._refused_kind
-            and (others := self._other_accounts(run, "rate_limit"))
-        ):
-            await self._auto_move(run, others[0])
-            return
-        # end P1 Task 6
-        # Pair Task 14: a crash is retried once by itself (spec §6.4 fix 3).
-        if (
-            error_kind == "crash"
-            and self.config.settings.auto_retry_crash
-            and await self._crash_retry(run, detail)
+        # Pair Task 11: run_recovery first. A usage limit moves the run on
+        # by itself when another account can take it (P1 Task 6; a refused
+        # move falls back to the question), or waits quietly for a known
+        # reset; a crash is retried once by itself (Pair Task 14).
+        from switchboard.core import run_recovery
+
+        if await run_recovery.on_failed(
+            self, run, error_kind, detail, limit=limit, until=until
         ):
             return
-        # end Pair Task 14
+        # end Pair Task 11
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
@@ -2464,14 +2469,11 @@ class RunManager:
     )
 
     def _crashed_before(self, run: Run) -> bool:
-        rows = self.core.conn.execute(
-            "SELECT data_json FROM events WHERE subject_type = 'task'"
-            " AND subject_id = ? AND kind = 'crash.first'",
-            (run.task_id,),
-        ).fetchall()
-        return any(
-            json.loads(r["data_json"]).get("step_id") == run.step_id for r in rows
-        )
+        # Pair Task 11: only a first crash within the last 30 minutes counts
+        from switchboard.core import run_recovery
+
+        return run_recovery.second_crash(self.core, run, self.core.clock())
+        # end Pair Task 11
 
     def _gate(self, kind: str, key: str, task_id: str) -> None:
         from switchboard import attention, attention_store
@@ -3586,8 +3588,13 @@ class RunManager:
                 reason="the run changed while its session was being moved",
             )
             return None
+        # Pair Task 11: Core's own move tells the session to continue
+        from switchboard.core import run_recovery
+
+        lead = f"{run_recovery.CONTINUE}. " if run.id in self._core_moves else ""
+        # end Pair Task 11
         if mode == "session_copy":
-            prompt = (
+            prompt = lead + (  # Pair Task 11: lead
                 f"The previous account ({old.alias}) stopped with {reason}; this "
                 f"session continues on another account ({new.alias}) with the "
                 "same history. Check the state of the worktree and continue "
@@ -3595,7 +3602,7 @@ class RunManager:
             )
         else:
             task = self.core.get_task(run.task_id)
-            prompt = session_move.handoff_prompt(
+            prompt = lead + session_move.handoff_prompt(  # Pair Task 11: lead
                 # M4L Task 6 (ruling D2): a Linear task's title is untrusted.
                 agent_title(task),
                 self._last_summary(run.id),
@@ -3790,12 +3797,22 @@ class RunManager:
         as before M4R. A run that is no longer starting or running when its
         verdict comes up (it finished while the probes ran) is left alone.
         A handler that raises is logged; its run is judged again next tick."""
+        # Pair Task 11: a quiet limit wait resumes (or moves) when it can
+        from switchboard.core import run_recovery
+
+        await run_recovery.tick(self)
+        # end Pair Task 11
         verdicts = await self.heartbeat.tick(self.core.clock())
         stalled: list[str] = []
         for verdict in verdicts:
             try:
                 if self.core.get_run(verdict.run_id).status not in JUDGED:
                     continue
+                # Pair Task 11: no session while it waits, by design
+                if run_recovery.waiting(self, verdict.run_id):
+                    self.heartbeat.forget(verdict.run_id)
+                    continue
+                # end Pair Task 11
                 # Pair Task 18: a run that never got a session is a crash
                 # (Task 14's path: restarted once per (task, step), then one
                 # question), never a stall.
@@ -3816,7 +3833,11 @@ class RunManager:
     def _settling(self, run_id: str) -> bool:
         """The run's session is being reopened or moved (no session for a
         while by design): the heartbeat never calls it gone meanwhile."""
-        return run_id in self._moving or run_id in self._opening
+        return (
+            run_id in self._moving
+            or run_id in self._opening
+            or run_id in self._limit_waits  # Pair Task 11
+        )
 
     # end M4R Task 5
 

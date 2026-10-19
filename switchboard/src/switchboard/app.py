@@ -264,10 +264,13 @@ def build(
     # (restart once, then one question). Here, not in RunManager: a bare
     # RunManager keeps M4's `stalled` failure question.
     async def on_stall(verdict: Verdict) -> None:
-        run = core.get_run(verdict.run_id)
-        if run.step_id is None:
-            return await manager._handle_manual_stall(run, verdict)  # type: ignore[attr-defined]
-        await engine.handle_stall(run, verdict)
+        # Pair Task 11: run_recovery routes it (a manual run to Task 10's
+        # policy, a step run to its workflow; a run waiting for a limit's
+        # reset is left alone)
+        from switchboard.core import run_recovery
+
+        await run_recovery.on_stall(manager, core.get_run(verdict.run_id), verdict)
+        # end Pair Task 11
 
     manager.stall_handler = on_stall
     manager.notify_operator = telegram.post_recorded if telegram is not None else None

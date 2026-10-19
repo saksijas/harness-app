@@ -791,6 +791,30 @@ once sent when it has no task.
   sessions to the finding while it is still new.
 <!-- end Pair Task 4 -->
 
+<!-- Pair Task 11 -->
+**Limits, crashes, stalls and restart for every run** (Deliver step runs and
+manual runs; `core/run_recovery.py`, called first by `runs.failed`).
+- **A usage limit with another account free** moves the run there by itself
+  (P1's `_auto_move`) and records `run.account_moved` (Unread). The moved
+  session's prompt starts "continue where you left off".
+- **No other account and a known reset:** the session closes and the run
+  waits quietly: it stays `running` with no session, records `run.limit_wait`
+  (with the reset) and `capacity.waiting` (Unread). No question, no push, and
+  the heartbeat leaves it alone. Each tick resumes its session at the reset,
+  or moves it as soon as another account frees (`run.limit_wait_ended`). With
+  no reset time known, the failure question is asked as before.
+- **Crashes:** a first crash counts for 30 minutes (`CRASH_WINDOW`, inclusive),
+  so a task that crashed long ago retries once again. `heartbeat.session_start_seconds`
+  is capped at 1500 s, so a restarted run that never starts either is the
+  second crash (one question), never restarted for ever.
+- **Stalls:** the first restarts quietly (`stall.first`), the second is one
+  interrupt (`stall.second`), for step runs (their workflow) and manual runs
+  (Task 10's policy) alike.
+- **Restart:** live runs are re-attached as before and nothing is notified; a
+  run waiting for a reset is re-armed from its `run.limit_wait` event, never
+  resumed at once on its limited account.
+<!-- end Pair Task 11 -->
+
 ---
 
 ## 8. The engine and its two executors

@@ -1,0 +1,257 @@
+"""Limits, crashes, stalls and restart for every run (Pair Task 11, rulings
+S4 and S5): Deliver step runs and manual runs alike.
+
+- A usage limit with another account free moves the run there by itself
+  (P1 Task 6's `_auto_move`) and records a quiet `run.account_moved` item;
+  the moved session is told to continue where it left off.
+- A usage limit with no other account and a known reset closes the session
+  and waits quietly (`capacity.waiting`, Unread): the run stays `running`
+  with no session, its wait recorded (`run.limit_wait`, with the reset), and
+  `tick` resumes its session at the reset, or moves it as soon as another
+  account frees. An unknown reset asks the failure question, as before.
+- A crash is retried once per (task, step) by Task 14's path; a first crash
+  counts only for `CRASH_WINDOW`, so a manual task retries again later.
+- A stall goes to the existing policies (a step run's workflow, Task 10's
+  manual-run policy): the first restarts quietly (`stall.first`), the second
+  is one interrupt (`stall.second`).
+- At startup a run waiting for a reset is re-armed, never resumed at once on
+  its limited account and never forgotten; nothing is notified.
+
+The heartbeat leaves a waiting run alone (no session by design)."""
+
+import json
+import logging
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from switchboard.core import account_state as st
+
+if TYPE_CHECKING:
+    from switchboard.core.cooldowns import Limit
+    from switchboard.core.heartbeat import Verdict
+    from switchboard.core.models import Run
+    from switchboard.core.runs import RunManager
+    from switchboard.core.service import Core
+
+log = logging.getLogger(__name__)
+
+CRASH_WINDOW = timedelta(minutes=30)
+CONTINUE = "continue where you left off"
+RESET_PROMPT = (
+    f"{CONTINUE}: the account's usage limit has reset. Check the state of the "
+    "worktree first, then continue the task."
+)
+WAIT_EVENT = "run.limit_wait"
+WAIT_ENDED = "run.limit_wait_ended"
+_LIVE = ("starting", "running")
+
+
+def crash_key(run: "Run") -> tuple[str, str | None]:
+    """(task_id, step_id); a manual run's step is None."""
+    return (run.task_id, run.step_id)
+
+
+def second_crash(core: "Core", run: "Run", now: datetime) -> bool:
+    """A `crash.first` of the same `crash_key` at most `CRASH_WINDOW` before
+    `now` (Task 14's count, windowed: exactly 30 min is still the second)."""
+    rows = core.conn.execute(
+        "SELECT at, data_json FROM events WHERE subject_type = 'task'"
+        " AND subject_id = ? AND kind = 'crash.first' ORDER BY id DESC",
+        (run.task_id,),
+    ).fetchall()
+    for r in rows:
+        if json.loads(r["data_json"]).get("step_id") != run.step_id:
+            continue
+        if now - datetime.fromisoformat(r["at"]) <= CRASH_WINDOW:
+            return True
+    return False
+
+
+# --- failures -----------------------------------------------------------------
+
+
+async def on_failed(
+    manager: "RunManager",
+    run: "Run",
+    error_kind: str,
+    detail: str,
+    *,
+    limit: "Limit | None" = None,
+    until: datetime | None = None,
+) -> bool:
+    """True: handled (moved, waiting, or a crash retried); False: the caller
+    asks the failure question as before. `limit` and `until` are the limit
+    `failed()` read and the account's effective cooldown end."""
+    if error_kind == "rate_limit" and limit is not None:
+        if run.id in manager._refused_kind:
+            return False
+        others = manager._other_accounts(run, "rate_limit")
+        if others and manager.config.settings.auto_move_on_limit:
+            await move(manager, run, others[0])
+            return True
+        if not others and limit.until is not None and until is not None:
+            return await _wait(manager, run, until)
+        return False
+    if error_kind == "crash" and manager.config.settings.auto_retry_crash:
+        return await manager._crash_retry(run, detail)
+    return False
+
+
+async def move(manager: "RunManager", run: "Run", target: str) -> None:
+    """P1 Task 6's move, quiet: a `run.account_moved` item (Unread) once the
+    run is on `target`; the moved session continues where it left off."""
+    manager._core_moves.add(run.id)
+    try:
+        await manager._auto_move(run, target)
+    finally:
+        manager._core_moves.discard(run.id)
+    after = manager.core.get_run(run.id)
+    if after.account != target:
+        return  # refused: the failure question is the operator's item
+    n = _count(manager.core, run.id, "run.account_switched")
+    manager._gate("run.account_moved", f"account_moved:{run.id}:{n}", run.task_id)
+
+
+async def _wait(manager: "RunManager", run: "Run", until: datetime) -> bool:
+    """Close the session and wait for `until` quietly (Unread)."""
+    from switchboard.helpers import start as helper_start
+
+    core = manager.core
+    if helper_start.child_row(core, run.id) is not None:
+        return False  # a helper child ends its request instead (P2c)
+    if (pending := core.pending_question_for(run.id)) is not None:
+        core.cancel_question(pending.id)
+        waiter = manager._waiters.get(pending.id)
+        if waiter is not None and not waiter.done():
+            waiter.cancel()
+    await manager.runtimes[run.runtime].close(run.id)
+    if core.get_run(run.id).status != "running":
+        core.set_run_status(run.id, "running", reason="limit_wait")
+    core.record_event(
+        "run", run.id, WAIT_EVENT, until=st.utc_iso(until), account=run.account
+    )
+    manager._limit_waits[run.id] = until
+    manager.heartbeat.forget(run.id)
+    n = _count(core, run.id, WAIT_EVENT)
+    manager._gate("capacity.waiting", f"limit_wait:{run.id}:{n}", run.task_id)
+    return True
+
+
+def _count(core: "Core", run_id: str, kind: str) -> int:
+    return int(
+        core.conn.execute(
+            "SELECT COUNT(*) FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = ?",
+            (run_id, kind),
+        ).fetchone()[0]
+    )
+
+
+def waiting(manager: "RunManager", run_id: str) -> bool:
+    """The run waits for a limit's reset (the heartbeat leaves it alone)."""
+    return run_id in manager._limit_waits
+
+
+def _end(manager: "RunManager", run_id: str, how: str) -> None:
+    manager._limit_waits.pop(run_id, None)
+    manager.core.record_event("run", run_id, WAIT_ENDED, how=how)
+
+
+async def tick(manager: "RunManager") -> None:
+    """Every tick: a wait whose run changed ends; one whose reset passed
+    resumes its session; one another account can take now moves there.
+    Never raises (logged; the next tick tries again)."""
+    for run_id in list(manager._limit_waits):
+        try:
+            await _tick_one(manager, run_id)
+        except Exception:
+            log.exception("the limit wait of run %s failed", run_id)
+
+
+async def _tick_one(manager: "RunManager", run_id: str) -> None:
+    core = manager.core
+    until = manager._limit_waits.get(run_id)
+    if until is None:
+        return
+    run = core.get_run(run_id)
+    runtime = manager.runtimes.get(run.runtime)
+    if (
+        run.status not in _LIVE
+        or runtime is None
+        or runtime.has_session(run_id)
+        or manager._opening.get(run_id)
+        or run_id in manager._moving
+        or core.pending_question_for(run_id) is not None
+    ):
+        _end(manager, run_id, "changed")  # stopped, reopened or asked meanwhile
+        return
+    if core.clock() >= until:
+        _end(manager, run_id, "reset")
+        await manager._resume(
+            run, RESET_PROMPT, failure_prefix="resuming after the limit failed: "
+        )
+        return
+    if manager.config.settings.auto_move_on_limit and (
+        others := manager._other_accounts(run, "rate_limit")
+    ):
+        _end(manager, run_id, "moved")
+        await move(manager, run, others[0])
+
+
+# --- stalls -------------------------------------------------------------------
+
+
+async def on_stall(manager: "RunManager", run: "Run", verdict: "Verdict") -> bool:
+    """A heartbeat verdict on `run`. A step run goes to its workflow (the
+    engine's one restart, `stall.first`; then one question, `stall.second`);
+    a manual run to Task 10's policy (the first resumes quietly in a fresh
+    session, `stall.first`; the second fails it "stalled" with one question,
+    `stall.second`). A run waiting for a limit's reset is left alone. True:
+    a policy took it."""
+    if waiting(manager, run.id):
+        return False
+    if run.step_id is None:
+        await manager._handle_manual_stall(run, verdict)
+        return True
+    guard = manager.workflow_guard
+    if guard is None:
+        return False
+    await guard.handle_stall(run, verdict)
+    return True
+
+
+# --- restart ------------------------------------------------------------------
+
+
+def armed_waits(core: "Core") -> dict[str, datetime]:
+    """The runs still waiting for a reset: running, and their last
+    `run.limit_wait` was not followed by a status change or its end."""
+    out: dict[str, datetime] = {}
+    for run in core.list_runs(statuses=("running",)):
+        row: Any = core.conn.execute(
+            "SELECT kind, data_json FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind IN (?, ?, 'run.status')"
+            " ORDER BY id DESC LIMIT 1",
+            (run.id, WAIT_EVENT, WAIT_ENDED),
+        ).fetchone()
+        if row is None or row["kind"] != WAIT_EVENT:
+            continue
+        try:
+            out[run.id] = datetime.fromisoformat(json.loads(row["data_json"])["until"])
+        except (KeyError, TypeError, ValueError):
+            log.warning("run %s has a limit wait with no reset time", run.id)
+            out[run.id] = core.clock()  # resumed at once: never forgotten
+    return out
+
+
+def arm(manager: "RunManager") -> set[str]:
+    """Startup, before `RunManager.recover` resumes live runs: load the
+    waits (those runs are skipped there). Records nothing."""
+    manager._limit_waits.update(armed_waits(manager.core))
+    return set(manager._limit_waits)
+
+
+async def recover(manager: "RunManager") -> None:
+    """Startup, after `RunManager.recover`: a reset already past resumes
+    now, a future one waits for its tick. It never notifies."""
+    await tick(manager)

@@ -1,0 +1,196 @@
+{
+  "worlds": {
+    "crash_10_min": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "items": [
+          [
+            "crash.first",
+            "unread"
+          ],
+          [
+            "crash.second",
+            "interrupt"
+          ]
+        ],
+        "resumes": [
+          "resume"
+        ],
+        "step": "1 a step run's second crash 10 min later: one question"
+      }
+    ],
+    "crash_window": [
+      {
+        "At thirty": {
+          "crashes": [
+            "crash.first",
+            "crash.second"
+          ],
+          "question": {
+            "error": "crash",
+            "kind": "failure"
+          }
+        },
+        "Past thirty": {
+          "crashes": [
+            "crash.first",
+            "crash.first"
+          ],
+          "question": null
+        },
+        "step": "1 30:00 later is the second crash; 30:01 later a first"
+      }
+    ],
+    "limit_moves": [
+      {
+        "items": [
+          [
+            "run.account_moved",
+            "unread"
+          ]
+        ],
+        "moved": {
+          "from": "claude-a",
+          "to": "claude-b"
+        },
+        "resumed_with": "continue where you left off",
+        "run": {
+          "account": "claude-b",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 a step run's usage limit moves it to the free account, quietly",
+        "telegram": 0
+      }
+    ],
+    "limit_waits": [
+      {
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ]
+        ],
+        "questions": [],
+        "step": "1 no other account, a known reset: the run waits quietly",
+        "waiting": {
+          "account": "claude-a",
+          "live": false,
+          "status": "running"
+        }
+      },
+      {
+        "how": [
+          "resume"
+        ],
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "stalls": 0,
+        "step": "2 at the reset the run resumes its session, quietly",
+        "telegram": 0
+      }
+    ],
+    "manual_stalls": [
+      {
+        "items": [
+          [
+            "stall.first",
+            "unread"
+          ],
+          [
+            "stall.second",
+            "interrupt"
+          ]
+        ],
+        "stalls": [
+          [
+            1,
+            "restarted"
+          ],
+          [
+            2,
+            "asked"
+          ]
+        ],
+        "step": "1 a manual run's first stall resumes quietly; the second asks once"
+      }
+    ],
+    "never_started_cap": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "runs": [
+          "stopped",
+          "waiting"
+        ],
+        "step": "1 never_started at session_start_seconds 1500: one restart, one question"
+      }
+    ],
+    "restart_rearms": [
+      {
+        "how": [
+          "resume"
+        ],
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ]
+        ],
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 a step run's quiet wait survives a restart and resumes at the reset"
+      }
+    ],
+    "restart_reattaches": [
+      {
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 a restart reattaches the live run, says nothing"
+      }
+    ],
+    "unknown_reset": [
+      {
+        "question": {
+          "error": "rate_limit",
+          "kind": "failure"
+        },
+        "step": "1 a limit with no reset time asks, as before"
+      }
+    ],
+    "wait_then_move": [
+      {
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ],
+          [
+            "run.account_moved",
+            "unread"
+          ]
+        ],
+        "run": {
+          "account": "claude-b",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 waiting for a 2 h reset; claude-b frees at 30 min: moved there"
+      }
+    ]
+  }
+}

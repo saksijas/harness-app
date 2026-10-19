@@ -336,7 +336,11 @@ class HeartbeatSettings(BaseModel):
     session_gone_seconds: int = Field(default=120, ge=10, le=3600)
     # Pair Task 18: a starting/running run with no session id this long is
     # `never_started` (the crash path: restarted once, then one question).
-    session_start_seconds: int = Field(default=300, ge=30, le=86400)
+    # Pair Task 11: capped below run_recovery.CRASH_WINDOW (30 min), so a
+    # restarted run that never starts either is the second crash (one
+    # question), never restarted again.
+    session_start_seconds: int = Field(default=300, ge=30, le=1500)
+    # end Pair Task 11
     # end Pair Task 18
     git_probe_seconds: int = Field(default=60, ge=15, le=600)
     auto_restart: bool = True  # false: every stall asks
