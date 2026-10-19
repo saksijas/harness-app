@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
-import { defineConfig, devices } from "@playwright/test";
+import { chromium, defineConfig, devices } from "@playwright/test";
 
 /** A free local port, chosen once: the config is loaded again in the worker
  * process, which must see the same port (it inherits the environment). */
@@ -14,8 +15,24 @@ async function freePort(): Promise<number> {
   });
 }
 
+/** Chromium's launch flags: none, unless a macOS sandbox (an agent's
+ * Seatbelt profile) refuses the Mach port its child processes check in
+ * with; then one process. Any other launch failure is left to the spec. */
+async function chromiumArgs(): Promise<string> {
+  if (!existsSync(chromium.executablePath())) return ""; // the spec skips
+  try {
+    await (await chromium.launch()).close();
+    return "";
+  } catch (error) {
+    if (!/bootstrap_check_in .*MachPortRendezvousServer/.test(String(error))) return "";
+    return "--single-process --no-zygote";
+  }
+}
+
 process.env.SWITCHBOARD_E2E_ATTACHMENTS_PORT ??= String(await freePort());
 const PORT = Number(process.env.SWITCHBOARD_E2E_ATTACHMENTS_PORT);
+process.env.SWITCHBOARD_E2E_CHROMIUM_ARGS ??= await chromiumArgs();
+const launchOptions = { args: process.env.SWITCHBOARD_E2E_CHROMIUM_ARGS.split(" ").filter(Boolean) };
 
 // The chat attachments checks (web-ui/e2e/attachments.spec.ts) at phone (390x844) and
 // desktop (1280x800) width. They run against the M2b world (the real API
@@ -43,6 +60,7 @@ export default defineConfig({
     locale: "en-US",
     // A locator that never matches fails fast instead of eating the test timeout.
     actionTimeout: 15_000,
+    launchOptions,
   },
   projects: [
     {
