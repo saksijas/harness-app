@@ -3,9 +3,10 @@ import { Link, useLocation, useNavigate } from "react-router"; // repolish Task 
 import { CommandPalette } from "./CommandPalette"; // repolish Task 25
 import { KeyboardMap } from "./KeyboardMap"; // repolish Task 25
 import { registerHotkey, triggerHotkey } from "../lib/hotkeys"; // repolish Task 25
-import { useOverview } from "../api/queries";
+import { useFeedUnread, useOverview } from "../api/queries"; // Pair Task 25
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
+import { MoreSheet } from "./MoreSheet"; // Pair Task 25
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 import { Toaster } from "sonner"; // repolish Task 15
 import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
@@ -14,18 +15,25 @@ import { useFocusReporting } from "../lib/focus"; // Pair Task 17
 // repolish Task 4: four places. Detail pages keep their parent tab active.
 // P2e Task 5: Home · Tasks · Chat · Settings. A question belongs to Home
 // (what needs you); runs, plans and stack reviews are drill-downs of Tasks.
-const TABS: { to: string; label: string; icon: IconName; owns: (p: string) => boolean }[] = [
-  { to: "/", label: "Home", icon: "inbox", owns: (p) => p === "/" || p.startsWith("/questions") || p.startsWith("/tasks/new") },
-  {
-    to: "/tasks",
-    label: "Tasks",
-    icon: "agents",
-    owns: (p) => /^\/(tasks|runs|stack-reviews)(\/|$)/.test(p) && !p.startsWith("/tasks/new"),
-  },
-  { to: "/chat", label: "Chat", icon: "chat", owns: (p) => p.startsWith("/chat") },
-  { to: "/settings", label: "Settings", icon: "settings", owns: (p) => p.startsWith("/settings") },
-];
-// end P2e Task 5
+// Pair Task 25: seven places on a desktop rail; the phone's bar holds Home,
+// Feed, Chat and More (Tasks, Issues, Worktrees and Settings).
+export type Tab = { to: string; label: string; icon: IconName; owns: (p: string) => boolean };
+const HOME: Tab = { to: "/", label: "Home", icon: "inbox", owns: (p) => p === "/" || p.startsWith("/questions") || p.startsWith("/tasks/new") };
+const FEED: Tab = { to: "/feed", label: "Feed", icon: "feed", owns: (p) => p.startsWith("/feed") };
+const TASKS: Tab = {
+  to: "/tasks",
+  label: "Tasks",
+  icon: "agents",
+  owns: (p) => /^\/(tasks|runs|stack-reviews)(\/|$)/.test(p) && !p.startsWith("/tasks/new"),
+};
+const ISSUES: Tab = { to: "/issues", label: "Issues", icon: "issues", owns: (p) => p.startsWith("/issues") };
+const WORKTREES: Tab = { to: "/worktrees", label: "Worktrees", icon: "worktree", owns: (p) => p.startsWith("/worktrees") };
+const CHAT: Tab = { to: "/chat", label: "Chat", icon: "chat", owns: (p) => p.startsWith("/chat") };
+const SETTINGS: Tab = { to: "/settings", label: "Settings", icon: "settings", owns: (p) => p.startsWith("/settings") };
+const TABS: Tab[] = [HOME, FEED, TASKS, ISSUES, WORKTREES, CHAT, SETTINGS];
+const PHONE_TABS: Tab[] = [HOME, FEED, CHAT];
+export const MORE_TABS: Tab[] = [TASKS, ISSUES, WORKTREES, SETTINGS];
+// end Pair Task 25
 
 export function useIsDesktop(): boolean {
   const query = "(min-width: 1024px)";
@@ -42,16 +50,19 @@ export function useIsDesktop(): boolean {
   return desktop;
 }
 
-function Tabs() {
+function Tabs({ phone = false }: { phone?: boolean }) {
   const { pathname } = useLocation();
   const overview = useOverview();
   // repolish Task 15: the badge is the Inbox's Needs you count (R5), not every pending question
   const pending = overview.data?.needs_you ?? 0;
   // end repolish Task 15
+  const unread = useFeedUnread().data?.unread ?? 0; // Pair Task 25
+  const [more, setMore] = useState(false); // Pair Task 25
   const working = (overview.data?.runs ?? []).some((r) => r.status === "starting" || r.status === "running");
+  const moreActive = MORE_TABS.some((t) => t.owns(pathname)); // Pair Task 25
   return (
     <nav aria-label="Main">
-      {TABS.map((t) => {
+      {(phone ? PHONE_TABS : TABS).map((t) => {
         const active = t.owns(pathname);
         return (
           <Link key={t.to} to={t.to} aria-current={active ? "page" : undefined} className={active ? "active" : undefined}>
@@ -62,10 +73,36 @@ function Tabs() {
                 {pending}
               </span>
             )}
+            {/* Pair Task 25 */}
+            {t.to === "/feed" && unread > 0 && (
+              <span className="count" aria-label={`${unread} unread`}>
+                {unread}
+              </span>
+            )}
+            {/* end Pair Task 25 */}
             {t.to === "/tasks" && working && <span className="pulse-dot" aria-label="Tasks moving" />}
           </Link>
         );
       })}
+      {/* Pair Task 25: More is a button; Tasks' pulse shows on it while Tasks is behind it */}
+      {phone && (
+        <>
+          <button
+            type="button"
+            className={moreActive ? "active" : undefined}
+            aria-haspopup="dialog"
+            aria-expanded={more}
+            aria-current={moreActive ? "page" : undefined}
+            onClick={() => setMore(true)}
+          >
+            <NamedIcon name="more" size={22} />
+            <span>More</span>
+            {working && <span className="pulse-dot" aria-label="Tasks moving" />}
+          </button>
+          <MoreSheet open={more} onOpenChange={setMore} />
+        </>
+      )}
+      {/* end Pair Task 25 */}
     </nav>
   );
 }
@@ -96,12 +133,15 @@ function useBanner(status: "connecting" | "live" | "offline"): boolean {
 
 // repolish Task 25: g then a letter (global, never while typing)
 // P2e Task 5: g h Home, g t Tasks, g c Chat, g s Settings
+// Pair Task 25: g f Feed, g i Issues, g w Worktrees (g i was Inbox, now Issues)
 function GoToKeys() {
   const navigate = useNavigate();
   useEffect(() => {
     const offs = [
       { keys: "g h", label: "Go to Home", to: "/" },
-      { keys: "g i", label: "Go to Home (was Inbox)", to: "/" },
+      { keys: "g f", label: "Go to Feed", to: "/feed" }, // Pair Task 25
+      { keys: "g i", label: "Go to Issues", to: "/issues" }, // Pair Task 25
+      { keys: "g w", label: "Go to Worktrees", to: "/worktrees" }, // Pair Task 25
       { keys: "g t", label: "Go to Tasks", to: "/tasks" },
       { keys: "g a", label: "Go to Tasks (was Agents)", to: "/tasks" },
       { keys: "g c", label: "Go to Chat", to: "/chat" },
@@ -159,7 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       {!desktop && (
         <footer className="tabbar">
-          <Tabs />
+          <Tabs phone />{/* Pair Task 25 */}
         </footer>
       )}
       {/* repolish Task 15: one toaster (snooze and clear; errors stay in their row) */}

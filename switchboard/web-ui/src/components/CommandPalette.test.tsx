@@ -127,13 +127,13 @@ describe("command palette", () => {
     expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
   });
 
-  it("g then i (the old Inbox) goes to Home", async () => {
+  it("g then i goes to Issues (it was the old Inbox: Pair Task 25)", async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     const { router } = renderApp(<App />, { route: "/tasks" });
     await screen.findByRole("navigation", { name: "Main" });
     await user.keyboard("gi");
-    await waitFor(() => expect(router.location.pathname).toBe("/"));
+    await waitFor(() => expect(router.location.pathname).toBe("/issues"));
   });
 });
 

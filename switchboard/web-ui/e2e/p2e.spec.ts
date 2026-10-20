@@ -61,7 +61,7 @@ test("delivery timeline is wider than the nav rail, in light and dark", async ({
       expect(width, "timeline squeezed to the nav rail width").toBeGreaterThan(88);
       const rail = await page.locator(".nav-rail").boundingBox();
       expect(rail?.width).toBe(88);
-      await expect(page.locator(".nav-rail").getByRole("link")).toHaveCount(4);
+      await expect(page.locator(".nav-rail").getByRole("link")).toHaveCount(7); // Pair Task 25: seven places
     } else {
       expect(width).toBeGreaterThan(300);
       await expect(page.locator(".nav-rail")).toHaveCount(0);
@@ -374,8 +374,14 @@ async function homeWorld(request: APIRequestContext): Promise<Record<string, str
   return control(request, "/_test/home_world", {});
 }
 
-const mainTab = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: new RegExp(`^${name}`) });
+// Pair Task 25: on a phone Tasks and Settings are behind the bar's More button
+const mainTab = (page: Page, name: string) => {
+  const behindMore = ["Tasks", "Issues", "Worktrees", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
+  return page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : name}`) });
+};
+// end Pair Task 25
 
 /** The world names of the T4 and home worlds' rows in a list, in order (other
  * tests add drafts of their own, which are left out). */
