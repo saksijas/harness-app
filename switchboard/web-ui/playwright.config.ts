@@ -29,7 +29,10 @@ export default defineConfig({
   // P1 and P2 have their own servers too (playwright.p1/p2.config.ts).
   // Chat UI: and the M5 flow (playwright.m5.config.ts); against this server it
   // fails at its first step, so `pnpm run e2e` ignores it like the others.
-  testIgnore: ["m4.spec.ts", "m4l.spec.ts", "m4b.spec.ts", "m4r.spec.ts", "m5.spec.ts", "rp.spec.ts", "p1.spec.ts", "p2.spec.ts", "p2e.spec.ts"], // repolish Task 12: rp has its own config
+  // gate: every other spec has its own config and server (p2b, p2c, p5a and
+  // the look-* specs were never added to the old ignore list), so this one
+  // runs the M2b flow alone.
+  testMatch: "m2b.spec.ts",
   outputDir: "test-results",
   timeout: 90_000,
   workers: 1,

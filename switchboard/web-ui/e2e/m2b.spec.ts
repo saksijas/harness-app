@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
-import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
+import { type APIRequestContext, type Locator, type Page, chromium, expect, test } from "@playwright/test";
 import { openSteps } from "./taskPage"; // P2e Task 4
+import { card as boardCard, column, goTo, primary, titles } from "./board"; // gate: Home is a board
 
 // M2b end to end against the real daemon (tests/e2e/m2b_server.py) serving the
 // built dashboard: open the inbox, start a task from the form, watch the agent
@@ -36,10 +37,21 @@ async function feedLines(page: Page): Promise<string[]> {
 
 // repolish Task 15: one Inbox list; an empty section is not drawn.
 /** The row titles of one inbox section ([] when the section is not shown). */
-async function group(page: Page, name: string): Promise<string[]> {
-  return page.getByRole("region", { name }).locator(".inbox-title, .action-title").allInnerTexts(); // P2e Task 5: cards
+async function group(page: Page, name: "Needs you" | "Working" | "Done"): Promise<string[]> {
+  return titles(page, name); // gate: the board's card titles (Pair Task 17)
 }
 // end repolish Task 15
+
+// gate: a task whose run finished its turn and waits for the operator
+const IDLE_COLUMN = "Working" as const;
+
+/** The card's task page, then its one run (the board links tasks, not runs). */
+async function openRun(page: Page, c: Locator) {
+  await c.locator(".card-title a").click();
+  const runLink = page.getByRole("list", { name: "Runs" }).locator(`a[href*="/runs/"]`);
+  await expect(runLink).toHaveCount(1);
+  await runLink.click();
+}
 
 // repolish Task 22: the run's status badge and worker live inside the closed
 // Details disclosure; a closed one reads as "" (innerText), so open it first.
@@ -78,9 +90,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     path: new URL(page.url()).pathname,
     nav: await page.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts(),
     // repolish Task 15: one list (Failures are "stuck" rows under Needs you)
-    zero_state: await page.locator(".empty-state").first().innerText(), // P2e Task 5: Home's empty state
+    zero_state: await column(page, "Needs you").getByText("Nothing needs you.").innerText(), // gate: the board's empty column
     needs_you: await group(page, "Needs you"),
-    ready_to_review: await group(page, "Ready") /* P2e Task 5 */,
+    done: await group(page, "Done"), // gate: the board's Done (was Ready)
     // end repolish Task 15
     me,
     api_as_someone_else: outsider.status(),
@@ -92,7 +104,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await page.getByLabel("Title").fill("Fix the README");
   await page.getByLabel("What should the agent do?").fill("Add a Usage section.");
   await page.getByRole("button", { name: "Start now" }).click();
-  await expect(page.getByRole("heading", { name: "Fix the README" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fix the README" })).toBeVisible(); // gate: the task card heads the page too
   const runLink = page.getByRole("list", { name: "Runs" }).locator(`a[href*="/runs/"]`); // repolish Task 7 (C29): the link reads as the role
   await expect(runLink).toHaveCount(1);
   await runLink.click();
@@ -131,10 +143,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
   const needsYou = page.getByRole("region", { name: "Needs you" });
-  // repolish Task 15: the row's title is the server's plain sentence, never the command
-  const askRow = needsYou.getByRole("listitem").filter({ hasText: "Builder wants to run a command" });
-  await expect(askRow.getByRole("heading", { name: "Builder wants to run a command" })).toBeVisible(); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
-  await expect(askRow).toContainText("Fix the README");
+  // gate: the task's card, with the server's plain line, never the command
+  const askRow = boardCard(page, "Needs you", "Fix the README");
+  await expect(askRow.getByText("Wants to use a tool")).toBeVisible();
+  await expect(primary(askRow)).toHaveText("Answer");
   await expect(needsYou).not.toContainText("git push");
   // The nav count comes from the overview, the group from the inbox query.
   const questionsLink = page
@@ -153,7 +165,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   //    question, where `a` allows; the agent gets the answer.
   await page.keyboard.press("a"); // nothing selected: must send nothing
   await page.keyboard.press("j");
-  await expect(askRow).toHaveClass(/selected/);
+  await expect(askRow).toHaveAttribute("data-selected", "true"); // gate: the board's selection
   await page.keyboard.press("a"); // the list links, it never answers
   await page.keyboard.press("Enter");
   const card = page.getByRole("article", { name: "Permission question" });
@@ -187,16 +199,16 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
-  // repolish Task 15: the idle run is a "finished its turn" row naming its task
-  const ready = page.getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */);
-  const finished = ready.getByRole("listitem").filter({ hasText: "Fix the README" });
-  await expect(finished.getByRole("link", { name: "Builder finished its turn" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Needs you" }).locator("li.inbox-row")).toHaveCount(0); // P2e Task 5: Home always has the section
+  // gate: the idle run's task leaves Needs you; its card says the turn ended
+  const finished = boardCard(page, IDLE_COLUMN, "Fix the README");
+  await expect(finished).toBeVisible();
+  await expect(column(page, "Needs you").locator("li[data-task]")).toHaveCount(0);
   const inboxGroups = {
     needs_you: await group(page, "Needs you"),
-    ready_to_review: await group(page, "Ready") /* P2e Task 5 */,
+    working: await group(page, "Working"),
+    done: await group(page, "Done"),
   };
-  await finished.getByRole("link", { name: "Builder finished its turn" }).click();
+  await openRun(page, finished);
   // end repolish Task 15
   await page.locator("details.run-details > summary").click(); // repolish Task 22
   await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("idle");
@@ -238,7 +250,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     expect(created.status()).toBe(201);
   }
   // P2e Task 5: the queue is "Up next" under Moving on Tasks (folded on a phone)
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Tasks/ }).click();
+  await goTo(page, "Tasks"); // gate: behind More on a phone (Pair Task 25)
   await page.getByRole("button", { name: /^Moving/ }).click();
   const queue = page.getByRole("list", { name: "Queue" });
   await expect(queue.getByRole("link")).toHaveText(["Bump the version", "Tag the release"]);
@@ -279,10 +291,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     return box !== null && box.x >= 0 && box.x + box.width <= width;
   };
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
-  await page
-    .getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */) // repolish Task 15
-    .getByRole("link", { name: "Builder finished its turn" })
-    .click();
+  // gate: by now another task runs and this one rests under Idle
+  await page.getByRole("button", { name: "Show idle" }).click();
+  await openRun(page, boardCard(page, "Idle", "Fix the README"));
   // repolish Task 11: the run's setup lives under its Details disclosure.
   await page.locator(".run-details > summary").click();
   const setup = page.getByRole("region", { name: "Setup" });
@@ -457,11 +468,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(
-        ["Home", "Tasks", "Chat", "Settings"].map( // P2e Task 5
+        ["Home", "Feed", "Chat"].map( // gate: the phone's bottom bar (Pair Task 25); the rest is behind More
           async (name) => [name, await onScreen(new RegExp(`^${name}`))],
         ),
       ),
     ),
+    more_on_screen: await (async () => {
+      const box = await nav.getByRole("button", { name: /^More/ }).boundingBox();
+      return box !== null && box.x >= 0 && box.x + box.width <= (page.viewportSize()?.width ?? 0);
+    })(),
   });
 
   const result = await control(page.request, "/_test/finish", { steps });
