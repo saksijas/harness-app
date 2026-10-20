@@ -391,6 +391,16 @@ def snapshot(worktree: Path, refs: list[Ref], store: Path) -> list[Snap]:
     return out
 
 
+def names_any(kind: str, body: Any) -> bool:
+    """Whether `body` names any mockup (pure: no file is touched; never
+    raises)."""
+    try:
+        return bool(extract_refs(kind, body))
+    except Exception:
+        log.exception("could not read the mockup references of a %s", kind)
+        return False
+
+
 def take(worktree: str | Path | None, kind: str, body: Any, store: Path) -> list[Snap]:
     """The snapshot of what `body` (a question body, or plan.md's text)
     names in `worktree`: [] with no worktree or no reference. Blocking;

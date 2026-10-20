@@ -2018,7 +2018,7 @@ output is repo code's output: the dashboard shows it fenced, Telegram never gets
    (long polling gets HTTP 409 otherwise).
 4. Optional: design mockups as photos. A planner may draw UI options as SVG, PNG or HTML
    files; Telegram gets PNGs as they are, and SVG and HTML only when a headless Chrome or
-   Chromium can draw them. On Linux install one (`apt install chromium`, or Google Chrome)
+   Chromium can draw them. On Linux install one (`apt install chromium`, or Chrome)
    or set `mockups.browser` to its path. It runs as the daemon user in a throwaway
    profile with script off and the network blocked, and keeps Chrome's own sandbox on: if
    that sandbox cannot start (no user namespaces), the render fails and nothing else does.

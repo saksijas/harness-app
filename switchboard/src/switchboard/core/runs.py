@@ -2082,12 +2082,18 @@ class RunManager:
             # end Pair Task 14
             # mockups Task 3: Core's copy of the mockups the question names,
             # read from the run's worktree in a thread; the run is checked
-            # again after the wait.
+            # again after the wait. A question that names none (or a run
+            # without a worktree) is raised as before, with no wait at all.
             snaps: list[Any] = []
-            if kind in ("decision", ROUTINE_KIND):
+            worktree = self.core.get_run(run_id).worktree
+            if (
+                kind in ("decision", ROUTINE_KIND)
+                and worktree
+                and mockups.names_any(kind, body)
+            ):
                 snaps = await asyncio.to_thread(
                     mockups.take,
-                    self.core.get_run(run_id).worktree,
+                    worktree,
                     kind,
                     body,
                     self.config.settings.mockups_dir,
