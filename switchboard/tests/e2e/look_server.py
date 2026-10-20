@@ -57,6 +57,10 @@ browser project a running run, one waiting on a question and a queued task;
 three open decisions (a plan approval with a hostile title, a permission
 request, a free-text question); and Deliver history with fixed step times
 from AT (plan 6, build 18, review 9 minutes; three merged, one building).
+CLI Chat Task 4: the same route then seeds `seed_cli_rows` (ids under
+`rows: {phone, lead, prose, notice}`): a user line sent from Telegram, two
+orchestrator replies in a row (the second one long paragraph) and a notice,
+so the look-B rows have a Telegram group, a grouped reply and a notice line.
 """
 
 import argparse
@@ -810,6 +814,33 @@ def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
 # end CLI Chat Task 2
 
 
+# CLI Chat Task 4
+CLI_ROWS_PHONE = "CLI rows: sent from my phone"
+CLI_ROWS_LEAD = "CLI rows: the lead reply of a group."
+CLI_ROWS_PROSE = (
+    "This reply is one long paragraph that must wrap at the measure. " * 12
+).strip()
+CLI_ROWS_NOTICE = 'CLI rows: agent "Export build" finished · 13m 23s'
+
+
+def seed_cli_rows(core: Core) -> dict[str, str]:
+    """After seed_cli_chat: a Telegram user line, two web replies in a row
+    (they group) and a notice as app.py's send_notice records it without
+    Telegram (`orch_to_user`; `/api/conversation` leaves `core_to_user` out).
+    The replies are on web, so the Telegram fake pushes nothing."""
+    return {
+        "phone": core.record_message("user_to_orch", "telegram", CLI_ROWS_PHONE).id,
+        "lead": core.record_message("orch_to_user", "web", CLI_ROWS_LEAD).id,
+        "prose": core.record_message("orch_to_user", "web", CLI_ROWS_PROSE).id,
+        "notice": core.record_message(
+            "orch_to_user", "web", CLI_ROWS_NOTICE, kind="notice"
+        ).id,
+    }
+
+
+# end CLI Chat Task 4
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -947,6 +978,7 @@ def make_app(port: int, state: Path) -> FastAPI:
         if not cli_ids:
             fake = app.state.manager.runtimes["claude"]
             cli_ids.update(seed_cli_chat(core, fake))
+            cli_ids["rows"] = seed_cli_rows(core)  # CLI Chat Task 4
         return cli_ids
 
     # end CLI Chat Task 2
