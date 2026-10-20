@@ -117,7 +117,7 @@ const wf = delivery({
   approved_plan_id: "so_1",
   steps,
   plans: [
-    { id: "so_1", step_id: "st_plan", version: 1, author: "agent", sha256: "0".repeat(64), summary_plain: "Add GET /health", created_at: "2026-10-01T12:00:00+00:00" },
+    { id: "so_1", step_id: "st_plan", version: 1, author: "agent", sha256: "0".repeat(64), summary_plain: "Add GET /health", created_at: "2026-10-01T12:00:00+00:00", mockups: [] },
   ],
   pr: { number: 1, url: "https://github.com/octo/app/pull/1", draft: false, not_approved: false, adopted: false, head_sha: "3".repeat(40) },
 });

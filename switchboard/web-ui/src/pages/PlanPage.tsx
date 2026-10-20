@@ -12,6 +12,7 @@ import { ErrorNotice, plainError } from "../components/Notice";
 import { CardSkeleton } from "../components/Skeleton";
 import { useConfirm } from "../components/ConfirmDialog";
 import { StickyActionBar } from "../components/StickyActionBar"; // P2e Task 4
+import { Mockups } from "../components/Mockups"; // mockups Task 6
 
 const MAX_FEEDBACK = 8000;
 
@@ -125,6 +126,8 @@ function Plan({
   const send = (value: Record<string, unknown>) =>
     answer.mutate(value, { onSettled: refresh });
   const version = plan.data?.version;
+  // mockups Task 6: the shown version's (an operator's edit shows its agent version's)
+  const mockups = delivery.plans.find((p) => p.id === shown)?.mockups;
 
   return (
     <div className={`plan-page${gate ? " with-bar" : ""}`}>
@@ -164,6 +167,7 @@ function Plan({
         {!shown && <p className="muted">No plan yet.</p>}
         {plan.isPending && shown && <CardSkeleton label="Loading the plan" />}
         {plan.isError && <ErrorNotice error={plan.error} onRetry={() => void plan.refetch()} />}
+        {plan.data && <Mockups mockups={mockups} />} {/* mockups Task 6 */}
         {plan.data && <Markdown text={text} />}
         {answer.isSuccess && <p role="status">Sent.</p>}
         {answer.error && !stale && <ErrorNotice error={answer.error} />}
