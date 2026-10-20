@@ -5,7 +5,8 @@
    AA in both themes, and src/tokens.test.ts keeps raw type sizes, radii and
    breakpoints out of the rest of the file. Names follow review §4.
    CLI Chat tokens (--gutter, --line-gap, --turn-gap, --glyph-col, --footer-h,
-   --drawer-w): docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md */
+   --drawer-w; delivery 2: --measure, the only width cap, on prose; --fs-chat,
+   16px on coarse pointers; --fs-mono): docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md */
 :root {
   color-scheme: dark;
   --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
@@ -36,13 +37,14 @@
   --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 28px; --lh: 1.5;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --r-sm: 8px; --r-md: 14px; --r-pill: 999px;
-  --content-max: 46rem; --page-max: 72rem; --panel-w: 20rem; --rail-w: 88px; --tabbar-h: 56px;
+  --content-max: 46rem; --panel-w: 20rem; --rail-w: 88px; --tabbar-h: 56px;
   --z-tabbar: 20; --z-sheet: 40; --z-toast: 50; --z-palette: 60;
   --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
   --tap: 44px;
   /* CLI Chat Task 1 */
   --gutter: var(--s4); --line-gap: var(--s1); --turn-gap: var(--s3);
   --glyph-col: 2ch; --footer-h: var(--tap); --drawer-w: var(--panel-w);
+  --measure: 120ch; --fs-chat: 15px; --fs-mono: 13px;
   /* end CLI Chat Task 1 */
   --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
 }
@@ -89,6 +91,7 @@
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
 /* CLI Chat Task 1 */
 @media (min-width: 1024px) { :root { --gutter: var(--s5); } }
+@media (pointer: coarse) { :root { --fs-chat: var(--fs-md); } }
 /* end CLI Chat Task 1 */
 /* end tokens */
 
@@ -121,8 +124,6 @@ a {
 
 main {
   padding: 12px;
-  max-width: 1400px;
-  margin: 0 auto;
 }
 
 .panes {
@@ -2342,10 +2343,9 @@ table.accounts .nowrap,
 .plan-page h1 { margin: 0 0 var(--s2); font-size: var(--fs-lg); line-height: 1.25; } /* P2e Task 10 */
 .page-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1.25; }
 @media (min-width: 1024px) { .page-head h1 { font-size: var(--fs-xl); } }
-.home-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); max-width: var(--page-max); margin-inline: auto; min-width: 0; }
+.home-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); min-width: 0; }
 .home-page[data-wide="true"] { grid-template-columns: minmax(0, 1fr) var(--panel-w); align-items: start; }
 .home-main, .home-sections, .tasks-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
-.tasks-page { max-width: var(--page-max); margin-inline: auto; }
 .home-side { display: grid; gap: var(--s4); min-width: 0; position: sticky; top: var(--s4); }
 .home-section, .tasks-section { min-width: 0; }
 .home-section > h2, .home-section-head h2, .tasks-section > h2 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
@@ -2465,7 +2465,7 @@ table.accounts .nowrap,
 .crew-panel[data-collapsed="true"] .crew-toggle { font-size: var(--fs-xs); padding-inline: var(--s1); }
 /* end repolish Task 17 */
 /* repolish Task 15: the one Inbox (rows, swipe, ⋯ menu, zero state) */
-.inbox-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); max-width: 720px; margin-inline: auto; }
+.inbox-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 .inbox-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .inbox-head h2 { margin: 0; font-size: var(--fs-lg); }
 .inbox-filter[aria-pressed="true"] { background: var(--surface-3); }
@@ -2650,7 +2650,7 @@ table.accounts .nowrap,
 /* end repolish Task 24 */
 
 /* repolish Task 11 */
-.run { display: flex; flex-direction: column; gap: var(--s5); max-width: 780px; margin-inline: auto; padding: var(--s4); }
+.run { display: flex; flex-direction: column; gap: var(--s5); padding: var(--s4); }
 .run-head { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s3); align-items: start; }
 .run-head > .status { grid-row: span 2; margin-top: var(--s1); }
 .run-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1.3; font-weight: 600; color: var(--text); }
@@ -3033,7 +3033,7 @@ label.preset-choice { display: block; padding-block: 11px; }
 /* P2e Task 4: the task page (UI review U4, U10, U11; §3.6–3.7). A main column
    (header, stepper, stage cards, activity) and a Details panel: a right column
    (--panel-w) at 1024px and up, a bottom sheet below. */
-.task-page { max-width: var(--page-max); margin: 0 auto; display: grid; gap: var(--s5); }
+.task-page { display: grid; gap: var(--s5); }
 .task-main { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
 @media (min-width: 1024px) {
   .task-page { grid-template-columns: minmax(0, 1fr) var(--panel-w); align-items: start; }
@@ -3241,7 +3241,7 @@ label.preset-choice { display: block; padding-block: 11px; }
 }
 /* end Pair Task 24 */
 /* Pair Task 22: the Issues page */
-.issues-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); max-width: var(--page-max); margin-inline: auto; min-width: 0; }
+.issues-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
 .issues-tabs { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
 .issues-tabs [role="tab"] { min-height: var(--tap); padding: 0 var(--s4); border: 1px solid var(--control-border); border-radius: var(--r-pill);
   background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -3464,3 +3464,15 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
   font-family: var(--mono);
 }
 /* end config changes */
+
+/* CLI Chat Task 1: pages run edge to edge (spec §3.1); only prose keeps a
+   readable measure. Lists, tables, code, logs and steppers use the width. */
+@media (min-width: 1024px) {
+  main { padding: var(--s4) var(--gutter); }
+}
+.markdown > :is(p, ul, ol, h3, h4, h5, h6),
+.page-header p,
+.action-body,
+.run-details p { max-width: var(--measure); }
+main { overflow-wrap: anywhere; }
+/* end CLI Chat Task 1 */
