@@ -333,6 +333,55 @@
     ]
   },
   {
+    "question_cut": {
+      "buttons": null,
+      "count_line": false,
+      "photos": 0,
+      "within_limit": true
+    },
+    "question_first": {
+      "buttons": null,
+      "count_line": "\ud83d\uddbc 1 mockup above",
+      "notice_cut": true,
+      "photos": [
+        [
+          "sendPhoto",
+          [
+            [
+              "9975b698752a",
+              "option-c.png"
+            ]
+          ]
+        ]
+      ],
+      "question_whole": true,
+      "within_limit": true
+    },
+    "question_last": {
+      "buttons": [
+        "Ok"
+      ],
+      "notice_cut": true,
+      "photos": [
+        [
+          "sendPhoto",
+          [
+            [
+              "9975b698752a",
+              "option-c.png"
+            ]
+          ]
+        ]
+      ],
+      "question_whole": true,
+      "tail": [
+        "\ud83d\uddbc 1 mockup above"
+      ],
+      "within_limit": true
+    },
+    "step": "9b a long held text joined with a held mockup question"
+  },
+  {
     "before_escalation": [
       0,
       0

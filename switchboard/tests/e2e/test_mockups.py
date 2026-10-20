@@ -652,6 +652,150 @@ def _held(w: World, run: dict) -> None:
         released=[[p["method"], p["items"]] for p in shots],
         tail=tail_lines(msg["text"]),
     )
+    _held_batches(w, run)
+
+
+# correction cycle 1 (vd_38303e12f613/p1): ways it can fail, written first:
+# 12. a long held text and a held mockup question are joined and cut to
+#     Telegram's limit: the question's text is cut away while its photos are
+#     still sent first, so the operator gets pictures (and buttons) with
+#     nothing saying what is asked;
+# 13. the photo count line is added after the cut and pushes the text over
+#     the limit, so it is cut again after the photos were sent;
+# 14. the count line counts photos that were dropped with their text.
+
+NOTICE = "A long note about this task. " * 115  # fits alone, not with a question
+
+
+def _hold_notice(w: World, task: str, n: int) -> None:
+    """A long Telegram text for `task`, held by the real attention gate."""
+    from switchboard import attention_store
+    from switchboard.attention import Event
+
+    async def post() -> None:
+        item = attention_store.gate(
+            w.core, Event("agent.escalate", f"t-notice-{n}", task, w.core.clock())
+        )
+        w.app.state.telegram.post(f"Notice {n}: {NOTICE}", item=item)
+
+    w.call(post)
+
+
+def _hold_short(w: World, task: str, n: int) -> None:
+    """A short Telegram text for `task`, held by the real attention gate."""
+    from switchboard import attention_store
+    from switchboard.attention import Event
+
+    async def post() -> None:
+        item = attention_store.gate(
+            w.core, Event("agent.escalate", f"t-notice-{n}", task, w.core.clock())
+        )
+        w.app.state.telegram.post(f"Notice {n}: the run is still going.", item=item)
+
+    w.call(post)
+
+
+def _release(w: World) -> int:
+    """The operator leaves the task; the index of the next message sent."""
+    presence, before = w.app.state.presence, len(w.telegram.sent)
+    lost = w.call(presence.drop, "stream-1")
+    w.call(lambda: [w.app.state.telegram.flush_held(x) for x in lost])
+    w.wait(lambda: len(w.telegram.sent) > before, "the released batch")
+    w.settle()
+    return before
+
+
+def _held_batches(w: World, run: dict) -> None:
+    """9b, 9c: a long held text joined with a held mockup question."""
+    from switchboard.text import MAX_UNITS, utf16_len
+
+    presence = w.app.state.presence
+    text = "Batched: .switchboard/mockups/option-c.png"
+    out: dict[str, Any] = {}
+
+    # 9b. the long text first, then the question: the question is carried
+    #     whole (its buttons, its photo, its line); the long text is cut.
+    w.call(presence.focus, "stream-1", run["task"])
+    _hold_notice(w, run["task"], 1)
+    n_photos = len(w.telegram.photos)
+    t, qid = asked(w, run["id"], "decision", decision(text, [{"label": "Ok"}]))
+    w.settle()
+    at = _release(w)
+    assert len(w.telegram.sent) == at + 1  # one message for both
+    msg = w.telegram.sent[at]
+    shots = w.telegram.photos[n_photos:]
+    assert [[p["method"], p["before"]] for p in shots] == [["sendPhoto", at]]
+    assert f"/q/{qid}" in msg["text"] and text in msg["text"]
+    assert msg["text"].startswith("Notice 1: ") and "… (truncated)" in msg["text"]
+    assert tail_lines(msg["text"]) == ["🖼 1 mockup above"]
+    assert [b["text"] for row in msg["buttons"] for b in row] == ["Ok"]
+    assert utf16_len(msg["text"]) <= MAX_UNITS
+    out["question_last"] = {
+        "photos": [[p["method"], p["items"]] for p in shots],
+        "question_whole": True,
+        "notice_cut": True,
+        "tail": tail_lines(msg["text"]),
+        "buttons": [b["text"] for row in msg["buttons"] for b in row],
+        "within_limit": utf16_len(msg["text"]) <= MAX_UNITS,
+    }
+    answer(w, qid, "Ok", text)
+    task_result(w, t, "the batched answer")
+
+    # 9c. the question first, then the long text: the join is cut from its
+    #     end, as before; the question is carried whole, so its photo goes
+    #     (and is counted); the newest text keeps the buttons it owns (none).
+    w.call(presence.focus, "stream-1", run["task"])
+    n_photos = len(w.telegram.photos)
+    t, qid = asked(w, run["id"], "decision", decision(text, [{"label": "Ok"}]))
+    w.settle()
+    _hold_notice(w, run["task"], 2)
+    at = _release(w)
+    assert len(w.telegram.sent) == at + 1
+    msg = w.telegram.sent[at]
+    shots = w.telegram.photos[n_photos:]
+    assert [[p["method"], p["before"]] for p in shots] == [["sendPhoto", at]]
+    assert f"/q/{qid}" in msg["text"] and text in msg["text"]
+    assert "Notice 2: " in msg["text"] and "… (truncated)" in msg["text"]
+    assert tail_lines(msg["text"])[-1] == "🖼 1 mockup above"
+    assert msg["buttons"] is None  # the newest text's (the notice has none)
+    assert utf16_len(msg["text"]) <= MAX_UNITS
+    out["question_first"] = {
+        "photos": [[p["method"], p["items"]] for p in shots],
+        "question_whole": True,
+        "notice_cut": True,
+        "count_line": tail_lines(msg["text"])[-1],
+        "buttons": msg["buttons"],
+        "within_limit": utf16_len(msg["text"]) <= MAX_UNITS,
+    }
+    answer(w, qid, "Ok", text)
+    task_result(w, t, "the cut question's answer")
+
+    # 9d. a long text, the question, then a short text (the newest, no
+    #     photos): the join is cut from its end inside the question, so its
+    #     photo is not sent and no line counts it.
+    w.call(presence.focus, "stream-1", run["task"])
+    _hold_notice(w, run["task"], 3)
+    n_photos = len(w.telegram.photos)
+    t, qid = asked(w, run["id"], "decision", decision(text, [{"label": "Ok"}]))
+    w.settle()
+    _hold_short(w, run["task"], 4)
+    at = _release(w)
+    assert len(w.telegram.sent) == at + 1
+    msg = w.telegram.sent[at]
+    assert w.telegram.photos[n_photos:] == []
+    assert f"/q/{qid}" not in msg["text"]  # the question was cut away
+    assert msg["text"].startswith("Notice 3: ") and "… (truncated)" in msg["text"]
+    assert "🖼" not in msg["text"] and msg["buttons"] is None
+    assert utf16_len(msg["text"]) <= MAX_UNITS
+    out["question_cut"] = {
+        "photos": 0,
+        "count_line": False,
+        "buttons": msg["buttons"],
+        "within_limit": utf16_len(msg["text"]) <= MAX_UNITS,
+    }
+    answer(w, qid, "Ok", text)
+    task_result(w, t, "the cut question's answer")
+    w.record("9b a long held text joined with a held mockup question", **out)
 
 
 def _routine_and_plan(w: World) -> None:

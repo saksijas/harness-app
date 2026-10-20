@@ -114,6 +114,15 @@ def outgoing(
 
 # end M4S final fix A
 
+# mockups correction 1 (vd_38303e12f613/p1): room kept in a text that carries
+# photos for the longest mockup lines `_send` adds after them, and the least
+# room worth keeping for earlier texts joined before the newest.
+MOCKUP_RESERVE = utf16_len(
+    "\n\n" + "\n".join(mockup_lines(2 * mockups.MAX_FILES, 0, mockups.MAX_FILES))
+)
+MIN_EARLIER = 200
+# end mockups correction 1
+
 
 def already_answered_text(q: Question) -> str:
     if q.status == "cancelled":
@@ -302,9 +311,9 @@ class TelegramChannel:
         """One message for these texts: joined by a blank line, with the
         newest one's buttons, reply and messages row."""
         newest = parked[-1]
-        text = newest.text
-        if len(parked) > 1:
-            text = truncate("\n\n".join(p.text for p in parked), f"{self.base_url}/")
+        # mockups correction 1 (vd_38303e12f613/p1): the text and its photos
+        # are cut together (`_joined`)
+        text, photos = self._joined(parked)
         return Outgoing(
             text,
             newest.buttons,
@@ -313,9 +322,58 @@ class TelegramChannel:
             silent=all(p.item.silent for p in parked),
             task_id=newest.item.task_id,
             items=tuple(p.item.id for p in parked),
-            # mockups Task 5: the photos of every text it carries, in order
-            photos=tuple(ph for p in parked for ph in p.photos)[: mockups.MAX_FILES],
+            photos=photos,
         )
+
+    # mockups correction 1 (vd_38303e12f613/p1)
+    def _joined(self, parked: list[_Parked]) -> tuple[str, tuple[Photo, ...]]:
+        """The message text for these texts and the photos it may carry.
+
+        Texts without photos are joined and cut as before. Texts with
+        photos leave room for the mockup lines `_send` adds (MOCKUP_RESERVE),
+        so the text is never cut again after its photos went. When joined
+        texts do not fit and the newest has photos, the newest is kept whole
+        (it owns the buttons, the reply and the messages row) and the
+        earlier ones are cut; otherwise the joined text is cut from its end,
+        as before. Only the photos of a text carried whole are sent, so no
+        photo goes without the text that says what it is."""
+        link = f"{self.base_url}/"
+        texts = [p.text for p in parked]
+        if not any(p.photos for p in parked):  # as before mockups
+            if len(parked) == 1:
+                return texts[0], ()
+            return truncate("\n\n".join(texts), link), ()
+        budget = MAX_UNITS - MOCKUP_RESERVE
+        joined = "\n\n".join(texts)
+        if utf16_len(joined) <= budget:
+            return joined, self._photos_of(parked)
+        if len(parked) == 1:  # its own head and link stay: its photos too
+            return truncate(joined, link, budget), self._photos_of(parked)
+        room = budget - utf16_len(texts[-1]) - 2
+        if parked[-1].photos and room >= MIN_EARLIER:
+            head = truncate("\n\n".join(texts[:-1]), link, room)
+            kept = [*self._carried(parked[:-1], head, link), parked[-1]]
+            return head + "\n\n" + texts[-1], self._photos_of(kept)
+        text = truncate(joined, link, budget)
+        return text, self._photos_of(self._carried(parked, text, link))
+
+    @staticmethod
+    def _carried(parked: list[_Parked], text: str, link: str) -> list[_Parked]:
+        """The texts `text` (their join, maybe cut by `truncate`) holds whole."""
+        cut = f"\n… (truncated) {link}".rstrip()
+        end = len(text) - len(cut) if text.endswith(cut) else len(text)
+        kept, at = [], 0
+        for p in parked:
+            if at + len(p.text) <= end:
+                kept.append(p)
+            at += len(p.text) + 2
+        return kept
+
+    @staticmethod
+    def _photos_of(parked: list[_Parked]) -> tuple[Photo, ...]:
+        return tuple(ph for p in parked for ph in p.photos)[: mockups.MAX_FILES]
+
+    # end mockups correction 1
 
     def _park(self, parked: _Parked) -> None:
         task = parked.item.task_id
