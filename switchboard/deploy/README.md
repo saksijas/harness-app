@@ -554,6 +554,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/var/lib/switchboard/graph-saves.sqlite` | switchboard:switchboard | 0600 | (M5) the LangGraph graph saves (`delivery.graph_saves`), with its `-wal` and `-shm`: created by the daemon when LangGraph is first used, never deleted; `switchboard backup` copies it first (step 6e) |
 | `/var/backups/switchboard` | switchboard:switchboard | 0700 | (M5) your `--out` for `switchboard backup`: one `switchboard-backup-<stamp>/` per backup, files 0600, never pruned; a backup is a secret (step 6e) |
 | `/var/lib/switchboard/git/remote.gitconfig` | switchboard:switchboard | 0600 | (M4) the only global git config of the delivery's `ls-remote`, fetch and push (created empty; never the daemon user's `~/.gitconfig`) |
+| `/var/lib/switchboard/mockups/` | switchboard:switchboard | 0700 dir, files 0600 | design mockups Core copied from agents' `.switchboard/mockups/` (`<sha256>`, and Telegram's renders `<sha256>.png`), kept; never readable by the worker users |
 | `/var/lib/switchboard/validation/`, `publication/` | switchboard:switchboard | 0700 dir | (M4) validation logs (`<validation id>/<seq>.log`, first 5 MB) and PR body files, kept |
 | `/var/lib/switchboard/repos.yaml` | switchboard:switchboard | 0600 | the repo list (`repos_file`, M3c): `switchboard repo add` rewrites it atomically and keeps `repos.yaml.bak-*` beside it |
 | `/srv/switchboard/gh` | switchboard:switchboard | 0700 | the daemon's GitHub login (`gh_config_dir`, M3c); unreadable to the worker users |
@@ -2015,6 +2016,16 @@ output is repo code's output: the dashboard shows it fenced, Telegram never gets
    group could otherwise press the Allow buttons.
 3. If the bot ever had a webhook: `curl -s "https://api.telegram.org/bot<token>/deleteWebhook"`
    (long polling gets HTTP 409 otherwise).
+4. Optional: design mockups as photos. A planner may draw UI options as SVG, PNG or HTML
+   files; Telegram gets PNGs as they are, and SVG and HTML only when a headless Chrome or
+   Chromium can draw them. On Linux install one (`apt install chromium`, or Google Chrome)
+   or set `mockups.browser` to its path. It runs as the daemon user in a throwaway
+   profile with script off and the network blocked, and keeps Chrome's own sandbox on: if
+   that sandbox cannot start (no user namespaces), the render fails and nothing else does.
+   Without a browser `switchboard doctor` WARNs (`mockup renderer`) and Telegram says
+   "🖼 N mockups on the dashboard" instead; the dashboard shows them either way.
+   `mockups.telegram: false` sends no photos at all. Copies live in
+   `/var/lib/switchboard/mockups/` (0700, the daemon's only).
 
 ## 9. systemd
 

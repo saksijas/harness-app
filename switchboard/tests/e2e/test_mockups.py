@@ -46,7 +46,7 @@ aliased, content hashes as 12-character prefixes):
 7. the 8 MB total; a symlinked `mockups` dir and `.switchboard`;
 8. Telegram fallbacks: no render (only the PNG, "on the dashboard"), a
    secret in the HTML source (withheld line), a withheld question text (no
-   photos);
+   photos), a photo Telegram refuses (the text still goes);
 9. a held question keeps its photos with its text, then sends both;
 10. a routine question: nothing on Telegram until escalated, then its card
     and post carry the mockup;
@@ -67,6 +67,7 @@ from pathlib import Path
 from typing import Any
 
 from switchboard.channels.telegram import outgoing
+from switchboard.channels.telegram_api import TelegramError
 from switchboard.core import mockups
 from switchboard.workflow import routine
 from tests.e2e.m4_harness import (
@@ -608,6 +609,22 @@ def _fallbacks(w: World, renderer: FakeRenderer, run: dict) -> None:
     }
     answer(w, qid, "Svg", text)
     task_result(w, t, "the withheld question's answer")
+
+    # 8d. Telegram refuses the photo: the text goes anyway, the line says so.
+    n_photos = len(w.telegram.photos)
+    w.telegram.photo_failures.append(
+        TelegramError("sendPhoto", 400, "Bad Request: IMAGE_PROCESS_FAILED")
+    )
+    text = "Photo refused?"
+    opts_d = [{"label": "Png", "description": ".switchboard/mockups/option-c.png"}]
+    t, qid = asked(w, run["id"], "decision", decision(text, opts_d))
+    msg = w.wait(lambda: sent_for(w, qid), "the question after a refused photo")
+    assert len(w.telegram.photos) == n_photos
+    assert tail_lines(msg["text"]) == ["🖼 1 mockup on the dashboard"]
+    assert msg["buttons"] is not None
+    out["photo_refused"] = {"photos": 0, "tail": tail_lines(msg["text"])}
+    answer(w, qid, "Png", text)
+    task_result(w, t, "the refused-photo answer")
     w.record("8 Telegram fallbacks", **out)
 
 
