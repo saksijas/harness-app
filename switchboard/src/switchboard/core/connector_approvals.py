@@ -14,15 +14,18 @@ input: the card's summary of it is kept in memory for the pending card only
 and shown through `steps.clean` (one line each, secrets redacted). Events
 `connector_approval.raised|answered|expired` carry the same fields.
 
-A row still `pending` when the daemon starts (its wait died with the
-process) becomes `expired` (`expire_pending`). "Always allow" does not
-exist: every write is the operator's call, every time.
+A wait that is cancelled (the session closed, the daemon stopping) expires
+its row; a row still `pending` when the daemon starts (the process was
+killed while it waited) becomes `expired` too (`expire_pending`). "Always
+allow" does not exist: every write is the operator's call, every time.
 """
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -205,6 +208,12 @@ class ConnectorApprovals:
                 # answered in the same instant: the answer stands
                 return future.done() and not future.cancelled() and future.result()
             return False
+        except asyncio.CancelledError:
+            # The session or the daemon stopped waiting: no card stays open.
+            # (A killed daemon leaves the row pending: expire_pending.)
+            with contextlib.suppress(AlreadyAnswered, NotFound, sqlite3.Error):
+                self._finish(approval_id, "expired", SWITCHBOARD, "cancelled")
+            raise
         finally:
             self._waiting.pop(approval_id, None)
             self._lines.pop(approval_id, None)

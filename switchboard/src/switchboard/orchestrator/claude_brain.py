@@ -179,7 +179,6 @@ class ClaudeBrain:
         self.approvals = approvals
         self.egress_ro = egress_ro
         self.egress_check = egress_check
-        self.switched_off: list[str] = []  # unlisted connectors, last open
         # end Connectors Task 4
         self.keep_env = tuple(keep_env)  # M4S Task 19
         self.deny_read = list(deny_read)  # M3c Task 8
@@ -324,7 +323,7 @@ class ClaudeBrain:
         if on:
             assert self.connectors is not None
             try:
-                self.switched_off = await check_servers(
+                await check_servers(
                     client, own={SERVER_NAME}, connectors=self.connectors.claude
                 )
             except ConnectorsRefused as exc:

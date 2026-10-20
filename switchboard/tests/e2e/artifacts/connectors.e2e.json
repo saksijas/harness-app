@@ -274,6 +274,10 @@
           [
             "ca4",
             "connector_approval.expired"
+          ],
+          [
+            "ca5",
+            "connector_approval.expired"
           ]
         ],
         "rows": [
@@ -311,10 +315,19 @@
             "input_sha256": "h4",
             "status": "expired",
             "tool": "mcp__claude_ai_Linear__create_issue",
+            "via": "cancelled"
+          },
+          {
+            "answered_by": "switchboard",
+            "connector": "Linear",
+            "id": "ca5",
+            "input_sha256": "h5",
+            "status": "expired",
+            "tool": "mcp__claude_ai_Linear__create_issue",
             "via": "restart"
           }
         ],
-        "step": "5 a restart expired the pending approval; records hold hashes"
+        "step": "5 a stop and a start expire waiting approvals; records hold hashes"
       },
       {
         "caught": [

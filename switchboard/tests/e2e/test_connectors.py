@@ -56,6 +56,7 @@ REGRESSIONS the scenarios must catch (each is applied in turn):
 
 import asyncio
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -636,22 +637,34 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
             closed=bad.closed,
         )
 
-        # 6. a restart expires a pending approval.
+        # 6. a stop ends a waiting approval; a start expires what a killed
+        # daemon left pending.
         w.call(w.app.state.orchestrator.reset, "test", notify=False)
         w.script.append([(CREATE, {"title": f"{CANARY}-4"})])
         chat(w, "File one more.")
         fourth = next_pending(w, seen)
-        w.restart()
+        w.stop()
+        killed = "ca_0123456789ab"
+        db = sqlite3.connect(w.state / "sb.db")
+        with db:
+            db.execute(
+                "INSERT INTO connector_approvals (id, tool, connector, input_sha256,"
+                " status, created_at) VALUES (?, ?, 'Linear', ?, 'pending', ?)",
+                (killed, CREATE, "0" * 64, "2026-10-20T10:00:00+00:00"),
+            )
+        db.close()
+        w.start()
         rows = approval_rows(w)
-        assert rows[-1]["id"] == fourth["id"] and rows[-1]["status"] == "expired"
+        assert [r["id"] for r in rows[-2:]] == [fourth["id"], killed]
         assert pending(w) == []
-        assert [r["status"] for r in rows] == [
-            "allowed",
-            "denied",
-            "expired",
-            "expired",
+        assert [r["status"] for r in rows] == ["allowed", "denied"] + ["expired"] * 3
+        assert [r["via"] for r in rows] == [
+            "telegram",
+            "web",
+            "timeout",
+            "cancelled",
+            "restart",
         ]
-        assert [r["via"] for r in rows] == ["telegram", "web", "timeout", "restart"]
         # Records and events hold the input as a sha256 only.
         events = approval_events(w)
         for row in rows:
@@ -662,7 +675,7 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         assert CANARY not in json.dumps(tool_events)
         record(
             w,
-            "5 a restart expired the pending approval; records hold hashes",
+            "5 a stop and a start expire waiting approvals; records hold hashes",
             rows=rows,
             events=[[e[0], e[1]] for e in events],
         )
@@ -677,7 +690,7 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
             w.wait(lambda: len(w.results) > mark, "the ungated call")
         caught = [r for r in w.results[mark:] if r[1] == "PermissionResultAllow"]
         assert caught == [[CREATE, "PermissionResultAllow"]]
-        assert pending(w) == [] and len(approval_rows(w)) == 4  # nobody asked
+        assert pending(w) == [] and len(approval_rows(w)) == 5  # nobody asked
         record(
             w,
             "6 REGRESSION caught: connector_decision answers read",
