@@ -95,7 +95,9 @@ describe("New task sheet (repolish Task 6)", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "Start now" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
-    expect(where()).toBe("/tasks/t1");
+    // The close is a plain state update and the navigation is a transition, so
+    // the dialog can be gone a render before the location moves: wait for it.
+    await waitFor(() => expect(where()).toBe("/tasks/t1"));
   });
 });
 
