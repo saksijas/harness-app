@@ -1396,6 +1396,169 @@
         "title": "CloseBody",
         "type": "object"
       },
+      "ConfigAnswerOut": {
+        "properties": {
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/ConfigProposalOut"
+          }
+        },
+        "required": [
+          "proposal",
+          "note"
+        ],
+        "title": "ConfigAnswerOut",
+        "type": "object"
+      },
+      "ConfigProposalOut": {
+        "properties": {
+          "backup_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Path"
+          },
+          "changes": {
+            "additionalProperties": true,
+            "title": "Changes",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "diff": {
+            "title": "Diff",
+            "type": "string"
+          },
+          "diff_lines": {
+            "title": "Diff Lines",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "proposed_by": {
+            "title": "Proposed By",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "security_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Line"
+          },
+          "sensitive": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sensitive",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
+          }
+        },
+        "required": [
+          "id",
+          "keys",
+          "changes",
+          "reason",
+          "diff",
+          "diff_lines",
+          "sensitive",
+          "security_line",
+          "status",
+          "proposed_by",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "via",
+          "backup_path"
+        ],
+        "title": "ConfigProposalOut",
+        "type": "object"
+      },
+      "ConfigProposalsOut": {
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigProposalOut"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "restart_note": {
+            "title": "Restart Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pending",
+          "restart_note"
+        ],
+        "title": "ConfigProposalsOut",
+        "type": "object"
+      },
       "ConnectorAnswerOut": {
         "properties": {
           "id": {
@@ -11737,6 +11900,167 @@
           }
         },
         "summary": "Chat Route"
+      }
+    },
+    "/api/config-proposals": {
+      "get": {
+        "operationId": "list_pending_api_config_proposals_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigProposalsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Pending"
+      }
+    },
+    "/api/config-proposals/{proposal_id}/apply": {
+      "post": {
+        "operationId": "apply_api_config_proposals__proposal_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigAnswerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Apply"
+      }
+    },
+    "/api/config-proposals/{proposal_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_api_config_proposals__proposal_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss"
       }
     },
     "/api/connector-approvals": {

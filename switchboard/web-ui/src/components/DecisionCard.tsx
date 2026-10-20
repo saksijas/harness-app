@@ -13,7 +13,7 @@ import { AlertIcon, FileIcon, HelpCircleIcon, ShieldIcon } from "./icons"; // Pa
 // ("You allowed this · 9:41 · on Telegram").
 // (The frame began as repolish Task 19's ActionCard, spec §13.3.)
 
-export type DecisionKind = "plan_gate" | "question" | "grant" | "delivery" | "task_draft";
+export type DecisionKind = "plan_gate" | "question" | "grant" | "delivery" | "task_draft" | "config"; // config proposals: + config
 
 export interface DecisionChoice {
   label: string;
@@ -75,6 +75,7 @@ const NAMES: Record<DecisionKind, string> = {
   grant: "Approval request",
   delivery: "PR ready",
   task_draft: "Task draft",
+  config: "Settings change", // config proposals
 };
 
 function clockOf(at: string): string {

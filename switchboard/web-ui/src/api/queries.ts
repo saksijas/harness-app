@@ -56,6 +56,7 @@ export const keys = {
   feedUnread: ["feed", "unread"] as const,
   // end Pair Task 21
   connectorApprovals: ["connector-approvals"] as const, // Connectors Task 8
+  configProposals: ["config-proposals"] as const, // config proposals
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -1087,3 +1088,32 @@ export function useConnectorAnswer() {
   });
 }
 // end Connectors Task 8
+
+// config proposals: switchboard.yaml changes the orchestrator proposed,
+// waiting for Apply / Dismiss (core/config_proposals.py).
+export const useConfigProposals = () =>
+  useQuery({
+    queryKey: keys.configProposals,
+    queryFn: () => unwrap(api.GET("/api/config-proposals")),
+    refetchInterval: 5_000,
+  });
+
+export function useConfigAnswer() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; apply: boolean }) =>
+      args.apply
+        ? unwrap(
+            api.POST("/api/config-proposals/{proposal_id}/apply", {
+              params: { path: { proposal_id: args.id } },
+            }),
+          ).then((r) => r.note)
+        : unwrap(
+            api.POST("/api/config-proposals/{proposal_id}/dismiss", {
+              params: { path: { proposal_id: args.id } },
+            }),
+          ).then(() => "Dismissed: nothing was written."),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.configProposals }),
+  });
+}
+// end config proposals
