@@ -8,14 +8,21 @@
 // 5. the collapsed state throws in private mode;
 // 6. agent text becomes elements; j/k fire outside the panel or in the composer;
 // 7. "Needs you" navigates away instead of scrolling to the card in the thread.
-import { screen, within } from "@testing-library/react";
+// CLI Chat Task 2 (the shared module and the drawer):
+// 8. the footer's counts put a status in the wrong bucket;
+// 9. the drawer's list is out of order, or j/k do not move inside it;
+// 10. a needs-you pick leaves the drawer open or does not reach the card;
+// 11. closing the drawer with Escape loses focus (it must go back to the opener).
+import { screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { activeRun, event, message, overview, task } from "../test/fixtures";
 import { json, mockApi, mockMatchMedia, renderPage } from "../test/utils";
 import { approvalCard } from "./ApprovalCard.test";
-import { crewOrder, noteOf } from "./CrewRow";
+import { crewCounts, crewOrder, noteOf } from "./Crew";
+import { CrewDrawer } from "./CrewDrawer";
 
 describe("crew (repolish Task 17)", () => {
   it("note is step text cut to 60", () => {
@@ -39,6 +46,9 @@ describe("crew (repolish Task 17)", () => {
 const scrollIntoView = vi.fn();
 beforeEach(() => {
   Element.prototype.scrollIntoView = scrollIntoView as unknown as Element["scrollIntoView"];
+  // CLI Chat Task 2: vaul (the drawer) captures the pointer on a press; jsdom has no capture
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
   scrollIntoView.mockClear();
   localStorage.clear();
 });
@@ -190,3 +200,88 @@ describe("crew fallback names (repolish final fix)", () => {
   });
 });
 // end repolish final fix
+
+// CLI Chat Task 2
+describe("crew counts (CLI Chat Task 2)", () => {
+  it("working, needs you and queued, by status", () => {
+    const mk = (status: string) => ({ id: status, status, at: "" } as never);
+    const items = ["working", "starting", "quiet", "needs_you", "stuck", "up_next", "waiting"].map(mk);
+    expect(crewCounts(items)).toEqual({ working: 3, needsYou: 2, queued: 2 });
+    expect(crewCounts([])).toEqual({ working: 0, needsYou: 0, queued: 0 });
+  });
+});
+
+/** A button that opens the drawer, as the Chat footer does. */
+function Opener() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        crew ▸
+      </button>
+      <CrewDrawer open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+describe("crew drawer (CLI Chat Task 2)", () => {
+  it("lists the crew in order and j/k move inside it", async () => {
+    mockMatchMedia(true);
+    routes();
+    const user = userEvent.setup();
+    renderPage(<CrewDrawer open onOpenChange={() => undefined} />, { path: "/", route: "/*" });
+    const dialog = await screen.findByRole("dialog", { name: "Crew" });
+    await within(dialog).findByRole("link", { name: "Later task, Up next" });
+    const links = within(dialog).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Stuck one, Needs you",
+      "Broken one, Stuck",
+      "Calm one, Working",
+      "Later task, Up next",
+    ]);
+    links[0]!.focus();
+    await user.keyboard("j");
+    expect(links[1]).toHaveFocus();
+    await user.keyboard("k");
+    expect(links[0]).toHaveFocus();
+  });
+  it("opens from the right on a desktop and from the bottom on a phone", async () => {
+    mockMatchMedia(true);
+    routes();
+    const { unmount } = renderPage(<CrewDrawer open onOpenChange={() => undefined} />, { path: "/", route: "/*" });
+    expect(await screen.findByRole("dialog", { name: "Crew" })).toHaveClass("sheet-right", "crew-drawer");
+    unmount();
+    mockMatchMedia(false);
+    renderPage(<CrewDrawer open onOpenChange={() => undefined} />, { path: "/", route: "/*" });
+    expect(await screen.findByRole("dialog", { name: "Crew" })).toHaveClass("sheet-bottom", "crew-drawer");
+  });
+  it("a needs-you pick closes the drawer and scrolls to the card in the thread", async () => {
+    mockMatchMedia(true);
+    routes();
+    const user = userEvent.setup();
+    const closed = vi.fn();
+    const card = document.createElement("li");
+    card.dataset.key = "c:q_new";
+    document.body.append(card);
+    renderPage(<CrewDrawer open onOpenChange={closed} />, { path: "/", route: "/*" });
+    const dialog = await screen.findByRole("dialog", { name: "Crew" });
+    await user.click(await within(dialog).findByRole("link", { name: "Stuck one, Needs you" }));
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(card);
+    expect(closed).toHaveBeenCalledWith(false);
+    expect(screen.queryByText("elsewhere")).toBeNull();
+    card.remove();
+  });
+  it("Escape closes it and focus goes back to the opener", async () => {
+    mockMatchMedia(true);
+    routes();
+    const user = userEvent.setup();
+    renderPage(<Opener />, { path: "/", route: "/*" });
+    const opener = screen.getByRole("button", { name: "crew ▸" });
+    await user.click(opener);
+    await screen.findByRole("dialog", { name: "Crew" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Crew" })).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+// end CLI Chat Task 2
