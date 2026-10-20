@@ -36,7 +36,7 @@
 | B4 | **Revised 2026-10-20.** The **plan approval is mandatory** before a publish the orchestrator starts on its own (any wake that is not the operator's message). Core enforces it, and the orchestrator cannot remove it. When the operator's own message asks for the publish ("push it", "open the PR"), that message is the approval for that publish. The orchestrator judges whether the message asked for it and which task it named; Core does no keyword or name check, and records the operator's exact stored message beside each such publish for audit. |
 | B5 | **Task notebooks plus fresh turns** keep the context small. One task's worker text never sits next to another's. |
 | B6 | Once it passes its gate (§7), B **replaces Deliver directly**. The Pair engine was dropped from the shared-blocks build. |
-| B7 | **(2026-10-20) The orchestrator acts on the operator's request.** When the operator's own message asks for something (push, change config, cancel, steer, a Linear or Notion write, a permission grant), the orchestrator does it directly, with no extra tap. A connector write or grant the orchestrator wants on its own still gets the Allow tap. Core keeps only a thin floor (§4), in Core, not in the prompt, and records the operator's message beside each act it allowed. |
+| B7 | **(2026-10-20) The orchestrator acts on the operator's request.** When the operator's own message asks for something (push, change config, cancel, steer, a Linear or Notion write, a permission grant), the orchestrator does it directly, with no extra tap. Connector tools load in the operator's chat and in agent (task-event) wakes (pre-flight F7, operator, 2026-10-20); a connector write or grant the orchestrator wants on its own asks the operator's Allow, and one the operator's own message asked for runs directly. Core keeps only a thin floor (§4), in Core, not in the prompt, and records the operator's message beside each act it allowed. |
 | B8 | **(2026-10-20) No per-task agent cap.** Capacity, accounts and budgets bound how many agents run, as they do for every run. |
 | B9 | **(2026-10-20) Reuse what is built.** `push_branch`, `change_config` and task t_82c55ee3b3dd's control pieces are consumed, never rebuilt (§9). |
 
@@ -46,6 +46,7 @@
 - **`spawn_agent(task, brief, runtime, capability, account=None) -> agent_id`.** `capability` is one of `read`, `review`, `build` or `research`.
   - Every agent is capped by the task's ceiling: the same repo, its own worktree branch, and every Core guard (the push and gh guards, the secrets scan, the sandbox, the profiles from the shared blocks).
   - **Agents never publish.** Core publishes, through the orchestrator's `push_branch` and `open_pr` (below).
+  - **Agents never ask the operator** (pre-flight F11, operator). A permission an agent lacks is denied with "ask the orchestrator"; a child's budget is the parent's; its failures wake the orchestrator, which re-briefs it, re-spawns it, or asks the operator one question for the task.
   - `research` agents get web tools and no repo writes.
 - **`message_agent(agent_id, text)`** sends text to an agent. **`stop_agent(agent_id)`** stops one.
 - **`wait_for(task, until, timeout)`** ends the turn. `until` is `any_idle`, `agent:<id>` or `all_idle`. Core wakes the orchestrator when the condition holds or the timeout expires.
@@ -80,7 +81,7 @@ The orchestrator can never switch these off:
 - refuses a push that the secrets scan flags;
 - refuses a force-push, and any push to main or the default branch;
 - refuses a config change to a CLI binary, credential, hook, root, auth or binding key, or a worker isolation key (`change_config`'s deny set);
-- **asks the operator once** before a push that touches `.github/workflows` or other agent or CI configuration (the CI-path gate). Allow pushes that exact commit; Deny pushes nothing.
+- **asks the operator once** before a push that touches `.github/workflows` or other agent or CI configuration (the CI-path gate): one Allow/Deny question per (task, target, SHA), the same for manual and composed tasks (pre-flight F1). Allow pushes that exact commit; Deny pushes nothing.
 
 Everything else the operator asks for runs directly. The checks above the floor (non-secret scan findings, `sb/*`-only targets) still refuse on any wake that is not the operator's message.
 
@@ -102,7 +103,7 @@ Everything else the operator asks for runs directly. The checks above the floor 
 - Core writes its own events.
 - The orchestrator appends decisions through a `note(task, text)` tool. Its text is capped at 300 characters per decision.
 
-**Wakes.** Each wake is a fresh orchestrator turn that loads only the notebooks for the tasks involved, plus the operator's message. There is no long-lived transcript.
+**Wakes.** Each task wake is a fresh orchestrator turn that loads only the notebooks for the tasks involved. A chat message opens a fresh session only when it names a composed task (operator, 2026-10-20); it then loads the named tasks' notebooks plus the message and a short chat tail. Any other chat message continues the chat as today.
 
 ## 6. Running, recovery and limits
 
@@ -135,7 +136,7 @@ A runaway task always ends as one interrupt.
 
 **Rollout.** B ships behind `compose.enabled` (off by default), beside Deliver. The operator turns it on for the live week (034), which runs on B.
 
-**Gate.** On the Phase 3 eval set, B must match or beat Deliver on success rate, cost and interrupts per task. It also needs the live week on B. Then B replaces Deliver: Deliver's state machine is removed in a cleanup PR, and its prompts become reference material for the orchestrator.
+**Gate.** The eval set is harvested from merged PRs (at least 10 held-out tasks), frozen, and written to `switchboard/evals/set.yaml`, whose `gate_paths` cover both orchestrator prompt modules (pre-flight F24, operator). On it, B must match or beat Deliver on success rate, cost and interrupts per task. It also needs the live week on B. Then B replaces Deliver: Deliver's state machine is removed in a cleanup PR, and its prompts become reference material for the orchestrator.
 
 ## 8. Out of scope
 
