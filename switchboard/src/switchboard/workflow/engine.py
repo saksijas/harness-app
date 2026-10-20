@@ -1991,11 +1991,9 @@ class DeliveryEngine:
         excluded = excluded | stalls.restart_excluded(step)
         # end M4R Task 9
         settings = self.config.settings
-        if not capacity.has_global_slot(
-            self.core,
-            settings.max_concurrent_runs
-            + getattr(self.manager, "_lent_waits", lambda: 0)(),  # Pair Task 11
-        ):
+        # final review I2: the one global-slot rule (lent helper slots and
+        # limit waits included), as every other starter asks it
+        if not self.manager.global_slot_free():
             return StartWaiting(runtime, "slot")
         sel = capacity.select_account(
             self.core,
@@ -2871,11 +2869,7 @@ class DeliveryEngine:
         parts += [
             f"{a}: built this delivery (independence)" for a in sorted(excluded & mine)
         ]
-        if not capacity.has_global_slot(
-            self.core,
-            settings.max_concurrent_runs
-            + getattr(self.manager, "_lent_waits", lambda: 0)(),  # Pair Task 11
-        ):
+        if not self.manager.global_slot_free():  # final review I2
             parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
         elif sel.alias is not None:
             parts.append(

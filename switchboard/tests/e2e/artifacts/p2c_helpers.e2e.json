@@ -1,5 +1,17 @@
 {
   "worlds": {
+    "delivery_takes_lent_slot": [
+      {
+        "after": "running",
+        "before": "waiting_capacity",
+        "lent_slots": 1,
+        "max_concurrent_runs": 1,
+        "plan_run": "running",
+        "reason_full_cap": true,
+        "reason_once_lent": false,
+        "step": "I2 cap 1, the parent waits on its helper: the queued plan step starts"
+      }
+    ],
     "failures": [
       {
         "answer": "The helper could not be started; continue without it.",
