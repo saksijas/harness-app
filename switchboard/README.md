@@ -1597,7 +1597,8 @@ These still hold:
   apply only to Pair runs, and none can start in this build. Core does every push
   itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the
   sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default).
-  Adding `github.com` to that list removes that wall;
+  Adding `github.com` to that list removes that wall, though a worker still
+  gets no GitHub token and no SSH agent to push with;
 - every operator gate (plan, agent/CI config, exfil scan, hooks, stall and cap
   questions) is unchanged, and Core alone publishes.
 
