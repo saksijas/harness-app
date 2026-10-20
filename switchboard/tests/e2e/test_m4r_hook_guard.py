@@ -224,7 +224,12 @@ def test_m4r_hook_guard_restore(tmp_path, monkeypatch):
         detail = r.json().get("detail")
         writers = ("config", "hook", "repo_add", "write", "yaml")
         tools = sorted(policy.TOOL_NAMES)
-        assert not [t for t in tools if any(x in t for x in writers)]
+        # config proposals, a deliberate change: propose_config_change only
+        # proposes; the operator's Apply writes (tests/e2e/test_config_proposals)
+        proposals = ("propose_config_change",)
+        assert not [
+            t for t in tools if any(x in t for x in writers) and t not in proposals
+        ]
         assert all(callable(getattr(w.brain.tools, t, None)) for t in tools)
         cfg_writes = {
             f"{tool} {name}": policy.orchestrator_allows(

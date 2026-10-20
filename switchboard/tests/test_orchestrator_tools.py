@@ -56,6 +56,8 @@ TOOL_NAMES = [
     "create_stack_review", "rerun_stack_review",
     # yolo mode, a deliberate change: proposes a grant; never grants one.
     "propose_grant",
+    # config proposals, a deliberate change: proposes; never writes.
+    "propose_config_change",
     # P2 Task 5, a deliberate change: Core's PR watch.
     "watch_pr", "pr_watch_status",
     # P2b Task 8, a deliberate change: a GitHub issue as a delivery.

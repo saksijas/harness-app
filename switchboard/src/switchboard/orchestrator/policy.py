@@ -38,6 +38,10 @@ TOOL_NAMES = (
     # creates it (core/grants.py). It never decides a request itself.
     "propose_grant",
     # end yolo mode
+    # config proposals: proposes a switchboard.yaml change; only the
+    # operator's Apply writes it (core/config_proposals.py).
+    "propose_config_change",
+    # end config proposals
     # P2 Task 5: PR watching through Core (never a loop of the agent's own).
     "watch_pr",
     "pr_watch_status",
@@ -73,6 +77,8 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # yolo mode: only when the operator asks (a worker's text must not
         # get a grant proposed; the operator's tap is the second wall).
         "propose_grant",
+        # config proposals: the same two walls as a grant proposal
+        "propose_config_change",
         # Orchestrator repo tools: they change the clone's branch or start
         # Core's polling, so only when the operator asks.
         "sync_repo",

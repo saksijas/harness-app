@@ -540,6 +540,30 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end yolo mode
+    # config proposals
+    (
+        "propose_config_change",
+        "Propose a change to switchboard.yaml (Switchboard's settings) when "
+        "the user asks for one. It changes NOTHING: Core validates it with "
+        "the daemon's own loader and the user gets the reason and the whole "
+        "diff with Apply and Dismiss; only their tap writes the file, and it "
+        "takes effect on the next daemon restart. changes: a map of dotted "
+        "key path to the new value, e.g. {\"connectors.claude\": [\"Linear\"]}. "
+        "Accounts and the repo list are never changed this way. reason: one "
+        "line. Only while you handle a user message.",
+        _schema(
+            {
+                "changes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 20,
+                },
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["changes", "reason"],
+        ),
+    ),
+    # end config proposals
     # P2 Task 5
     (
         "watch_pr",
@@ -1441,6 +1465,39 @@ class OrchestratorTools:
         )
 
     # end yolo mode
+
+    # config proposals
+    @_guarded
+    async def propose_config_change(self, args: dict[str, Any]) -> ToolResult:
+        """A `pending` config proposal and its operator card; never a write."""
+        from switchboard.core import config_proposals as cp
+
+        if refused := self._needs_user_message("propose_config_change runs"):
+            return refused
+        reason = _str_arg(args, "reason", "", max_length=cp.MAX_REASON).strip()
+        try:
+            p = cp.propose(
+                self.core,
+                self.manager.config.config_dir,
+                args.get("changes"),
+                reason,
+            )
+        except cp.ProposalError as exc:
+            raise ToolInputError(str(exc)) from exc
+        await self.manager.config_proposed(p.id)
+        return _ok(
+            {
+                "proposal_id": p.id,
+                "status": "proposed",
+                "keys": p.keys,
+                "sensitive": list(p.sensitive),
+                "diff": p.diff,
+                "note": "nothing is changed until the user taps Apply; then it "
+                "takes effect on the next daemon restart",
+            }
+        )
+
+    # end config proposals
 
     # P2 Task 5
     # Orchestrator repo tools: alias#N too.
