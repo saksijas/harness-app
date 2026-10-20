@@ -18,6 +18,10 @@ WORKFLOW_KINDS = (*WORKFLOW_KINDS, "review_stack")
 # Pair Task 1: two agents write and review one change.
 WORKFLOW_KINDS = (*WORKFLOW_KINDS, "pair")
 # end Pair Task 1
+# final review M3: kinds whose blocks exist but no engine drives them yet. A
+# task of one is refused at creation (`Core._insert_task`) until design B
+# ships Pair (roadmap 031); the name stays above for the schema and records.
+DORMANT_WORKFLOW_KINDS = ("pair",)
 
 
 @dataclass(frozen=True)

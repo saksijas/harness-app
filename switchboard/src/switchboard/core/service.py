@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from switchboard.config import PrWatchSettings  # P2 Task 2
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
+    DORMANT_WORKFLOW_KINDS,  # final review M3
     MESSAGE_DIRECTIONS,
     WORKFLOW_KINDS,  # M4 Task 1
     Account,
@@ -197,6 +198,11 @@ class Core:
         if workflow not in WORKFLOW_KINDS:
             raise ValueError(
                 f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
+            )
+        # final review M3: dormant until design B (roadmap 031)
+        if workflow in DORMANT_WORKFLOW_KINDS:
+            raise ValueError(
+                f"the {workflow!r} workflow is not built yet (design B, roadmap 031)"
             )
         pos = self._next_queue_pos() if queued else None
         cols = (

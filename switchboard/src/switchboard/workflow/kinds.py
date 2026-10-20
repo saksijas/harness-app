@@ -30,7 +30,9 @@ log = logging.getLogger(__name__)
 KINDS: dict[str, str] = {
     "review_stack": "switchboard.workflow.stack.kind:StackKind",
 }
-KINDS["pair"] = "switchboard.workflow.pair.kind:PairKind"  # Pair Task 1
+# Pair Task 1. Dormant: `workflow/pair/kind.py` arrives with design B
+# (roadmap 031); until then `Core.create_task` refuses a pair task.
+KINDS["pair"] = "switchboard.workflow.pair.kind:PairKind"
 # The step kinds each kind owns (a step kind belongs to one workflow kind).
 KIND_STEPS: dict[str, tuple[str, ...]] = {
     "review_stack": ("stack_gate", "review_pr", "review_combined"),

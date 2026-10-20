@@ -1158,10 +1158,15 @@ step 6e and "Upgrading to M5".
 ## Pair mode
 
 <!-- Pair Task 1: the settings; the Pair plan's docs task adds the rest. -->
+Pair mode is not live in this build. Its building blocks exist, but nothing starts a
+Pair run, and Switchboard refuses to create a `pair` task until design B (roadmap 031).
+The settings below are read by design B and have no effect yet. The one check that
+already applies: `pair.enabled: true` is refused in server mode.
+
 ```yaml
-pair:
-  enabled: null            # null: on for a laptop, off for a server; true is refused when worker_user is set
-  default_for_intake: true # new deliveries start as a pair workflow
+pair:                      # no effect yet: read by design B (roadmap 031)
+  enabled: null            # null: true on a laptop, false on a server; true is refused when worker_user is set
+  default_for_intake: true # under design B, new deliveries would start as a pair workflow
   max_rounds: 5            # 1 to 20 author/reviewer rounds per phase
 ```
 
@@ -1588,7 +1593,11 @@ These still hold:
   confinement;
 - web tools stay denied;
 - `AskUserQuestion` still reaches you (a decision, not a permission ask);
-- Pair's push and gh guards and the pre-push secrets scan; Pair runs ignore yolo;
+- Pair runs ignore yolo. Pair's push and gh guards and its pre-push secrets scan
+  apply only to Pair runs, and none can start in this build. Core does every push
+  itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the
+  sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default).
+  Adding `github.com` to that list removes that wall;
 - every operator gate (plan, agent/CI config, exfil scan, hooks, stall and cap
   questions) is unchanged, and Core alone publishes.
 
