@@ -60,3 +60,44 @@ describe("styles.css uses the scales", () => {
     expect(tally(offenders(rest))).toEqual(ALLOWED);
   });
 });
+
+// CLI Chat Task 1: the shared size tokens of the CLI-style Chat
+// (docs/superpowers/plans/2026-10-20-cli-chat-delivery-1.md). Ways it can go
+// wrong: a token missing or with another value; a copy in a light block (the
+// themes would drift); a second definition; the 1024px --gutter override
+// outside the fence or at another breakpoint; --panel-w gone, which leaves
+// --drawer-w unset.
+describe("CLI Chat size tokens", () => {
+  const fence = css.slice(0, css.indexOf("/* end tokens */"));
+  const first = fence.slice(fence.indexOf(":root {"), fence.indexOf("@media (prefers-color-scheme: light)"));
+  const light = fence.slice(
+    fence.indexOf("@media (prefers-color-scheme: light)"),
+    fence.indexOf("@media (prefers-reduced-motion: reduce)"),
+  );
+  const TOKENS: Record<string, string> = {
+    "--gutter": "var(--s4)",
+    "--line-gap": "var(--s1)",
+    "--turn-gap": "var(--s3)",
+    "--glyph-col": "2ch",
+    "--footer-h": "var(--tap)",
+    "--drawer-w": "var(--panel-w)",
+  };
+  const decl = (name: string) => new RegExp(`${name}:\\s*([^;]+);`, "g");
+
+  it("defines each token once, in the first :root block, inside the CLI Chat fence", () => {
+    const block = first.slice(first.indexOf("/* CLI Chat Task 1 */"), first.indexOf("/* end CLI Chat Task 1 */"));
+    expect(first.indexOf("/* CLI Chat Task 1 */")).toBeGreaterThan(first.indexOf("--tap:"));
+    for (const [name, value] of Object.entries(TOKENS)) {
+      expect([...block.matchAll(decl(name))].map((m) => m[1]), name).toEqual([value]);
+      expect(light.match(decl(name)), `${name} in a light block`).toBeNull();
+      expect(rest.match(decl(name)), `${name} after the token fence`).toBeNull();
+    }
+    expect(first).toMatch(/--panel-w:\s*20rem;/);
+  });
+
+  it("widens --gutter to --s5 from 1024px, inside the fence", () => {
+    const overrides = [...fence.matchAll(/@media \(min-width: 1024px\) \{ :root \{ --gutter: ([^;]+); \} \}/g)];
+    expect(overrides.map((m) => m[1])).toEqual(["var(--s5)"]);
+    expect([...fence.matchAll(decl("--gutter"))].map((m) => m[1])).toEqual(["var(--s4)", "var(--s5)"]);
+  });
+});

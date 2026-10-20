@@ -3,7 +3,9 @@
    by the inline script in index.html). The dashboard's only colour literals
    live in this fence; src/themeContrast.test.ts checks every text pair at WCAG
    AA in both themes, and src/tokens.test.ts keeps raw type sizes, radii and
-   breakpoints out of the rest of the file. Names follow review §4. */
+   breakpoints out of the rest of the file. Names follow review §4.
+   CLI Chat tokens (--gutter, --line-gap, --turn-gap, --glyph-col, --footer-h,
+   --drawer-w): docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md */
 :root {
   color-scheme: dark;
   --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
@@ -36,6 +38,10 @@
   --z-tabbar: 20; --z-sheet: 40; --z-toast: 50; --z-palette: 60;
   --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
   --tap: 44px;
+  /* CLI Chat Task 1 */
+  --gutter: var(--s4); --line-gap: var(--s1); --turn-gap: var(--s3);
+  --glyph-col: 2ch; --footer-h: var(--tap); --drawer-w: var(--panel-w);
+  /* end CLI Chat Task 1 */
   --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
 }
 /* Light. The same block twice (CSS cannot share it between a media query and
@@ -79,6 +85,9 @@
   --info-surface: color-mix(in srgb, var(--info) 8%, transparent);
 }
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
+/* CLI Chat Task 1 */
+@media (min-width: 1024px) { :root { --gutter: var(--s5); } }
+/* end CLI Chat Task 1 */
 /* end tokens */
 
 /* repolish Task 1 */
