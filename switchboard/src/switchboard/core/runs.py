@@ -2032,6 +2032,7 @@ class RunManager:
         its Grant / Grant for 1 hour / No buttons; the dashboard lists it)."""
         await self._notify("grant_proposed", {"grant_id": grant_id})
 
+
     # end yolo mode
 
     # M4R Task 4: record the sample (core/usage.py, spec §7.1) whatever the

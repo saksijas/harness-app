@@ -601,6 +601,31 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end yolo mode
+    # config changes
+    (
+        "change_config",
+        "Change Switchboard's settings (switchboard.yaml) when the user asks "
+        "you to. Core validates the whole file with the daemon's own loader, "
+        "keeps a backup and writes it at once (the user gets a quiet notice "
+        "with the full diff); it takes effect on the next daemon restart. "
+        "changes: a map of dotted key path to the new value, e.g. "
+        "{\"connectors.claude\": [\"Linear\"]}. Accounts, the repo list, "
+        "CLI paths, credential dirs, worker isolation, hooks, plugins, the "
+        "state and repo roots and the web login are never changed this way. "
+        "reason: one line. Only while you handle a user message.",
+        _schema(
+            {
+                "changes": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 20,
+                },
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["changes", "reason"],
+        ),
+    ),
+    # end config changes
     # P2 Task 5
     (
         "watch_pr",
@@ -1839,6 +1864,40 @@ class OrchestratorTools:
         )
 
     # end yolo mode
+
+    # config changes
+    @_guarded
+    async def change_config(self, args: dict[str, Any]) -> ToolResult:
+        """A switchboard.yaml change the user asked for, made by Core."""
+        from switchboard.core import config_changes as cc
+
+        if refused := self._needs_user_message("change_config runs"):
+            return refused
+        reason = _str_arg(args, "reason", "", max_length=cc.MAX_REASON)
+        try:
+            c = cc.change(
+                self.core,
+                self.manager.config.config_dir,
+                args.get("changes"),
+                reason,
+                message_id=self._user_wake(),
+            )
+        except cc.ChangeError as exc:
+            raise ToolInputError(str(exc)) from exc
+        return _ok(
+            {
+                "change_id": c.id,
+                "status": "changed",
+                "keys": c.keys,
+                "changed": list(c.changed),
+                "sensitive": list(c.sensitive),
+                "diff": c.diff,
+                "backup": c.backup_path,
+                "note": cc.RESTART_NOTE,
+            }
+        )
+
+    # end config changes
 
     # P2 Task 5
     # Orchestrator repo tools: alias#N too.

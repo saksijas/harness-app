@@ -66,6 +66,7 @@ UNREAD_KINDS: frozenset[str] = frozenset(
         "prwatch.update",
         "merge_next.drafted",
         "chat.relay",
+        "config.changed",  # config changes: the quiet notice of a change made
         # Pair Task 18: a delivery waiting on an open config error (F11)
         "config_error.waiting",
         # end Pair Task 18

@@ -108,8 +108,9 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # P2b Task 8, a deliberate change: + deliver_github_issue.
     # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
     # Orchestrator control, a deliberate change: + five control tools.
+    # config changes, a deliberate change: + change_config.
     # Orchestrator push_branch, a deliberate change: + push_branch.
-    assert len(TOOL_SPECS) == 27  # M4 Task 16: + the three delivery tools
+    assert len(TOOL_SPECS) == 28  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 

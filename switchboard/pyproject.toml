@@ -27,6 +27,7 @@ dependencies = [
   "langchain-core==1.6.7",
   "packaging==26.3",
   # end M5 Task 1
+  "ruamel-yaml>=0.18",
 ]
 
 [project.scripts]
