@@ -166,6 +166,21 @@ class MessageOut(BaseModel):
     question_id: str | None
     created_at: str
     kind: str | None = None  # repolish Task 18: "notice" or null (chat)
+    attachments: list["AttachmentOut"] = []  # attachments Task 1
+
+
+# attachments Task 1
+class AttachmentOut(BaseModel):
+    """A chat attachment; its bytes are GET /api/attachments/{id}."""
+
+    id: str
+    name: str
+    media_type: str
+    kind: Literal["image", "pdf", "text", "binary"]
+    size: int
+
+
+# end attachments Task 1
 
 
 class InboxOut(BaseModel):

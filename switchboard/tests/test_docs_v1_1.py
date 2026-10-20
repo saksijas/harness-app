@@ -18,6 +18,9 @@ DEPLOY = ROOT / "deploy" / "README.md"
 ROADMAP = DOCS / "specs" / "2026-10-01-switchboard-roadmap.md"
 LATEST = migrations.LATEST_VERSION
 V1_0_SCHEMA = 10  # what a v1.0.0 build knows (its SchemaTooNew text)
+# attachments (deliberate): the schema the v1.1.0 changelog section and upgrade
+# note name. They are history; LATEST moved on with migration 21 (attachments).
+V1_1_SCHEMA = 20
 # Every PR merged to main since v1.0.0 (#29). #52 never reached main.
 V1_1_PRS = [n for n in range(30, 63) if n != 52]
 DASH = "\u2013"  # HOW-IT-WORKS writes the ranges with an en dash
@@ -46,7 +49,7 @@ def test_deploy_guide_has_the_v1_1_upgrade_note():
     assert text.index("### Upgrading to M5") < text.index("### Upgrading to v1.1")
     section = " ".join(_section(text, "### Upgrading to v1.1").split())
     for needle in (
-        f"migrations 11 to {LATEST}",
+        f"migrations 11 to {V1_1_SCHEMA}",
         "permission_grants",
         "sudoers",
         "sb-netns-exec",
@@ -57,7 +60,7 @@ def test_deploy_guide_has_the_v1_1_upgrade_note():
         "orchestrator account",
         "WARN yolo <alias>",
         "WARN grant <id>",
-        f"schema version {LATEST}; this build knows up to {V1_0_SCHEMA}",
+        f"schema version {V1_1_SCHEMA}; this build knows up to {V1_0_SCHEMA}",
         "Rollback",
     ):
         assert needle in section, needle
@@ -132,7 +135,7 @@ def test_changelog_covers_every_pr_since_1_0_0():
     for n in V1_1_PRS:
         assert re.search(rf"pull/{n}\b", section), n
     assert "upgrading-to-v11" in section
-    assert f"schema {LATEST}" in section
+    assert f"schema {V1_1_SCHEMA}" in section
 
 
 def test_no_npm_build_commands_in_docs():

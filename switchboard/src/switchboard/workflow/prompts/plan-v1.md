@@ -21,6 +21,8 @@ Rules:
 - `open_decisions` must be empty. When a product decision is needed (scope, behaviour, risk),
   ask the operator with AskUserQuestion before you finish.
 - $routine
+- If the brief lists attachments, they are in `.switchboard/attachments/`; read them (images
+  and PDFs too). Do not commit them unless the plan says to add one to the repository.
 - Read the repository first and follow its own conventions, skills and instruction files.
 - Do not write anywhere but `$out_dir/`. Your output is read once when your turn ends; a file
   for another step id is ignored.

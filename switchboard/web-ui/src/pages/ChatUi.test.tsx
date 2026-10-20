@@ -146,7 +146,9 @@ test("a failed send stays with its text, and Retry sends it again", async () => 
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   const posts = calls.filter((c) => c.method === "POST");
-  expect(posts.map((c) => c.body)).toEqual([{ text: "keep this safe" }, { text: "keep this safe" }]);
+  // attachments Task 5: every send names its files (none here)
+  const sent = { text: "keep this safe", attachment_ids: [] };
+  expect(posts.map((c) => c.body)).toEqual([sent, sent]);
   expect(within(list).getAllByText("keep this safe")).toHaveLength(1);
 });
 

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from switchboard.core import account_state, capacity, worktrees
 from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
+from switchboard.core.attachments import MAX_PER_MESSAGE  # attachments Task 2
 from switchboard.core.capacity_view import capacity_dicts  # P1 Task 5
 from switchboard.core.github import GitHubAuth, Runner, run_cmd  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 10
@@ -48,6 +49,7 @@ from switchboard.web import (
 )
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
+from switchboard.web.attachments_api import attachment_out  # attachments Task 2
 from switchboard.web.auth import (
     check_same_origin,
     require_login,
@@ -139,6 +141,9 @@ class CloseBody(BaseModel):
 
 class ChatBody(BaseModel):
     text: str = Field(max_length=MAX_TEXT)
+    # attachments Task 2: staged uploads this message sends (the text may
+    # then be empty).
+    attachment_ids: list[str] = Field(default=[], max_length=MAX_PER_MESSAGE)
 
 
 class ReorderBody(BaseModel):
@@ -193,7 +198,8 @@ def event_out(event: Event) -> EventOut:
 def api_router(
     manager: RunManager,
     *,
-    chat: Callable[[str], Awaitable[None]] | None = None,
+    # attachments Task 2: (text, attachment ids); ValueError: refused ids.
+    chat: Callable[[str, list[str]], Awaitable[None]] | None = None,
     streams: EventStreams | None = None,
     # M3c Task 10: None = probing off ("Check now" is a 409) / GitHub not set
     # up (the picker and POST /repos are 409s). `repo_adds` lets the app
@@ -700,8 +706,16 @@ def api_router(
             messages = core.conversation(before=before, limit=limit)
         except NotFound as exc:
             raise HTTPException(404, f"not found: {exc}") from exc
+        # attachments Task 2: every message's files in one query.
+        files = core.attachments_for([m.id for m in messages])
         return ConversationPage(
-            messages=[MessageOut(**_message(m)) for m in messages],
+            messages=[
+                MessageOut(
+                    **_message(m),
+                    attachments=[attachment_out(a) for a in files.get(m.id, [])],
+                )
+                for m in messages
+            ],
             next_before=messages[0].id if len(messages) == limit else None,
             orchestrator_on=chat is not None,
         )
@@ -711,9 +725,12 @@ def api_router(
         if chat is None:
             raise HTTPException(409, "the orchestrator is off")
         text = body.text.strip()
-        if not text:
+        if not text and not body.attachment_ids:  # attachments Task 2
             raise HTTPException(422, "text is empty")
-        await chat(text)
+        try:
+            await chat(text, list(body.attachment_ids))
+        except ValueError as exc:  # attachments Task 2: an id refused
+            raise HTTPException(422, str(exc)) from exc
         return SentOut(status="queued")
 
     # M3c Task 10: account health, status and "Check now".
@@ -958,6 +975,11 @@ def api_router(
         )
     )
     # end P2c Task 7
+    # attachments Task 2: the chat's file uploads.
+    from switchboard.web.attachments_api import attachments_router
+
+    router.include_router(attachments_router(core, lambda: settings.attachments_dir))
+    # end attachments Task 2
     # P5a Task 2: the bucket list.
     from switchboard.web.improve_api import improve_router
 

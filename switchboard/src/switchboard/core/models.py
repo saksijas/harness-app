@@ -254,6 +254,29 @@ class PushSubscription:
         return cls(**dict(row))
 
 
+# attachments Task 1
+@dataclass(frozen=True)
+class Attachment:
+    """A file the operator attached in the chat (core/attachments.py stores
+    it at `<attachments_dir>/<id>/<name>`). `message_id` None: staged."""
+
+    id: str
+    message_id: str | None
+    name: str
+    media_type: str
+    kind: str  # image | pdf | text | binary
+    size: int
+    sha256: str
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**dict(row))
+
+
+# end attachments Task 1
+
+
 @dataclass(frozen=True)
 class Reservation:
     id: str

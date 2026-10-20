@@ -39,6 +39,7 @@ import {
   sendPosted,
 } from "../lib/chatSend";
 import { dayKey } from "../lib/chatTime";
+import type { Attached } from "../lib/attachments"; // attachments Task 5
 import { useLiveEvents } from "../live/LiveEvents";
 // repolish Task 19
 import { useNavigate } from "react-router";
@@ -63,6 +64,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   const client = useQueryClient();
   const conversation = useConversation();
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<Attached[]>([]); // attachments Task 5: the composer's
   // repolish Task 19: delivery cards open a task and fill the composer.
   const navigate = useNavigate();
   const chatRef = useRef<HTMLElement>(null);
@@ -212,7 +214,9 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   const counter = useRef(0);
   const dispatch = async (send: Send) => {
     try {
-      await unwrap(api.POST("/api/chat", { body: { text: send.text } }));
+      // attachments Task 5: with the files it sends
+      const ids = send.attachments.map((f) => f.id);
+      await unwrap(api.POST("/api/chat", { body: { text: send.text, attachment_ids: ids } }));
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
       const reason = plainError(error);
@@ -227,9 +231,17 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
     Math.max(markRef.current, client.getQueryData<Overview>(keys.overview)?.last_event_id ?? 0);
   const submit = () => {
     const body = text.trim();
-    if (!body || !page?.orchestrator_on) return;
+    // attachments Task 5: the uploaded files go with it (never while one is
+    // still uploading); a failed upload stays in the composer.
+    const ready = files.filter((f) => f.state === "ready" && f.id);
+    if ((!body && !ready.length) || files.some((f) => f.state === "uploading")) return;
+    if (!page?.orchestrator_on) return;
     counter.current += 1;
-    const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
+    const sent = ready.map((f) => ({ id: f.id!, name: f.name }));
+    const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends], sent);
+    for (const f of ready) if (f.preview) URL.revokeObjectURL?.(f.preview);
+    setFiles((cur) => cur.filter((f) => !ready.includes(f)));
+    // end attachments Task 5
     setSends((cur) => [...cur, send]);
     setTurn(newTurn(send, shown, markNow())); // repolish Task 20: shows at once
     setText("");
@@ -281,7 +293,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
     }
     // end repolish Task 18
     const mine = m.direction === "user_to_orch";
-    views.set(key, { key, at: m.created_at, mine, text: m.text, channel: m.channel });
+    views.set(key, { key, at: m.created_at, mine, text: m.text, channel: m.channel, attachments: m.attachments ?? [] }); // attachments Task 5
     entries.push({
       key,
       at: m.created_at,
@@ -298,7 +310,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   for (const s of sends) {
     const key = `s:${s.id}`;
     const at = newestAt > s.at ? newestAt : s.at; // a pending send is the newest
-    views.set(key, { key, at, mine: true, text: s.text, send: s });
+    views.set(key, { key, at, mine: true, text: s.text, send: s, attachments: s.attachments }); // attachments Task 5
     entries.push({ key, at, sender: "mine", text: s.text, local: true });
   }
   const cards = new Map<string, Item>();
@@ -600,7 +612,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
         </DecisionDock>
       )}
       {/* end P2e Task 6 */}
-      <Composer value={text} onChange={setText} onSend={submit} off={off} />
+      <Composer value={text} onChange={setText} onSend={submit} off={off} files={files} onFilesChange={setFiles} />
     </section>
   );
 }

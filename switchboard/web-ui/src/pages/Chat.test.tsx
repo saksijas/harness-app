@@ -28,6 +28,7 @@ test("history, sending, and replies arriving live", async () => {
   await waitFor(() => expect(box).toHaveValue(""));
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({
     text: "start the changelog task",
+    attachment_ids: [], // attachments Task 5
   });
   act(() =>
     latestSource().emit(
@@ -205,6 +206,7 @@ test("Enter sends, Shift+Enter adds a line, IME Enter does not send", async () =
   await waitFor(() => expect(box).toHaveValue(""));
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({
     text: "line one\nline two",
+    attachment_ids: [], // attachments Task 5
   });
 });
 

@@ -661,6 +661,21 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end Pair Task 1
+    # attachments Task 1: files the operator attaches in the dashboard chat
+    # (core/attachments.py). A NULL message_id is staged: uploaded, not sent.
+    (
+        21,
+        (
+            "CREATE TABLE attachments(id TEXT PRIMARY KEY,"
+            " message_id TEXT REFERENCES messages(id),"
+            " name TEXT NOT NULL, media_type TEXT NOT NULL,"
+            " kind TEXT NOT NULL CHECK(kind IN ('image','pdf','text','binary')),"
+            " size INTEGER NOT NULL, sha256 TEXT NOT NULL,"
+            " created_at TEXT NOT NULL)",
+            "CREATE INDEX attachments_message ON attachments(message_id)",
+        ),
+    ),
+    # end attachments Task 1
 ]
 
 

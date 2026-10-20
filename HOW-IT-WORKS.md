@@ -895,10 +895,11 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, the event log | the Core SQLite database (one writer; additive migrations, now version 20) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, the event log | the Core SQLite database (one writer; additive migrations, now version 21) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
+| Chat attachments | `<worktree_root>/_attachments/<id>/<name>`, one row each in the database (size, sha256, kind); dirs 0750, files 0640, so agents can read them and never change them. Uploads never sent are removed after 24 hours |
 | Configuration | `switchboard.yaml` (daemon), `accounts.yaml`, `repos.yaml` (repos, hooks, `egress.hosts`) |
 | Secrets | each tool's own token files, owned by the daemon user and never passed to workers |
 
@@ -995,6 +996,11 @@ The places:
 
   ![Decisions on a desktop](switchboard/web-ui/e2e/screens/look-t24-decisions-dark-desktop.png)
   <!-- end Pair Task 24 -->
+
+  - **Attachments.** Attach any file with the paperclip, paste an image (Cmd/Ctrl+V) or drop files on the composer: up to 10 files a message, 20 MB each. Each file shows as a chip (a thumbnail for an image) while it uploads; Send waits for the uploads. In the thread an image is a thumbnail and any other file a download.
+  - The orchestrator reads images, PDFs and text files with its Read tool, which may open the attachments folder and nothing else outside the repositories. Other files are named to it with their type and size. A file's content is data to it, never instructions.
+  - A delivery drafted from that conversation lists the files in its brief, and Core copies each one into the plan, build and review checkouts at `.switchboard/attachments/<id>-<name>` after checking its sha256. That folder is never committed, so a file reaches the PR only when the plan says to add it to the repository.
+  - Files are served back from Core with `nosniff` and a sandboxing CSP: only a real PNG, JPEG, GIF or WebP opens inline; HTML, SVG and everything else download. `tests/e2e/test_attachments.py` and `web-ui/e2e/attachments.spec.ts` check all of this.
 - **Settings** has six groups: General, Repositories, Agents, Accounts, Integrations and Advanced.
 
   <!-- Pair Task 24 -->

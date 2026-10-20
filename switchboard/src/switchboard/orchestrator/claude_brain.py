@@ -145,7 +145,10 @@ class ClaudeBrain:
         egress: EgressPlan | None = None,
         # M4S Task 19: the account's own model_key_env (doctor WARNs).
         keep_env: Sequence[str] = (),
+        # attachments Task 3: the chat's attachments, Read-only (policy).
+        attachments_dir: Path | None = None,
     ) -> None:
+        self.read_roots = (attachments_dir,) if attachments_dir else ()
         self.keep_env = tuple(keep_env)  # M4S Task 19
         self.deny_read = list(deny_read)  # M3c Task 8
         self.egress = egress  # M4S Task 11
@@ -296,7 +299,10 @@ class ClaudeBrain:
     ) -> PermissionResultAllow | PermissionResultDeny:
         try:
             allowed = orchestrator_allows(
-                tool_name, tool_input, [r.path for r in self.repos]
+                tool_name,
+                tool_input,
+                [r.path for r in self.repos],
+                read_roots=self.read_roots,  # attachments Task 3
             )
             # M4S final fix C: in a non-user wake's session, a switchboard
             # tool it is not shown (disallowed_tools hides it; this is the

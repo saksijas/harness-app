@@ -563,6 +563,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in the repo list (made by `repo add`, step 6); checkout files group-readable only. A failed add leaves `<alias>.failed-<time>` beside it (kept) |
 | `/srv/switchboard/repos/<alias>/.git` | switchboard:sbwork | 2770 | worktree commits write here; `config` and `hooks` immutable |
 | `/srv/switchboard/worktrees` | switchboard:sbwork | 2770 | task worktrees and `_orchestrator/` |
+| `/srv/switchboard/worktrees/_attachments` | switchboard:sbwork (setgid, inherited) | dirs 0750, files 0640 | chat attachments, made by the daemon; `sbwork` reads them (the orchestrator's Read tool, and Core copies them into checkouts), never writes them |
 | `/srv/switchboard/accounts` | root:root | 0711 | traversable parent of the account dirs, not listable, writable by nobody |
 | `/srv/switchboard/accounts/<claude alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
 | `/srv/switchboard/accounts/<codex alias>` | sbcodex:sbcodex | 0700 | Codex logins (`CODEX_HOME`); the alias, and so the directory, starts with `codex-` (e.g. `codex-a`) |
@@ -647,6 +648,10 @@ and 5b). Leaving it `sbworker:sbworker 0700` locks `sbcodex` out of its home.
 
 The setgid bit on `worktrees` makes every task worktree and `_orchestrator/` (created
 by the daemon) belong to `sbwork`; the unit's `UMask=0007` keeps them group-writable.
+`_attachments/` is created the same way, but Core makes its dirs 0750 and files 0640:
+group-readable, never group-writable. Without the setgid bit on `worktrees` the
+attachments would belong to the daemon's own group and the orchestrator (running as
+`sbworker`) could not read them.
 
 ## 3. Application
 

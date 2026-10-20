@@ -1,0 +1,358 @@
+{
+  "desktop": [
+    {
+      "chips": [
+        [
+          "notes.md",
+          "32 B",
+          "ready",
+          "icon"
+        ],
+        [
+          "report.pdf",
+          "15 B",
+          "ready",
+          "icon"
+        ],
+        [
+          "pasted-<time>.png",
+          "69 B",
+          "ready",
+          "thumbnail"
+        ],
+        [
+          "dropped.txt",
+          "14 B",
+          "ready",
+          "icon"
+        ]
+      ],
+      "step": "1 paperclip, paste, drop; Send waits for the upload",
+      "uploads": [
+        "notes.md",
+        "report.pdf",
+        "pasted-<time>.png",
+        "dropped.txt"
+      ],
+      "while_uploading": {
+        "chips": [
+          [
+            "notes.md",
+            "32 B",
+            "ready",
+            "icon"
+          ],
+          [
+            "report.pdf",
+            "15 B",
+            "ready",
+            "icon"
+          ],
+          [
+            "pasted-<time>.png",
+            "69 B",
+            "ready",
+            "thumbnail"
+          ],
+          [
+            "dropped.txt",
+            "14 B \u00b7 Uploading\u2026",
+            "uploading",
+            "icon"
+          ]
+        ],
+        "send_disabled": true
+      }
+    },
+    {
+      "deletes": 1,
+      "server": [
+        [
+          "notes.md",
+          "text",
+          32,
+          false
+        ],
+        [
+          "pasted-<time>.png",
+          "image",
+          69,
+          false
+        ],
+        [
+          "dropped.txt",
+          "text",
+          14,
+          false
+        ]
+      ],
+      "step": "2 a removed chip is deleted on the server"
+    },
+    {
+      "chips": [
+        [
+          "notes.md",
+          "32 B",
+          "ready",
+          "icon"
+        ],
+        [
+          "pasted-<time>.png",
+          "69 B",
+          "ready",
+          "thumbnail"
+        ],
+        [
+          "dropped.txt",
+          "14 B",
+          "ready",
+          "icon"
+        ]
+      ],
+      "deleted_the_late_id": true,
+      "deletes_after_release": 1,
+      "deletes_while_held": 0,
+      "late_id_answers": 404,
+      "server": [
+        [
+          "notes.md",
+          "text",
+          32,
+          false
+        ],
+        [
+          "pasted-<time>.png",
+          "image",
+          69,
+          false
+        ],
+        [
+          "dropped.txt",
+          "text",
+          14,
+          false
+        ]
+      ],
+      "step": "2b a chip removed mid-upload: its late id is deleted"
+    },
+    {
+      "downloads": [
+        [
+          "notes.md",
+          "notes.md32 B"
+        ],
+        [
+          "dropped.txt",
+          "dropped.txt14 B"
+        ]
+      ],
+      "server": [
+        [
+          "notes.md",
+          "text",
+          32,
+          true
+        ],
+        [
+          "pasted-<time>.png",
+          "image",
+          69,
+          true
+        ],
+        [
+          "dropped.txt",
+          "text",
+          14,
+          true
+        ]
+      ],
+      "step": "3 an image-only send shows a thumbnail and download chips",
+      "thumbnail_alt": "pasted-<time>.png"
+    },
+    {
+      "chips": 10,
+      "step": "4 over 20 MB and the 11th file are refused before uploading",
+      "too_big": "A file can be at most 20 MB.",
+      "too_many": "A message can carry at most 10 files.",
+      "uploads_for_refused": 0
+    }
+  ],
+  "phone": [
+    {
+      "chips": [
+        [
+          "notes.md",
+          "32 B",
+          "ready",
+          "icon"
+        ],
+        [
+          "report.pdf",
+          "15 B",
+          "ready",
+          "icon"
+        ],
+        [
+          "pasted-<time>.png",
+          "69 B",
+          "ready",
+          "thumbnail"
+        ],
+        [
+          "dropped.txt",
+          "14 B",
+          "ready",
+          "icon"
+        ]
+      ],
+      "step": "1 paperclip, paste, drop; Send waits for the upload",
+      "uploads": [
+        "notes.md",
+        "report.pdf",
+        "pasted-<time>.png",
+        "dropped.txt"
+      ],
+      "while_uploading": {
+        "chips": [
+          [
+            "notes.md",
+            "32 B",
+            "ready",
+            "icon"
+          ],
+          [
+            "report.pdf",
+            "15 B",
+            "ready",
+            "icon"
+          ],
+          [
+            "pasted-<time>.png",
+            "69 B",
+            "ready",
+            "thumbnail"
+          ],
+          [
+            "dropped.txt",
+            "14 B \u00b7 Uploading\u2026",
+            "uploading",
+            "icon"
+          ]
+        ],
+        "send_disabled": true
+      }
+    },
+    {
+      "deletes": 1,
+      "server": [
+        [
+          "notes.md",
+          "text",
+          32,
+          false
+        ],
+        [
+          "pasted-<time>.png",
+          "image",
+          69,
+          false
+        ],
+        [
+          "dropped.txt",
+          "text",
+          14,
+          false
+        ]
+      ],
+      "step": "2 a removed chip is deleted on the server"
+    },
+    {
+      "chips": [
+        [
+          "notes.md",
+          "32 B",
+          "ready",
+          "icon"
+        ],
+        [
+          "pasted-<time>.png",
+          "69 B",
+          "ready",
+          "thumbnail"
+        ],
+        [
+          "dropped.txt",
+          "14 B",
+          "ready",
+          "icon"
+        ]
+      ],
+      "deleted_the_late_id": true,
+      "deletes_after_release": 1,
+      "deletes_while_held": 0,
+      "late_id_answers": 404,
+      "server": [
+        [
+          "notes.md",
+          "text",
+          32,
+          false
+        ],
+        [
+          "pasted-<time>.png",
+          "image",
+          69,
+          false
+        ],
+        [
+          "dropped.txt",
+          "text",
+          14,
+          false
+        ]
+      ],
+      "step": "2b a chip removed mid-upload: its late id is deleted"
+    },
+    {
+      "downloads": [
+        [
+          "notes.md",
+          "notes.md32 B"
+        ],
+        [
+          "dropped.txt",
+          "dropped.txt14 B"
+        ]
+      ],
+      "server": [
+        [
+          "notes.md",
+          "text",
+          32,
+          true
+        ],
+        [
+          "pasted-<time>.png",
+          "image",
+          69,
+          true
+        ],
+        [
+          "dropped.txt",
+          "text",
+          14,
+          true
+        ]
+      ],
+      "step": "3 an image-only send shows a thumbnail and download chips",
+      "thumbnail_alt": "pasted-<time>.png"
+    },
+    {
+      "chips": 10,
+      "step": "4 over 20 MB and the 11th file are refused before uploading",
+      "too_big": "A file can be at most 20 MB.",
+      "too_many": "A message can carry at most 10 files.",
+      "uploads_for_refused": 0
+    }
+  ]
+}

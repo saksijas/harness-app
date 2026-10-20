@@ -51,7 +51,8 @@ def test_migration_20_from_19_adds_pair_and_attention_tables(tmp_path):
         "created_at) VALUES ('t1','keep','','app','draft','brainstorm','claude','n')"
     )
     assert "acknowledged_at" not in columns(conn, "tasks")
-    migrate(conn)
+    # up to 20 only: 21 is attachments
+    migrate(conn, [m for m in migrations.MIGRATIONS if m[0] <= 20])
     assert schema_version(conn) == 20
     assert {"pair_state", "pair_messages", "attention_items", "blocker_keys"} <= tables(
         conn
@@ -121,7 +122,8 @@ def test_decisions_read_uses_its_partial_index(tmp_path):
     from switchboard.web import decisions_api
 
     conn = db_at_version(tmp_path, 19)
-    migrate(conn)  # a released 19 database upgraded: the index comes with 20
+    # a released 19 database upgraded: the index comes with 20 (21 is attachments)
+    migrate(conn, [m for m in migrations.MIGRATIONS if m[0] <= 20])
     assert schema_version(conn) == 20
     names = {
         r["name"]

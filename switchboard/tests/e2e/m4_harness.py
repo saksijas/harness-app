@@ -311,13 +311,18 @@ class ScriptedBrain:
         if head.startswith("[user_message]") and "deliver:" in head:
             m = _MSG_ID.search(head)
             request = head.split("deliver:", 1)[1].strip()
+            # attachments Task 4: the wake's file list is not the request.
+            request = request.split("\n\nAttachments (", 1)[0]
             await self.call(
                 "create_delivery",
                 {
                     "title": request[:80],
                     "repo": "app",
                     "request": request,
-                    "from_message_id": m[1] if m else None,
+                    # attachments correction p3: a scenario may start the
+                    # brief at an earlier message (brain_script["deliver_from"]).
+                    "from_message_id": self.w.brain_script.get("deliver_from")
+                    or (m[1] if m else None),
                     "start": True,
                 },
             )

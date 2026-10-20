@@ -3,7 +3,13 @@ import contextlib
 import logging
 import os
 import time  # M4 Task 11b
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    MutableMapping,
+    Sequence,  # attachments Task 2
+)
 from datetime import timedelta
 from typing import Any
 
@@ -85,6 +91,8 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             keep_env=model_key_envs(config).get(
                 config.orchestrator_account_config().config_dir, ()
             ),
+            # attachments Task 3: Read (only) of the chat's attachments.
+            attachments_dir=s.attachments_dir,
         )
 
     return factory
@@ -415,7 +423,7 @@ def build(
     # end M3c Task 3
 
     orchestrator: Orchestrator | None = None
-    chat: Callable[[str], Awaitable[None]] | None = None
+    chat: Callable[[str, list[str]], Awaitable[None]] | None = None
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
         # M4 Task 16: one wake context, set by the Orchestrator around each
@@ -454,6 +462,7 @@ def build(
             repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
             wake=wake,
             accounts=OrchestratorAccounts(core, config, use_account),
+            attachments_dir=settings.attachments_dir,  # attachments Task 3
         )
         # end M4 Task 16
         manager.listeners.append(orch.listener)
@@ -463,8 +472,15 @@ def build(
         if telegram is not None:
             telegram.on_user_text = orch.user_message
 
-        async def chat_to_orchestrator(text: str) -> None:
-            row = core.record_message("user_to_orch", "api", text)
+        # attachments Task 2: the staged files the message sends are claimed
+        # with its row (ValueError: an id refused, nothing recorded). Empty by
+        # default: the Issues page's "Start work" message carries no files.
+        async def chat_to_orchestrator(
+            text: str, attachment_ids: Sequence[str] = ()
+        ) -> None:
+            row = core.record_message(
+                "user_to_orch", "api", text, attachment_ids=attachment_ids
+            )
             await orch.user_message(text, row.id)
 
         chat = chat_to_orchestrator
@@ -699,6 +715,17 @@ def build(
             except Exception:
                 log.exception("closing session of run %s failed", run.id)
 
+    # attachments Task 2
+    async def sweep_attachments_once() -> None:
+        from switchboard.core import attachments
+
+        try:
+            await attachments.sweep_staged(core, settings.attachments_dir, core.clock())
+        except Exception:
+            log.exception("the staged attachments sweep failed")
+
+    # end attachments Task 2
+
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await manager.recover()
@@ -737,6 +764,10 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # attachments Task 2: staged uploads a day old (never sent) go, once,
+        # beside the startup work (it never delays recovery or the queue).
+        background.append(asyncio.create_task(sweep_attachments_once()))
+        # end attachments Task 2
         if monitor is not None:  # M3c Task 3; cancelled (probes killed) on exit
             background.append(asyncio.create_task(health_forever(monitor)))
         if telegram is not None:

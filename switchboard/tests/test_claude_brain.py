@@ -475,17 +475,18 @@ async def test_can_use_tool_delegates_and_denies_on_policy_errors(
 ) -> None:
     seen = []
 
-    def spy(tool_name, tool_input, repo_paths):
-        seen.append((tool_name, tool_input, repo_paths))
+    # attachments Task 3 (deliberate): the read roots ride along (none here).
+    def spy(tool_name, tool_input, repo_paths, read_roots=None):
+        seen.append((tool_name, tool_input, repo_paths, read_roots))
         return True
 
     monkeypatch.setattr(brain_module, "orchestrator_allows", spy)
     ctx = ToolPermissionContext()
     result_ = await brain._can_use_tool("Glob", {"path": "/x"}, ctx)
     assert isinstance(result_, PermissionResultAllow)
-    assert seen == [("Glob", {"path": "/x"}, [tmp_path / "repo"])]
+    assert seen == [("Glob", {"path": "/x"}, [tmp_path / "repo"], ())]
 
-    def boom(*_args):
+    def boom(*_args, **_kwargs):
         raise RuntimeError("policy bug")
 
     monkeypatch.setattr(brain_module, "orchestrator_allows", boom)

@@ -186,7 +186,7 @@ test("a / d answer the docked (OLDEST) pending card, never while typing", async 
   // Enter still sends
   await userEvent.type(box, "{Enter}");
   await waitFor(() => expect(box).toHaveValue(""));
-  expect(calls.find((c) => c.path === "/api/chat")?.body).toEqual({ text: "ad" });
+  expect(calls.find((c) => c.path === "/api/chat")?.body).toEqual({ text: "ad", attachment_ids: [] }); // attachments Task 5
   // empty and not focused: `d` denies the docked, oldest card
   box.blur();
   await userEvent.keyboard("d");

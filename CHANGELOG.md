@@ -4,6 +4,20 @@ All notable changes to Switchboard are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Attachments in the dashboard chat.** Attach any file with the paperclip, paste an image
+  (Cmd/Ctrl+V) or drop files on the composer: up to 10 a message, 20 MB each, refused in the
+  browser and by the server. Core stores each file under `worktree_root/_attachments/`
+  (migration 21 records its size, sha256 and a kind read from its bytes) and serves it back
+  sandboxed: only real raster images open inline. The orchestrator reads images, PDFs and text
+  with its Read tool (allowed for that folder only); a delivery made from the conversation
+  carries the files in its brief, and Core copies them, checked by sha256, into the plan, build
+  and review checkouts' git-excluded `.switchboard/attachments/`. Uploads never sent are removed
+  after 24 hours. E2E: `tests/e2e/test_attachments.py`, `web-ui/e2e/attachments.spec.ts`.
+
 ## [1.1.0] - 2026-10-15
 
 PRs #30 to #62, merged 2026-10-06 to 2026-10-15 (#52 never reached main); database schema 20.

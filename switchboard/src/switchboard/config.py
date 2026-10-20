@@ -1327,6 +1327,15 @@ class Settings(BaseModel):
         """The orchestrator session's cwd: empty, and reachable by worker_user."""
         return self.worktree_root / "_orchestrator"
 
+    # attachments Task 1
+    @property
+    def attachments_dir(self) -> Path:
+        """The chat's attachments (core/attachments.py): written by Core,
+        read-only for worker_user (dirs 0750, files 0640, group by setgid)."""
+        return self.worktree_root / "_attachments"
+
+    # end attachments Task 1
+
     @property
     def base_url(self) -> str:
         return self.web_base_url.rstrip("/")
