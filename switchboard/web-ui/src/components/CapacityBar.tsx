@@ -187,8 +187,9 @@ export function CapacityBar({
   );
 }
 
-/** The tightest window of an account: the least share left, or null. */
-function tightest(a: CapacityAccount): number | null {
+/** The tightest window of an account: the least share left, or null.
+ * CLI Chat Task 3: exported for Chat's footer. */
+export function tightest(a: CapacityAccount): number | null {
   const shares = a.windows.map(left).filter((s): s is number => s !== null);
   return shares.length ? Math.min(...shares) : null;
 }

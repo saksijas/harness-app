@@ -16,13 +16,14 @@ import { ConnectorApprovalCards } from "../components/ConnectorApprovalCards"; /
 import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
 import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
 import { openDecisions } from "../lib/decisions"; // P2e Task 6; Pair Task 26: dockOf became openDecisions
-import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
+import { ArrowDownIcon } from "../components/icons"; // CLI Chat Task 3: the pill and the search moved
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 // repolish Task 25
 const CHAT_KEYS: HotkeyInfo = { scope: "chat", labels: { a: "Allow the docked decision", d: "Deny the docked decision" } };
 // end repolish Task 25
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
+import { ChatFooter } from "../components/chat/ChatFooter"; // CLI Chat Task 3
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
 import { NoticePill } from "../components/NoticePill"; // repolish Task 18
@@ -54,14 +55,22 @@ import { ListSkeleton } from "../components/Skeleton";
  * Message text is untrusted: your own is React text; the orchestrator's goes
  * through the safe Markdown renderer (text only, no HTML).
  *
- * The page is one full-height column: header, the scrolling thread, the
- * docked composer. The thread holds the messages (grouped, with local times
+ * The page is one full-height column: the scrolling thread, the dock, the
+ * composer and the CLI footer (CLI Chat Task 3: the top bar with the tabs
+ * and the search toggle is ChatPage's; the footer's counts open the crew). The thread holds the messages (grouped, with local times
  * and day separators) and, in time order, the approval cards (chat
  * approvals): permission questions from Core's data only, the "Always allow"
  * confirmations and the other questions waiting on the operator. `a` / `d`
  * answer the docked (oldest open) card while the composer is empty and not
  * focused. */
-export function Chat() { // repolish final fix: the unused headerExtra prop is gone
+// CLI Chat Task 3: the search toggle lives in ChatPage's top bar; onCrew opens
+// the crew drawer. The defaults keep a bare <Chat /> working.
+export function Chat({
+  searching = false,
+  onSearching = () => undefined,
+  onCrew = () => undefined,
+}: { searching?: boolean; onSearching?: (open: boolean) => void; onCrew?: () => void } = {}) {
+  // end CLI Chat Task 3
   const client = useQueryClient();
   const conversation = useConversation();
   const [text, setText] = useState("");
@@ -398,13 +407,12 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   ).length;
 
   // Search over the loaded messages; a tap jumps to the result in context.
-  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState<string | null>(null);
   const pick = (key: string, at: string) => {
     setToggled((cur) => ({ ...cur, [dayKey(at)]: true }));
     setUnfolded((cur) => new Set(cur).add(key));
-    setSearching(false);
+    onSearching(false); // CLI Chat Task 3
     setHit(key);
   };
   useEffect(() => {
@@ -524,19 +532,11 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
 
   return (
     <section className="chat" aria-labelledby="chat-heading" ref={chatRef} /* repolish Task 19 */>
-      <div className="chat-head">
-        <h1 id="chat-heading">Orchestrator</h1>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Search chat"
-          title="Search chat"
-          aria-expanded={searching}
-          onClick={() => setSearching((s) => !s)}
-        >
-          <SearchIcon />
-        </button>
-      </div>
+      {/* CLI Chat Task 3: one top bar (ChatPage); the heading stays for screen readers */}
+      <h1 id="chat-heading" className="sr-only">
+        Orchestrator
+      </h1>
+      {/* end CLI Chat Task 3 */}
       {conversation.isError && <ErrorNotice error={conversation.error} onRetry={() => void conversation.refetch()} />}
       {searching && (
         <ChatSearch
@@ -551,14 +551,6 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
         <p role="status" className="muted chat-status">
           The orchestrator is off. Questions and runs still work here.
         </p>
-      )}
-      {waiting > 0 && (
-        <div className="need-wrap">
-          <button type="button" className="need-pill" onClick={() => scroll.revealWaiting()}>
-            <HelpCircleIcon size={14} />
-            {waiting} {waiting === 1 ? "question needs" : "questions need"} you
-          </button>
-        </div>
       )}
       <ConnectorApprovalCards /> {/* Connectors Task 8 */}
       <div className="chat-body">
@@ -615,6 +607,15 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       )}
       {/* end P2e Task 6 */}
       <Composer value={text} onChange={setText} onSend={submit} off={off} files={files} onFilesChange={setFiles} />
+      {/* CLI Chat Task 3: the footer's "need you" jumps to the oldest open decision (the old pill's job) */}
+      <ChatFooter
+        off={off}
+        waiting={waiting}
+        lastReplyAt={newestReply?.created_at ?? null}
+        onNeedYou={() => scroll.revealWaiting()}
+        onCrew={onCrew}
+      />
+      {/* end CLI Chat Task 3 */}
     </section>
   );
 }

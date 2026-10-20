@@ -114,3 +114,16 @@ describe("CLI Chat size tokens", () => {
     expect([...css.matchAll(decl("--fs-chat"))].map((m) => m[1])).toEqual(["15px", "var(--fs-md)"]);
   });
 });
+
+// CLI Chat Task 3: the footer is the last thing on Chat's screen, so it pads
+// the bottom safe-area inset and the composer no longer does. Chromium cannot
+// fake env(safe-area-inset-bottom), so this reads the CSS.
+describe("CLI Chat safe area", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  it("the footer pads the bottom inset; the composer no longer does", () => {
+    expect(plain).toMatch(/\.chat-footer\s*\{[^}]*padding-bottom:\s*max\(var\(--s2\), var\(--safe-b\)\)/);
+    const composer = [...plain.matchAll(/([^{}]*\.composer[^{}]*)\{([^}]*)\}/g)];
+    expect(composer.length).toBeGreaterThan(0);
+    expect(composer.filter((m) => m[2]!.includes("safe-area-inset-bottom")).map((m) => m[1]!.trim())).toEqual([]);
+  });
+});

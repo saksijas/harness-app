@@ -148,7 +148,7 @@ test("the pill scrolls to the oldest pending card; a reply has a copy icon besid
   });
   renderPage(<Chat />);
   const pill = await screen.findByRole("button", { name: "2 questions need you" });
-  expect(pill).toHaveClass("need-pill");
+  expect(pill).toHaveClass("foot-link"); // CLI Chat Task 3: the footer's "need you" replaced the pill
   await user.click(pill);
   const oldest = document.querySelector('li[data-key="c:q_old"]');
   expect(oldest).not.toBeNull();

@@ -1,12 +1,11 @@
-// repolish Task 17: the crew row and crew panel.
+// repolish Task 17: the crew (the row and the panel until CLI Chat Task 3; now the drawer).
 //
 // Failure modes, written first:
 // 1. a note longer than 60 characters, or built from event.data instead of step.text;
 // 2. a hidden step used as the note;
 // 3. needs-you agents not first;
-// 4. the row scrolls the whole page sideways at 390px;
-// 5. the collapsed state throws in private mode;
-// 6. agent text becomes elements; j/k fire outside the panel or in the composer;
+// 4, 5. (the row's sideways scroll and the panel's collapsed state went with them);
+// 6. agent text becomes elements; j/k fire outside the drawer or in the composer;
 // 7. "Needs you" navigates away instead of scrolling to the card in the thread.
 // CLI Chat Task 2 (the shared module and the drawer):
 // 8. the footer's counts put a status in the wrong bucket;
@@ -50,7 +49,6 @@ beforeEach(() => {
   Element.prototype.setPointerCapture ??= () => {};
   Element.prototype.releasePointerCapture ??= () => {};
   scrollIntoView.mockClear();
-  localStorage.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,56 +71,10 @@ function routes(over: Record<string, () => Response> = {}) {
   });
 }
 
-describe("crew row on phones", () => {
-  it("one link per run and queued task, needs you first, in a scrolling row", async () => {
-    mockMatchMedia(false);
-    routes();
-    renderPage(<App />, { path: "/chat", route: "/*" });
-    const nav = await screen.findByRole("navigation", { name: "Crew" });
-    expect(nav).toHaveClass("crew-row");
-    const links = await within(nav).findAllByRole("link");
-    expect(links.map((a) => a.getAttribute("aria-label"))).toEqual([
-      "Stuck one, Needs you",
-      "Broken one, Stuck",
-      "Calm one, Working",
-      "Later task, Up next",
-    ]);
-    expect(links[0]).toHaveAttribute("href", "/runs/r_2");
-    expect(links[3]).toHaveAttribute("href", "/tasks/t_q");
-    expect(screen.queryByRole("complementary", { name: "Crew" })).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-});
-
-describe("crew panel on desktop", () => {
-  it("collapse persists", async () => {
-    mockMatchMedia(true);
-    const user = userEvent.setup();
-    routes();
-    renderPage(<App />, { path: "/chat", route: "/*" });
-    const panel = await screen.findByRole("complementary", { name: "Crew" });
-    await within(panel).findByText("Stuck one");
-    await user.click(within(panel).getByRole("button", { name: "Collapse" }));
-    expect(localStorage.getItem("sb.crewCollapsed")).toBe("1");
-    expect(within(panel).getByRole("button", { name: "Expand" })).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "Stuck one, Needs you" })).toBeInTheDocument();
-  });
-  it("still renders when localStorage throws", async () => {
-    mockMatchMedia(true);
-    const user = userEvent.setup();
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("private mode");
-    });
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("private mode");
-    });
-    routes();
-    renderPage(<App />, { path: "/chat", route: "/*" });
-    const panel = await screen.findByRole("complementary", { name: "Crew" });
-    await user.click(await within(panel).findByRole("button", { name: "Collapse" }));
-    expect(within(panel).getByRole("button", { name: "Expand" })).toBeInTheDocument();
-    vi.restoreAllMocks();
-  });
+// CLI Chat Task 3: the row (phones) and the panel (desktop) are gone; the
+// drawer replaced both. Their order, j/k and needs-you checks live in the
+// drawer describe below; the hostile-text check moved here.
+describe("crew in the drawer (CLI Chat Task 3)", () => {
   it("hostile text stays inert; the note is the step text", async () => {
     mockMatchMedia(true);
     const latest = event({ kind: "run.tool", data: { text: "<b>x</b>" } });
@@ -131,41 +83,20 @@ describe("crew panel on desktop", () => {
       "GET /api/overview": () =>
         json(overview({ runs: [activeRun({ id: "r_h", short_title: "<img src=x onerror=alert(1)>", role: "<b>x</b>", latest })] })),
     });
-    renderPage(<App />, { path: "/chat", route: "/*" });
-    const panel = await screen.findByRole("complementary", { name: "Crew" });
-    await within(panel).findByText("Reading <script>1</script>");
-    expect(panel.querySelector("img, b, script")).toBeNull();
+    renderPage(<CrewDrawer open onOpenChange={() => undefined} />, { path: "/", route: "/*" });
+    const dialog = await screen.findByRole("dialog", { name: "Crew" });
+    await within(dialog).findByText("Reading <script>1</script>");
+    expect(dialog.querySelector(".crew-list img, .crew-list b, .crew-list script")).toBeNull();
   });
-  it("Needs you scrolls to the card in the thread", async () => {
+  it("j/k do nothing outside the drawer or in the composer", async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     routes();
     renderPage(<App />, { path: "/chat", route: "/*" });
-    const panel = await screen.findByRole("complementary", { name: "Crew" });
-    const link = await within(panel).findByRole("link", { name: "Stuck one, Needs you" });
-    await vi.waitFor(() => expect(document.querySelector('li[data-key="c:q_new"]')).not.toBeNull());
-    await user.click(link);
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(document.querySelector('li[data-key="c:q_new"]'));
-    expect(screen.queryByText("elsewhere")).toBeNull();
-  });
-  it("j/k move between cards only inside the panel", async () => {
-    mockMatchMedia(true);
-    const user = userEvent.setup();
-    routes();
-    renderPage(<App />, { path: "/chat", route: "/*" });
-    const panel = await screen.findByRole("complementary", { name: "Crew" });
-    const first = await within(panel).findByRole("link", { name: "Stuck one, Needs you" });
-    await user.keyboard("j");
-    expect(panel.querySelector("li.selected")).toBeNull();
     const box = await screen.findByPlaceholderText("Message the orchestrator…");
     await user.type(box, "jkjk");
     expect(box).toHaveValue("jkjk");
-    expect(panel.querySelector("li.selected")).toBeNull();
-    first.focus();
-    await user.keyboard("j");
-    expect(document.activeElement).toBe(within(panel).getByRole("link", { name: "Broken one, Stuck" }));
-    await user.keyboard("k");
-    expect(document.activeElement).toBe(first);
+    expect(screen.queryByRole("dialog", { name: "Crew" })).toBeNull();
   });
 });
 
@@ -175,7 +106,7 @@ describe("chat hotkeys survive the crew", () => {
     const user = userEvent.setup();
     const calls = routes({ "POST /api/questions/q_new/answer": () => json({}) } as never);
     renderPage(<App />, { path: "/chat", route: "/*" });
-    await screen.findByRole("link", { name: "Stuck one, Needs you" });
+    await screen.findByRole("group", { name: "Status" }); // CLI Chat Task 3: the footer, not the panel
     await vi.waitFor(() => expect(document.querySelector(`li[data-key="c:q_new"]`)).not.toBeNull());
     await user.keyboard("a");
     await vi.waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
@@ -193,8 +124,8 @@ describe("crew fallback names (repolish final fix)", () => {
       "GET /api/overview": () =>
         json(overview({ runs: [activeRun({ id: "r_untitled", short_title: "", title: "", role: "builder" })] })),
     });
-    renderPage(<App />, { path: "/chat", route: "/*" });
-    const panel = await screen.findByRole("complementary", { name: "Crew" });
+    renderPage(<CrewDrawer open onOpenChange={() => undefined} />, { path: "/", route: "/*" }); // CLI Chat Task 3: the drawer
+    const panel = await screen.findByRole("dialog", { name: "Crew" });
     await within(panel).findByRole("link", { name: /^Builder, / });
     expect(panel.textContent).not.toContain("r_untitled");
   });
