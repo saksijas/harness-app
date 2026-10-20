@@ -124,9 +124,10 @@
     ]
   },
   {
-    "failure": "delivery t1 has a pending failure question q2; the user answers it first",
+    "failure": "delivery t1 has a pending failure question q3; the user answers it first",
     "fourth": "delivery t1 has used its 3 re-plans; ask the user to cancel it and start a new delivery",
     "replans": 3,
-    "step": "5 refused: a pending failure question, a fourth re-plan"
+    "run_question": "delivery t1's build run has a pending permission question q2; the user answers it first",
+    "step": "5 refused: a run's question, a failure question, a fourth re-plan"
   }
 ]

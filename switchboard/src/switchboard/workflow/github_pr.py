@@ -166,7 +166,7 @@ async def list_prs(
     *,
     slug: str,
     head: str,
-    base: str,
+    base: str | None,  # Orchestrator control: None lists every base
     author: str | None = None,
     runner: Runner = run_cmd,
 ) -> list[PrInfo]:
@@ -175,7 +175,7 @@ async def list_prs(
         "list",
         f"--repo={slug}",
         f"--head={head}",
-        f"--base={base}",
+        *([f"--base={base}"] if base is not None else []),
         "--state=all",
         f"--limit={LIST_LIMIT}",
         f"--json={FIELDS}",

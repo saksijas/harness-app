@@ -16,6 +16,13 @@ Rules this module keeps:
   row is all `decide` reads, and it is written before the interrupt.
 - Publication is never interrupted: pause and re-plan are refused while the
   publish step is open or one of its operations is in flight.
+- A review run is never interrupted (reviewer independence): a pause lets it
+  finish its turn, and its output is read after the resume.
+- An interrupt-mode steer of a step run (`steer_interrupt`) never lets the
+  interrupted turn be read as the step's output, on any runtime: the
+  delivery is held (a pause row) while the turn is interrupted, the text is
+  kept, and only once that turn has ended (`deliver_steer`, on its
+  run_idle) is the text sent and the hold lifted, in that order.
 """
 
 import json
@@ -33,6 +40,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 PAUSE_KV = "workflow.paused."
+# A steer that interrupted a step run, waiting for that turn to end.
+STEER_KV = "workflow.steer_after_interrupt."
 MAX_REPLANS = 3
 MAX_AMENDMENTS = 20
 NOTE_MAX = 8000
@@ -113,6 +122,8 @@ async def pause(
     step = records.open_step(core, wf.id)
     run = records.run_for_step(core, step.id) if step is not None else None
     live = run if run is not None and run.status == "running" else None
+    if step is not None and step.kind in records.REVIEW_KINDS:
+        live = None  # reviewer independence: its turn ends on its own
     record = {
         "by": by,
         "via": via,
@@ -173,16 +184,22 @@ async def resume(
     told: str | None = None
     run_id = record.get("interrupted_run_id")
     step = records.open_step(core, wf.id)
+    pending = _pending_steer(core, wf.id)
     if isinstance(run_id, str) and step is not None and step.run_id == run_id:
         run = core.get_run(run_id)
         if run.status == "idle" and not _turned_since_pause(core, wf.id, run_id):
+            # a steer still waiting for this run goes instead of Core's text
+            text = RESUME_TEXT
+            if pending is not None and pending.get("run_id") == run_id:
+                text = str(pending.get("text") or RESUME_TEXT)
             try:
-                await engine.manager.send(run_id, RESUME_TEXT, source="orchestrator")
+                await engine.manager.send(run_id, text, source="orchestrator")
                 told = run_id
             except (RunClosed, NotFound):
                 log.info("run %s closed before it could be resumed", run_id)
     with core.tx():
         core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf.id,))
+        core.conn.execute("DELETE FROM kv WHERE key = ?", (STEER_KV + wf.id,))
         core._event(
             "workflow",
             wf.id,
@@ -194,6 +211,107 @@ async def resume(
         )
     engine.kick(wf.id)
     return {"workflow_id": wf.id, "resumed": True, "told_run_id": told}
+
+
+# --- the interrupt-mode steer ----------------------------------------------------
+
+
+def _pending_steer(core: Core, wf_id: str) -> dict[str, Any] | None:
+    raw = core.get_kv(STEER_KV + wf_id)
+    if raw is None:
+        return None
+    try:
+        got = json.loads(raw)
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def steer_waiting(core: Core, wf_id: str, run_id: str) -> bool:
+    pending = _pending_steer(core, wf_id)
+    return pending is not None and pending.get("run_id") == run_id
+
+
+async def steer_interrupt(
+    engine: "DeliveryEngine",
+    wf_id: str,
+    run_id: str,
+    *,
+    text: str,
+    message_id: str | None,
+) -> dict[str, Any]:
+    """send_to_run mode=interrupt on a delivery's step run: hold, interrupt,
+    and keep `text` until the interrupted turn ends (`deliver_steer`). An
+    existing pause stays after the text is delivered; a hold made here is
+    lifted then."""
+    core = engine.core
+    if publishing(engine, wf_id):
+        raise ControlRefused(_PUBLISHING)
+    step = records.open_step(core, wf_id)
+    record = {
+        "by": "orchestrator",
+        "via": "orchestrator",
+        "message_id": message_id,
+        "reason": "interrupted to steer",
+        "at": core.now(),
+        "step_id": step.id if step is not None else None,
+        "interrupted_run_id": run_id,
+    }
+    with core.tx():
+        held = core.get_kv(PAUSE_KV + wf_id) is None
+        if held:
+            core.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
+                (PAUSE_KV + wf_id, json.dumps(record, sort_keys=True), core.now()),
+            )
+            core._event("workflow", wf_id, "workflow.paused", **record)
+        pending = {"run_id": run_id, "text": text, "release": held}
+        core.conn.execute(
+            "INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
+            (STEER_KV + wf_id, json.dumps(pending, sort_keys=True), core.now()),
+        )
+    try:
+        await engine.manager.interrupt(run_id)
+    except (RunClosed, NotFound):  # its turn ended first: send it now
+        await deliver_steer(engine, wf_id, run_id)
+    return {"held": True}
+
+
+async def deliver_steer(engine: "DeliveryEngine", wf_id: str, run_id: str) -> None:
+    """The interrupted turn ended (run_idle): send the kept text (the run is
+    `running` again), then lift the hold `steer_interrupt` made. A run that
+    is no longer the open step's drops the text and lifts the hold."""
+    core = engine.core
+    pending = _pending_steer(core, wf_id)
+    if pending is None or pending.get("run_id") != run_id:
+        return
+    run = core.get_run(run_id)
+    if run.status not in ("idle", "done", "stopped", "failed"):
+        return  # its turn has not ended yet
+    step = records.open_step(core, wf_id)
+    sent = False
+    if run.status == "idle" and step is not None and step.run_id == run_id:
+        try:
+            await engine.manager.send(
+                run_id, str(pending.get("text") or ""), source="orchestrator"
+            )
+            sent = True
+        except (RunClosed, NotFound):
+            log.info("run %s closed before its steer could be sent", run_id)
+    with core.tx():
+        core.conn.execute("DELETE FROM kv WHERE key = ?", (STEER_KV + wf_id,))
+        if pending.get("release") and core.get_kv(PAUSE_KV + wf_id) is not None:
+            core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf_id,))
+            core._event(
+                "workflow",
+                wf_id,
+                "workflow.resumed",
+                by="orchestrator",
+                via="steer",
+                message_id=None,
+                told_run_id=run_id if sent else None,
+            )
+    engine.kick(wf_id)
 
 
 # --- records -----------------------------------------------------------------
@@ -375,6 +493,16 @@ def _replan_refusal(
             "to cancel it and start a new delivery"
         )
     step = records.open_step(core, wf_id)
+    # a run's own question (permission, decision, failure) is the user's too
+    run = records.run_for_step(core, step.id) if step is not None else None
+    if run is not None and step is not None:
+        rq = core.pending_question_for(run.id)
+        if rq is not None or run.status in ("failed", "waiting"):
+            what = f"{rq.kind} question {rq.id}" if rq is not None else "question"
+            raise ControlRefused(
+                f"delivery {task_id}'s {step.kind} run has a pending {what}; the "
+                "user answers it first"
+            )
     if step is not None and step.kind == "plan":
         raise ControlRefused(
             f"delivery {task_id} is planning now: use send_to_run to steer the "

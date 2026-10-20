@@ -505,7 +505,9 @@ def _steer(w: World) -> None:
     )
     w.record("3 a pending permission question: refused", error=msg)
 
-    # interrupt mode redirects a running step run; the delivery goes on (S1b)
+    # interrupt mode redirects a running step run; the delivery goes on (S1b).
+    # The text waits for the interrupted turn to end, so that turn is never
+    # read as the step's output (on any runtime).
     got = _ok(
         w.tool(
             "user_message",
@@ -513,17 +515,26 @@ def _steer(w: World) -> None:
             {"run_id": brun["id"], "text": "Stop; answer 409.", "mode": "interrupt"},
         )
     )
-    assert fake.sent[-1] == (brun["id"], "Stop; answer 409.", "interrupt")
+    assert fake.interrupted == [brun["id"]]
+    assert fake.sent[-1] != (brun["id"], "Stop; answer 409.", "queue")
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None  # held meanwhile
+    end_turn(w, brun)  # the interrupted turn ends
+    w.settle()
+    assert fake.sent[-1] == (brun["id"], "Stop; answer 409.", "queue")
     assert w.call(w.core.get_run, brun["id"]).status == "running"
-    assert w.events("workflow.paused") == []
-    statuses = [e["status"] for e in w.run_events(brun, "run.status")]
-    assert "idle" not in statuses  # the engine never saw an idle turn
-    w.record("4 interrupt mode: redirected", result=got, statuses=statuses)
+    assert w.kv(control.PAUSE_KV + w._wf()) is None  # the hold is lifted
+    assert w.outputs_of(f["build_step"]["id"]) == 0
+    assert w.step("build")["output_retries"] == 0
+    held = [_event(e) for e in w.events("workflow.paused")]
+    lifted = [_event(e) for e in w.events("workflow.resumed")]
+    assert [e["reason"] for e in held] == ["interrupted to steer"]
+    assert [e["via"] for e in lifted] == ["steer"]
+    w.record("4 interrupt mode: redirected", result=got, held=held, lifted=lifted)
 
     # interrupt_run pauses the delivery (S1c)
     got = _ok(w.tool("user_message", "interrupt_run", {"run_id": brun["id"]}))
     assert got["paused"] is True and "resume_delivery" in got["note"]
-    assert fake.interrupted == [brun["id"]]
+    assert fake.interrupted == [brun["id"], brun["id"]]
     end_turn(w, brun)
     w.settle()
     assert w.outputs_of(f["build_step"]["id"]) == 0
@@ -563,7 +574,19 @@ def _steer(w: World) -> None:
         w.tool("user_message", "send_to_run", {"run_id": brun["id"], "text": "x"})
     )
     assert "no longer open" in gone
-    w.record("6 refused: a review run, a closed step", review=msg, closed=gone)
+    # a pause never interrupts a reviewer (reviewer independence)
+    fake_r = w.fake(rrun["runtime"])
+    interrupts = len(fake_r.interrupted)
+    paused = _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    assert paused["interrupted_run_id"] is None
+    assert len(fake_r.interrupted) == interrupts
+    _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    w.record(
+        "6 refused: a review run, a closed step; a pause lets the reviewer be",
+        review=msg,
+        closed=gone,
+        paused=paused,
+    )
 
 
 def _event(e: dict) -> dict:
@@ -930,6 +953,8 @@ def _target(w: TargetWorld) -> None:
     w.add_pr(8, "forkish", headRepositoryOwner={"login": "forker"})
     w.push_branch("closed", {"docs/c.md": "c\n"})
     w.add_pr(9, "closed", state="CLOSED")
+    w.push_branch("elsewhere", {"docs/e.md": "e\n"})
+    w.add_pr(11, "elsewhere", base="release")  # open, into another base
     base = git("merge-base", h, main2, cwd=w.src)
     before = w.counts()
 
@@ -941,13 +966,41 @@ def _target(w: TargetWorld) -> None:
         ("other_repo", {"pr": "someone/else#7"}),
         ("missing", {"branch": "no-such-branch"}),
         ("both", {"pr": "app#7", "branch": "feature/x"}),
+        ("branch_had_a_pr", {"branch": "closed"}),
+        ("branch_has_a_pr", {"branch": "elsewhere"}),
     ):
         refusals[name] = _err(_create(w, f"Refused {name}", target))
+    # only on the user's own message, and started at once
+    refusals["events_wake"] = _err(
+        w.tool(
+            "events",
+            "create_delivery",
+            {"title": "X", "repo": "app", "request": "x", "target": {"pr": 7}},
+        )
+    )
+    refusals["draft"] = _err(
+        w.tool(
+            "user_message",
+            "create_delivery",
+            {
+                "title": "X",
+                "repo": "app",
+                "request": "x",
+                "target": {"pr": 7},
+                "start": False,
+            },
+        )
+    )
     assert w.counts() == before
     assert "fork" in refusals["fork"] and "closed" in refusals["closed"]
     assert "default branch" in refusals["default"]
     assert "another repo" in refusals["other_repo"]
-    assert not any("forkish" in t or "no-such-branch" in t for t in refusals.values())
+    assert "PR #9" in refusals["branch_had_a_pr"]
+    assert "open PR #11" in refusals["branch_has_a_pr"]
+    assert "user message" in refusals["events_wake"]
+    assert "start=true" in refusals["draft"]
+    names = ("forkish", "no-such-branch", "elsewhere", "feature/x")
+    assert not any(n in t for n in names for t in refusals.values())
     w.record("1 refused, nothing written", refusals=refusals)
 
     got = _ok(_create(w, "Finish feature x", {"pr": "app#7"}))
@@ -970,7 +1023,7 @@ def _target(w: TargetWorld) -> None:
     _review_to_end(w)
     w.wait_status("delivered")
     assert w.remote_sha("feature/x") == head
-    assert [p["number"] for p in w.prs()] == [7, 8, 9]
+    assert [p["number"] for p in w.prs()] == [7, 8, 9, 11]  # no new PR
     creates = [c for c in w.gh_state()["calls"] if c[:2] == ["pr", "create"]]
     assert creates == []
     receipt = [e for e in w.events("workflow.delivered")]
@@ -1119,8 +1172,17 @@ def _amend(w: World) -> None:
         steps=w.snapshot()["steps"],
     )
 
-    # a pending failure question: the user answers it first
+    # a run's own pending question (permission): the user answers it first
     brun3 = w.wait(lambda: w.run_of(bstep), "the build run row")
+    _, pq = asked(
+        w, brun3["id"], "permission", {"tool": "Bash", "input": {"command": "ls"}}
+    )
+    msg_q = _err(w.tool("user_message", "amend_delivery", _amend_args(task, "replan")))
+    assert "answers it first" in msg_q and pq in msg_q
+    assert w.question_row(pq)["status"] == "pending"
+    assert w.answer(pq, {"allow": True}).status_code == 200
+    w.wait(lambda: w.call(w.core.get_run, brun3["id"]).status == "running", "running")
+    # a pending failure question: the user answers it first
     w.call(w.manager.stop, brun3["id"])
     w.settle()
     fq = w.wait(w.question, "the failure question")
@@ -1136,7 +1198,8 @@ def _amend(w: World) -> None:
     msg4 = _err(w.tool("user_message", "amend_delivery", _amend_args(task, "replan")))
     assert "3 re-plans" in msg4
     w.record(
-        "5 refused: a pending failure question, a fourth re-plan",
+        "5 refused: a run's question, a failure question, a fourth re-plan",
+        run_question=msg_q,
         failure=msg,
         fourth=msg4,
         replans=len(w.events("workflow.replanned")),

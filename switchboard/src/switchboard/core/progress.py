@@ -107,7 +107,7 @@ def _remaining(kind: str | None) -> list[str]:
 def _delivery(core: Core, task: Any, wf: Any, now: datetime) -> dict[str, Any]:
     from switchboard.workflow import control, records
 
-    paused = control.is_paused(core, wf.id)
+    paused = control.is_paused(core, wf.id) and wf.status not in records.TERMINAL
     steps = records.steps_of(core, wf.id)
     open_ = next((s for s in steps if s.state in records.OPEN_STATES), None)
     rows: list[dict[str, Any]] = []

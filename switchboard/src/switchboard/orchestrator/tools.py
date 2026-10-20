@@ -441,8 +441,9 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "target continues an existing branch of the repo instead of a new "
         "one: {pr: alias#N} (an open PR of this repo, never a fork: "
         "Switchboard pushes to its branch, fast-forward only, and updates "
-        "that PR) or {branch: name} (a pushed branch with no open PR, not "
-        "the default branch: Switchboard opens one PR from it).",
+        "that PR) or {branch: name} (a pushed branch with no PR, not the "
+        "default branch: Switchboard opens one PR from it). A target needs a "
+        "user message and start=true.",
         _schema(
             {
                 "title": _TITLE,
@@ -1125,7 +1126,24 @@ class OrchestratorTools:
             return step
         # end Orchestrator control
         try:
-            await self.manager.send(run_id, text, mode, source="orchestrator")
+            # Orchestrator control: a step run's interrupt-mode steer is held
+            # until its interrupted turn ends, so that turn is never read as
+            # the step's output (control.steer_interrupt), on every runtime.
+            if step is not None and mode == "interrupt":
+                if self.engine is None:
+                    return _error(NO_ENGINE)
+                await control.steer_interrupt(
+                    self.engine,
+                    step[0],
+                    run_id,
+                    text=text,
+                    message_id=self._user_wake() or None,
+                )
+            else:
+                await self.manager.send(run_id, text, mode, source="orchestrator")
+            # end Orchestrator control
+        except control.ControlRefused as exc:
+            return _error(f"send_to_run on {run_id} refused: {exc}")
         except NotFound:
             return _error(f"no run {run_id}")
         except RunClosed:
@@ -1144,6 +1162,11 @@ class OrchestratorTools:
                 message_id=self._user_wake() or None,
             )
             out.update(workflow_id=wf_id, step_id=step_id)
+            if mode == "interrupt":
+                out["note"] = (
+                    "interrupting the current turn; the text is sent as soon as "
+                    "it ends, and the delivery carries on"
+                )
         # end Orchestrator control
         return _ok(out)
 
@@ -1583,6 +1606,20 @@ class OrchestratorTools:
         # Orchestrator control: an existing branch or PR to continue.
         target: dict[str, Any] | None = None
         if args.get("target") is not None:
+            # A target is checked against GitHub now and pushed to later: only
+            # on the user's own message, and started at once (never a draft
+            # whose target could go stale before anyone starts it).
+            if not self._user_wake():
+                return _error(
+                    "create_delivery with target runs only during a wake caused "
+                    f"by a user message (this wake: {self.wake.kind or 'none'}); "
+                    "nothing was created"
+                )
+            if not start:
+                return _error(
+                    "a delivery with a target starts at once (start=true): its "
+                    "target is checked now; nothing was created"
+                )
             try:
                 target = targets.parse(args["target"], self.manager.config, repo)
             except AdmissionRefused as exc:

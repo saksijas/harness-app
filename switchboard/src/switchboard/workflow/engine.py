@@ -2935,6 +2935,11 @@ class DeliveryEngine:
             except Exception:
                 log.exception("after_run hooks of %s could not be started", run.id)
         # end M4R Task 11
+        # Orchestrator control: an interrupt-mode steer waits for this run's
+        # interrupted turn to end; it goes now (the delivery is held until).
+        if control.steer_waiting(self.core, wf_id, run.id):
+            self._spawn(control.deliver_steer(self, wf_id, run.id))
+        # end Orchestrator control
         self.kick(wf_id)
 
     # --- recovery ----------------------------------------------------------

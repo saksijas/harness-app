@@ -26,17 +26,33 @@
     "step": "3 a pending permission question: refused"
   },
   {
+    "held": [
+      {
+        "by": "orchestrator",
+        "interrupted_run_id": "r1",
+        "kind": "workflow.paused",
+        "message_id": "m2",
+        "reason": "interrupted to steer",
+        "step_id": "st1",
+        "via": "orchestrator"
+      }
+    ],
+    "lifted": [
+      {
+        "by": "orchestrator",
+        "kind": "workflow.resumed",
+        "message_id": null,
+        "told_run_id": "r1",
+        "via": "steer"
+      }
+    ],
     "result": {
+      "note": "interrupting the current turn; the text is sent as soon as it ends, and the delivery carries on",
       "run_id": "r1",
       "status": "running",
       "step_id": "st1",
       "workflow_id": "wf1"
     },
-    "statuses": [
-      "running",
-      "waiting",
-      "running"
-    ],
     "step": "4 interrupt mode: redirected"
   },
   {
@@ -65,7 +81,16 @@
   },
   {
     "closed": "run r1 is the build step st1 of a delivery: the step is no longer open; follow the delivery in the status snapshot",
+    "paused": {
+      "already_paused": false,
+      "interrupted_run_id": null,
+      "note": "nothing new starts until resume_delivery; questions stay answerable",
+      "paused": true,
+      "step_id": "st2",
+      "task_id": "t1",
+      "workflow_id": "wf1"
+    },
     "review": "run r2 is the review step st2 of a delivery: review steps are never steered or interrupted (reviewer independence)",
-    "step": "6 refused: a review run, a closed step"
+    "step": "6 refused: a review run, a closed step; a pause lets the reviewer be"
   }
 ]

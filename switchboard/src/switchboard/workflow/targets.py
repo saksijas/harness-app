@@ -186,6 +186,13 @@ async def resolve(engine: "DeliveryEngine", alias: str, target: dict) -> Target:
                 engine.github,
                 slug=slug,
                 head=branch,
+                base=None,
+                runner=engine.gh_runner,
+            )
+            into_base = await github_pr.list_prs(
+                engine.github,
+                slug=slug,
+                head=branch,
                 base=base,
                 runner=engine.gh_runner,
             )
@@ -194,16 +201,23 @@ async def resolve(engine: "DeliveryEngine", alias: str, target: dict) -> Target:
                 f"Switchboard could not list {alias}'s pull requests", _FIX_DOCTOR
             ) from None
         owner = slug.split("/", 1)[0].casefold()
-        open_ = [
-            p
-            for p in listed
-            if p.state == "OPEN" and (p.head_owner or owner).casefold() == owner
-        ]
-        if open_:
+        ours = [p for p in listed if (p.head_owner or owner).casefold() == owner]
+        # any open PR of the branch (into any base) is the one to continue
+        if open_ := [p for p in ours if p.state == "OPEN"]:
             mine = " (opened by Switchboard)" if open_[0].author == login else ""
             raise AdmissionRefused(
                 f"that branch already has open PR #{open_[0].number}{mine}",
                 f"pass target {{pr: {open_[0].number}}} to continue it",
+            )
+        # an earlier, closed PR into the base would block the one PR
+        # Switchboard opens (exactly one PR per branch, publication._pr)
+        same = [p for p in into_base if (p.head_owner or owner).casefold() == owner]
+        if old := [p for p in same if p.state != "OPEN"]:
+            raise AdmissionRefused(
+                f"that branch already had PR #{old[0].number} "
+                f"({old[0].state.lower()}); Switchboard opens exactly one PR per "
+                "branch",
+                "target a new branch, or reopen that PR and target {pr: N}",
             )
     try:
         head = await asyncio.to_thread(
