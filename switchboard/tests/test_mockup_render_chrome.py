@@ -14,6 +14,9 @@ Ways it can fail (written before the code, AGENTS.md):
 7. Anything but a PNG of at most 10 MB is passed on.
 8. A cached render is not reused (a browser per send), or a corrupt cache
    entry is.
+9. On macOS the browser asks the login Keychain for "Chrome Safe Storage",
+   so the operator gets a Keychain prompt per render; or a browser in a
+   test opens a visible window.
 
 Two parts. The fence runs every time against a stand-in browser (a shell
 script that records its argv, environment and page). The real browser part
@@ -121,6 +124,8 @@ def test_the_fence(stand_in, tmp_path, monkeypatch) -> None:
     assert Path(env["HOME"]).resolve() == Path(env["TMPDIR"]).resolve() == work
     assert work.name.startswith("sb-render-") and not work.exists()  # removed
     assert "--no-sandbox" not in argv and not any("single-process" in a for a in argv)
+    # 9. never the login Keychain: a mock keychain and a plain password store
+    assert "--use-mock-keychain" in argv and "--password-store=basic" in argv
     assert argv[-1] == (r.last_dir / "page.html").as_uri()
     assert page.startswith(CSP_META)
     assert '<iframe sandbox="" title="mockup" srcdoc="' in page
@@ -282,7 +287,9 @@ def _unfenced(chrome: ChromeRenderer, page: str, tmp: Path) -> None:
     tmp.mkdir()
     (tmp / "page.html").write_text(page)
     subprocess.run(
-        [str(chrome.browser), *chrome.extra_args, f"--user-data-dir={tmp / 'p'}",
+        [str(chrome.browser), *chrome.extra_args, "--headless=new",
+         "--use-mock-keychain", "--password-store=basic",
+         f"--user-data-dir={tmp / 'p'}",
          f"--screenshot={tmp / 'o.png'}", (tmp / "page.html").as_uri()],
         capture_output=True, timeout=60,
         env={"HOME": str(tmp), "PATH": "/usr/bin:/bin"},

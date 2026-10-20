@@ -21,6 +21,8 @@
       "--no-default-browser-check",
       "--disable-extensions",
       "--disable-sync",
+      "--use-mock-keychain",
+      "--password-store=basic",
       "--disable-background-networking",
       "--disable-component-update",
       "--disable-default-apps",
