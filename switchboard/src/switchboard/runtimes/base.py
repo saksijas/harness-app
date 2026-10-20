@@ -120,10 +120,23 @@ class RunSpec:
     # build run has approvals off. A Pair run never is (L13), however its
     # spec was built.
     yolo: bool = False
+    # Connectors Task 5: the subscription connectors this run may load (the
+    # names `connectors.<runtime>` lists) and the read globs. Set only for a
+    # planner or builder run of a repo with `connectors: true` (RunManager.
+    # _spec); () everywhere else. Yolo never applies to a connector write:
+    # it is always asked (policy.connector_rule, the Codex elicitation).
+    connectors: tuple[str, ...] = ()
+    connector_read_tools: tuple[str, ...] = ()
+    # end Connectors Task 5
 
     def __post_init__(self) -> None:
         if self.yolo and self.pair_role is not None:
             object.__setattr__(self, "yolo", False)
+        # Connectors Task 5: never a Pair run's or a helper's
+        if self.connectors and (self.pair_role is not None or self.helper):
+            object.__setattr__(self, "connectors", ())
+            object.__setattr__(self, "connector_read_tools", ())
+        # end Connectors Task 5
 
     # end Pair Task 20
 

@@ -21,7 +21,9 @@ from claude_agent_sdk import (
 )
 
 from switchboard.activity import summarize_tool
-from switchboard.config import RepoConfig, SandboxConfig
+from switchboard.config import ConnectorsSettings, RepoConfig, SandboxConfig
+from switchboard.core import connector_approvals  # Connectors Task 4
+from switchboard.orchestrator import policy as orch_policy  # Connectors Task 4
 from switchboard.orchestrator.agent import BrainReply
 from switchboard.orchestrator.policy import (
     MCP_PREFIX,
@@ -31,6 +33,12 @@ from switchboard.orchestrator.policy import (
     session_tools,  # M4S final fix C
 )
 from switchboard.orchestrator.prompt import session_system_prompt  # M4S fix C
+
+# Connectors Task 4
+from switchboard.runtimes import connectors as connector_rules
+from switchboard.runtimes.connector_session import ConnectorsRefused, check_servers
+
+# end Connectors Task 4
 from switchboard.runtimes.egress import EgressPlan  # M4S Task 11
 from switchboard.runtimes.home_confine import HomeConfinement
 from switchboard.runtimes.sandbox import isolation_options
@@ -41,6 +49,13 @@ DENIED = (
     "The orchestrator may only read configured repos (absolute paths) and use "
     "its switchboard tools."
 )
+# Connectors Task 4
+CONNECTOR_DENIED = (
+    "The operator did not allow this connector write (denied, or no answer in "
+    "time). Do not retry it unless the operator asks you to."
+)
+REFUSED_EVENT = "orchestrator.connectors_refused"
+# end Connectors Task 4
 
 # The SDK warns at connect() that allowed_tools entries skip can_use_tool. For
 # our own MCP tools that is intended; the pattern matches only a warning that
@@ -147,8 +162,25 @@ class ClaudeBrain:
         keep_env: Sequence[str] = (),
         # attachments Task 3: the chat's attachments, Read-only (policy).
         attachments_dir: Path | None = None,
+        # Connectors Task 4: the subscription connectors of the user's own
+        # session (None or an empty `claude` list: none), the operator's
+        # approvals of their writes (core/connector_approvals), the egress of
+        # every other session (None: `egress`) and the readiness check of a
+        # connector session's namespace (runtimes/egress.check_ready).
+        connectors: ConnectorsSettings | None = None,
+        approvals: Any = None,
+        egress_ro: EgressPlan | None = None,
+        egress_check: Callable[[EgressPlan], None] | None = None,
+        # end Connectors Task 4
     ) -> None:
         self.read_roots = (attachments_dir,) if attachments_dir else ()
+        # Connectors Task 4
+        self.connectors = connectors
+        self.approvals = approvals
+        self.egress_ro = egress_ro
+        self.egress_check = egress_check
+        self.switched_off: list[str] = []  # unlisted connectors, last open
+        # end Connectors Task 4
         self.keep_env = tuple(keep_env)  # M4S Task 19
         self.deny_read = list(deny_read)  # M3c Task 8
         self.egress = egress  # M4S Task 11
@@ -188,7 +220,24 @@ class ClaudeBrain:
         twin = copy.copy(self)
         twin._client = None
         twin.session_kind = kind
+        # Connectors Task 4: no connector, and the read-only egress
+        if self.egress_ro is not None:
+            twin.egress = self.egress_ro
+        # end Connectors Task 4
         return twin
+
+    # Connectors Task 4
+    def connectors_on(self) -> bool:
+        """This session loads connectors: the user's own, with a connector
+        listed and a way to ask the operator about writes."""
+        return (
+            self.session_kind is None
+            and self.connectors is not None
+            and self.connectors.on("claude")
+            and self.approvals is not None
+        )
+
+    # end Connectors Task 4
 
     def _visible(self) -> list[str]:
         """The switchboard MCP tools this session is shown."""
@@ -201,6 +250,8 @@ class ClaudeBrain:
 
     def options(self, session_id: str | None) -> ClaudeAgentOptions:
         visible = self._visible()  # M4S final fix C
+        on = self.connectors_on()  # Connectors Task 4
+        names = self.connectors.claude if on and self.connectors else []
         return ClaudeAgentOptions(
             model=self.model,
             cwd=self.cwd,
@@ -223,7 +274,9 @@ class ClaudeBrain:
             ),
             # Constant for a given config, so the prompt prefix caches.
             # M4S final fix C: a routine question's session has its own.
-            system_prompt=session_system_prompt(self.session_kind, self.repos),
+            system_prompt=session_system_prompt(
+                self.session_kind, self.repos, names  # Connectors Task 4
+            ),
             # The only built-in tools that exist in this session.
             tools=list(READ_ONLY_TOOLS),
             # Only the MCP tools skip can_use_tool: an allowed_tools entry is
@@ -233,7 +286,10 @@ class ClaudeBrain:
             # shown are removed from the model's context.
             disallowed_tools=[t for t in self.allowed_tools if t not in visible],
             mcp_servers={SERVER_NAME: self.server},
-            strict_mcp_config=True,
+            # Connectors Task 4: the CLI drops claude.ai connectors under
+            # strict MCP, so the user's connector session runs without it and
+            # `open` checks what loaded (runtimes/connector_session).
+            strict_mcp_config=not on,
             # No filesystem settings: their allow rules would shadow can_use_tool.
             # M4S Task 19: and auto-memory is off (isolation_options).
             setting_sources=[],
@@ -245,6 +301,12 @@ class ClaudeBrain:
     async def open(self, session_id: str | None) -> None:
         if self._client is not None:
             await self.close()
+        # Connectors Task 4: a connector session's namespace (sb-mcp) must be
+        # installed and current, before any CLI exists.
+        on = self.connectors_on()
+        if on and self.egress is not None and self.egress_check is not None:
+            await asyncio.to_thread(self.egress_check, self.egress)
+        # end Connectors Task 4
         self.cwd.mkdir(parents=True, exist_ok=True)
         with warnings.catch_warnings():
             warnings.filterwarnings(
@@ -257,6 +319,51 @@ class ClaudeBrain:
             # may already have spawned the CLI, and close() must reach it.
             self._client = client
             await client.connect()
+        # Connectors Task 4: what loaded is Switchboard's server and listed
+        # connectors only; anything else closes the session before a turn.
+        if on:
+            assert self.connectors is not None
+            try:
+                self.switched_off = await check_servers(
+                    client, own={SERVER_NAME}, connectors=self.connectors.claude
+                )
+            except ConnectorsRefused as exc:
+                self._refused(exc)
+                await self.close()
+                raise
+        # end Connectors Task 4
+
+    # Connectors Task 4
+    def _refused(self, exc: ConnectorsRefused) -> None:
+        log.error("orchestrator connector session refused: %s", exc)
+        core = getattr(self.approvals, "core", None)
+        if core is None:
+            return
+        try:
+            core.record_event(
+                "orchestrator", "orchestrator", REFUSED_EVENT,
+                reason=exc.reason, fix=exc.fix,
+            )  # fmt: skip
+        except Exception:
+            log.exception("could not record the refused connector session")
+
+    async def _approve(self, tool_name: str, tool_input: dict[str, Any]) -> bool:
+        """The operator's answer to a connector write; False on any error."""
+        try:
+            assert self.connectors is not None and self.approvals is not None
+            name = connector_rules.connector_of(
+                tool_name, "claude", self.connectors.claude
+            )
+            return bool(
+                await self.approvals.request(tool_name, tool_input, name or "?")
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("connector approval of %s failed; denied", tool_name)
+            return False
+
+    # end Connectors Task 4
 
     async def ask(self, prompt: str) -> BrainReply:
         if self._client is None:
@@ -297,6 +404,7 @@ class ClaudeBrain:
         tool_input: dict[str, Any],
         context: ToolPermissionContext,
     ) -> PermissionResultAllow | PermissionResultDeny:
+        kind = None  # Connectors Task 4
         try:
             allowed = orchestrator_allows(
                 tool_name,
@@ -304,6 +412,10 @@ class ClaudeBrain:
                 [r.path for r in self.repos],
                 read_roots=self.read_roots,  # attachments Task 3
             )
+            # Connectors Task 4: only in the user's own connector session
+            if self.connectors_on():
+                kind = orch_policy.connector_decision(tool_name, self.connectors)
+            # end Connectors Task 4
             # M4S final fix C: in a non-user wake's session, a switchboard
             # tool it is not shown (disallowed_tools hides it; this is the
             # second wall). The user's own session is unchanged.
@@ -315,13 +427,29 @@ class ClaudeBrain:
         except Exception:
             log.exception("orchestrator policy failed for %s; denied", tool_name)
             allowed = False
+            kind = None  # Connectors Task 4
+        # Connectors Task 4: a read runs; a write waits for the operator.
+        if kind == "read":
+            allowed = True
+        elif kind == "write":
+            allowed = await self._approve(tool_name, tool_input)
+        # end Connectors Task 4
         if self.on_tool is not None:
             try:
-                self.on_tool(
-                    tool_name[:100], summarize_tool(tool_name, tool_input), allowed
+                # Connectors Task 4: a connector call's input is recorded as
+                # its sha256 only (it may be workspace text).
+                summary = (
+                    "input sha256 "
+                    + connector_approvals.input_sha256(tool_input)[:12]
+                    if connector_rules.is_connector_tool(tool_name)
+                    else summarize_tool(tool_name, tool_input)
                 )
+                # end Connectors Task 4
+                self.on_tool(tool_name[:100], summary, allowed)
             except Exception:
                 log.exception("could not record orchestrator tool %s", tool_name)
         if allowed:
             return PermissionResultAllow()
+        if kind == "write":  # Connectors Task 4
+            return PermissionResultDeny(message=CONNECTOR_DENIED)
         return PermissionResultDeny(message=DENIED)

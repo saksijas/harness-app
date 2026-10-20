@@ -676,6 +676,24 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end attachments Task 1
+    # Connectors Task 3: the operator's Allow/Deny of an orchestrator
+    # connector write (core/connector_approvals.py). The call's input is kept
+    # as its sha256 only; a pending row left by a restart becomes `expired`.
+    (
+        22,
+        (
+            "CREATE TABLE connector_approvals(id TEXT PRIMARY KEY,"
+            " tool TEXT NOT NULL, connector TEXT NOT NULL,"
+            " input_sha256 TEXT NOT NULL,"
+            " status TEXT NOT NULL CHECK (status IN"
+            " ('pending', 'allowed', 'denied', 'expired')),"
+            " created_at TEXT NOT NULL, answered_at TEXT, answered_by TEXT,"
+            " via TEXT)",
+            "CREATE INDEX connector_approvals_pending ON connector_approvals(status)"
+            " WHERE status = 'pending'",
+        ),
+    ),
+    # end Connectors Task 3
 ]
 
 

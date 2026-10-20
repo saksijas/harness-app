@@ -6,8 +6,8 @@
 #
 #   sudo /usr/local/libexec/switchboard/egress-setup [--staging DIR]
 #
-# 1. Reads <staging>/namespaces: one namespace name per line (sb-ro or
-#    sb-b-<alias>, the proxy's rule), sorted, sb-ro among them.
+# 1. Reads <staging>/namespaces: one namespace name per line (sb-ro,
+#    sb-mcp or sb-b-<alias>, the proxy's rule), sorted, sb-ro among them.
 # 2. Reads <staging>/<ns>.hosts for each: the line `# sha256 <hex>`, then
 #    exact hostnames, sorted, one per line: the rule of
 #    switchboard/egress/hosts.py, mirrored below (this script must not
@@ -48,7 +48,7 @@ WORK=$EGRESS_DIR/.setup
 MAX_BYTES=65536
 MAX_LINES=256
 MIN_SYSTEMD=248
-NS_RE='^sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})$'
+NS_RE='^sb-(ro|mcp|b-[a-z0-9][a-z0-9-]{0,23})$'
 HOST_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
 NUMERIC_LABEL_RE='^(0x[0-9a-f]*|[0-9]+)$'
 SHA_LINE_RE='^# sha256 [0-9a-f]{64}$'
@@ -113,7 +113,7 @@ spaces=("${lines[@]}")
 prev=
 have_ro=0
 for ns in "${spaces[@]}"; do
-  [[ $ns =~ $NS_RE ]] || refuse "namespaces has a line that is not sb-ro or sb-b-<alias>"
+  [[ $ns =~ $NS_RE ]] || refuse "namespaces has a line that is not sb-ro, sb-mcp or sb-b-<alias>"
   if [[ -n $prev ]] && ! [[ $ns > $prev ]]; then
     refuse "namespaces is not sorted or names one twice"
   fi

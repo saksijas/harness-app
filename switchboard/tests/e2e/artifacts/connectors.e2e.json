@@ -1,0 +1,220 @@
+{
+  "worlds": {
+    "default": [
+      {
+        "namespaces": [
+          "sb-b-app",
+          "sb-ro"
+        ],
+        "orchestrator": {
+          "non_user": {
+            "servers": [
+              "switchboard"
+            ],
+            "strict": true
+          },
+          "user": {
+            "servers": [
+              "switchboard"
+            ],
+            "strict": true
+          }
+        },
+        "step": "1 nothing configured: as before",
+        "workers": {
+          "code/claude": {
+            "connectors": [],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "strict_mcp_config": true
+          },
+          "plan/claude": {
+            "connectors": [],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "strict_mcp_config": true
+          },
+          "plan/codex": {
+            "apps": null,
+            "features.apps": false
+          }
+        }
+      }
+    ],
+    "orchestrator": [
+      {
+        "mcp_servers": [
+          "switchboard"
+        ],
+        "step": "1 the user's session: Linear loaded, Gmail switched off",
+        "strict_mcp_config": false,
+        "toggled": [
+          [
+            "claude_ai_Gmail",
+            false
+          ]
+        ]
+      },
+      {
+        "calls": [
+          [
+            "mcp__claude_ai_Linear__list_issues",
+            "PermissionResultAllow"
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultAllow"
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultDeny"
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultDeny"
+          ],
+          [
+            "mcp__claude_ai_Gmail__send_email",
+            "PermissionResultDeny"
+          ]
+        ],
+        "card_buttons": [
+          "Allow",
+          "Deny"
+        ],
+        "ids": [
+          "ca1",
+          "ca2",
+          "ca3"
+        ],
+        "recorded": [
+          [
+            "mcp__claude_ai_Linear__list_issues",
+            true
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            true
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            false
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            false
+          ],
+          [
+            "mcp__claude_ai_Gmail__send_email",
+            false
+          ]
+        ],
+        "second_answer_again": 409,
+        "step": "2 a read unasked; writes: Allow (Telegram), Deny (web), timeout; Gmail denied",
+        "telegram_ack": "\u2713 Allowed: Linear mcp__claude_ai_Linear__create_issue"
+      },
+      {
+        "routine_question": {
+          "strict": true
+        },
+        "run_idle": {
+          "status_reads": 0,
+          "strict": true
+        },
+        "step": "3 non-user sessions: strict MCP, no connector"
+      },
+      {
+        "closed": true,
+        "reason": "MCP servers other than Switchboard's and the allowlisted connectors loaded: 'evil'",
+        "step": "4 an unexpected server: the session closed"
+      },
+      {
+        "events": [
+          [
+            "ca1",
+            "connector_approval.raised"
+          ],
+          [
+            "ca1",
+            "connector_approval.answered"
+          ],
+          [
+            "ca2",
+            "connector_approval.raised"
+          ],
+          [
+            "ca2",
+            "connector_approval.answered"
+          ],
+          [
+            "ca3",
+            "connector_approval.raised"
+          ],
+          [
+            "ca3",
+            "connector_approval.expired"
+          ],
+          [
+            "ca4",
+            "connector_approval.raised"
+          ],
+          [
+            "ca4",
+            "connector_approval.expired"
+          ]
+        ],
+        "rows": [
+          {
+            "answered_by": "operator",
+            "connector": "Linear",
+            "id": "ca1",
+            "input_sha256": "h1",
+            "status": "allowed",
+            "tool": "mcp__claude_ai_Linear__create_issue",
+            "via": "telegram"
+          },
+          {
+            "answered_by": "operator",
+            "connector": "Linear",
+            "id": "ca2",
+            "input_sha256": "h2",
+            "status": "denied",
+            "tool": "mcp__claude_ai_Linear__create_issue",
+            "via": "web"
+          },
+          {
+            "answered_by": "switchboard",
+            "connector": "Linear",
+            "id": "ca3",
+            "input_sha256": "h3",
+            "status": "expired",
+            "tool": "mcp__claude_ai_Linear__create_issue",
+            "via": "timeout"
+          },
+          {
+            "answered_by": "switchboard",
+            "connector": "Linear",
+            "id": "ca4",
+            "input_sha256": "h4",
+            "status": "expired",
+            "tool": "mcp__claude_ai_Linear__create_issue",
+            "via": "restart"
+          }
+        ],
+        "step": "5 a restart expired the pending approval; records hold hashes"
+      },
+      {
+        "caught": [
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultAllow"
+          ]
+        ],
+        "mutation": "orchestrator.policy.connector_decision -> read",
+        "step": "6 REGRESSION caught: connector_decision answers read"
+      }
+    ]
+  }
+}

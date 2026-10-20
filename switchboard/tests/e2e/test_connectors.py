@@ -63,7 +63,8 @@ from claude_agent_sdk import ResultMessage, ToolPermissionContext
 
 from switchboard import doctor
 from switchboard.app import claude_brain_factory
-from switchboard.core import grants
+from switchboard.core import grants, persona_store
+from switchboard.core.personas import PersonaSpec
 from switchboard.egress import render
 from switchboard.egress.proxy import NS_RE
 from switchboard.orchestrator import policy as orch_policy
@@ -367,6 +368,14 @@ def start_manual(w: Any, mode: str, runtime: str, repo: str = "app") -> str:
     return rid
 
 
+def codex_planner(w: Any) -> None:
+    """A Codex planner persona (the presets have none)."""
+    spec = PersonaSpec(
+        name="Codex planner", role="plan", runtime="codex", capability="read_only"
+    )
+    w.call(persona_store.create_persona, w.core, spec)
+
+
 def running(w: Any, rid: str) -> None:
     w.wait(lambda: w.call(w.core.get_run, rid).status == "running", f"run {rid}")
 
@@ -411,6 +420,7 @@ def test_default_is_unchanged(tmp_path, monkeypatch):
     w = ConnectorWorld(tmp_path, monkeypatch)
     w.start()
     try:
+        codex_planner(w)
         config = w.config
         assert config.settings.connectors.claude == []
         assert config.settings.connectors.codex == []
@@ -888,6 +898,7 @@ def test_codex_connectors(tmp_path, monkeypatch):
     add_docs_repo(w)
     w.start()
     try:
+        codex_planner(w)
         rt = w.runtimes["codex"]
         threads = {}
         for label, mode, repo in (

@@ -472,6 +472,10 @@ class RunManager:
         self.pair: PairHandler | None = None
         self.linear_transport: Any = None
         # end Pair Task 6
+        # Connectors Task 3: the orchestrator's connector write approvals
+        # (core/connector_approvals.ConnectorApprovals, set by app.build).
+        self.connector_approvals: Any = None
+        # end Connectors Task 3
         # end M4 Task 8
         # M4R Task 5: the Core-measured heartbeat (core/heartbeat.py), fed by
         # the callbacks below; check_stalls runs its tick. app.build gives it

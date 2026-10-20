@@ -8,12 +8,12 @@
 # The daemon runs it as root through sudo (deploy/sudoers): worker-cli and
 # codex-worker-cli call it when the daemon sets SB_EGRESS_NS for a run, and
 # doctor runs `sb-netns-exec <ns> probe --` as root. It checks the namespace
-# (`sb-ro` or `sb-b-<alias>`, an nsfs mount under /run/netns, with a hosts
-# file installed by egress-setup), enters it (`ip netns exec`), (M4S final
-# fix B) masks the host's daemon socket dirs (MASK_SH below), drops to the
-# target's fixed worker user with no capabilities, an empty bounding set
-# and no_new_privs (`setpriv`), rebuilds the environment from nothing
-# (`env -i`): the target's names from the sudoers env_keep lists (the
+# (`sb-ro`, `sb-mcp` or `sb-b-<alias>`, an nsfs mount under /run/netns,
+# with a hosts file installed by egress-setup), enters it (`ip netns exec`),
+# (M4S final fix B) masks the host's daemon socket dirs (MASK_SH below),
+# drops to the target's fixed worker user with no capabilities, an empty
+# bounding set and no_new_privs (`setpriv`), rebuilds the environment from
+# nothing (`env -i`): the target's names from the sudoers env_keep lists (the
 # wrappers validate every value again), the user's HOME/USER/LOGNAME/PATH,
 # the namespace proxy and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC; then
 # execs the target's fixed wrapper. Every step execs, so signals reach the
@@ -32,7 +32,7 @@ EGRESS_DIR=/etc/switchboard/egress
 LIB=/usr/local/libexec/switchboard
 PROXY=http://127.0.0.1:3128
 # The proxy's rule (switchboard/egress/proxy.NS_RE, pinned by the tests).
-NS_RE='^sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})$'
+NS_RE='^sb-(ro|mcp|b-[a-z0-9][a-z0-9-]{0,23})$'
 refuse() {
   echo "sb-netns-exec: $1" >&2
   exit 64

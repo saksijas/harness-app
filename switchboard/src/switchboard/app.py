@@ -34,6 +34,7 @@ from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
     worktrees,
 )
 from switchboard.core.account_health import AccountProber  # M3c Task 3
+from switchboard.core.connector_approvals import ConnectorApprovals  # Connectors 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
 from switchboard.core.heartbeat import Verdict  # M4R Task 9
@@ -68,9 +69,18 @@ BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
 def claude_brain_factory(config: Config) -> BrainFactory:
     def factory(tools: OrchestratorTools) -> OrchestratorBrain:
         from switchboard.orchestrator.claude_brain import ClaudeBrain
-        from switchboard.runtimes.egress import plan_for  # M4S Task 11
+        from switchboard.runtimes.egress import RunEgress, plan_for  # M4S T11
 
         s = config.settings
+        # Connectors Task 4: the user's own session loads `connectors.claude`
+        # (in sb-mcp on a server); every other session keeps sb-ro.
+        on = s.connectors.on("claude")
+        egress = (
+            plan_for("read_only", None, config, connectors=True)
+            if on
+            else plan_for("read_only", None, config)
+        )
+        # end Connectors Task 4
         return ClaudeBrain(
             model=s.orchestrator_model,
             config_dir=config.orchestrator_account_config().config_dir,
@@ -86,13 +96,20 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             # M3c Task 11
             home_policy=lambda: home_confinement(config),
             # M4S Task 11: the read-only namespace (sb-ro) on a server.
-            egress=plan_for("read_only", None, config),
+            # Connectors Task 4: sb-mcp for the user's connector session.
+            egress=egress,
             # M4S Task 19: the account's own model_key_env only.
             keep_env=model_key_envs(config).get(
                 config.orchestrator_account_config().config_dir, ()
             ),
             # attachments Task 3: Read (only) of the chat's attachments.
             attachments_dir=s.attachments_dir,
+            # Connectors Task 4
+            connectors=s.connectors if on else None,
+            approvals=getattr(tools.manager, "connector_approvals", None),
+            egress_ro=plan_for("read_only", None, config) if on else None,
+            egress_check=RunEgress(config).check if on else None,
+            # end Connectors Task 4
         )
 
     return factory
@@ -204,6 +221,14 @@ def build(
             runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
     manager.linear_transport = linear_transport  # Pair Task 6
+    # Connectors Task 3: one approvals store per daemon; a write still
+    # pending from before this start can no longer be allowed.
+    connector_approvals = ConnectorApprovals(
+        core, settings.connectors.approval_timeout_seconds
+    )
+    connector_approvals.expire_pending()
+    manager.connector_approvals = connector_approvals
+    # end Connectors Task 3
     # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
     # CPU with the host's probe unless one is injected.
     manager.heartbeat.probe = (
@@ -231,6 +256,10 @@ def build(
             presence=presence,  # Pair Task 3
         )
         manager.listeners.append(telegram.listener)
+        # Connectors Task 3: cards out, `c:` buttons in
+        telegram.connector_approvals = connector_approvals
+        connector_approvals.on_raised.append(telegram.post_connector_card)
+        # end Connectors Task 3
 
     # Pair Task 3: a task nobody looks at any more (the focus moved or the
     # stream closed) gets what Telegram held for it.
@@ -863,6 +892,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Pair Task 3
+    # Connectors Task 3: the connector write approvals, behind the same guards
+    from switchboard.web.connector_approvals_api import connector_approvals_router
+
+    app.include_router(
+        connector_approvals_router(connector_approvals),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end Connectors Task 3
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:
@@ -875,6 +913,7 @@ def build(
     app.state.orchestrator = orchestrator
     app.state.streams = live
     app.state.presence = presence  # Pair Task 3
+    app.state.connector_approvals = connector_approvals  # Connectors Task 3
     app.state.health = monitor  # M3c Task 3
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner

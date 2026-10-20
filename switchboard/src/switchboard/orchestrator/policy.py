@@ -2,8 +2,9 @@
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from switchboard.runtimes import connectors as connector_rules  # Connectors Task 4
 from switchboard.runtimes.policy import is_path_inside, is_pattern_ok
 
 SERVER_NAME = "switchboard"
@@ -177,3 +178,27 @@ def orchestrator_allows(
         return any(is_path_inside(root, raw) for root in roots)
     except (OSError, ValueError):  # e.g. an embedded NUL byte, a symlink loop
         return False
+
+
+# Connectors Task 4
+def connector_decision(
+    tool_name: str, connectors: Any
+) -> Literal["read", "write"] | None:
+    """For the user's own session with connectors (ClaudeBrain): "read" for a
+    tool of a connector `connectors.claude` lists whose name matches
+    `connectors.read_tools` (allowed, recorded), "write" for its every other
+    tool (allowed only on the operator's Allow), None for anything else
+    (`orchestrator_allows` decides; it denies every other MCP tool).
+    `connectors`: config.ConnectorsSettings or None. Pure; never raises."""
+    if connectors is None:
+        return None
+    try:
+        got = connector_rules.classify(
+            tool_name, "claude", connectors.claude, connectors.read_tools
+        )
+    except Exception:
+        return None
+    return None if got is None else got[0]
+
+
+# end Connectors Task 4

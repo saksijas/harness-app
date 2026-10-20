@@ -101,11 +101,17 @@ def plan_for(
     config: Any,
     *,
     pair_role: str | None = None,  # Pair Task 8
+    connectors: bool = False,  # Connectors Task 7
 ) -> EgressPlan:
     """The egress of a run of `capability` on `repo` (None: no repo). Only
     `build` is a builder: anything else is read-only (fail closed, as
     `decide` and `profile_for`). Raises EgressNotReady for a server build
-    run of a delivery repo whose alias cannot name a namespace."""
+    run of a delivery repo whose alias cannot name a namespace.
+    `connectors` (Connectors Task 7): the session loads subscription
+    connectors: on a server it runs in `sb-mcp` unless it is a delivery
+    repo's build run (its `sb-b-<alias>` holds the connector hosts too).
+    Nothing changes on a laptop: the CLI makes the connector calls, not the
+    Bash sandbox."""
     s = config.settings
     builder = capability == "build"
     extras = tuple(s.sandbox.network_allowed_domains)
@@ -133,6 +139,11 @@ def plan_for(
         except ValueError as exc:
             raise EgressNotReady(str(exc).split(": ", 1)[0], render.ALIAS_FIX) from exc
         return _plan("netns", ns, render.builder_hosts(config, repo), domains)
+    # Connectors Task 7: model and connector hosts, no sandbox domain (as
+    # sb-ro: a manual build run without validation reaches no repo host).
+    if connectors and render.has_mcp_namespace(config):
+        return _plan("netns", render.MCP_NS, render.mcp_hosts(config), ())
+    # end Connectors Task 7
     # sb-ro: model hosts only, so the sandbox gets nothing either (a manual
     # build run on a repo without validation could reach no repo host).
     return _plan("netns", render.RO_NS, render.model_hosts(config), ())
@@ -211,11 +222,16 @@ class RunEgress:
         capability: str,
         repo_alias: str | None,
         pair_role: str | None = None,  # Pair Task 8
+        connectors: bool = False,  # Connectors Task 7
     ) -> EgressPlan:
         repo = None
         if repo_alias is not None:
             # An alias that left the config: no repo, so sb-ro (fail closed).
             repo = next((r for r in self.config.repos if r.alias == repo_alias), None)
+        # Connectors Task 7: a connector run (never a Pair run, RunManager)
+        if connectors:
+            return plan_for(capability, repo, self.config, connectors=True)
+        # end Connectors Task 7
         if pair_role is None:  # every pre-Pair caller (and patched plan_for)
             return plan_for(capability, repo, self.config)
         return plan_for(capability, repo, self.config, pair_role=pair_role)
@@ -233,11 +249,14 @@ async def egress_for_run(
     every open (start, resume, retry)."""
     if egress is None:
         return None
-    plan = egress.plan(  # the event loop's
-        spec.capability,
-        spec.repo_alias,
-        spec.pair_role,  # Pair Task 8
-    )
+    if spec.connectors:  # Connectors Task 7
+        plan = egress.plan(spec.capability, spec.repo_alias, connectors=True)
+    else:
+        plan = egress.plan(  # the event loop's
+            spec.capability,
+            spec.repo_alias,
+            spec.pair_role,  # Pair Task 8
+        )
     await asyncio.to_thread(egress.check, plan)
     # Test recorders written before M4 Task 13a may lack it; RunManager has it.
     record = getattr(callbacks, "record_runtime_event", None)
