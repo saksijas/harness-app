@@ -1,0 +1,304 @@
+{
+  "worlds": {
+    "crew": [
+      {
+        "crew": {
+          "desktop": {
+            "idle": [
+              "CLI crew: up next for desktop",
+              "queued"
+            ],
+            "needs_you": [
+              "CLI crew: ask about desktop",
+              "waiting"
+            ],
+            "running": [
+              "CLI crew: run the tests for desktop",
+              "running",
+              "run.tool"
+            ]
+          },
+          "phone": {
+            "idle": [
+              "CLI crew: up next for phone",
+              "queued"
+            ],
+            "needs_you": [
+              "CLI crew: ask about phone",
+              "waiting"
+            ],
+            "running": [
+              "CLI crew: run the tests for phone",
+              "running",
+              "run.tool"
+            ]
+          }
+        },
+        "decisions": {
+          "permission": [
+            "permission",
+            "Bash",
+            {
+              "command": "pnpm run build"
+            }
+          ],
+          "plan": [
+            "approval",
+            "CLI decision: plan <img src=x onerror=alert(1)> **export**"
+          ],
+          "text": [
+            "routine",
+            "Which branch should the docs go to?"
+          ]
+        },
+        "step": "crew_and_decisions"
+      }
+    ],
+    "history": [
+      {
+        "live_status": "active",
+        "step": "history",
+        "steps": {
+          "wf_cli_done_1": [
+            [
+              "plan",
+              "succeeded",
+              "2026-10-04T12:00:00+00:00",
+              "2026-10-04T12:06:00+00:00"
+            ],
+            [
+              "plan_gate",
+              "succeeded",
+              "2026-10-04T12:06:00+00:00",
+              "2026-10-04T12:06:00+00:00"
+            ],
+            [
+              "build",
+              "succeeded",
+              "2026-10-04T12:06:00+00:00",
+              "2026-10-04T12:24:00+00:00"
+            ],
+            [
+              "freeze",
+              "succeeded",
+              "2026-10-04T12:24:00+00:00",
+              "2026-10-04T12:24:00+00:00"
+            ],
+            [
+              "validate",
+              "succeeded",
+              "2026-10-04T12:24:00+00:00",
+              "2026-10-04T12:24:00+00:00"
+            ],
+            [
+              "review",
+              "succeeded",
+              "2026-10-04T12:24:00+00:00",
+              "2026-10-04T12:33:00+00:00"
+            ],
+            [
+              "publish",
+              "succeeded",
+              "2026-10-04T12:33:00+00:00",
+              "2026-10-04T12:33:00+00:00"
+            ]
+          ],
+          "wf_cli_done_2": [
+            [
+              "plan",
+              "succeeded",
+              "2026-10-04T13:00:00+00:00",
+              "2026-10-04T13:06:00+00:00"
+            ],
+            [
+              "plan_gate",
+              "succeeded",
+              "2026-10-04T13:06:00+00:00",
+              "2026-10-04T13:06:00+00:00"
+            ],
+            [
+              "build",
+              "succeeded",
+              "2026-10-04T13:06:00+00:00",
+              "2026-10-04T13:24:00+00:00"
+            ],
+            [
+              "freeze",
+              "succeeded",
+              "2026-10-04T13:24:00+00:00",
+              "2026-10-04T13:24:00+00:00"
+            ],
+            [
+              "validate",
+              "succeeded",
+              "2026-10-04T13:24:00+00:00",
+              "2026-10-04T13:24:00+00:00"
+            ],
+            [
+              "review",
+              "succeeded",
+              "2026-10-04T13:24:00+00:00",
+              "2026-10-04T13:33:00+00:00"
+            ],
+            [
+              "publish",
+              "succeeded",
+              "2026-10-04T13:33:00+00:00",
+              "2026-10-04T13:33:00+00:00"
+            ]
+          ],
+          "wf_cli_done_3": [
+            [
+              "plan",
+              "succeeded",
+              "2026-10-04T14:00:00+00:00",
+              "2026-10-04T14:06:00+00:00"
+            ],
+            [
+              "plan_gate",
+              "succeeded",
+              "2026-10-04T14:06:00+00:00",
+              "2026-10-04T14:06:00+00:00"
+            ],
+            [
+              "build",
+              "succeeded",
+              "2026-10-04T14:06:00+00:00",
+              "2026-10-04T14:24:00+00:00"
+            ],
+            [
+              "freeze",
+              "succeeded",
+              "2026-10-04T14:24:00+00:00",
+              "2026-10-04T14:24:00+00:00"
+            ],
+            [
+              "validate",
+              "succeeded",
+              "2026-10-04T14:24:00+00:00",
+              "2026-10-04T14:24:00+00:00"
+            ],
+            [
+              "review",
+              "succeeded",
+              "2026-10-04T14:24:00+00:00",
+              "2026-10-04T14:33:00+00:00"
+            ],
+            [
+              "publish",
+              "succeeded",
+              "2026-10-04T14:33:00+00:00",
+              "2026-10-04T14:33:00+00:00"
+            ]
+          ],
+          "wf_cli_live": [
+            [
+              "plan",
+              "succeeded",
+              "2026-10-04T15:00:00+00:00",
+              "2026-10-04T15:06:00+00:00"
+            ],
+            [
+              "plan_gate",
+              "succeeded",
+              "2026-10-04T15:06:00+00:00",
+              "2026-10-04T15:06:00+00:00"
+            ],
+            [
+              "build",
+              "running",
+              "2026-10-04T15:06:00+00:00",
+              null
+            ]
+          ]
+        }
+      }
+    ],
+    "turns": [
+      {
+        "marker_first": true,
+        "step": "turns",
+        "tables": {
+          "small": [
+            "| Phase | Tasks | Done |",
+            "|---|---|---|",
+            "| Plan | 2 | \u2705 100% |",
+            "| Build | 5 | \ud83d\udd04 60% |",
+            "| Review | 1 | 0% |"
+          ],
+          "wide": [
+            "| Task | Stage | Elapsed | Left | Branch | Account | PR | Note |",
+            "|---|---|---|---|---|---|---|---|",
+            "| Export | build 2/5 | 24m | ~18 min | src/components/ExportButtonWithAVeryLongNameExportButtonWithAVeryLongNameExportButtonWithAVeryLongName.tsx | claude-a | #71 | on track |",
+            "| Docs | plan 1/5 | 6m | no estimate yet | sb/docs | claude-a | \u2014 | <img src=x onerror=alert(1)> |"
+          ]
+        },
+        "turns": [
+          [
+            "user_to_orch",
+            "CLI chat: where are we on the export? progress and ETA"
+          ],
+          [
+            "orch_to_user",
+            "About half done; the build is running."
+          ],
+          [
+            "user_to_orch",
+            "What changed today?"
+          ],
+          [
+            "orch_to_user",
+            "**Three things changed.**\n\n- the CSV writer, in `export/csv.py`\n- the button\n- the tests\n\n```\nuv run pytest -q tests/test_export.py\n```"
+          ],
+          [
+            "user_to_orch",
+            "Show it as a table."
+          ],
+          [
+            "orch_to_user",
+            "**The export is about half done.**\n\n| Phase | Tasks | Done |\n|---|---|---|\n| Plan | 2 | \u2705 100% |\n| Build | 5 | \ud83d\udd04 60% |\n| Review | 1 | 0% |"
+          ],
+          [
+            "user_to_orch",
+            "Now every column, please."
+          ],
+          [
+            "orch_to_user",
+            "Every column:\n\n| Task | Stage | Elapsed | Left | Branch | Account | PR | Note |\n|---|---|---|---|---|---|---|---|\n| Export | build 2/5 | 24m | ~18 min | src/components/ExportButtonWithAVeryLongNameExportButtonWithAVeryLongNameExportButtonWithAVeryLongName.tsx | claude-a | #71 | on track |\n| Docs | plan 1/5 | 6m | no estimate yet | sb/docs | claude-a | \u2014 | <img src=x onerror=alert(1)> |"
+          ],
+          [
+            "user_to_orch",
+            "Did the agent say anything odd?"
+          ],
+          [
+            "orch_to_user",
+            "It wrote this, shown as text:\n<img src=x onerror=alert(1)> one\n\n**two**\nthree"
+          ],
+          [
+            "user_to_orch",
+            "Rename the task to Overhaulinternationalisationandlocalisationinternationalisationandlocalisationinternationalisationandlocalisationinternationalisationandlocalisation"
+          ],
+          [
+            "orch_to_user",
+            "Renamed it to Overhaulinternationalisationandlocalisationinternationalisationandlocalisationinternationalisationandlocalisationinternationalisationandlocalisation."
+          ],
+          [
+            "user_to_orch",
+            "One more thing."
+          ],
+          [
+            "user_to_orch",
+            "Make the button blue."
+          ],
+          [
+            "orch_to_user",
+            "\n  **Done.** The button is blue, and the tests pass.\n\n"
+          ]
+        ],
+        "user_twice_at": [
+          13
+        ]
+      }
+    ]
+  }
+}
