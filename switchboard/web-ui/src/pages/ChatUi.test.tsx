@@ -13,7 +13,7 @@
 // 7. search finds text only in the open days, or a result does not open its
 //    day and bring the message into view;
 // 8. every bubble repeats its time, or the raw channel name ("api", "web")
-//    shows.
+//    shows (CLI Chat Task 4: the time sits on a group's first row).
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -365,10 +365,13 @@ test("search covers the loaded messages, and a result opens its day and shows it
   expect(screen.queryByRole("search")).toBeNull(); // the panel closed
 });
 
-test("a group shows its sender and time once; the channel is never the raw name", async () => {
-  const t1 = ago(50);
-  const t2 = ago(49);
-  const t3 = ago(10);
+// CLI Chat Task 4: look B: no visible sender; the time and the marker on a
+// group's first row; the sr-only sender on every row.
+test("a group shows its time once; the channel is never the raw name", async () => {
+  // minutes apart, so the four stay in today's open day at any hour
+  const t1 = ago(4);
+  const t2 = ago(3.5);
+  const t3 = ago(2);
   mockApi({
     "GET /api/conversation": () =>
       json(
@@ -376,28 +379,41 @@ test("a group shows its sender and time once; the channel is never the raw name"
           message({ id: "m_1", channel: "api", text: "first", created_at: t1 }),
           message({ id: "m_2", channel: "api", text: "second", created_at: t2 }),
           message({ id: "m_3", direction: "orch_to_user", channel: "web", text: "reply", created_at: t3 }),
-          message({ id: "m_4", channel: "telegram", text: "from my phone", created_at: ago(5) }),
+          message({ id: "m_4", channel: "telegram", text: "from my phone", created_at: ago(1) }),
         ]),
       ),
   });
   renderPage(<Chat />);
   await screen.findByText("from my phone");
   const list = screen.getByRole("list", { name: "Conversation" });
-  // Your bubbles carry no "You" and no time inside them; the time sits under the group's last bubble.
+  // No visible sender: the marker says who, and screen readers hear it on every row.
+  expect(within(list).queryByText("Orchestrator")).toBeNull();
   expect(within(list).queryByText("You")).toBeNull();
-  expect(within(list).getAllByText("Orchestrator")).toHaveLength(1);
-  // One time per group: [first, second] (under the second), [reply], [phone] = 3 times, not 4.
+  const rows = [...list.querySelectorAll("li.msg")];
+  expect(rows).toHaveLength(4);
+  expect(rows.map((li) => li.querySelector(".sr-only")?.textContent)).toEqual([
+    "You: ",
+    "You: ",
+    "Orchestrator: ",
+    "You: ",
+  ]);
+  // One time per group, on its first row: [first, second], [reply], [phone] = 3 times, not 4.
   const times = list.querySelectorAll("time");
   expect(times).toHaveLength(3);
-  expect(times[0]).toHaveAttribute("datetime", t2);
-  expect(times[0]!.textContent).toBe(clock(t2));
-  expect(times[0]).toHaveClass("msg-when");
+  expect(times[0]).toHaveAttribute("datetime", t1);
+  expect(times[0]!.textContent).toBe(clock(t1));
+  expect(times[0]).toHaveClass("msg-gutter");
   expect(times[0]!.closest(".msg-text")).toBeNull();
   expect(times[0]).toHaveAttribute("title");
-  // Telegram is a quiet tag; `api` and `web` never show.
-  expect(within(list).getByText(/via Telegram/)).toBeInTheDocument();
+  expect(rows.map((li) => li.querySelector(".msg-mark")?.textContent)).toEqual(["›", "", "●", "›"]);
+  // Telegram is a quiet line on its group's first row; `api` and `web` never show.
+  const via = list.querySelectorAll("p.msg-dim");
+  expect(via).toHaveLength(1);
+  expect(via[0]).toHaveTextContent("via Telegram");
+  expect(via[0]!.closest("li")).toBe(rows[3]);
   expect(list.textContent).not.toMatch(/\bapi\b|\bweb\b/);
 });
+// end CLI Chat Task 4
 
 test("the strip counts the questions that need you and takes you to the newest", async () => {
   mockApi({

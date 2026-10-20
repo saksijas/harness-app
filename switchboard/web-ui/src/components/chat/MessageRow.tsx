@@ -3,14 +3,15 @@ import type { Send } from "../../lib/chatSend";
 import { clock, fullStamp } from "../../lib/chatTime";
 import { Markdown } from "../../lib/markdown";
 import { humanSize } from "../../lib/attachments"; // attachments Task 5
-import { CopyIcon, FileIcon, SparkleIcon } from "../icons";
+import { CopyIcon, FileIcon } from "../icons"; // CLI Chat Task 4: no SparkleIcon avatar
 
-/** One message in the thread. Yours is a soft green bubble on the right
- * (plain text); the orchestrator's is full width and renders light, safe
- * Markdown (text only: no raw HTML, https links with rel=noopener
- * noreferrer, see lib/markdown.tsx). The sender label sits at the top of a
- * group and the local time after its last message; a grouped-away label stays
- * for screen readers. */
+/** One message in the thread, in look B (CLI Chat Task 4, spec §3.3): every
+ * row is left-aligned and full width, a time gutter, a marker and the body.
+ * Your lines are plain text on a faint tint; the orchestrator's render light,
+ * safe Markdown (text only: no raw HTML, https links with rel=noopener
+ * noreferrer, see lib/markdown.tsx). A group's first row shows the local time
+ * and the marker (`›` yours, `●` the orchestrator's); grouped rows leave both
+ * empty. No avatar and no visible name: the sender is sr-only on every row. */
 export interface MessageView {
   key: string;
   at: string;
@@ -124,24 +125,23 @@ export function MessageRow({
   ]
     .filter(Boolean)
     .join(" ");
-  const via = message.channel === "telegram" ? " · via Telegram" : "";
+  // CLI Chat Task 4: look B (spec §3.3): a time gutter and a marker on a
+  // group's first row, the body beside them; no avatar, no name label.
+  const telegram = message.channel === "telegram";
   return (
     <li className={classes} data-key={message.key}>
-      {!message.mine && (
-        <span className="avatar-slot">{first && <span className="avatar"><SparkleIcon size={18} /></span>}</span>
-      )}
-      <div className="msg-body">
-      {first && !message.mine ? (
-        <p className="msg-meta who">
-          <span className="who-name">{who}</span>
-          <time className="when-inline" dateTime={message.at} title={fullStamp(message.at)}>
-            {clock(message.at)}
-          </time>
-          {via && <span className="when-inline">{via.replace(" · ", "")}</span>}
-        </p>
+      {first ? (
+        <time className="msg-gutter" dateTime={message.at} title={fullStamp(message.at)}>
+          {clock(message.at)}
+        </time>
       ) : (
-        <span className="sr-only">{who}: </span>
+        <span className="msg-gutter" />
       )}
+      <span className="msg-mark" aria-hidden="true">
+        {first ? (message.mine ? "›" : "●") : ""}
+      </span>
+      <div className="msg-body">
+      <span className="sr-only">{who}: </span>
       {/* attachments Task 5 */}
       {message.attachments && message.attachments.length > 0 && <MessageFiles files={message.attachments} />}
       {(message.text || !message.attachments?.length) && (
@@ -155,12 +155,8 @@ export function MessageRow({
           {folded ? "Show more" : "Show less"}
         </button>
       )}
-      {message.mine && last && (
-        <time className="msg-when" dateTime={message.at} title={fullStamp(message.at)}>
-          {clock(message.at)}
-          {via && ` ${via.replace(" · ", "· ")}`}
-        </time>
-      )}
+      {first && telegram && <p className="msg-dim">via Telegram</p>}
+      {/* end CLI Chat Task 4 */}
       {send && send.status !== "failed" && <p className="msg-state">Sending…</p>}
       {send?.status === "failed" && (
         <div className="msg-state">

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
 // CLI Chat Task 2: delivery 1 of the CLI-style Chat
@@ -28,6 +28,7 @@ type CliWorld = {
   crew: Record<string, Crew>;
   decisions: Record<"plan" | "permission" | "text", string>;
   eta: { done: string[]; live: string };
+  rows: Record<"phone" | "lead" | "prose" | "notice", string>; // CLI Chat Task 4
 };
 
 test("CLI Chat: the test world reaches Chat, and the size tokens compute", async ({ page, request }, info) => {
@@ -326,4 +327,124 @@ test("Crew drawer: a needs-you pick closes it and shows that question in Chat", 
   await expect(drawer).toHaveCount(0);
   await expect(card).toBeInViewport();
   await expect(page).toHaveURL(/\/app\/chat$/);
+});
+
+// CLI Chat Task 4: look-B rows (spec §3.3; docs/superpowers/plans/2026-10-21-
+// cli-chat-delivery-3.md). The rows world (seed_cli_rows) adds a Telegram
+// user line, a reply grouped under the one before it (a long paragraph) and a
+// notice after the CLI turns; the turns' "One more thing." / "Make the button
+// blue." are your two lines in a row.
+//
+// Ways the rows can fail, written first:
+// 11. an avatar, a name label or a right-hand bubble survives;
+// 12. a marker is missing or wrong, or a grouped row repeats the time or the
+//     marker;
+// 13. the gutter or marker is not monospace, or prose is not --fs-chat;
+// 14. a reply's paragraph runs past the measure at 2560px;
+// 15. the sr-only sender prefix is missing on a grouped row;
+// 16. "via Telegram" missing on a Telegram group's first row, or shown on a
+//     web row;
+// 17. the ❯ prompt marker is missing, is read by screen readers, or renames
+//     the textbox.
+
+/** The computed value of `prop` on a hidden probe styled with `css`. */
+async function probe(page: Page, css: string, prop: "fontFamily" | "color"): Promise<string> {
+  return page.evaluate(
+    ([style, key]) => {
+      const el = document.createElement("span");
+      el.style.cssText = `position:absolute;visibility:hidden;${style}`;
+      document.body.append(el);
+      const got = getComputedStyle(el)[key as "fontFamily" | "color"];
+      el.remove();
+      return got;
+    },
+    [css, prop] as const,
+  );
+}
+
+test("Chat rows read like a CLI: time gutter, markers, no avatars", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const world = await seed<CliWorld>(request, "/_test/cli_chat_world");
+  if (who === "desktop") await page.setViewportSize({ width: 2560, height: 1200 });
+  const row = (id: string) => page.locator(`li[data-key="m:${id}"]`);
+  const phone = row(world.rows.phone);
+  const lead = row(world.rows.lead);
+  const prose = row(world.rows.prose);
+  const one = page.locator("li.msg", { hasText: "One more thing." });
+  const blue = page.locator("li.msg", { hasText: "Make the button blue." });
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/chat");
+    const at = `${scheme} ${who}`;
+    await expect(lead).toBeVisible();
+    const mono = await probe(page, "font-family:var(--mono)", "fontFamily");
+
+    // 11. no avatar, no name label; full-width rows, no bubble
+    await expect(page.locator(".messages .avatar, .messages .avatar-slot, .messages .msg-meta")).toHaveCount(0);
+    for (const [name, li] of [["phone", phone], ["lead", lead], ["one more thing", one]] as const) {
+      const edge = await li.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const ol = e.closest("ol.messages")!.getBoundingClientRect();
+        return { left: r.left - ol.left, right: ol.right - r.right };
+      });
+      expect(edge.left, `${at}: ${name} row starts at the left`).toBeLessThanOrEqual(1);
+      expect(edge.right, `${at}: ${name} row reaches the right`).toBeLessThanOrEqual(1);
+    }
+
+    // 12. markers on a group's first row only; the time likewise
+    await expect(phone.locator(".msg-mark")).toHaveText("›");
+    await expect(one.locator(".msg-mark")).toHaveText("›");
+    await expect(blue.locator(".msg-mark")).toHaveText("");
+    await expect(lead.locator(".msg-mark")).toHaveText("●");
+    await expect(prose.locator(".msg-mark")).toHaveText("");
+    for (const li of [phone, lead]) await expect(li.locator("time.msg-gutter[datetime]")).toHaveCount(1);
+    for (const li of [prose, blue]) {
+      await expect(li.locator("time")).toHaveCount(0);
+      await expect(li.locator(".msg-gutter")).toHaveText("");
+    }
+    for (const li of [phone, one, blue, lead, prose]) await expect(li.locator(".msg-mark")).toHaveAttribute("aria-hidden", "true");
+
+    // 13. monospace gutter and marker; prose at --fs-chat
+    expect(await lead.locator(".msg-gutter").evaluate((e) => getComputedStyle(e).fontFamily), `${at}: gutter font`).toBe(mono);
+    expect(await lead.locator(".msg-mark").evaluate((e) => getComputedStyle(e).fontFamily), `${at}: marker font`).toBe(mono);
+    const size = await lead.locator(".msg-text").evaluate((e) => getComputedStyle(e).fontSize);
+    expect(size, `${at}: prose size`).toBe(who === "desktop" ? "15px" : "16px");
+
+    // 14. at 2560px the long paragraph wraps at the measure
+    if (who === "desktop") {
+      const { p, w } = await prose.evaluate((li) => {
+        const text = li.querySelector(".msg-text")!;
+        const ruler = document.createElement("div");
+        ruler.style.cssText = "width:var(--measure);height:0;visibility:hidden";
+        text.append(ruler);
+        const w = ruler.getBoundingClientRect().width;
+        ruler.remove();
+        return { p: li.querySelector(".markdown > p")!.getBoundingClientRect().width, w };
+      });
+      expect(p, `${at}: paragraph no wider than the measure`).toBeLessThanOrEqual(w + 1);
+      expect(p, `${at}: paragraph wraps at the measure`).toBeGreaterThanOrEqual(w - 20);
+    }
+
+    // 15. every row keeps its sr-only sender
+    for (const [li, name] of [[phone, "You:"], [one, "You:"], [blue, "You:"], [lead, "Orchestrator:"], [prose, "Orchestrator:"]] as const) {
+      expect((await li.locator(".sr-only").first().textContent())?.startsWith(name), `${at}: ${name} prefix`).toBe(true);
+    }
+
+    // 16. via Telegram on the Telegram group's first row only, monospace
+    const via = phone.locator("p.msg-dim");
+    await expect(via).toHaveText("via Telegram");
+    expect(await via.evaluate((e) => getComputedStyle(e).fontFamily), `${at}: via font`).toBe(mono);
+    await expect(lead.locator(".msg-dim")).toHaveCount(0);
+
+    // 17. the ❯ prompt marker: hidden from screen readers, monospace; the textbox keeps its name
+    const prompt = page.locator("form.composer .composer-prompt");
+    await expect(prompt).toHaveText("❯");
+    await expect(prompt).toHaveAttribute("aria-hidden", "true");
+    expect(await prompt.evaluate((e) => getComputedStyle(e).fontFamily), `${at}: prompt font`).toBe(mono);
+    await expect(page.getByRole("textbox", { name: "Message to the orchestrator" })).toHaveCount(1);
+
+    await phone.scrollIntoViewIfNeeded();
+    await checkPage(page, `cli chat rows ${at}`);
+    await shoot(page, "cli-chat-rows", scheme, who);
+  }
 });

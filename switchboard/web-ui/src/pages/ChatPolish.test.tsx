@@ -158,7 +158,11 @@ test("the pill scrolls to the oldest pending card; a reply has a copy icon besid
   const reply = screen.getByText("Hello there").closest("li")!;
   await user.click(within(reply).getByRole("button", { name: "Copy" }));
   expect(write).toHaveBeenCalledWith("Hello there");
-  expect(within(reply).getByText("Orchestrator").closest("p")).toHaveTextContent(/Orchestrator\s*\d/);
+  // CLI Chat Task 4: no name row; the time sits in the gutter beside the ● marker
+  expect(within(reply).queryByText("Orchestrator")).toBeNull();
+  expect(reply.querySelector("time.msg-gutter")).toHaveTextContent(/\d/);
+  expect(reply.querySelector(".msg-mark")).toHaveTextContent("●");
+  // end CLI Chat Task 4
   expect(document.querySelector(".hint")).toBeNull();
 });
 

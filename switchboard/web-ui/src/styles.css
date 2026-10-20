@@ -482,70 +482,15 @@ pre.input {
   margin-top: 12px;
 }
 
-/* Your messages: a solid mint bubble on the right; the time sits under it. */
-.messages li.mine {
-  align-self: flex-end;
-  max-width: 85%;
-  padding: 0;
-  border: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.messages li.mine .msg-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  max-width: 100%;
-}
-
-.messages li.mine .msg-text {
-  background: var(--accent-bubble);
-  color: var(--text);
-  padding: 8px 14px;
-  border-radius: var(--r-md) var(--r-md) var(--r-sm) var(--r-md);
-}
-
-.msg-when {
-  margin-top: 2px;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  text-align: right;
-}
-
-/* The orchestrator's replies: plain text beside a round lavender avatar. */
-.messages li.theirs {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  align-self: stretch;
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.avatar-slot {
-  flex: none;
-  width: 36px;
-}
-
-.avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--accent-bubble);
-  color: var(--accent);
-}
+/* CLI Chat Task 4: the mine bubble, the time under it, the avatar and the
+   reply's flex row went with look B (rows in the CLI Chat Task 4 block). */
 
 .msg-body {
   flex: 1;
   min-width: 0;
 }
 
-/* The ghost copy icon sits at the end of the name row, shown on hover or
+/* The ghost copy icon sits at the row's right end, shown on hover or
    focus, always on touch devices. */
 .messages li.theirs {
   position: relative;
@@ -585,12 +530,6 @@ button.ghost:hover {
   background: var(--surface-2);
 }
 
-@media (min-width: 1024px) {
-  .messages li.mine {
-    max-width: min(70%, 42rem);
-  }
-}
-
 .messages li.mine.failed .msg-text {
   background: var(--danger-surface);
   color: var(--text);
@@ -602,42 +541,7 @@ button.ghost:hover {
   outline-offset: 2px;
 }
 
-.msg-meta {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-  margin: 0;
-}
-
-.msg-meta.who {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
-.msg-meta.who .who-name {
-  font-weight: 600;
-}
-
-.msg-meta.who .when-inline {
-  font-size: var(--fs-xs);
-  font-weight: 400;
-  color: var(--text-3);
-}
-
-.messages li.mine .msg-meta.who .when-inline {
-  color: var(--text);
-  opacity: 0.85;
-}
-
-.msg-meta.when {
-  margin-top: 4px;
-  text-align: right;
-}
-
-.theirs .msg-meta.when {
-  text-align: left;
-}
+/* CLI Chat Task 4: the name row (.msg-meta) went with look B */
 
 .mine .msg-text .markdown a {
   color: inherit;
@@ -2250,7 +2154,7 @@ table.accounts .nowrap,
 .file-chip-remove { width: 32px; padding: 0; font-size: var(--fs-md); }
 .file-chip-retry:hover, .file-chip-remove:hover { color: var(--text); background: var(--surface-3); }
 .msg-files { margin-bottom: var(--s1); }
-.msg.mine .msg-files { justify-content: flex-end; }
+/* CLI Chat Task 4: attachments sit left, like every row */
 .msg-thumb {
   display: block; max-width: min(240px, 100%); max-height: 240px; object-fit: contain;
   border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2);
@@ -3267,11 +3171,7 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
 .chat .messages li { margin: 1px 0; }
 .chat .messages li.msg { padding-block: 3px; }
 .chat .messages li.msg.first { margin-top: 6px; }
-.chat .messages li.mine .msg-text { padding: 5px 12px; }
-.chat .messages li.theirs { gap: 8px; }
-.chat .avatar-slot, .chat .avatar { width: 28px; height: 28px; }
-.chat .msg-meta.who { margin-bottom: 0; }
-.chat .msg-meta.when { margin-top: 1px; }
+/* CLI Chat Task 4: the bubble, avatar and name-row sizes went with look B */
 .chat .messages li.day { margin: 6px 0 2px; }
 .chat .messages li.approval-item { margin: 3px 0; }
 /* end Pair Task 26 */
@@ -3411,3 +3311,29 @@ main { overflow-wrap: anywhere; }
   .chat-footer .foot-link { min-height: var(--tap); min-width: var(--tap); justify-content: center; }
 }
 /* end CLI Chat Task 3 */
+
+/* CLI Chat Task 4: look-B rows (spec §3.3): a time gutter, a marker column and
+   the body; every row left-aligned and full width, no avatar, no bubble.
+   --time-col is local to the thread (40px under 1024px), not a token. */
+.chat .messages { --time-col: 52px; }
+@media (max-width: 1023.98px) { .chat .messages { --time-col: 40px; } }
+.chat .messages li.msg { display: grid; grid-template-columns: var(--time-col) var(--glyph-col) minmax(0, 1fr);
+  align-items: baseline; align-self: stretch; max-width: none; gap: 0; margin: var(--line-gap) 0 0; padding: 0;
+  border: 0; border-radius: 0; }
+.chat .messages li.msg.first { margin-top: var(--turn-gap); }
+.chat .msg-gutter { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.chat .msg-mark { font-family: var(--mono); color: var(--text); }
+.chat .messages li.mine .msg-mark { color: var(--accent); }
+.chat .messages li.mine .msg-text { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-2);
+  padding: 0 var(--s2); border-radius: 0; }
+.chat .messages li.mine.failed .msg-mark { color: var(--danger); }
+.chat .messages li.mine.failed .msg-text { border: 0; border-left: 2px solid var(--danger);
+  background: var(--danger-surface); color: var(--text); }
+.chat .msg-text { font-size: var(--fs-chat); line-height: 1.45; }
+.chat .msg-text .markdown :is(h3, h4, h5, h6) { font-size: var(--fs-chat); margin: var(--s2) 0 2px; }
+.chat .msg-text .markdown :is(ul, ol) { padding-left: 18px; margin: 0 0 var(--s1); }
+.chat .msg-text .markdown li + li { margin-top: 2px; }
+.chat .msg-text .markdown pre { font-size: var(--fs-mono); }
+.chat .msg-dim { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .messages li.day button { font-family: var(--mono); }
+/* end CLI Chat Task 4 */

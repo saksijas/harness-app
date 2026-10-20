@@ -81,10 +81,12 @@ test("cards sit in the thread in time order, with other operator questions", asy
   await screen.findByText("Always allowing X"); // Pair Task 26: grants are one row, the command shows when expanded
   await waitFor(() => expect(rows()).toHaveLength(5));
   const order = rows();
-  expect(order[0]).toMatch(/^You.*first/);
+  // CLI Chat Task 4: a message row's text starts with its time gutter and marker
+  expect(order[0]).toMatch(/^[^A-Za-z]*(AM|PM)?›You: first/);
   expect(order[1]).toMatch(/^Needs you/); // P2e Task 6: the oldest open card docks below
   expect(order[2]).toMatch(/^Always allowing X/);
-  expect(order[4]).toMatch(/^Orchestrator.*later/);
+  expect(order[4]).toMatch(/^[^A-Za-z]*(AM|PM)?●?Orchestrator: .*later/);
+  // end CLI Chat Task 4
   expect(screen.queryByText(/rename\?/)).toBeNull();
 });
 
