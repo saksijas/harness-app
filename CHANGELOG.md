@@ -33,6 +33,16 @@ All notable changes to Switchboard are recorded here. The format follows
   a `mockup renderer` line (WARN without a browser). E2E:
   `tests/e2e/test_mockups.py`, `tests/test_mockup_render_chrome.py`,
   `web-ui/e2e/mockups.spec.ts` (`pnpm e2e:mockups`).
+- **The orchestrator controls deliveries.** When you ask it in your own message, it can now:
+  - steer or interrupt a delivery's running Planner or Builder (`send_to_run`, `interrupt_run`; each steer is recorded);
+  - pause and resume a delivery (`pause_delivery`, `resume_delivery`; a pause survives restarts);
+  - cancel a task or run that has a question waiting (`dismiss_question: true` on `close_task` and `stop_run`; the question is cancelled, never answered);
+  - point a new delivery at an existing branch or open PR of the repo (`create_delivery` `target`; fast-forward pushes only, and that PR is updated instead of a new one);
+  - read any task's plan and notes, cancelled ones too (`read_task_notes`; notes are kept under `<state>/notes/` before a worktree goes);
+  - get real step timings and an ETA (`progress`);
+  - amend a delivery after approval (`amend_delivery`, then continue or re-plan).
+
+  Permission, approval, decision and failure questions, and every plan approval, stay yours: a re-plan goes back to your plan gate. No migration. E2E: `tests/e2e/test_orch_control.py`. See [What the orchestrator controls](HOW-IT-WORKS.md#5-questions-gates-and-the-orchestrator).
 - **Attachments in the dashboard chat.** Attach any file with the paperclip, paste an image
   (Cmd/Ctrl+V) or drop files on the composer: up to 10 a message, 20 MB each, refused in the
   browser and by the server. Core stores each file under `worktree_root/_attachments/`

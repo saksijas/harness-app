@@ -107,7 +107,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # yolo mode, a deliberate change: + propose_grant.
     # P2b Task 8, a deliberate change: + deliver_github_issue.
     # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
-    assert len(TOOL_SPECS) == 21  # M4 Task 16: + the three delivery tools
+    # Orchestrator control, a deliberate change: + five control tools.
+    assert len(TOOL_SPECS) == 26  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 

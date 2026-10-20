@@ -421,7 +421,8 @@
                 "status_snapshot",
                 "repo",
                 "commit_subjects_untrusted",
-                "github_untrusted"
+                "github_untrusted",
+                "task_notes_untrusted"
               ]
             },
             "repo": null,
@@ -847,7 +848,8 @@
                 "status_snapshot",
                 "repo",
                 "commit_subjects_untrusted",
-                "github_untrusted"
+                "github_untrusted",
+                "task_notes_untrusted"
               ]
             },
             "repo": null,
@@ -1495,7 +1497,8 @@
                 "status_snapshot",
                 "repo",
                 "commit_subjects_untrusted",
-                "github_untrusted"
+                "github_untrusted",
+                "task_notes_untrusted"
               ]
             },
             "repo": null,

@@ -51,6 +51,7 @@ from switchboard.workflow import (
     gitops,
     questions,
     records,
+    targets,  # Orchestrator control
     transitions,
 )
 from switchboard.workflow.engine import LAUNCH_KEYS, InvariantBroken
@@ -1348,6 +1349,44 @@ class PublishStep:
                     adopted=True,
                     not_approved=not_approved,
                 )
+            # Orchestrator control: a delivery targeting a PR adopts that one
+            # PR (whoever opened it) at the candidate's head; it never opens
+            # another (so no other PR of the branch blocks it), and a pinned
+            # PR that is no longer open stops here.
+            pinned = targets.target_pr(core, wf.id)
+            if pinned is not None:
+                hit = next((p for p in everyone if p.number == pinned), None)
+                if hit is None or hit.state != "OPEN":
+                    state = hit.state.lower() if hit is not None else "not found"
+                    why = (
+                        f"PR #{pinned} is {state} (this delivery continues it); "
+                        "Switchboard opens no other PR for it"
+                    )
+                    self._finish(op_id, "failed", error=why)
+                    await e.fail_step(
+                        view,
+                        step,
+                        error_kind="pr_refused",
+                        detail=why,
+                        actions=["manual", "cancel"],
+                    )
+                    return None
+                if hit.head_sha == cand.head_sha:
+                    return self._pr_receipt(
+                        op_id,
+                        hit,
+                        cand,
+                        draft,
+                        login,
+                        adopted=True,
+                        not_approved=not_approved,
+                    )
+                # open at another SHA: GitHub has not caught up with the push
+                if n == PR_ATTEMPTS:
+                    break
+                await self.sleep(backoff(n))
+                continue
+            # end Orchestrator control
             blocking = [p for p in ours if p.state != "OPEN"]
             blocking += [p for p in everyone if p.author != login]
             if blocking:

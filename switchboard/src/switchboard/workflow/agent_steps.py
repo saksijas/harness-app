@@ -148,7 +148,13 @@ class AgentSteps:
         return self.engine.config.repo(view.task.repo)
 
     def _brief(self, view: WorkflowView) -> str:
-        return view.task.body or view.task.title
+        # Orchestrator control: the amendments after approval, in the brief
+        from switchboard.workflow.control import amendments_md
+
+        extra = amendments_md(self.core, view.workflow.id)
+        brief = view.task.body or view.task.title
+        return f"{brief}\n\n{extra}" if extra else brief
+        # end Orchestrator control
 
     # M4L Task 6: the brief's source labels its fence; a Linear task's
     # prompts get Switchboard's own title (ruling D2: the issue's title is
