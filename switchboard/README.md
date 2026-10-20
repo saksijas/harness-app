@@ -1410,6 +1410,28 @@ Configuration (`config.example/`):
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
+**Changing settings from chat.** The orchestrator can **propose** a `switchboard.yaml`
+change (`propose_config_change`); only your **Apply** writes it. Core applies the change
+in memory and validates the whole result with the daemon's own loader first, so an
+unknown key, an invalid value, an empty change, a no-op, a change that would drop a
+comment, and any key of `accounts.yaml` or `repos.yaml` are refused with the reason the
+orchestrator sees. A proposal reaches you once, through the attention gate: the reason,
+"This changes a security setting" for keys such as `yolo`, `sandbox`, `egress`,
+`connectors.hosts`, `budget`, the caps, the account and worker-user keys,
+`max_concurrent_runs` and the web and login settings, and the whole unified diff, with
+**Apply** and **Dismiss** (Chat and Home on the dashboard, and Telegram). A long diff is
+folded until you open it: Apply appears only then. A diff too long for one Telegram
+message gets Dismiss and a dashboard link there, never Apply. Apply re-reads the file and
+refuses with "the file changed since this was proposed" if its SHA-256 differs from the
+one at proposal time. Otherwise it validates again, copies the old file to
+`switchboard.yaml.bak-<UTC stamp>-proposal-<id>` and writes the new one atomically, with
+comments and key order kept (ruamel.yaml). The `config_proposal.applied` event names the
+keys, who applied it, through what and the backup. Dismiss writes nothing; a second
+Apply, or an Apply after Dismiss, is refused. The daemon reads `switchboard.yaml` only at
+startup (only the repo list is re-read while it runs), so the answer is "Saved. Takes
+effect on the next daemon restart." API: `GET /api/config-proposals`,
+`POST /api/config-proposals/{id}/apply|dismiss` (migration 23, `config_proposals`).
+
 ## Command line
 
 ```bash
@@ -1634,6 +1656,11 @@ calls `propose_grant`. You then get the proposal in plain words ("Allow Bash for
 Planner runs on app without asking?") with **Grant**, **Grant for 1 hour** and **No**.
 Only your tap creates the grant. A new grant also answers the permission questions it
 covers that are already waiting.
+
+**Settings changes work the same way.** Ask the orchestrator to change a setting
+("add Linear and Notion to your connectors") and it calls `propose_config_change` with
+dotted keys (`connectors.claude`) and a one-line reason. It writes nothing; see
+"Changing settings from chat" under Configuration.
 
 Each call a grant answers is a `permission.auto_allowed` event on the run's timeline,
 with the grant id, the tool and a short summary. `switchboard doctor` prints a
