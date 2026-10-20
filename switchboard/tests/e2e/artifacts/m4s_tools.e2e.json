@@ -189,6 +189,7 @@
                 "mcp__switchboard__create_stack_review",
                 "mcp__switchboard__rerun_stack_review",
                 "mcp__switchboard__propose_grant",
+                "mcp__switchboard__change_config",
                 "mcp__switchboard__watch_pr",
                 "mcp__switchboard__pr_watch_status",
                 "mcp__switchboard__deliver_github_issue",
@@ -198,7 +199,8 @@
                 "mcp__switchboard__resume_delivery",
                 "mcp__switchboard__amend_delivery",
                 "mcp__switchboard__read_task_notes",
-                "mcp__switchboard__progress"
+                "mcp__switchboard__progress",
+                "mcp__switchboard__push_branch"
               ],
               "mcp_servers": [
                 "switchboard"

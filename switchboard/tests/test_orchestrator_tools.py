@@ -56,6 +56,8 @@ TOOL_NAMES = [
     "create_stack_review", "rerun_stack_review",
     # yolo mode, a deliberate change: proposes a grant; never grants one.
     "propose_grant",
+    # config changes, a deliberate change: Core changes settings on request.
+    "change_config",
     # P2 Task 5, a deliberate change: Core's PR watch.
     "watch_pr", "pr_watch_status",
     # P2b Task 8, a deliberate change: a GitHub issue as a delivery.
@@ -65,6 +67,9 @@ TOOL_NAMES = [
     # Orchestrator control, a deliberate change: pause, amend, notes, timings.
     "pause_delivery", "resume_delivery", "amend_delivery", "read_task_notes",
     "progress",
+    # Orchestrator push_branch, a deliberate change: Core pushes a task's
+    # committed sb/ branch.
+    "push_branch",
 ]  # fmt: skip
 
 

@@ -55,6 +55,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { CheckPoll } from "../api/queries";
 import { json, mockApi, renderPage } from "../test/utils";
 import { AccountsCard } from "./Settings";
 // repolish Task 21: Settings is six pages; these tests drive the moved cards
@@ -66,7 +67,7 @@ import { General } from "./settings/General";
 import { Permissions } from "./settings/Permissions";
 import { Repositories } from "./settings/Repositories";
 
-function Settings({ checkPollMs }: { checkPollMs?: number } = {}) {
+function Settings({ checkPoll }: { checkPoll?: CheckPoll } = {}) {
   return (
     <>
       <General />
@@ -74,7 +75,7 @@ function Settings({ checkPollMs }: { checkPollMs?: number } = {}) {
       <Repositories />
       <Advanced />
       <Permissions />
-      <AccountsCard checkPollMs={checkPollMs} />
+      <AccountsCard checkPoll={checkPoll} />
     </>
   );
 }
@@ -297,7 +298,9 @@ test("Check now is disabled while running and a server error does not blank the 
 test("a check still running on the server keeps the row checking and refreshes until done", async () => {
   // The test, not the count of GETs, decides when the server's check ends: with
   // a 10 ms poll the third GET could land before the first assertion ran, and
-  // the row was already done (the old flake).
+  // the row was already done (the old flake). The poll is capped at 10 ms too:
+  // with the real backoff the wait grows with the check's age, so on a slow
+  // machine the poll after `done` could land past findByText's timeout.
   let gets = 0;
   let done = false;
   mockApi({
@@ -311,7 +314,7 @@ test("a check still running on the server keeps the row checking and refreshes u
     },
     "GET /api/repos": () => json([]),
   });
-  renderPage(<Settings checkPollMs={10} />, { path: "/settings", route: "/settings" });
+  renderPage(<Settings checkPoll={{ baseMs: 10, capMs: 10 }} />, { path: "/settings", route: "/settings" });
   await screen.findByRole("region", { name: "claude-a" });
   expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeDisabled();
   // still checking: the page keeps asking, and the row stays checking

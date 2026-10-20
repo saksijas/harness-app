@@ -51,7 +51,7 @@ The task page's stage cards say where a stage is in a few words: "not started", 
 
 | Before | After | Where | State |
 |---|---|---|---|
-| `{role} · {account} · {time}` run meta lines | `{roleName(role)} · {relative time}`; account under Details | `pages/Agents.tsx`, `components/CrewRow.tsx`, `pages/RunDetail.tsx`, `pages/TaskDetail.tsx` (run rows: role as link text, run id/runtime/account/branch under Details) | already applied (Tasks 5, 11, 16, 17); TaskDetail applied here. The old `components/Inbox.tsx` groups were replaced by Task 15's `pages/Inbox.tsx` |
+| `{role} · {account} · {time}` run meta lines | `{roleName(role)} · {relative time}`; account under Details | `pages/Agents.tsx`, `components/Crew.tsx`, `pages/RunDetail.tsx`, `pages/TaskDetail.tsx` (run rows: role as link text, run id/runtime/account/branch under Details) | already applied (Tasks 5, 11, 16, 17); TaskDetail applied here. The old `components/Inbox.tsx` groups were replaced by Task 15's `pages/Inbox.tsx` |
 | "Delivered PRs" | "Ready to review" | `pages/Inbox.tsx` section label | already applied (Task 15); the status label (Task 2) |
 | "Failures" | "Stuck" | the unified Inbox has no Failures group; stuck items show the "Stuck" status | not applicable (Task 15 removed the group; status label already applied, Task 2) |
 | "egress" | "Internet access" | `components/EffectiveSetup.tsx` (inside the run's Details) | applied here |

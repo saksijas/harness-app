@@ -733,6 +733,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         "create_delivery", "answer_question", "escalate_question",
         "deliver_linear_issue", "create_stack_review", "rerun_stack_review",
         "propose_grant",  # yolo mode: a proposal; writes no configuration
+        # config changes: Core writes switchboard.yaml only for the operator's
+        # own message, never the deny set; the orchestrator itself writes no file
+        "change_config",
         # P2 Task 5
         "watch_pr", "pr_watch_status",
         # end P2 Task 5
@@ -744,6 +747,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # none writes configuration
         "pause_delivery", "resume_delivery", "amend_delivery",
         "read_task_notes", "progress",
+        # Orchestrator push_branch: a push of committed sb/ work; writes no
+        # configuration (it refuses agent and CI configuration)
+        "push_branch",
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

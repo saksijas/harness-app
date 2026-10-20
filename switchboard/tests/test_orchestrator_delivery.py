@@ -769,6 +769,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
             "scope": {"repo": "app", "roles": ["*"], "kinds": ["*"]},
             "reason": "x",
         },
+        # config changes, a deliberate change: refused too.
+        "change_config": {"changes": {"stall_minutes": 30}, "reason": "x"},
         # Orchestrator repo tools, a deliberate change: refused too.
         "sync_repo": {"repo": "app"},
         "github_read": {"ref": "app#1"},
@@ -780,6 +782,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "read_task_notes": {"task_id": task_id},
         "progress": {},
         # end Orchestrator control
+        # Orchestrator push_branch, a deliberate change: refused too.
+        "push_branch": {"task": task_id},
     }
 
 

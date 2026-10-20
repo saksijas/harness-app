@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const rest = css.slice(css.indexOf("/* end tokens */")).replace(/\/\*[\s\S]*?\*\//g, "");
 
-const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl)\)|inherit|1em|max\(16px, 1em\))$/;
+const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl|chat|mono)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono
 const RADIUS_PART_OK = /^(var\(--r-(sm|md|pill)\)|0|50%|inherit)$/;
 // max queries stop a hair under the min breakpoint, so no width matches both
 const MEDIA_OK = /^\((min-width: (640|1024)px|max-width: (639\.98|1023\.98)px)\)$/;
@@ -66,7 +66,10 @@ describe("styles.css uses the scales", () => {
 // wrong: a token missing or with another value; a copy in a light block (the
 // themes would drift); a second definition; the 1024px --gutter override
 // outside the fence or at another breakpoint; --panel-w gone, which leaves
-// --drawer-w unset.
+// --drawer-w unset. Delivery 2 (docs/superpowers/plans/2026-10-20-cli-chat-
+// delivery-2.md) adds --measure, --fs-chat and --fs-mono and deletes the old
+// page cap token: a page cap that survives through it; the coarse-pointer
+// --fs-chat override missing, outside the fence or with another value.
 describe("CLI Chat size tokens", () => {
   const fence = css.slice(0, css.indexOf("/* end tokens */"));
   const first = fence.slice(fence.indexOf(":root {"), fence.indexOf("@media (prefers-color-scheme: light)"));
@@ -81,6 +84,9 @@ describe("CLI Chat size tokens", () => {
     "--glyph-col": "2ch",
     "--footer-h": "var(--tap)",
     "--drawer-w": "var(--panel-w)",
+    "--measure": "120ch",
+    "--fs-chat": "15px",
+    "--fs-mono": "13px",
   };
   const decl = (name: string) => new RegExp(`${name}:\\s*([^;]+);`, "g");
 
@@ -99,5 +105,25 @@ describe("CLI Chat size tokens", () => {
     const overrides = [...fence.matchAll(/@media \(min-width: 1024px\) \{ :root \{ --gutter: ([^;]+); \} \}/g)];
     expect(overrides.map((m) => m[1])).toEqual(["var(--s5)"]);
     expect([...fence.matchAll(decl("--gutter"))].map((m) => m[1])).toEqual(["var(--s4)", "var(--s5)"]);
+  });
+
+  it("has no page cap token; --fs-chat is the body size on coarse pointers, inside the fence", () => {
+    expect(css).not.toContain(["--page", "max"].join("-")); // spelled apart, so a grep for the old name finds nothing
+    const overrides = [...fence.matchAll(/@media \(pointer: coarse\) \{ :root \{ --fs-chat: ([^;]+); \} \}/g)];
+    expect(overrides.map((m) => m[1])).toEqual(["var(--fs-md)"]);
+    expect([...css.matchAll(decl("--fs-chat"))].map((m) => m[1])).toEqual(["15px", "var(--fs-md)"]);
+  });
+});
+
+// CLI Chat Task 3: the footer is the last thing on Chat's screen, so it pads
+// the bottom safe-area inset and the composer no longer does. Chromium cannot
+// fake env(safe-area-inset-bottom), so this reads the CSS.
+describe("CLI Chat safe area", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  it("the footer pads the bottom inset; the composer no longer does", () => {
+    expect(plain).toMatch(/\.chat-footer\s*\{[^}]*padding-bottom:\s*max\(var\(--s2\), var\(--safe-b\)\)/);
+    const composer = [...plain.matchAll(/([^{}]*\.composer[^{}]*)\{([^}]*)\}/g)];
+    expect(composer.length).toBeGreaterThan(0);
+    expect(composer.filter((m) => m[2]!.includes("safe-area-inset-bottom")).map((m) => m[1]!.trim())).toEqual([]);
   });
 });

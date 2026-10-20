@@ -38,6 +38,10 @@ TOOL_NAMES = (
     # creates it (core/grants.py). It never decides a request itself.
     "propose_grant",
     # end yolo mode
+    # config changes: changes switchboard.yaml when the operator asks (Core
+    # validates, backs up and writes it; core/config_changes.py).
+    "change_config",
+    # end config changes
     # P2 Task 5: PR watching through Core (never a loop of the agent's own).
     "watch_pr",
     "pr_watch_status",
@@ -58,6 +62,9 @@ TOOL_NAMES = (
     "read_task_notes",
     "progress",
     # end Orchestrator control
+    # Orchestrator push_branch: Core pushes a manual task's commits.
+    "push_branch",
+    # end Orchestrator push_branch
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -81,6 +88,9 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # yolo mode: only when the operator asks (a worker's text must not
         # get a grant proposed; the operator's tap is the second wall).
         "propose_grant",
+        # config changes: only the operator's own message may change settings
+        # (a worker's text never gets a change made; Core's DENIED is the floor)
+        "change_config",
         # Orchestrator repo tools: they change the clone's branch or start
         # Core's polling, so only when the operator asks.
         "sync_repo",
@@ -129,6 +139,14 @@ UNGATED_TOOLS: dict[str, str] = {
     # Orchestrator control
     "progress": "read-only: Core's own timestamps and counts; no worker text",
     # end Orchestrator control
+    # Orchestrator push_branch
+    "push_branch": "outside a user-message wake it pushes only a manual task "
+    "the operator started (orchestrator/push_branch.operator_started), only "
+    "to its own sb/<task>, and any scan finding refuses; from any wake a "
+    "fast-forward of committed work only, never main or the default branch, "
+    "never a secret, and agent or CI configuration only after the operator "
+    "answers Core's notice; it starts, steers or stops no run",
+    # end Orchestrator push_branch
 }
 # end M4S Task 2
 
@@ -138,8 +156,9 @@ UNGATED_TOOLS: dict[str, str] = {
 # question's session: its question alone, `status` and the two answering
 # tools, which answer only that question (OrchestratorTools). Every other
 # non-user wake: the tools that can still act there (drafts, the queue's
-# order, a close that stops and deletes nothing, the user's phone); the rest
-# would only be refused.
+# order, a close that stops and deletes nothing, the user's phone, and
+# (Orchestrator push_branch) a push of a task the operator started); the
+# rest would only be refused.
 ROUTINE_WAKE = "routine_question"
 QUESTION_SESSION_TOOLS = ("status", "answer_question", "escalate_question")
 NON_USER_SESSION_TOOLS = (
@@ -150,6 +169,7 @@ NON_USER_SESSION_TOOLS = (
     "reply_to_user",
     "create_delivery",
     "progress",  # Orchestrator control: real numbers in a run_idle wake
+    "push_branch",  # Orchestrator push_branch: operator-started tasks only
 )
 
 

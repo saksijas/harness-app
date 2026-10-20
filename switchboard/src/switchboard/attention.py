@@ -66,6 +66,7 @@ UNREAD_KINDS: frozenset[str] = frozenset(
         "prwatch.update",
         "merge_next.drafted",
         "chat.relay",
+        "config.changed",  # config changes: the quiet notice of a change made
         # Pair Task 18: a delivery waiting on an open config error (F11)
         "config_error.waiting",
         # end Pair Task 18
@@ -74,8 +75,18 @@ UNREAD_KINDS: frozenset[str] = frozenset(
 # Pair Task 11: Core moved a run to another account on a usage limit
 UNREAD_KINDS = UNREAD_KINDS | {"run.account_moved"}
 # end Pair Task 11
+# Orchestrator push_branch: Core pushed a task's commits, or the operator
+# denied a push (quiet Feed items); the agent/CI question waits for them.
+UNREAD_KINDS = UNREAD_KINDS | {
+    "branch.pushed", "branch.push_denied", "branch.push_question_closed",
+}  # fmt: skip
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"gate.push_ci"}
+# end Orchestrator push_branch
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
+# Orchestrator push_branch: a push question closed because its task closed
+# still gets its Feed line
+CLOSE_EXEMPT = CLOSE_EXEMPT | {"branch.push_question_closed"}
 # Pair Task 3: a delivery's task is `done` once its PR is open, and the PR
 # watcher's notices are about that PR (closed, failed checks, comments).
 # Exempt for done tasks only: a cancelled task's watch notices drop.

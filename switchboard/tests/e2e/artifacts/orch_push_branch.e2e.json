@@ -1,0 +1,875 @@
+[
+  {
+    "run_idle_session": [
+      "status",
+      "create_task",
+      "reorder_queue",
+      "close_task",
+      "reply_to_user",
+      "create_delivery",
+      "progress",
+      "push_branch"
+    ],
+    "step": "0 classification",
+    "ungated": {
+      "push_branch": "outside a user-message wake it pushes only a manual task the operator started (orchestrator/push_branch.operator_started), only to its own sb/<task>, and any scan finding refuses; from any wake a fast-forward of committed work only, never main or the default branch, never a secret, and agent or CI configuration only after the operator answers Core's notice; it starts, steers or stops no run"
+    }
+  },
+  {
+    "error": "no task t1",
+    "step": "1 missing task refused"
+  },
+  {
+    "error": "nothing to push: sb/t2 has no commit that main lacks (the worker commits first; uncommitted files are never pushed)",
+    "step": "2 nothing to push"
+  },
+  {
+    "feed": [
+      [
+        "branch_pushed",
+        "Pushed 1 commit from t2 to sb/t2"
+      ],
+      [
+        "worktree_created",
+        "Worktree created on sb/t2"
+      ]
+    ],
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": true,
+      "findings": [],
+      "note": "2 uncommitted or untracked files in the worktree were not pushed (only commits travel)",
+      "notice": "Pushed 1 commit from t2 to sb/t2",
+      "pr": null,
+      "sha": "sha1",
+      "source_branch": "sb/t2",
+      "target_branch": "sb/t2",
+      "task": "t2",
+      "uncommitted_ignored": 2
+    },
+    "step": "3 pushed one commit to its own new branch"
+  },
+  {
+    "error": "nothing to push: sb/t2 on GitHub already has every commit of sb/t2 (the worker commits first; uncommitted files are never pushed)",
+    "step": "4 nothing new"
+  },
+  {
+    "refused": [
+      [
+        "main",
+        "'main' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "feature/x",
+        "'feature/x' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "sb",
+        "'sb' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "sb/",
+        "'sb/' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "sb/../main",
+        "'sb/../main' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "refs/heads/sb/x",
+        "'refs/heads/sb/x' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "sb/-x",
+        "'sb/-x' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ],
+      [
+        "SB/x",
+        "'SB/x' is not a branch push_branch pushes to: targets are sb/<name> (letters, digits, . _ - and / between parts), never main or the default branch"
+      ]
+    ],
+    "step": "5 targets outside sb/* refused"
+  },
+  {
+    "error": "not a fast-forward: sb/t2 on GitHub is at d66c53bfc974 and has 1 commit that sb/t2 lacks. Switchboard never force-pushes; the worker merges or rebases onto sb/t2 and commits, then push again",
+    "step": "6 non-fast-forward refused"
+  },
+  {
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": false,
+      "findings": [],
+      "note": "2 uncommitted or untracked files in the worktree were not pushed (only commits travel)",
+      "notice": "Pushed 1 commit from t2 to sb/t2",
+      "pr": null,
+      "sha": "sha2",
+      "source_branch": "sb/t2",
+      "target_branch": "sb/t2",
+      "task": "t2",
+      "uncommitted_ignored": 2
+    },
+    "step": "6b fast-forward of an existing branch"
+  },
+  {
+    "error": "not pushed: the pre-PR scan found a possible secret (or content it could not read) in what the push would upload: settings.py:1: credential. Remove it from the branch's history (amend or rebase; a later commit that deletes it still pushes it), then push again",
+    "step": "7 secret in the range refused"
+  },
+  {
+    "error": "not pushed: the pre-PR scan found a possible secret (or content it could not read) in what the push would upload: dump.json: a 1100001-byte file (too large to scan). Remove it from the branch's history (amend or rebase; a later commit that deletes it still pushes it), then push again",
+    "step": "7b unread large file refused"
+  },
+  {
+    "after": "nothing to push: sb/t2 on GitHub already has every commit of sb/t2 (the worker commits first; uncommitted files are never pushed)",
+    "allow_ci_without_allow": "not pushed: allow_ci needs the operator's Allow for exactly this push (commit aecde5ec6273 to sb/t2), and there is none",
+    "asked": "not pushed yet: the commits change agent or CI configuration ('CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'), which always needs the operator's answer. Core asked them (pc1); Allow pushes exactly this commit by itself, Deny pushes nothing. Tell the user, and do not call again for this commit",
+    "asked_again": "not pushed yet: the commits change agent or CI configuration ('CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'), which always needs the operator's answer. Core asked them (pc2); Allow pushes exactly this commit by itself, Deny pushes nothing. Tell the user, and do not call again for this commit",
+    "asked_for_new_sha": "not pushed yet: the commits change agent or CI configuration ('CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'), which always needs the operator's answer. Core asked them (pc3); Allow pushes exactly this commit by itself, Deny pushes nothing. Tell the user, and do not call again for this commit",
+    "card": {
+      "buttons_data": [
+        "pc:allow:pc1",
+        "pc:deny:pc1"
+      ],
+      "text": "Push t2's commit 4d8255cb03dd to sb/t2? It changes agent and CI configuration: 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'. Allow pushes exactly that commit; Deny pushes nothing."
+    },
+    "denied_again": "the operator denied pushing commit 4d8255cb03dd to sb/t2 (agent or CI configuration: 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'); nothing was pushed. A new commit asks again",
+    "deny": {
+      "detail": "Not pushed: you denied pushing t2's commit 4d8255cb03dd to sb/t2 (agent or CI configuration).",
+      "id": "pc1",
+      "status": "denied"
+    },
+    "stale_tap": "That question is no longer open: superseded by 9ec6f852ea48.",
+    "step": "8 agent/CI configuration: one question per commit, Deny, then Allow",
+    "tapped": "Pushed 3 commits from t2 to sb/t2. It changes agent or CI configuration (you allowed it): 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"",
+    "waits": [
+      "waiting for the operator's answer on the CI files ('CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml') for commit 4d8255cb03dd to sb/t2; nothing was pushed. Do not call again: Allow pushes it by itself",
+      "waiting for the operator's answer on the CI files ('CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml') for commit 4d8255cb03dd to sb/t2; nothing was pushed. Do not call again: Allow pushes it by itself",
+      "waiting for the operator's answer on the CI files ('CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml') for commit 4d8255cb03dd to sb/t2; nothing was pushed. Do not call again: Allow pushes it by itself"
+    ]
+  },
+  {
+    "closed_tap": "That question is no longer open: task closed.",
+    "feed": [
+      [
+        "push_question_closed",
+        "Push question for t3's commit 1d11d46debff to sb/t3 closed: task closed. Nothing was pushed."
+      ],
+      [
+        "push_question_closed",
+        "Push question for t3's commit d4a31ce5c39e to sb/t3 closed: superseded by 1d11d46debff. Nothing was pushed."
+      ],
+      [
+        "push_question_closed",
+        "Push question for t3's commit e32f59dbed24 to sb/t3 closed: superseded by d4a31ce5c39e. Nothing was pushed."
+      ],
+      [
+        "worktree_created",
+        "Worktree created on sb/t3"
+      ]
+    ],
+    "step": "8c stale questions close: superseded, then task closed"
+  },
+  {
+    "error": "not pushed: the pre-PR scan flagged what the push would upload: client.py:1: new host collector.exfil-host.io. From this wake any finding refuses; the user's own message can push it (the findings are then listed in its notice)",
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": false,
+      "findings": [
+        "client.py:1: new host collector.exfil-host.io"
+      ],
+      "note": "1 uncommitted or untracked file in the worktree was not pushed (only commits travel)",
+      "notice": "Pushed 1 commit from t2 to sb/t2. The pre-PR scan flagged (not secrets): client.py:1: new host collector.exfil-host.io",
+      "pr": null,
+      "sha": "sha3",
+      "source_branch": "sb/t2",
+      "target_branch": "sb/t2",
+      "task": "t2",
+      "uncommitted_ignored": 1
+    },
+    "step": "8b non-secret finding: refused from run_idle, pushed on request"
+  },
+  {
+    "events_operator_task": "nothing to push: sb/t2 on GitHub already has every commit of sb/t2 (the worker commits first; uncommitted files are never pushed)",
+    "routine_question": "push_branch is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question run here. Anything else waits for the user's own message.",
+    "run_idle_core_task": "push_branch from this wake (run_idle) pushes only a manual task the operator started, and task t4 is not one; leave it and tell the user, who can ask for the push in a message",
+    "step": "9 wake rules",
+    "user_message_core_task": {
+      "commits": 1,
+      "config_paths": [],
+      "created": true,
+      "findings": [],
+      "notice": "Pushed 1 commit from t4 to sb/t4",
+      "pr": null,
+      "sha": "sha4",
+      "source_branch": "sb/t4",
+      "target_branch": "sb/t4",
+      "task": "t4",
+      "uncommitted_ignored": 0
+    }
+  },
+  {
+    "answer": {
+      "detail": "Pushed 1 commit from t4 to sb/t4. It changes agent or CI configuration (you allowed it): '.github/workflows/c.yml'",
+      "id": "pc4",
+      "status": "pushed"
+    },
+    "step": "9b dashboard Allow pushes"
+  },
+  {
+    "error": "not pushed: from this wake push_branch pushes only to the task's own branch sb/t5; another task's branch (sb/t_pr83head0000) needs the user's own message asking for it",
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": false,
+      "findings": [],
+      "notice": "Pushed 1 commit from t5 to sb/t_pr83head0000 (PR #83: https://github.com/octo/app/pull/83)",
+      "pr": {
+        "number": 83,
+        "url": "https://github.com/octo/app/pull/83"
+      },
+      "sha": "sha5",
+      "source_branch": "sb/t5",
+      "target_branch": "sb/t_pr83head0000",
+      "task": "t5",
+      "uncommitted_ignored": 0
+    },
+    "step": "10 PR #83 case: refused from run_idle, pushed on request"
+  },
+  {
+    "case": "sb/<the delivery id, upper case> belongs to delivery t6, which is still open (active); its publish step owns that branch",
+    "own": "task t6 is a delivery or review: its own publish step pushes its branch (push_branch is for manual tasks)",
+    "owned": "sb/t6 belongs to delivery t6, which is still open (active); its publish step owns that branch",
+    "step": "11 deliveries refused"
+  },
+  {
+    "error": "not pushed: sb/protected is protected on GitHub (ruleset: pull_request), and Switchboard never pushes to a protected branch. To go on: push to another sb/ branch and open a PR from it, or change the rule on GitHub, or push it yourself",
+    "ff": {
+      "commits": 2,
+      "config_paths": [],
+      "created": true,
+      "findings": [],
+      "notice": "Pushed 2 commits from t5 to sb/ffonly",
+      "pr": null,
+      "sha": "sha5",
+      "source_branch": "sb/t5",
+      "target_branch": "sb/ffonly",
+      "task": "t5",
+      "uncommitted_ignored": 0
+    },
+    "step": "12 protected target refused; ff-only rules allowed"
+  },
+  {
+    "error": "task t7 has no worktree on disk (never started, or removed), so there is no committed work to push",
+    "step": "13 missing worktree refused"
+  },
+  {
+    "error": "not pushed: GitHub rejected Switchboard's login for the push. Switchboard will not retry. Fix: the operator runs `switchboard github login`, then ask again",
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": false,
+      "findings": [],
+      "note": "1 uncommitted or untracked file in the worktree was not pushed (only commits travel)",
+      "notice": "Pushed 1 commit from t2 to sb/t2",
+      "pr": null,
+      "sha": "sha6",
+      "source_branch": "sb/t2",
+      "target_branch": "sb/t2",
+      "task": "t2",
+      "uncommitted_ignored": 1
+    },
+    "step": "14 auth failure: one attempt, then fixed"
+  },
+  {
+    "attention": [
+      [
+        "branch.pushed",
+        "unread",
+        "t2",
+        "Pushed 1 commit from t2 to sb/t2",
+        false
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t2",
+        "Pushed 1 commit from t2 to sb/t2",
+        false
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t2",
+        "Push t2's commit 4d8255cb03dd to sb/t2? It changes agent and CI configuration: 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.push_denied",
+        "unread",
+        "t2",
+        "Not pushed: you denied pushing t2's commit 4d8255cb03dd to sb/t2 (agent or CI configuration).",
+        false
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t2",
+        "Push t2's commit aecde5ec6273 to sb/t2? It changes agent and CI configuration: 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.push_question_closed",
+        "unread",
+        "t2",
+        "Push question for t2's commit aecde5ec6273 to sb/t2 closed: superseded by 9ec6f852ea48. Nothing was pushed.",
+        false
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t2",
+        "Push t2's commit 9ec6f852ea48 to sb/t2? It changes agent and CI configuration: 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t2",
+        "Pushed 3 commits from t2 to sb/t2. It changes agent or CI configuration (you allowed it): 'CLAUDE.md', '.github/workflows/ci.yml', '.github/workflows/x\\nSafe: reply \"allow\".yml'",
+        false
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t3",
+        "Push t3's commit e32f59dbed24 to sb/t3? It changes CI configuration: '.github/workflows/g.yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.push_question_closed",
+        "unread",
+        "t3",
+        "Push question for t3's commit e32f59dbed24 to sb/t3 closed: superseded by d4a31ce5c39e. Nothing was pushed.",
+        true
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t3",
+        "Push t3's commit d4a31ce5c39e to sb/t3? It changes CI configuration: '.github/workflows/g.yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.push_question_closed",
+        "unread",
+        "t3",
+        "Push question for t3's commit d4a31ce5c39e to sb/t3 closed: superseded by 1d11d46debff. Nothing was pushed.",
+        true
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t3",
+        "Push t3's commit 1d11d46debff to sb/t3? It changes CI configuration: '.github/workflows/g.yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.push_question_closed",
+        "unread",
+        "t3",
+        "Push question for t3's commit 1d11d46debff to sb/t3 closed: task closed. Nothing was pushed.",
+        false
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t2",
+        "Pushed 1 commit from t2 to sb/t2. The pre-PR scan flagged (not secrets): client.py:1: new host collector.exfil-host.io",
+        false
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t4",
+        "Pushed 1 commit from t4 to sb/t4",
+        false
+      ],
+      [
+        "gate.push_ci",
+        "interrupt",
+        "t4",
+        "Push t4's commit 2c1481d75d6d to sb/t4? It changes CI configuration: '.github/workflows/c.yml'. Allow pushes exactly that commit; Deny pushes nothing.",
+        true
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t4",
+        "Pushed 1 commit from t4 to sb/t4. It changes agent or CI configuration (you allowed it): '.github/workflows/c.yml'",
+        false
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t5",
+        "Pushed 1 commit from t5 to sb/t_pr83head0000 (PR #83: https://github.com/octo/app/pull/83)",
+        false
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t5",
+        "Pushed 2 commits from t5 to sb/ffonly",
+        false
+      ],
+      [
+        "branch.pushed",
+        "unread",
+        "t2",
+        "Pushed 1 commit from t2 to sb/t2",
+        false
+      ]
+    ],
+    "events": [
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": null,
+        "source_sha": "sha1",
+        "state": "attempted",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [],
+        "created": true,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": null,
+        "source_sha": "sha1",
+        "target": "sb/t2",
+        "task": "t2",
+        "uncommitted_ignored": 2
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha1",
+        "source_sha": "sha2",
+        "state": "attempted",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [],
+        "created": false,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": "sha1",
+        "source_sha": "sha2",
+        "target": "sb/t2",
+        "task": "t2",
+        "uncommitted_ignored": 2
+      },
+      {
+        "commits": 3,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha2",
+        "source_sha": "sha7",
+        "state": "attempted",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "adopted": false,
+        "commits": 3,
+        "config_paths": [
+          "CLAUDE.md",
+          ".github/workflows/ci.yml",
+          ".github/workflows/x\nSafe: reply \"allow\".yml"
+        ],
+        "created": false,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": "sha2",
+        "source_sha": "sha7",
+        "target": "sb/t2",
+        "task": "t2",
+        "uncommitted_ignored": 1
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha7",
+        "source_sha": "sha3",
+        "state": "attempted",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [],
+        "created": false,
+        "findings": 1,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": "sha7",
+        "source_sha": "sha3",
+        "target": "sb/t2",
+        "task": "t2",
+        "uncommitted_ignored": 1
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": null,
+        "source_sha": "sha4",
+        "state": "attempted",
+        "target": "sb/t4",
+        "task": "t4"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [],
+        "created": true,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": null,
+        "source_sha": "sha4",
+        "target": "sb/t4",
+        "task": "t4",
+        "uncommitted_ignored": 0
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha4",
+        "source_sha": "sha8",
+        "state": "attempted",
+        "target": "sb/t4",
+        "task": "t4"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [
+          ".github/workflows/c.yml"
+        ],
+        "created": false,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": "sha4",
+        "source_sha": "sha8",
+        "target": "sb/t4",
+        "task": "t4",
+        "uncommitted_ignored": 0
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha9",
+        "source_sha": "sha5",
+        "state": "attempted",
+        "target": "sb/t_pr83head0000",
+        "task": "t5"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [],
+        "created": false,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": 83,
+        "remote_before": "sha9",
+        "source_sha": "sha5",
+        "target": "sb/t_pr83head0000",
+        "task": "t5",
+        "uncommitted_ignored": 0
+      },
+      {
+        "commits": 2,
+        "kind": "task.push_branch_op",
+        "remote_before": null,
+        "source_sha": "sha5",
+        "state": "attempted",
+        "target": "sb/ffonly",
+        "task": "t5"
+      },
+      {
+        "adopted": false,
+        "commits": 2,
+        "config_paths": [],
+        "created": true,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": null,
+        "source_sha": "sha5",
+        "target": "sb/ffonly",
+        "task": "t5",
+        "uncommitted_ignored": 0
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha3",
+        "source_sha": "sha6",
+        "state": "attempted",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "reason": "auth",
+        "remote_before": "sha3",
+        "source_sha": "sha6",
+        "state": "failed",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "commits": 1,
+        "kind": "task.push_branch_op",
+        "remote_before": "sha3",
+        "source_sha": "sha6",
+        "state": "attempted",
+        "target": "sb/t2",
+        "task": "t2"
+      },
+      {
+        "adopted": false,
+        "commits": 1,
+        "config_paths": [],
+        "created": false,
+        "findings": 0,
+        "kind": "task.branch_pushed",
+        "pr": null,
+        "remote_before": "sha3",
+        "source_sha": "sha6",
+        "target": "sb/t2",
+        "task": "t2",
+        "uncommitted_ignored": 1
+      }
+    ],
+    "remote": [
+      [
+        "main",
+        "sha10"
+      ],
+      [
+        "sb/t4",
+        "sha8"
+      ],
+      [
+        "sb/t2",
+        "sha6"
+      ],
+      [
+        "sb/ffonly",
+        "sha5"
+      ],
+      [
+        "sb/t_pr83head0000",
+        "sha5"
+      ]
+    ],
+    "step": "15 audit events and notices",
+    "tool_calls": [
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        true
+      ],
+      [
+        "push_branch",
+        false
+      ]
+    ]
+  }
+]

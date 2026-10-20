@@ -185,6 +185,7 @@
         "orchestrator_tools": [
           "amend_delivery",
           "answer_question",
+          "change_config",
           "close_task",
           "create_delivery",
           "create_stack_review",
@@ -198,6 +199,7 @@
           "pr_watch_status",
           "progress",
           "propose_grant",
+          "push_branch",
           "read_task_notes",
           "reorder_queue",
           "reply_to_user",
