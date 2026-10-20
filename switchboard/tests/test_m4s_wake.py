@@ -213,7 +213,9 @@ def test_every_orchestrator_tool_is_classified() -> None:
     control = {"pause_delivery", "resume_delivery", "amend_delivery"}
     assert control | {"read_task_notes"} <= user
     assert "progress" in ungated and "progress" not in user
-    assert policy.TOOL_NAMES[-5:] == (
+    # Orchestrator push_branch, a deliberate change: push_branch is last.
+    assert policy.TOOL_NAMES[-1] == "push_branch"
+    assert policy.TOOL_NAMES[-6:-1] == (
         "pause_delivery",
         "resume_delivery",
         "amend_delivery",
