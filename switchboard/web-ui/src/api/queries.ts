@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
 import type { Account, AddRepoStatus, Capacity, GithubRepos, GitHubIssuesStatus, LinearStatus, NewRepo } from "./types"; // P2b Task 10
@@ -7,6 +7,9 @@ import type { NewStackReview, StackReview } from "./types"; // M4b Task 16
 /** Query keys; LiveEvents invalidates them as events arrive. */
 export const keys = {
   me: ["me"] as const,
+  // Pair Task 23
+  worktrees: ["worktrees"] as const,
+  // end Pair Task 23
   overview: ["overview"] as const,
   inbox: ["inbox"] as const,
   run: (id: string) => ["run", id] as const,
@@ -34,6 +37,24 @@ export const keys = {
   approvals: ["approvals"] as const, // chat approvals
   home: ["home"] as const, // P2e Task 5
   taskList: ["task-list"] as const, // P2e Task 5
+  // Pair Task 16: under the task prefix, so run events refresh it too
+  card: (id: string) => ["task", id, "card"] as const,
+  // end Pair Task 16
+  // Pair Task 17: Home's board, with or without Idle; `boards` is the prefix
+  board: (idle: boolean) => ["board", idle] as const,
+  boards: ["board"] as const,
+  // end Pair Task 17
+  // Pair Task 24
+  decisions: ["decisions"] as const,
+  integrations: ["integrations"] as const,
+  // end Pair Task 24
+  // Pair Task 22: the Issues page, one list per tab
+  issues: (tab: string) => ["issues", tab] as const,
+  // end Pair Task 22
+  // Pair Task 21: the Feed and its unread count (the nav badge)
+  feed: ["feed"] as const,
+  feedUnread: ["feed", "unread"] as const,
+  // end Pair Task 21
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -716,6 +737,7 @@ export function useInboxAction(): {
       void client.invalidateQueries({ queryKey: keys.inbox });
       void client.invalidateQueries({ queryKey: keys.overview });
       void client.invalidateQueries({ queryKey: keys.home }); // P2e Task 5
+      void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     });
   const path = (key: string) => ({ params: { path: { key } } });
   return {
@@ -768,6 +790,7 @@ export const usePrWatchAction = () => {
       void client.invalidateQueries({ queryKey: keys.tasks });
       // P2e Task 8 fix round 1: Home's Ready and the Tasks list show the watch too
       void client.invalidateQueries({ queryKey: keys.home });
+      void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
       void client.invalidateQueries({ queryKey: keys.taskList });
     },
   });
@@ -805,6 +828,7 @@ export function useTaskShelf(): {
     call.finally(() => {
       void client.invalidateQueries({ queryKey: keys.taskList });
       void client.invalidateQueries({ queryKey: keys.home });
+      void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     });
   const path = (taskId: string) => ({ params: { path: { task_id: taskId } } });
   return {
@@ -841,7 +865,7 @@ export function useProposalAction(): {
   const client = useQueryClient();
   const settle = <T,>(call: Promise<T>): Promise<T> =>
     call.finally(() => {
-      for (const queryKey of [keys.inbox, keys.overview, keys.home, keys.taskList, keys.tasks])
+      for (const queryKey of [keys.inbox, keys.overview, keys.home, keys.taskList, keys.boards, keys.tasks]) // Pair Task 17
         void client.invalidateQueries({ queryKey });
     });
   const path = (helper_id: string) => ({ params: { path: { helper_id } } });
@@ -898,3 +922,138 @@ export const useStartIdea = () => {
 export const dismissIdea = (id: string) =>
   unwrap(api.POST("/api/improve/findings/{finding_id}/dismiss", { params: { path: { finding_id: id } } }));
 // end P5a Task 8
+
+// Pair Task 16: the shared task card, and the operator looking at the task
+export const useTaskCard = (taskId: string) =>
+  useQuery({
+    queryKey: keys.card(taskId),
+    queryFn: () => unwrap(api.GET("/api/tasks/{task_id}/card", { params: { path: { task_id: taskId } } })),
+    enabled: taskId !== "",
+  });
+
+/** POST /api/tasks/{id}/ack once per task opened: its unread dot ends, and
+ * every list that shows the dot is read again. */
+export function useAckOnOpen(taskId: string): void {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!taskId) return;
+    let live = true;
+    void unwrap(api.POST("/api/tasks/{task_id}/ack", { params: { path: { task_id: taskId } } })).then(
+      () => {
+        if (!live) return;
+        // Pair Task 17: keys.boards (the board's unread dot)
+        for (const key of [keys.card(taskId), keys.home, keys.taskList, keys.boards])
+          void client.invalidateQueries({ queryKey: key });
+      },
+      () => undefined, // an ack that fails leaves the dot; the page still works
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, taskId]);
+}
+// end Pair Task 16
+
+// Pair Task 17: Home as a board (GET /api/board). The data stays on screen
+// while a refetch runs or fails (it refreshes on every run event).
+export const useBoard = (idle: boolean) =>
+  useQuery({
+    queryKey: keys.board(idle),
+    queryFn: () => unwrap(api.GET("/api/board", { params: { query: { idle } } })),
+    placeholderData: keepPreviousData,
+  });
+// end Pair Task 17
+
+// Pair Task 24: Chat's Decisions tab and Settings -> Integrations
+/** GET /api/decisions, newest first; `fetchNextPage` loads the older rows. */
+export const useDecisions = () =>
+  useInfiniteQuery({
+    queryKey: keys.decisions,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/decisions", { params: { query: pageParam ? { before: pageParam, limit: 50 } : { limit: 50 } } }),
+      ),
+    getNextPageParam: (last) => last.next_before ?? undefined,
+  });
+
+export const useIntegrations = () =>
+  useQuery({
+    queryKey: keys.integrations,
+    queryFn: () => unwrap(api.GET("/api/integrations")),
+    staleTime: 30_000,
+  });
+// end Pair Task 24
+// Pair Task 22: the Issues page (GitHub issues and PRs, Linear issues)
+export type IssueTab = "all" | "me" | "prs" | "issues";
+
+export const useIssues = (tab: IssueTab) =>
+  useQuery({
+    queryKey: keys.issues(tab),
+    queryFn: () => unwrap(api.GET("/api/issues", { params: { query: { tab } } })),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000, // the server caches the sources for 60 s
+  });
+
+/** Start work: the operator's own chat message to the orchestrator. */
+export const useStartWork = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ref: string) => unwrap(api.POST("/api/issues/start", { body: { ref } })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["issues"] });
+      void client.invalidateQueries({ queryKey: keys.conversation });
+    },
+  });
+};
+// end Pair Task 22
+// Pair Task 23: the Worktrees page. The rows are read fresh; the server caches
+// disk use and the dirty flag for a minute.
+export const useWorktrees = () =>
+  useQuery({ queryKey: keys.worktrees, queryFn: () => unwrap(api.GET("/api/worktrees")) });
+
+/** Close the task as cancelled and remove its worktree (or sweep a leftover). */
+export const useCleanWorktree = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      unwrap(api.POST("/api/worktrees/cleanup", { body: { task_id: taskId } })),
+    onSettled: () => {
+      for (const key of [keys.worktrees, keys.taskList, keys.home, keys.boards]) // Pair Task 17
+        void client.invalidateQueries({ queryKey: key });
+    },
+  });
+};
+// end Pair Task 23
+
+// Pair Task 21: the Feed, one stream threaded by task. The first page holds
+// the pinned (running) threads; "Older" pages follow `next_before`.
+export const useFeed = () =>
+  useInfiniteQuery({
+    queryKey: [...keys.feed, "pages"] as const,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      unwrap(api.GET("/api/feed", { params: { query: pageParam ? { before: pageParam, limit: 30 } : { limit: 30 } } })),
+    getNextPageParam: (last) => last.next_before ?? undefined,
+    // a wait shows after a minute with no event of its own: read again
+    refetchInterval: 30_000,
+  });
+
+/** The nav badge: threads whose task is unread. */
+export const useFeedUnread = () =>
+  useQuery({ queryKey: keys.feedUnread, queryFn: () => unwrap(api.GET("/api/feed/unread")) });
+
+/** Opening a thread: the attention gate's acknowledgement (POST
+ * /api/tasks/{id}/ack); every view of the unread mark is read again. */
+export const useAckThread = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      unwrap(api.POST("/api/tasks/{task_id}/ack", { params: { path: { task_id: taskId } } })),
+    onSettled: (_data, _error, taskId) => {
+      for (const key of [keys.feed, ["board"], keys.card(taskId), keys.home, keys.taskList])
+        void client.invalidateQueries({ queryKey: key });
+    },
+  });
+};
+// end Pair Task 21

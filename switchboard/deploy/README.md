@@ -3059,7 +3059,7 @@ where it is.
 ### Upgrading to v1.1
 
 v1.1 is every PR merged after v1.0.0, #30 to #62 (see the CHANGELOG). The database moves
-from schema 10 to 19 through migrations 11 to 19, all additive: the `permission_grants`
+from schema 10 to 20 through migrations 11 to 20, all additive: the `permission_grants`
 table (11, yolo mode), `messages.kind` (12), the backlog, a workflow index and port leases
 (13 to 15, Phase 1), the PR watcher's tables (16), GitHub issues (17), helper requests (18)
 and the learning loop's findings and spend (19). Unverified until run here, like the live
@@ -3097,14 +3097,14 @@ doctor`.
    sudo -u switchboard switchboard backup --config /etc/switchboard --out /var/backups/switchboard
    ```
 
-   The manifest says `schema_version: 10`. The daemon migrates to schema 19 at its first
+   The manifest says `schema_version: 10`. The daemon migrates to schema 20 at its first
    start, and a v1.0.0 build refuses that database, so a rollback needs this backup.
 4. As root, from `/opt/switchboard/app/switchboard`, install the two changed files the way
    step 4 does: `sb-netns-exec` (`install -m 0755 -o root -g root -t
    /usr/local/libexec/switchboard deploy/sb-netns-exec`) and the sudoers file (`visudo -cf
    deploy/sudoers` first, then `install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard`
    and `visudo -cf /etc/sudoers.d/switchboard`).
-5. `systemctl restart switchboard`. The database migrates itself (migrations 11 to 19).
+5. `systemctl restart switchboard`. The database migrates itself (migrations 11 to 20).
    Existing tasks, runs and workflows are untouched; there are no grants, watches or issues
    yet.
 6. `switchboard doctor`. New lines: `orchestrator account` ("using <alias>", a WARN while it
@@ -3122,7 +3122,7 @@ and Core's publication are unchanged. Read [Yolo mode](../README.md#yolo-mode) a
 security review yet.
 
 **Rollback needs the step-3 backup.** An older build refuses the migrated database
-(`SchemaTooNew`: "database is at schema version 19; this build knows up to 10. Upgrade
+(`SchemaTooNew`: "database is at schema version 20; this build knows up to 10. Upgrade
 Switchboard."). The new tables mean nothing to v1.0.0, but it refuses the file anyway, so the
 backup is the only way back. Restore it the way the M5 rollback does (["Upgrading to
 M5"](#upgrading-to-m5)): stop the daemon, move the schema-19 database and its `-wal` and

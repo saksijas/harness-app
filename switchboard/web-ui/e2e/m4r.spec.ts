@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Locator, type Page, chromium, expect, test } from "@playwright/test";
 import { details } from "./taskPage"; // P2e Task 4
+import { primary } from "./board"; // gate: Home is a board
 
 // M4R Task 13, scenario 10 (M4R spec §15): the operator on a phone (390 px)
 // meets a build that stalled twice, against the real daemon, delivery
@@ -156,16 +157,17 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
+  // gate: the stalled task is the one card under Needs you (Pair Task 17)
   const failures = page.getByRole("region", { name: "Needs you" });
-  const stuckRows = failures.locator('li[data-key^="stuck:"]');
+  const stuckRows = failures.locator("li[data-task] > article.task-card");
   await expect(stuckRows).toHaveCount(1);
-  await expect(stuckRows.getByRole("heading", { name: "Delivery stalled" })).toBeVisible(); // fix round 1: named again
-  const stallLink = stuckRows.getByRole("button", { name: "Answer" }); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
+  const stallLink = primary(stuckRows);
+  await expect(stallLink).toHaveText("Answer");
   await checkPage(page, "inbox with the stall question", pages);
   steps.push({
     step: "1 two stalls: the inbox lists one question",
     world,
-    failures: await stuckRows.locator(".action-title").allInnerTexts(), // P2e Task 5 fix round 1
+    failures: await stuckRows.locator(".card-title, .card-step, .card-preview").allInnerTexts(), // gate: the card's lines
   });
   // end repolish Task 15
 
@@ -226,8 +228,10 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   // repolish Task 15: the cap question is the one stuck row in Needs you
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
   await expect(stuckRows).toHaveCount(1);
-  await expect(stuckRows.getByRole("heading", { name: "Over its budget" })).toBeVisible(); // fix round 1: named again
-  const capLink = stuckRows.getByRole("button", { name: "Answer" }); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
+  // gate: the card's preview says why (the task reached its token cap)
+  await expect(stuckRows.locator(".card-preview")).toContainText("reached its token cap");
+  const capLink = primary(stuckRows);
+  await expect(capLink).toHaveText("Answer");
   // end repolish Task 15
   await capLink.click();
   const capCard = page.getByRole("article", { name: "Budget cap reached question" });

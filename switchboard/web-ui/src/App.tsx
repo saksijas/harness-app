@@ -5,11 +5,12 @@ import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage } from "./pages/Questions";
 import { Home } from "./pages/Home"; // P2e Task 5
 import { Tasks } from "./pages/Tasks"; // P2e Task 5
+import { Issues } from "./pages/Issues"; // Pair Task 22
 import { RunDetail } from "./pages/RunDetail";
 // repolish Task 21
 import { Advanced } from "./pages/settings/Advanced";
 import { AgentsSettings } from "./pages/settings/AgentsSettings";
-import { Connections } from "./pages/settings/Connections";
+import { Integrations } from "./pages/settings/Integrations"; // Pair Task 24: replaces Connections
 import { General } from "./pages/settings/General";
 import { Improve } from "./pages/Improve"; // P5a Task 8
 import { AccountsSettings } from "./pages/settings/AccountsSettings"; // P2e Task 9
@@ -20,6 +21,8 @@ import { SettingsLayout } from "./pages/settings/SettingsLayout";
 import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
 import { ReportPage } from "./pages/ReportPage"; // P1 Task 10
 import { TaskDetail } from "./pages/TaskDetail";
+import { Worktrees } from "./pages/Worktrees"; // Pair Task 23
+import { Feed } from "./pages/Feed"; // Pair Task 21
 
 // repolish Task 4
 function Redirect({ to }: { to: string }) {
@@ -43,6 +46,9 @@ export function App() {
         <Route path="/" element={<Home />} />
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/issues" element={<Issues />} /> {/* Pair Task 22 */}
+        <Route path="/worktrees" element={<Worktrees />} /> {/* Pair Task 23 */}
+        <Route path="/feed" element={<Feed />} /> {/* Pair Task 21 */}
         <Route path="/inbox" element={<Redirect to="/" />} />
         <Route path="/agents" element={<ToTasksMoving />} />
         <Route path="/questions" element={<Redirect to="/" />} />
@@ -61,7 +67,10 @@ export function App() {
           <Route index element={<SettingsHome />} />
           <Route path="general" element={<General />} />
           <Route path="access" element={<Redirect to="/settings/general" />} />
-          <Route path="connections" element={<Connections />} />
+          {/* Pair Task 24 */}
+          <Route path="integrations" element={<Integrations />} />
+          <Route path="connections" element={<Redirect to="/settings/integrations" />} />
+          {/* end Pair Task 24 */}
           <Route path="repositories" element={<Repositories />} />
           <Route path="permissions" element={<Redirect to="/settings/repositories" />} />
           <Route path="agents" element={<AgentsSettings />} />

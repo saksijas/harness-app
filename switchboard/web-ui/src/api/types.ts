@@ -153,3 +153,28 @@ export type Idea = Schemas["FindingOut"];
 export type LivePlan = Schemas["LivePlanOut"];
 export type DocsPr = Schemas["DocsPrOut"];
 // end Plan docs PR
+
+// Pair Task 16: the shared task card (sb/web/cards.py)
+export type Card = Schemas["TaskCardOut"];
+export type CardAction = Schemas["CardActionOut"];
+export type CardStep = Schemas["CardStepOut"];
+export type CardChild = Schemas["CardChildOut"];
+// end Pair Task 16
+
+// Pair Task 17: Home as a board (sb/web/board_api.py)
+export type Board = Schemas["BoardOut"];
+export type BoardColumn = keyof Board["columns"];
+// end Pair Task 17
+
+// Pair Task 24
+export type DecisionRow = Schemas["DecisionRowOut"];
+export type Integrations = Schemas["IntegrationsOut"];
+// end Pair Task 24
+// Pair Task 23
+export type WorktreeRow = Schemas["WorktreeRowOut"];
+// end Pair Task 23
+// Pair Task 21
+export type Feed = Schemas["FeedOut"];
+export type FeedThread = Schemas["FeedThreadOut"];
+export type FeedEntry = Schemas["FeedEntryOut"];
+// end Pair Task 21

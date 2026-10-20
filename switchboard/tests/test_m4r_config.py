@@ -108,9 +108,10 @@ def test_heartbeat_defaults_are_spec_8():  # (1)
         "tool_idle_minutes": 15,
         "tool_max_minutes": 90,
         "session_gone_seconds": 120,
+        "session_start_seconds": 300,  # Pair Task 11 (Task 18's field)
         "git_probe_seconds": 60,
         "auto_restart": True,
-        "notify_first_stall": True,
+        "notify_first_stall": False,  # Pair Task 4 (noise fix 9)
     }
     assert settings().heartbeat == h
 

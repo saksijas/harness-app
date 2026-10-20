@@ -172,8 +172,10 @@ def test_plan_docs_pr(tmp_path, monkeypatch):
 
         # 2. no plan yet: the generic item; with a plan: "Plan ready".
         idle(w, r1)
-        before = item_of(w, r1)
-        assert before["title"].endswith("finished its turn")
+        # Pair Task 5: a finished turn is a dot on the task, not a card
+        before = [i for i in w.api("GET", "/api/inbox/items").json()["items"]
+                  if i["run_id"] == r1]  # fmt: skip
+        assert before == []
         assert plan_notices(w) == []
         write_plan(wt1, PLAN_V1)
         idle(w, r1)
@@ -285,8 +287,9 @@ def test_plan_docs_pr(tmp_path, monkeypatch):
         (wt3 / ".switchboard" / "plan.md").symlink_to(secret)
         notices = len(plan_notices(w))
         idle(w, r3)
-        sym_item = item_of(w, r3)
-        assert sym_item["title"].endswith("finished its turn")
+        sym_item = [i for i in w.api("GET", "/api/inbox/items").json()["items"]
+                    if i["run_id"] == r3]  # fmt: skip
+        assert sym_item == []  # Pair Task 5
         assert len(plan_notices(w)) == notices
         live3 = w.api("GET", f"/api/tasks/{t3}/plan/live").status_code
         pr3 = docs_pr(w, t3)
@@ -294,7 +297,7 @@ def test_plan_docs_pr(tmp_path, monkeypatch):
         assert "PRIVATE" not in pr3.text
         w.record(
             "8 a symlinked plan is refused",
-            item=sym_item["title"],
+            cards=len(sym_item),
             live=live3,
             docs_pr=pr3.status_code,
         )

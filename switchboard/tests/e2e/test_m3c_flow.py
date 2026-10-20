@@ -716,6 +716,13 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
         ]
         seen = []
         last_q = None
+        # gate: since Pair Task 11 a limit whose reset is known, with no other
+        # account free, is a quiet wait (no question): the cooldown store's
+        # rules are the same either way, and the record says which it was
+        def limit_waits(run_id: str) -> list[dict]:
+            events = call(core.events_for, "run", run_id)
+            return [e for e in events if e["kind"] == "run.limit_wait"]
+
         for label, text, later in limits:
             if last_q is not None:
                 again = post(
@@ -724,14 +731,19 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
                 )
                 assert again.status_code == 200
             clock.at += timedelta(minutes=later)
+            before = len(limit_waits(rid2))
             call(manager.failed, rid2, "rate_limit", text)
             last_q = call(core.pending_question_for, rid2)
+            waits = limit_waits(rid2)
+            # exactly one of the two: a question, or a new quiet wait
+            assert (last_q is None) == (len(waits) > before), label
             seen.append(
                 {
                     "limit": label,
                     "now": clock.at.isoformat(),
                     "cooldown": cooldown("claude-c"),
-                    "question_limit": last_q.body["limit"],
+                    "question_limit": last_q.body["limit"] if last_q else None,
+                    "waits_until": waits[-1]["until"] if last_q is None else None,
                 }
             )
         tr.add("6e cooldowns: weekly vs 5-hour, bad times, extend only", limits=seen)

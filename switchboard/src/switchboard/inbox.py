@@ -13,6 +13,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from switchboard import attention_store  # Pair Task 5
+from switchboard.attention import Event, Interrupt  # Pair Task 5
+from switchboard.attention import decide as attention_decide  # Pair Task 5
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
     ROUTINE_KIND,
@@ -156,8 +159,102 @@ def _item(kind: str, subject_id: str, title: str, **rest: Any) -> InboxItem:
     return InboxItem(key=key, kind=kind, section=_SECTION[kind], title=title, **rest)
 
 
+# Pair Task 5
+def event_of(item: InboxItem, core: Core) -> Event:
+    """The attention gate's event for an Inbox item. A question's is
+    `attention_store.event_for_question` (one mapping); only the other kinds
+    are mapped here. An approval, a stuck run and a proposal wait for the
+    operator, so they are blocking."""
+    if item.question_id:
+        return attention_store.event_for_question(
+            core, core.get_question(item.question_id)
+        )
+    at = _when(item.at)
+    base: dict[str, Any] = dict(key=item.key, task_id=item.task_id, at=at)
+    if item.kind == "stuck":
+        return Event("agent.escalate", blocking=True, **base)
+    if item.kind == "proposal":
+        return Event("gate.helper_proposal", blocking=True, **base)
+    if item.kind == "delivery":
+        return Event("pr.ready", pr_state=_pr_state(core, item.task_id), **base)
+    if item.kind == "stack_review":
+        return Event("review.ready", **base)
+    if item.kind == "paused":
+        return Event("capacity.waiting", **base)
+    if item.kind == "finished" and item.title == PLAN_READY_TITLE:
+        # the plan's own notice time: a later chat turn does not make it new
+        base["at"] = _plan_ready_at(core, item.task_id) or at
+        return Event("plan_mode.ready", **base)
+    return Event("run.turn_finished", **base)
+
+
+def _plan_ready_at(core: Core, task_id: str | None) -> datetime | None:
+    row = core.conn.execute(
+        "SELECT MAX(at) AS at FROM events WHERE subject_type = 'task'"
+        " AND subject_id = ? AND kind = 'task.plan_ready'",
+        (task_id,),
+    ).fetchone()
+    return _when(row["at"]) if row and row["at"] else None
+
+
+def _pr_state(core: Core, task_id: str | None) -> str | None:
+    row = core.conn.execute(
+        "SELECT stop_reason FROM pr_watches WHERE task_id = ? AND state = 'stopped'"
+        " AND stop_reason IN ('merged', 'closed') LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    return None if row is None else str(row["stop_reason"]).upper()
+
+
+def _through_gate(core: Core, items: list[InboxItem], now: datetime) -> list[InboxItem]:
+    """Only Interrupts stay: a Drop is gone and an Unread is a dot on its task
+    row. A viewed plan stays viewed. One item per task: a blocking one, then
+    the newest."""
+    presence = attention_store.Presence()
+    kept: dict[str, tuple[tuple[bool, datetime], InboxItem]] = {}
+    facts_of: dict[str | None, Any] = {}
+    out: list[InboxItem] = []
+    for item in items:
+        try:
+            event = event_of(item, core)
+            if item.task_id not in facts_of:
+                facts_of[item.task_id] = attention_store.task_facts(
+                    core, item.task_id, now, presence
+                )
+            facts = facts_of[item.task_id]
+            if (
+                event.kind == "plan_mode.ready"
+                and facts is not None
+                and facts.acknowledged_at is not None
+                and facts.acknowledged_at >= event.at
+            ):
+                continue
+            if not isinstance(attention_decide(event, facts, now), Interrupt):
+                continue
+        except Exception:
+            log.exception("inbox: %s skipped by the gate", item.key)
+            continue
+        if item.task_id is None:
+            out.append(item)
+            continue
+        rank = (event.blocking, _when(item.at))
+        old = kept.get(item.task_id)
+        if old is None or rank > old[0]:
+            kept[item.task_id] = (rank, item)
+    return out + [item for _, item in kept.values()]
+
+
+# end Pair Task 5
+
+
 def _all(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxItem]:
-    """Every current item, before snoozes and clears. With `needs_only` (the
+    """Every current item, before snoozes and clears, through the attention
+    gate (Pair Task 5)."""
+    return _through_gate(core, _built(core, now, needs_only=needs_only), now)
+
+
+def _built(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxItem]:
+    """Every item the Inbox's sources hold, before the gate. With `needs_only` (the
     badge, on every overview poll) only what can be a Needs you item is read:
     pending questions, their runs and failed runs."""
     # repolish final fix (A-I1): titles only; the narrow path for the badge
@@ -389,7 +486,7 @@ def _plans_ready(core: Core) -> Any:
 def _delivered(core: Core) -> list[Any]:
     from switchboard.web.workflow_api import delivered
 
-    return delivered(core)
+    return delivered(core, live_only=True)  # Pair Task 5
 
 
 def _stack_reviews(core: Core) -> list[Any]:

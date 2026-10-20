@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 
 from switchboard.activity import summarize_tool
-from switchboard.config import AccountConfig, Config, RepoConfig
+from switchboard.config import (  # Pair Task 20: repo_yolo
+    AccountConfig,
+    Config,
+    RepoConfig,
+    repo_yolo,
+)
 from switchboard.core import account_state as st
 from switchboard.core import (  # M4R Task 8: hook_guard
     agent_setup,
@@ -61,6 +66,7 @@ from switchboard.runtimes.base import (
     WorkerRuntime,
 )
 from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
+from switchboard.runtimes.pair_context import PairContext  # Pair Task 6
 from switchboard.runtimes.tool_profiles import HELPER_TOOLS  # P2c Task 3
 from switchboard.steps import plan_items  # repolish Task 9
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
@@ -177,6 +183,37 @@ WORKFLOW_OWNED_MESSAGE = "this task is driven by its delivery workflow"
 STOP_REASON_CLOSE = "close"
 # w1b I3: the run event holding a step run's launch prompt (`text`).
 STEP_PROMPT_EVENT = "run.step_prompt"
+TURN_SOURCE_EVENT = "run.turn_source"  # Pair Task 4: who sent a turn's message
+
+
+# Pair Task 6
+NOT_A_PAIR_RUN = "This run is not part of a pair; this tool is not available to it."
+NOT_FOR_ROLE = "The {tool} tool is not available to the pair {role}."
+
+
+class PairHandler(Protocol):
+    """What RunManager asks the Pair engine. Dormant: nothing implements it
+    until design B ships Pair (roadmap 031)."""
+
+    async def handle_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
+        """A pair tool call (`send_to_peer`, `verdict`, `done`); the text the
+        agent is told."""
+        ...
+
+    async def on_idle(self, run_id: str) -> bool:
+        """A pair run's turn ended: True when Pair handled the idle."""
+        ...
+
+    async def on_failed(self, run: Run, error_kind: str, detail: str) -> bool:
+        """A pair run failed: True when Pair handled it."""
+        ...
+
+    async def on_stall(self, run: Run, verdict: Any) -> bool:
+        """The heartbeat judged a pair run: True when Pair handled it."""
+        ...
+
+
+# end Pair Task 6
 
 
 class WorkflowGuard(Protocol):
@@ -237,6 +274,21 @@ class WorkflowGuard(Protocol):
         ...
 
     # end M4R Task 9
+
+    # Pair Task 14
+    async def decision_asked(
+        self, run: Run, body: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """A step run's `decision`, keyed as a blocker: the answer that
+        denies a repeat (the delivery stopped), or None to ask as usual."""
+        ...
+
+    def restart_crashed(self, run: Run, detail: str) -> bool:
+        """Restart a step run that crashed before its session started as a
+        new run of its step; False when its step is not open for it."""
+        ...
+
+    # end Pair Task 14
 
 
 # end M4 Task 8
@@ -413,6 +465,13 @@ class RunManager:
         # M4 Task 8: the delivery engine (set by app.build, Task 11b); None:
         # no workflows in this daemon, every task is manual.
         self.workflow_guard: WorkflowGuard | None = None
+        # Pair Task 6: the Pair engine (dormant: nothing sets it until design
+        # B ships Pair, roadmap 031); None: no pair workflows. The Linear
+        # transport the pair tools read through (None: the real one; tests
+        # and app.build set it).
+        self.pair: PairHandler | None = None
+        self.linear_transport: Any = None
+        # end Pair Task 6
         # end M4 Task 8
         # M4R Task 5: the Core-measured heartbeat (core/heartbeat.py), fed by
         # the callbacks below; check_stalls runs its tick. app.build gives it
@@ -430,6 +489,14 @@ class RunManager:
         # Telegram channel's `post_recorded`; None: recorded only). The stall
         # policy itself is installed as `stall_handler` by app.build.
         self._stalling: set[str] = set()
+        # Pair Task 14: (task, step) pairs whose automatic crash retry is in
+        # flight; a crash inside it is the second, never another retry.
+        self._crash_retrying: set[tuple[str, str | None]] = set()
+        # Pair Task 11: runs waiting quietly for a usage limit's reset (run
+        # id -> the reset); runs Core is moving to another account itself.
+        self._limit_waits: dict[str, datetime] = {}
+        self._core_moves: set[str] = set()
+        # end Pair Task 11
         self.notify_operator: Callable[[str], None] | None = None
         # end M4R Task 9
         # M4R Task 12: how long a run that reached a cap gets to end its
@@ -611,6 +678,7 @@ class RunManager:
             model, effort = improve.scout_model, improve.scout_effort
             budget = scout.run_budget(self.core, self.config.settings, run.task_id)
         # end P5a final
+        pair_role, pair_ctx = self._pair_of(run, task, repo)  # Pair Task 6
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
@@ -668,7 +736,8 @@ class RunManager:
             # end M4 Task 13a
             # P2c Task 2: Codex behind the same switch as the routine tool (the
             # experimental API); a resumed thread only if its start had it.
-            helper_tool=self._helper_allowed(run)
+            helper_tool=pair_role == "author"  # Pair Task 6
+            or (self._helper_allowed(run)
             and self._helper_server_ours(run, eff)
             and (
                 run.runtime == "claude"
@@ -679,9 +748,79 @@ class RunManager:
                         or self._thread_registered(run.session_id, HELPER_EVENT)
                     )
                 )
-            ),
+            )),
             # end P2c Task 2
+            # Pair Task 6: the pair tools; the author gets `request_agent` too.
+            pair_role=pair_role,
+            pair=pair_ctx,
+            # end Pair Task 6
+            # Pair Task 20: Pair runs ignore yolo (L13)
+            yolo=repo_yolo(self.config, task.repo) and pair_role is None,
         )
+
+    # Pair Task 6
+    def _pair_of(
+        self, run: Run, task: Task, repo: RepoConfig
+    ) -> tuple[Literal["author", "reviewer"] | None, PairContext | None]:
+        """The run's pair role and context, read at every open: each phase
+        starts fresh runs (R14), so `pr_number` is the current one."""
+        from switchboard.workflow.pair import records as pair_records
+
+        state = pair_records.state_for_run(self.core, run.id)
+        if state is None:
+            return None, None
+        role: Literal["author", "reviewer"] | None = None
+        if state.author_run_id == run.id:
+            role = "author"
+        elif state.reviewer_run_id == run.id:
+            role = "reviewer"
+        if role is None:
+            return None, None
+        cwd = Path(run.worktree or "")
+        ctx = PairContext(
+            task_id=task.id,
+            repo_slug=repo.github or repo.alias,
+            default_branch=repo.default_branch,
+            pr_number=state.pr_number,
+            cwd=cwd,
+            scratch=(cwd / ".switchboard",),
+        )
+        return role, ctx
+
+    async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
+        """RuntimeCallbacks: a pair tool call. `linear_*` are Core's own
+        (workflow/pair/linear_tools); the rest go to the Pair engine. A run
+        that stopped meanwhile is told so."""
+        from switchboard.runtimes import worker_tools
+        from switchboard.runtimes.worker_tools import STOPPED
+        from switchboard.workflow.pair import linear_tools
+
+        try:
+            run = self.core.get_run(run_id)
+            # Core checks the role itself; the runtime's tool list is not
+            # the only gate (a reviewer never gets Linear write tools).
+            task = self.core.get_task(run.task_id)
+            role, _ = self._pair_of(run, task, self.config.repo(task.repo))
+            if role is None:
+                return NOT_A_PAIR_RUN
+            if name not in worker_tools.pair_tools_for(role):
+                return NOT_FOR_ROLE.format(tool=name, role=role)
+            if name.startswith("linear_"):
+                return await linear_tools.handle(
+                    self.core,
+                    self.config,
+                    run,
+                    name,
+                    body,
+                    transport=self.linear_transport,
+                )
+            if self.pair is None:
+                return "Pair mode is not running; this tool has no effect."
+            return await self.pair.handle_tool(run_id, name, body)
+        except RunClosed:
+            return STOPPED
+
+    # end Pair Task 6
 
     def _usable_plugins(self, run_id: str, paths: tuple[str, ...]) -> tuple[str, ...]:
         """The run's frozen plugin directories that still pass validation
@@ -949,7 +1088,15 @@ class RunManager:
 
     async def recover(self) -> None:
         self.core.reconcile_reservations()
+        # Pair Task 11: a run waiting for a limit's reset is re-armed, never
+        # resumed now on its limited account
+        from switchboard.core import run_recovery
+
+        waits = run_recovery.arm(self)
+        # end Pair Task 11
         for run in self.core.list_runs(statuses=("starting", "running")):
+            if run.id in waits:  # Pair Task 11
+                continue
             try:
                 # M3c Task 7 fixes: the daemon stopped during a "retry on
                 # another account" move. Resuming on the old account would
@@ -976,6 +1123,7 @@ class RunManager:
                 except Exception:
                     log.exception("could not mark run %s failed", run.id)
         await self._recover_helpers()  # P2c Task 2
+        await run_recovery.recover(self)  # Pair Task 11
 
     # --- starting --------------------------------------------------------
 
@@ -1169,11 +1317,7 @@ class RunManager:
             )
             # end M4 Task 8
             account = selection.alias
-            full = not capacity.has_global_slot(
-                self.core,
-                self.config.settings.max_concurrent_runs
-                + self._lent_slots(),  # P2c Task 3 (H6)
-            )
+            full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
                 self._record_no_capacity(task_id, runtime, selection, not full)
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
@@ -1646,6 +1790,40 @@ class RunManager:
 
     # end M4R Task 1
 
+    # Pair Task 7
+    async def pair_push_scan(self, run_id: str) -> str | None:
+        """The scan before a Pair author's push (spec §4.3): every commit
+        HEAD and the task's own `sb/<task-id>-*` branches hold beyond
+        merge-base(origin/<default>, them), through `exfil_scan.
+        scan_candidate` in a thread. A secret-class finding, or a range it
+        could not read, is the deny reason (`<file>:<line>: <label>`); other
+        findings are recorded quietly as `pair.scan_note`. Fails closed."""
+        run = self.core.get_run(run_id)
+        task = self.core.get_task(run.task_id)
+        repo = self.config.repo(task.repo)
+        # Fix round 2: the base is fetched fresh from GitHub (ls-remote's
+        # SHA, Core's credentials) before every scan; never a ref the
+        # sandbox could have written. A failed fetch denies the push.
+        try:
+            base = await asyncio.to_thread(_pair_base, self.config, repo)
+        except Exception:
+            log.exception("pair push scan of %s: base fetch failed", run_id)
+            return "git push denied: couldn't refresh the base; try again"
+        try:
+            refused, notes = await asyncio.to_thread(
+                _pair_scan, repo, Path(run.worktree or ""), task.id, base
+            )
+        except Exception as exc:
+            log.exception("pair push scan of %s failed", run_id)
+            return f"git push denied: Core could not scan what it would upload ({exc})"
+        if notes:
+            self.core.record_event(
+                "task", task.id, "pair.scan_note", run_id=run_id, findings=notes
+            )
+        return refused
+
+    # end Pair Task 7
+
     # M4 Task 13a
     async def record_runtime_event(
         self, run_id: str, event_kind: str, data: dict[str, Any]
@@ -1830,6 +2008,18 @@ class RunManager:
             # now carry a failure question, while an earlier question was open.
             if self._closed(run_id) or self.core.pending_question_for(run_id):
                 raise RunClosed(run_id)
+            # Pair Task 14: a step run's decision is keyed as a blocker; a
+            # repeat from an earlier cycle is denied with the stuck text (the
+            # delivery stopped with one item) and its session closed.
+            if kind == "decision" and self.workflow_guard is not None:
+                run = self.core.get_run(run_id)
+                if run.step_id is not None:
+                    body = dict(body)  # x 3: the guard adds `attention_key`
+                    denied = await self.workflow_guard.decision_asked(run, body)
+                    if denied is not None:
+                        self._spawn_helper(self.close_session(run_id))
+                        return denied
+            # end Pair Task 14
             q = self.core.raise_question(run_id, kind, body)
             future: asyncio.Future[dict[str, Any]] = (
                 asyncio.get_running_loop().create_future()
@@ -2069,6 +2259,33 @@ class RunManager:
         ).fetchone()
         return (row[0],) if row and row[0] else ()
 
+    # gate (carry 10): the one global-slot rule for every starter
+    def global_slot_free(self) -> bool:
+        """A `max_concurrent_runs` slot is free. Runs that lend their slot
+        still count as active, so the cap grows by what they lend: waiting
+        parents of a running helper (P2c Task 3, H6) and runs waiting for a
+        usage limit's reset (Pair Task 11). Scout and the spare-quota backlog
+        ask the same question as a task start."""
+        return capacity.has_global_slot(
+            self.core,
+            self.config.settings.max_concurrent_runs
+            + self._lent_slots()
+            + self._lent_waits(),
+        )
+
+    # end gate (carry 10)
+
+    # Pair Task 11 fix round 2
+    def _lent_waits(self) -> int:
+        """Run slots lent by runs waiting quietly for a usage limit's reset
+        (no session, `running`): only those still running count (a stopped
+        one leaves `_limit_waits` at the next tick)."""
+        from switchboard.core import run_recovery
+
+        return run_recovery.lent(self)
+
+    # end Pair Task 11 fix round 2
+
     def _lent_slots(self) -> int:
         """Run slots lent by waiting parents: a run `waiting` on its own open
         helper request does not count toward max_concurrent_runs."""
@@ -2120,8 +2337,40 @@ class RunManager:
             notify=self.notify_operator,
         )
         # end Plan docs PR
+        self._turn_finished_item(run_id)  # Pair Task 4
         await self._notify("run_idle", {"run_id": run_id})
         await self.pump_queue()
+
+    # Pair Task 4
+    def _turn_finished_item(self, run_id: str) -> None:
+        """A finished turn is Unread on its task (a dot, never a push): one
+        item per turn, keyed by the run and the turn's idle count. Never
+        raises."""
+        from switchboard import attention_store
+        from switchboard.attention import Event
+
+        try:
+            with self.core.tx():
+                run = self.core.get_run(run_id)
+                n = self.core.conn.execute(
+                    "SELECT COUNT(*) FROM events WHERE subject_type = 'run'"
+                    " AND subject_id = ? AND kind = 'run.status'"
+                    " AND json_extract(data_json, '$.status') = 'idle'",
+                    (run_id,),
+                ).fetchone()[0]
+                attention_store.record_tx(
+                    self.core,
+                    Event(
+                        "run.turn_finished",
+                        f"turn:{run_id}:{n}",
+                        run.task_id,
+                        self.core.clock(),
+                    ),
+                )
+        except Exception:
+            log.exception("recording the finished turn of %s failed", run_id)
+
+    # end Pair Task 4
 
     async def failed(self, run_id: str, error_kind: str, detail: str) -> None:
         run = self.core.get_run(run_id)
@@ -2170,18 +2419,17 @@ class RunManager:
                 return
         elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
-        # P1 Task 6: a usage limit moves the run on by itself when another
-        # account can take it (a refused move falls back to the question).
-        if (
-            error_kind == "rate_limit"
-            and limit is not None
-            and self.config.settings.auto_move_on_limit
-            and run_id not in self._refused_kind
-            and (others := self._other_accounts(run, "rate_limit"))
+        # Pair Task 11: run_recovery first. A usage limit moves the run on
+        # by itself when another account can take it (P1 Task 6; a refused
+        # move falls back to the question), or waits quietly for a known
+        # reset; a crash is retried once by itself (Pair Task 14).
+        from switchboard.core import run_recovery
+
+        if await run_recovery.on_failed(
+            self, run, error_kind, detail, limit=limit, until=until
         ):
-            await self._auto_move(run, others[0])
             return
-        # end P1 Task 6
+        # end Pair Task 11
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
@@ -2236,6 +2484,134 @@ class RunManager:
         # end M4R Task 8
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
+
+    # Pair Task 14: crashes are counted once per (task, step), not per run id
+    # (F5): a restart is a new run of the same step, and its crash is still
+    # the second. A manual run's step is None. Task 11 adds a time window.
+    CRASH_RESUME_PROMPT = (
+        "Your session ended unexpectedly ({detail}). Check the state of the "
+        "worktree and continue the task."
+    )
+
+    def _crashed_before(self, run: Run, detail: str | None = None) -> bool:
+        # Pair Task 11: only a first crash within the last 30 minutes counts
+        # (a never_started one always does: fix round 1)
+        from switchboard.core import run_recovery
+
+        return run_recovery.second_crash(self.core, run, self.core.clock(), detail)
+        # end Pair Task 11
+
+    def _gate(self, kind: str, key: str, task_id: str) -> None:
+        from switchboard import attention, attention_store
+
+        try:
+            with self.core.tx():
+                attention_store.record_tx(
+                    self.core,
+                    attention.Event(
+                        kind=kind, key=key, task_id=task_id, at=self.core.clock()
+                    ),
+                )
+        except Exception:
+            log.exception("attention item %s for task %s failed", kind, task_id)
+
+    async def _crash_retry(self, run: Run, detail: str) -> bool:
+        """The first crash of a (task, step): resumed when the run has a
+        session, else restarted as a new run (a step's own launch, or
+        `start_task` for a manual run); event `crash.first` (Unread),
+        recorded once the retry went through. True: handled. False: a second
+        crash (event `crash.second`, an interrupt), a crash during the retry
+        itself, an idle run (its turn had ended: nothing to continue), a
+        helper child, or a refused restart: the caller asks the failure
+        question as before."""
+        from switchboard.helpers import start as helper_start
+
+        if run.status == "idle":  # fix round 1: the existing path decides
+            return False
+        if helper_start.child_row(self.core, run.id) is not None:
+            return False
+        detail = (detail or "crash")[:500]
+        key = (run.task_id, run.step_id)
+        if key in self._crash_retrying or self._crashed_before(
+            run, detail  # Pair Task 11 fix round 1
+        ):
+            self.core.record_event(
+                "task",
+                run.task_id,
+                "crash.second",
+                run_id=run.id,
+                step_id=run.step_id,
+                detail=detail,
+            )
+            # x 3: the failure question carries the one `crash.second` item
+            return False
+        # Fix round 1: a question the run was waiting on dies with its
+        # session, as in `failed()`: cancelled with its waiter, so the
+        # resumed run can ask again and the operator sees no stale card.
+        if (pending := self.core.pending_question_for(run.id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        self._crash_retrying.add(key)
+        try:
+            await self.runtimes[run.runtime].close(run.id)
+            if run.session_id:
+                mode = "resume"
+                await self._resume(
+                    run,
+                    self.CRASH_RESUME_PROMPT.format(detail=detail),
+                    failure_prefix="automatic retry failed: ",
+                )
+                ok = self.core.get_run(run.id).status == "running"
+            elif run.step_id is not None:
+                mode = "restart"
+                guard = self.workflow_guard
+                ok = guard is not None and guard.restart_crashed(run, detail)
+                if not ok:
+                    return False
+            else:
+                mode = "restart"
+                self.core.set_run_status(run.id, "stopped", reason="crash_restart")
+                try:
+                    # final review I1: a pinned (backlog, Scout) task
+                    # restarts on its account, never another
+                    new = await self.start_task(
+                        run.task_id,
+                        runtime=run.runtime,
+                        account=self._pinned_account(run.task_id),
+                    )
+                except Exception as exc:
+                    log.exception("restarting the task of run %s failed", run.id)
+                    self.core.set_run_status(run.id, "failed", error_kind="crash")
+                    q = self.core.raise_question(
+                        run.id,
+                        "failure",
+                        {
+                            "error_kind": "crash",
+                            "detail": f"the restart failed: {exc}"[:2000],
+                            "actions": ["retry", "requeue", "stop"],
+                        },
+                    )
+                    await self._notify("question", {"question_id": q.id})
+                    return True
+                ok = new is None or new.status == "running"  # None: queued
+        finally:
+            self._crash_retrying.discard(key)
+        if ok:  # a crash during the retry asked already (crash.second)
+            self.core.record_event(
+                "task",
+                run.task_id,
+                "crash.first",
+                run_id=run.id,
+                step_id=run.step_id,
+                detail=detail,
+                mode=mode,
+            )
+            self._gate("crash.first", f"crash.first:{run.id}", run.task_id)
+        return True
+
+    # end Pair Task 14
 
     async def _rate_limit(
         self, run: Run, detail: str
@@ -2754,9 +3130,9 @@ class RunManager:
         # posted after the commit.
         from switchboard.core import stalls as stall_facts
 
-        notify = body is None and bool(
-            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
-        )
+        # Pair Task 4 (noise fix 9): the notice is the web's; no poster needed
+        notify = body is None and self.config.settings.heartbeat.notify_first_stall
+        # end Pair Task 4
         notice: dict[str, Any] = {}
         # end M4R Task 15 fix
         with core.tx():
@@ -2780,6 +3156,8 @@ class RunManager:
                     detail=detail,
                 )
                 notice = {"notice": facts, "notice_message_id": message_id}
+            elif body is None:  # Pair Task 4: the first stall is a dot all the same
+                stall_facts.first_stall_item_tx(core, run.task_id, stall["id"])
             # end M4R Task 15 fix
             conn.execute(
                 "INSERT INTO stalls (id, run_id, task_id, workflow_id, step_id,"
@@ -2829,13 +3207,7 @@ class RunManager:
                 stall_id=stall["id"],
             )
             core._event("stall", stall["id"], "stall.restarted", run_id=run.id)
-        # M4R Task 15 fix
-        if notice and self.notify_operator is not None:
-            try:
-                self.notify_operator(notice["notice_message_id"])
-            except Exception:
-                log.exception("posting the stall notice of run %s failed", run.id)
-        # end M4R Task 15 fix
+        # Pair Task 4 (noise fix 9): the notice stays on the web (Unread)
         return str(stall["id"])
 
     def _raise_question_tx(self, run_id: str, kind: str, body: dict[str, Any]) -> str:
@@ -3250,8 +3622,13 @@ class RunManager:
                 reason="the run changed while its session was being moved",
             )
             return None
+        # Pair Task 11: Core's own move tells the session to continue
+        from switchboard.core import run_recovery
+
+        lead = f"{run_recovery.CONTINUE}. " if run.id in self._core_moves else ""
+        # end Pair Task 11
         if mode == "session_copy":
-            prompt = (
+            prompt = lead + (  # Pair Task 11: lead
                 f"The previous account ({old.alias}) stopped with {reason}; this "
                 f"session continues on another account ({new.alias}) with the "
                 "same history. Check the state of the worktree and continue "
@@ -3259,7 +3636,7 @@ class RunManager:
             )
         else:
             task = self.core.get_task(run.task_id)
-            prompt = session_move.handoff_prompt(
+            prompt = lead + session_move.handoff_prompt(  # Pair Task 11: lead
                 # M4L Task 6 (ruling D2): a Linear task's title is untrusted.
                 agent_title(task),
                 self._last_summary(run.id),
@@ -3285,6 +3662,10 @@ class RunManager:
             raise RunClosed(run_id)
         if run.status == "idle":
             self.core.set_run_status(run_id, "running")
+        # Pair Task 4 (fix 8): who started the turn this message opens; the
+        # orchestrator is not woken to retell a turn the operator started.
+        self.core.record_event("run", run_id, TURN_SOURCE_EVENT, source=source)
+        # end Pair Task 4
         await self._deliver(run, text, mode)
         self.core.record_run_message(run_id, f"[{source}] {text}")
 
@@ -3450,13 +3831,29 @@ class RunManager:
         as before M4R. A run that is no longer starting or running when its
         verdict comes up (it finished while the probes ran) is left alone.
         A handler that raises is logged; its run is judged again next tick."""
+        # Pair Task 11: a quiet limit wait resumes (or moves) when it can
+        from switchboard.core import run_recovery
+
+        await run_recovery.tick(self)
+        # end Pair Task 11
         verdicts = await self.heartbeat.tick(self.core.clock())
         stalled: list[str] = []
         for verdict in verdicts:
             try:
                 if self.core.get_run(verdict.run_id).status not in JUDGED:
                     continue
-                if self.stall_handler is not None:
+                # Pair Task 11: no session while it waits, by design
+                if run_recovery.waiting(self, verdict.run_id):
+                    self.heartbeat.forget(verdict.run_id)
+                    continue
+                # end Pair Task 11
+                # Pair Task 18: a run that never got a session is a crash
+                # (Task 14's path: restarted once per (task, step), then one
+                # question), never a stall.
+                if verdict.cause == "never_started":
+                    await self.failed(verdict.run_id, "crash", "never_started")
+                # end Pair Task 18
+                elif self.stall_handler is not None:
                     await self.stall_handler(verdict)
                 else:
                     await self.failed(verdict.run_id, "stalled", verdict.detail)
@@ -3470,7 +3867,11 @@ class RunManager:
     def _settling(self, run_id: str) -> bool:
         """The run's session is being reopened or moved (no session for a
         while by design): the heartbeat never calls it gone meanwhile."""
-        return run_id in self._moving or run_id in self._opening
+        return (
+            run_id in self._moving
+            or run_id in self._opening
+            or run_id in self._limit_waits  # Pair Task 11
+        )
 
     # end M4R Task 5
 
@@ -3715,3 +4116,101 @@ class RunManager:
         await self._resume(self.core.get_run(run.id), text)
 
     # end M4R Task 12
+
+
+# Pair Task 7
+def _pair_base(config: Config, repo: RepoConfig) -> str:
+    """The remote default branch's SHA, fetched now (fix round 2):
+    `gitops.fetch_target` reads it from ls-remote, fetches it into Core's
+    refs/switchboard/target/<default> and checks the ref against it. Raises
+    when there is no GitHub auth or slug, or the fetch fails. Blocking."""
+    from switchboard.core.github import github_auth
+    from switchboard.workflow import gitops
+
+    auth = github_auth(config)
+    if auth is None or not repo.github:
+        raise RuntimeError("no GitHub auth or repo slug to fetch the base with")
+    remote = gitops.remote_auth(auth, config.settings.db_path.parent)
+    fetched = gitops.fetch_target(remote, repo, repo.github, repo.default_branch)
+    return fetched.target_sha
+
+
+def _pair_scan(
+    repo: RepoConfig, worktree: Path, task_id: str, base: str
+) -> tuple[str | None, list[str]]:
+    """(deny reason or None, the other findings' lines). Blocking.
+
+    Fix rounds 1-2: `base` is the remote default branch's SHA from a fresh
+    `gitops.fetch_target` (_pair_base), never a ref the agent can move
+    (origin/<default>, <default>, or a rewritten
+    refs/switchboard/target/<default>). A ref outside refs/heads/ that git
+    push would take for a task branch (`refs/tags/sb/...`, `refs/sb/...`,
+    `refs/remotes/sb/...`) refuses. (Round 3: where a push runs is the
+    guard's and the git pin's, not a filesystem walk's.)"""
+    from switchboard.workflow import exfil_scan, gitops
+
+    gitops.refuse_shallow(repo)
+    default = gitops._branch(repo.default_branch)
+    base = gitops._sha(base)  # the fresh fetch's SHA (_pair_base)
+    refs = gitops._read(repo, "for-each-ref", "--format=%(refname)")
+    for ref in refs.splitlines():
+        if ref.startswith("refs/heads/"):
+            continue
+        short = ref
+        for prefix in ("refs/tags/", "refs/remotes/", "refs/"):
+            if short.startswith(prefix):
+                short = short[len(prefix) :]
+                break
+        if short.startswith("sb/"):
+            return (
+                f"git push denied: {ref} has the short name {short}, which git"
+                " push would take for the branch; delete it (git tag -d) first",
+                [],
+            )
+    code, out, err = gitops._git_raw(
+        repo,
+        ["rev-parse", "--verify", "-q", "HEAD^{commit}"],
+        admin_dir=gitops.admin_dir(repo, worktree),
+        work_tree=worktree,
+    )
+    if code != 0:
+        raise ValueError(f"the worktree's HEAD cannot be read: {err.strip()[:200]}")
+    heads = [out.strip()]
+    own = f"refs/heads/sb/{task_id}-"
+    listed = gitops._read(
+        repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/sb/"
+    )
+    for line in listed.splitlines():
+        sha, _, ref = line.partition(" ")
+        if ref.startswith(own):
+            heads.append(sha)
+    blocking: list[str] = []
+    notes: list[str] = []
+    for head in dict.fromkeys(heads):
+        code, out, err = gitops._git_raw(repo, ["merge-base", base, head])
+        if code != 0:
+            blocking.append(f"(the branch): no common history with {default}")
+            continue
+        mb = out.strip()
+        if mb == head:
+            continue
+        found = exfil_scan.scan_candidate(repo, mb, head)
+        for f in found.findings:
+            line = exfil_scan.display(f)
+            if f.kind in exfil_scan.SECRET_KINDS or f.kind == "unscanned":
+                blocking.append(line)
+            else:
+                notes.append(line)
+    notes = list(dict.fromkeys(notes))[:50]
+    if blocking:
+        shown = "; ".join(list(dict.fromkeys(blocking))[:10])
+        return (
+            "git push denied: the scan before the push found a secret (or a"
+            f" range it could not read) in what it would upload: {shown}. Remove"
+            " it from the branch's history (amend or rebase), then push again.",
+            notes,
+        )
+    return None, notes
+
+
+# end Pair Task 7

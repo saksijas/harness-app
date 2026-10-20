@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { persona, task } from "../test/fixtures";
-import { json, mockApi, renderPage } from "../test/utils";
+import { json, mockApi, mockMatchMedia, renderPage } from "../test/utils";
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn() as unknown as Element["scrollIntoView"];
@@ -184,6 +184,7 @@ describe("TaskDraftCard", () => {
   // repolish final fix (B-M1): leaving the page closes the sheet like a
   // dismiss does, so the edit's draft id goes too
   it("leaving the page during an edit drops the draft id: a later save cancels nothing", async () => {
+    mockMatchMedia(true); // Pair Task 25: Tasks is behind the phone's More
     const user = userEvent.setup();
     const calls = chat([draft()], {
       "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),

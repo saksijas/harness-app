@@ -3,7 +3,9 @@
 Switchboard owns the process and the thread; it never attaches to desktop-owned
 chats. The Codex sandbox (workspace-write, no network) and on-request approvals
 are set on every thread and turn; approvals become the same permission
-questions the Claude runtime raises.
+questions the Claude runtime raises. Pair Task 20: a yolo build run
+(RunSpec.yolo) sets `approvalPolicy: "never"` instead (`approval_for`):
+nothing is asked and no command leaves the sandbox.
 
 Unlike Claude, a Codex command approval is a sandbox escape: the command would
 run outside the workspace-write sandbox, with network and writes beyond the
@@ -115,6 +117,20 @@ SHELLS = {
     *(f"/usr/bin/{n}" for n in SHELL_NAMES),
 }
 APPROVAL = "on-request"
+# Pair Task 20: a yolo build run has approvals off: nothing is asked and no
+# command leaves the sandbox (Codex returns the refusal to the model).
+APPROVAL_YOLO = "never"
+
+
+def approval_for(spec: RunSpec) -> str:
+    """APPROVAL_YOLO for a yolo build run, else APPROVAL. A read-only role
+    keeps on-request: its readOnly sandbox writes nothing, so its
+    `.switchboard/` artifacts arrive only as file-change approvals (decided
+    here, never asked). A Pair reviewer is never yolo (RunSpec)."""
+    return APPROVAL_YOLO if spec.yolo and spec.capability == "build" else APPROVAL
+
+
+# end Pair Task 20
 ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
 # A read-only role's sandbox writes nothing, so an approved escape is the one
 # way its command could change product source: the title says so (M3b M3).
@@ -422,6 +438,7 @@ class _Session:
     routine_notice: str = ""
     # end M4 Task 13b
     helper: bool = False  # P2c Task 2: `request_agent` is served
+    pair: tuple[str, ...] = ()  # Pair Task 6: the pair tools served
     # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
     signals: SessionSignals = field(default_factory=SessionSignals)
     # end M4R Task 3
@@ -547,7 +564,7 @@ class CodexRuntime:
     def _thread_params(spec: RunSpec) -> dict[str, Any]:
         params: dict[str, Any] = {
             "cwd": str(spec.cwd),
-            "approvalPolicy": APPROVAL,
+            "approvalPolicy": approval_for(spec),  # Pair Task 20
             "sandbox": "workspace-write" if spec.capability == "build" else "read-only",
         }
         if spec.model:
@@ -847,7 +864,7 @@ class CodexRuntime:
             "threadId": thread_id,
             "input": [{"type": "text", "text": text, "text_elements": []}],
             "cwd": str(spec.cwd),
-            "approvalPolicy": APPROVAL,
+            "approvalPolicy": approval_for(spec),  # Pair Task 20
             "sandboxPolicy": {
                 "type": "workspaceWrite",
                 "writableRoots": roots,
@@ -866,6 +883,19 @@ class CodexRuntime:
             # TMPDIR is still set but not writable; tools that need a temp dir
             # fail in the sandbox and their escalation goes to the operator.
             params["sandboxPolicy"] = {"type": "readOnly", "networkAccess": False}
+        # Pair Task 8 (ruling R2/F9): the reviewer runs its validation commands
+        # (they write caches and build output), so it gets workspaceWrite on
+        # its own throwaway detached checkout and nothing else: no .git of the
+        # author's, no /tmp, no network. Its edits are declined below.
+        if spec.pair_role == "reviewer":
+            params["sandboxPolicy"] = {
+                "type": "workspaceWrite",
+                "writableRoots": [str(spec.cwd)],
+                "networkAccess": False,
+                "excludeSlashTmp": True,
+                "excludeTmpdirEnvVar": True,
+            }
+        # end Pair Task 8
         if spec.model:
             params["model"] = spec.model
         if spec.effort:
@@ -929,16 +959,22 @@ class CodexRuntime:
         # falls back to none, never fails the run.
         routine, refused = spec.routine_tool, None
         helper = spec.helper_tool  # P2c Task 2
+        # Pair Task 6: a pair run cannot work without its tools, so a refusal
+        # of the experimental API or of the tools fails the run, never falls
+        # back (the tools are registered on thread/start only; a resumed
+        # thread keeps them).
+        pair = spec.pair_role is not None
         session.conn = self._connection(
-            spec, env, session, EXPERIMENTAL if routine or helper else None
+            spec, env, session, EXPERIMENTAL if routine or helper or pair else None
         )
+        # end Pair Task 6
         # end M4 Task 13b
         try:
             # M4 Task 13b
             try:
                 await session.conn.start()
             except CodexRpcError:
-                if not (routine or helper):  # P2c Task 2
+                if not (routine or helper) or pair:  # P2c Task 2; Pair Task 6
                     raise
                 # start() closed the refused connection: a plain one instead
                 routine, refused = False, "the experimental API"
@@ -959,15 +995,19 @@ class CodexRuntime:
             else:
                 params = {**self._new_thread_params(spec), **config}
                 # M4 Task 13b
-                if routine or helper:  # P2c Task 2
+                if routine or helper or pair:  # P2c Task 2; Pair Task 6
                     tools = [worker_tools.codex_dynamic_tool()] if routine else []
                     if helper:  # P2c Task 2
                         tools.append(worker_tools.codex_helper_tool())
+                    if spec.pair_role:  # Pair Task 6
+                        tools += worker_tools.codex_pair_tools(spec.pair_role)
                     try:
                         result = await session.conn.request(
                             "thread/start", {**params, "dynamicTools": tools}
                         )
                     except CodexRpcError:
+                        if pair:  # Pair Task 6
+                            raise
                         routine, refused = False, "the dynamic tool"
                         helper = False  # P2c Task 2
                         result = await session.conn.request("thread/start", params)
@@ -982,6 +1022,8 @@ class CodexRuntime:
             raise
         session.routine = routine  # M4 Task 13b
         session.helper = helper  # P2c Task 2
+        if spec.pair_role:  # Pair Task 6
+            session.pair = worker_tools.pair_tools_for(spec.pair_role)
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
         # only now: the thread accepted the overrides (M4S Task 12: two notes)
@@ -1269,6 +1311,26 @@ class CodexRuntime:
                     "(network is off for workers)",
                 )
                 return {"decision": "decline"}
+            # Pair Task 8: the reviewer's escape is declined, never asked.
+            if spec.pair_role == "reviewer":
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id,
+                    "[switchboard] the Pair reviewer never leaves its sandbox",
+                )
+                return {"decision": "decline"}
+            # end Pair Task 8
+            # Pair Task 20: a yolo run is never asked (a read-only role keeps
+            # on-request for its artifacts): an escape is declined.
+            if spec.yolo:
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id,
+                    "[switchboard] declined a command outside the Codex sandbox "
+                    "(yolo: nobody is asked)",
+                )
+                return {"decision": "decline"}
+            # end Pair Task 20
             # A command approval is a sandbox escape: always the operator's
             # call, whatever the command, its cwd or `kind` (M3: `writeStdin`
             # is input to a terminal already running outside the sandbox).
@@ -1287,6 +1349,14 @@ class CodexRuntime:
             }
             return {"decision": await self._decide(session, False, body)}
         if method == "item/fileChange/requestApproval":
+            # Pair Task 8: the reviewer edits nothing, not even .switchboard/.
+            if spec.pair_role == "reviewer":
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id, "[switchboard] the Pair reviewer never edits"
+                )
+                return {"decision": "decline"}
+            # end Pair Task 8
             changes = (session.items.get(str(params.get("itemId"))) or {}).get(
                 "changes"
             ) or []
@@ -1365,6 +1435,14 @@ class CodexRuntime:
         ):
             return await self._helper_call(session, params)
         # end P2c Task 2
+        # Pair Task 6: exactly the role's pair tools, un-namespaced.
+        if (
+            method == "item/tool/call"
+            and params.get("tool") in session.pair
+            and params.get("namespace") is None
+        ):
+            return await self._pair_call(session, params)
+        # end Pair Task 6
         raise CodexRpcError(METHOD_NOT_FOUND, f"{method} is not supported")
 
     # M4 Task 13b
@@ -1421,6 +1499,38 @@ class CodexRuntime:
         return result(text, True)
 
     # end P2c Task 2
+
+    # Pair Task 6
+    async def _pair_call(
+        self, session: _Session, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A pair tool: Core answers; a malformed call is refused back to the
+        agent and reaches nobody."""
+
+        def result(text: str, success: bool) -> dict[str, Any]:
+            return {
+                "contentItems": [{"type": "inputText", "text": text}],
+                "success": success,
+            }
+
+        name, role = str(params.get("tool")), session.spec.pair_role or "reviewer"
+        try:
+            body = worker_tools.pair_body(name, role, params.get("arguments"))
+        except ValueError as exc:
+            return result(f"invalid {name} call: {exc}", False)
+        assert self.callbacks
+        try:
+            text = await self.callbacks.pair_tool(session.spec.run_id, name, body)
+        except RunClosed:
+            return result(worker_tools.STOPPED, False)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return result(worker_tools.STOPPED, False)
+        return result(text, True)
+
+    # end Pair Task 6
 
     async def _user_input(
         self, session: _Session, params: dict[str, Any]

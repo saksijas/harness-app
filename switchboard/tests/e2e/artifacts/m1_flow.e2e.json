@@ -115,7 +115,7 @@
     },
     "http": "GET /api/runs/{run_id}",
     "run_events_tail": [
-      "run.status",
+      "run.turn_source",
       "run.message",
       "run.status"
     ],
@@ -144,6 +144,7 @@
       "run.status",
       "run.status",
       "run.status",
+      "run.turn_source",
       "run.message",
       "run.status",
       "run.status"
@@ -158,6 +159,7 @@
       "reservation.bound",
       "task.status",
       "reservation.released",
+      "attention.closed",
       "task.status"
     ],
     "task_status": "done",

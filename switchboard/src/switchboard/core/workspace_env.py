@@ -9,6 +9,8 @@ in an environment, and the wrappers take no variables. Agents get the same
 names through `RunSpec.env`.
 """
 
+import contextlib  # Pair Task 7
+import os  # Pair Task 7
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,3 +101,45 @@ def identity_argv_prefix(env: dict[str, str]) -> list[str]:
     exports = " ".join(f'{k}="${i}"' for i, k in enumerate(keys, start=1))
     script = f'export {exports}; shift {len(keys)}; exec "$@"'
     return ["/bin/sh", "-c", script, "sh", *(env[k] for k in keys)]
+
+
+# Pair Task 7 (noise fix 4): the run's scratch dirs, which the policy lets a
+# Claude run read and write without asking (runtimes/policy.decide `scratch`).
+_ENCODE = re.compile(r"[^A-Za-z0-9]")
+
+
+def claude_project_key(cwd: Path) -> str:
+    """The Claude CLI's name for a cwd under `projects/` and its temp dir:
+    every character but [A-Za-z0-9] becomes `-`."""
+    return _ENCODE.sub("-", str(cwd))
+
+
+def claude_tmp_root() -> Path:
+    """Where the Claude CLI keeps its per-session temp files (scratchpad,
+    background output): CLAUDE_CODE_TMPDIR, else /tmp."""
+    return Path(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp")
+
+
+def scratch_dirs(
+    cwd: Path, config_dir: Path, session_id: str | None, tmpdir: Path
+) -> tuple[Path, ...]:
+    """`<cwd>/.switchboard`, the run's TMPDIR (`<cwd>/.switchboard/tmp`,
+    core/worktrees.private_tmp), and, once the session id is known, the
+    session's own dirs: `<config_dir>/projects/<encoded cwd>/<session_id>`
+    (its tool results) and `<tmpdir>/claude-<uid>/<encoded cwd>/<session_id>`
+    (its scratchpad). The cwd is encoded as given and resolved (macOS
+    /var -> /private/var), since the CLI may use either."""
+    base = cwd / ".switchboard"
+    out = [base, base / "tmp"]
+    if session_id and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
+        keys = [claude_project_key(cwd)]
+        with contextlib.suppress(OSError, RuntimeError):
+            keys.append(claude_project_key(cwd.resolve()))
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        for key in dict.fromkeys(keys):
+            out.append(config_dir / "projects" / key / session_id)
+            out.append(tmpdir / f"claude-{uid}" / key / session_id)
+    return tuple(dict.fromkeys(out))
+
+
+# end Pair Task 7

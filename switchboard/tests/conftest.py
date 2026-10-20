@@ -23,6 +23,11 @@ def config(tmp_path: Path) -> Config:
             # Never the checkout's web-ui/dist: a local dashboard build must
             # not change what `/` serves in tests.
             dashboard_dir=tmp_path / "no-dashboard",
+            # Pair Task 14: these unit tests drive `failed(..., "crash")` to
+            # reach the failure question; the automatic retry has its own
+            # tests (test_recovery, e2e/test_deliver_noise).
+            auto_retry_crash=False,
+            yolo=False,  # Pair Task 20: these tests pin the asks
         ),
         accounts=[
             AccountConfig(

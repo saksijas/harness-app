@@ -172,6 +172,20 @@ def set_archived(core: Core, persona_id: str, archived: bool) -> Persona:
 SCOUT_SEED_KEY = "scout"  # runtimes/tool_profiles.SCOUT_SEED_KEY
 
 
+# Pair Task 8 fix 1: seeds no model, task picker or status snapshot may see:
+# Scout (Core's spare-quota agent) and the Pair pair (a pair workflow's own).
+def hidden_seed_keys() -> frozenset[str]:
+    from switchboard.runtimes.tool_profiles import (
+        PAIR_AUTHOR_SEED_KEY,
+        PAIR_REVIEWER_SEED_KEY,
+    )
+
+    return frozenset({SCOUT_SEED_KEY, PAIR_AUTHOR_SEED_KEY, PAIR_REVIEWER_SEED_KEY})
+
+
+# end Pair Task 8 fix 1
+
+
 def scout_persona_ids(core: Core) -> frozenset[str]:
     """Every Scout persona's id, archived ones included."""
     rows = core.conn.execute(

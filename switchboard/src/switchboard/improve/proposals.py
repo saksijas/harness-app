@@ -194,17 +194,36 @@ def mark_done(core: Core, task_id: str) -> bool:
 
 
 def weekly_digest(core: Core) -> str | None:
-    """One notice a week, only when a `new` finding exists. Returns its text."""
+    """One notice a week, only when a finding is new since the last digest.
+    Returns its text.
+
+    Pair Task 4 (noise fix 10): only findings still `new` and created after
+    the last digest count (its kv row's time; the first digest counts every
+    `new` one); none: no digest. The minutes clause only when above 0. The
+    row is the web's, recorded as an `improve.digest` item (Unread)."""
+    from switchboard import attention_store
+    from switchboard.attention import Event
+
     now = core.clock()
     key = DIGEST_KEY + store.week_of(now)
-    new = store.findings(core.conn, state="new")
-    if not new or core.get_kv(key) is not None:
+    if core.get_kv(key) is not None:
+        return None
+    last = core.conn.execute(
+        "SELECT MAX(updated_at) AS at FROM kv WHERE key LIKE ?", (DIGEST_KEY + "%",)
+    ).fetchone()["at"]
+    new = [
+        r
+        for r in store.findings(core.conn, state="new")
+        if last is None or r["created_at"] > last
+    ]
+    if not new:
         return None
     usd = sum(r["est_usd_saved"] or 0 for r in new)
     mins = sum(r["est_minutes_saved"] or 0 for r in new)
+    saved = f"${usd:.2f}" + (f" and {mins:.0f} minutes" if round(mins) > 0 else "")
     text = (
         f"This week: {len(new)} new improvement ideas "
-        f"(est. ${usd:.2f} and {mins:.0f} minutes saved a week). "
+        f"(est. {saved} saved a week). "
         "Open Improve to choose."
     )
     with core.tx():
@@ -213,6 +232,11 @@ def weekly_digest(core: Core) -> str | None:
             "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
             " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, message_id, core.now()),
+        )
+        attention_store.record_tx(
+            core,
+            Event("improve.digest", f"digest:{key}", None, core.clock()),
+            message_id=message_id,
         )
     notices.post(core, message_id)
     return text

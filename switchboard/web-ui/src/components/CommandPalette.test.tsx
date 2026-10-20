@@ -62,7 +62,7 @@ describe("command palette", () => {
     });
     await screen.findByRole("navigation", { name: "Main" });
     const dialog = await open(user);
-    const names = ["Home", "Tasks", "Chat", "General", "Repositories", "Accounts", "Connections", "Advanced"]; // P2e Task 5 + Task 9
+    const names = ["Home", "Tasks", "Chat", "General", "Repositories", "Accounts", "Integrations", "Advanced"]; // P2e Task 5 + Task 9
     for (const name of names) expect(within(dialog).getAllByText(name).length).toBeGreaterThan(0);
     expect(await within(dialog).findByText("Tidy the docs")).toBeInTheDocument();
     expect(await within(dialog).findByText("Builder has a question")).toBeInTheDocument();
@@ -127,13 +127,13 @@ describe("command palette", () => {
     expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
   });
 
-  it("g then i (the old Inbox) goes to Home", async () => {
+  it("g then i goes to Issues (it was the old Inbox: Pair Task 25)", async () => {
     mockMatchMedia(true);
     const user = userEvent.setup();
     const { router } = renderApp(<App />, { route: "/tasks" });
     await screen.findByRole("navigation", { name: "Main" });
     await user.keyboard("gi");
-    await waitFor(() => expect(router.location.pathname).toBe("/"));
+    await waitFor(() => expect(router.location.pathname).toBe("/issues"));
   });
 });
 
@@ -164,7 +164,8 @@ describe("keyboard map", () => {
     await screen.findByRole("heading", { level: 1, name: "Home" });
     await user.keyboard("?");
     map = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
-    for (const label of ["Next item", "Previous item", "Open item", "Clear item", "Snooze for an hour", "Undo"]) {
+    // Pair Task 17: the board's keys (clear, snooze and undo sit in each card's ⋯)
+    for (const label of ["Next card", "Previous card", "Run the card's action"]) {
       expect(within(map).getByText(label)).toBeInTheDocument();
     }
     expect(within(map).queryByText(/Move up in the queue/)).toBeNull();
@@ -302,7 +303,7 @@ describe("palette finds work and does things (P2e Task 8)", () => {
   });
 
   it.each([
-    ["/", "/api/home"],
+    ["/", "/api/board"], // Pair Task 17: Home is the board
     ["/tasks", "/api/task-list"],
   ])("stopping a watch from %s refetches %s, so the watch leaves the page", async (route, path) => {
     mockMatchMedia(true);
@@ -310,7 +311,7 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     const { calls } = renderApp(<App />, { ...world(), route, routes: { "POST /api/pr-watches/w_1/stop": () => json({}) } });
     await screen.findByRole("navigation", { name: "Main" });
     const dialog = await open(user);
-    const reads = () => calls.filter((c) => c.path === path).length;
+    const reads = () => calls.filter((c) => c.path.split("?")[0] === path).length; // Pair Task 17: ?idle=
     await waitFor(() => expect(reads()).toBeGreaterThan(0));
     const before = reads();
     vi.spyOn(toast, "success").mockReturnValue("t");

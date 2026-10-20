@@ -1,0 +1,355 @@
+{
+  "worlds": {
+    "boot_restart": [
+      {
+        "crashes": [
+          "crash.first"
+        ],
+        "runs": [
+          "stopped",
+          "running"
+        ],
+        "step": "1 a daemon restart before the session -> a new run, no question"
+      }
+    ],
+    "cap": [
+      {
+        "cap_actions": [
+          "one_more_cycle",
+          "publish_draft",
+          "manual",
+          "cancel"
+        ],
+        "step": "1 differ at the cap -> one_more_cycle; repeat -> stuck",
+        "stuck": {
+          "actions": [
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "cycles": [
+            2,
+            2
+          ],
+          "detail": "Stuck on the same issue after 2 rounds: The docstring names the wrong route.",
+          "error_kind": "stuck_repeat",
+          "events": 1,
+          "interrupts": [
+            "deliver.stuck_repeat"
+          ],
+          "kind": "failure",
+          "open_build": false,
+          "packets": [
+            {
+              "file": "core/queue.py",
+              "id": "vd1/p6",
+              "line_start": 2,
+              "severity": "Important",
+              "summary_plain": "The docstring names the wrong route."
+            }
+          ],
+          "rounds": 2,
+          "text": "Stuck on the same issue after 2 rounds: The docstring names the wrong route."
+        }
+      }
+    ],
+    "checks_reset": [
+      {
+        "keys": [
+          [
+            "c1",
+            1,
+            1,
+            1
+          ],
+          [
+            "c1",
+            2,
+            2,
+            1
+          ],
+          [
+            "c1",
+            3,
+            3,
+            1
+          ]
+        ],
+        "step": "1 cap, other, cap: a different failure resets"
+      }
+    ],
+    "checks_streak": [
+      {
+        "step": "1 the same failing test 3 cycles in a row -> stuck",
+        "stuck": {
+          "actions": [
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "cycles": [
+            2,
+            5
+          ],
+          "detail": "Stuck on the same issue after 3 rounds: The required check unit failed.",
+          "error_kind": "stuck_repeat",
+          "events": 1,
+          "interrupts": [
+            "deliver.stuck_repeat"
+          ],
+          "kind": "failure",
+          "open_build": false,
+          "packets": [
+            {
+              "file": null,
+              "id": "va1/c1",
+              "line_start": null,
+              "severity": "Critical",
+              "summary_plain": "The required check unit failed."
+            }
+          ],
+          "rounds": 3,
+          "text": "Stuck on the same issue after 3 rounds: The required check unit failed."
+        }
+      }
+    ],
+    "checks_twice": [
+      {
+        "keys": [
+          [
+            "c1",
+            1,
+            2,
+            2
+          ]
+        ],
+        "step": "1 the same failure twice -> fixed -> review"
+      }
+    ],
+    "crash_restart": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "question": "crash",
+        "runs": [
+          [
+            "stopped"
+          ],
+          [
+            "running"
+          ]
+        ],
+        "step": "1 no session -> restarted as a new run; its crash -> the question"
+      }
+    ],
+    "crash_resume": [
+      {
+        "after_first": [
+          "crash.first"
+        ],
+        "after_second": [
+          "crash.first",
+          "crash.second"
+        ],
+        "attention": [
+          [
+            "run.turn_finished",
+            "unread"
+          ],
+          [
+            "deliver.plan_approval",
+            "interrupt"
+          ],
+          [
+            "crash.first",
+            "unread"
+          ],
+          [
+            "crash.second",
+            "interrupt"
+          ]
+        ],
+        "question": {
+          "actions": [
+            "retry",
+            "stop"
+          ],
+          "kind": "failure"
+        },
+        "step": "1 crash -> resumed quietly; crash again -> the failure question"
+      }
+    ],
+    "crash_with_question": [
+      {
+        "crashes": [
+          "crash.first"
+        ],
+        "new": "answered",
+        "old": "cancelled",
+        "step": "1 crash with a decision pending -> cancelled; resumed run asks again"
+      }
+    ],
+    "decision_repeat": [
+      {
+        "step": "1 the same decision in cycle 2 -> denied, stuck",
+        "stuck": {
+          "actions": [
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "cycles": [
+            1,
+            5
+          ],
+          "detail": "Stuck on the same issue after 2 rounds: Should a locked task answer 409 or 423?",
+          "error_kind": "stuck_repeat",
+          "events": 1,
+          "interrupts": [
+            "deliver.stuck_repeat"
+          ],
+          "kind": "failure",
+          "open_build": false,
+          "packets": [],
+          "rounds": 2,
+          "text": "Stuck on the same issue after 2 rounds: Should a locked task answer 409 or 423?"
+        }
+      }
+    ],
+    "decision_then_blockers": [
+      {
+        "error_kind": "blockers",
+        "items": [
+          [
+            "decision.asked",
+            "interrupt"
+          ]
+        ],
+        "step": "1 decision then the same blocker -> one attention item"
+      }
+    ],
+    "different_packets": [
+      {
+        "blocker_keys": [
+          [
+            "p5",
+            1,
+            1,
+            1
+          ],
+          [
+            "p6",
+            2,
+            2,
+            1
+          ],
+          [
+            "p7",
+            3,
+            3,
+            1
+          ]
+        ],
+        "step": "1 P5, P6, P7 -> three cycles, delivered"
+      }
+    ],
+    "one_repeat_among_new": [
+      {
+        "step": "1 P5 then P5+P6 -> stuck",
+        "stuck": {
+          "actions": [
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "cycles": [
+            1,
+            5
+          ],
+          "detail": "Stuck on the same issue after 2 rounds: The status table has no 409 row.",
+          "error_kind": "stuck_repeat",
+          "events": 1,
+          "interrupts": [
+            "deliver.stuck_repeat"
+          ],
+          "kind": "failure",
+          "open_build": false,
+          "packets": [
+            {
+              "file": "core/queue.py",
+              "id": "vd1/p5",
+              "line_start": 1,
+              "severity": "Important",
+              "summary_plain": "The status table has no 409 row."
+            },
+            {
+              "file": "core/queue.py",
+              "id": "vd1/p6",
+              "line_start": 2,
+              "severity": "Important",
+              "summary_plain": "The docstring names the wrong route."
+            }
+          ],
+          "rounds": 2,
+          "text": "Stuck on the same issue after 2 rounds: The status table has no 409 row."
+        }
+      }
+    ],
+    "same_packet": [
+      {
+        "step": "1 P5 twice -> one stuck_repeat item",
+        "stuck": {
+          "actions": [
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "cycles": [
+            1,
+            5
+          ],
+          "detail": "Stuck on the same issue after 2 rounds: The status table has no 409 row.",
+          "error_kind": "stuck_repeat",
+          "events": 1,
+          "interrupts": [
+            "deliver.stuck_repeat"
+          ],
+          "kind": "failure",
+          "open_build": false,
+          "packets": [
+            {
+              "file": "core/queue.py",
+              "id": "vd1/p5",
+              "line_start": 1,
+              "severity": "Important",
+              "summary_plain": "The status table has no 409 row."
+            }
+          ],
+          "rounds": 2,
+          "text": "Stuck on the same issue after 2 rounds: The status table has no 409 row."
+        }
+      },
+      {
+        "drafts": 1,
+        "step": "2 publish_draft -> one draft PR"
+      }
+    ],
+    "stuck_answers": [
+      {
+        "outcomes": {
+          "cancel": [
+            "cancelled",
+            "cancelled"
+          ],
+          "manual": [
+            "manual",
+            "draft"
+          ]
+        },
+        "step": "1 stuck -> manual / cancel"
+      }
+    ]
+  }
+}

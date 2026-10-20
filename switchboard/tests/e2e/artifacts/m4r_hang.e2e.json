@@ -323,7 +323,6 @@
         "task": "draft",
         "telegram": [
           "question",
-          "notice",
           "question",
           "question"
         ],

@@ -285,6 +285,13 @@ async def _ended(core: Core, w: WatchRow, pr: PrState, now: datetime) -> PollOut
         )
         store.stop_watch_tx(core.conn, w.id, reason, now)
         message_id = notices.notify_once_tx(core, w.id, reason, _text(w, line), now=now)
+        # Pair Task 4: the PR ended: its task's items are over (the merged
+        # or closed notice itself stays open until Telegram has it)
+        if w.task_id is not None:
+            from switchboard import attention_store
+
+            attention_store.close_for_task_tx(core, w.task_id, f"pr {reason}")
+        # end Pair Task 4
     notices.post(core, message_id)
     if merged:
         stopped = store.get_watch(core.conn, w.id)
@@ -310,6 +317,13 @@ def _timed_out(
         message_id = notices.notify_once_tx(
             core, w.id, "timeout", _text(w, line), now=now
         )
+        # Pair Task 21: the watch is over: the task's PR items close (its
+        # timeout notice, on its way to Telegram, closes once sent)
+        if w.task_id is not None:
+            from switchboard import attention_store
+
+            attention_store.close_watch_items_tx(core, w.task_id, "watch timed out")
+        # end Pair Task 21
     notices.post(core, message_id)
     return "stopped"
 

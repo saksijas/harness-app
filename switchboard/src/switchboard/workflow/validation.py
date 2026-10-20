@@ -41,6 +41,11 @@ import hashlib
 import json
 import os
 import platform as platform_mod
+
+# Pair Task 18
+import re
+
+# end Pair Task 18
 import secrets
 import shutil
 import signal
@@ -1162,3 +1167,135 @@ def mark_interrupted(core: Core, wf_id: str) -> list[str]:
                 "workflow", wf_id, "validation.interrupted", validation_id=va_id
             )
     return ids
+
+
+# Pair Task 18: a required check that could not run as configured (the
+# operator's validator, not the candidate) is a config error: it reaches the
+# operator once, as one plain sentence, and never goes to the builder (who
+# cannot fix it). Read from the receipt's exit code and output tail only to
+# choose that path; nothing here is written into a receipt.
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    """What `environment_failure` reads of one finished command."""
+
+    exit_code: int | None
+    output: str  # stdout and stderr, merged (the receipt's tail)
+    timed_out: bool = False
+
+    @classmethod
+    def of_receipt(cls, r: Any) -> "CommandResult":
+        return cls(r.exit_code, r.output_tail or "", bool(r.timed_out))
+
+
+CONFIG_ERROR_TEXT = (
+    "The {repo} check `{name}` can't run as configured: {reason}. "
+    "Fix it in the validator, then Retry."
+)
+# Fix round 1: EPERM / EACCES counts only on a command-level line (`fatal:`,
+# `error:`, a lowercase command name such as `cp:` or `git:`, npm's `ERR!`),
+# or a sandbox's deny line; never a test's own exception or assertion text
+# (`PermissionError: … Permission denied` is the candidate's bug).
+_DENIED = r"(?i:\bEPERM\b|\bEACCES\b|operation not permitted|permission denied)"
+_PERMISSION = re.compile(
+    rf"^\s*(?:(?:fatal|error|[a-z][\w.\-]*):.*{_DENIED}"
+    rf"|npm (?:ERR!|error) .*{_DENIED})"
+    r"|^\s*bwrap: |sandbox-exec: |\bdeny\(\d+\)",
+    re.MULTILINE,
+)
+# A test runner reported failing tests: the command ran, its tests failed.
+_TEST_FAILURE = re.compile(
+    r"^\s*FAILED |AssertionError|^Traceback \(most recent call last\)"
+    r"|\b\d+ failed\b|^\s*Tests:.*\bfailed\b",
+    re.MULTILINE,
+)
+_MISSING = re.compile(r"not found|no such file", re.IGNORECASE)
+_CAUSE_WORDS = {
+    "permission": "permission denied",
+    "missing_tool": "a tool it runs is missing (exit {code})",
+    "usage": "it was called the wrong way (exit {code})",
+}
+_ABS_PATH = re.compile(r"(?<![\w.~])(?:~|/)[^\s:'\"]*/([^\s/:'\"]+)")
+# Fix round 1: a SHA goes with the word that introduced it ("at <sha>").
+_HEX_SHA = re.compile(
+    r"(?:\b(?:at|@|commit|in|of)\s+)?\b(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{7,64}\b"
+)
+_SPACES = re.compile(r"\s+")
+REASON_LINE_MAX = 200
+
+
+def environment_failure(result: CommandResult) -> str | None:
+    """One of "permission" (EPERM/EACCES in the output, or a sandbox-exec/bwrap
+    deny), "missing_tool" (exit 126/127), "usage" (exit 64): the command
+    could not run as configured. None for an ordinary failure (a test that
+    failed, a timeout, a pass). Fix round 1: None whenever a test runner
+    reported failures (`FAILED `, `AssertionError`, a traceback, `N
+    failed`, `Tests: … failed`), and a permission error counts only on a
+    command-level line."""
+    if result.timed_out or result.exit_code in (None, 0):
+        return None
+    if _TEST_FAILURE.search(result.output):
+        return None
+    if result.exit_code in (126, 127):
+        return "missing_tool"
+    if result.exit_code == 64:
+        return "usage"
+    if _PERMISSION.search(result.output):
+        return "permission"
+    return None
+
+
+def _cause_line(result: CommandResult, cause: str) -> str:
+    """The output line that shows the cause: the first one matching it,
+    else the first non-empty line ("" when there is none)."""
+    lines = [ln.strip() for ln in result.output.splitlines() if ln.strip()]
+    pattern = _PERMISSION if cause == "permission" else _MISSING
+    for ln in lines:
+        if pattern.search(ln):
+            return ln
+    return lines[0] if lines else ""
+
+
+def plain_line(line: str) -> str:
+    """One output line for the operator: an absolute or home path is cut to
+    its last part (`…/exclude`), a SHA is dropped, spaces collapsed."""
+    line = _ABS_PATH.sub(lambda m: f"…/{m.group(1)}", line)
+    line = _HEX_SHA.sub("", line)
+    line = _SPACES.sub(" ", line).strip().rstrip(".")
+    line = re.sub(r"\s+([:,;])", r"\1", line)
+    if len(line) > REASON_LINE_MAX:
+        line = line[: REASON_LINE_MAX - 1].rstrip() + "…"
+    return line
+
+
+@dataclass(frozen=True)
+class ConfigError:
+    repo: str
+    name: str
+    cause: str  # environment_failure's word
+    line: str  # plain_line of the cause line ("" when the output was empty)
+    key: str  # the attention key: config_error:{repo}:{name}:{normalised line}
+    text: str  # CONFIG_ERROR_TEXT
+
+
+def config_error(repo: str, name: str, result: CommandResult) -> ConfigError | None:
+    """The config error of one failed required command, or None."""
+    from switchboard.workflow.blockers import normalise
+
+    cause = environment_failure(result)
+    if cause is None:
+        return None
+    line = plain_line(_cause_line(result, cause))
+    reason = line or _CAUSE_WORDS[cause].format(code=result.exit_code)
+    return ConfigError(
+        repo=repo,
+        name=name,
+        cause=cause,
+        line=line,
+        key=f"config_error:{repo}:{name}:{normalise(line or cause)}",
+        text=CONFIG_ERROR_TEXT.format(repo=repo, name=name, reason=reason),
+    )
+
+
+# end Pair Task 18

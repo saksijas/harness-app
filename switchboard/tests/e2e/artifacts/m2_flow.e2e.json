@@ -175,22 +175,14 @@
         "orch_to_user",
         "telegram",
         null,
-        "101"
+        null
       ]
     ],
+    "relay": "Fix the README: done, a Usage section was added. What next?",
     "run_status": "idle",
     "session": "orch-session-1",
     "step": "5 the run goes idle; the orchestrator tells me",
-    "telegram": [
-      {
-        "chat_id": 42,
-        "link_preview_options": {
-          "is_disabled": true
-        },
-        "method": "sendMessage",
-        "text": "Fix the README: done, a Usage section was added. What next?"
-      }
-    ]
+    "telegram": []
   },
   {
     "brain_tools": [
@@ -288,7 +280,7 @@
         "orch_to_user",
         "telegram",
         null,
-        "101"
+        null
       ],
       [
         "user_to_orch",
@@ -300,13 +292,13 @@
         "core_to_user",
         "telegram",
         "q2",
-        "102"
+        "101"
       ],
       [
         "orch_to_user",
         "telegram",
         null,
-        "103"
+        "102"
       ]
     ],
     "run_status": "waiting",
@@ -365,7 +357,7 @@
         "link_preview_options": {
           "is_disabled": true
         },
-        "message_id": 102,
+        "message_id": 101,
         "method": "editMessageText",
         "text": "\u2753 Builder \u00b7 Fix the README\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2\n\n\u2713 Keep a Changelog"
       },

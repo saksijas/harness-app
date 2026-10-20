@@ -159,6 +159,11 @@ def test_stack_migration_is_version_6_last_and_additive(tmp_path):
     assert all(r[-1] is None for r in got["tasks"])
     got["tasks"] = [r[:-1] for r in got["tasks"]]
     # end P2b Task 1
+    # Pair Task 1 (deliberate): migration 20 appends tasks.acknowledged_at
+    # (NULL on an older row).
+    assert all(r[-1] is None for r in got["tasks"])
+    got["tasks"] = [r[:-1] for r in got["tasks"]]
+    # end Pair Task 1
     assert got == before
     # end M5 Task 2
 
@@ -304,7 +309,8 @@ def _wf(core, **over):
 
 def test_create_workflow_kind(tmp_path):
     core = Core(connect(tmp_path / "db.sqlite"))
-    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack")
+    # Pair Task 1
+    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack", "pair")
     assert records.get_workflow(core, _wf(core)).kind == "deliver"
     wf2 = _wf(core, personas={"pr": "p"}, cycle_cap=0, branch="", base_ref="",
               kind="review_stack")  # fmt: skip

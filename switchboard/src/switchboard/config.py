@@ -334,9 +334,19 @@ class HeartbeatSettings(BaseModel):
     tool_idle_minutes: int = Field(default=15, ge=1, le=1440)
     tool_max_minutes: int = Field(default=90, ge=5, le=1440)
     session_gone_seconds: int = Field(default=120, ge=10, le=3600)
+    # Pair Task 18: a starting/running run with no session id this long is
+    # `never_started` (the crash path: restarted once, then one question).
+    # Pair Task 11: capped below run_recovery.CRASH_WINDOW (30 min), so a
+    # restarted run that never starts either is the second crash (one
+    # question), never restarted again.
+    session_start_seconds: int = Field(default=300, ge=30, le=1500)
+    # end Pair Task 11
+    # end Pair Task 18
     git_probe_seconds: int = Field(default=60, ge=15, le=600)
     auto_restart: bool = True  # false: every stall asks
-    notify_first_stall: bool = True
+    # Pair Task 4 (noise fix 9): the first stall is Unread; on, it also
+    # writes a notice row to the web's messages (never Telegram).
+    notify_first_stall: bool = False
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -697,7 +707,11 @@ class RepoConfig(BaseModel):
     # yolo mode: Claude runs of this repo's tasks run every Bash command
     # unasked (inside the Bash sandbox; runtimes/policy.decide). Off by
     # default; doctor WARNs per repo with it on.
-    yolo: bool = False
+    # Pair Task 20: None inherits switchboard.yaml `yolo` (on by default;
+    # `repo_yolo`); a yolo run is never asked: what no grant covers is
+    # denied with a reason to the agent, and Codex runs with approvals off.
+    yolo: bool | None = None
+    # end Pair Task 20
     # end yolo mode
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
@@ -1003,6 +1017,18 @@ class ImproveSettings(BaseModel):
 # end P5a Task 1
 
 
+# Pair Task 1: pair mode (spec 2026-10-19).
+class PairSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None  # None: true on a laptop, false on a server
+    default_for_intake: bool = True
+    max_rounds: int = Field(default=5, ge=1, le=20)
+
+
+# end Pair Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1018,6 +1044,11 @@ class Settings(BaseModel):
     # end P2b Task 1
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
+    pair: PairSettings = Field(default_factory=PairSettings)  # Pair Task 1
+    # Pair Task 20: the global yolo default every repo inherits unless its
+    # repos.yaml entry sets `yolo` (config.repo_yolo).
+    yolo: bool = True
+    # end Pair Task 20
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1088,6 +1119,11 @@ class Settings(BaseModel):
     # account by itself (off: the failure question is asked, as before).
     auto_move_on_limit: bool = True
     # end P1 Task 6
+    # Pair Task 14: a crashed run is retried once by itself (resumed, or
+    # restarted with no session) per (task, step); off: the failure question
+    # is asked at the first crash, as before (spec §6.4 fix 3).
+    auto_retry_crash: bool = True
+    # end Pair Task 14
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
     delivery: DeliverySettings = Field(default_factory=DeliverySettings)
@@ -1381,6 +1417,18 @@ class Config(BaseModel):
         return self
 
     # end M4S Task 4
+
+    # Pair Task 1
+    @model_validator(mode="after")
+    def _pair_not_on_server(self) -> Self:
+        if self.settings.worker_user and self.settings.pair.enabled is True:
+            raise ValueError(
+                "pair.enabled: true is refused in server mode until per-task "
+                "scoped tokens exist"
+            )
+        return self
+
+    # end Pair Task 1
 
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings
@@ -1740,6 +1788,30 @@ def check_new_repo_paths(candidate: Config, repos: list[RepoConfig]) -> None:
 
 
 # end M3c Task 9 fixes
+
+
+# Pair Task 1
+def pair_enabled(settings: Settings) -> bool:
+    """pair.enabled, else on for a laptop and off for a server."""
+    if settings.pair.enabled is not None:
+        return settings.pair.enabled
+    return not settings.worker_user
+
+
+# end Pair Task 1
+
+
+# Pair Task 20
+def repo_yolo(config: "Config", alias: str) -> bool:
+    """The repo's `yolo` when its repos.yaml entry sets it, else
+    switchboard.yaml's (on by default). KeyError for an unknown alias."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        raise KeyError(alias)
+    return repo.yolo if repo.yolo is not None else config.settings.yolo
+
+
+# end Pair Task 20
 
 
 def load_config(config_dir: Path) -> Config:

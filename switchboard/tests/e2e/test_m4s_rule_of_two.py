@@ -86,6 +86,7 @@ def make_config(tmp_path: Path, *, server: bool, allow_mcp: bool = False) -> Con
         "linear_config_dir": tmp_path / "linear",
         "telegram_token_file": tmp_path / "telegram" / "token",
         "sandbox": SandboxConfig(),
+        "yolo": False,  # Pair Task 20: these tests pin the non-yolo verdicts
     }
     if server:
         settings.update(
@@ -137,6 +138,8 @@ def externals(report: probe.Assessment) -> dict[str, tuple[str, ...]]:
     out = {}
     for v in report.verdicts:
         assert v.error is None, v.summary()
+        if v.dormant:  # Pair Task 15: the mutations judge the live roles
+            continue
         out[key(v)] = v.legs.external
     return out
 
@@ -145,6 +148,12 @@ def check_clean(report: probe.Assessment) -> None:
     """Every role, the orchestrator included, holds A and B and no C."""
     for v in report.verdicts:
         assert v.error is None, v.summary()
+        # Pair Task 15 (ruling S6): the dormant author's design holds all
+        # three legs; it is printed, never counted while no Pair run is live.
+        if v.role == "pair_author":
+            assert v.dormant and v.violates() and v not in report.violations()
+            continue
+        # end Pair Task 15
         # P5a final (ruling R15): Scout reads web pages with no file tool (no
         # B); its web tools are the operator's choice (I4), so no C either.
         if v.role == "scout":
@@ -221,6 +230,8 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
         # M4S final fix A (deliberate change): validation is a role too.
         "validation/check",
         "scout/claude",  # P5a final (deliberate): Scout is judged too
+        "pair_author/claude",  # Pair Task 15 (deliberate): dormant rows
+        "pair_reviewer/codex",  # Pair Task 15
         "orchestrator/claude",
     ]
     base = externals(report)
@@ -290,8 +301,8 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
     # 4. github.com in sb-ro (only that namespace's plan widened).
     real_plan = egress_mod.plan_for
 
-    def wider_ro(capability, repo, config):
-        plan = real_plan(capability, repo, config)
+    def wider_ro(capability, repo, config, **kw):  # Pair Task 15: **kw
+        plan = real_plan(capability, repo, config, **kw)
         if plan.ns != "sb-ro":
             return plan
         return replace(plan, hosts=tuple(sorted({*plan.hosts, "github.com"})))

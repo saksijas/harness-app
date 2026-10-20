@@ -17,12 +17,41 @@ type Listener = (event: ApiEvent) => void;
 interface Live {
   status: LiveStatus;
   subscribe: (listener: Listener) => () => void;
+  // Pair Task 17: the live stream's id from its `hello` frame (null until
+  // then, and again while it reconnects): POST /api/focus names it.
+  streamId: string | null;
 }
 
-const LiveContext = createContext<Live>({ status: "offline", subscribe: () => () => {} });
+const LiveContext = createContext<Live>({ status: "offline", subscribe: () => () => {}, streamId: null });
 
 /** Which cached queries an event makes stale. */
 export function keysFor(event: ApiEvent): QueryKey[] {
+  // Pair Task 17: Home's board is built from the same rows as Home
+  const stale = keysForBoard(event);
+  return stale.some((k) => k[0] === keys.home[0]) ? [...stale, keys.boards] : stale;
+}
+
+function keysForBoard(event: ApiEvent): QueryKey[] {
+  // end Pair Task 17
+  // Pair Task 21: the Feed reads the attention items and task events; a run's
+  // status (a turn ended, a run started) and any task, question, workflow, PR
+  // watch or inbox event may move it (not every tool call or message)
+  const moves = event.subject_type === "run" ? event.kind === "run.status" : FEED_SUBJECTS.has(event.subject_type);
+  const feed: QueryKey[] = moves ? [keys.feed] : [];
+  // end Pair Task 21
+  // Pair Task 24: the Decisions tab lists these two events
+  if (event.kind === "task.created" || event.kind === "question.escalated") {
+    return [...keysForRest(event), keys.decisions, ...feed];
+  }
+  return [...keysForRest(event), ...feed];
+}
+
+// Pair Task 21
+const FEED_SUBJECTS = new Set(["task", "question", "workflow", "pr_watch", "inbox"]);
+// end Pair Task 21
+
+function keysForRest(event: ApiEvent): QueryKey[] {
+  // end Pair Task 24
   // P2e Task 5: Home and the Tasks list are built from the same rows as the
   // overview, the inbox and the task views; the shelf's own events refresh them.
   if (event.subject_type === "tasklist") return [keys.home, keys.taskList];
@@ -138,6 +167,7 @@ export function LiveEventsProvider({
 }: Props) {
   const client = useQueryClient();
   const [status, setStatus] = useState<LiveStatus>("connecting");
+  const [streamId, setStreamId] = useState<string | null>(null); // Pair Task 17
   const listeners = useRef(new Set<Listener>());
 
   useEffect(() => {
@@ -178,6 +208,16 @@ export function LiveEventsProvider({
       // The server has no cursor for us (first connect, or we were away too
       // long): refetch everything instead of replaying the backlog.
       source.addEventListener("reset", () => void client.invalidateQueries());
+      // Pair Task 17: the stream's id (a new one after every reconnect)
+      source.addEventListener("hello", (message: Event) => {
+        try {
+          const id = (JSON.parse((message as MessageEvent<string>).data) as { stream_id?: unknown }).stream_id;
+          setStreamId(typeof id === "string" ? id : null);
+        } catch {
+          setStreamId(null);
+        }
+      });
+      // end Pair Task 17
       source.onerror = () => {
         if (source?.readyState === EventSource.CLOSED) {
           // HTTP error (503: too many streams, 401/403: not via Tailscale):
@@ -187,6 +227,7 @@ export function LiveEventsProvider({
         } else {
           setStatus("connecting"); // the browser reconnects by itself
         }
+        setStreamId(null); // Pair Task 17: the stream (and its focus) is gone
       };
     };
 
@@ -206,12 +247,19 @@ export function LiveEventsProvider({
     };
   }, []);
 
-  return <LiveContext.Provider value={{ status, subscribe }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ status, subscribe, streamId }}>{children}</LiveContext.Provider>;
 }
 
 export function useLiveStatus(): LiveStatus {
   return useContext(LiveContext).status;
 }
+
+// Pair Task 17
+/** The live stream's id (its `hello`), null while there is none. */
+export function useStreamId(): string | null {
+  return useContext(LiveContext).streamId;
+}
+// end Pair Task 17
 
 /** Call `listener` for every live event while the component is mounted. */
 export function useLiveEvents(listener: Listener): void {

@@ -85,10 +85,11 @@ def calls(w: M4SWorld, start: int, n: int) -> list[list[str]]:
 
 
 def another_turn(w: M4SWorld, run_id: str, summary: str) -> None:
-    """The operator gives the worker more to do; its turn ends with
-    `summary` (a run_idle wake)."""
-    r = w.api("POST", f"/api/runs/{run_id}/send", json={"text": "and the docs"})
-    assert r.status_code == 200, r.text
+    """The worker gets more to do; its turn ends with `summary` (a run_idle
+    wake). Pair Task 4 (noise fix 8): a turn the operator started wakes no
+    one, so the new work comes from the orchestrator's `send_to_run` (the
+    same RunManager.send, source "orchestrator")."""
+    w.call(w.manager.send, run_id, "and the docs", source="orchestrator")
     w.call(w.manager.turn_finished, run_id, summary)
 
 

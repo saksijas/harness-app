@@ -46,6 +46,7 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.core.worktrees import WorktreeError, guard_git_config  # M4S T13
 from switchboard.workflow import (
+    blockers,  # Pair Task 14
     gitops,
     questions,
     records,
@@ -266,6 +267,35 @@ def return_to_builder_tx(
     correction = {
         "correction_set": {"source": source, "source_id": source_id, "packets": packets}
     }
+    # Pair Task 14: a packet seen in an earlier cycle stops the loop with one
+    # `stuck_repeat` question (spec §6.4 fix 1; F4: any repeat), before the
+    # cap: so the cap's one_more_cycle is offered only when packets differ.
+    # Fix round 1 (ruling): validation packets by their evidence, stopping
+    # after VALIDATION_STREAK cycles in a row; every other packet at its
+    # first repeat in a later cycle.
+    is_validation = source == "validation"
+    key_text = blockers.validation_text if is_validation else blockers.packet_text
+    seen = blockers.record_tx(
+        core,
+        wf.id,
+        wf.cycles_used + 1,
+        [(p.get("id"), key_text(p)) for p in packets],
+        streak=is_validation,
+    )
+    if (i := blockers.first_repeat(seen)) is not None:
+        if still_open:
+            transitions.close_and_next_tx(core, step.id, "succeeded", None)
+        return blockers.raise_stuck_tx(
+            core,
+            wf_id=wf.id,
+            task_id=wf.task_id,
+            step_id=step.id,
+            seen=seen[i],
+            text=blockers.packet_text(packets[i]),
+            packets=packets,
+            source=source,
+        )
+    # end Pair Task 14
     if wf.cycles_used >= wf.cycle_cap:
         if still_open:
             transitions.close_and_next_tx(core, step.id, "succeeded", None)
@@ -584,6 +614,14 @@ class ValidateStep:
     async def run(self, view: WorkflowView, step: Step) -> None:
         e, core = self.e, self.e.core
         cand = _candidate(core, step.input.get("candidate_id"))
+        # Pair Task 18: a step waiting on another delivery's config error
+        # runs again only once that error's item is no longer open.
+        if step.state == "waiting":
+            if config_error_open(core, step.input.get("config_key")):
+                return
+            if not transitions.cas_step(core, step.id, ("waiting",), "pending"):
+                return
+        # end Pair Task 18
         if not core.claim_workspace(view.task.id, holder="core:validate"):
             return
         try:
@@ -740,6 +778,11 @@ class ValidateStep:
         self, view: WorkflowView, step: Step, cand: Candidate, out: validation.Outcome
     ) -> None:
         core = self.e.core
+        # Pair Task 18: a check that cannot run as configured is the
+        # operator's, not the builder's: no correction, no cycle.
+        if await self._config_error(view, step, out):
+            return
+        # end Pair Task 18
         packets = review.validation_packets(
             out.validation_id, records.receipts_of(core, out.validation_id)
         )
@@ -755,6 +798,171 @@ class ValidateStep:
                 outcome="failed",
             )
         await self.e.notify_workflow_question(view.workflow.id)
+
+    # Pair Task 18 (ruling F11)
+    async def _config_error(
+        self, view: WorkflowView, step: Step, out: validation.Outcome
+    ) -> bool:
+        """The first required check that failed as a config error, if any:
+        True when it was handled. The first delivery to meet an error raises
+        the one `config_error` failure question (Retry re-runs this validate
+        step; the builder never runs for it). A delivery that meets the same
+        error while that question is pending raises nothing: its step waits
+        (`waiting`, `config_key` in its input) with an Unread item, and runs
+        again once the question is answered or closed."""
+        core = self.e.core
+        found: validation.ConfigError | None = None
+        for r in records.receipts_of(core, out.validation_id):
+            if r.required and r.status == "failed":
+                found = validation.config_error(
+                    view.task.repo, r.name, validation.CommandResult.of_receipt(r)
+                )
+                if found is not None:
+                    break
+        if found is None:
+            return False
+        if config_error_open(core, found.key):
+            self._wait_on(view, step, found)
+            return True
+
+        def free_key() -> None:
+            # An earlier item of this key belongs to a question that is no
+            # longer pending: it keeps its row under another key, so the
+            # new question gets an item (and a push) of its own.
+            core.conn.execute(
+                "UPDATE attention_items SET key = key || '#' || id WHERE key = ?",
+                (found.key,),
+            )
+            core._event(
+                "workflow",
+                view.workflow.id,
+                "config_error.raised",
+                key=found.key,
+                check=found.name,
+                cause=found.cause,
+            )
+
+        await self.e.fail_step(
+            view,
+            step,
+            error_kind="config_error",
+            detail=found.text,
+            actions=list(INFRA_ACTIONS),
+            extra={
+                "config_key": found.key,
+                "attention_key": found.key,
+                "check": found.name,
+                "cause": found.cause,
+                "repo": found.repo,
+            },
+            also=free_key,
+        )
+        return True
+
+    def _wait_on(
+        self, view: WorkflowView, step: Step, found: validation.ConfigError
+    ) -> None:
+        from switchboard import attention, attention_store
+
+        core = self.e.core
+        rest = found.key.removeprefix("config_error:")
+        item_key = f"config_error:{view.task.id}:{rest}"
+        with core.tx():
+            if not transitions.cas_step_tx(
+                core,
+                step.id,
+                ("running",),
+                "waiting",
+                input={**step.input, "config_key": found.key},
+            ):
+                raise Conflict(f"step {step.id} is not running")
+            core._event(
+                "workflow",
+                view.workflow.id,
+                "config_error.waiting",
+                key=found.key,
+                check=found.name,
+                step_id=step.id,
+            )
+            core.conn.execute(
+                "UPDATE attention_items SET key = key || '#' || id WHERE key = ?"
+                " AND closed_at IS NOT NULL",
+                (item_key,),
+            )
+            attention_store.record_tx(
+                core,
+                attention.Event(
+                    kind="config_error.waiting",
+                    key=item_key,
+                    task_id=view.task.id,
+                    at=core.clock(),
+                ),
+            )
+
+    # end Pair Task 18
+
+
+# Pair Task 18 (ruling F11): the one open config error per key, and the
+# deliveries waiting on it.
+WAITING_CONFIG = "waiting_config"  # the stage reason of a waiting delivery
+
+
+def config_error_open(core: Core, key: Any) -> bool:
+    """A `config_error` failure question with this key is pending."""
+    if not isinstance(key, str) or not key:
+        return False
+    row = core.conn.execute(
+        "SELECT 1 FROM workflow_questions WHERE status = 'pending'"
+        " AND kind = 'failure'"
+        " AND json_extract(body_json, '$.error_kind') = 'config_error'"
+        " AND json_extract(body_json, '$.config_key') = ?",
+        (key,),
+    ).fetchone()
+    return row is not None
+
+
+def open_config_errors(conn: Any) -> list[tuple[str, str]]:
+    """(key, plain text) of every pending config error, oldest first, from
+    `conn` (Core's, or doctor's read-only one; rows by column name)."""
+    rows = conn.execute(
+        "SELECT json_extract(body_json, '$.config_key') AS key,"
+        " json_extract(body_json, '$.detail') AS text FROM workflow_questions"
+        " WHERE status = 'pending' AND kind = 'failure'"
+        " AND json_extract(body_json, '$.error_kind') = 'config_error'"
+        " ORDER BY created_at, rowid"
+    ).fetchall()
+    return [(str(r["key"]), str(r["text"])) for r in rows]
+
+
+def release_config_waits(engine: DeliveryEngine, *, kick: bool = True) -> list[str]:
+    """Every delivery whose validate step waits on a config error that is
+    no longer open (its question answered: Retry, Manual, Cancel; or closed
+    with its task): the step goes back to `pending` (so the rows move, and
+    the LangGraph executor's park on an unchanged fingerprint ends too) and
+    its workflow is kicked (`kick`); it validates again. Returns the
+    workflow ids released. Never raises (logged)."""
+    core = engine.core
+    kicked: list[str] = []
+    try:
+        rows = core.conn.execute(
+            "SELECT id, workflow_id, json_extract(input_json, '$.config_key') AS key"
+            " FROM workflow_steps WHERE kind = 'validate' AND state = 'waiting'"
+            " ORDER BY rowid"
+        ).fetchall()
+        for r in rows:
+            if config_error_open(core, r["key"]):
+                continue
+            if transitions.cas_step(core, r["id"], ("waiting",), "pending"):
+                kicked.append(r["workflow_id"])
+    except Exception:
+        log.exception("could not release the deliveries waiting on a config error")
+    if kick:  # recovery: the engine kicks every open workflow after it
+        for wf_id in kicked:
+            engine.kick(wf_id)
+    return kicked
+
+
+# end Pair Task 18
 
 
 # --- verdicts -----------------------------------------------------------------
@@ -952,3 +1160,8 @@ def recover(engine: DeliveryEngine) -> None:
             and step.state == "running"
         ):
             transitions.cas_step(core, step.id, ("running",), "pending")
+    # Pair Task 18: a config error closed while the daemon was down (or a
+    # release that did not finish) frees its waiting deliveries now; the
+    # engine's own recovery kicks them.
+    release_config_waits(engine, kick=False)
+    # end Pair Task 18

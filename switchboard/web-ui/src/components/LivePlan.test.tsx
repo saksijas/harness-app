@@ -51,7 +51,7 @@ test("the live plan is plain text, and Open docs PR asks first", async () => {
   expect(pre.textContent).toBe(PLAN);
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("strong")).toBeNull();
-  const posts = () => calls.filter((c) => c.method === "POST");
+  const posts = () => calls.filter((c) => c.method === "POST" && !c.path.endsWith("/ack")) /* Pair Task 16: not the ack */;
 
   await userEvent.click(screen.getByRole("button", { name: "Open docs PR" }));
   const dialog = await screen.findByRole("alertdialog");
@@ -81,7 +81,7 @@ test("a changed plan is reloaded, not published", async () => {
   await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Open docs PR" }));
   expect(await screen.findByText(/The plan changed since you read it/)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText("Plan text").textContent).toBe("# Newer plan\n"));
-  expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/ack")) /* Pair Task 16: not the ack */).toHaveLength(1);
 });
 
 test("scan findings need a second confirm that sends their digest", async () => {
@@ -110,7 +110,7 @@ test("scan findings need a second confirm that sends their digest", async () => 
   const second = await screen.findByRole("alertdialog", { name: "The scan flagged this plan" });
   expect(second).toHaveTextContent("random-looking blob");
   await userEvent.click(within(second).getByRole("button", { name: "Publish anyway" }));
-  const posts = () => calls.filter((c) => c.method === "POST");
+  const posts = () => calls.filter((c) => c.method === "POST" && !c.path.endsWith("/ack")) /* Pair Task 16: not the ack */;
   await waitFor(() => expect(posts()).toHaveLength(2));
   expect(posts()[0]?.body).toEqual({ sha256: "a".repeat(64) });
   expect(posts()[1]?.body).toEqual({ sha256: "a".repeat(64), allow_findings: digest });

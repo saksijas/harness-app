@@ -36,6 +36,7 @@ from switchboard.config import Config, SandboxConfig
 from switchboard.core import (
     agent_setup,
     mcp_pins,  # M4S Task 12
+    workspace_env,  # Pair Task 7
     worktrees,
 )
 from switchboard.core.runs import RunClosed
@@ -49,10 +50,19 @@ from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
 # end M4S Task 11
 from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
-from switchboard.runtimes.policy import GRANT_ALLOWED, decide, excluded_programs
+from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
+    DENY_PAIR_OUTSIDE,
+    DENY_PAIR_UNSANDBOXED,
+    GRANT_ALLOWED,
+    PAIR_PUSH,
+    Decision,
+    decide,
+    excluded_programs,
+)
 from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
 from switchboard.runtimes.sandbox import isolation_options
 from switchboard.runtimes.tool_profiles import (  # M4S Task 5; P5a final: WEB_TOOLS
+    PAIR_AUTHOR_TOOLS,  # Pair Task 8
     WEB_TOOLS,
     profile_for,
 )
@@ -165,6 +175,24 @@ def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
 
 
+PAIR_SHELL = "/bin/zsh"  # Pair Task 7 fix round 3
+
+
+# Pair Task 7 (noise fix 4)
+def _scratch(spec: RunSpec, session_id: str | None) -> tuple[Path, ...]:
+    """The run's scratch dirs (core/workspace_env.scratch_dirs) plus any the
+    spec names: what the policy lets the run read and write unasked."""
+    return (
+        *spec.scratch_dirs,
+        *workspace_env.scratch_dirs(
+            spec.cwd, spec.config_dir, session_id, workspace_env.claude_tmp_root()
+        ),
+    )
+
+
+# end Pair Task 7
+
+
 # M4S Task 6
 def _capability_hooks(
     spec: RunSpec, allow_git: bool = True
@@ -195,7 +223,22 @@ def _capability_hooks(
             allowed_tools=tuple(spec.tools),  # P5a Task 5
             helper_tool=spec.helper_tool,  # P2c Task 2
             helper=spec.helper,  # P2c Task 3 fix round 1
+            pair_tools=_pair_ids(spec),  # Pair Task 6
+            # Pair Task 7
+            pair=spec.pair,
+            scratch=_scratch(spec, spec.session_id),
+            # end Pair Task 7
         )
+        # Pair Task 7: an allowed push still goes to `can_use_tool`, which
+        # runs the scan before it allows (an `ask` here makes the CLI call it).
+        # The hook knows neither the sandbox's excluded programs nor a fresh
+        # session's id (its scratch dirs): those Pair denials are
+        # `can_use_tool`'s to make, which never asks a Pair agent either.
+        if (d.kind == "allow" and d.reason == PAIR_PUSH) or (
+            d.kind == "deny" and d.reason in (DENY_PAIR_UNSANDBOXED, DENY_PAIR_OUTSIDE)
+        ):
+            d = Decision("ask", "Pair: decided by can_use_tool")
+        # end Pair Task 7
         if d.kind == "allow":
             return {}
         return {
@@ -207,6 +250,15 @@ def _capability_hooks(
         }
 
     return {"PreToolUse": [HookMatcher(matcher=None, hooks=[pre_tool_use])]}
+
+
+# Pair Task 6
+def _pair_ids(spec: RunSpec) -> frozenset[str]:
+    """The pair tool ids the run's server serves (decide's `pair_tools`)."""
+    return worker_tools.pair_tool_ids(spec.pair_role) if spec.pair_role else frozenset()
+
+
+# end Pair Task 6
 
 
 class ClaudeRuntime:
@@ -222,7 +274,9 @@ class ClaudeRuntime:
         # M4S Task 19: {account config_dir: its model_key_env names}
         model_key_envs: Mapping[Path, Sequence[str]] | None = None,
         own_session: bool = False,  # M4R final fix S-B
+        gh_config_dir: Path | None = None,  # Pair Task 8
     ) -> None:
+        self.gh_config_dir = gh_config_dir  # Pair Task 8
         self.client_factory = client_factory
         self.model_key_envs = dict(model_key_envs or {})  # M4S Task 19
         # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
@@ -239,6 +293,7 @@ class ClaudeRuntime:
         self.egress = egress
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
+        self._live_session_ids: dict[str, str] = {}  # Pair Task 7
         # M4R final fix S-B: True on the laptop (no PID namespace per run):
         # the CLI's process group ends with its session.
         self.own_session = own_session
@@ -274,6 +329,7 @@ class ClaudeRuntime:
             egress=egress or RunEgress(config),  # M4S Task 11
             model_key_envs=model_key_envs(config),  # M4S Task 19
             own_session=own_session,  # M4R final fix S-B
+            gh_config_dir=s.gh_config_dir,  # Pair Task 8
         )
 
     def isolation(
@@ -281,11 +337,12 @@ class ClaudeRuntime:
         config_dir: Path,
         git_dir: Path | None,
         egress: EgressPlan | None = None,  # M4S Task 11
+        pair_role: str | None = None,  # Pair Task 8
     ) -> dict[str, Any]:
         """`env` and `sandbox` options for a run on the account at config_dir
         (M4S Task 11: with the run's egress plan, its sandbox domains, proxy
         port and hop env; without one, exactly the pre-M4S options)."""
-        return isolation_options(
+        options = isolation_options(
             config_dir,
             self.sandbox,
             git_dir=git_dir,
@@ -294,6 +351,20 @@ class ClaudeRuntime:
             egress=egress,  # M4S Task 11
             keep_env=self.model_key_envs.get(config_dir, ()),  # M4S Task 19
         )
+        # Pair Task 8: the author alone gets the daemon's GitHub login, for
+        # its own `git push` and `gh pr`. Every other role (builders included)
+        # keeps the gh config dir in denyRead and out of its env.
+        if pair_role == "author" and self.gh_config_dir is not None:
+            gh = self.gh_config_dir
+            options["env"] = {**options["env"], "GH_CONFIG_DIR": str(gh)}
+            if options["sandbox"] is not None:
+                fs = options["sandbox"].setdefault("filesystem", {})
+                allow = fs.setdefault("allowRead", [])
+                for d in dict.fromkeys((str(gh), str(gh.resolve()))):
+                    if d not in allow:
+                        allow.append(d)
+        # end Pair Task 8
+        return options
 
     def has_session(self, run_id: str) -> bool:
         return run_id in self._sessions
@@ -327,6 +398,7 @@ class ClaudeRuntime:
         await self._sessions[run_id].client.interrupt()
 
     async def close(self, run_id: str) -> None:
+        self._live_session_ids.pop(run_id, None)  # Pair Task 7
         session = self._sessions.pop(run_id, None)
         if session is None:
             return
@@ -385,7 +457,12 @@ class ClaudeRuntime:
         # included. The hop env names the namespace and the Bash sandbox gets
         # the run's hosts (and, on a server, the namespace proxy).
         egress = await egress_for_run(self.egress, self.callbacks, spec)
-        isolation = self.isolation(spec.config_dir, spec.git_dir, egress)
+        isolation = self.isolation(
+            spec.config_dir,
+            spec.git_dir,
+            egress,
+            spec.pair_role,  # Pair Task 8
+        )
         # end M4S Task 11
         allow_git = True
         if spec.capability == "build":
@@ -396,6 +473,18 @@ class ClaudeRuntime:
                 worktrees.build_git_env, spec.git_dir, spec.cwd
             )
             isolation["env"] = {**isolation["env"], **git_env}
+            # Pair Task 8: after the empty `credential.helper` that clears the
+            # operator's helpers (last wins), the author's own: gh, signed in
+            # by the daemon's GH_CONFIG_DIR above.
+            if spec.pair_role == "author" and self.gh_config_dir is not None:
+                n = int(isolation["env"].get("GIT_CONFIG_COUNT") or 0)
+                isolation["env"] = {
+                    **isolation["env"],
+                    "GIT_CONFIG_COUNT": str(n + 1),
+                    f"GIT_CONFIG_KEY_{n}": "credential.helper",
+                    f"GIT_CONFIG_VALUE_{n}": "!gh auth git-credential",
+                }
+            # end Pair Task 8
         else:
             # Read-only: the CLI and its commands run git pinned to the repo's
             # real config, never a git dir a build run planted (M3b review I3);
@@ -405,6 +494,13 @@ class ClaudeRuntime:
             )
             isolation["env"] = {**isolation["env"], **git_env}
         isolation["env"] = {**isolation["env"], **spec.env}  # P1 Task 1
+        # Pair Task 7 fix round 3: a Pair agent's Bash runs in zsh, never
+        # macOS /bin/bash 3.2, which misparses a here-document inside
+        # "$(...)". The CLI honours CLAUDE_CODE_SHELL when it names an
+        # executable bash or zsh.
+        if spec.pair is not None and os.access(PAIR_SHELL, os.X_OK):
+            isolation["env"]["CLAUDE_CODE_SHELL"] = PAIR_SHELL
+        # end Pair Task 7
         # Persona (M3b): role text appended to Claude Code's own prompt,
         # effort, and operator plugins (each becomes --plugin-dir). Every new
         # session gets the claude_code preset: system_prompt=None makes the
@@ -430,13 +526,19 @@ class ClaudeRuntime:
         # is unchanged, so with it on only this server loads (repo .mcp.json,
         # user and plugin MCP config stay ignored).
         # P2c Task 2: `request_agent` on the same server.
-        if spec.routine_tool or spec.helper_tool:
+        # Pair Task 6: and the pair tools of the run's role.
+        if spec.routine_tool or spec.helper_tool or spec.pair_role:
             extra["mcp_servers"] = {
                 worker_tools.SERVER: worker_tools.build_worker_server(
                     partial(self._routine, spec) if spec.routine_tool else None,
                     partial(self._request_agent, spec) if spec.helper_tool else None,
+                    partial(self._pair_tool, spec) if spec.pair_role else None,
+                    worker_tools.pair_tools_for(spec.pair_role)
+                    if spec.pair_role
+                    else (),
                 )
             }
+        # end Pair Task 6
         # end P2c Task 2
         # end M4 Task 13a
         # M4S Task 12: with allow_mcp, the worktree's .mcp.json servers load
@@ -453,7 +555,14 @@ class ClaudeRuntime:
         # from the persona snapshot: WebFetch, WebSearch and Task do not exist
         # in the session, whatever the repo's settings allow. MCP tools are
         # not built-ins (strict MCP decides those).
-        extra["tools"] = list(spec.tools or profile_for(spec.capability))
+        extra["tools"] = list(
+            spec.tools
+            or (  # Pair Task 8
+                PAIR_AUTHOR_TOOLS
+                if spec.pair_role == "author" and spec.capability == "build"
+                else profile_for(spec.capability)
+            )
+        )
         # end M4S Task 5
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
@@ -519,6 +628,7 @@ class ClaudeRuntime:
                 # end M4R Task 2
                 if isinstance(msg, SystemMessage) and msg.subtype == "init":
                     if sid := msg.data.get("session_id"):
+                        self._live_session_ids[run_id] = str(sid)  # Pair Task 7
                         await cb.session_started(run_id, sid)
                 elif isinstance(msg, AssistantMessage):
                     text = "".join(
@@ -531,6 +641,7 @@ class ClaudeRuntime:
                             await self._report_tool(cb, run_id, block)
                             await signals.opened(cb, block)  # M4R Task 2
                 elif isinstance(msg, ResultMessage):
+                    self._live_session_ids[run_id] = msg.session_id  # Pair Task 7
                     await cb.session_started(run_id, msg.session_id)
                     if msg.is_error:
                         await cb.failed(run_id, _error_kind(msg), msg.result or "")
@@ -605,6 +716,23 @@ class ClaudeRuntime:
 
     # end P2c Task 2
 
+    # Pair Task 6
+    async def _pair_tool(self, spec: RunSpec, name: str, body: dict[str, Any]) -> str:
+        """A pair tool call: Core answers (`RunManager.pair_tool`); STOPPED
+        when the run stopped while it waited."""
+        assert self.callbacks
+        try:
+            return await self.callbacks.pair_tool(spec.run_id, name, body)
+        except RunClosed:
+            return worker_tools.STOPPED
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return worker_tools.STOPPED
+
+    # end Pair Task 6
+
     # yolo mode
     def _unsandboxed(self) -> frozenset[str] | None:
         """What would run outside the Bash sandbox: its excluded programs;
@@ -645,6 +773,19 @@ class ClaudeRuntime:
 
     # end yolo mode
 
+    # Pair Task 7
+    async def _push_scan(self, spec: RunSpec) -> str | None:
+        """Core's scan of what the push would upload (RunManager.
+        pair_push_scan): the deny reason, or None to allow. Fails closed."""
+        try:
+            assert self.callbacks is not None
+            return await self.callbacks.pair_push_scan(spec.run_id)
+        except Exception:
+            log.exception("push scan of %s failed", spec.run_id)
+            return "git push denied: Core could not scan what it would upload"
+
+    # end Pair Task 7
+
     async def _can_use_tool(
         self,
         spec: RunSpec,
@@ -656,12 +797,21 @@ class ClaudeRuntime:
     ) -> PermissionResultAllow | PermissionResultDeny:
         # P5a final (ruling R15): a Scout run never asks the operator anything;
         # `decide` denies what its web-only profile lacks.
-        if tool_name == "AskUserQuestion" and not WEB_TOOLS & set(spec.tools):
+        # Pair Task 7: nor does a Pair agent (`decide` denies it).
+        if (
+            tool_name == "AskUserQuestion"
+            and not WEB_TOOLS & set(spec.tools)
+            and spec.pair is None  # Pair Task 7
+        ):
             answer = await self._ask(
                 spec, "decision", {"questions": tool_input.get("questions", [])}
             )
             if answer is None:
                 return _stopped()
+            # Pair Task 14: a repeated decision is denied with the stuck text.
+            if isinstance(answer.get("deny"), str):
+                return PermissionResultDeny(message=answer["deny"])
+            # end Pair Task 14
             return PermissionResultAllow(
                 updated_input={**tool_input, "answers": answer.get("answers", {})}
             )
@@ -676,9 +826,24 @@ class ClaudeRuntime:
             allowed_tools=tuple(spec.tools),  # P5a Task 5
             helper_tool=spec.helper_tool,  # P2c Task 2
             helper=spec.helper,  # P2c Task 3 fix round 1
+            pair_tools=_pair_ids(spec),  # Pair Task 6
             granted=self._granted(spec),  # yolo mode
             unsandboxed=self._unsandboxed(),  # yolo mode
+            yolo=spec.yolo,  # Pair Task 20
+            # Pair Task 7
+            pair=spec.pair,
+            scratch=_scratch(
+                spec, self._live_session_ids.get(spec.run_id) or spec.session_id
+            ),
+            # end Pair Task 7
         )
+        # Pair Task 7: the scan before every allowed push (spec §4.3).
+        if decision.kind == "allow" and decision.reason == PAIR_PUSH:
+            refused = await self._push_scan(spec)
+            if refused:
+                return PermissionResultDeny(message=refused)
+            return PermissionResultAllow()
+        # end Pair Task 7
         # yolo mode: Core's audit trail, one event per call a grant answered
         # (here, where the question would have been raised).
         if decision.kind == "allow" and decision.reason.startswith(GRANT_ALLOWED):

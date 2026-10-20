@@ -30,10 +30,14 @@ log = logging.getLogger(__name__)
 KINDS: dict[str, str] = {
     "review_stack": "switchboard.workflow.stack.kind:StackKind",
 }
+# Pair Task 1. Dormant: `workflow/pair/kind.py` arrives with design B
+# (roadmap 031); until then `Core.create_task` refuses a pair task.
+KINDS["pair"] = "switchboard.workflow.pair.kind:PairKind"
 # The step kinds each kind owns (a step kind belongs to one workflow kind).
 KIND_STEPS: dict[str, tuple[str, ...]] = {
     "review_stack": ("stack_gate", "review_pr", "review_combined"),
 }
+KIND_STEPS["pair"] = ("pair_plan", "pair_code", "published")  # Pair Task 1
 # The failure-question actions each kind can apply (M4's generic applier);
 # anything else (`manual`: a stack review has nothing to take over) is
 # dropped by `failure_body`, and an empty intersection offers `cancel`.
@@ -44,15 +48,22 @@ FAILURE_ACTIONS: dict[str, tuple[str, ...]] = {
 # (the engine's plan entry) after the extension.
 FAILURE_ACTIONS["review_stack"] += ("extend_budget",)
 # end M4R Task 12
+FAILURE_ACTIONS["pair"] = ("retry_step", "cancel", "extend_budget")  # Pair Task 1
 # The `workflows.personas` slot of each agent step kind of a kind (M4's own
 # kinds are `engine.PERSONA_SLOT`).
 PERSONA_SLOTS: dict[str, str] = {"review_pr": "pr", "review_combined": "stack"}
+# Pair Task 1: `plan_gate` stays M4's step kind (PairKind.decide raises it).
+PERSONA_SLOTS |= {"pair_plan": "author", "pair_code": "author"}
+# end Pair Task 1
 # How the operator reads a step kind in waiting reasons.
 STEP_LABELS: dict[str, str] = {
     "stack_gate": "Agent-config gate",
     "review_pr": "PR review",
     "review_combined": "Whole-stack review",  # M4b final fix 14
 }
+# Pair Task 1
+STEP_LABELS |= {"pair_plan": "Planning", "pair_code": "Coding", "published": "PR"}
+# end Pair Task 1
 
 
 class KindNotBuilt(RuntimeError):

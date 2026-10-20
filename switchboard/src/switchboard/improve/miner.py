@@ -498,6 +498,9 @@ def _read_session(path: Path, since: datetime, prices: Prices) -> _Session:
 # --- patterns ------------------------------------------------------------------
 
 
+KEY_BY_TYPE = frozenset({"readonly_run"})  # Pair Task 4: keyed by type alone
+
+
 @dataclass
 class Pattern:
     type: str
@@ -508,9 +511,18 @@ class Pattern:
     tokens: int = 0
     usd: float = 0.0
 
+    # Pair Task 4 (noise fix 2): findings that share a pattern key are one
+    # finding. A read-only run's shape names its top tools, which differ from
+    # session to session for the same habit, so its key is the type alone.
+    @property
+    def pattern_key(self) -> str:
+        return self.type if self.type in KEY_BY_TYPE else self.type + self.shape
+
     @property
     def fingerprint(self) -> str:
-        return hashlib.sha1((self.type + self.shape).encode()).hexdigest()
+        return hashlib.sha1(self.pattern_key.encode()).hexdigest()
+
+    # end Pair Task 4
 
 
 @dataclass
@@ -643,6 +655,31 @@ def _keep(ptype: str, sessions: int, n: int) -> bool:
     return True  # retry loops and read-only runs are judged per session
 
 
+# Pair Task 4 (noise fix 2)
+def _merged(patterns: list[Pattern]) -> list[Pattern]:
+    """One pattern per pattern key: the sessions joined, the counts added,
+    the costliest one's shape kept."""
+    by: dict[str, list[Pattern]] = {}
+    for p in patterns:
+        by.setdefault(p.pattern_key, []).append(p)
+    out = []
+    for group in by.values():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        top = min(group, key=lambda p: (-p.usd, -p.tokens, p.shape))
+        ids = sorted({i for p in group for i in p.session_ids})
+        out.append(Pattern(
+            top.type, top.shape, len(ids), ids,
+            sum(p.occurrences for p in group), sum(p.tokens for p in group),
+            sum(p.usd for p in group),
+        ))  # fmt: skip
+    return out
+
+
+# end Pair Task 4
+
+
 def mine(roots: list[Path], *, since: datetime, prices: Prices) -> MineReport:
     """Every `.jsonl` under `roots` changed since `since`; patterns sorted by
     type (in `PATTERN_TYPES` order), then cost."""
@@ -667,7 +704,7 @@ def mine(roots: list[Path], *, since: datetime, prices: Prices) -> MineReport:
             _readonly_runs(s, acc)
     _sequences(read, acc)
     by_type: dict[str, list[Pattern]] = {t: [] for t in PATTERN_TYPES}
-    for p in acc.patterns(_keep):
+    for p in _merged(acc.patterns(_keep)):  # Pair Task 4
         by_type[p.type].append(p)
     for ptype in PATTERN_TYPES:
         ranked = sorted(by_type[ptype], key=lambda p: (-p.usd, -p.tokens, p.shape))

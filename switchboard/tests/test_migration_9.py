@@ -203,6 +203,10 @@ def test_version_8_database_with_m4s_rows_migrates_to_9_intact(tmp_path):
     assert all(r[-1] is None for r in got["tasks"])
     got["tasks"] = [r[:-1] for r in got["tasks"]]
     # end P2b Task 1
+    # Pair Task 1 (deliberate): migration 20 appends tasks.acknowledged_at.
+    assert all(r[-1] is None for r in got["tasks"])
+    got["tasks"] = [r[:-1] for r in got["tasks"]]
+    # end Pair Task 1
     assert got == rows
     # end M5 Task 2
 

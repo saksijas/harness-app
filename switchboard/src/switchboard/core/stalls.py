@@ -605,12 +605,14 @@ def notice_tx(
 ) -> tuple[dict[str, Any], str]:
     """The first-stall notice for a step run (`kind` its step kind) or a
     manual run (`kind` None), in the caller's transaction (the stall's):
-    one recorded `core_to_user` Telegram row, no buttons, so a daemon
-    restart re-sends it. Returns (the structured notice for `record_tx`'s
-    `notice`, the message id to post after the commit with the daemon's
-    `notify_operator`). Call it only when `heartbeat.notify_first_stall`
-    is on and a poster exists. Title: `agent_title` (never a Linear
-    title)."""
+    one recorded `core_to_user` row, no buttons. Returns (the structured
+    notice for `record_tx`'s `notice`, the message id). Call it only when
+    `heartbeat.notify_first_stall` is on. Title: `agent_title` (never a
+    Linear title).
+
+    Pair Task 4 (noise fix 9): the row is the web's (channel `web`) and its
+    attention item is `stall.first`, Unread: Core already restarted the
+    run, so nothing reaches Telegram; the second stall's question does."""
     from switchboard.core.models import agent_title
     from switchboard.workflow import records
 
@@ -628,7 +630,34 @@ def notice_tx(
     facts = notice_facts(
         stall_id=stall_id, kind=kind, cause=cause, detail=detail, link=link
     )
-    return facts, core._record_message_tx("core_to_user", "telegram", text)
+    # Pair Task 4
+    from switchboard import attention_store
+
+    message_id = core._record_message_tx("core_to_user", "web", text)
+    attention_store.record_tx(
+        core, first_stall_event(core, task.id, stall_id), message_id=message_id
+    )
+    return facts, message_id
+    # end Pair Task 4
+
+
+# Pair Task 4 (noise fix 9)
+def first_stall_event(core: "Core", task_id: str, stall_id: str) -> Any:
+    """The first stall as an attention event: Unread on its task."""
+    from switchboard.attention import Event
+
+    return Event("stall.first", f"stall:{stall_id}", task_id, core.clock())
+
+
+def first_stall_item_tx(core: "Core", task_id: str, stall_id: str) -> None:
+    """Inside the stall's transaction, when no notice row is written: the
+    first stall is a dot on the web all the same, never a push."""
+    from switchboard import attention_store
+
+    attention_store.record_tx(core, first_stall_event(core, task_id, stall_id))
+
+
+# end Pair Task 4
 
 
 def stall_facts(

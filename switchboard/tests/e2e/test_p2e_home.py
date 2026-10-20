@@ -270,12 +270,11 @@ def test_idle_manual_task_listed_once(tmp_path, monkeypatch):
             "the run idle",
         )
         home = _home(w)
-        review = [(i["kind"], i["task_id"]) for i in home["review"]]
-        assert review == [("finished", tid)], review
-        # once: under Ready (its "finished its turn" item), not under Moving too
-        assert [t["id"] for t in home["moving"]] == []
-        assert home["counts"]["moving"] == 0
-        assert home["counts"]["ready"] == len(home["ready"]) + len(home["review"]) == 1
+        # Pair Task 5: the finished turn is a dot on the task, no card; the
+        # task stays in Moving (once), flagged unread
+        assert home["review"] == [] and home["counts"]["ready"] == 0
+        assert [t["id"] for t in home["moving"]] == [tid]
+        assert home["counts"]["moving"] == 1
         w.record(
             "idle",
             moving=[t["title"] for t in home["moving"]],

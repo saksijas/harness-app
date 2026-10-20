@@ -619,6 +619,12 @@ async def test_resend_after_restart_covers_workflow_questions_and_notices(tg):
         run2.id, "routine", {"question": "why?", "escalated": True, "note": "n"}
     )
     await asyncio.sleep(0)
+    # Pair Task 3 (R8): the daemon's channel gated each one live, then
+    # stopped before Telegram took any (its outbox is lost)
+    await tg.channel.listener("workflow_question", {"question_id": qid})
+    await tg.channel.listener("question", {"question_id": hushed.id})
+    await tg.channel.listener("question_escalated", {"question_id": loud.id})
+    tg.channel.post_recorded(notice.id)
     restarted = tg.new_channel()  # a fresh, empty outbox
     restarted.resend_undelivered()
     restarted.resend_undelivered()  # a second call queues nothing new

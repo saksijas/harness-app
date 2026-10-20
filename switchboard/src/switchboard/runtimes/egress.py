@@ -54,6 +54,17 @@ _MAX_SHA_FILE = 256
 
 Mode = Literal["netns", "laptop", "off"]
 
+# Pair Task 8: what a Pair author reaches besides its repo's hosts: GitHub
+# (push, the PR) and Linear (the ticket); the model hosts come with the plan.
+PAIR_AUTHOR_HOSTS = (
+    "github.com",
+    "api.github.com",
+    "uploads.github.com",
+    "codeload.github.com",
+    "api.linear.app",
+)
+# end Pair Task 8
+
 
 class EgressNotReady(RunRefused):
     """The run's namespace is missing or its installed hosts are stale (or
@@ -84,7 +95,13 @@ def _plan(
     return EgressPlan(mode, ns, hosts, domains, render.content_sha256(hosts))
 
 
-def plan_for(capability: str, repo: Any, config: Any) -> EgressPlan:
+def plan_for(
+    capability: str,
+    repo: Any,
+    config: Any,
+    *,
+    pair_role: str | None = None,  # Pair Task 8
+) -> EgressPlan:
     """The egress of a run of `capability` on `repo` (None: no repo). Only
     `build` is a builder: anything else is read-only (fail closed, as
     `decide` and `profile_for`). Raises EgressNotReady for a server build
@@ -92,14 +109,22 @@ def plan_for(capability: str, repo: Any, config: Any) -> EgressPlan:
     s = config.settings
     builder = capability == "build"
     extras = tuple(s.sandbox.network_allowed_domains)
+    # Pair Task 8: only the author gets GitHub and Linear (the reviewer is a
+    # read-only role: no domains). On a server the namespace's installed hosts
+    # stay what `egress render` wrote (the sha check); pair mode is off on a
+    # server until its per-task namespaces exist (config.py).
+    pair = PAIR_AUTHOR_HOSTS if pair_role == "author" else ()
+    # end Pair Task 8
     if s.egress.mode == "off":  # laptop only (config load refuses it on servers)
-        return _plan("off", None, extras, extras)
+        both = tuple(dict.fromkeys((*extras, *pair)))  # Pair Task 8
+        return _plan("off", None, both, both)
     domains: tuple[str, ...] = ()
     if builder and repo is not None:
         # Spec §12: network_allowed_domains is added to every builder run.
         domains = tuple(dict.fromkeys((*repo.egress.hosts, *extras)))
     elif builder:
         domains = extras
+    domains = tuple(dict.fromkeys((*domains, *pair)))  # Pair Task 8
     if not s.worker_user:
         return _plan("laptop", None, domains, domains)
     if builder and render.has_builder_namespace(repo):
@@ -181,12 +206,19 @@ class RunEgress:
     installed_dir: Path = INSTALLED_DIR
     netns_dir: Path = NETNS_DIR
 
-    def plan(self, capability: str, repo_alias: str | None) -> EgressPlan:
+    def plan(
+        self,
+        capability: str,
+        repo_alias: str | None,
+        pair_role: str | None = None,  # Pair Task 8
+    ) -> EgressPlan:
         repo = None
         if repo_alias is not None:
             # An alias that left the config: no repo, so sb-ro (fail closed).
             repo = next((r for r in self.config.repos if r.alias == repo_alias), None)
-        return plan_for(capability, repo, self.config)
+        if pair_role is None:  # every pre-Pair caller (and patched plan_for)
+            return plan_for(capability, repo, self.config)
+        return plan_for(capability, repo, self.config, pair_role=pair_role)
 
     def check(self, plan: EgressPlan) -> None:
         check_ready(plan, self.installed_dir, self.netns_dir)
@@ -201,7 +233,11 @@ async def egress_for_run(
     every open (start, resume, retry)."""
     if egress is None:
         return None
-    plan = egress.plan(spec.capability, spec.repo_alias)  # the event loop's
+    plan = egress.plan(  # the event loop's
+        spec.capability,
+        spec.repo_alias,
+        spec.pair_role,  # Pair Task 8
+    )
     await asyncio.to_thread(egress.check, plan)
     # Test recorders written before M4 Task 13a may lack it; RunManager has it.
     record = getattr(callbacks, "record_runtime_event", None)

@@ -1,0 +1,295 @@
+{
+  "worlds": {
+    "backlog_lent_slot": [
+      {
+        "full": [],
+        "lent": [
+          "claude-b"
+        ],
+        "step": "gate a wait lends its slot to the backlog; a live slot does not"
+      }
+    ],
+    "crash_10_min": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "items": [
+          [
+            "crash.first",
+            "unread"
+          ],
+          [
+            "crash.second",
+            "interrupt"
+          ]
+        ],
+        "resumes": [
+          "resume"
+        ],
+        "step": "1 a step run's second crash 10 min later: one question"
+      }
+    ],
+    "crash_keeps_pin": [
+      {
+        "crashes": [
+          "crash.first"
+        ],
+        "pinned": "claude-b",
+        "runs": [
+          "claude-b",
+          "claude-b"
+        ],
+        "step": "I1 a pinned backlog task's crash restart stays on its account"
+      }
+    ],
+    "crash_window": [
+      {
+        "At thirty": {
+          "crashes": [
+            "crash.first",
+            "crash.second"
+          ],
+          "question": {
+            "error": "crash",
+            "kind": "failure"
+          }
+        },
+        "Past thirty": {
+          "crashes": [
+            "crash.first",
+            "crash.first"
+          ],
+          "question": null
+        },
+        "step": "1 30:00 later is the second crash; 30:01 later a first"
+      }
+    ],
+    "limit_moves": [
+      {
+        "items": [
+          [
+            "run.account_moved",
+            "unread"
+          ]
+        ],
+        "moved": {
+          "from": "claude-a",
+          "to": "claude-b"
+        },
+        "resumed_with": "continue where you left off",
+        "run": {
+          "account": "claude-b",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 a step run's usage limit moves it to the free account, quietly",
+        "telegram": 0
+      },
+      {
+        "pushed": 1,
+        "step": "control: a failure question in this world is pushed"
+      }
+    ],
+    "limit_waits": [
+      {
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ]
+        ],
+        "questions": [],
+        "step": "1 no other account, a known reset: the run waits quietly",
+        "waiting": {
+          "account": "claude-a",
+          "live": false,
+          "status": "running"
+        }
+      },
+      {
+        "how": [
+          "resume"
+        ],
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "stalls": 0,
+        "step": "2 at the reset the run resumes its session, quietly",
+        "telegram": 0
+      },
+      {
+        "pushed": 2,
+        "step": "control: a failure question in this world is pushed"
+      }
+    ],
+    "manual_stalls": [
+      {
+        "items": [
+          [
+            "stall.first",
+            "unread"
+          ],
+          [
+            "stall.second",
+            "interrupt"
+          ]
+        ],
+        "stalls": [
+          [
+            1,
+            "restarted"
+          ],
+          [
+            2,
+            "asked"
+          ]
+        ],
+        "step": "1 a manual run's first stall resumes quietly; the second asks once"
+      },
+      {
+        "pushed": 1,
+        "step": "control: the second stall is pushed"
+      }
+    ],
+    "never_started_cap": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "runs": [
+          "stopped",
+          "waiting"
+        ],
+        "step": "1 never_started at session_start_seconds 1500: one restart, one question"
+      }
+    ],
+    "never_started_queued": [
+      {
+        "crashes": [
+          "crash.first",
+          "crash.second"
+        ],
+        "step": "1 never_started, the restart queued 40 min, never_started again: one question"
+      }
+    ],
+    "restart_rearms": [
+      {
+        "how": [
+          "resume"
+        ],
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ]
+        ],
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 a step run's quiet wait survives a restart and resumes at the reset"
+      },
+      {
+        "pushed": 1,
+        "step": "control: a failure question in this world is pushed"
+      }
+    ],
+    "restart_reattaches": [
+      {
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 a restart reattaches the live run, says nothing"
+      },
+      {
+        "pushed": 2,
+        "step": "control: a failure question in this world is pushed"
+      }
+    ],
+    "resume_respects_cap": [
+      {
+        "after_reset": [
+          false,
+          true
+        ],
+        "after_stop": [
+          true,
+          true
+        ],
+        "peak": 2,
+        "step": "1 cap 2, two waits and a Codex run: one wait resumes at the reset, the other when the Codex run stops"
+      }
+    ],
+    "scout_lent_slot": [
+      {
+        "full": null,
+        "lent": [
+          "claude-b"
+        ],
+        "step": "gate a wait lends its slot to Scout; a live slot does not"
+      }
+    ],
+    "stopped_wait": [
+      {
+        "ended": [
+          "changed"
+        ],
+        "step": "1 a stopped wait lends no slot"
+      }
+    ],
+    "unknown_reset": [
+      {
+        "question": {
+          "error": "rate_limit",
+          "kind": "failure"
+        },
+        "step": "1 a limit with no reset time asks, as before"
+      }
+    ],
+    "wait_then_move": [
+      {
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ],
+          [
+            "run.account_moved",
+            "unread"
+          ]
+        ],
+        "run": {
+          "account": "claude-b",
+          "live": true,
+          "status": "running"
+        },
+        "step": "1 waiting for a 2 h reset; claude-b frees at 30 min: moved there"
+      },
+      {
+        "pushed": 2,
+        "step": "control: a failure question in this world is pushed"
+      }
+    ],
+    "waits_lend_slots": [
+      {
+        "codex": {
+          "account": "codex-a",
+          "status": "running"
+        },
+        "step": "1 two Claude runs wait for a reset; a Codex task still starts",
+        "waiting_until": [
+          "2026-10-05T11:00:00+00:00",
+          "2026-10-05T11:00:00+00:00"
+        ]
+      }
+    ]
+  }
+}

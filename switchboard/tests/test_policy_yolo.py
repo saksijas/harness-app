@@ -356,9 +356,160 @@ async def test_run_manager_grants_claude_runs_only(harness) -> None:
 
 
 def test_repo_config_yolo_defaults_off_and_is_documented() -> None:
-    assert RepoConfig(alias="a", path=Path("/r")).yolo is False
+    # Pair Task 20: a repo inherits switchboard.yaml's yolo (None), on by default
+    assert RepoConfig(alias="a", path=Path("/r")).yolo is None
+    # end Pair Task 20
     assert RepoConfig(alias="a", path=Path("/r"), yolo=True).yolo is True
     example = Path(__file__).parents[1] / "config.example" / "repos.yaml"
     text = example.read_text()
     assert "yolo:" in text and "SECURITY" in text
     yaml.safe_load(text)  # still valid YAML
+
+
+# Pair Task 20: yolo everywhere. A yolo run (RunSpec.yolo) is never asked:
+# what no grant covers is denied with a reason to the agent. Failure modes:
+# 15. a remaining ask still raises an operator question; 16. the deny has no
+# reason, or the wrong one, for the agent; 17. yolo turns a deny into an
+# allow or changes AskUserQuestion; 18. Codex still asks (or leaves its
+# sandbox) on a yolo run, or a non-yolo Codex run loses its approvals.
+from switchboard.runtimes import policy as policy_mod  # noqa: E402
+from switchboard.runtimes.codex import (  # noqa: E402
+    APPROVAL,
+    APPROVAL_YOLO,
+    CodexRuntime,
+    approval_for,
+)
+
+
+@pytest.mark.parametrize(
+    "tool,inp,reason",
+    [
+        ("Write", {"file_path": "/etc/x"}, "DENY_YOLO_OUTSIDE"),
+        ("Edit", {"file_path": ".git/config"}, "DENY_YOLO_OUTSIDE"),
+        ("Read", {"file_path": "~/.ssh/id_ed25519"}, "DENY_YOLO_OUTSIDE"),
+        ("Bash", {"command": "docker ps"}, "DENY_YOLO_UNSANDBOXED"),
+        ("Bash", {"command": "ls", "dangerouslyDisableSandbox": True},
+         "DENY_YOLO_UNSANDBOXED"),
+        ("mcp__switchboard_worker__ask_orchestrator", {}, "DENY_YOLO_ASK"),
+    ],
+)  # fmt: skip
+def test_yolo_denies_what_no_grant_covers_with_a_reason(
+    tmp_path, tool, inp, reason
+) -> None:
+    d = yolo(tool, inp, tmp_path, unsandboxed=frozenset({"docker"}), yolo=True)
+    assert d.kind == "deny" and d.reason == getattr(policy_mod, reason)
+    # not yolo (a stored grant only): the same call still asks
+    assert yolo(tool, inp, tmp_path, unsandboxed=frozenset({"docker"})).kind == "ask"
+
+
+def test_yolo_denies_a_changed_skill(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(hook_guard, "dirs_differ", lambda cwd: True)
+    d = yolo("Skill", {"skill": "deploy"}, tmp_path, yolo=True)
+    assert d == policy_mod.Decision("deny", policy_mod.DENY_YOLO_SKILL)
+
+
+def test_yolo_without_a_sandbox_denies_bash(tmp_path) -> None:
+    d = yolo("Bash", {"command": "ls && pwd"}, tmp_path, unsandboxed=None, yolo=True)
+    assert d.reason == policy_mod.DENY_YOLO_UNSANDBOXED
+
+
+def test_yolo_keeps_allows_denies_and_ask_user_question(tmp_path) -> None:
+    assert yolo("Bash", {"command": CHAINED}, tmp_path, yolo=True).reason == (
+        GRANT_ALLOWED + YOLO
+    )
+    web = yolo("WebFetch", {"url": "https://x"}, tmp_path, yolo=True)
+    assert web.kind == "deny" and web.reason != policy_mod.DENY_YOLO_ASK
+    ro = yolo("Edit", {"file_path": "src/a.py"}, tmp_path, "read_only", yolo=True)
+    assert ro.kind == "deny" and ro.reason == policy_mod.DENY_EDIT
+    ask = yolo("AskUserQuestion", {"questions": []}, tmp_path, yolo=True)
+    assert ask.kind == "allow"
+
+
+def test_yolo_deny_reason_table(tmp_path) -> None:
+    f = policy_mod.yolo_deny_reason
+    none = frozenset()
+    assert f("Skill", {"skill": "x"}, tmp_path, unsandboxed=none) == (
+        policy_mod.DENY_YOLO_SKILL
+    )
+    assert f("Bash", {"command": "ls"}, tmp_path, unsandboxed=None) == (
+        policy_mod.DENY_YOLO_UNSANDBOXED
+    )
+    assert f("Bash", {"command": "ls"}, tmp_path, unsandboxed=none) == (
+        policy_mod.DENY_YOLO_ASK
+    )
+    assert f("Glob", {"pattern": "../*"}, tmp_path, unsandboxed=none) == (
+        policy_mod.DENY_YOLO_OUTSIDE
+    )
+    assert f("mcp__x__y", {}, tmp_path, unsandboxed=none) == policy_mod.DENY_YOLO_ASK
+
+
+async def test_claude_yolo_spec_is_never_asked(tmp_path, monkeypatch) -> None:
+    rt, client, s = await open_yolo(tmp_path)
+    await rt.close(s.run_id)
+    FakeClient.instances.clear()
+    s = replace(s, yolo=True)
+    await rt.start(s, "go")
+    client = FakeClient.instances[0]
+    rt.callbacks.answer = {"allow": True}  # would allow, if it were asked
+    no = await client.options.can_use_tool("Edit", {"file_path": "/etc/x"}, CTX)
+    assert isinstance(no, PermissionResultDeny)
+    assert no.message == policy_mod.DENY_YOLO_OUTSIDE
+    no = await client.options.can_use_tool("Bash", {"command": "docker ps"}, CTX)
+    assert no.message == policy_mod.DENY_YOLO_UNSANDBOXED
+    monkeypatch.setattr(hook_guard, "dirs_differ", lambda cwd: True)
+    no = await client.options.can_use_tool("Skill", {"skill": "deploy"}, CTX)
+    assert no.message == policy_mod.DENY_YOLO_SKILL
+    assert not [e for e in rt.callbacks.events if e[0] == "question"]
+    rt.callbacks.answer = {"answers": {"q": "a"}}
+    ans = await client.options.can_use_tool(
+        "AskUserQuestion", {"questions": [{"question": "q"}]}, CTX
+    )
+    assert isinstance(ans, PermissionResultAllow)
+    assert rt.callbacks.events[-1][:2] == ("question", "decision")
+    await rt.close(s.run_id)
+
+
+def test_codex_approval_follows_the_spec(tmp_path) -> None:
+    _, _, _, s = make_codex(tmp_path, {"turns": []})
+    assert APPROVAL == "on-request" and APPROVAL_YOLO == "never"
+    assert approval_for(s) == APPROVAL
+    y = replace(s, yolo=True)
+    assert approval_for(y) == APPROVAL_YOLO
+    assert CodexRuntime._new_thread_params(y)["approvalPolicy"] == "never"
+    turn = CodexRuntime._turn_params(y, "th", "go")
+    assert turn["approvalPolicy"] == "never"
+    assert turn["sandboxPolicy"]["type"] == "workspaceWrite"
+    assert turn["sandboxPolicy"]["networkAccess"] is False
+    assert CodexRuntime._turn_params(s, "th", "go")["approvalPolicy"] == APPROVAL
+    # a read-only role keeps on-request: its readOnly sandbox writes nothing,
+    # so its .switchboard/ artifacts arrive only as file-change approvals
+    assert approval_for(replace(y, capability="read_only")) == APPROVAL
+    # a Pair run is never yolo (L13), whatever built its spec
+    assert replace(y, pair_role="reviewer").yolo is False
+
+
+
+async def test_codex_yolo_read_only_escape_is_declined_never_asked(tmp_path) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/commandExecution/requestApproval",
+                    "name": "ap",
+                    "params": {"itemId": "c1", "command": "curl x"},
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, s = make_codex(tmp_path, script)
+    s = replace(s, yolo=True, capability="read_only")
+    await rt.start(s, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert cb.kinds("question") == []
+    reply = next(r for r in fake.records() if r.get("reply") == "ap")
+    assert reply["message"]["result"]["decision"] == "decline"
+
+
+# end Pair Task 20

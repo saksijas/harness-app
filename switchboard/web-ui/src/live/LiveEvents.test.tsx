@@ -16,6 +16,7 @@ describe("keysFor", () => {
       keys.tasks,
       keys.home, // P2e Task 5: Home and the Tasks list follow the overview
       keys.taskList,
+      keys.boards, // Pair Task 17: the board follows Home
     ]);
     // Run events refresh every open task view (the run's task id is not in
     // the event), so task detail stays live.
@@ -23,17 +24,20 @@ describe("keysFor", () => {
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.inbox);
     // A worker's account frees up or fills when its run changes status.
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.accounts);
+    // Pair Task 21: a run's status moves the Feed; a tool call does not
+    expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.feed);
+    expect(keysFor(event({ subject_type: "task", subject_id: "t_1", kind: "task.acknowledged" }))).toContainEqual(keys.feed);
     // A raised question names its run: that run view refreshes.
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
     // An answer does not name its run: every open run view refreshes.
     // chat approvals: and the chat's approval cards (a card collapses).
     expect(
       keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
     // chat approvals: an "Always allow" grant's confirmation line.
     expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
       keys.approvals,
@@ -53,12 +57,14 @@ describe("keysFor", () => {
       stackKeys.all, // M4b final fix 12 (deliberate): stack steps move on it
       keys.home,
       keys.taskList,
+      keys.feed, // Pair Task 21
+      keys.boards, // Pair Task 17: the board follows Home
     ]);
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_2", kind: "question.raised", data: { workflow_id: "wf_1" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
     // M3c: a repo add refreshes the repo list, the picker and its status.
     expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
       keys.repos,
@@ -72,12 +78,15 @@ describe("keysFor", () => {
         keys.home,
         keys.taskList,
         keys.tasks,
+        keys.feed, // Pair Task 21
+        keys.boards, // Pair Task 17
       ]);
     }
     // P2e Task 5: a snooze, pin or top on the Tasks list
     expect(keysFor(event({ subject_type: "tasklist", subject_id: "t_1", kind: "tasklist.pinned" }))).toEqual([
       keys.home,
       keys.taskList,
+      keys.boards, // Pair Task 17: the board follows Home
     ]);
   });
 });
@@ -135,6 +144,7 @@ test("events reach listeners and invalidations are batched", async () => {
     keys.tasks,
     keys.home, // P2e Task 5
     keys.taskList,
+    keys.boards, // Pair Task 17: the board follows Home
   ]);
 });
 

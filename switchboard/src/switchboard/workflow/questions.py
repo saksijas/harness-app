@@ -32,6 +32,10 @@ HOOK_CONFIG_ACTIONS = ("restore_hooks", "allow", "manual", "cancel")
 # `engine._check_entry` checks it); `publish_draft` only with a candidate.
 BUDGET_ACTIONS = ("extend_budget", "publish_draft", "manual", "cancel")
 # end M4R Task 12
+# Pair Task 14: the repeated-blocker question (no one_more_cycle: it would
+# only ask the same thing again); publish_draft only with a candidate.
+STUCK_ACTIONS = ("publish_draft", "manual", "cancel")
+# end Pair Task 14
 MAX_FEEDBACK = 8000
 MAX_NOTE = 2000
 # Actions that carry no transition of their own in `body["plan"]`: the engine
@@ -150,6 +154,11 @@ def answer_tx(
         via=via,
         action=answer.get("action"),
     )
+    # Pair Task 4: the question's attention item is over
+    from switchboard import attention_store
+
+    attention_store.close_key_tx(core, attention_store.question_key(q), "answered")
+    # end Pair Task 4
     if not set_status_tx(
         core,
         str(q.workflow_id),
@@ -177,6 +186,12 @@ def cancel_pending_tx(core: Core, wf_id: str) -> None:
         )
         if cur.rowcount == 1:
             core._event("question", row["id"], "question.cancelled", workflow_id=wf_id)
+            # Pair Task 4
+            from switchboard import attention_store
+
+            key = attention_store.question_key(get(core, row["id"]))
+            attention_store.close_key_tx(core, key, "cancelled")
+            # end Pair Task 4
 
 
 def answer(

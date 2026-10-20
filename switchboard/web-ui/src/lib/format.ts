@@ -59,3 +59,18 @@ export function describeEvent(event: ApiEvent): string {
       return event.kind;
   }
 }
+
+// Pair Task 17: from components/InboxList.tsx (the Inbox, the Tasks list and the card say it)
+/** "8:00 PM", "tomorrow 8:00 AM" or "Sat 8:00 AM". */
+export function until(when: Date, now: Date = new Date()): string {
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const days = Math.round(
+    (new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime() -
+      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (days <= 0) return time;
+  if (days === 1) return `tomorrow ${time}`;
+  return `${when.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+// end Pair Task 17

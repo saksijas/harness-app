@@ -120,6 +120,10 @@ async def test_the_pre_fix_setup_is_flagged_and_the_fixed_one_passes(
     cfg = make_config(tmp_path, server=True)
     fixed = await assess(cfg, tmp_path)
     for v in fixed.verdicts:
+        # Pair Task 15: the dormant author's design holds all three legs
+        if v.role == "pair_author":
+            assert v.dormant and v not in fixed.violations(), v.summary()
+            continue
         assert v.error is None and not v.violates(), v.summary()
     # Pre-fix: nothing Core publishes is scanned.
     monkeypatch.setattr(
@@ -157,8 +161,15 @@ async def test_one_ungated_channel_flips_exactly_its_roles(
     monkeypatch.setattr(target, name, fake)
     report = await assess(cfg, tmp_path)
     assert report.channels[channel] is False
+    # Pair Task 15: the dormant author holds all three legs by design, so it
+    # cannot flip; its channels are checked below like every role's.
     flipped = {v.role for v in report.verdicts if v.violates()}
-    assert flipped == roles
+    assert flipped - {"pair_author"} == roles - {"pair_author"}
+    author = report.get("pair_author")
+    assert (f"published:{channel}" in published_entries(author)) is (
+        channel in r2.ROLE_CHANNELS["pair_author"]
+    )
+    # end Pair Task 15
     for v in report.verdicts:
         if v.role in roles:
             assert published_entries(v) == (f"published:{channel}",)

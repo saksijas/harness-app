@@ -884,11 +884,41 @@ def api_router(
 
     router.include_router(inbox_router(core))
     # end repolish Task 14
+    # Pair Task 5: the task view's ack is in attention_api, mounted by app.py.
     # P2e Task 5: Home and the Tasks list.
     from switchboard.web.home_api import home_router
 
     router.include_router(home_router(core))
     # end P2e Task 5
+    # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
+    from switchboard.web.decisions_api import decisions_router
+    from switchboard.web.integrations_api import integrations_router
+
+    router.include_router(decisions_router(core))
+    router.include_router(integrations_router(manager, github, gh_runner))
+    # end Pair Task 24
+    # Pair Task 16: the shared task card (GET /api/tasks/{id}/card).
+    from switchboard.web.cards import cards_router
+
+    router.include_router(cards_router(core, lambda: manager.config))
+    # end Pair Task 16
+    # Pair Task 17: Home as a board (GET /api/board).
+    from switchboard.web.board_api import board_router
+
+    router.include_router(board_router(core, lambda: manager.config))
+    # end Pair Task 17
+    # Pair Task 21: the Feed (GET /api/feed, GET /api/feed/unread).
+    from switchboard.web.feed_api import feed_router
+
+    router.include_router(feed_router(core, lambda: manager.config))
+    # end Pair Task 21
+    # Pair Task 23: the Worktrees page (GET /api/worktrees, POST .../cleanup).
+    from switchboard.web.worktrees_api import worktrees_router
+
+    router.include_router(
+        worktrees_router(manager, getattr(engine, "hooks", None))
+    )
+    # end Pair Task 23
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 
@@ -907,6 +937,20 @@ def api_router(
 
     router.include_router(github_issues_router(core, manager.config))
     # end P2b Task 9
+    # Pair Task 22: the Issues page; Start work is the chat message.
+    from switchboard.web.issues_api import issues_router
+
+    router.include_router(
+        issues_router(
+            core,
+            lambda: manager.config,
+            chat,
+            github=lambda: github,
+            gh_runner=gh_runner,
+            linear=linear,
+        )
+    )
+    # end Pair Task 22
     # P2c Task 7: helper requests on the task page, proposals' Start/Dismiss.
     router.include_router(
         helpers_api.helpers_router(

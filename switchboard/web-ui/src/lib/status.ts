@@ -114,6 +114,7 @@ const REASON_STATUS: Record<Reason, Status> = {
   planning: "working", building: "working", fixing_checks: "working", fixing_review: "working",
   checking: "working", reviewing: "working", publishing: "working", running: "working",
   capacity: "waiting", queued: "up_next", waiting: "waiting",
+  waiting_config: "waiting", // Pair Task 18
   draft: "draft",
   watching: "ready", pr_open: "ready", idle: "ready", reviewed: "ready",
   merged: "done", done: "done", manual: "done",
@@ -208,6 +209,7 @@ export function sentenceOfTask(task: TaskLike): string {
     case "capacity": return `Waiting for a free account to ${(here && VERB_OF_STAGE[here]) || "start"}.`;
     case "queued": return "Waiting in the queue.";
     case "waiting": return "Waiting to continue.";
+    case "waiting_config": return "Waiting on a config fix."; // Pair Task 18
     case "draft": return "Not started yet.";
     case "idle": return `${role} finished its turn. Have a look.`;
     case "watching":

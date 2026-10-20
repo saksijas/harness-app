@@ -1,0 +1,162 @@
+[
+  {
+    "author": {
+      "allowed_domains": [
+        "pypi.org",
+        "github.com",
+        "api.github.com",
+        "uploads.github.com",
+        "codeload.github.com",
+        "api.linear.app"
+      ],
+      "gh_config_dir": "<gh>",
+      "gh_dir_denied_to_commands": true,
+      "gh_dir_readable_again": true,
+      "git_config": {
+        "GIT_CONFIG_COUNT": "6",
+        "GIT_CONFIG_KEY_0": "core.fsmonitor",
+        "GIT_CONFIG_KEY_1": "core.hooksPath",
+        "GIT_CONFIG_KEY_2": "core.useReplaceRefs",
+        "GIT_CONFIG_KEY_3": "core.commitGraph",
+        "GIT_CONFIG_KEY_4": "credential.helper",
+        "GIT_CONFIG_KEY_5": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_VALUE_1": "/dev/null",
+        "GIT_CONFIG_VALUE_2": "false",
+        "GIT_CONFIG_VALUE_3": "false",
+        "GIT_CONFIG_VALUE_4": "",
+        "GIT_CONFIG_VALUE_5": "!gh auth git-credential"
+      },
+      "tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Bash",
+        "Glob",
+        "Grep",
+        "WebSearch",
+        "WebFetch",
+        "TodoWrite"
+      ]
+    },
+    "builder": {
+      "allowed_domains": [
+        "pypi.org"
+      ],
+      "gh_config_dir": "",
+      "gh_dir_denied_to_commands": true,
+      "gh_dir_readable_again": false,
+      "git_config": {
+        "GIT_CONFIG_COUNT": "5",
+        "GIT_CONFIG_KEY_0": "core.fsmonitor",
+        "GIT_CONFIG_KEY_1": "core.hooksPath",
+        "GIT_CONFIG_KEY_2": "core.useReplaceRefs",
+        "GIT_CONFIG_KEY_3": "core.commitGraph",
+        "GIT_CONFIG_KEY_4": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_VALUE_1": "/dev/null",
+        "GIT_CONFIG_VALUE_2": "false",
+        "GIT_CONFIG_VALUE_3": "false",
+        "GIT_CONFIG_VALUE_4": ""
+      },
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "LS",
+        "Edit",
+        "MultiEdit",
+        "Write",
+        "NotebookEdit",
+        "Bash",
+        "BashOutput",
+        "KillShell",
+        "TodoWrite",
+        "Skill",
+        "AskUserQuestion"
+      ]
+    },
+    "read_only": {
+      "allowed_domains": [],
+      "gh_config_dir": "",
+      "gh_dir_denied_to_commands": true,
+      "gh_dir_readable_again": false,
+      "git_config": {},
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "LS",
+        "Bash",
+        "BashOutput",
+        "KillShell",
+        "TodoWrite",
+        "Skill",
+        "AskUserQuestion",
+        "Edit",
+        "Write"
+      ]
+    },
+    "step": "the Pair author gets the web tools, GitHub and Linear, the gh dir and the gh credential helper; a builder and a read-only role get none"
+  },
+  {
+    "escape": "decline",
+    "file_change": "decline",
+    "network": "decline",
+    "notes": [
+      "[switchboard] the Pair reviewer never edits",
+      "[switchboard] the Pair reviewer never leaves its sandbox",
+      "[switchboard] declined a network access request from Codex (network is off for workers)"
+    ],
+    "questions": [],
+    "sandbox_policy": {
+      "excludeSlashTmp": true,
+      "excludeTmpdirEnvVar": true,
+      "networkAccess": false,
+      "type": "workspaceWrite",
+      "writableRoots": [
+        "<checkout>"
+      ]
+    },
+    "step": "the Codex reviewer: workspaceWrite on its own checkout only, offline; edits, escapes and network declined unasked; validation runs unasked",
+    "validation_tool_events": [
+      "uv run pytest -q"
+    ]
+  },
+  {
+    "author": {
+      "capability": "build",
+      "effort": "high",
+      "name": "Pair Author",
+      "plugins": [
+        "superpowers"
+      ],
+      "role": "build",
+      "runtime": "claude",
+      "skills": [
+        "superpowers:brainstorming",
+        "superpowers:writing-plans",
+        "superpowers:test-driven-development"
+      ],
+      "tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Bash",
+        "Glob",
+        "Grep",
+        "WebSearch",
+        "WebFetch",
+        "TodoWrite"
+      ]
+    },
+    "reviewer": {
+      "capability": "read_only",
+      "instructions": "You are the Pair reviewer. Review the plan and the commits you are\ngiven against the brief and the approved plan: correctness, missing\ntests and risk. Run the repository's validation.commands yourself to\ncheck the work. You never edit anything: report findings, most\nserious first, each with file and line, and finish with a verdict.",
+      "name": "Pair Reviewer",
+      "role": "review",
+      "runtime": "codex"
+    },
+    "step": "the Pair personas: seeded, never a mode default, frozen profiles"
+  }
+]

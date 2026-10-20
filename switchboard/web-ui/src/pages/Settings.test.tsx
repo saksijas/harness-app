@@ -61,7 +61,7 @@ import { AccountsCard } from "./Settings";
 // together, as the one page they used to share. SettingsLayout.test.tsx
 // checks that each card is on exactly one page.
 import { Advanced } from "./settings/Advanced";
-import { Connections } from "./settings/Connections";
+import { Integrations } from "./settings/Integrations"; // Pair Task 24: replaces Connections
 import { General } from "./settings/General";
 import { Permissions } from "./settings/Permissions";
 import { Repositories } from "./settings/Repositories";
@@ -70,7 +70,7 @@ function Settings({ checkPollMs }: { checkPollMs?: number } = {}) {
   return (
     <>
       <General />
-      <Connections />
+      <Integrations />
       <Repositories />
       <Advanced />
       <Permissions />
@@ -295,14 +295,18 @@ test("Check now is disabled while running and a server error does not blank the 
 });
 
 test("a check still running on the server keeps the row checking and refreshes until done", async () => {
+  // The test, not the count of GETs, decides when the server's check ends: with
+  // a 10 ms poll the third GET could land before the first assertion ran, and
+  // the row was already done (the old flake).
   let gets = 0;
+  let done = false;
   mockApi({
     "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
     "GET /api/accounts": () => {
       gets += 1;
       const data = healthAccounts();
-      data.accounts[0] = { ...data.accounts[0]!, checking: gets < 3,
-        health_detail: gets < 3 ? "logged in" : "checked again" } as never;
+      data.accounts[0] = { ...data.accounts[0]!, checking: !done,
+        health_detail: done ? "checked again" : "logged in" } as never;
       return json(data);
     },
     "GET /api/repos": () => json([]),
@@ -310,6 +314,10 @@ test("a check still running on the server keeps the row checking and refreshes u
   renderPage(<Settings checkPollMs={10} />, { path: "/settings", route: "/settings" });
   await screen.findByRole("region", { name: "claude-a" });
   expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeDisabled();
+  // still checking: the page keeps asking, and the row stays checking
+  await waitFor(() => expect(gets).toBeGreaterThanOrEqual(3));
+  expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeDisabled();
+  done = true;
   expect(await within(row("claude-a")).findByText("checked again")).toBeInTheDocument();
   expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeEnabled();
 });

@@ -298,6 +298,10 @@ async def test_retry_restarts_from_a_fresh_checkpoint_and_the_next_stall_asks(en
     assert cleared[-1]["stall_id"] == stalls(env, run.id)[1]["id"]
     assert env.core.pending_questions() == []
 
+    # gate: the restarted run's fresh session starts (Pair Task 11: a run with
+    # no session past heartbeat.session_start_seconds is a never-started
+    # crash, not a stall)
+    await env.manager.session_started(run.id, "sess-3")
     # the lineage keeps counting: the next stall asks, never restarts
     assert await tick(env) == [run.id]
     [again] = env.core.pending_questions()
@@ -620,6 +624,10 @@ async def test_a_second_stall_whose_turn_finished_during_the_close_asks_nothing(
     env = hooked
     _, run = await start(env, work=False)
     assert await tick(env) == [run.id]
+    # gate: the restarted run's fresh session starts (Pair Task 11: a run with
+    # no session past heartbeat.session_start_seconds is a never-started
+    # crash, not a stall)
+    await env.manager.session_started(run.id, "sess-2")
     env.fake.on_close = lambda run_id: env.manager.turn_finished(run_id, "done")
     await tick(env)
     assert env.core.pending_questions() == []
@@ -754,28 +762,46 @@ async def test_a_stale_run_object_is_reread(env):
 
 
 async def test_first_stall_sends_one_recorded_notice(env):
+    # Pair Task 4 (noise fix 9): the notice is a web row with a `stall.first`
+    # item (Unread); nothing is handed to Telegram's poster.
     posted: list[str] = []
     env.manager.notify_operator = posted.append
+    env.config.settings.heartbeat.notify_first_stall = True
     task, run = await start(env)
     assert await tick(env) == [run.id]
 
-    [mid] = posted  # (15)
-    text = env.core.get_message(mid).text
+    assert posted == []  # (15)
+    [stalled] = events(env, run.id, "run.stalled")  # (16)
+    mid = stalled["notice_message_id"]
+    message = env.core.get_message(mid)
+    assert message.channel == "web"
+    text = message.text
     first, second = text.splitlines()
     assert first.startswith(f'⏸ Run of "{task.title}" stalled: no output')
     assert first.endswith("(silent).")
     assert second.startswith("Restarted once from the checkpoint. Details: ")
     assert SECRET_MESSAGE not in text and SECRET_COMMAND not in text
-    [stalled] = events(env, run.id, "run.stalled")  # (16)
     [row] = stalls(env, run.id)
-    assert stalled["notice_message_id"] == mid
     assert stalled["notice"]["kind"] == "stall_notice"
     assert stalled["notice"]["step"] is None
     assert stalled["notice"]["stall_id"] == row["id"]
-    # (17) the second stall asks, and sends no notice
+    item = env.core.conn.execute(
+        "SELECT event_kind, decision, task_id, message_id FROM attention_items"
+        " WHERE key = ?",
+        (f"stall:{row['id']}",),
+    ).fetchone()
+    assert tuple(item) == ("stall.first", "unread", task.id, mid)
+    # gate: the restarted run's fresh session starts (Pair Task 11: a run with
+    # no session past heartbeat.session_start_seconds is a never-started
+    # crash, not a stall)
+    await env.manager.session_started(run.id, "sess-2")
+    # (17) the second stall asks, and writes no notice
     assert await tick(env) == [run.id]
     assert env.core.pending_question_for(run.id) is not None
-    assert posted == [mid]
+    assert posted == []
+    assert [e.get("notice_message_id") for e in events(env, run.id, "run.stalled")][
+        1:
+    ] == [None]
 
 
 async def test_notify_first_stall_off_restarts_without_a_notice(env):
@@ -787,6 +813,12 @@ async def test_notify_first_stall_off_restarts_without_a_notice(env):
     assert [r["outcome"] for r in stalls(env, run.id)] == ["restarted"]
     [stalled] = events(env, run.id, "run.stalled")
     assert posted == [] and stalled.get("notice") is None
+    # Pair Task 4: the first stall is a dot all the same
+    [item] = env.core.conn.execute(
+        "SELECT event_kind, decision FROM attention_items WHERE event_kind = ?",
+        ("stall.first",),
+    ).fetchall()
+    assert tuple(item) == ("stall.first", "unread")
 
 
 # end M4R Task 15 fix

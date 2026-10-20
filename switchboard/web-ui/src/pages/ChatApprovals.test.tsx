@@ -78,12 +78,11 @@ test("cards sit in the thread in time order, with other operator questions", asy
       }),
   });
   renderPage(<Chat />);
-  await screen.findByText("$ cat docs/ledger.md", { exact: false });
-  await screen.findByText("Always allowing X");
+  await screen.findByText("Always allowing X"); // Pair Task 26: grants are one row, the command shows when expanded
   await waitFor(() => expect(rows()).toHaveLength(5));
   const order = rows();
   expect(order[0]).toMatch(/^You.*first/);
-  expect(order[1]).toMatch(/^Waiting for you/); // P2e Task 6: the oldest open card docks below
+  expect(order[1]).toMatch(/^Needs you/); // P2e Task 6: the oldest open card docks below
   expect(order[2]).toMatch(/^Always allowing X/);
   expect(order[4]).toMatch(/^Orchestrator.*later/);
   expect(screen.queryByText(/rename\?/)).toBeNull();
@@ -118,6 +117,7 @@ test("a group shows once; Review each expands it in place", async () => {
   renderPage(<Chat />);
   expect(await screen.findByText("2 Planner requests to read code")).toBeInTheDocument();
   expect(screen.queryAllByRole("button", { name: "Allow" })).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Review" })); // Pair Task 26: the row's Review opens the group
   await userEvent.click(screen.getByRole("button", { name: "Review each" }));
   expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
   expect(screen.queryByText("2 Planner requests to read code")).toBeNull();
@@ -225,6 +225,7 @@ test("a on a group allows all of it", async () => {
   });
   renderPage(<Chat />);
   const group = await screen.findByRole("article", { name: "Approval requests" });
+  await userEvent.click(within(group).getByRole("button", { name: "Review" })); // Pair Task 26: open the row
   expect(within(group).getByRole("button", { name: "Allow all 2" })).toBeInTheDocument();
   await userEvent.keyboard("a");
   await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
@@ -395,6 +396,7 @@ test("after answering a group, focus lands on the dock region, never on Allow al
   });
   renderPage(<Chat />);
   const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.click(within(dock).getByRole("button", { name: "Review" })); // Pair Task 26: open the row
   await userEvent.click(within(dock).getByRole("button", { name: /Allow all 2/ }));
   await waitFor(() => expect(screen.getByTestId("dock-count")).toHaveTextContent("1 of 1"));
   const next = screen.getByRole("region", { name: "Needs your answer" });

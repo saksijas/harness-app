@@ -1,0 +1,32 @@
+{
+  "worlds": {
+    "verify": [
+      {
+        "head_is_sha": true,
+        "number": 7,
+        "ok": true,
+        "step": "accepted"
+      },
+      {
+        "fork": "head is on a fork; open the PR from a branch of the repository",
+        "is_draft": "PR is a draft",
+        "no_pr": "no PR at https://github.com/octo/app/pull/99",
+        "not_a_pr_url": "https://example.com/x is not a PR of octo/app",
+        "not_draft": "PR is not a draft",
+        "other_repo": "https://github.com/other/app/pull/7 is not a PR of octo/app",
+        "read_failed": "could not read the PR at https://github.com/octo/app/pull/7 (failed); try again",
+        "second_pr": "a second open PR #9 has this head",
+        "stale": "PR head e324c98 is not HEAD bbbbbbb; push first",
+        "step": "problems",
+        "wrong_head": "head is sb/t_x-a, not sb/other"
+      },
+      {
+        "step": "gh_verbs",
+        "verbs": [
+          "pr list",
+          "pr view"
+        ]
+      }
+    ]
+  }
+}

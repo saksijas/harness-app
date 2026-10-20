@@ -221,7 +221,8 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         assert w.run_of(comb) is None
         assert w.fake("codex").started == [] and w.fake("claude").started == []
         sent = len(w.telegram.sent)
-        assert sent == 2  # the gate, the provider-out notice (P1 Task 6)
+        # Pair Task 3: the provider-out notice is Unread (web only)
+        assert sent == 1  # the gate
         before = event_count(w)
         for _ in range(1000):
             w.call(w.manager.pump_queue)
@@ -285,7 +286,9 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         texts = w.telegram_texts()
         ready = [t for t in texts if t.startswith("Stack review ready")]
         assert len(ready) == 1, texts
-        assert len(texts) == 3, texts  # gate, provider-out line, notice: nothing else
+        # gate, notice: nothing else (Pair Task 3: the provider-out line is
+        # web only)
+        assert len(texts) == 2, texts
         assert [n["sent"] for n in notices(w)] == [True]
         cks = w.checkouts()
         names = [c["name"] for c in cks]

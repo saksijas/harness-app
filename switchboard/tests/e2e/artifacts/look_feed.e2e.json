@@ -1,0 +1,324 @@
+{
+  "worlds": {
+    "ack": [
+      {
+        "dot": "neutral",
+        "entries": [
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            ""
+          ],
+          [
+            "worktree_created",
+            "Worktree created on sb/t1",
+            ""
+          ]
+        ],
+        "more": 0,
+        "running": false,
+        "step": "acknowledged",
+        "task_id": "t1",
+        "unread": false
+      }
+    ],
+    "answered": [
+      {
+        "kinds": [
+          "worktree_created",
+          "turn_finished"
+        ],
+        "step": "answered in 30 s"
+      }
+    ],
+    "bounded": [
+      {
+        "grows_with_history": false,
+        "step": "bounded"
+      }
+    ],
+    "held stopped": [
+      {
+        "kinds": [
+          "pr_opened",
+          "turn_finished",
+          "turn_finished",
+          "turn_finished",
+          "worktree_created"
+        ],
+        "step": "held, then stopped"
+      }
+    ],
+    "held unwatched": [
+      {
+        "kinds": [
+          "pr_opened",
+          "turn_finished",
+          "turn_finished",
+          "turn_finished",
+          "worktree_created"
+        ],
+        "step": "held, unwatched"
+      }
+    ],
+    "operator stop": [
+      {
+        "dot": "attention",
+        "entries": [
+          [
+            "pr_opened",
+            "PR #1 opened",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Reviewer finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Planner finished its turn",
+            ""
+          ],
+          [
+            "worktree_created",
+            "Worktree created on sb/t1",
+            ""
+          ]
+        ],
+        "more": 0,
+        "open": [],
+        "running": false,
+        "step": "operator stop",
+        "task_id": "t1",
+        "unread": false
+      }
+    ],
+    "pinned": [
+      {
+        "pinned": {
+          "dot": "working",
+          "entries": [
+            [
+              "worktree_created",
+              "Worktree created on sb/t1",
+              ""
+            ]
+          ],
+          "more": 0,
+          "running": true,
+          "task_id": "t1",
+          "unread": false
+        },
+        "step": "pinned",
+        "threads": 40
+      }
+    ],
+    "preview": [
+      {
+        "dot": "neutral",
+        "entries": [
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            "one\n**two**"
+          ],
+          [
+            "worktree_created",
+            "Worktree created on sb/t1",
+            "one\n**two**"
+          ]
+        ],
+        "more": 0,
+        "running": false,
+        "step": "preview",
+        "task_id": "t1",
+        "unread": true
+      }
+    ],
+    "previews": [
+      {
+        "previews": [
+          "Second answer 59.",
+          "First answer."
+        ],
+        "step": "previews"
+      }
+    ],
+    "threads": [
+      {
+        "dot": "attention",
+        "entries": [
+          [
+            "pr_opened",
+            "PR #1 opened",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Reviewer finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Planner finished its turn",
+            ""
+          ],
+          [
+            "worktree_created",
+            "Worktree created on sb/t1",
+            ""
+          ]
+        ],
+        "more": 0,
+        "running": false,
+        "step": "delivered",
+        "task_id": "t1",
+        "unread": false
+      },
+      {
+        "dot": "success",
+        "entries": [
+          [
+            "pr_merged",
+            "PR #1 merged",
+            ""
+          ],
+          [
+            "pr_opened",
+            "PR #1 opened",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Reviewer finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Planner finished its turn",
+            ""
+          ]
+        ],
+        "more": 1,
+        "running": false,
+        "step": "merged",
+        "task_id": "t1",
+        "unread": false
+      }
+    ],
+    "timeout": [
+      {
+        "dot": "attention",
+        "entries": [
+          [
+            "pr_opened",
+            "PR #1 opened",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Reviewer finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Planner finished its turn",
+            ""
+          ],
+          [
+            "worktree_created",
+            "Worktree created on sb/t1",
+            ""
+          ]
+        ],
+        "more": 0,
+        "open": [],
+        "running": false,
+        "step": "timed out",
+        "task_id": "t1",
+        "unread": false
+      }
+    ],
+    "unwatched": [
+      {
+        "dot": "attention",
+        "entries": [
+          [
+            "pr_opened",
+            "PR #1 opened",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Reviewer finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Builder finished its turn",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Planner finished its turn",
+            ""
+          ],
+          [
+            "worktree_created",
+            "Worktree created on sb/t1",
+            ""
+          ]
+        ],
+        "more": 0,
+        "open": [],
+        "running": false,
+        "step": "never watched",
+        "task_id": "t1",
+        "unread": false
+      }
+    ],
+    "waiting": [
+      {
+        "dot": "attention",
+        "entries": [
+          [
+            "waiting",
+            "Waiting for you: Plan ready",
+            ""
+          ],
+          [
+            "turn_finished",
+            "Planner finished its turn",
+            ""
+          ]
+        ],
+        "more": 0,
+        "running": false,
+        "step": "waiting after 61 s",
+        "task_id": "t1",
+        "unread": true
+      }
+    ]
+  }
+}

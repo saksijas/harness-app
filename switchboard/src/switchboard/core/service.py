@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from switchboard.config import PrWatchSettings  # P2 Task 2
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
+    DORMANT_WORKFLOW_KINDS,  # final review M3
     MESSAGE_DIRECTIONS,
     WORKFLOW_KINDS,  # M4 Task 1
     Account,
@@ -198,6 +199,11 @@ class Core:
             raise ValueError(
                 f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
             )
+        # final review M3: dormant until design B (roadmap 031)
+        if workflow in DORMANT_WORKFLOW_KINDS:
+            raise ValueError(
+                f"the {workflow!r} workflow is not built yet (design B, roadmap 031)"
+            )
         pos = self._next_queue_pos() if queued else None
         cols = (
             "id, title, body, repo, linear_id, status, queue_pos, "
@@ -363,6 +369,11 @@ class Core:
             raise NotFound(task_id)
         # end M4 Task 1 fixes
         if status in ("done", "cancelled"):
+            # Pair Task 4: a closed task's attention items are over
+            from switchboard import attention_store
+
+            attention_store.close_for_task_tx(self, task_id, f"task {status}")
+            # end Pair Task 4
             # RunManager.close_task stops every live run first, which
             # already released; this is the backstop. A claim whose run is
             # still starting/running/waiting stays held until that run
@@ -829,6 +840,12 @@ class Core:
                 self._event(
                     "question", question_id, "question.answered", by=by, via=via
                 )
+                # Pair Task 4: the question's attention item is over
+                from switchboard import attention_store
+
+                key = attention_store.question_key(question)
+                attention_store.close_key_tx(self, key, "answered")
+                # end Pair Task 4
         if cur.rowcount != 1:
             raise AlreadyAnswered(self.get_question(question_id))
         return self.get_question(question_id)
@@ -845,6 +862,12 @@ class Core:
             )
             if cur.rowcount == 1:
                 self._event("question", question_id, "question.cancelled")
+                # Pair Task 4
+                from switchboard import attention_store
+
+                key = attention_store.question_key(self.get_question(question_id))
+                attention_store.close_key_tx(self, key, "cancelled")
+                # end Pair Task 4
                 if resume_run:
                     run_id = self.get_question(question_id).run_id
                     resumed = self.conn.execute(
@@ -1262,9 +1285,20 @@ class Core:
 
     def stop_watch(self, watch_id: str, reason: StopReason = "operator") -> bool:
         with self.tx():
-            return prwatch_store.stop_watch_tx(
+            # Pair Task 21: a watch stopped here (the operator) ends its
+            # task's PR items, which only the watch's own end would close
+            stopped = prwatch_store.stop_watch_tx(
                 self.conn, watch_id, reason, self.clock()
             )
+            watch = prwatch_store.get_watch(self.conn, watch_id)
+            if stopped and watch is not None and watch.task_id is not None:
+                from switchboard import attention_store
+
+                attention_store.close_watch_items_tx(
+                    self, watch.task_id, f"watch stopped ({reason})"
+                )
+            return stopped
+            # end Pair Task 21
 
     # end P2 Task 2
 

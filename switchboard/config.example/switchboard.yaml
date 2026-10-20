@@ -5,6 +5,11 @@ worktree_root: /srv/switchboard/worktrees
 tailscale_login: you@example.com
 max_concurrent_runs: 2
 stall_minutes: 20
+# Yolo (Pair Task 20), the default every repo inherits unless repos.yaml sets
+# `yolo` on it: agents are never asked; what no grant covers is denied with a
+# reason to the agent, and Codex build runs have approvals off inside their
+# sandbox. SECURITY: see "Yolo mode" in README.md and the repos.yaml example.
+# yolo: true
 claude_model: claude-opus-5-5
 # On the host the API listens on this owner-only Unix socket. Remove it to
 # listen on bind_host:bind_port instead (local runs, or the deploy fallback).
@@ -356,13 +361,18 @@ sandbox:
 #   # The agent process gone (or the runtime has no session) for this long
 #   # mid-turn: `session_gone`. 10..3600.
 #   session_gone_seconds: 120
+#   # Pair Task 18: a run starting or running with no session id this long is
+#   # `never_started`: restarted once by itself, then the crash question.
+#   # 30..86400.
+#   session_start_seconds: 300
 #   # How often the worktree is probed with git (and process CPU read). 15..600.
 #   git_probe_seconds: 60
 #   # true: the first stall of a step restarts it by itself (one notice).
 #   # false: every stall asks.
 #   auto_restart: true
-#   # Send the "restarted once" notice on the first stall.
-#   notify_first_stall: true
+#   # The first stall is an Unread item on the web (Pair Task 4). true also
+#   # writes a "restarted once" notice row there (never to Telegram).
+#   notify_first_stall: false
 # budget:
 #   # Per task, all runs together. 0 turns that cap off (doctor WARNs).
 #   # Agent time: minutes with a run starting or running; time waiting on you

@@ -354,3 +354,37 @@ def test_cli_grants(config, tmp_path, monkeypatch, capsys) -> None:
     assert gid in capsys.readouterr().out
     assert main(["grants", "revoke", gid, *c]) == 0
     assert main(["grants", "revoke", gid, *c]) == 2
+
+
+# Pair Task 20: yolo on by default. Failure modes: 9. a repo does not
+# inherit switchboard.yaml's yolo, or cannot opt out with yolo: false; 10.
+# the grant's reason hides where yolo came from; 11. the revoke refusal
+# does not say how to turn it off for that repo; 12. an unknown alias is
+# silently not yolo.
+def test_config_grants_follow_repo_yolo_and_name_the_source(config) -> None:
+    from switchboard.config import repo_yolo
+
+    config.settings.yolo = True
+    config.repos[0].yolo = None
+    other = config.repos[0].model_copy(update={"alias": "web", "yolo": True})
+    off = config.repos[0].model_copy(update={"alias": "lib", "yolo": False})
+    config.repos += [other, off]
+    assert [repo_yolo(config, a) for a in ("app", "web", "lib")] == [True, True, False]
+    with pytest.raises(KeyError):
+        repo_yolo(config, "nope")
+    got = {g.id: g.reason for g in grants.config_grants(config)}
+    assert got == {
+        "yolo:app": "switchboard.yaml yolo: true (inherited)",
+        "yolo:web": "repos.yaml yolo: true",
+    }
+    config.settings.yolo = False
+    assert [g.id for g in grants.config_grants(config)] == ["yolo:web"]
+
+
+def test_revoking_a_yolo_grant_says_how_to_turn_it_off(env) -> None:
+    with pytest.raises(grants.GrantError) as err:
+        grants.revoke(env.core, "yolo:app", by="test")
+    assert "set yolo: false on app in repos.yaml" in str(err.value)
+
+
+# end Pair Task 20

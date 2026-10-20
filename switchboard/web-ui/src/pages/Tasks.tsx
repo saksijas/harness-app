@@ -15,7 +15,8 @@ import { keys, useTaskList, useTaskShelf, type ShelfVerb } from "../api/queries"
 import type { Task, TaskRowData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
 import { EmptyState } from "../components/EmptyState";
-import { snoozeChoices, until, type Choice } from "../components/InboxList";
+import { snoozeChoices, type Choice } from "../components/InboxList";
+import { until } from "../lib/format"; // Pair Task 17: moved to lib
 import { NewTaskButton } from "../components/NewTaskButton";
 import { ErrorNotice } from "../components/Notice";
 import { PrWatchList } from "../components/PrWatchList";
@@ -74,6 +75,7 @@ export function Tasks() {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: keys.taskList });
     void client.invalidateQueries({ queryKey: keys.home });
+    void client.invalidateQueries({ queryKey: keys.boards }); // Pair Task 17
     void client.invalidateQueries({ queryKey: keys.overview });
   };
   const reorder = useMutation({

@@ -14,7 +14,7 @@ import type {
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
 import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
-import { dockOf } from "../lib/decisions"; // P2e Task 6
+import { openDecisions } from "../lib/decisions"; // P2e Task 6; Pair Task 26: dockOf became openDecisions
 import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 // repolish Task 25
@@ -83,8 +83,18 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const items = approvalItems(approvals.data, inbox.data?.questions ?? [], expanded);
   // P2e Task 6: the oldest open decision docks above the composer.
-  const dock = dockOf(items.map((item) => ({ key: item.key, at: item.at, open: item.waiting > 0 && !item.notice })));
+  // Pair Task 26: the previous and next arrows pick which open decision docks;
+  // none picked (or the pick answered) is the oldest.
+  const openList = openDecisions(items.map((item) => ({ key: item.key, at: item.at, open: item.waiting > 0 && !item.notice })));
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const pickedAt = Math.max(0, openList.findIndex((e) => e.key === pickedKey));
+  const dock = { current: openList[pickedAt] ?? null, total: openList.length, position: pickedAt + 1 };
+  const stepDock = (delta: number) => {
+    const next = openList[(pickedAt + delta + openList.length) % openList.length];
+    if (next) setPickedKey(next.key);
+  };
   const docked = dock.current ? items.find((item) => item.key === dock.current!.key) ?? null : null;
+  // end Pair Task 26
   const everDocked = useRef(false);
   if (docked) everDocked.current = true;
   // end P2e Task 6
@@ -109,7 +119,16 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   });
   const press = (allow: boolean) => {
     const target = docked?.pending; // P2e Task 6: the oldest open one, the one shown in the dock
-    if (target && !hotkey.isPending) hotkey.mutate({ target, allow });
+    if (!target) return;
+    // Pair Task 26 fix 2: a one-line row that hides part of what it asks (a cut
+    // command, a collapsed group) is opened by the key, never answered by it.
+    const row = document.querySelector('.decision-dock [data-hotkey-safe="false"]');
+    if (row) {
+      row.querySelector<HTMLElement>(".compact-toggle")?.click();
+      return;
+    }
+    // end Pair Task 26
+    if (!hotkey.isPending) hotkey.mutate({ target, allow });
   };
   // useHotkeys ignores keys typed into the composer (or any field).
   useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && docked?.pending != null, CHAT_KEYS); // repolish Task 25
@@ -575,9 +594,9 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       </div>
       {/* P2e Task 6 */}
       {(docked || everDocked.current) && (
-        <DecisionDock total={dock.total} focusKey={docked?.key ?? null}>
+        <DecisionDock total={dock.total} position={dock.position} onStep={stepDock} focusKey={docked?.key ?? null}>
           {/* keyed: each decision gets its own answer state */}
-          {docked && <div key={docked.key}>{docked.render((update) => setExpanded(update))}</div>}
+          {docked && <div key={docked.key}>{docked.render((update) => setExpanded(update), true)}</div>}
         </DecisionDock>
       )}
       {/* end P2e Task 6 */}
@@ -665,7 +684,7 @@ interface Item {
   /** How many questions this item asks of the operator (0 for a notice). */
   waiting: number;
   notice?: boolean;
-  render: (expand: Expand) => ReactNode;
+  render: (expand: Expand, docked?: boolean) => ReactNode; // Pair Task 26: docked
 }
 
 /** Cards, groups, notices and the other operator questions as thread
@@ -712,7 +731,7 @@ export function approvalItems(
       at: q.created_at,
       pending: null,
       waiting: 1,
-      render: () => <ChatQuestionCard question={q} />, // repolish Task 19
+      render: () => <ChatQuestionCard question={q} compact />, // repolish Task 19; Pair Task 26: one row
     });
   }
   return items;
@@ -726,6 +745,7 @@ function groupItem(g: ApprovalGroupData, cards: ApprovalCardData[]): Item {
     waiting: g.question_ids.length,
     render: (expand) => (
       <ApprovalGroup
+        compact // Pair Task 26
         group={g}
         cards={cards}
         expanded={false}
@@ -742,7 +762,7 @@ function cardItem(c: ApprovalCardData): Item {
     at: c.created_at,
     pending: pending ? { at: c.created_at, ids: [c.question_id] } : null,
     waiting: pending ? 1 : 0,
-    render: () => <ApprovalCard card={c} />,
+    render: (_expand, docked) => <ApprovalCard card={c} compact keys={docked} />, // Pair Task 26: one row; the dock shows the a/d hint
   };
 }
 

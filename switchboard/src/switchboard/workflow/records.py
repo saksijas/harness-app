@@ -34,6 +34,10 @@ WORKFLOW_STATUSES = (*WORKFLOW_STATUSES, "completed")
 TERMINAL = (*TERMINAL, "completed")
 STEP_KINDS = (*STEP_KINDS, "stack_gate", "review_pr", "review_combined")
 AGENT_KINDS = (*AGENT_KINDS, "review_pr", "review_combined")
+# Pair Task 1
+STEP_KINDS = (*STEP_KINDS, "pair_plan", "pair_code", "published")
+AGENT_KINDS = (*AGENT_KINDS, "pair_plan", "pair_code")
+# end Pair Task 1
 GATE_KINDS = ("plan_gate", "stack_gate")
 # Review-type agent steps: read-only, never `ask_orchestrator` (M4 final M2,
 # M4b ruling S4).

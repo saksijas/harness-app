@@ -2,6 +2,8 @@ from dataclasses import dataclass, field  # M4R Task 1: field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
+
 # Cancel message for a question() call whose request the agent withdrew (Codex
 # `serverRequest/resolved`). Only this cancellation withdraws the question; any
 # other (daemon shutdown, a dying session) leaves it pending, to be restated on
@@ -102,6 +104,28 @@ class RunSpec:
     # runs carry one: what is left of its weekly budget.
     max_budget_usd: float | None = None
     # end P5a final
+    # Pair Task 1: inert until Tasks 6-8 (spec 2026-10-19): the run's pair
+    # role, its pair context and the scratch dirs its policy lets it write.
+    pair_role: Literal["author", "reviewer"] | None = None
+    pair: PairContext | None = None
+    scratch_dirs: tuple[Path, ...] = ()
+    # end Pair Task 1
+    # Pair Task 7: `pair` turns on the guards in policy.decide (runtimes/
+    # pair_guard); `scratch_dirs` add to the dirs every Claude run may use
+    # unasked (core/workspace_env.scratch_dirs, computed by the runtime with
+    # the live session id).
+    # end Pair Task 7
+    # Pair Task 20: the run's repo is yolo (config.repo_yolo): a Claude run
+    # is never asked (policy.decide denies what no grant covers) and a Codex
+    # build run has approvals off. A Pair run never is (L13), however its
+    # spec was built.
+    yolo: bool = False
+
+    def __post_init__(self) -> None:
+        if self.yolo and self.pair_role is not None:
+            object.__setattr__(self, "yolo", False)
+
+    # end Pair Task 20
 
 
 # M4S Task 11
@@ -174,6 +198,18 @@ class RuntimeCallbacks(Protocol):
     async def usage(self, run_id: str, sample: UsageSample) -> None: ...
 
     # end M4R Task 1
+
+    # Pair Task 1: the pair server's tools and the push scan (Tasks 6-8 fill
+    # them in; a callbacks object that does not override them refuses).
+    async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
+        raise NotImplementedError
+
+    async def pair_push_scan(self, run_id: str) -> str | None:
+        # Pair Task 7: the scan before an allowed push (RunManager); the deny
+        # reason, or None to allow. The Claude runtime denies if it raises.
+        raise NotImplementedError
+
+    # end Pair Task 1
 
 
 class WorkerRuntime(Protocol):

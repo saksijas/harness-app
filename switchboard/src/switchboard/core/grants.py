@@ -295,9 +295,13 @@ def answer_proposal(core: "Core", grant_id: str, choice: str, *, by: str) -> Gra
 
 def revoke(core: "Core", grant_id: str, *, by: str) -> Grant:
     if grant_id.startswith(YOLO_PREFIX):
+        # Pair Task 20: yolo may be inherited from switchboard.yaml
+        alias = grant_id.removeprefix(YOLO_PREFIX)
         raise GrantError(
-            f"{grant_id} comes from repos.yaml: set yolo: false there to revoke it"
+            f"{grant_id} comes from the config: set yolo: false on {alias} in"
+            " repos.yaml to revoke it"
         )
+        # end Pair Task 20
     now = core.now()
     with core.tx():
         cur = core.conn.execute(
@@ -332,7 +336,11 @@ def stored(core: "Core", statuses: tuple[str, ...] = STATUSES) -> list[Grant]:
 
 
 def config_grants(config: "Config") -> list[Grant]:
-    """repos.yaml `yolo: true`, as the grant (repo, *, *)."""
+    """repos.yaml `yolo: true`, as the grant (repo, *, *).
+    Pair Task 20: or switchboard.yaml's `yolo` inherited (config.repo_yolo);
+    the reason names the source."""
+    from switchboard.config import repo_yolo
+
     return [
         Grant(
             id=f"{YOLO_PREFIX}{r.alias}",
@@ -341,13 +349,17 @@ def config_grants(config: "Config") -> list[Grant]:
             kinds=(ANY,),
             expires_at=None,
             status="active",
-            reason="repos.yaml yolo: true",
+            reason=(  # Pair Task 20
+                "repos.yaml yolo: true"
+                if r.yolo is not None
+                else "switchboard.yaml yolo: true (inherited)"
+            ),
             created_by="config",
             created_at="",
             source="config",
         )
         for r in config.repos
-        if r.yolo
+        if repo_yolo(config, r.alias)  # Pair Task 20
     ]
 
 

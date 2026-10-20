@@ -309,7 +309,10 @@ def test_miner_finds_patterns(tmp_path, monkeypatch):
         assert (created, again, len(rows)) == (5, 0, 5)
         for row in rows:
             ev = json.loads(row["evidence_json"])
-            fp = hashlib.sha1((ev["pattern"] + ev["shape"]).encode()).hexdigest()
+            # Pair Task 4 (noise fix 2): a read-only run is keyed by its type
+            key = ev["pattern"] + ("" if ev["pattern"] in miner.KEY_BY_TYPE
+                                   else ev["shape"])  # fmt: skip
+            fp = hashlib.sha1(key.encode()).hexdigest()
             assert row["fingerprint"] == fp
             assert (row["source"], row["kind"], row["state"]) == (
                 "miner", "idea", "new")  # fmt: skip

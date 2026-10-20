@@ -48,7 +48,8 @@ test("Ready to review lists completed stack reviews linking to their page", asyn
       }),
     ],
   });
-  const ready = await screen.findByRole("region", { name: "Ready" });
+  // Pair Task 17: an item of no task has no card; it is listed under Needs you
+  const ready = await screen.findByRole("region", { name: "Not on a task" });
   const rows = within(ready).getAllByRole("listitem");
   expect(rows.map((r) => within(r).getByRole("link", { name: "Stack review finished" }).getAttribute("href"))).toEqual([
     "/stack-reviews/sr_1",
@@ -101,7 +102,7 @@ test("New task: Review stack shows the stack request instead of title and body",
 test("a stack_review event refreshes stack views and the inbox", () => {
   expect(
     keysFor(event({ subject_type: "stack_review", subject_id: "sr_1", kind: "stack.freshness", data: {} })),
-  ).toEqual([stackKeys.all, keys.inbox, keys.home, keys.taskList]); // P2e Task 5
+  ).toEqual([stackKeys.all, keys.inbox, keys.home, keys.taskList, keys.boards]); // P2e Task 5; Pair Task 17: the board
 });
 
 test("the stack gate uses the shared action labels and has a title", () => {

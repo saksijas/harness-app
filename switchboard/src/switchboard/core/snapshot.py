@@ -114,7 +114,8 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
     personas = persona_store.list_personas(core, include_archived=True)
     names = {p.id: p.name for p in personas}
     # P5a gate: Scout is started by Core on spare quota, never offered to the model
-    active = [p for p in personas if not p.archived and p.seed_key != "scout"]
+    hidden = persona_store.hidden_seed_keys()  # Pair Task 8: + the Pair seeds
+    active = [p for p in personas if not p.archived and p.seed_key not in hidden]
     runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
     # P5a final (ruling R17): Scout's runs are Core's own (Improve page only)
     scouts = persona_store.scout_persona_ids(core)

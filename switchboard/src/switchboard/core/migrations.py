@@ -591,6 +591,76 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end P5a Task 1
+    # Pair Task 1: pair mode and the attention gate (spec 2026-10-19).
+    (
+        20,
+        (
+            "ALTER TABLE tasks ADD COLUMN acknowledged_at TEXT",
+            "CREATE TABLE pair_state(workflow_id TEXT PRIMARY KEY"
+            " REFERENCES workflows(id),"
+            " phase TEXT NOT NULL DEFAULT 'plan' CHECK(phase IN ('plan','code')),"
+            " round INTEGER NOT NULL DEFAULT 0, round_cap INTEGER NOT NULL,"
+            " comment_reset_used INTEGER NOT NULL DEFAULT 0,"
+            " awaiting TEXT NOT NULL DEFAULT 'author' CHECK(awaiting IN"
+            " ('author','reviewer','operator','statements','publish')),"
+            " approved_round INTEGER, pushback_round INTEGER,"
+            " nudges_json TEXT NOT NULL DEFAULT '{}',"
+            " statements_json TEXT NOT NULL DEFAULT '{}',"
+            " author_run_id TEXT, reviewer_run_id TEXT, reviewer_task_id TEXT,"
+            " review_head_sha TEXT, approved_sha TEXT, approved_at TEXT,"
+            " pr_number INTEGER, pr_url TEXT,"
+            " done_failures INTEGER NOT NULL DEFAULT 0,"
+            " updated_at TEXT NOT NULL)",
+            "CREATE TABLE pair_messages(id TEXT PRIMARY KEY,"
+            " workflow_id TEXT NOT NULL, seq INTEGER NOT NULL,"
+            " phase TEXT NOT NULL, round INTEGER NOT NULL,"
+            " sender TEXT NOT NULL CHECK(sender IN"
+            " ('author','reviewer','operator','core')),"
+            " recipient TEXT NOT NULL CHECK(recipient IN"
+            " ('author','reviewer','both','operator','none')),"
+            " kind TEXT NOT NULL CHECK(kind IN ('message','verdict','nudge',"
+            "'statement','operator','escalation','done','core')),"
+            " verdict TEXT CHECK(verdict IS NULL OR verdict IN"
+            " ('approve','changes','ready_for_review','agree','escalate')),"
+            " text TEXT NOT NULL, delivered_at TEXT, created_at TEXT NOT NULL,"
+            " UNIQUE(workflow_id, seq))",
+            "CREATE TABLE attention_items(id TEXT PRIMARY KEY,"
+            " task_id TEXT, event_kind TEXT NOT NULL,"
+            " key TEXT NOT NULL UNIQUE, decision TEXT NOT NULL CHECK(decision IN"
+            " ('interrupt','unread','drop')),"
+            " blocking INTEGER NOT NULL DEFAULT 0,"
+            " seeded INTEGER NOT NULL DEFAULT 0,"
+            " silent INTEGER NOT NULL DEFAULT 0,"
+            " message_id TEXT, sent_at TEXT, replaced_by TEXT, closed_at TEXT,"
+            " created_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX one_open_interrupt_per_task"
+            " ON attention_items(task_id) WHERE decision = 'interrupt'"
+            " AND closed_at IS NULL AND task_id IS NOT NULL",
+            "CREATE INDEX attention_items_message ON attention_items(message_id)",
+            # Pair Task 21: what the Feed reads by: a task's items newest
+            # first, every item by time, the open Unread items (the badge,
+            # `unread_tasks`) and the `task.worktree` events by time (partial
+            # indexes: nothing for other rows)
+            "CREATE INDEX attention_items_task_created"
+            " ON attention_items(task_id, created_at)",
+            "CREATE INDEX attention_items_created ON attention_items(created_at)",
+            "CREATE INDEX attention_items_unread ON attention_items(task_id)"
+            " WHERE decision = 'unread' AND closed_at IS NULL",
+            "CREATE INDEX events_task_worktree ON events(at)"
+            " WHERE subject_type = 'task' AND kind = 'task.worktree'",
+            # end Pair Task 21
+            # final review M1: the Decisions read (`web/decisions_api.py`) by
+            # time, over its two event kinds only (partial: nothing for the
+            # other events, `run.tool` among them)
+            "CREATE INDEX events_decisions ON events(at)"
+            " WHERE kind IN ('task.created', 'question.escalated')",
+            "CREATE TABLE blocker_keys(workflow_id TEXT NOT NULL,"
+            " key TEXT NOT NULL, packet_ref TEXT, sentence TEXT,"
+            " first_cycle INTEGER, last_cycle INTEGER,"
+            " seen INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(workflow_id, key))",
+        ),
+    ),
+    # end Pair Task 1
 ]
 
 

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, test, type Page } from "@playwright/test";
+import { checkPage, seedFile } from "./look"; // Pair Task 16: the helper moved there
 
 // Phase 2c browser checks: where the operator sees helper agents (the task
 // page's Helpers card, a helper's "Helper of" line, and an implement
@@ -25,37 +25,28 @@ if (!existsSync(chromium.executablePath())) {
 
 type Family = Record<"parent" | "review_child" | "draft" | "review" | "refused" | "proposal", string>;
 
-const SEEDED = `test-results/p2c-seed-${process.env.SWITCHBOARD_E2E_P2C_PORT}.json`;
+// gate: per run (look.ts seedFile), never a file left by an earlier run
+const seededFile = () => seedFile(`p2c-${process.env.SWITCHBOARD_E2E_P2C_PORT}`);
 async function seed(request: APIRequestContext): Promise<Record<string, Family>> {
-  if (existsSync(SEEDED)) return JSON.parse(readFileSync(SEEDED, "utf8"));
+  if (existsSync(seededFile())) return JSON.parse(readFileSync(seededFile(), "utf8"));
   const response = await request.post("/_test/helpers_world", { data: {} });
   expect(response.ok(), `helpers_world: ${response.status()}`).toBeTruthy();
   const seeded = await response.json();
-  mkdirSync("test-results", { recursive: true });
-  writeFileSync(SEEDED, JSON.stringify(seeded));
+  mkdirSync(test.info().project.outputDir, { recursive: true });
+  writeFileSync(seededFile(), JSON.stringify(seeded));
   return seeded;
 }
 
-/** No sideways scroll, and no serious or critical axe violation. */
-async function checkPage(page: Page, name: string) {
-  const sideways = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-  expect(sideways, `${name}: page scrolls sideways`).toBe(false);
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-  expect(
-    bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`),
-    `${name}: axe`,
-  ).toEqual([]);
+/** This project's proposal card on Home (the other project's is on the page too). */
+// gate: on the board (Pair Task 17) a proposal folds into its parent's card,
+// which carries the proposal's Approve (to the draft) and, in its ⋯, Dismiss.
+function proposalCard(page: Page, ids: Family) {
+  return page.getByRole("region", { name: "Needs you" }).locator(`li[data-task="${ids.parent}"] > article.task-card`);
 }
 
-/** This project's proposal card on Home (the other project's is on the page too). */
-function proposalCard(page: Page, ids: Family) {
-  return page
-    .getByRole("region", { name: "Needs you" })
-    .locator(`li[data-key="proposal:${ids.proposal}"]`)
-    .getByRole("article", { name: "Task draft" });
+async function dismissFromMenu(page: Page, ids: Family) {
+  await proposalCard(page, ids).getByRole("button", { name: /^More actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Dismiss proposal" }).click();
 }
 
 test("the task page lists its helpers; the agents' text stays plain text", async ({ page, request }, info) => {
@@ -121,24 +112,25 @@ test("a pending proposal is a decision on Home; Dismiss cancels the draft", asyn
     await page.goto("/app/");
     const card = proposalCard(page, ids);
     await expect(card).toBeVisible();
-    await expect(card.getByRole("heading", { name: "A separate task is proposed" })).toBeVisible();
-    await expect(card).toContainText("Implement for Queue fix");
+    await expect(card).toHaveAttribute("data-tint", "attention");
     await expect(card).not.toContainText("health");
-    await expect(card.getByRole("button", { name: "Start" })).toHaveClass(/primary/);
-    await expect(card.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    const approve = card.locator(".card-actions .button-primary");
+    await expect(approve).toHaveText("Approve");
+    await expect(approve).toHaveAttribute("href", `/app/tasks/${ids.draft}`);
     await checkPage(page, `home with a proposal ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2c-home-${scheme}-${who}.png`, fullPage: true });
   }
-  // Dismiss asks first; "Keep it" changes nothing.
+  // Dismiss (in the card's ⋯) asks first; "Keep it" changes nothing.
   const card = () => proposalCard(page, ids);
-  await card().getByRole("button", { name: "Dismiss" }).click();
+  await dismissFromMenu(page, ids);
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("Dismiss this proposal?");
   await checkPage(page, "dismiss dialog");
   await dialog.getByRole("button", { name: "Keep it" }).click();
   await expect(card()).toBeVisible();
-  await card().getByRole("button", { name: "Dismiss" }).click();
+  await dismissFromMenu(page, ids);
   await page.getByRole("alertdialog").getByRole("button", { name: "Dismiss" }).click();
+  // the parent no longer waits on the operator: it leaves Needs you
   await expect(card()).toHaveCount(0);
   // the draft is cancelled and the parent's list says so
   await page.goto(`/app/tasks/${ids.parent}`);

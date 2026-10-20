@@ -151,18 +151,15 @@
       {
         "counts": {
           "done": 0,
-          "moving": 0,
+          "moving": 1,
           "needs_you": 0,
-          "ready": 1,
+          "ready": 0,
           "snoozed": 0
         },
-        "moving": [],
-        "review": [
-          [
-            "finished",
-            "Builder finished its turn"
-          ]
+        "moving": [
+          "Manual"
         ],
+        "review": [],
         "step": "idle"
       }
     ]

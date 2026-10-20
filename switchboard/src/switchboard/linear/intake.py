@@ -40,6 +40,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
+from switchboard import attention_store  # Pair Task 4
+from switchboard.attention import Event  # Pair Task 4
 from switchboard.config import Config, LinearSettings  # M4S Task 4: Config
 from switchboard.core.store import iso
 from switchboard.linear import auth, brief, records
@@ -1188,6 +1190,14 @@ class LinearIntake:
             new = records.add_notified_tx(self.core, row.issue_id, key)
             if new and notify is not None:
                 msg = self.core._record_message_tx("core_to_user", "telegram", text)
+                # Pair Task 4: an intake notice comes before any task exists
+                attention_store.record_tx(
+                    self.core,
+                    Event("core.notice", f"linear:{row.issue_id}:{key}", None,
+                          self.core.clock()),
+                    message_id=msg,
+                )  # fmt: skip
+                # end Pair Task 4
         if msg is not None and notify is not None:
             self._send(notify, msg)
 
@@ -1199,6 +1209,13 @@ class LinearIntake:
             return
         with self.core.tx():
             msg = self.core._record_message_tx("core_to_user", "telegram", text)
+            # Pair Task 4: the key was rejected: a Core notice, no task
+            attention_store.record_tx(
+                self.core,
+                Event("core.notice", f"msg:{msg}", None, self.core.clock()),
+                message_id=msg,
+            )
+            # end Pair Task 4
         self._send(notify, msg)
 
     @staticmethod

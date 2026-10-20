@@ -388,6 +388,7 @@ def test_proposals(tmp_path, monkeypatch):
         r = w.api("POST", f"/api/tasks/{row6['child_task_id']}/start-delivery")
         assert r.status_code == 200, r.text
         w.settle()
+        w.manager.config.settings.auto_retry_crash = False  # Pair Task 14
         w.call(w.manager.failed, other["id"], "crash", "the runtime died")
         w.wait(lambda: w.helpers()[-2]["state"] == "dismissed", "the withdrawal")
         row5, row6 = w.helpers()[-2:]

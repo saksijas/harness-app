@@ -591,3 +591,125 @@ def classify(tool: Any, tool_input: Any, cwd: Path | None = None) -> str:
                 return "outside"
         return "read"
     return "command"
+
+
+# Pair Task 7
+# The words of each part of a chain, for the Pair author's push and gh
+# guards (runtimes/pair_guard.py). The same lexer as `classify_command`, so
+# there is one reading of a Bash command line, not two.
+
+# A wrapper's options that take the next word as their value.
+WRAPPER_VALUED = {
+    "env": frozenset({"-u", "--unset", "-C", "--chdir"}),
+    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "stdbuf": frozenset({"-i", "-o", "-e", "--input", "--output", "--error"}),
+    "time": frozenset({"-f", "--format", "-o", "--output"}),
+    "command": frozenset(),
+    "nohup": frozenset(),
+    "exec": frozenset({"-a"}),
+}
+PAIR_WRAPPERS = WRAPPERS | {"exec"}
+# Programs that run a string or their input as commands: what they run is
+# not on the command line, so the line cannot be read.
+_RUNS_TEXT = frozenset({"eval", "source", ".", "xargs"})
+
+
+def unwrap(words: list[str]) -> tuple[list[str], list[str]] | None:
+    """(the words that run, every `NAME=value` assignment seen before them)
+    once leading assignments and wrappers (`env`, `timeout 5`, `nice -n 5`,
+    `command`, `exec`, ...) are dropped; None when a wrapper hides what runs
+    (`env -S 'cmd args'`)."""
+    assigns: list[str] = []
+    rest = list(words)
+    while True:
+        while rest and _ASSIGNMENT.match(rest[0]):
+            assigns.append(rest.pop(0))
+        if not rest or _program(rest[0]) not in PAIR_WRAPPERS:
+            return rest, assigns
+        name = _program(rest.pop(0))
+        valued = WRAPPER_VALUED.get(name, frozenset())
+        while rest:
+            t = rest[0]
+            if name == "env" and (
+                t.startswith("--split-string")
+                or (t.startswith("-") and not t.startswith("--") and "S" in t)
+            ):
+                return None  # `-S 'cmd args'`, a bundle with it (`-iS`)
+            if t == "--":
+                rest.pop(0)
+                break
+            if t in valued:
+                del rest[:2]
+                continue
+            if t.startswith("-") and t != "-":
+                rest.pop(0)
+                continue
+            if name == "env" and _ASSIGNMENT.match(t):
+                assigns.append(rest.pop(0))
+                continue
+            break
+        if name == "timeout" and rest:
+            rest.pop(0)  # the duration
+        if name == "nice" and rest and rest[0].lstrip("+-").isdigit():
+            rest.pop(0)
+
+
+def split_commands(command: Any) -> list[list[str]] | None:
+    """The words of each part of a command line (`&&`, `||`, `;`, `|`, `&`
+    and newlines split it), redirections and their targets dropped,
+    wrappers and `cd` parts kept. None when the line cannot be read for
+    sure: an expansion (`$x`, `` `x` ``, `$(x)`), a subshell, a
+    here-document, an unclosed quote, a control character, a program word
+    that a shell would still expand (a glob, zsh's `=cmd`), a shell given a
+    command string or its input (`sh -c '...'`, `| sh`), or a program that
+    runs text (`eval`, `source`, `xargs`)."""
+    if not isinstance(command, str) or _CONTROL.search(command.replace("\t", " ")):
+        return None
+    try:
+        segments = _segments(_lex(command))
+    except _Unsure:
+        return None
+    out: list[list[str]] = []
+    for seg in segments:
+        words: list[_Word] = []
+        skip = False
+        for kind, value in seg:
+            if kind == "redir":
+                skip = True
+                continue
+            if skip:
+                skip = False
+                continue
+            words.append(value)
+        texts = [w.text for w in words]
+        if any(not w.quoted and w.text.startswith("=") for w in words):
+            return None  # zsh: `=git` expands to a path
+        run = unwrap(texts)
+        if run is None:
+            return None
+        program_words, _ = run
+        if program_words:
+            # the program word itself (where it sits after the wrappers)
+            pw = words[len(words) - len(program_words)]
+            if pw.glob or pw.braced or not pw.text:
+                return None
+            name = _program(pw.text)
+            if name in _RUNS_TEXT:
+                return None
+            if name in SHELLS:
+                args = program_words[1:]
+                if (
+                    not args
+                    or any(
+                        a.startswith("-") and not a.startswith("--") and "c" in a
+                        for a in args
+                    )
+                    or args[0].startswith("-")
+                ):
+                    return None
+        out.append(texts)
+    return out
+
+
+# end Pair Task 7

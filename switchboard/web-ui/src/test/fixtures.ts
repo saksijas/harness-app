@@ -43,7 +43,9 @@ export function approvalCard(overrides: Partial<ApprovalCardData> = {}): Approva
 }
 // end chat approvals
 
-export function task(overrides: Partial<Task> = {}): Task {
+// Pair Task 5: a task is also a valid Moving row
+export type MovingTask = Task & { step: string | null; cycle: number | null; age_seconds: number; unread: boolean };
+export function task(overrides: Partial<MovingTask> = {}): MovingTask {
   return {
     id: "t_1",
     title: "Fix the README",
@@ -65,6 +67,11 @@ export function task(overrides: Partial<Task> = {}): Task {
     stage: { kind: "manual", current: null, states: { build: "waiting" }, round: null, round_cap: null, reason: "queued" },
     next_action: { kind: "none", label: "", href: "/tasks/t_1" },
     // end P2e Task 3
+    step: null,
+    cycle: null,
+    age_seconds: 0,
+    unread: false,
+    // end Pair Task 5
     ...overrides,
   };
 }
@@ -163,6 +170,7 @@ export function persona(overrides: Partial<Persona> = {}): Persona {
     archived: false,
     preset: true,
     improve_only: false, // P5a final
+    pair_only: false, // Pair Task 8
     created_at: AT,
     updated_at: AT,
     available: true,
@@ -497,7 +505,7 @@ export const tasks = {
 };
 
 export function taskRow(overrides: Partial<TaskRowData> = {}): TaskRowData {
-  return { task: tasks.building, section: "moving", pinned: false, snoozed_until: null, pr: null, ...overrides };
+  return { task: tasks.building, section: "moving", pinned: false, snoozed_until: null, pr: null, unread: false, ...overrides };
 }
 
 export function home(overrides: Partial<Home> = {}, items: HomeItem[] = []): Home {
@@ -616,3 +624,30 @@ export function githubIssueLink(overrides: Partial<GitHubIssueLink> = {}): GitHu
   };
 }
 // end P2b Task 10
+
+// Pair Task 17: Home's board (GET /api/board) and its cards
+import type { Board, Card } from "../api/types";
+
+export function boardCard(over: Partial<Card> = {}): Card {
+  const id = over.task_id ?? "t_1";
+  return {
+    task_id: id, title: "Add login", state: "working", dot: "working", preview: "", preview_kind: "none",
+    repo: "app", branch: `sb/${id}`, age_seconds: 240,
+    primary: { label: "Open", action: "open", href: `/tasks/${id}`, question_id: null, item_key: null },
+    menu: [{ label: "Open task", action: "open_task", href: `/tasks/${id}`, question_id: null, item_key: null }],
+    step: null, children: [], unread: false, settled_at: null,
+    ...over,
+  };
+}
+
+/** A board; `idle` cards are listed only when `idleShown`, counted always. */
+export function board(cards: Card[] = [], idleShown = false, capacity: Board["capacity"] = []): Board {
+  const of = (s: Card["state"]) => cards.filter((c) => c.state === s);
+  return {
+    columns: { needs_you: of("needs_you"), working: of("working"), done: of("done"), idle: idleShown ? of("idle") : [] },
+    counts: { needs_you: of("needs_you").length, working: of("working").length, done: of("done").length, idle: of("idle").length },
+    idle_shown: idleShown,
+    capacity,
+  };
+}
+// end Pair Task 17

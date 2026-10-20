@@ -7,19 +7,21 @@
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
       "rows": [
-        "Builder wants to run a command",
-        "Builder has a question",
-        "Builder stopped after an error",
-        "Builder is paused until its usage limit resets"
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "Fix the docs link",
+        "Run the tests",
+        "Queue answers 409"
       ],
       "sections": [
-        "Needs you \u00b7 3",
-        "Moving \u00b7 3",
-        "Ready \u00b7 2",
+        "Needs you \u00b7 4",
+        "Working \u00b7 2",
+        "Done \u00b7 0",
         "Capacity"
       ],
       "snoozeSurvivesReload": true,
-      "snoozedBy": "j j h",
+      "snoozedBy": "menu",
       "step": "inbox",
       "swipeScrolledSideways": null,
       "tapFailures": [],
@@ -74,7 +76,7 @@
         " Repositories",
         " Agents",
         " Accounts",
-        " Connections",
+        " Integrations",
         " Improve",
         " Advanced"
       ],
@@ -84,8 +86,8 @@
         "accounts": true,
         "advanced": true,
         "agents": true,
-        "connections": true,
         "general": true,
+        "integrations": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
@@ -93,9 +95,9 @@
         "accounts": [],
         "advanced": [],
         "agents": [],
-        "connections": [],
         "general": [],
         "index": [],
+        "integrations": [],
         "repositories": []
       }
     },
@@ -116,7 +118,7 @@
         "RepositoriesSettings",
         "AgentsSettings",
         "AccountsSettings",
-        "ConnectionsSettings",
+        "IntegrationsSettings",
         "ImproveSettings",
         "AdvancedSettings",
         "Crash on start",
@@ -148,10 +150,7 @@
       "inboxKeys": [
         "J",
         "K",
-        "Enter",
-        "E",
-        "H",
-        "U"
+        "Enter"
       ],
       "project": "desktop",
       "sections": [
@@ -183,11 +182,6 @@
           "ready",
           "delivery",
           "PR ready: Fix the docs link"
-        ],
-        [
-          "heads_up",
-          "paused",
-          "Builder is paused until its usage limit resets"
         ]
       ],
       "step": "server facts"
@@ -201,21 +195,23 @@
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
       "rows": [
-        "Builder wants to run a command",
-        "Builder has a question",
-        "Builder stopped after an error",
-        "Builder is paused until its usage limit resets"
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "Fix the docs link",
+        "Run the tests",
+        "Queue answers 409"
       ],
       "sections": [
-        "Needs you \u00b7 3",
-        "Moving \u00b7 3",
-        "Ready \u00b7 2",
+        "Needs you \u00b7 4",
+        "Working \u00b7 2",
+        "Done \u00b7 0",
         "Capacity"
       ],
       "snoozeSurvivesReload": true,
-      "snoozedBy": "swipe",
+      "snoozedBy": "menu",
       "step": "inbox",
-      "swipeScrolledSideways": false,
+      "swipeScrolledSideways": null,
       "tapFailures": [],
       "toast": "Snoozed until 10:00 AM"
     },
@@ -265,7 +261,7 @@
         " Repositories Checks and what agents may do\u203a",
         " Agents Personas\u203a",
         " Accounts Capacity and health\u203a",
-        " Connections GitHub and Linear\u203a",
+        " Integrations GitHub, Linear, Telegram and MCP\u203a",
         " Improve Ideas and your bucket list\u203a",
         " Advanced Rarely needed\u203a"
       ],
@@ -275,8 +271,8 @@
         "accounts": true,
         "advanced": true,
         "agents": true,
-        "connections": true,
         "general": true,
+        "integrations": true,
         "repositories": true
       },
       "tabsUnderlined": 0,
@@ -284,9 +280,9 @@
         "accounts": [],
         "advanced": [],
         "agents": [],
-        "connections": [],
         "general": [],
         "index": [],
+        "integrations": [],
         "repositories": []
       }
     },
@@ -307,7 +303,7 @@
         "RepositoriesSettings",
         "AgentsSettings",
         "AccountsSettings",
-        "ConnectionsSettings",
+        "IntegrationsSettings",
         "ImproveSettings",
         "AdvancedSettings",
         "Crash on start",
@@ -366,11 +362,6 @@
           "ready",
           "delivery",
           "PR ready: Fix the docs link"
-        ],
-        [
-          "heads_up",
-          "paused",
-          "Builder is paused until its usage limit resets"
         ]
       ],
       "step": "server facts"

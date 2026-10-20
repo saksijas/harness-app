@@ -381,6 +381,12 @@ class World:
     """One daemon's world on disk (see the module docstring)."""
 
     improve_enabled = False  # P5a Task 9: ImproveWorld turns it on
+    # Pair Task 3: the Telegram burst window (attention.BURST_SECONDS). A
+    # world's clock moves only when its test says so, so a burst would hold
+    # every later interrupt of a task forever: off unless a world turns it
+    # on (tests/e2e/test_attention_telegram.py).
+    attention_burst_seconds = 0
+    # end Pair Task 3
 
     def __init__(
         self,
@@ -438,6 +444,11 @@ class World:
         self.transcript.alias(str(tmp_path.resolve()), "<tmp>")
 
         monkeypatch.setattr(Core.__init__, "__defaults__", (self.clock,))
+        # Pair Task 3
+        from switchboard import attention
+
+        monkeypatch.setattr(attention, "BURST_SECONDS", self.attention_burst_seconds)
+        # end Pair Task 3
         monkeypatch.setattr(app_module, "TICK_SECONDS", 0.05)
         # The validation sandbox is an external boundary: DirectCheckRunner
         # stands in for it, so the host's bwrap / sandbox-exec never decides
@@ -531,6 +542,11 @@ class World:
             # calls) runs in a world that is not about them.
             "improve": {"enabled": self.improve_enabled},
             # end P5a Task 9
+            # Pair Task 20: yolo is on by default in code; these worlds pin
+            # the operator's permission questions (test_yolo_everywhere and
+            # edit_repo(yolo=True) turn it back on)
+            "yolo": False,
+            # end Pair Task 20
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),

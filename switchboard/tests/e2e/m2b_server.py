@@ -223,6 +223,7 @@ def make_app(port: int, state: Path) -> FastAPI:
 
     app.include_router(control)
     app.state.core = core  # P2e Task 4: tests/e2e/p2e_server.py seeds through it
+    app.state.manager = manager  # Pair Task 24: look_server reads the config through it
     return app
 
 

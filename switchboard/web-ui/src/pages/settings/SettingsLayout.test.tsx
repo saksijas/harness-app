@@ -19,7 +19,7 @@ import { executorStatus } from "../../test/m5Fixtures";
 import { json, mockApi, mockMatchMedia, renderPage } from "../../test/utils";
 import { SETTINGS_PAGES } from "./SettingsLayout";
 
-const ORDER = ["General", "Repositories", "Agents", "Accounts", "Connections", "Improve", "Advanced"]; // P5a Task 8: Improve
+const ORDER = ["General", "Repositories", "Agents", "Accounts", "Integrations", "Improve", "Advanced"]; // P5a Task 8: Improve
 
 function api() {
   mockApi({
@@ -32,6 +32,15 @@ function api() {
     "GET /api/github": () => json({ configured: true, signed_in: false, login: null, fix: "x" }),
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
+    // Pair Task 24
+    "GET /api/integrations": () =>
+      json({
+        github: { signed_in: false, login: null, repos: [] },
+        telegram: { configured: true, chat_bound: true, last_sent_at: null },
+        mcp: [],
+        accounts_href: "/settings/accounts",
+      }),
+    // end Pair Task 24
   });
 }
 
@@ -83,6 +92,7 @@ test("a phone group has a way back to the list", async () => {
 test.each([
   ["/settings/access", "General"],
   ["/settings/permissions", "Repositories"],
+  ["/settings/connections", "Integrations"], // Pair Task 24: Connections became Integrations
 ])("the old %s opens %s", async (from, heading) => {
   mockMatchMedia(true);
   renderApp(from);
@@ -98,7 +108,7 @@ test("an unknown settings page says Not found. inside the layout", async () => {
 
 const CARDS: Record<string, string[]> = {
   general: ["Account", "Appearance", "Notifications"],
-  connections: ["GitHub", "Linear", "GitHub issues"],
+  integrations: ["GitHub", "Linear", "GitHub issues", "Telegram", "MCP servers", "Accounts"], // Pair Task 24
   repositories: ["Configured repositories", "Permission presets", "Permission grants"],
   agents: ["Personas"],
   accounts: ["Accounts"],

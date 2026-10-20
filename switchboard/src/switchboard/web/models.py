@@ -37,6 +37,7 @@ StageReason = Literal[
     "reviewing", "publishing", "running",
     "idle", "watching", "pr_open", "checks_failing", "reviewed",
     "merged", "closed", "done", "manual", "cancelled",
+    "waiting_config",  # Pair Task 18
 ]  # fmt: skip
 
 
@@ -447,6 +448,9 @@ class PersonaOut(BaseModel):
     # P5a final: Scout, started by Core on spare quota (Improve) only: never a
     # task's or a delivery's persona choice in the dashboard.
     improve_only: bool = False
+    # Pair Task 8: the Pair seeds serve a pair workflow only (not a task's
+    # persona choice in the dashboard).
+    pair_only: bool = False
     created_at: str
     updated_at: str
     available: bool

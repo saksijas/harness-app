@@ -59,6 +59,7 @@ export function personasForMode(personas: Persona[], mode: Mode): Persona[] {
     (p) =>
       !p.archived &&
       !p.improve_only &&
+      !p.pair_only && // Pair Task 8
       (p.role === MODE_ROLE[mode] || (p.role === "qa" && (mode === "code" || mode === "deliver"))),
   );
 }

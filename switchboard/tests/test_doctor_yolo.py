@@ -93,3 +93,38 @@ def test_a_warn_line_per_stored_grant_in_force(config) -> None:
     assert "Bash for Planner runs on app run without asking (no expiry)" in first.detail
     assert f"switchboard grants revoke {g.id}" in first.detail
     assert "until" in second.detail
+
+
+# Pair Task 20: yolo is on by default. Failure modes: 6. doctor is silent
+# about an inherited yolo (or does not say where it comes from); 7. the line
+# still says the remaining calls ask, or that Codex still asks; 8. the fix
+# names only repos.yaml though the default lives in switchboard.yaml.
+def test_inherited_yolo_line_names_its_source(config) -> None:
+    config.settings.yolo = True
+    config.repos[0].yolo = None
+    [c] = doctor._yolo_checks(config)
+    assert c.name == "yolo app" and c.ok and c.warn
+    assert "from switchboard.yaml" in c.detail
+    assert "set yolo: false on app in repos.yaml" in c.detail
+    assert "or yolo: false in switchboard.yaml" in c.detail
+    config.repos[0].yolo = True
+    [c] = doctor._yolo_checks(config)
+    assert "set in repos.yaml" in c.detail and "from switchboard.yaml" not in c.detail
+    config.repos[0].yolo = False
+    assert doctor._yolo_checks(config) == []
+
+
+def test_yolo_line_says_denied_never_asked_and_codex_never(config) -> None:
+    config.repos[0].yolo = True
+    [c] = doctor._yolo_checks(config)
+    assert (
+        "edits outside the worktree, a changed-skill Skill call and excluded "
+        "commands are denied with a reason to the agent, never asked"
+    ) in c.detail
+    assert (
+        "Codex runs with approvals off (approvalPolicy never), inside its sandbox"
+    ) in c.detail
+    assert "still ask" not in c.detail and "Codex still asks" not in c.detail
+
+
+# end Pair Task 20

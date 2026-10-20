@@ -1,0 +1,218 @@
+{
+  "worlds": {
+    "helper": [
+      {
+        "children": [
+          "t1"
+        ],
+        "deliver_step": null,
+        "dot": "working",
+        "menu": [
+          "Open task",
+          "Stop"
+        ],
+        "preview": "",
+        "preview_kind": "none",
+        "primary": [
+          "Open",
+          "open"
+        ],
+        "state": "working",
+        "step": "folded",
+        "unread": false
+      }
+    ],
+    "manual": [
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "neutral",
+        "menu": [
+          "Open task"
+        ],
+        "preview": "",
+        "preview_kind": "none",
+        "primary": [
+          "Start",
+          "start"
+        ],
+        "state": "idle",
+        "step": "draft",
+        "unread": false
+      }
+    ],
+    "preview": [
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "working",
+        "menu": [
+          "Open task",
+          "Stop"
+        ],
+        "preview": "one\n**two**",
+        "preview_kind": "message",
+        "primary": [
+          "Open",
+          "open"
+        ],
+        "state": "working",
+        "step": "message",
+        "unread": false
+      }
+    ],
+    "question": [
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "attention",
+        "menu": [
+          "Open task",
+          "Snooze 1 hour"
+        ],
+        "preview": "Which name?\nA or B",
+        "preview_kind": "question",
+        "primary": [
+          "Answer",
+          "answer"
+        ],
+        "state": "needs_you",
+        "step": "question",
+        "unread": false
+      }
+    ],
+    "state": [
+      {
+        "children": [],
+        "deliver_step": {
+          "cycle": null,
+          "label": "Plan"
+        },
+        "dot": "working",
+        "menu": [
+          "Open task",
+          "Stop"
+        ],
+        "preview": "",
+        "preview_kind": "none",
+        "primary": [
+          "Open",
+          "open"
+        ],
+        "state": "working",
+        "step": "planning",
+        "unread": false
+      },
+      {
+        "children": [],
+        "deliver_step": {
+          "cycle": null,
+          "label": "Plan approval"
+        },
+        "dot": "attention",
+        "menu": [
+          "Open task",
+          "Snooze 1 hour"
+        ],
+        "preview": "Make POST /queue answer 409 for a locked task.",
+        "preview_kind": "question",
+        "primary": [
+          "Approve",
+          "approve"
+        ],
+        "state": "needs_you",
+        "step": "plan gate",
+        "unread": true
+      },
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "attention",
+        "menu": [
+          "Open task",
+          "Snooze 1 hour",
+          "Clear"
+        ],
+        "preview": "",
+        "preview_kind": "none",
+        "primary": [
+          "Open PR",
+          "open_pr"
+        ],
+        "state": "needs_you",
+        "step": "pr ready",
+        "unread": false
+      },
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "success",
+        "menu": [
+          "Open task"
+        ],
+        "preview": "",
+        "preview_kind": "none",
+        "primary": [
+          "Open",
+          "open"
+        ],
+        "state": "done",
+        "step": "merged",
+        "unread": false
+      }
+    ],
+    "step": [
+      {
+        "children": [],
+        "deliver_step": {
+          "cycle": 2,
+          "label": "Build"
+        },
+        "dot": "working",
+        "menu": [
+          "Open task",
+          "Stop"
+        ],
+        "preview": "",
+        "preview_kind": "none",
+        "primary": [
+          "Open",
+          "open"
+        ],
+        "state": "working",
+        "step": "cycle 2",
+        "unread": true
+      }
+    ],
+    "stopped": [
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "danger",
+        "menu": [
+          "Open task",
+          "Snooze 1 hour"
+        ],
+        "preview": "Build stalled again (silent): no output, tool call or worktree change for 20 min. The session went quiet; a fresh sessi\u2026",
+        "preview_kind": "question",
+        "primary": [
+          "Answer",
+          "answer"
+        ],
+        "state": "needs_you",
+        "step": "stalled twice",
+        "unread": true
+      }
+    ],
+    "unread": [
+      {
+        "step": "news",
+        "unread": true
+      },
+      {
+        "step": "viewed",
+        "unread": false
+      }
+    ]
+  }
+}

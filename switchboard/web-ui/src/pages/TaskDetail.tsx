@@ -32,6 +32,11 @@ import { StageStepper } from "../components/StageStepper";
 import { StickyActionBar } from "../components/StickyActionBar";
 import { Timeline } from "../components/Timeline";
 import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
+// Pair Task 16: the shared card heads the page; opening the page is a look
+import { useAckOnOpen, useTaskCard } from "../api/queries";
+import { TaskCard, type CardHandlers } from "../components/TaskCard";
+import { useAnswer } from "../components/QuestionCard";
+// end Pair Task 16
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -109,6 +114,12 @@ export function TaskDetail() {
     onSettled: refresh,
   });
   // end M4 Task 19
+  // Pair Task 16: the card, the ack, and the card's Approve and Start here
+  const card = useTaskCard(taskId);
+  useAckOnOpen(taskId);
+  const gateId = planGateOf(task.data?.delivery ?? null)?.id ?? "";
+  const approveGate = useAnswer(gateId);
+  // end Pair Task 16
 
   if (task.isPending) return <CardSkeleton />;
   // P2e final fix: a failed refetch keeps the task on screen with a notice above it
@@ -155,6 +166,23 @@ export function TaskDetail() {
     } else primary = null;
   }
 
+  // Pair Task 16: Approve answers the plan this page shows (its version, so a
+  // newer plan is never approved unseen); Start starts the draft its way.
+  const handlers: CardHandlers = {};
+  if (gate && delivery?.latest_plan_id) {
+    handlers.approve = () =>
+      approveGate.mutate(
+        { action: "approve", plan_output_id: delivery.latest_plan_id },
+        { onSettled: refresh },
+      );
+  }
+  if (delivery?.status === "draft") handlers.start = () => startDelivery.mutate();
+  else if (t.status === "draft" && !delivery) handlers.start = () => queue.mutate();
+  const header = card.data && !t.stack_review_id && (
+    <TaskCard card={card.data} variant="header" handlers={handlers} />
+  );
+  // end Pair Task 16
+
   return (
     <div className={`task-page${phoneGate ? " with-bar" : ""}`}>
       <div className="task-main">
@@ -167,6 +195,8 @@ export function TaskDetail() {
           action={primary}
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
+        {header /* Pair Task 16 */}
+        {approveGate.error && <ErrorNotice error={approveGate.error} />}
         {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
         {/* P2c Task 7: whose helper this task is */}
         {t.helper_of && <HelperOfLine of={t.helper_of} />}

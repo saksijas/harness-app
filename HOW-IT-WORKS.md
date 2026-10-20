@@ -7,6 +7,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 1. [What Switchboard is](#1-what-switchboard-is)
 2. [The pieces](#2-the-pieces)
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
+   - [3a. Pair mode](#3a-pair-mode)
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
    - [4b. GitHub issues](#4b-github-issues)
@@ -14,6 +15,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - [4d. Improve: Switchboard working on itself](#4d-improve-switchboard-working-on-itself)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
    - [5a. Helpers](#5a-helpers)
+   - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
@@ -140,7 +142,138 @@ Its verdict counts only if it names the exact commit, base and evidence it revie
 
 **11. Notify and merge.** You get "PR opened" on Telegram. A Linear-sourced task gets a comment, and the issue moves to In Review. **You merge**; Switchboard never does.
 
-Telegram only interrupts you for things that need you: the plan gate, failures, configuration and leak questions, escalated questions, stalls and caps, and "PR opened". Everything else shows on the dashboard.
+<!-- Pair Task 4 -->
+Telegram only interrupts you for things that need you: the plan gate, failures, configuration and leak questions, escalated questions, a second stall and caps, and "PR opened" (held while you have the task open). Everything else shows on the dashboard.
+<!-- end Pair Task 4 -->
+
+---
+
+## 3a. Pair mode
+
+<!-- Pair Task 1: stub; the Pair plan's docs task fills this in. -->
+Pair mode is a third workflow kind, `pair`: two agents write and review one change, an
+author and a reviewer, and talk to each other through Switchboard (a `pair_state` row
+and a `pair_messages` conversation per workflow, schema version 20). **It is not live in
+this build** (see "Dormant in this build" below): Switchboard refuses to create a `pair`
+task until design B (roadmap 031), and the `pair` settings (`pair.enabled`,
+`pair.default_for_intake`, `pair.max_rounds`) have no effect yet. `pair.enabled: true`
+is already refused in server mode, until per-task scoped tokens exist. The attention
+gate (`attention_items`) and `tasks.acknowledged_at` arrive with the same migration.
+
+<!-- Pair Task 6 -->
+**The pair tools.** The two agents act only through tools on Switchboard's own
+`switchboard_worker` server (Claude) or as Codex dynamic tools. The reviewer has
+`send_to_peer` and `verdict` (`approve`, `changes`, `escalate`). The author has those
+two (`ready_for_review`, `agree`, `escalate`), `done` (the pull request URL, which must
+be a GitHub pull request), `request_agent`, and two Linear tools Core runs itself:
+`linear_read` (the issue comes back fenced as data) and `linear_comment` (journaled in
+the Linear outbox on the task's own issue, so it gets the same leak scan and no
+double post). The tool checks the shape of a call (a message over 20 KB is refused, not
+cut) and Core decides everything else. The policy allows these tool ids only when
+Switchboard served them, never a repo MCP server that borrows the name, and a Codex
+pair run whose app-server refuses the tools fails instead of running without them.
+<!-- end Pair Task 6 -->
+
+<!-- Pair Task 10 -->
+**PR verification, for design B's `finish`.** `verify_pr` (`workflow/pr_verify.py`) is a
+read-only check that a pull request is the one for this branch at this HEAD. Given the
+repository, branch, HEAD SHA, PR URL and (optionally) draft state, it passes only when the
+URL is a PR of that repository, the PR exists, its head branch is the branch, its head is
+not on a fork, its head SHA is HEAD (else "push first"), the draft state matches, and no
+other open PR has this head. A problem comes back as a plain sentence for the agent. It
+uses the PR watcher's read-only `gh` allowlist (`isCrossRepository` joins the pinned view
+fields, and `pr list --head <branch> --state open` is allowed). Nothing calls it yet.
+<!-- end Pair Task 10 -->
+
+<!-- Pair Task 8 -->
+**The two agents.** Two seeded personas, `pair-author` (Claude, `build`) and
+`pair-reviewer` (Codex, `read_only`), are never a mode's default; a pair workflow looks
+them up by seed key (`pair_personas`).
+
+- **Author.** A build run with the tools Read, Edit, Write, Bash, Glob, Grep, WebSearch,
+  WebFetch and TodoWrite. Its Bash sandbox may reach its repo's hosts plus `github.com`,
+  `api.github.com`, `uploads.github.com`, `codeload.github.com` and `api.linear.app`. It alone
+  gets the daemon's GitHub login: `GH_CONFIG_DIR` in its environment, the gh dir readable
+  again inside the sandbox, and `gh auth git-credential` as git's credential helper (set
+  after the empty helper that clears the operator's own). A plain builder still cannot read
+  the gh dir.
+- **Reviewer.** Runs in its own throwaway detached checkout, never the author's worktree.
+  Its Codex sandbox is `workspaceWrite` with that checkout as the only writable root,
+  `/tmp` excluded and the network off, so `validation.commands` run in it unasked. It cannot
+  push. Any edit it proposes and any request to leave the sandbox is declined, not asked,
+  and so is a network request.
+<!-- end Pair Task 8 -->
+
+<!-- Pair Task 15 -->
+**Dormant in this build.** No workflow starts a Pair run yet (design B, roadmap 031, must
+rule on it first), so the two roles are **dormant**. The Rule-of-Two evaluator still
+builds both through the real runtimes and `switchboard doctor` prints them in its
+`rule of two` line as dormant rows with their legs: `pair_author, pair_reviewer: dormant
+(no workflow starts them; design B, roadmap 031)`. A dormant row is never a pass and never
+an accepted risk:
+
+- **Author.** Its design holds all three legs (web research, the GitHub login, the repo),
+  so its verdict is not counted while no Pair run can be live.
+- **Reviewer.** Held to at most two legs even while dormant. Its write leg reads
+  `throwaway checkout only` (its own checkout, no `/tmp`, no network). If that sandbox
+  regresses, for example the network is turned on, the line FAILs.
+- **A live Pair run.** Any row in `pair_state` FAILs the line: "a dormant role is live:
+  pair_state has rows; Pair is not built".
+<!-- end Pair Task 15 -->
+
+<!-- Pair Task 7 -->
+**The author's guards** (`runtimes/pair_guard.py`, applied by `policy.decide` when the
+run has a `PairContext`). Every Bash line the author runs is split into its parts with
+Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
+
+- **`git push`** is allowed only to the literal remote `origin`, with every destination
+  under `refs/heads/sb/<task-id>-` and every source `HEAD` or one of the task's own
+  branches. Force (`-f`, `--force*`, `+refspec`), deletes (`--delete`, `-d`, `:dst`),
+  `--mirror`, `--all`, `--tags`, `--follow-tags`, `--prune`, `--repo`, `--receive-pack`
+  and any option outside a short allowlist are denied. So are `git -c` and
+  `--config-env` before `push`, `-C`/`--git-dir`/`--work-tree` outside the worktree, a
+  `GIT_*`/`GH_*` variable set on the line, a git subcommand Switchboard does not know
+  (an alias could push), and git or gh hidden in a line it cannot read (`sh -c`,
+  `eval`, `$(...)`, `xargs`, `find -exec`, an interpreter given code that names them).
+- **The scan before every push.** An allowed push is handed to the permission callback
+  (the PreToolUse hook answers `ask` for it), which calls `RunManager.pair_push_scan`:
+  `exfil_scan.scan_candidate` over merge-base(base, head)..head for HEAD and the task's
+  own branches. The base is fetched fresh before every scan (`gitops.fetch_target` with
+  Core's credentials: the remote's SHA, never a ref the sandbox could have written); if
+  that fetch fails the push is denied ("couldn't refresh the base; try again"). A secret-class finding, or a
+  range it could not read, denies the push and names `<file>:<line>`; other findings are
+  recorded quietly as `pair.scan_note`. The push is also denied while a ref outside
+  `refs/heads/` has a short name `sb/...` (a tag git push would take for the branch).
+- **Where git runs.** A push runs only at the worktree root: no `cd` anywhere first,
+  no `env -C`, no `-C`/`--git-dir`/`--work-tree`; and the run's env pins `GIT_DIR`,
+  `GIT_COMMON_DIR` and `GIT_WORK_TREE`, so git never discovers a repo from the cwd. `git init`, `clone`, `submodule add`, `config`
+  writes, tags named `sb/...`, `fetch` into a named ref and anything naming
+  `refs/switchboard/` are denied. Claude's own message form,
+  `"$(cat <<'EOF' ... EOF)"`, is read as one message word and accepted only as the
+  value of `git commit -m` or a gh `--body`/`--title`, and only when its body has none
+  of `"`, `` ` ``, `$` or `\` (parentheses and apostrophes are fine). macOS bash 3.2
+  can end the `$(...)` early at a `)` the body hides in quotes, behind a backslash or in
+  backticks, and that cannot be prevented; what keeps it safe is that the rest of the
+  body is still inside the outer double-quoted word, where without those four
+  characters nothing can end the word, expand or run. A body that needs them goes in a
+  file (`git commit -F <file>`, `--body-file <file>`). A Pair agent's Bash runs in
+  `/bin/zsh` (`CLAUDE_CODE_SHELL`) anyway, and a repo's `.claude/settings.json` `env`
+  may not set `CLAUDE_CODE_SHELL` or `CLAUDE_CODE_SHELL_PREFIX` (`agent_setup.UNSAFE_ENV`).
+- **`gh`** is an allowlist: `pr create|edit|ready` (own branch and own PR only),
+  `pr view|checks|comment|diff|list`, `issue view|list|comment`, `run view|list`,
+  `repo view`, `api` GET, and `api -X POST repos/<slug>/issues/<n>/comments`. `-R` must
+  name the task's repo; a `--body-file` must be inside the worktree or a scratch dir.
+- **Never asked.** A Pair agent's call that would have asked the operator is denied: an
+  edit or read outside the worktree and the run's scratch dirs, `AskUserQuestion`, and
+  a Bash command that would run outside the sandbox.
+
+**Scratch dirs** (all Claude runs, noise fix 4; `workspace_env.scratch_dirs`):
+`<worktree>/.switchboard` (with the run's TMPDIR), and the session's own
+`<config_dir>/projects/<encoded cwd>/<session>` (large tool results) and
+`/tmp/claude-<uid>/<encoded cwd>/<session>` (its scratchpad). Reads there, and a build
+run's edits, are allowed without a permission card. A symlink out, a hard link, a
+protected dir or a symlinked root is refused.
+<!-- end Pair Task 7 -->
 
 ---
 
@@ -504,7 +637,7 @@ How each leg is enforced (M4S):
   - submodules are ignored;
   - on a laptop, a guard refuses to run git after a build changed `.git/config`. That includes the heartbeat's own git probe since PR #24.
 - **Checked continuously:** `switchboard doctor` runs a Rule-of-Two evaluator per role, and so do the tests.
-- **Yolo mode (opt-in, per repo):** with `yolo: true` in `repos.yaml`, Claude runs of that repo run every Bash command without asking. The sandbox, egress allowlist, credential scrub and every operator gate still hold, and web tools stay off. Edits outside the worktree and changed skills still ask. Codex still asks, because its approvals run outside its sandbox. The orchestrator is never in yolo. Narrower **permission grants** follow the same rules: repo × roles × request kinds, with an optional expiry, decided by Core before a question is raised and audited per call. The orchestrator can only propose one; your tap creates it. Doctor WARNs for each yolo repo and grant.
+- **Yolo mode (on by default):** `yolo` in `switchboard.yaml` (default `true`) is inherited by every repo unless its `repos.yaml` entry sets `yolo: false`. A yolo repo's Claude runs are never asked: every Bash command and every edit inside the worktree runs unasked, and what used to ask (edits or reads outside the worktree, a changed skill, an excluded command, an escape flag, any command while the sandbox is off) is denied with a reason to the agent. Codex build runs have approvals off (`approvalPolicy: "never"`) inside their sandbox. The sandbox, egress allowlist, credential scrub, the scan of everything that leaves and every operator gate still hold, web tools stay off, and `AskUserQuestion` still reaches you. Pair's push and gh guards and its pre-push secrets scan apply only to Pair runs, which cannot start in this build. Core does every push itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default), and adding `github.com` to that list removes that wall, though a worker still gets no GitHub token and no SSH agent to push with. Pair runs ignore yolo; the orchestrator is never in yolo. Narrower **permission grants** follow the same rules: repo × roles × request kinds, with an optional expiry, decided by Core before a question is raised and audited per call. The orchestrator can only propose one; your tap creates it. Doctor WARNs for each yolo repo (naming where its yolo comes from) and grant.
 
 Known, accepted risks (domain fronting, CI running builder code before you merge, and the rest) are listed with their mitigations in the [deploy README](switchboard/deploy/README.md) and the M4S spec.
 
@@ -551,6 +684,155 @@ Each hook is fatal or non-fatal according to a policy table.
 A difference refuses the start and asks you, and **Restore** puts the base version back.
 
 The dashboard's **Health** card shows a task's heartbeat, its caps and its hook runs.
+
+---
+
+## 5b. The attention gate
+
+<!-- Pair Task 2 -->
+Every event that wants your eye passes one pure function, `attention.decide`, and comes out as one of three things:
+- **Interrupt:** a push to you. A task has at most one open interrupt, and a newer one replaces the older (the older is closed and points at its replacement).
+- **Unread:** a badge on the task and no push. Opening the task acknowledges it and closes its unread items.
+- **Drop:** nothing. A finished task drops everything except final outcomes (`pr.merged`, `task.stopped`, `pr.ready`, `review.ready`), and a Ready item for a PR that is already merged or closed is dropped.
+
+**Rules, first match wins.** Closed task, then ended PR, then seeded (state replayed at startup is never news: dropped, unless it is blocking, which is shown but never pushed), then blocking or interrupt-class or unknown kind (interrupt), else unread. A blocking event is never unread and never dropped. Every emitted kind must be classified in `INTERRUPT_KINDS` or `UNREAD_KINDS`; a test scans the source for a kind that is not.
+
+**When an interrupt pushes.** It is held while you are looking at that task (the dashboard reports focus per stream; focus ends when the stream moves or drops) and for 30 seconds after the task's last push, so a burst merges into one. With no dashboard connected the push goes out. Held items are listed until sent.
+
+Records live in `attention_items` (keyed by a unique event key, so a repeat is one item); a Pair reviewer's events report under its Pair task. Code: `attention.py` (rules) and `attention_store.py` (records, presence).
+<!-- end Pair Task 2 -->
+
+<!-- Pair Task 3 -->
+**Telegram goes through the gate.** Every message to your phone carries the item the gate recorded with it, in the same transaction as its message row. `TelegramChannel.post` needs that item, and a guard test fails when any code path writes the outbox, calls the Bot API's send or records an operator message without one.
+- **What still reaches the phone:**
+  - questions and approval cards;
+  - grant and helper proposals;
+  - a reply to your own message or tap (`chat.reply`, also every command answer);
+  - Core notices (`core.notice`: account health, the orchestrator's warnings, GitHub issue intake, and any recorded row handed over without an item, which is logged);
+  - a merged PR, sent **silently** (no sound);
+  - a closed PR, or a watch that needs you (paused after failed reads, or past its deadline).
+- **What is now web only (Unread):** the orchestrator's text from any wake other than your message (`chat.relay`), waiting for capacity, and the PR watcher's other notices (comments, checks, the judge, drafts). A closed task's notice is dropped.
+- **Held, then merged.** A held interrupt waits per task. The channel checks it again when the 30-second burst ends (a timer, and the daemon's tick as a backstop), and when you leave the task. Everything it held then goes out as one message: the texts joined by a blank line, with the newest one's buttons. A text whose question was answered meanwhile is left out.
+- **Focus.** Each dashboard event stream starts with an `event: hello` frame carrying its `stream_id`. The page reports what it shows with `POST /api/focus {"stream_id", "task_id"}` (404 for a stream that is not live). When a stream moves to another task or closes, the tasks nobody looks at any more are released. The daemon has one `Presence`, bound to Core, and every gate call decides with it. <!-- Pair Task 17 --> The dashboard reports it from the app shell (`web-ui/src/lib/focus.ts`): on every route change the task of `/tasks/<id>` (and its plan and report pages), otherwise none; a hidden tab reports none and a visible one reports its task again; each new stream (after a reconnect) reports again under its new id. So a plan approval for the task you have open waits on Telegram, and is sent once when you leave it or close the tab (`web-ui/e2e/look-home.spec.ts`). <!-- end Pair Task 17 -->
+- **Restarts (R8).** An interrupt decided live but never sent (held, or still in the in-memory outbox) is sent once by `resend_undelivered`. A pending question no gate has seen is recorded **seeded**: shown, never pushed. A message Telegram rejects for good is not tried again.
+- **Questions.** `attention_store.event_for_question` is the one mapping from a question to an event: blocking, keyed `question:<id>`, under its run's or workflow's task.
+<!-- end Pair Task 3 -->
+
+<!-- Pair Task 5 -->
+The Inbox and Home read through the gate. `inbox._all` maps each item to an
+event (`inbox.event_of`; a question's comes from
+`attention_store.event_for_question`) and keeps only the Interrupts: a Drop is
+gone, an Unread is not a card but a dot (`unread` on Home's Moving rows and the
+Tasks list rows, from `attention_store.unread_tasks`). One item stays per task
+(a blocking one, then the newest). "PR ready" ends when the PR's watch stops as
+merged or closed (noise fix 5). `POST /api/tasks/{id}/ack` is the operator
+looking at the task: it clears the dot and the "Plan ready" notice for the plan
+already seen (a new plan is a new notice; noise fix 6). A Moving row carries the
+open Deliver step (`step`, from `stalls.step_label`), the correction `cycle`
+while that step is a build or a review, and `age_seconds`.
+<!-- end Pair Task 5 -->
+
+<!-- Pair Task 14 -->
+**Deliver's noise fixes 1 and 3.**
+- **The same blocker twice stops the delivery.** Every blocker of a delivery is keyed by its packet id plus a hash of its normalised text (casefolded, whitespace collapsed, numbers and SHAs dropped) and recorded in `blocker_keys` with the cycle it appeared in. A blocker is a correction packet (review, validation, agent config), a builder's `blockers` entry, or a step run's `decision`.
+  - The first time, the delivery carries on: a correction cycles, and a blocker or decision asks you once (its attention item is keyed by the blocker, so a decision and the builder's blocker on the same issue are one push).
+  - If **any** key comes back in a later cycle, the loop stops with one `stuck_repeat` question and one `deliver.stuck_repeat` interrupt: "Stuck on the same issue after N rounds: <sentence>". It offers Publish draft (when there is a candidate), Manual and Cancel, never One more cycle. A repeated decision is denied with that sentence and its step fails.
+  - The check runs before the cap, so the cap question's One more cycle is only ever offered when the new packets differ.
+  - **Validation packets** follow their own rule, because a check's summary ("The required check unit failed.") is the same for any failure. They are keyed by their evidence (the failing tests and first error lines, with durations and addresses dropped), and they stop the delivery only when the same evidence comes back **3 cycles in a row**. A different failure, or a cycle without it, resets the count.
+- **A crash is retried once by itself.** The count is per (task, step), not per run, so a restart (a new run) still reaches "second". A question the run was waiting on is cancelled first, and a run that had finished its turn (`idle`) is not retried. Once the retry goes through, the first crash records `crash.first` (Unread); it resumes the run's session, or, with no session yet, restarts it: a step goes back to `pending` and the engine starts it again as a new run, and a manual run starts again with `start_task`. A daemon restart before a session started takes the same path. A second crash for the same (task, step) records `crash.second` (Interrupt) and asks the failure question as before. `settings.auto_retry_crash: false` turns the automatic retry off.
+
+Code: `workflow/blockers.py`, `core_steps.return_to_builder_tx`, `engine.decision_asked` / `restart_crashed`, `runs.RunManager._crash_retry`.
+<!-- end Pair Task 14 -->
+
+<!-- Pair Task 18 -->
+**Config errors once; a run that never got a session.**
+- **A check that cannot run as configured** (a required command with EPERM or EACCES in its output or a sandbox deny, exit 126 or 127, or exit 64: `validation.environment_failure`) is not a correction: the builder could not fix the operator's validator. The validate step fails with one `config_error` failure question and one `config_error` interrupt, keyed `config_error:{repo}:{check}:{normalised first line}`. Its text is one plain sentence, "The {repo} check `{name}` can't run as configured: {reason}. Fix it in the validator, then Retry." (paths cut to their last part, SHAs dropped). Retry is `retry_validation`: it re-runs the validate step, never the builder. No cycle is spent.
+- **The same error on another delivery** raises no question. Its validate step waits (step state `waiting`, its key in the step input; stage reason `waiting_config`, "Waiting on a config fix") and records a `config_error.waiting` Unread keyed by its task. Any answer to the open question (Retry, Manual, Cancel), or its task closing, kicks every delivery waiting on that key; the waiting step runs again once no question with the key is pending. Doctor's `validation config` WARN lists the open ones.
+- **A run with no session.** The heartbeat's first rule, `never_started`: a starting or running run with no session id for `heartbeat.session_start_seconds` (300; never while it is moved or reopened). `check_stalls` sends it down Task 14's crash path (`runs.failed(run, "crash", "never_started")`): restarted once per (task, step), then one `crash.second` interrupt.
+
+Code: `validation.environment_failure` / `config_error`, `core_steps.ValidateStep._config_error` / `release_config_waits`, `heartbeat.evaluate`, `runs.RunManager.check_stalls`.
+<!-- end Pair Task 18 -->
+<!-- Pair Task 4 -->
+**Every producer records its own item.** Each notice is recorded with its
+attention item, under its task, in the producer's own transaction, so the
+focus hold and the 30-second burst apply to it: "PR opened" is `pr.ready`, a
+manual plan's "Plan ready" is `plan_mode.ready`, a stack review's result is
+`review.ready`, a write-back the leak scan held is `gate.linear_held` (sent for
+a `done` task too), and Linear's intake notices are `core.notice` (no task
+exists yet). A finished turn is `run.turn_finished` (Unread: the task's dot),
+for manual and workflow runs alike. A reply to your own message closes once
+Telegram has it, so it is never left as an open interrupt.
+
+**Items close.** A question's item closes when it is answered or cancelled
+(`attention_store.close_key_tx`, by `question_key`: the body's
+`attention_key`, a blocker's or a config error's, else `question:<id>`, the
+same key its item was recorded under). When a task becomes `done` or `cancelled`, or its PR watch stops as merged or closed, every open
+item of the task closes (`close_for_task_tx`), except a final notice still on
+its way to Telegram ("PR opened", the merged PR): it closes once sent, so a
+held notice is never swallowed. A merged or closed PR's notice also closes
+once sent when it has no task.
+<!-- Pair Task 21 -->
+A delivery's task is `done` once its PR is open, so its PR items ("PR
+opened", a watch notice that needs you, a Linear write-back held for a
+possible leak) stay open after they are sent, but only while the PR's watch
+lives. When you stop the watch, or it times out, those items close
+(`close_watch_items_tx`; the timeout notice itself closes once sent), and a
+delivery that is never watched closes them once they are sent. A held
+write-back also closes when you allow it (`outbox.retry`). None of them is
+left open for ever. Stopping a watch does not end the card's "PR ready" (the
+Inbox reads it from the delivery while the PR is open); you can clear it
+there.
+<!-- end Pair Task 21 -->
+
+**Noise fixes 2 and 7 to 11.**
+- **Chat echo (8).** A message you send to a run records `run.turn_source`;
+  when that turn ends the orchestrator is not woken to retell it
+  (`orchestrator.agent.started_by_operator`). A turn nobody messaged still
+  wakes it.
+- **First stall (9).** Unread (`stall.first`), never Telegram;
+  `heartbeat.notify_first_stall` (default `false`) adds a web notice row. The
+  second stall's question interrupts as before.
+- **Digest (10).** Counts only ideas still new and created since the last
+  digest; none, no digest; no "0 minutes". It is `improve.digest`, web only.
+- **Cache TTL (11).** The monthly note goes out only when the advice is to
+  change the TTL, as `advice.change`.
+- **Escalated routine questions (7).** The orchestrator's plain note is the
+  headline; the worker's own question follows the Details link as
+  `Question: …`, and the word "Routine" is gone. The orchestrator answers
+  questions about what Switchboard can do instead of escalating them. A
+  failure card names its stop in words ("Delivery hit its correction limit").
+- **Miner (2).** Findings with the same pattern key are one finding: a
+  read-only stretch is keyed by its type alone, and a later mine adds its
+  sessions to the finding while it is still new.
+<!-- end Pair Task 4 -->
+
+<!-- Pair Task 11 -->
+**Limits, crashes, stalls and restart for every run** (Deliver step runs and
+manual runs; `core/run_recovery.py`, called first by `runs.failed`).
+- **A usage limit with another account free** moves the run there by itself
+  (P1's `_auto_move`) and records `run.account_moved` (Unread). The moved
+  session's prompt starts "continue where you left off".
+- **No other account and a known reset:** the session closes and the run
+  waits quietly: it stays `running` with no session, records `run.limit_wait`
+  (with the reset) and `capacity.waiting` (Unread). No question, no push, and
+  the heartbeat leaves it alone. It lends its global run slot (its account
+  slot stays held), and its task card reads "Waiting for capacity until
+  <time>" (`waiting_until`). Each tick resumes its session at the reset,
+  or moves it as soon as another account frees (`run.limit_wait_ended`). With
+  no reset time known, the failure question is asked as before.
+- **Crashes:** a first crash counts for 30 minutes (`CRASH_WINDOW`, inclusive),
+  so a task that crashed long ago retries once again. `heartbeat.session_start_seconds`
+  is capped at 1500 s, so a restarted run that never starts either is the
+  second crash (one question), never restarted for ever. A `never_started`
+  crash after a `never_started` first one is the second whatever the time,
+  so a restart that waited in the queue is not restarted again.
+- **Stalls:** the first restarts quietly (`stall.first`), the second is one
+  interrupt (`stall.second`), for step runs (their workflow) and manual runs
+  (Task 10's policy) alike.
+- **Restart:** live runs are re-attached as before and nothing is notified; a
+  run waiting for a reset is re-armed from its `run.limit_wait` event, never
+  resumed at once on its limited account.
+<!-- end Pair Task 11 -->
 
 ---
 
@@ -613,7 +895,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, the event log | the Core SQLite database (one writer; additive migrations, now version 19) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, the event log | the Core SQLite database (one writer; additive migrations, now version 20) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
@@ -650,21 +932,43 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
   [switchboard/README.md](switchboard/README.md) has all of them.
 - **`switchboard doctor`:** one line per check, PASS / WARN / FAIL, each with its fix. Run it after any change.
+<!-- Pair Task 15 -->
+- **GitHub repo checks (doctor):** for every repo with `github` set, doctor asks GitHub
+  through the daemon's own gh login:
+  - `github push rights <alias>`: PASS when that login can push to the repo;
+  - `github branch protection <alias>`: PASS when the default branch has a protection
+    rule or a ruleset that requires a pull request. When both lookups answer 404 it reads
+    "unprotected: an agent with push rights could push to `<branch>`". Any other error
+    reads "unreadable: `<reason>`".
+
+  Both are WARN, never FAIL, in this build: no agent pushes (Core publishes Deliver's
+  PRs). Design B makes them FAIL once an agent gets push rights.
+<!-- end Pair Task 15 -->
 
 ### The dashboard
 
 The dashboard is about **tasks**. It works on a phone first, follows your device's light or dark setting (Settings, then General, then Appearance, can force one), and uses the same few words everywhere: *Needs you*, *Working*, *Waiting*, *Stuck*, *Failed*, *Done*, *Cancelled*.
 
-**Four places** (a bar at the bottom of a phone, a rail on the left of a desktop), and a **+ New** button that starts a task:
+<!-- Pair Task 25 -->
+**Seven places** and a **+ New** button that starts a task. A desktop has a rail on the left: Home, Feed, Tasks, Issues, Worktrees, Chat and Settings. A phone has a bar at the bottom with four items, Home, Feed, Chat and **More**; More opens a sheet with Tasks, Issues, Worktrees and Settings, and is marked as the current place on those pages. Home's badge is the *Needs you* count and Feed's is its unread count (both update live); Tasks' pulse shows on More while Tasks is behind it. On a desktop, `g` then `h`, `f`, `t`, `i`, `w`, `c` or `s` goes to Home, Feed, Tasks, Issues, Worktrees, Chat or Settings (`g a` still opens Tasks; `g i` used to open Home). `web-ui/e2e/look-nav.spec.ts` checks every link, one current place at a time, the badge, the 44 px tap targets and that the bar leaves the page's last block clear.
 
-- **Home** answers four questions, top to bottom.
-  - *What needs me?* Each item is a sentence with one button: approve a plan, answer a question, look at a PR whose checks failed.
-  - *What is moving?* The tasks being worked on, most recent first.
-  - *What is ready?* PRs waiting for your review.
-  - *Is anything stuck or out of quota?* A strip shows how much each account has left, tightest first.
+![The phone's bar and its More sheet](switchboard/web-ui/e2e/screens/look-t25-more-light-phone.png)
+<!-- end Pair Task 25 -->
 
-  ![Home on a phone](switchboard/web-ui/e2e/screens/p2e-t10-home-phone.png)
-  ![Home on a desktop](switchboard/web-ui/e2e/screens/p2e-t10-home-desktop.png)
+The places:
+
+<!-- Pair Task 17 -->
+- **Home** is a board of task cards (`GET /api/board`), in columns on a desktop and stacked sections, each with its count, on a phone:
+  - *Needs you*: tasks with an open item waiting on you, the one waiting longest first. Its card's button is the item's own action (Approve, Answer, Open PR). The Linear and GitHub intake rows, and the items that belong to no task (a finished stack review, a question no task owns), sit under it and count in it.
+  - *Working*: tasks with a live run or a delivery between steps, newest activity first.
+  - *Done*: merged, ready or closed done, newest first. A Done card leaves the board 24 hours after it settled once you have looked at it; one with news stays until you open it, and a delivery whose PR is still watched stays.
+  - *Idle*: drafts and resting tasks, hidden behind **Show idle** (its count shows either way; the choice is remembered in this browser).
+
+  A helper agent is never a card of its own: it folds under its parent's card, and a parent whose helper waits on you is in *Needs you* with the helper's button. Only *Needs you* and *Done* cards are tinted. On a desktop `j`/`k` move the selection and `Enter` runs the selected card's button; snooze, clear and stop are in each card's **⋯** (with Undo in the toast); *Cleared items* restores what you cleared. The capacity strip, how much each account has left, sits below the board. The board reads the Inbox once per request and its cards in one batch of queries, so it can refresh on every run event. `web-ui/e2e/look-home.spec.ts` checks it at both sizes in both themes; `tests/e2e/test_look_board.py` checks the columns, the 24-hour window and the reads.
+
+  ![Home on a desktop](switchboard/web-ui/e2e/screens/look-t17-home-dark-desktop.png)
+  ![Home on a phone](switchboard/web-ui/e2e/screens/look-t17-home-light-phone.png)
+<!-- end Pair Task 17 -->
 - **Tasks** lists every task with its pill and its one next step. You can snooze a task (swipe on a phone, the menu on a desktop) or mark it done; both have an Undo.
 
   ![Tasks on a phone](switchboard/web-ui/e2e/screens/p2e-t10-tasks-phone.png)
@@ -672,11 +976,43 @@ The dashboard is about **tasks**. It works on a phone first, follows your device
 
   ![A task waiting at the plan gate](switchboard/web-ui/e2e/screens/p2e-t10-task-plan-gate-phone.png)
   ![A task whose PR is open](switchboard/web-ui/e2e/screens/p2e-t10-task-pr-open-desktop.png)
+
+  <!-- Pair Task 16 -->
+  **The task card** heads every Deliver and manual task page (`GET /api/tasks/<id>/card`, the same card the board lists). A dot and a word give its state: *Needs you* (an open item waits on you; a red dot, *Stopped*, when a step stalled or crashed twice), *Working* (a run is live or the delivery is between steps), *Done* (merged, its PR ready, or closed done) or *Idle*. Only *Needs you* and *Done* are tinted. Under the title: the Deliver step and its round ("Build · round 2"), two lines of what the agent last said or of the question it asks, always plain text, then "repo · branch · age". It has one button (Approve, Answer, Open PR, Start) and a **⋯** menu (Snooze 1 hour, Clear, Stop). Helper agents fold behind "2 agents". A blue dot means news since you last looked; opening the page counts as looking (`POST /api/tasks/<id>/ack`) and clears it.
+
+  ![The card on a task at its plan approval](switchboard/web-ui/e2e/screens/look-t16-card-approval-dark-phone.png)
+  <!-- end Pair Task 16 -->
+<!-- Pair Task 22 -->
+- **Issues** (`/app/issues`) lists the open GitHub issues and PRs of every repository with a GitHub slug, and the Linear issues that carry the Switchboard label, in one table (a list on a phone). Tabs: *All*, *Me* (assigned to the account `gh` is signed in as, or to the Linear key's user), *PRs* and *Issues*; the tab is in the address (`?tab=me`). Each row shows where it is from, its ref, its title as plain text, who it is assigned to, a status pill, its age and **Start work**. The list is read through the same read-only GitHub and Linear paths as the intake and kept for 60 seconds, so opening it twice asks each service once; if one service fails, the other's rows stay and one line says which failed. **Start work** is your own chat message, `Start work on github:owner/repo#12.`, carrying only the ref and never the issue's text; the orchestrator answers it with `deliver_github_issue` or `deliver_linear_issue`, which read the issue fenced and link the task. A row that already has a task shows *Open task* instead, and a PR has no Start work. `web-ui/e2e/look-issues.spec.ts` checks it at both sizes in both themes.
+
+  ![Issues on a desktop](switchboard/web-ui/e2e/screens/look-t22-issues-dark-desktop.png)
+  ![Issues on a phone](switchboard/web-ui/e2e/screens/look-t22-issues-light-phone.png)
+<!-- end Pair Task 22 -->
 - **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time.
-- **Settings** has six groups: General, Repositories, Agents, Accounts, Connections and Advanced.
+
+  <!-- Pair Task 24 -->
+  Two tabs: **Chat** and **Decisions** (`?tab=decisions`). Decisions lists what the orchestrator did on its own, newest first (`GET /api/decisions`): the tasks it created (a delivery or a plain task; the dashboard's own tasks are not listed) and the questions it handed to you, each with a link to its task. It is read from the events that already exist, shown as plain text.
+
+  ![Decisions on a desktop](switchboard/web-ui/e2e/screens/look-t24-decisions-dark-desktop.png)
+  <!-- end Pair Task 24 -->
+- **Settings** has six groups: General, Repositories, Agents, Accounts, Integrations and Advanced.
+
+  <!-- Pair Task 24 -->
+  **Integrations** (it replaces Connections; `/settings/connections` redirects to it) reads `GET /api/integrations`. *GitHub*: whether the daemon is signed in, then per repo whether its login can push and whether the default branch is protected (the same two probes `switchboard doctor` runs, asked at most once a minute). *Linear* and *GitHub issues*: as before. *Telegram*: status only (set up, chat bound, last message sent; never the token). *MCP servers*: per repo and runtime, each server the default branch defines or that is pinned, whether it is pinned, whether the repo allows MCP, and when an agent last used it. A repo that inherits yolo reads *Auto (default)* on Repositories; one with its own `yolo` in `repos.yaml` reads *Auto (repos.yaml)*.
+
+  ![Integrations on a phone](switchboard/web-ui/e2e/screens/look-t24-integrations-light-phone.png)
+  <!-- end Pair Task 24 -->
 
 Other things worth knowing:
 
+<!-- Pair Task 21 -->
+- **Feed** (`/feed`) is one stream threaded by task (Deliver and manual tasks): a turn finished ("Builder finished its turn"), waiting for you ("Waiting for you: Plan ready", shown only once it has waited a minute and only while it is still open, so a question you answer at once never appears), a worktree created, a PR opened or merged. Each thread shows its task card's dot, its newest five entries (with "and n more") and, under each, two plain-text lines of what the agent last said. Threads with a live run are pinned under *Running*, however old; the rest come newest first, with *Older* for more. Opening a thread counts as looking at the task (`POST /api/tasks/<id>/ack`), so its unread dot goes there, on its card and from the unread count (`GET /api/feed/unread`). It is read from the attention items and the `task.worktree` events (`GET /api/feed`). Checked by `web-ui/e2e/look-feed.spec.ts` and `tests/e2e/test_look_feed.py`.
+
+  ![The Feed on a phone](switchboard/web-ui/e2e/screens/look-t21-feed-dark-phone.png)
+<!-- end Pair Task 21 -->
+<!-- Pair Task 23 -->
+- **Worktrees** (`/worktrees`) lists every worktree on disk with its state, age, disk use and whether it has uncommitted changes. *Clean up* appears only when no run is live. It asks first, closes the task as cancelled and removes the worktree; the branch, its commits and the saved plan stay. A closed task's worktree left behind (a crash while closing) shows as a leftover and *Clean up* removes it. A delivery's worktree and workspaces are listed and never cleaned from here, and a leftover with a live run shows no button. If a removal fails, the message says what happens next (a sweep retries every 10 minutes; a repository that is no longer registered is named with the path to delete by hand). Disk use and the changes flag are cached for a minute, and the disk count never follows a symlink and gives up past 200,000 entries. *New task here* opens New task for that repo. Checked by `web-ui/e2e/look-worktrees.spec.ts` and `tests/e2e/test_look_worktrees.py`.
+<!-- end Pair Task 23 -->
 - **Old links still work.** `/inbox`, `/agents`, `/runs/<id>`, plan pages and Telegram deep links land in the right place.
 - **Nothing is deleted by one tap.** Done and snooze offer Undo for a few seconds; anything bigger asks first in a dialog.
 - **A slow or failing server** shows what it had before, under a notice with Retry. It never shows a blank page.
@@ -713,7 +1049,7 @@ Other things worth knowing:
 | **Phase 3 evals** | frozen eval tasks harvested from merged PRs, isolated headless eval runs, offline scoring against hidden tests, and `eval report` comparisons with a sign test and a noise floor (008) | #60 |
 | **Phase 2e UI overhaul** | Home, Tasks, Chat and Settings; every task shows its pipeline and one next action; light and dark themes on design tokens; Notice, confirm dialogs and Undo; capacity bars with pace | #61 |
 
-Release **v1.1.0** is every row from "First updates after v1.0.0" down (PRs #30 to #62, schema 19); see the [CHANGELOG](CHANGELOG.md).
+Release **v1.1.0** is every row from "First updates after v1.0.0" down (PRs #30 to #62, schema 20); see the [CHANGELOG](CHANGELOG.md).
 
 **By the numbers**, at Phase 2a's final gate:
 - **Tests:** about 7,050 Python tests and about 760 dashboard tests pass (after the repolish).

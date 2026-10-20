@@ -54,6 +54,27 @@ test("lists grants with Revoke, config grants without, and proposals with three 
   expect(calls).toContainEqual({ method: "POST", path: "/api/grants/gr_2/answer", body: { choice: "hour" } });
 });
 
+test("an inherited yolo grant says it is the default, not repos.yaml (Pair Task 24)", async () => {
+  mockApi({
+    "GET /api/grants": () =>
+      json({
+        ...LIST,
+        active: [
+          grant({
+            id: "yolo:web", repo: "web", source: "config", text: "every request for all runs on web",
+            reason: "switchboard.yaml yolo: true (inherited)",
+          }),
+        ],
+        proposed: [],
+      }),
+  });
+  renderPage(<PermissionGrants />);
+  const active = await screen.findByRole("list", { name: /active grants/i });
+  expect(active.textContent).toContain("on by default");
+  expect(active.textContent).not.toContain("repos.yaml yolo: true");
+  expect(within(active).queryByRole("button")).toBeNull();
+});
+
 test("+ Grant sends * for nothing picked", async () => {
   const calls = mockApi({
     "GET /api/grants": () => json({ ...LIST, active: [], proposed: [] }),

@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useTask } from "../api/queries";
@@ -10,7 +10,7 @@ import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
 // repolish final fix
 const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
 // end repolish final fix
-import { DecisionCard, MAX_CHOICES, resolvedText } from "./DecisionCard"; // repolish Task 19
+import { type CompactRow, DecisionCard, MAX_CHOICES, resolvedText } from "./DecisionCard"; // repolish Task 19; Pair Task 26: CompactRow
 // M4R Task 13
 import {
   CAP_KINDS,
@@ -798,16 +798,21 @@ function CapDetails({ body }: { body: Body }) {
   );
 }
 
-function PlanGate({ question }: { question: Question }) {
-  const body = question.body;
+/** " (v2)": the plan version the plan page shows, or "" before it is known. */
+function usePlanVersion(question: Question): string {
   // M4 final product: the plan page shows the latest version (an operator
   // edit after the gate was asked adds one), so the link names that version;
   // the gate's own version until the task is read.
   const task = useTask(question.task_id ?? "");
   const d = task.data?.delivery;
   const latest = d?.plans.find((p) => p.id === d.latest_plan_id)?.version;
-  const shown = typeof latest === "number" ? latest : body.version;
-  const version = typeof shown === "number" ? ` (v${shown})` : "";
+  const shown = typeof latest === "number" ? latest : question.body.version;
+  return typeof shown === "number" ? ` (v${shown})` : "";
+}
+
+function PlanGate({ question }: { question: Question }) {
+  const body = question.body;
+  const version = usePlanVersion(question);
   return (
     <>
       {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
@@ -1151,14 +1156,14 @@ function chatChoices(question: Question): { choices: ChatChoice[]; complete: boo
   return { choices: [], complete: gate === "plan" };
 }
 
-function ChatQuestionBody({ question }: { question: Question }) {
+function ChatQuestionBody({ question, compact = false }: { question: Question; compact?: boolean }) {
   const body = question.body;
   const workflow = !question.run_id && Boolean(question.workflow_id);
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
   const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
   return (
     <>
-      {question.task_id && question.task_title && <p className="muted small">{question.task_title}</p>}
+      {!compact && question.task_id && question.task_title && <p className="muted small">{question.task_title}</p>}
       {!workflow && (question.kind === "permission" || question.kind === "approval") && <ToolRequest body={body} />}
       {question.kind === "failure" && m4r && <FailureFacts facts={m4r} />}
       {question.kind === "failure" && !m4r && !workflow && <Failure body={body} />}
@@ -1178,8 +1183,33 @@ function isPlanGate(q: Question): boolean {
   return !q.run_id && Boolean(q.workflow_id) && q.kind === "approval" && body.gate === "plan";
 }
 
-export function ChatQuestionCard({ question }: { question: Question }) {
+// Pair Task 26: the first line of what the question says, for the one-row form.
+function firstLine(text: string): string {
+  return (text.split("\n").map((l) => l.trim()).find(Boolean) ?? "").slice(0, 300);
+}
+
+function chatPreview(question: Question): string {
+  const body = question.body;
+  const workflow = !question.run_id && Boolean(question.workflow_id);
+  if (question.kind === "routine") return firstLine(str(body.question) || str(body.text));
+  if (question.kind === "decision") return firstLine(decisionQuestions(body)[0]?.question ?? "");
+  if (!workflow && (question.kind === "permission" || question.kind === "approval")) {
+    return firstLine(describeTool(str(body.tool), body.input).heading);
+  }
+  if (question.kind === "failure") {
+    const facts = failureLines(body, !workflow);
+    if (facts) return firstLine(facts.lines.join("\n"));
+    return firstLine(str(body.summary_plain) || str(body.detail));
+  }
+  return firstLine(str(body.summary_plain) || str(body.detail) || str(body.text));
+}
+// end Pair Task 26
+
+export function ChatQuestionCard({ question, compact = false }: { question: Question; compact?: boolean }) { // Pair Task 26: compact
   const answer = useAnswer(question.id);
+  const [open, setOpen] = useState(false); // Pair Task 26
+  const wrap = useRef<HTMLDivElement>(null); // Pair Task 26
+  const planVersion = usePlanVersion(question); // Pair Task 26
   const pending = question.status === "pending";
   const busy = answer.isPending || answer.isSuccess;
   const title = workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? question.kind;
@@ -1198,14 +1228,45 @@ export function ChatQuestionCard({ question }: { question: Question }) {
         if (ok) answer.mutate(c.answer);
       });
   };
+  // Pair Task 26: the one row. Plan approval: Review, to the plan page. A
+  // failure or other kind: Open, the task page. A question: Answer, which
+  // opens the inline answer (focus lands on the panel, never on a choice, so
+  // a stray Enter cannot answer); one that needs typing opens its page.
+  const plan = isPlanGate(question) && Boolean(question.task_id);
+  const failure = question.kind === "failure";
+  const row: CompactRow | undefined = compact
+    ? {
+        kind: title,
+        icon: plan ? "plan" : failure ? "failure" : question.kind === "permission" || question.kind === "approval" ? "grant" : "ask",
+        headline: question.task_title || title,
+        preview: chatPreview(question),
+        expanded: open,
+        onToggle: () => setOpen((o) => !o),
+        action: plan
+          ? { label: "Review →", ariaLabel: `Review the plan${planVersion}`, href: `/tasks/${question.task_id}/plan` }
+          : failure || isPlanGate(question)
+            ? { label: "Open", href: question.task_id ? `/tasks/${question.task_id}` : question.run_id ? `/runs/${question.run_id}` : page }
+            : fits
+              ? {
+                  label: "Answer",
+                  onChoose: () => {
+                    setOpen(true);
+                    requestAnimationFrame(() => wrap.current?.querySelector<HTMLElement>(".action-card")?.focus());
+                  },
+                }
+              : { label: "Answer", href: page },
+      }
+    : undefined;
+  // end Pair Task 26
   return (
-    <div className="question-wrap" data-question-id={question.id}>
+    <div className="question-wrap" data-question-id={question.id} ref={wrap}>
       {ask.dialog}
       <DecisionCard
+        compact={row} // Pair Task 26
         kind={isPlanGate(question) ? "plan_gate" : "question"} // P2e Task 6
         avatar={{ role: null, status: pending ? "needs_you" : "done" }}
         title={title}
-        body={<ChatQuestionBody question={question} />}
+        body={<ChatQuestionBody question={question} compact={compact} />}
         choices={shown.map((c) => ({ label: c.label, tone: c.tone, onChoose: () => choose(c) }))}
         more={more}
         resolved={

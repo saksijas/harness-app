@@ -646,6 +646,7 @@ def test_helper_failures(tmp_path, monkeypatch):
         call = w.request_task(rid, "research", "fail please")
         w.wait(lambda: _row(w)["state"] == "running", "the helper at work")
         child = _child_run(w, _row(w))
+        w.manager.config.settings.auto_retry_crash = False  # Pair Task 14
         w.call(w.manager.failed, child["id"], "crash", "the CLI died")
         w.wait(lambda: w.call(call.done), "the failure answer")
         answer_b = w.call(call.result)
@@ -704,6 +705,7 @@ def test_helper_failures(tmp_path, monkeypatch):
         # E: the parent fails (not stopped): its open request ends.
         call = w.request_task(rid, "review", "the parent dies")
         w.wait(lambda: _row(w)["state"] == "running", "the last helper")
+        w.manager.config.settings.auto_retry_crash = False  # Pair Task 14
         w.call(w.manager.failed, rid, "crash", "the parent died")
         w.wait(lambda: _row(w)["state"] == "failed", "the request ended")
         row = _row(w)
@@ -714,3 +716,63 @@ def test_helper_failures(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "failures")
+
+
+# --- final review I2: a delivery step takes the slot a waiting parent lends ---
+# Ways it can fail: the delivery engine checks max_concurrent_runs with only
+# the limit waits added (not the parents waiting on their helpers), so a step
+# waiting for capacity stays queued ("every run slot is taken (1)") while the
+# slot is free by the shared rule (`RunManager.global_slot_free`); or the
+# reason line blames a full cap the board does not show.
+
+
+def test_delivery_step_takes_the_slot_a_waiting_parent_lends(tmp_path, monkeypatch):
+    w = HelperWorld(tmp_path, monkeypatch)
+    w.edit_settings(max_concurrent_runs=1)
+    w.start()
+    try:
+        run = _plain_run(w, "Waits on its helper")
+        rid = run["id"]
+        _commit(w, run)
+        # the parent runs: the one slot is taken, the plan step waits
+        w.admit("Queue answers 409", "Make POST /queue answer 409.")
+        w.settle()
+        queued = w.wait(
+            lambda: w.step("plan", "waiting_capacity"), "the plan step waiting"
+        )
+        wf_id = w.workflow()["id"]
+        full = w.call(w.engine.waiting_reason, wf_id)
+        assert "every run slot is taken (1)" in full, full
+        w.hold_helpers()  # the helper stays at work, with no run of its own
+        call = w.request_task(rid, "review", "second read")
+        w.wait(lambda: _row(w)["state"] == "running", "the helper at work")
+        w.wait(
+            lambda: w.call(w.core.get_run, rid).status == "waiting",
+            "the parent waiting on its helper",
+        )
+        assert w.call(w.manager._lent_slots) == 1
+        assert w.call(w.manager.global_slot_free)
+        lent = w.call(w.engine.waiting_reason, wf_id) or ""
+        assert "every run slot is taken" not in lent, lent
+        w.tick(minutes=1)
+        w.settle()
+        started = w.step("plan", "running")
+        assert started is not None, (
+            "the plan step stayed queued while the waiting parent lends its slot"
+        )
+        prun = w.wait(lambda: w.run_of(started), "the plan run row")
+        assert prun["status"] == "running"
+        assert not w.call(call.done)  # the parent still waits
+        w.record(
+            "I2 cap 1, the parent waits on its helper: the queued plan step starts",
+            max_concurrent_runs=1,
+            before=queued["state"],
+            lent_slots=1,
+            after=started["state"],
+            plan_run=prun["status"],
+            reason_full_cap="every run slot is taken (1)" in full,
+            reason_once_lent="every run slot is taken" in lent,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "delivery_takes_lent_slot")

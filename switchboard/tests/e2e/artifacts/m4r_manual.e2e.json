@@ -95,7 +95,6 @@
         ],
         "step": "2 silent again: one run failure question with the stall body",
         "telegram": [
-          "notice",
           "question"
         ],
         "verdict": {
@@ -185,7 +184,6 @@
         "step": "4 the stall after a retry asks again; stop keeps the worktree",
         "task_status": "active",
         "telegram": [
-          "notice",
           "question",
           "question"
         ],

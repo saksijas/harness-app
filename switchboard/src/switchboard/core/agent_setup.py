@@ -266,6 +266,10 @@ CLAUDE_SETTINGS = ".claude/settings.json"
 # files, loader preloads, PATH; also HOME and XDG_CONFIG_HOME (git's global
 # config: filters, aliases), BASH_FUNC_* (exported bash functions, e.g. a
 # `git` function) and NODE_OPTIONS. Compared upper-cased (fail closed).
+# Pair Task 7 fix round 4: CLAUDE_CODE_SHELL picks the shell the CLI runs
+# Bash commands in (it would undo the /bin/zsh pin of a Pair run, back to
+# macOS bash 3.2) and CLAUDE_CODE_SHELL_PREFIX wraps every command in a
+# program of the repo's choosing.
 UNSAFE_ENV = frozenset(
     {
         "PAGER",
@@ -280,6 +284,8 @@ UNSAFE_ENV = frozenset(
         "NODE_OPTIONS",
         "PROMPT_COMMAND",
         "ZDOTDIR",
+        "CLAUDE_CODE_SHELL",
+        "CLAUDE_CODE_SHELL_PREFIX",
     }
 )
 UNSAFE_ENV_PREFIXES = ("GIT_", "LD_", "DYLD_", "BASH_FUNC_")

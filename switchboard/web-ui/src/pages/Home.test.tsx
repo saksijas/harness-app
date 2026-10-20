@@ -1,27 +1,28 @@
 /*
- * P2e Task 5: Home answers four questions (UI review §1.2, §3.4, §3.5).
+ * Pair Task 17: Home is a board of task cards (GET /api/board).
  *
  * Ways it can fail, written before the page:
- * 1. a section is missing or out of order (Needs you, Moving, Ready, then
- *    capacity), or a needs-you card has no button;
- * 2. an empty Home is blank instead of saying "Nothing needs you" with a way
- *    to start a task;
- * 3. a failed refetch blanks the page instead of keeping the data under a
- *    notice with Retry;
- * 4. a capacity-blocked task has no way forward (Ruling R6: "See accounts");
- * 5. a PR link that is not https is followed;
- * 6. the crew panel is missing from Home's right column on desktop.
+ * 1. a column missing, or Idle shown by default (or not after Show idle, or
+ *    the choice forgotten on the next visit);
+ * 2. a Working or Idle card tinted;
+ * 3. the phone shows columns side by side instead of stacked sections, or a
+ *    section without its count;
+ * 4. no focus reported on a task page (Telegram pushes what the operator is
+ *    looking at), or the focus kept while the tab is hidden;
+ * 5. a failed refresh blanks the board;
+ * 6. the intake rows (From Linear) leave Needs you or its count;
+ * 7. j/k and Enter do not reach a card's primary action;
+ * 8. a Restore or an Undo that fails says nothing (fix round 1).
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { keys } from "../api/queries";
-import type { Home } from "../api/types";
-import { home, inboxItem, linearIssue, prLine, tasks } from "../test/fixtures";
-import { json, mockMatchMedia, renderApp } from "../test/utils";
+import { toast } from "sonner";
+import { board, boardCard, inboxItem, linearIssue } from "../test/fixtures";
+import { json, latestSource, mockMatchMedia, renderApp } from "../test/utils";
 
+// sonner captures the pointer on a toast; jsdom has no pointer capture
 beforeAll(() => {
   Element.prototype.setPointerCapture ??= () => {};
   Element.prototype.releasePointerCapture ??= () => {};
@@ -29,185 +30,221 @@ beforeAll(() => {
 afterEach(() => {
   toast.dismiss();
   vi.unstubAllGlobals();
+  try {
+    localStorage.clear();
+  } catch {
+    // no storage
+  }
 });
 
-const gate = inboxItem({
-  key: "question:q_gate", kind: "question", title: "A plan is ready for your approval",
-  detail: "Invoice export", href: "/questions/q_gate", primary: "Answer", role: null, task_id: "t_gate",
+const approve = boardCard({
+  task_id: "t_gate", title: "Add login", state: "needs_you", dot: "attention",
+  preview: "Add a login page.", preview_kind: "question",
+  primary: { label: "Approve", action: "approve", href: "/tasks/t_gate/plan", question_id: "q_1", item_key: "question:q_1" },
 });
-const cap: Home["capacity"][number] = {
-  alias: "claude-a", runtime: "claude", state: "ready", cooldown_until: null, usage_age_s: 0,
-  windows: [{ kind: "session", used_percent: 46, resets_at: null, age_s: 0 }],
-};
-const full = {
-  moving: [tasks.building, tasks.capacity],
-  ready: [{ task: tasks.delivered, pr: prLine() }],
-  capacity: [cap],
-  counts: { needs_you: 1, moving: 2, ready: 1, snoozed: 0, done: 4 },
-};
+const building = boardCard({ task_id: "t_build", title: "Build the export", step: { label: "Build", cycle: 2 } });
+const merged = boardCard({ task_id: "t_done", title: "Ship the invoice", state: "done", dot: "success", unread: true });
+const draft = boardCard({
+  task_id: "t_draft", title: "Tidy the README", state: "idle", dot: "neutral",
+  primary: { label: "Start", action: "start", href: "/tasks/t_draft", question_id: null, item_key: null },
+});
+const cards = [approve, building, merged, draft];
+const regions = () => within(screen.getByRole("main")).getAllByRole("region").map((r) => r.getAttribute("aria-label"));
 
-describe("Home (P2e Task 5)", () => {
-  it("answers the four questions in order", async () => {
-    mockMatchMedia(false);
-    renderApp(<App />, { route: "/", inboxItems: [gate], home: full });
-    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
-    const main = screen.getByRole("main");
-    await within(main).findByText("A plan is ready for your approval");
-    const regions = within(main).getAllByRole("region").map((r) => r.getAttribute("aria-label"));
-    expect(regions).toEqual(["Needs you", "Moving", "Ready", "Capacity"]);
-    // 1. what needs me: one button each
+describe("Home as a board (Pair Task 17)", () => {
+  it("shows Needs you, Working and Done; Idle only after Show idle", async () => {
+    mockMatchMedia(true);
+    const { calls, unmount } = renderApp(<App />, { route: "/", boardCards: cards });
+    await screen.findByRole("article", { name: "Add login" });
+    expect(regions()).toEqual(["Needs you", "Working", "Done", "Capacity"]);
+    expect(calls.some((c) => c.path === "/api/board?idle=false")).toBe(true);
+    const toggle = screen.getByRole("button", { name: "Show idle" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("article", { name: "Tidy the README" })).toBeNull();
+    await userEvent.click(toggle);
+    const idle = await screen.findByRole("region", { name: "Idle" });
+    expect(within(idle).getByRole("article", { name: "Tidy the README" })).toBeInTheDocument();
+    expect(within(idle).getByRole("heading", { name: /Idle/ })).toHaveTextContent("Idle · 1");
+    expect(screen.getByRole("button", { name: "Show idle" })).toHaveAttribute("aria-pressed", "true");
+    unmount();
+    // 1. remembered for the next visit
+    renderApp(<App />, { route: "/", boardCards: cards });
+    expect(await screen.findByRole("region", { name: "Idle" })).toBeInTheDocument();
+  });
+
+  it("Show idle works when storage throws", async () => {
+    mockMatchMedia(true);
+    vi.stubGlobal("localStorage", {
+      getItem: () => { throw new Error("denied"); },
+      setItem: () => { throw new Error("denied"); },
+      clear: () => {},
+    });
+    renderApp(<App />, { route: "/", boardCards: cards });
+    await userEvent.click(await screen.findByRole("button", { name: "Show idle" }));
+    expect(await screen.findByRole("region", { name: "Idle" })).toBeInTheDocument();
+  });
+
+  it("tints only Needs you and Done cards", async () => {
+    mockMatchMedia(true);
+    renderApp(<App />, { route: "/", boardCards: cards });
+    await userEvent.click(await screen.findByRole("button", { name: "Show idle" }));
+    await screen.findByRole("article", { name: "Tidy the README" });
+    expect(screen.getByRole("article", { name: "Add login" })).toHaveAttribute("data-tint", "attention");
+    expect(screen.getByRole("article", { name: "Ship the invoice" })).toHaveAttribute("data-tint", "success");
+    expect(screen.getByRole("article", { name: "Build the export" })).not.toHaveAttribute("data-tint");
+    expect(screen.getByRole("article", { name: "Tidy the README" })).not.toHaveAttribute("data-tint");
+    // one primary each; the unread dot on the merged card
     const needs = screen.getByRole("region", { name: "Needs you" });
-    expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 1");
-    // fix round 1 (R2): a DecisionCard with one primary button
-    expect(within(needs).getByRole("article", { name: "Question" })).toBeInTheDocument();
-    expect(within(needs).getByRole("button", { name: "Answer" })).toHaveClass("primary");
-    // 2. what's moving: pill, stepper, sentence; all tasks link
-    const moving = screen.getByRole("region", { name: "Moving" });
-    const row = within(moving).getByText("Search filters").closest("li")!;
-    expect(within(row).getByRole("list", { name: "Stages" })).toBeInTheDocument();
-    expect(row).toHaveTextContent("Builder is making the change.");
-    expect(within(moving).getByRole("link", { name: /All tasks/ })).toHaveAttribute("href", "/tasks?view=moving");
-    // fail mode 4 (R6): waiting for an account says where to look
-    const blocked = within(moving).getByText("Login bug").closest("li")!;
-    expect(within(blocked).getByRole("link", { name: "See accounts" })).toHaveAttribute("href", "/settings/accounts");
-    // 3. what's ready: the PR row
-    const ready = screen.getByRole("region", { name: "Ready" });
-    expect(within(ready).getByRole("link", { name: "Invoice CSV" })).toHaveAttribute("href", "/tasks/t_pr");
-    expect(ready).toHaveTextContent("#412");
-    expect(ready).toHaveTextContent("3 of 3 passed");
-    expect(within(ready).getByRole("link", { name: "Open octo/app#412 on GitHub" })).toHaveAttribute(
-      "href",
-      "https://github.com/octo/app/pull/412",
-    );
-    // 4. capacity
-    const capacity = screen.getByRole("region", { name: "Capacity" });
-    expect(capacity).toHaveTextContent("claude-a");
-    expect(capacity).toHaveTextContent("54% left");
+    expect(within(needs).getByRole("link", { name: "Approve" })).toHaveAttribute("href", "/tasks/t_gate/plan");
+    expect(within(screen.getByRole("article", { name: "Ship the invoice" })).getByRole("img", { name: "Unread" })).toBeInTheDocument();
   });
 
-  it("an empty Home says nothing needs you and offers a new task", async () => {
+  it("stacks the columns as sections with counts on a phone", async () => {
     mockMatchMedia(false);
-    renderApp(<App />, { route: "/", home: { moving: [tasks.building], counts: { needs_you: 0, moving: 3, ready: 0, snoozed: 0, done: 0 } } });
-    expect(await screen.findByRole("heading", { name: "Nothing needs you." })).toBeInTheDocument();
-    expect(screen.getByText("3 tasks are moving.")).toBeInTheDocument();
-    const region = screen.getByRole("region", { name: "Needs you" });
-    await userEvent.click(within(region).getByRole("button", { name: "New task" }));
-    expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
+    const { container } = renderApp(<App />, { route: "/", boardCards: cards });
+    await screen.findByRole("article", { name: "Add login" });
+    expect(container.querySelector(".board")).toHaveAttribute("data-layout", "stacked");
+    for (const [name, n] of [["Needs you", 1], ["Working", 1], ["Done", 1]] as const) {
+      const region = screen.getByRole("region", { name });
+      expect(within(region).getByRole("heading", { level: 2, name: new RegExp(name) })).toHaveTextContent(`${name} · ${n}`);
+    }
+    expect(screen.queryByText(/j\/k/)).toBeNull(); // no single-key hint on a phone
   });
 
-  it("a failed refresh keeps the data under a notice with Retry", async () => {
-    mockMatchMedia(false);
-    let broken = false;
+  it("reports focus on a task page and clears it when hidden", async () => {
+    mockMatchMedia(true);
+    const { calls } = renderApp(<App />, { route: "/tasks/t_build", boardCards: cards });
+    const focus = () => calls.filter((c) => c.method === "POST" && c.path === "/api/focus").map((c) => c.body);
+    expect(focus()).toEqual([]); // no stream yet: nothing to name
+    act(() => latestSource().dispatch("hello", JSON.stringify({ stream_id: "st_1" })));
+    await waitFor(() => expect(focus()).toEqual([{ stream_id: "st_1", task_id: "t_build" }]));
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(focus().at(-1)).toEqual({ stream_id: "st_1", task_id: null }));
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(focus().at(-1)).toEqual({ stream_id: "st_1", task_id: "t_build" }));
+  });
+
+  it("reports no task on Home, and the new stream's id after a reconnect", async () => {
+    mockMatchMedia(true);
+    const { calls } = renderApp(<App />, { route: "/", boardCards: cards });
+    const focus = () => calls.filter((c) => c.method === "POST" && c.path === "/api/focus").map((c) => c.body);
+    act(() => latestSource().dispatch("hello", JSON.stringify({ stream_id: "st_1" })));
+    await waitFor(() => expect(focus()).toEqual([{ stream_id: "st_1", task_id: null }]));
+    await userEvent.click(await screen.findByRole("link", { name: "Build the export" }));
+    await waitFor(() => expect(focus().at(-1)).toEqual({ stream_id: "st_1", task_id: "t_build" }));
+    act(() => latestSource().dispatch("hello", JSON.stringify({ stream_id: "st_2" })));
+    await waitFor(() => expect(focus().at(-1)).toEqual({ stream_id: "st_2", task_id: "t_build" }));
+  });
+
+  it("a failed refresh keeps the board under a notice with Retry", async () => {
+    mockMatchMedia(true);
+    let fail = false;
     const { client } = renderApp(<App />, {
       route: "/",
-      inboxItems: [gate],
-      routes: {
-        "GET /api/home": () =>
-          broken ? json({ detail: "The server is busy." }, 503) : json(home(full, [gate])),
-      },
+      routes: { "GET /api/board": () => (fail ? json({ detail: "boom" }, 500) : json(board(cards))) },
     });
-    await screen.findByText("A plan is ready for your approval");
-    broken = true;
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.home });
-    });
-    const notice = await screen.findByRole("alert");
-    expect(notice).toHaveTextContent("The server is busy.");
-    expect(screen.getByText("A plan is ready for your approval")).toBeInTheDocument();
-    expect(screen.getByText("Search filters")).toBeInTheDocument();
-    broken = false;
-    await userEvent.click(within(notice).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await screen.findByRole("article", { name: "Add login" });
+    fail = true;
+    await act(() => client.refetchQueries({ queryKey: ["board"] }));
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Add login" })).toBeInTheDocument();
   });
 
-  // fix round 1: a task that needs you with no Inbox item (a PR's failing
-  // checks) is under Needs you too, counted, with its one action.
-  it("a task that needs you without an Inbox item is listed and counted", async () => {
-    mockMatchMedia(false);
-    const failing = {
-      ...tasks.delivered,
-      stage: { ...tasks.delivered.stage!, reason: "checks_failing" as const, states: { ...tasks.delivered.stage!.states, pr: "failed" as const } },
-    };
-    renderApp(<App />, {
-      route: "/", inboxItems: [gate],
-      home: { ...full, ready: [], needs_you_tasks: [failing], counts: { ...full.counts, needs_you: 2 } },
-    });
-    const needs = await screen.findByRole("region", { name: "Needs you" });
-    await within(needs).findByText("Invoice CSV");
-    expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 2");
-    const row = within(needs).getByText("Invoice CSV").closest("li")!;
-    expect(row).toHaveTextContent("its checks are failing");
-    expect(within(row).getByRole("link", { name: "Open on GitHub" })).toBeInTheDocument();
-  });
-
-  it("a PR link that is not https is shown as text", async () => {
-    mockMatchMedia(false);
-    renderApp(<App />, { route: "/", home: { ...full, ready: [{ task: tasks.delivered, pr: prLine({ url: "javascript:alert(1)" }) }] } });
-    const ready = await screen.findByRole("region", { name: "Ready" });
-    expect(within(ready).queryByRole("link", { name: /on GitHub/ })).toBeNull();
-    expect(ready).toHaveTextContent("#412");
-  });
-
-  it("snoozes a needs-you card from its button", async () => {
-    mockMatchMedia(false);
-    const { calls } = renderApp(<App />, {
-      route: "/", inboxItems: [gate], home: full,
-      routes: { [`POST /api/inbox/items/${encodeURIComponent("question:q_gate")}/snooze`]: () => json({ until: "2026-10-01T13:00:00+00:00" }) },
-    });
-    const row = (await screen.findByText("A plan is ready for your approval")).closest("li")!;
-    await userEvent.click(within(row).getByRole("button", { name: "Snooze 1 hour" }));
-    await waitFor(() =>
-      expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/snooze"))).toBe(true),
-    );
-    expect(await screen.findByText(/^Snoozed until/)).toBeInTheDocument();
-  });
-
-  it("desktop: the crew sits in Home's right column with capacity, and New task is in the header", async () => {
+  it("Needs you keeps the From Linear rows and counts them", async () => {
     mockMatchMedia(true);
-    renderApp(<App />, { route: "/", inboxItems: [gate], home: full });
-    const crew = await screen.findByRole("complementary", { name: "Crew" });
-    expect(crew).toBeInTheDocument();
-    expect(await screen.findByRole("region", { name: "Capacity" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument();
-  });
-
-  // P2e final fix: the count leaves out the "From Linear" rows it lists.
-  it("Needs you counts every row it lists, the From Linear rows too", async () => {
-    mockMatchMedia(false);
     renderApp(<App />, {
       route: "/",
-      inboxItems: [gate],
-      home: full,
+      boardCards: cards,
       routes: {
         "GET /api/linear/issues": () =>
           json([linearIssue(), linearIssue({ issue_id: "uuid-2", identifier: "ENG-2", title: "Second" })]),
       },
     });
     const needs = await screen.findByRole("region", { name: "Needs you" });
-    const linear = await within(needs).findByRole("region", { name: "From Linear" });
-    const shown =
-      within(needs).getAllByRole("article").length + within(linear).getAllByRole("listitem").length;
-    expect(shown).toBe(3);
-    await waitFor(() =>
-      expect(within(needs).getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you · 3"),
-    );
+    expect(await within(needs).findByRole("region", { name: "From Linear" })).toBeInTheDocument();
+    await waitFor(() => expect(within(needs).getByRole("heading", { name: /^Needs you/ })).toHaveTextContent("Needs you · 3"));
   });
 
-  // P2c Task 7: an implement helper's proposal is a decision with Start and Dismiss
-  it("shows a pending proposal as a decision card with Start and Dismiss", async () => {
-    mockMatchMedia(false);
-    const proposal = inboxItem({
-      key: "proposal:h_bbbbbbbbbbbb", kind: "proposal", title: "A separate task is proposed",
-      detail: "Implement for Queue fix", href: "/tasks/t_draft", primary: "Start", role: null,
-      run_id: null, question_id: null, task_id: "t_draft",
-    });
-    renderApp(<App />, { route: "/", inboxItems: [proposal], home: full });
-    const needs = await screen.findByRole("region", { name: "Needs you" });
-    const card = await within(needs).findByRole("article", { name: "Task draft" });
-    expect(within(card).getByRole("heading", { name: "A separate task is proposed" })).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Start" })).toHaveClass("primary");
-    expect(within(card).getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
-    expect(within(card).queryByRole("button", { name: "Answer" })).toBeNull();
+  it("j/k select a card and Enter runs its primary action", async () => {
+    mockMatchMedia(true);
+    const { router } = renderApp(<App />, { route: "/", boardCards: cards });
+    await screen.findByRole("article", { name: "Add login" });
+    await userEvent.keyboard("j");
+    expect(screen.getByRole("article", { name: "Add login" })).toHaveAttribute("data-selected", "true");
+    await userEvent.keyboard("j");
+    expect(screen.getByRole("article", { name: "Build the export" })).toHaveAttribute("data-selected", "true");
+    await userEvent.keyboard("k{Enter}");
+    await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_gate/plan"));
   });
-  // end P2c Task 7
+
+  // gate: arriving by the Home tab leaves the focus on that link; Enter
+  // must still run the selected card's action, not follow the tab again.
+  it("Enter runs the selected card's action after the Home tab was clicked", async () => {
+    mockMatchMedia(true);
+    const { router } = renderApp(<App />, { route: "/", boardCards: cards });
+    await screen.findByRole("article", { name: "Add login" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /^Home/ }));
+    await userEvent.keyboard("j{Enter}");
+    await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_gate/plan"));
+  });
+
+  it("the Capacity strip sits below the board", async () => {
+    mockMatchMedia(true);
+    const cap = {
+      alias: "claude-a", runtime: "claude", state: "ready", cooldown_until: null, usage_age_s: 0,
+      windows: [{ kind: "session", used_percent: 46, resets_at: null, age_s: 0 }],
+    };
+    renderApp(<App />, { route: "/", routes: { "GET /api/board": () => json(board(cards, false, [cap])) } });
+    const capacity = await screen.findByRole("region", { name: "Capacity" });
+    expect(capacity).toHaveTextContent("claude-a");
+    expect(capacity).toHaveTextContent("54% left");
+    expect(regions().at(-1)).toBe("Capacity");
+  });
+
+  // fix round 1: a failed restore is told, never swallowed
+  it("a failed Restore in Cleared items says why in its row", async () => {
+    mockMatchMedia(true);
+    const cleared = inboxItem({
+      key: "delivery:t_1", kind: "delivery", section: "ready", title: "PR ready: Fix docs drift",
+      detail: "", primary: "Review", href: "/tasks/t_1", role: null, run_id: null, question_id: null,
+    });
+    renderApp(<App />, {
+      route: "/",
+      boardCards: cards,
+      routes: {
+        "GET /api/inbox/items": (_body, url) =>
+          json(url.searchParams.get("cleared") === "true" ? { items: [cleared], needs_you: 0 } : { items: [], needs_you: 0 }),
+        [`POST /api/inbox/items/${encodeURIComponent("delivery:t_1")}/restore`]: () => json({ detail: "The store is busy." }, 500),
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Cleared items" }));
+    const list = await screen.findByRole("region", { name: "Cleared in the last 7 days" });
+    await userEvent.click(await within(list).findByRole("button", { name: "Restore" }));
+    expect(await within(list).findByRole("alert")).toHaveTextContent("The store is busy.");
+  });
+
+  it("a failed Undo of a card's snooze says so", async () => {
+    mockMatchMedia(true);
+    const asks = boardCard({
+      ...approve,
+      menu: [
+        ...approve.menu,
+        { label: "Snooze 1 hour", action: "snooze", href: null, question_id: null, item_key: "question:q_1" },
+      ],
+    });
+    renderApp(<App />, {
+      route: "/",
+      boardCards: [asks],
+      routes: {
+        "POST /api/inbox/items/question%3Aq_1/snooze": () => json({ until: "2026-10-01T13:00:00+00:00" }),
+        "POST /api/inbox/items/question%3Aq_1/restore": () => json({ detail: "The store is busy." }, 500),
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for Add login" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Snooze 1 hour" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Could not undo: The store is busy.")).toBeInTheDocument();
+  });
 });

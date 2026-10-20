@@ -1,0 +1,177 @@
+"""The attention gate's rules. Pure: no I/O, no clock (Pair Task 2).
+
+Every event that wants the operator's eye goes through `decide`. The answer
+is an Interrupt (one per task, pushed now or held), an Unread (a badge and no
+push) or a Drop. Blocking events are never unread and never dropped."""
+
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal
+
+log = logging.getLogger(__name__)
+
+# Pair Task 2
+BURST_SECONDS = 30
+INTERRUPT_KINDS: frozenset[str] = frozenset(
+    {
+        "pair.plan_ready",
+        "deliver.plan_approval",
+        "plan_mode.ready",
+        "budget.cap",
+        "permission.asked",
+        "decision.asked",
+        "routine.escalated",
+        "gate.grant",
+        "gate.helper_proposal",
+        "gate.linear_held",
+        "pair.escalation",
+        "agent.escalate",
+        "deliver.stuck_repeat",
+        "pr.ready",
+        "review.ready",
+        "task.stopped",
+        "stall.second",
+        "crash.second",
+        "pr.merged",
+        "prwatch.closed",
+        "prwatch.needs_operator",
+        "advice.change",
+        "chat.reply",
+        # Pair Task 3: a Core notice to the operator (account health, a row
+        # handed to Telegram with no item of its own, GitHub issue intake)
+        "core.notice",
+        # end Pair Task 3
+        # Pair Task 18: a check that cannot run as configured (F11)
+        "config_error",
+        # end Pair Task 18
+    }
+)
+UNREAD_KINDS: frozenset[str] = frozenset(
+    {
+        "pair.peer_message",
+        "pair.round",
+        "pair.quiet",
+        "run.turn_finished",
+        "stall.first",
+        "crash.first",
+        "pair.account_moved",
+        "pair.crash_resumed",
+        "pair.scan_note",
+        "capacity.waiting",
+        "helper.result",
+        "improve.finding",
+        "improve.digest",
+        "prwatch.update",
+        "merge_next.drafted",
+        "chat.relay",
+        # Pair Task 18: a delivery waiting on an open config error (F11)
+        "config_error.waiting",
+        # end Pair Task 18
+    }
+)
+# Pair Task 11: Core moved a run to another account on a usage limit
+UNREAD_KINDS = UNREAD_KINDS | {"run.account_moved"}
+# end Pair Task 11
+SILENT_KINDS = frozenset({"pr.merged"})
+CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
+# Pair Task 3: a delivery's task is `done` once its PR is open, and the PR
+# watcher's notices are about that PR (closed, failed checks, comments).
+# Exempt for done tasks only: a cancelled task's watch notices drop.
+DONE_EXEMPT = frozenset({"prwatch.closed", "prwatch.needs_operator"})
+# end Pair Task 3
+# Pair Task 4: Linear's write-back runs after the delivery's PR opened (its
+# task is `done` by then); a write-back held by the exfil scan needs the
+# operator all the same.
+DONE_EXEMPT = DONE_EXEMPT | {"gate.linear_held"}
+# end Pair Task 4
+CLOSED_STATUSES = frozenset({"done", "cancelled"})
+
+
+@dataclass(frozen=True)
+class Event:
+    kind: str
+    key: str
+    task_id: str | None
+    at: datetime
+    seeded: bool = False
+    blocking: bool = False
+    pr_state: str | None = None
+
+
+@dataclass(frozen=True)
+class TaskFacts:
+    status: str | None
+    acknowledged_at: datetime | None
+    focused: bool | None
+    last_push_at: datetime | None
+    open_interrupt_key: str | None
+
+
+@dataclass(frozen=True)
+class Interrupt:
+    push: Literal["now", "hold", "none"]
+    silent: bool
+    replaces: str | None
+
+
+@dataclass(frozen=True)
+class Unread:
+    pass
+
+
+@dataclass(frozen=True)
+class Drop:
+    reason: str
+
+
+def push_now(task: TaskFacts | None, now: datetime) -> Literal["now", "hold"]:
+    """Hold while the operator is looking at the task, and inside a 30 s burst
+    after the last push (held items merge into the next push). Unknown
+    presence sends."""
+    if task is None:
+        return "now"
+    if task.focused is True:
+        return "hold"
+    if task.last_push_at is not None and now - task.last_push_at < timedelta(
+        seconds=BURST_SECONDS
+    ):
+        return "hold"
+    return "now"
+
+
+def decide(
+    event: Event, task: TaskFacts | None, now: datetime
+) -> Interrupt | Unread | Drop:
+    if (
+        task is not None
+        and task.status in CLOSED_STATUSES
+        and event.kind not in CLOSE_EXEMPT
+        # Pair Task 3
+        and not (task.status == "done" and event.kind in DONE_EXEMPT)
+        # end Pair Task 3
+    ):
+        return Drop("closed")
+    if event.kind == "pr.ready" and event.pr_state in ("MERGED", "CLOSED"):
+        return Drop("pr_ended")
+    if event.seeded:
+        if event.blocking:
+            return Interrupt(
+                push="none",
+                silent=event.kind in SILENT_KINDS,
+                replaces=task.open_interrupt_key if task else None,
+            )
+        return Drop("seeded")
+    known = event.kind in INTERRUPT_KINDS or event.kind in UNREAD_KINDS
+    if not known:
+        log.warning("attention: unclassified kind %r treated as interrupt", event.kind)
+    if event.blocking or event.kind in INTERRUPT_KINDS or not known:
+        return Interrupt(
+            push=push_now(task, now),
+            silent=event.kind in SILENT_KINDS,
+            replaces=task.open_interrupt_key if task else None,
+        )
+    return Unread()
+
+
+# end Pair Task 2

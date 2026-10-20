@@ -1,0 +1,60 @@
+{
+  "worlds": {
+    "github": [
+      {
+        "cached": true,
+        "rows": [
+          [
+            "yes",
+            "unprotected"
+          ]
+        ],
+        "step": "github"
+      }
+    ],
+    "mcp": [
+      {
+        "rows": [
+          [
+            "claude",
+            "db",
+            true,
+            false,
+            true
+          ],
+          [
+            "claude",
+            "docs",
+            true,
+            true,
+            true
+          ],
+          [
+            "claude",
+            "gone",
+            false,
+            true,
+            true
+          ],
+          [
+            "codex",
+            "docs",
+            false,
+            true,
+            true
+          ]
+        ],
+        "step": "mcp",
+        "used": true
+      }
+    ],
+    "telegram": [
+      {
+        "chat_bound": true,
+        "configured": true,
+        "step": "telegram",
+        "token_in_response": false
+      }
+    ]
+  }
+}

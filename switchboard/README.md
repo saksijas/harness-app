@@ -915,6 +915,7 @@ ignoring `.switchboard/`). The first match wins:
 
 | cause | when | what to do |
 | --- | --- | --- |
+| `never_started` | the run is starting or running with no session id for 300 s (`heartbeat.session_start_seconds`; Pair Task 18) | nothing: it is a crash, restarted once by itself; a second time asks the crash question |
 | `session_gone` | the agent process is gone, or the runtime has no session, for 120 s mid-turn | Continue; if it repeats, `switchboard doctor` |
 | `tool_overrun` | a tool has been open for 90 min (`tool_max_minutes`), whatever its CPU | Take over; for a long suite, raise `tool_max_minutes` |
 | `tool_hung` | a tool is open and its processes used no CPU for 15 min (`tool_idle_minutes`) | Take over: it likely waits for input or a lock |
@@ -933,7 +934,9 @@ step restarts once, in the same worktree, in a fresh session (purpose `restart`,
 `restart-v1`). The prompt carries what happened, the approved plan, the current diff
 (`git diff --stat` in full, `git status`, and at most 24 KiB of diff) and the stalled
 step's own prompt, last summary and last ten tool names; everything the agent wrote is
-fenced as untrusted. Telegram gets one notice with no buttons ("⏸ Build of "<title>"
+fenced as untrusted. Telegram gets nothing: the first stall is Unread, a dot on the
+task (Pair Task 4, noise fix 9). With `heartbeat.notify_first_stall: true` (default
+`false`) the web's messages also get one notice with no buttons ("⏸ Build of "<title>"
 stalled: … Restarted once from the checkpoint"). A restart that cannot start (a fatal
 hook, the hook guard) is recorded as `restart_refused` and asks. A manual run restarts
 once the same way, from its task's prompt, the worktree diff and its last summary.
@@ -953,6 +956,37 @@ a limit: the question says "<account> is logged out: run `switchboard account lo
 manual run's second stall offers Continue, **Stop: the worktree is kept for you** and
 **Back to the queue**, and a manual run's question adds **Continue on another account**
 when one is free. `heartbeat.auto_restart: false` makes every stall ask.
+
+<!-- Pair Task 14 -->
+**Crashes retry once.** `auto_retry_crash` (top level of `switchboard.yaml`, default
+`true`): the first crash of a run's step (or of a manual task) resumes its session, or
+starts it again as a new run when it had no session yet, with no question; a second crash
+of the same step asks the failure question. A question the run was waiting on is
+cancelled when it crashes. `auto_retry_crash: false` asks at the first crash, as before.
+<!-- end Pair Task 14 -->
+
+<!-- Pair Task 18 -->
+**A run that never got a session.** `heartbeat.session_start_seconds` (default 300,
+30..1500; Pair Task 11: a larger value, valid before, now fails to load, so it stays
+under the 30-minute crash window): a run that is starting or running with no session id for that long (the
+agent CLI never reported one, so it holds an account slot and does nothing) is
+`never_started`. It takes the crash path above, not the stall path: the first time it is
+restarted as a new run, quietly; a second time for the same step asks the crash question
+(one interrupt), however long the restart waited in the queue (Pair Task 11). A second
+`never_started` crash for the same task and step asks at once, with no time window:
+other crashes count as the second only within 30 minutes of the first. A run being moved to another account or reopened is never judged.
+
+**A check that cannot run as configured.** A required validation command that fails
+with EPERM or EACCES (or a sandbox deny), exits 126 or 127 (a missing tool) or exits 64
+(a usage error) is the validator's problem, not the change's: it is a `config_error`,
+not a correction. No cycle is spent and the builder is not asked. You get one plain
+sentence ("The jo-loans check `store-copy` can't run as configured: …. Fix it in the
+validator, then Retry."; paths are cut to their last part and SHAs dropped) with Retry
+(re-runs the checks only), Manual and Cancel. Another delivery that meets the same error
+while it is open does not ask again: its check waits ("Waiting on a config fix", an
+unread dot), and runs again when you answer Retry, Manual or Cancel on the open one, or
+its task closes. `switchboard doctor` lists the open ones (`validation config`, WARN).
+<!-- end Pair Task 18 -->
 
 **Where to look.** The task page has a Health card: three bars against the caps, the stall
 list (cause, detail, outcome) and the hook runs; the run page has one heartbeat line ("last
@@ -1121,6 +1155,21 @@ restart; an M4R build refuses a schema-10 database) and the five doctor lines (`
 `langgraph tracing`, `graph saves`, `executor`, `graph threads`) are in deploy/README.md,
 step 6e and "Upgrading to M5".
 
+## Pair mode
+
+<!-- Pair Task 1: the settings; the Pair plan's docs task adds the rest. -->
+Pair mode is not live in this build. Its building blocks exist, but nothing starts a
+Pair run, and Switchboard refuses to create a `pair` task until design B (roadmap 031).
+The settings below are read by design B and have no effect yet. The one check that
+already applies: `pair.enabled: true` is refused in server mode.
+
+```yaml
+pair:                      # no effect yet: read by design B (roadmap 031)
+  enabled: null            # null: true on a laptop, false on a server; true is refused when worker_user is set
+  default_for_intake: true # under design B, new deliveries would start as a pair workflow
+  max_rounds: 5            # 1 to 20 author/reviewer rounds per phase
+```
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1223,7 +1272,7 @@ Nothing puts a raw id in primary text; ids live under **Details**.
 - **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each, the newest
   run's activity, and its status history.
 - **Settings** (`/app/settings`) is six pages, General, Repositories, Agents, Accounts,
-  Connections and Advanced: a grouped list on a phone, a sub-nav on a laptop.
+  Integrations and Advanced: a grouped list on a phone, a sub-nav on a laptop.
   - *General*: who you are signed in as (via Tailscale), the build version and **Appearance**
     (System, Light or Dark, kept on this device).
   - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
@@ -1239,10 +1288,10 @@ Nothing puts a raw id in primary text; ids live under **Details**.
     standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
     and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
     creates ordinary grants, shown as chips with "n min left" and Revoke; it never touches an
-    all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
+    all-repo grant or a yolo repo. A yolo repo reads *Auto (default)* (inherited from `switchboard.yaml`) or *Auto (repos.yaml)* and its picker is
     disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
     per-role grant editor.
-  - *Connections*: GitHub and Linear.
+  - *Integrations* (it replaces Connections; `/settings/connections` redirects): GitHub (with each repo's push and protection checks), Linear, GitHub issues, Telegram status and MCP servers.
   - *Advanced*: the workflow engine settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
 - **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
   a task or a PR, or to run an action: start a task or a delivery, **stop watching** a PR (with
@@ -1353,7 +1402,7 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
@@ -1517,27 +1566,48 @@ locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 
 ### Yolo mode
 
-`yolo: true` on a repo in `repos.yaml` stops the permission questions for that repo's
-Claude runs (builder, planner, reviewer, stack reviewer and manual runs). It works like
-`claude --dangerously-skip-permissions`, but only inside the sandbox. Every Bash command
-runs without asking, chained ones included, and so do edits inside the worktree.
+Yolo is **on by default** (Pair Task 20). The `yolo` key in `switchboard.yaml`
+(default `true`) is the global default; every repo in `repos.yaml` inherits it unless
+its entry sets `yolo: false` (or `yolo: true` while the global default is `false`).
+A yolo repo's Claude runs (builder, planner, reviewer, stack reviewer and manual runs)
+are never asked anything. It works like `claude --dangerously-skip-permissions`, but
+only inside the sandbox. Every Bash command runs without asking, chained ones
+included, and so do edits inside the worktree.
+
+What used to ask is now **denied with a reason to the agent**, never asked of you:
+edits or reads outside the worktree, writes to `.git`/`.claude`, a `Skill` call while
+the worktree's skills changed, a command in `sandbox.excluded_commands` or with
+`dangerouslyDisableSandbox`, and any command while the sandbox is off. The agent reads
+the reason ("denied (yolo: nobody is asked); ...") and works around it or reports the
+blocker in its result.
+
+Codex build runs of a yolo repo run with approvals off (`approvalPolicy: "never"`)
+inside their sandbox (`workspaceWrite`, no network): nothing is asked and no command
+leaves the sandbox. A read-only Codex role keeps on-request approvals, because its
+`.switchboard/` artifacts arrive only as file-change approvals (decided by Switchboard,
+never asked); its requests to run a command outside the sandbox are declined, never
+asked.
 
 These still hold:
 - the Claude Bash sandbox, the egress allowlist, the credential scrub and read
   confinement;
 - web tools stay denied;
-- these still ask: edits or reads outside the worktree, writes to `.git`/`.claude`, a
-  `Skill` call while the worktree's skills changed, a command in
-  `sandbox.excluded_commands`, and any command while the sandbox is off;
-- `AskUserQuestion` still reaches you;
+- `AskUserQuestion` still reaches you (a decision, not a permission ask);
+- Pair runs ignore yolo. Pair's push and gh guards and its pre-push secrets scan
+  apply only to Pair runs, and none can start in this build. Core does every push
+  itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the
+  sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default).
+  Adding `github.com` to that list removes that wall, though a worker still
+  gets no GitHub token and no SSH agent to push with;
 - every operator gate (plan, agent/CI config, exfil scan, hooks, stall and cap
   questions) is unchanged, and Core alone publishes.
 
-Codex still asks: a Codex approval means running outside its sandbox. The orchestrator
-is never in yolo.
+The orchestrator is never in yolo: its tool list is closed. To be asked again, set
+`yolo: false` on the repo in `repos.yaml`, or `yolo: false` in `switchboard.yaml`.
 
-**Permission grants** are the narrower form. `yolo: true` is the config-level grant
-(repo, all roles, all requests). A grant has:
+**Permission grants** are the narrower form. A yolo repo has the config-level grant
+`yolo:<alias>` (repo, all roles, all requests); its reason says whether it was set in
+`repos.yaml` or inherited from `switchboard.yaml`. A grant has:
 - a repo alias or `*`;
 - roles, or `*`: `planner`, `builder`, `reviewer`, `stack_reviewer`, `manual`;
 - request kinds, or `*`: `bash`, `edit_in_worktree`, `read` (inside the worktree),
@@ -1547,7 +1617,7 @@ is never in yolo.
 
 Core decides inside the policy check, before a question is raised. No model is
 involved, and the decision is deterministic and instant. A grant never covers the
-"still ask" list above, Codex approvals, or the orchestrator's own session. Grants are
+list above that a yolo run is denied (outside a yolo repo, those still ask), Codex approvals, or the orchestrator's own session. Grants are
 made or revoked in four places:
 - the dashboard's Settings > **Permission grants** card (active grants with Revoke,
   and a "+ Grant" form);
@@ -1563,7 +1633,8 @@ covers that are already waiting.
 
 Each call a grant answers is a `permission.auto_allowed` event on the run's timeline,
 with the grant id, the tool and a short summary. `switchboard doctor` prints a
-`WARN yolo <alias>` line per yolo repo and a `WARN grant <id>` line per stored grant
+`WARN yolo <alias>` line per yolo repo (naming its source: "from switchboard.yaml" or
+"set in repos.yaml") and a `WARN grant <id>` line per stored grant
 (and, separately, an `orchestrator account` line naming the account the orchestrator uses,
 a WARN while it has fallen back to another one).
 Its `rule of two` line names them too: the evaluator counts the lost "operator answers

@@ -1,3 +1,4 @@
+import dataclasses  # Pair Task 7 fix round 1
 import os
 import re
 import shlex
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
 from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
 
 # M4 Task 13a: spelled out here (runtimes/worker_tools.TOOL_ID, checked by
@@ -17,6 +19,13 @@ WORKER_TOOL_ID = "mcp__switchboard_worker__ask_orchestrator"
 # P2c Task 2: runtimes/worker_tools.HELPER_TOOL_ID, spelled out the same way.
 HELPER_TOOL_ID = "mcp__switchboard_worker__request_agent"
 # end P2c Task 2
+# Pair Task 6: runtimes/worker_tools.PAIR_TOOL_IDS, spelled out the same way
+# (checked by tests/e2e/test_pair_tools.py).
+PAIR_TOOL_IDS = frozenset(
+    f"mcp__switchboard_worker__{t}"
+    for t in ("send_to_peer", "verdict", "done", "linear_read", "linear_comment")
+)
+# end Pair Task 6
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -58,8 +67,74 @@ def is_pattern_ok(value: Any) -> bool:
     return not PROTECTED_DIRS & {part.casefold() for part in value.split("/")}
 
 
+# Pair Task 7 (noise fix 4)
+def _trusted_root(root: Path) -> Path | None:
+    """`root` resolved, or None when a symlink on its way was not made by
+    the system (owned by uid 0: macOS /tmp, /var) or the root itself is a
+    symlink: a run could plant one to point its scratch dir anywhere."""
+    try:
+        if root.is_symlink() or not root.is_absolute():
+            return None
+        probe = Path(root.anchor)
+        for part in root.parts[1:]:
+            probe = probe / part
+            st = os.lstat(probe) if os.path.lexists(probe) else None
+            if st is not None and stat.S_ISLNK(st.st_mode) and st.st_uid != 0:
+                return None
+        return root.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def in_scratch(raw: Any, scratch: tuple[Path, ...], *, write: bool) -> bool:
+    """True for an absolute path strictly inside one of the run's scratch
+    dirs (core/workspace_env.scratch_dirs) once symlinks are resolved, and
+    not in a protected dir under it. An existing file must be a plain file
+    with one link (a directory too, for a read): a hard link planted there
+    could share the inode of a file anywhere. Never raises."""
+    if not scratch or not isinstance(raw, str) or not raw or raw.startswith("~"):
+        return False
+    try:
+        joined = Path(raw)
+        if not joined.is_absolute():
+            return False
+        target = joined.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False
+    for root in scratch:
+        top = _trusted_root(root)
+        if top is None or target == top or not target.is_relative_to(top):
+            continue
+        if PROTECTED_DIRS & {x.casefold() for x in target.relative_to(top).parts}:
+            continue
+        ok = True
+        for path in (joined, target):
+            try:
+                st = os.lstat(path)
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError):
+                ok = False
+                break
+            plain = stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+            if not (plain or (not write and stat.S_ISDIR(st.st_mode))):
+                ok = False
+                break
+        if ok:
+            return True
+    return False
+
+
+# end Pair Task 7
+
+
 def is_auto_allowed(
-    tool_name: str, tool_input: dict[str, Any], cwd: Path, commands: tuple[str, ...]
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    commands: tuple[str, ...],
+    *,
+    scratch: tuple[Path, ...] = (),  # Pair Task 1; Pair Task 7: in_scratch
 ) -> bool:
     if tool_name in READ_TOOLS | EDIT_TOOLS:
         paths = [tool_input[k] for k in PATH_KEYS if isinstance(tool_input.get(k), str)]
@@ -74,7 +149,13 @@ def is_auto_allowed(
         ):
             return False
         try:
-            return all(is_path_inside(cwd, p) for p in paths)
+            # Pair Task 7 (noise fix 4): or inside one of the run's scratch dirs
+            write = tool_name in EDIT_TOOLS
+            return all(
+                is_path_inside(cwd, p) or in_scratch(p, scratch, write=write)
+                for p in paths
+            )
+            # end Pair Task 7
         except (OSError, ValueError):  # e.g. a NUL byte: ask the operator
             return False
     if tool_name == "Bash":
@@ -224,6 +305,18 @@ DENY_EDIT = (
     "this is a read-only role: it may only write files under "
     f"{ARTIFACTS_DIR}/ in the worktree"
 )
+
+
+# Pair Task 7
+DENY_PAIR_OUTSIDE = (
+    "outside the worktree and the run's scratch dir: denied for Pair agents"
+)
+DENY_PAIR_ASK = "Pair agents never ask the operator: send_to_peer, or verdict(escalate)"
+DENY_PAIR_UNSANDBOXED = (
+    "this command would run outside the Bash sandbox: denied for Pair agents"
+)
+PAIR_PUSH = "pair:push"  # Decision.reason of an allowed push: scan it first
+# end Pair Task 7
 
 
 @dataclass(frozen=True)
@@ -524,6 +617,64 @@ def request_kind(
 # end yolo mode
 
 
+# Pair Task 20: a yolo run (RunSpec.yolo) is never asked: what no grant
+# covers is denied, with a reason the agent can act on.
+DENY_YOLO_OUTSIDE = (
+    "outside the worktree: denied (yolo: nobody is asked); work inside the worktree"
+)
+DENY_YOLO_SKILL = (
+    "this skill changed since it was checked: denied (yolo: nobody is asked)"
+)
+DENY_YOLO_UNSANDBOXED = (
+    "this command would run outside the Bash sandbox: denied (yolo: nobody is asked);"
+    " drop the escape flag or the excluded program"
+)
+DENY_YOLO_ASK = (
+    "denied (yolo: nobody is asked); find another way, or report the blocker in"
+    " your result"
+)
+
+
+def yolo_deny_reason(
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    *,
+    unsandboxed: frozenset[str] | None,
+) -> str:
+    """The reason a yolo run's would-be ask is denied with. Never raises."""
+    if tool_name == "Skill":
+        return DENY_YOLO_SKILL
+    inp = tool_input if isinstance(tool_input, dict) else {}
+    if tool_name == "Bash":
+        if not _bash_in_sandbox(inp, unsandboxed, True):
+            return DENY_YOLO_UNSANDBOXED
+        return DENY_YOLO_ASK
+    if tool_name in EDIT_TOOLS | READ_TOOLS:
+        paths = [inp[k] for k in PATH_KEYS if k in inp]
+        try:
+            inside = all(
+                isinstance(p, str)
+                and (
+                    is_path_inside(cwd, p)
+                    if tool_name in EDIT_TOOLS
+                    else _in_worktree(cwd, p)
+                )
+                for p in paths
+            )
+        except (OSError, ValueError, RuntimeError):
+            inside = False
+        patterns_ok = tool_name not in PATTERN_TOOLS or all(
+            is_pattern_ok(inp.get(k)) for k in PATTERN_KEYS
+        )
+        if not inside or not patterns_ok:
+            return DENY_YOLO_OUTSIDE
+    return DENY_YOLO_ASK
+
+
+# end Pair Task 20
+
+
 # chat approvals
 def request_kinds(
     tool_name: str,
@@ -571,6 +722,12 @@ def decide(
     granted: Granted | None = None,  # yolo mode
     unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
     allowed_tools: tuple[str, ...] = (),  # P5a Task 5: the run's frozen profile
+    # Pair Task 1: inert until Task 6
+    pair_tools: frozenset[str] = frozenset(),
+    pair: PairContext | None = None,
+    scratch: tuple[Path, ...] = (),
+    # end Pair Task 1
+    yolo: bool = False,  # Pair Task 20: RunSpec.yolo
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -587,7 +744,35 @@ def decide(
     request kind of an `ask` (`request_kind`); a grant id turns it into an
     allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
     excluded programs; None: the sandbox is off.
+    `yolo` (Pair Task 20): last, after the grants, an `ask` becomes a deny
+    with `yolo_deny_reason` (nobody is asked). It never changes an allow or
+    a deny; AskUserQuestion is allowed before (a decision, not a policy ask)
+    and a Pair run's answer is final before it.
     """
+    # Pair Task 7: a Pair agent never asks the operator, and its git push
+    # and gh commands pass the guard (runtimes/pair_guard) before any rule
+    # that could allow them.
+    guard = None
+    if pair is not None:
+        scratch = (*scratch, *pair.scratch)
+        if tool_name == "AskUserQuestion":
+            return Decision("deny", DENY_PAIR_ASK)
+        if tool_name == "Bash" and isinstance(tool_input, dict):
+            from switchboard.runtimes import pair_guard
+
+            # fix round 1: the guard sees every scratch dir (gh --body-file)
+            ctx = dataclasses.replace(pair, scratch=scratch)
+            guard = pair_guard.check_command(tool_input.get("command"), ctx)
+            if guard.verdict == "deny":
+                return Decision("deny", guard.reason)
+    # end Pair Task 7
+    # Pair Task 6: a pair tool only asks Core (which decides); allowed only
+    # when Switchboard served it (`pair_tools`), never a repo server's tool of
+    # the same name. It sits after Task 7's guard, whose denials (Bash,
+    # AskUserQuestion) never match a served `mcp__switchboard_worker__` id.
+    if tool_name in pair_tools and tool_name in PAIR_TOOL_IDS:
+        return Decision("allow")
+    # end Pair Task 6
     # yolo mode
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,
@@ -596,19 +781,75 @@ def decide(
         helper_tool=helper_tool,  # P2c Task 2
         helper=helper,  # P2c Task 3 fix round 1
     )  # fmt: skip
-    if granted is None or d.kind != "ask":
-        return d
-    # chat approvals: every kind that may cover it, narrowest first
-    kinds = request_kinds(
-        tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
-    )
-    grant = next((g for g in map(granted, kinds) if g), None)
-    # end chat approvals
-    if grant:
-        return Decision("allow", GRANT_ALLOWED + grant)
-    if tool_name == "Bash" and not kinds:
-        return Decision("ask", d.reason or ASK_UNSANDBOXED)
+    # Pair Task 7 (noise fix 4): a read (any capability) or an edit (build)
+    # inside the run's scratch dirs is allowed without asking.
+    if (
+        d.kind == "ask"
+        and scratch
+        and isinstance(tool_input, dict)
+        and (
+            tool_name in READ_TOOLS
+            or (capability == "build" and tool_name in EDIT_TOOLS)
+        )
+        and is_auto_allowed(tool_name, tool_input, cwd, (), scratch=scratch)
+    ):
+        d = Decision("allow")
+    if pair is not None:
+        return _pair_outcome(d, tool_name, tool_input, guard, unsandboxed)
+    # end Pair Task 7
+    if granted is not None and d.kind == "ask":  # Pair Task 20: was a return
+        # chat approvals: every kind that may cover it, narrowest first
+        kinds = request_kinds(
+            tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
+        )
+        grant = next((g for g in map(granted, kinds) if g), None)
+        # end chat approvals
+        if grant:
+            return Decision("allow", GRANT_ALLOWED + grant)
+        if tool_name == "Bash" and not kinds:
+            d = Decision("ask", d.reason or ASK_UNSANDBOXED)
+    # Pair Task 20: a yolo run is never asked
+    if yolo and d.kind == "ask":
+        return Decision(
+            "deny",
+            yolo_deny_reason(tool_name, tool_input, cwd, unsandboxed=unsandboxed),
+        )
+    # end Pair Task 20
     return d
+
+
+# Pair Task 7
+def _pair_outcome(
+    d: Decision,
+    tool_name: str,
+    tool_input: Any,
+    guard: Any,
+    unsandboxed: frozenset[str] | None,
+) -> Decision:
+    """A Pair agent's answer: never `ask` (spec §4.3). Bash runs when the
+    guard did not deny it and it stays in the sandbox; an allowed push
+    carries PAIR_PUSH so the runtime scans it first; anything else that
+    would have asked is denied."""
+    push = guard is not None and guard.push
+    if tool_name == "Bash":
+        if d.kind == "deny":
+            return d
+        # a repo's auto-allowed command too: only the sandbox runs Pair Bash
+        if not _bash_in_sandbox(
+            tool_input if isinstance(tool_input, dict) else {}, unsandboxed, True
+        ):
+            return Decision("deny", DENY_PAIR_UNSANDBOXED)
+        return Decision("allow", PAIR_PUSH) if push else Decision("allow")
+    if d.kind != "ask":
+        return d
+    if tool_name in BASH_TOOLS:
+        return Decision("allow")  # its own background shell's output / stop
+    if tool_name in READ_TOOLS | EDIT_TOOLS:
+        return Decision("deny", DENY_PAIR_OUTSIDE)
+    return Decision("deny", DENY_PAIR_ASK)
+
+
+# end Pair Task 7
 
 
 def _decide(

@@ -24,6 +24,8 @@ Rules this module keeps:
 import logging
 from typing import Any
 
+from switchboard import attention_store  # Pair Task 4
+from switchboard.attention import Event  # Pair Task 4
 from switchboard.core.service import NotFound
 from switchboard.workflow import questions, records, transitions
 from switchboard.workflow.engine import (
@@ -206,6 +208,14 @@ class StackKind:
                 notice_id = core._record_message_tx(
                     "core_to_user", NOTICE_CHANNEL, text
                 )
+                # Pair Task 4: the stack review's result, under its task
+                attention_store.record_tx(
+                    core,
+                    Event("review.ready", f"review_ready:{wf.id}", wf.task_id,
+                          core.clock()),
+                    message_id=notice_id,
+                )  # fmt: skip
+                # end Pair Task 4
             if not transitions.set_status_tx(
                 core, wf.id, "completed", expect=("active",),
                 reason="stack review finished", snapshot_id=snap.id,

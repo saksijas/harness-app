@@ -10,6 +10,12 @@ from typing import Any
 
 import httpx
 
+from switchboard import (
+    attention,  # Pair Task 3
+    attention_store,  # Pair Task 3
+)
+from switchboard.attention import Event, push_now  # Pair Task 3
+from switchboard.attention_store import Item, Presence  # Pair Task 3
 from switchboard.channels import (
     approval_cards,  # chat approvals
     grants_telegram,  # yolo mode
@@ -38,6 +44,7 @@ from switchboard.core.models import Message, Question, agent_title  # P2b Final
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
+from switchboard.core.store import new_id  # Pair Task 3
 from switchboard.helpers import proposals as helper_proposals  # P2c Task 5
 from switchboard.orchestrator.agent import mark_user_message_handled
 from switchboard.text import truncate
@@ -130,6 +137,27 @@ class Outgoing:
     # chat approvals: collapse this question's messages when the outbox gets
     # here (after the answer's audit trail is written)
     collapse_of: str | None = None
+    # Pair Task 3: a silent push (the merged PR); the task it is for and the
+    # attention items it carries (marked sent once Telegram has it)
+    silent: bool = False
+    task_id: str | None = None
+    items: tuple[str, ...] = ()
+    # end Pair Task 3
+
+
+# Pair Task 3
+@dataclass(frozen=True)
+class _Parked:
+    """A text the gate held for its task (focus or the 30 s burst)."""
+
+    item: Item
+    text: str
+    buttons: Buttons | None
+    message_id: str | None
+    reply_to: int | None
+
+
+# end Pair Task 3
 
 
 class TelegramChannel:
@@ -144,6 +172,7 @@ class TelegramChannel:
         min_interval: float = 1.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        presence: Presence | None = None,  # Pair Task 3
     ) -> None:
         self.manager = manager
         self.core = manager.core
@@ -162,26 +191,260 @@ class TelegramChannel:
         self._tapping: set[str] = set()
         self._batches: dict[str, tuple[list[str], str | None]] = {}
         self._batch_rows: set[str] = set()  # messages rows of batch messages
+        # Pair Task 3: the daemon's Presence (the bound one unless given);
+        # texts held per task, their re-check timers, the tasks with a push
+        # in the outbox, and the items queued or held (never posted twice).
+        self.presence = (
+            presence if presence is not None else attention_store.presence_of(self.core)
+        )
+        self._held: dict[str, list[_Parked]] = {}
+        self._timers: dict[str, asyncio.TimerHandle] = {}
+        self._inflight: dict[str, int] = {}
+        self._pending: set[str] = set()
+        # end Pair Task 3
 
     # --- outgoing ------------------------------------------------------
 
+    # Pair Task 3: every send passes the attention gate. `post` takes the
+    # item the gate made for this text: Unread and Drop never reach
+    # Telegram (the web shows them), Interrupt(push="none") is never queued,
+    # "hold" parks the text for its task until the burst ends or the
+    # operator leaves the task, and "now" queues it.
     def post(
         self,
         text: str,
         *,
+        item: Item,
         buttons: Buttons | None = None,
         message_id: str | None = None,
         reply_to: int | None = None,
     ) -> None:
-        if message_id is not None:
-            self._queued.add(message_id)
+        if item.decision != "interrupt":
+            return
+        if item.sent_at is not None or item.id in self._pending:
+            return
+        push = item.push if item.push is not None else self._push(item)
+        if push == "none":
+            return
         text, buttons = outgoing(text, buttons, self.base_url)  # M4S final fix A
-        self._outbox.put_nowait(Outgoing(text, buttons, message_id, reply_to))
+        parked = _Parked(item, text, buttons, message_id, reply_to)
+        task = item.task_id
+        if task is not None and (
+            push == "hold" or task in self._held or self._inflight.get(task)
+        ):
+            self._park(parked)
+            if push == "now":
+                self._recheck(task)  # joins what waits, sent together when due
+            return
+        self._enqueue(self._outgoing([parked]))
 
-    async def send_to_user(self, text: str, kind: str | None = None) -> None:
-        """A message from the orchestrator to me: recorded, then queued."""
-        row = self.core.record_message("orch_to_user", "telegram", text, kind=kind)
-        self.post(truncate(text, f"{self.base_url}/"), message_id=row.id)
+    def _enqueue(self, out: Outgoing) -> None:
+        """The only writer of the outbox."""
+        if out.message_id is not None:
+            self._queued.add(out.message_id)
+        if out.task_id is not None and out.items:
+            self._inflight[out.task_id] = self._inflight.get(out.task_id, 0) + 1
+        self._pending.update(out.items)
+        self._outbox.put_nowait(out)
+
+    def _push(self, item: Item) -> str:
+        """The push for an item decided earlier (read back by message or
+        key): seeded ones are never pushed; others are re-decided from the
+        task's facts now, on purpose. Inside one daemon the facts are the
+        ones record_tx used; after a restart the decision must be made
+        again (the focus and the outbox it was held for are gone)."""
+        if item.seeded:
+            return "none"
+        now = self.core.clock()
+        facts = attention_store.task_facts(self.core, item.task_id, now, self.presence)
+        return push_now(facts, now)
+
+    def _outgoing(self, parked: list[_Parked]) -> Outgoing:
+        """One message for these texts: joined by a blank line, with the
+        newest one's buttons, reply and messages row."""
+        newest = parked[-1]
+        text = newest.text
+        if len(parked) > 1:
+            text = truncate("\n\n".join(p.text for p in parked), f"{self.base_url}/")
+        return Outgoing(
+            text,
+            newest.buttons,
+            newest.message_id,
+            newest.reply_to,
+            silent=all(p.item.silent for p in parked),
+            task_id=newest.item.task_id,
+            items=tuple(p.item.id for p in parked),
+        )
+
+    def _park(self, parked: _Parked) -> None:
+        task = parked.item.task_id
+        assert task is not None
+        self._held.setdefault(task, []).append(parked)
+        self._pending.add(parked.item.id)
+        self._arm(task)
+
+    def _due(self, task_id: str) -> bool:
+        if self._inflight.get(task_id):
+            return False
+        now = self.core.clock()
+        facts = attention_store.task_facts(self.core, task_id, now, self.presence)
+        return push_now(facts, now) == "now"
+
+    def _arm(self, task_id: str) -> None:
+        """Re-check the task when its burst ends (BURST_SECONDS after its
+        last push; a focus hold re-checks every BURST_SECONDS, and the
+        stream's blur releases it at once). The daemon's tick re-checks too."""
+        if task_id in self._timers:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # no loop (a sync caller): the tick re-checks
+        burst = attention.BURST_SECONDS
+        delay = float(burst)
+        facts = attention_store.task_facts(
+            self.core, task_id, self.core.clock(), self.presence
+        )
+        if facts is not None and facts.last_push_at is not None:
+            elapsed = (self.core.clock() - facts.last_push_at).total_seconds()
+            delay = burst - elapsed
+        self._timers[task_id] = loop.call_later(max(delay, 1.0), self._fire, task_id)
+
+    def _fire(self, task_id: str) -> None:
+        self._timers.pop(task_id, None)
+        try:
+            self._recheck(task_id)
+        except Exception:
+            log.exception("re-checking the held Telegram texts of %s failed", task_id)
+
+    def _recheck(self, task_id: str) -> None:
+        if task_id not in self._held:
+            return
+        if self._due(task_id):
+            self._release(task_id)
+        else:
+            self._arm(task_id)
+
+    def _wanted(self, parked: _Parked) -> bool:
+        """Still worth sending: never sent, open (or replaced by a newer
+        item of its task), and its question, if any, still pending."""
+        now = attention_store.get_item(self.core, parked.item.id)
+        if now is None or now.sent_at is not None:
+            return False
+        if now.closed_at is not None and not attention_store.replaced(
+            self.core, now.id
+        ):
+            return False
+        if parked.message_id is not None:
+            row = self.core.get_message(parked.message_id)
+            if row.question_id is not None:
+                try:
+                    q = self.core.get_question(row.question_id)
+                except NotFound:
+                    return False
+                return q.status == "pending"
+        return True
+
+    def _release(self, task_id: str) -> None:
+        """Send what the task holds as one message (nothing when no text
+        is still wanted)."""
+        parked = self._held.pop(task_id, [])
+        timer = self._timers.pop(task_id, None)
+        if timer is not None:
+            timer.cancel()
+        for p in parked:
+            self._pending.discard(p.item.id)
+        live = [p for p in parked if self._wanted(p)]
+        if live:
+            self._enqueue(self._outgoing(live))
+
+    def flush_held(self, task_id: str) -> None:
+        """The operator left the task (app.py, on Presence blur): what it
+        holds is sent unless the burst still holds it."""
+        self._recheck(task_id)
+
+    def recheck_held(self) -> None:
+        """The daemon's tick: every task whose hold has ended is sent."""
+        for task_id in list(self._held):
+            self._recheck(task_id)
+
+    def cancel_timers(self) -> None:
+        """Shutdown: no re-check may run on a stopped loop."""
+        for timer in self._timers.values():
+            timer.cancel()
+        self._timers.clear()
+
+    def _gated(
+        self,
+        text: str,
+        event: Callable[[str], Event],
+        *,
+        question_id: str | None = None,
+        kind: str | None = None,
+    ) -> tuple[str, Item]:
+        """Record an operator row and its attention item in one transaction."""
+        with self.core.tx():
+            message_id = self.core._record_message_tx(
+                "core_to_user", "telegram", text, question_id=question_id, kind=kind
+            )
+            item = attention_store.record_tx(
+                self.core,
+                event(message_id),
+                message_id=message_id,
+                presence=self.presence,
+            )
+        return message_id, item
+
+    def _reply(
+        self, text: str, *, buttons: Buttons | None = None, reply_to: int | None = None
+    ) -> None:
+        """An answer to the operator's own message or tap (R16: always sent)."""
+        item = attention_store.gate(
+            self.core,
+            Event("chat.reply", f"reply:{new_id('rp')}", None, self.core.clock()),
+            presence=self.presence,
+        )
+        self.post(
+            truncate(text, f"{self.base_url}/"),
+            item=item,
+            buttons=buttons,
+            reply_to=reply_to,
+        )
+
+    async def send_to_user(
+        self,
+        text: str,
+        kind: str | None = None,
+        *,
+        wake: str | None = None,
+        event: str | None = None,  # Pair Task 4: a notice's own kind
+    ) -> None:
+        """A message from the orchestrator to me: recorded with its item,
+        then posted. A reply to the operator's own message (`wake ==
+        "user_message"`) is `chat.reply` and sends; text from any other wake
+        is `chat.relay` (Unread: the web chat only, R16). A Core notice
+        (`kind == "notice"`: account health, the orchestrator's warnings)
+        is `core.notice` and sends. Pair Task 4: a notice with its own
+        `event` kind (the cache-TTL advice: `advice.change`) is that kind."""
+        now = self.core.clock()
+        with self.core.tx():
+            mid = self.core._record_message_tx(
+                "orch_to_user", "telegram", text, kind=kind
+            )
+            if event is not None:  # Pair Task 4
+                gated = Event(event, f"msg:{mid}", None, now)
+            elif kind == "notice":
+                gated = Event("core.notice", f"msg:{mid}", None, now)
+            elif wake == "user_message":
+                gated = Event("chat.reply", f"msg:{mid}", None, now)
+            else:
+                gated = Event("chat.relay", f"msg:{mid}", None, now)
+            item = attention_store.record_tx(
+                self.core, gated, message_id=mid, presence=self.presence
+            )
+        self.post(truncate(text, f"{self.base_url}/"), item=item, message_id=mid)
+
+    # end Pair Task 3
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
@@ -190,8 +453,13 @@ class TelegramChannel:
         if kind == "capacity_out":
             try:
                 text = str(data["text"])
-                row = self.core.record_message("core_to_user", "telegram", text)
-                self.post(text, message_id=row.id)
+                # Pair Task 3: waiting for capacity is Unread (the web only)
+                mid, item = self._gated(
+                    text,
+                    lambda m: Event("capacity.waiting", f"msg:{m}", None, self._now()),
+                )
+                self.post(text, item=item, message_id=mid)
+                # end Pair Task 3
             except Exception:
                 log.exception("could not post the provider-out notice %s", data)
             return
@@ -201,8 +469,13 @@ class TelegramChannel:
             try:
                 g = grants.get(self.core, data["grant_id"])
                 text, buttons = grants_telegram.proposal_message(g)
-                row = self.core.record_message("core_to_user", "telegram", text)
-                self.post(text, buttons=buttons, message_id=row.id)
+                # Pair Task 3
+                mid, item = self._gated(
+                    text,
+                    lambda m: Event("gate.grant", f"grant:{g.id}", None, self._now()),
+                )
+                self.post(text, item=item, buttons=buttons, message_id=mid)
+                # end Pair Task 3
             except Exception:
                 log.exception("could not post grant proposal %s", data)
             return
@@ -218,13 +491,18 @@ class TelegramChannel:
         # chat approvals: a card answered anywhere collapses here; an
         # "Always allow" posts its confirmation line.
         if kind == "question_answered":
-            self._outbox.put_nowait(Outgoing("", collapse_of=str(data["question_id"])))
+            # Pair Task 3: through the one writer
+            self._enqueue(Outgoing("", collapse_of=str(data["question_id"])))
             return
         if kind == "approval_always":
             try:
                 text = str(data.get("text", ""))
-                row = self.core.record_message("core_to_user", "telegram", text)
-                self.post(text, message_id=row.id)
+                # Pair Task 3
+                mid, item = self._gated(
+                    text, lambda m: Event("chat.reply", f"msg:{m}", None, self._now())
+                )
+                self.post(text, item=item, message_id=mid)
+                # end Pair Task 3
             except Exception:
                 log.exception("could not post an Always allow line %s", data)
             return
@@ -262,12 +540,16 @@ class TelegramChannel:
         ids = [c.question_id for c in members]
         bid = approvals.save_batch(self.manager, ids)
         rendered = approval_cards.render_batch(members, bid, self.base_url)
-        row = self.core.record_message(
-            "core_to_user", "telegram", rendered.text, question_id=q.id
+        # Pair Task 3: the batch message carries its newest question's item
+        mid, item = self._gated(
+            rendered.text,
+            lambda _m: attention_store.event_for_question(self.core, q),
+            question_id=q.id,
         )
-        self._batches[bid] = (ids, row.id)
-        self._batch_rows.add(row.id)
-        self.post(rendered.text, buttons=rendered.buttons, message_id=row.id)
+        self._batches[bid] = (ids, mid)
+        self._batch_rows.add(mid)
+        self.post(rendered.text, item=item, buttons=rendered.buttons, message_id=mid)
+        # end Pair Task 3
         return True
 
     def _collapse(self, question_id: str) -> None:
@@ -305,7 +587,7 @@ class TelegramChannel:
 
     def _edit(self, telegram_message_id: int, text: str) -> None:
         text, _ = outgoing(text, None, self.base_url)  # M4S final fix A
-        self._outbox.put_nowait(Outgoing(text, edit_of=telegram_message_id))
+        self._enqueue(Outgoing(text, edit_of=telegram_message_id))  # Pair Task 3
 
     async def _batch_note(self, data: str) -> str:
         try:
@@ -326,7 +608,8 @@ class TelegramChannel:
             return f"✓ Allowed {n} request{'s' if n != 1 else ''}"
         if action == "r":
             for i in pending:
-                self._queue_question(self.core.get_question(i), None)
+                # Pair Task 3: the operator asked for them: a reply
+                self._queue_question(self.core.get_question(i), None, reply=True)
             return f"Posted {len(pending)} requests one by one below."
         return await self._always(pending[0])
 
@@ -354,9 +637,13 @@ class TelegramChannel:
     # M4 Task 9
     def notice(self, text: str) -> None:
         """A Core notice to the operator (M4: only "PR opened", D15): recorded
-        first, so a restart re-sends it (resend_undelivered)."""
-        row = self.core.record_message("core_to_user", "telegram", text)
-        self.post(truncate(text, f"{self.base_url}/"), message_id=row.id)
+        with its item first, so a restart re-sends it while unsent (R8)."""
+        # Pair Task 3
+        mid, item = self._gated(
+            text, lambda m: Event("core.notice", f"msg:{m}", None, self._now())
+        )
+        self.post(truncate(text, f"{self.base_url}/"), item=item, message_id=mid)
+        # end Pair Task 3
 
     def post_recorded(self, message_id: str) -> None:
         """Queue a core_to_user row Core wrote in its own transaction (plan
@@ -365,46 +652,72 @@ class TelegramChannel:
         if message_id in self._queued:
             return
         row = self.core.get_message(message_id)
-        if row.external_id is None:
-            self.post(truncate(row.text, f"{self.base_url}/"), message_id=row.id)
+        if row.external_id is not None:
+            return
+        # Pair Task 3: the item its producer recorded; none (a producer the
+        # gate does not know yet) is gated here as a Core notice (R9: an
+        # interrupt, logged).
+        item = attention_store.item_for_message(self.core, message_id)
+        if item is None:
+            log.warning(
+                "message %s reached Telegram without an attention item;"
+                " gated as a Core notice",
+                message_id,
+            )
+            item = attention_store.gate(
+                self.core,
+                Event("core.notice", f"msg:{message_id}", None, self._now()),
+                message_id=message_id,
+                presence=self.presence,
+            )
+        self.post(
+            truncate(row.text, f"{self.base_url}/"), item=item, message_id=row.id
+        )
+        # end Pair Task 3
 
     # end M4 Task 9
 
     def resend_undelivered(self) -> None:
-        """Channel start step: the phone must get every pending question.
-
-        The outbox is in memory, so a restart loses what was queued. Re-queue
-        each pending question whose latest telegram row was never stamped with
-        a Telegram message id; post the ones with no telegram row at all. Then
-        re-queue the orchestrator's unsent replies (see
-        Core.undelivered_messages for which ones).
-        """
+        """Channel start step (Pair Task 3, R8): the outbox is in memory, so
+        a restart loses what was queued or held. Each interrupt decided live
+        and never sent is sent once; restored state is never news: a pending
+        question no gate has seen is recorded seeded (shown, never pushed)."""
         # M4 Task 9: run and workflow questions (plan review I10); a routine
         # question nobody escalated is not the operator's (D15).
         for q in self.core.all_pending_questions():
             if not operator_facing(q):
                 continue
             # end M4 Task 9
-            row = self.core.question_message(q.id, "telegram")
-            if row is None:
-                self._queue_question(q, None)
-            elif row.external_id is None and row.id not in self._queued:
-                self._queue_question(q, row)
-        for message in self.core.undelivered_messages("orch_to_user", "telegram"):
-            if message.id not in self._queued:
+            event = attention_store.event_for_question(self.core, q, seeded=True)
+            if attention_store.item_for_key(self.core, event.key) is None:
+                attention_store.gate(self.core, event, presence=self.presence)
+        for item in attention_store.unsent_interrupts(self.core):
+            assert item.message_id is not None
+            if item.message_id in self._queued:
+                continue
+            row = self.core.get_message(item.message_id)
+            if row.question_id is None:
                 self.post(
-                    truncate(message.text, f"{self.base_url}/"), message_id=message.id
+                    truncate(row.text, f"{self.base_url}/"),
+                    item=item,
+                    message_id=row.id,
                 )
-        # M4 Task 9: Core notices ("PR opened") never sent; question rows are
-        # the pending-question loop's.
-        for message in self.core.undelivered_messages("core_to_user", "telegram"):
-            if message.question_id is None and message.id not in self._queued:
-                self.post(
-                    truncate(message.text, f"{self.base_url}/"), message_id=message.id
-                )
-        # end M4 Task 9
+                continue
+            try:
+                q = self.core.get_question(row.question_id)
+            except NotFound:
+                continue
+            if q.status == "pending" and operator_facing(q):
+                self._queue_question(q, row, item=item)
 
-    def _queue_question(self, q: Question, row: Message | None) -> None:
+    def _queue_question(
+        self,
+        q: Question,
+        row: Message | None,
+        *,
+        item: Item | None = None,
+        reply: bool = False,
+    ) -> None:
         try:
             # M4 Task 9: a workflow question has no run.
             if q.run_id is None:
@@ -424,19 +737,32 @@ class TelegramChannel:
             log.exception("could not render question %s", q.id)
             link = question_link(self.base_url, q.id)
             rendered = Rendered(f"New {q.kind} question: {link}", None)
-        if row is None:
-            try:
-                row = self.core.record_message(
-                    "core_to_user", "telegram", rendered.text, question_id=q.id
+        # Pair Task 3: the question's item (one per question, F19); a repost
+        # the operator asked for is a reply of its own.
+        message_id = row.id if row is not None else None
+        if item is None:
+            if reply:
+                message_id, item = self._gated(
+                    rendered.text,
+                    lambda m: Event("chat.reply", f"msg:{m}", None, self._now()),
+                    question_id=q.id,
                 )
-            except Exception:
-                # Still send: the phone must get the question even unrecorded.
-                log.exception("could not record the message for question %s", q.id)
+            else:
+                event = attention_store.event_for_question(self.core, q)
+                item = attention_store.item_for_key(self.core, event.key)
+                if item is None:
+                    message_id, item = self._gated(
+                        rendered.text, lambda _m: event, question_id=q.id
+                    )
+                elif message_id is None:
+                    message_id = item.message_id
         self.post(
             rendered.text,
+            item=item,
             buttons=rendered.buttons,
-            message_id=row.id if row is not None else None,
+            message_id=message_id,
         )
+        # end Pair Task 3
 
     async def send_one(self, item: Outgoing) -> None:
         try:
@@ -444,6 +770,15 @@ class TelegramChannel:
         finally:
             if item.message_id is not None:
                 self._queued.discard(item.message_id)
+            # Pair Task 3
+            self._pending.difference_update(item.items)
+            if item.task_id is not None and item.items:
+                left = self._inflight.get(item.task_id, 1) - 1
+                if left > 0:
+                    self._inflight[item.task_id] = left
+                else:
+                    self._inflight.pop(item.task_id, None)
+            # end Pair Task 3
 
     async def _send(self, item: Outgoing) -> None:
         """Send with at most one message per min_interval; retry transient errors.
@@ -477,6 +812,7 @@ class TelegramChannel:
                     item.text,
                     buttons=buttons,
                     reply_to=item.reply_to,
+                    disable_notification=item.silent,  # Pair Task 3
                 )
             except TelegramError as exc:
                 self._last_sent = self._monotonic()
@@ -489,6 +825,9 @@ class TelegramChannel:
                     continue
                 if not exc.retryable:
                     log.error("Telegram rejected a message, dropping it: %s", exc)
+                    # Pair Task 3: given up on, so a restart does not try
+                    # it again (it would be rejected on every start)
+                    self._mark_sent(item)
                     return
                 log.warning("Telegram send failed, retrying: %s", exc)
                 pause = retry_delay(exc.retry_after) if exc.status == 429 else delay
@@ -499,6 +838,7 @@ class TelegramChannel:
             else:
                 self._last_sent = self._monotonic()
                 self._stamp(item, result)
+                self._mark_sent(item)  # Pair Task 3
                 return
             delay = min(delay * 2, MAX_BACKOFF)
 
@@ -515,6 +855,19 @@ class TelegramChannel:
                 "a restart may send it again",
                 item.message_id,
             )
+
+    # Pair Task 3
+    def _mark_sent(self, item: Outgoing) -> None:
+        """The items this message carried are sent (the burst counts from
+        here; a restart does not send them again)."""
+        now = self.core.clock()
+        for item_id in item.items:
+            try:
+                attention_store.mark_sent(self.core, item_id, now)
+            except Exception:
+                log.exception("could not mark attention item %s sent", item_id)
+
+    # end Pair Task 3
 
     async def send_loop(self) -> None:
         while True:
@@ -688,7 +1041,7 @@ class TelegramChannel:
                 mark_user_message_handled(self.core, self.core.message_rowid(row.id))
             except Exception:
                 log.exception("could not mark message %s handled", row.id)
-            self.post(ORCHESTRATOR_OFF)
+            self._reply(ORCHESTRATOR_OFF)  # Pair Task 3
             return
         # No await between recording and this call: the orchestrator's queue
         # stays in rowid order across producers (see Orchestrator).
@@ -697,24 +1050,26 @@ class TelegramChannel:
     async def _on_reply(
         self, q: Question, text: str, question_message: dict[str, Any], reply_id: int
     ) -> None:
+        # Pair Task 3: each line here answers the operator's reply
         if q.status != "pending":
-            self.post(already_answered_text(q), reply_to=reply_id)
+            self._reply(already_answered_text(q), reply_to=reply_id)
             return
         try:
             answer = text_reply_to_answer(q, text)
         except ValueError:
-            self.post(self._web_hint(q), reply_to=reply_id)
+            self._reply(self._web_hint(q), reply_to=reply_id)
             return
         if answer is None:
             link = question_link(self.base_url, q.id)
-            self.post(
+            self._reply(
                 f"Use the buttons or the web page to answer this one: {link}",
                 reply_to=reply_id,
             )
             return
         note = await self._answer(q, answer, text, question_message)
         if not note.startswith("✓"):
-            self.post(note, reply_to=reply_id)
+            self._reply(note, reply_to=reply_id)
+        # end Pair Task 3
 
     async def _answer(
         self,
@@ -782,7 +1137,7 @@ class TelegramChannel:
         # yolo mode
         elif name == "/grants":
             text, buttons = grants_telegram.list_message(self.manager)
-            self.post(truncate(text, f"{self.base_url}/"), buttons=buttons or None)
+            self._reply(text, buttons=buttons or None)  # Pair Task 3
             return
         # end yolo mode
         # P2 Task 4
@@ -803,7 +1158,7 @@ class TelegramChannel:
         # end P1 Task 10
         else:
             reply = HELP
-        self.post(truncate(reply, f"{self.base_url}/"))
+        self._reply(reply)  # Pair Task 3
 
     # P2c Task 5
     def _post_proposal(self, helper_id: str) -> None:
@@ -821,8 +1176,16 @@ class TelegramChannel:
             self.base_url,
         )
         text = truncate(rendered.text, f"{self.base_url}/")
-        msg = self.core.record_message("core_to_user", "telegram", text)
-        self.post(text, buttons=rendered.buttons, message_id=msg.id)
+        # Pair Task 3: an operator gate on the parent task
+        mid, item = self._gated(
+            text,
+            lambda _m: Event(
+                "gate.helper_proposal", f"helper:{row.id}", row.parent_task_id,
+                self._now(),
+            ),
+        )  # fmt: skip
+        self.post(text, item=item, buttons=rendered.buttons, message_id=mid)
+        # end Pair Task 3
 
     # end P2c Task 5
     # P2 Task 4: /watch <url|o/r#n>, /watches and the notices' `pw:` buttons.
@@ -905,7 +1268,8 @@ class TelegramChannel:
 
             digest = build_digest(self.core, since, self._now())
             if not render.is_empty(digest):
-                self.post(render.render_telegram_digest(digest, self.base_url))
+                # Pair Task 3: it answers the operator's own message
+                self._reply(render.render_telegram_digest(digest, self.base_url))
         except Exception:  # the operator's message is handled regardless
             log.exception("digest on return failed; handling the message")
 

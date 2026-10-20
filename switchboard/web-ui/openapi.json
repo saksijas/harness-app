@@ -245,6 +245,19 @@
         "title": "AccountOut",
         "type": "object"
       },
+      "AckOut": {
+        "properties": {
+          "acknowledged_at": {
+            "title": "Acknowledged At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged_at"
+        ],
+        "title": "AckOut",
+        "type": "object"
+      },
       "ActiveRunOut": {
         "properties": {
           "account": {
@@ -543,6 +556,103 @@
           "notices"
         ],
         "title": "ApprovalsOut",
+        "type": "object"
+      },
+      "BoardColumnsOut": {
+        "properties": {
+          "done": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Done",
+            "type": "array"
+          },
+          "idle": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Idle",
+            "type": "array"
+          },
+          "needs_you": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Needs You",
+            "type": "array"
+          },
+          "working": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCardOut"
+            },
+            "title": "Working",
+            "type": "array"
+          }
+        },
+        "required": [
+          "needs_you",
+          "working",
+          "done",
+          "idle"
+        ],
+        "title": "BoardColumnsOut",
+        "type": "object"
+      },
+      "BoardCountsOut": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "idle": {
+            "title": "Idle",
+            "type": "integer"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "working": {
+            "title": "Working",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you",
+          "working",
+          "done",
+          "idle"
+        ],
+        "title": "BoardCountsOut",
+        "type": "object"
+      },
+      "BoardOut": {
+        "properties": {
+          "capacity": {
+            "items": {
+              "$ref": "#/components/schemas/AccountCapacityOut"
+            },
+            "title": "Capacity",
+            "type": "array"
+          },
+          "columns": {
+            "$ref": "#/components/schemas/BoardColumnsOut"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/BoardCountsOut"
+          },
+          "idle_shown": {
+            "title": "Idle Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "counts",
+          "idle_shown",
+          "capacity"
+        ],
+        "title": "BoardOut",
         "type": "object"
       },
       "BucketIn": {
@@ -894,6 +1004,109 @@
         "title": "CapacityWindowOut",
         "type": "object"
       },
+      "CardActionOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "answer",
+              "open",
+              "open_pr",
+              "start",
+              "open_task",
+              "snooze",
+              "clear",
+              "stop",
+              "dismiss"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Key"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          }
+        },
+        "required": [
+          "label",
+          "action"
+        ],
+        "title": "CardActionOut",
+        "type": "object"
+      },
+      "CardChildOut": {
+        "properties": {
+          "age_seconds": {
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "role",
+          "dot",
+          "preview",
+          "age_seconds"
+        ],
+        "title": "CardChildOut",
+        "type": "object"
+      },
       "CardOut": {
         "properties": {
           "answered_at": {
@@ -1047,6 +1260,31 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CardStepOut": {
+        "properties": {
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "cycle"
+        ],
+        "title": "CardStepOut",
+        "type": "object"
+      },
       "ChatBody": {
         "properties": {
           "text": {
@@ -1059,6 +1297,37 @@
           "text"
         ],
         "title": "ChatBody",
+        "type": "object"
+      },
+      "CleanupIn": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "title": "CleanupIn",
+        "type": "object"
+      },
+      "CleanupOut": {
+        "properties": {
+          "plan_kept": {
+            "title": "Plan Kept",
+            "type": "boolean"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "plan_kept"
+        ],
+        "title": "CleanupOut",
         "type": "object"
       },
       "CloseBody": {
@@ -1300,6 +1569,102 @@
           "short_title"
         ],
         "title": "CreatedTaskOut",
+        "type": "object"
+      },
+      "DecisionRowOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "task_created",
+              "escalation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "task_id",
+          "title",
+          "text",
+          "href"
+        ],
+        "title": "DecisionRowOut",
+        "type": "object"
+      },
+      "DecisionsOut": {
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "next_before"
+        ],
+        "title": "DecisionsOut",
         "type": "object"
       },
       "DeliveredOut": {
@@ -1998,6 +2363,175 @@
         "title": "ExecutorStatusOut",
         "type": "object"
       },
+      "FeedEntryOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "turn_finished",
+              "waiting",
+              "worktree_created",
+              "pr_opened",
+              "pr_merged"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "text",
+          "preview"
+        ],
+        "title": "FeedEntryOut",
+        "type": "object"
+      },
+      "FeedOut": {
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "pinned": {
+            "items": {
+              "$ref": "#/components/schemas/FeedThreadOut"
+            },
+            "title": "Pinned",
+            "type": "array"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/FeedThreadOut"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pinned",
+          "threads",
+          "unread",
+          "next_before"
+        ],
+        "title": "FeedOut",
+        "type": "object"
+      },
+      "FeedThreadOut": {
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/FeedEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "last_at": {
+            "title": "Last At",
+            "type": "string"
+          },
+          "more": {
+            "title": "More",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "repo",
+          "branch",
+          "dot",
+          "running",
+          "unread",
+          "last_at",
+          "more",
+          "entries"
+        ],
+        "title": "FeedThreadOut",
+        "type": "object"
+      },
+      "FeedUnreadOut": {
+        "properties": {
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread"
+        ],
+        "title": "FeedUnreadOut",
+        "type": "object"
+      },
       "FileChangeOut": {
         "properties": {
           "added": {
@@ -2197,6 +2731,30 @@
           "title"
         ],
         "title": "FixedOut",
+        "type": "object"
+      },
+      "FocusIn": {
+        "properties": {
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "stream_id"
+        ],
+        "title": "FocusIn",
         "type": "object"
       },
       "GhLineOut": {
@@ -2690,6 +3248,39 @@
           "lines"
         ],
         "title": "GitHubIssuesStatusOut",
+        "type": "object"
+      },
+      "GithubIntegrationOut": {
+        "properties": {
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationGithubRepoOut"
+            },
+            "title": "Repos",
+            "type": "array"
+          },
+          "signed_in": {
+            "title": "Signed In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signed_in",
+          "login",
+          "repos"
+        ],
+        "title": "GithubIntegrationOut",
         "type": "object"
       },
       "GithubRepoOut": {
@@ -3403,7 +3994,7 @@
           },
           "moving": {
             "items": {
-              "$ref": "#/components/schemas/TaskOut"
+              "$ref": "#/components/schemas/MovingOut"
             },
             "title": "Moving",
             "type": "array"
@@ -3860,6 +4451,195 @@
           "runs"
         ],
         "title": "InboxOut",
+        "type": "object"
+      },
+      "IntegrationGithubRepoOut": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "protection": {
+            "enum": [
+              "protected",
+              "unprotected",
+              "unreadable"
+            ],
+            "title": "Protection",
+            "type": "string"
+          },
+          "push": {
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "Push",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "slug",
+          "push",
+          "protection",
+          "detail"
+        ],
+        "title": "IntegrationGithubRepoOut",
+        "type": "object"
+      },
+      "IntegrationsOut": {
+        "properties": {
+          "accounts_href": {
+            "default": "/settings/accounts",
+            "title": "Accounts Href",
+            "type": "string"
+          },
+          "github": {
+            "$ref": "#/components/schemas/GithubIntegrationOut"
+          },
+          "mcp": {
+            "items": {
+              "$ref": "#/components/schemas/McpRowOut"
+            },
+            "title": "Mcp",
+            "type": "array"
+          },
+          "telegram": {
+            "$ref": "#/components/schemas/TelegramOut"
+          }
+        },
+        "required": [
+          "github",
+          "telegram",
+          "mcp"
+        ],
+        "title": "IntegrationsOut",
+        "type": "object"
+      },
+      "IssueRowOut": {
+        "properties": {
+          "assignees": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "issue",
+              "pr"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "source": {
+            "enum": [
+              "github",
+              "linear"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "source",
+          "kind",
+          "repo",
+          "title",
+          "url",
+          "assignees",
+          "mine",
+          "status",
+          "updated_at",
+          "task_id"
+        ],
+        "title": "IssueRowOut",
+        "type": "object"
+      },
+      "IssuesOut": {
+        "properties": {
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/IssueRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "fetched_at",
+          "problems"
+        ],
+        "title": "IssuesOut",
         "type": "object"
       },
       "LinearDeliverIn": {
@@ -4361,6 +5141,60 @@
         "title": "LivePlanOut",
         "type": "object"
       },
+      "McpRowOut": {
+        "properties": {
+          "allow_mcp": {
+            "title": "Allow Mcp",
+            "type": "boolean"
+          },
+          "defined": {
+            "title": "Defined",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "runtime": {
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "runtime",
+          "name",
+          "defined",
+          "pinned",
+          "allow_mcp",
+          "last_used_at"
+        ],
+        "title": "McpRowOut",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "auth_enabled": {
@@ -4433,6 +5267,189 @@
           "created_at"
         ],
         "title": "MessageOut",
+        "type": "object"
+      },
+      "MovingOut": {
+        "description": "A Moving row: the task, the open Deliver step (\"Plan\", \"Build\",\n\"Review\", ...), the correction cycle while that step is a build or a\nreview, how long the step has been open, and whether the task has news.",
+        "properties": {
+          "age_seconds": {
+            "default": 0,
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "default_runtime": {
+            "title": "Default Runtime",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "linear_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linear Id"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "next_action": {
+            "$ref": "#/components/schemas/NextActionOut"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "persona_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Id"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "queue_pos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Pos"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/StageOut"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "default": false,
+            "title": "Unread",
+            "type": "boolean"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "repo",
+          "linear_id",
+          "parent_id",
+          "status",
+          "queue_pos",
+          "phase",
+          "default_runtime",
+          "worktree",
+          "branch",
+          "created_at",
+          "mode",
+          "persona_id",
+          "stage",
+          "next_action",
+          "short_title"
+        ],
+        "title": "MovingOut",
         "type": "object"
       },
       "NewPrWatchIn": {
@@ -4948,6 +5965,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "pair_only": {
+            "default": false,
+            "title": "Pair Only",
+            "type": "boolean"
           },
           "plugins": {
             "items": {
@@ -8139,7 +9161,8 @@
               "closed",
               "done",
               "manual",
-              "cancelled"
+              "cancelled",
+              "waiting_config"
             ],
             "title": "Reason",
             "type": "string"
@@ -8291,17 +9314,6 @@
         "title": "StallOut",
         "type": "object"
       },
-      "StartIn": {
-        "properties": {
-          "confirm_unmeasured": {
-            "default": false,
-            "title": "Confirm Unmeasured",
-            "type": "boolean"
-          }
-        },
-        "title": "StartIn",
-        "type": "object"
-      },
       "StartOut": {
         "properties": {
           "task_id": {
@@ -8313,6 +9325,20 @@
           "task_id"
         ],
         "title": "StartOut",
+        "type": "object"
+      },
+      "StartedOut": {
+        "properties": {
+          "status": {
+            "const": "queued",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StartedOut",
         "type": "object"
       },
       "StepOut": {
@@ -8520,6 +9546,144 @@
           "cap_question_id"
         ],
         "title": "TaskBudgetOut",
+        "type": "object"
+      },
+      "TaskCardOut": {
+        "description": "`CardOut` (below). Its schema name is TaskCardOut: approvals_api has a\nCardOut of its own, and two models of one name rename both in the\nOpenAPI document.",
+        "properties": {
+          "age_seconds": {
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CardChildOut"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "menu": {
+            "items": {
+              "$ref": "#/components/schemas/CardActionOut"
+            },
+            "title": "Menu",
+            "type": "array"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "preview_kind": {
+            "enum": [
+              "question",
+              "message",
+              "none"
+            ],
+            "title": "Preview Kind",
+            "type": "string"
+          },
+          "primary": {
+            "$ref": "#/components/schemas/CardActionOut"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
+          },
+          "state": {
+            "enum": [
+              "needs_you",
+              "working",
+              "done",
+              "idle"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "boolean"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "state",
+          "dot",
+          "preview",
+          "preview_kind",
+          "repo",
+          "branch",
+          "age_seconds",
+          "primary",
+          "menu",
+          "step",
+          "children",
+          "unread",
+          "settled_at"
+        ],
+        "title": "TaskCardOut",
         "type": "object"
       },
       "TaskDetailOut": {
@@ -9166,6 +10330,11 @@
           },
           "task": {
             "$ref": "#/components/schemas/TaskOut"
+          },
+          "unread": {
+            "default": false,
+            "title": "Unread",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9176,6 +10345,36 @@
           "pr"
         ],
         "title": "TaskRowOut",
+        "type": "object"
+      },
+      "TelegramOut": {
+        "properties": {
+          "chat_bound": {
+            "title": "Chat Bound",
+            "type": "boolean"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          }
+        },
+        "required": [
+          "configured",
+          "chat_bound",
+          "last_sent_at"
+        ],
+        "title": "TelegramOut",
         "type": "object"
       },
       "TopRunOut": {
@@ -9605,6 +10804,185 @@
         ],
         "title": "WaitingOnOut",
         "type": "object"
+      },
+      "WorktreeRowOut": {
+        "properties": {
+          "age_seconds": {
+            "title": "Age Seconds",
+            "type": "integer"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "can_clean": {
+            "title": "Can Clean",
+            "type": "boolean"
+          },
+          "dirty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dirty"
+          },
+          "disk_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Bytes"
+          },
+          "dot": {
+            "enum": [
+              "attention",
+              "working",
+              "success",
+              "danger",
+              "neutral"
+            ],
+            "title": "Dot",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "task",
+              "workspace",
+              "leftover"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "live_run": {
+            "title": "Live Run",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
+          }
+        },
+        "required": [
+          "path",
+          "repo",
+          "branch",
+          "task_id",
+          "task_title",
+          "task_status",
+          "kind",
+          "dot",
+          "state",
+          "age_seconds",
+          "disk_bytes",
+          "dirty",
+          "live_run",
+          "can_clean"
+        ],
+        "title": "WorktreeRowOut",
+        "type": "object"
+      },
+      "WorktreesOut": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/WorktreeRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "total_bytes"
+        ],
+        "title": "WorktreesOut",
+        "type": "object"
+      },
+      "switchboard__web__improve_api__StartIn": {
+        "properties": {
+          "confirm_unmeasured": {
+            "default": false,
+            "title": "Confirm Unmeasured",
+            "type": "boolean"
+          }
+        },
+        "title": "StartIn",
+        "type": "object"
+      },
+      "switchboard__web__issues_api__StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "maxLength": 200,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "StartIn",
+        "type": "object"
       }
     }
   },
@@ -9885,6 +11263,62 @@
         "summary": "Always"
       }
     },
+    "/api/board": {
+      "get": {
+        "operationId": "get_board_api_board_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "idle",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Idle",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Board"
+      }
+    },
     "/api/chat": {
       "post": {
         "operationId": "chat_route_api_chat_post",
@@ -10013,6 +11447,81 @@
           }
         },
         "summary": "Conversation"
+      }
+    },
+    "/api/decisions": {
+      "get": {
+        "operationId": "get_decisions_api_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decisions"
       }
     },
     "/api/digest": {
@@ -10200,6 +11709,168 @@
           }
         },
         "summary": "Get Executor"
+      }
+    },
+    "/api/feed": {
+      "get": {
+        "operationId": "get_feed_api_feed_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "a bad before or limit"
+          }
+        },
+        "summary": "Get Feed"
+      }
+    },
+    "/api/feed/unread": {
+      "get": {
+        "operationId": "get_feed_unread_api_feed_unread_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedUnreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Feed Unread"
+      }
+    },
+    "/api/focus": {
+      "post": {
+        "operationId": "focus_api_focus_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FocusIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Focus"
       }
     },
     "/api/github": {
@@ -11331,7 +13002,7 @@
               "schema": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/StartIn"
+                    "$ref": "#/components/schemas/switchboard__web__improve_api__StartIn"
                   },
                   {
                     "type": "null"
@@ -11697,6 +13368,169 @@
           }
         },
         "summary": "Snooze Item"
+      }
+    },
+    "/api/integrations": {
+      "get": {
+        "operationId": "get_integrations_api_integrations_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Integrations"
+      }
+    },
+    "/api/issues": {
+      "get": {
+        "operationId": "list_issues_api_issues_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tab",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "me",
+                "prs",
+                "issues"
+              ],
+              "title": "Tab",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Issues"
+      }
+    },
+    "/api/issues/start": {
+      "post": {
+        "operationId": "start_work_api_issues_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/switchboard__web__issues_api__StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "that ref is not in the list"
+          },
+          "409": {
+            "description": "it already has a task, or the orchestrator is off"
+          },
+          "422": {
+            "description": "not a github: or linear: ref"
+          }
+        },
+        "summary": "Start Work"
       }
     },
     "/api/linear": {
@@ -14681,6 +16515,120 @@
         "summary": "Task"
       }
     },
+    "/api/tasks/{task_id}/ack": {
+      "post": {
+        "description": "The operator looked at the task: its unread dot and its viewed plan\nnotice end.",
+        "operationId": "ack_api_tasks__task_id__ack_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ack"
+      }
+    },
+    "/api/tasks/{task_id}/card": {
+      "get": {
+        "operationId": "task_card_api_tasks__task_id__card_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no task"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Card"
+      }
+    },
     "/api/tasks/{task_id}/close": {
       "post": {
         "operationId": "close_task_api_tasks__task_id__close_post",
@@ -15630,6 +17578,117 @@
           }
         },
         "summary": "Get Publication"
+      }
+    },
+    "/api/worktrees": {
+      "get": {
+        "operationId": "list_worktrees_api_worktrees_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorktreesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Worktrees"
+      }
+    },
+    "/api/worktrees/cleanup": {
+      "post": {
+        "operationId": "cleanup_api_worktrees_cleanup_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CleanupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such task or worktree"
+          },
+          "409": {
+            "description": "a run is live, or a delivery uses it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "the worktree could not be removed"
+          }
+        },
+        "summary": "Cleanup"
       }
     }
   }

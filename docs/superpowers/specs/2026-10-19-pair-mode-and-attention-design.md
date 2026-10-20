@@ -1,6 +1,6 @@
 # Pair mode and the attention gate: design
 
-**Date:** 2026-10-19. **Status:** draft for operator review. **Inputs:** [Orca review](../research/reports/2026-10-19-orca-review.md), [CAO review](../research/reports/2026-10-19-cao-review.md), [noise audit](../research/reports/2026-10-19-switchboard-noise-audit.md).
+**Date:** 2026-10-19. **Status:** draft for operator review. **Scope changed 2026-10-19:** the Pair engine is dropped for design B (roadmap 031); see the last addendum, "Scope change (2026-10-19)". **Inputs:** [Orca review](../research/reports/2026-10-19-orca-review.md), [CAO review](../research/reports/2026-10-19-cao-review.md), [noise audit](../research/reports/2026-10-19-switchboard-noise-audit.md).
 
 ## 1. Why
 
@@ -366,7 +366,94 @@ A guard test fails if any `telegram.post_*` call bypasses it.
 
 ## 10. Out of scope (later)
 
-- **The Look spec:** Orca-style cards, the usage strip and the phone digest.
+- **The Look spec:** the usage strip and the phone digest. The Orca-style cards, the board, the Feed, Issues and Worktrees moved into this spec (Addendum A).
 - **Pair on a server:** this needs a per-task scoped GitHub token.
 - **Configurable roles** (Codex authoring, Claude reviewing), and a third agent.
 - **Removing Deliver.** The operator chose to keep it.
+
+## Addendum (2026-10-19): Look and YOLO everywhere
+
+The operator approved two more scopes on 2026-10-19. They bring the Look forward from §10 (the Orca-style cards; the usage strip and the phone digest stay out of scope) and widen yolo mode. The plan's Tasks 16, 17 and 20 to 25 build them; its "Addendum rulings" (L1 to L15) settle the details.
+
+### A. Look
+
+**Navigation:** Home · Feed · Tasks · Issues · Worktrees · Chat · Settings. The phone gets a bottom bar of Home, Feed, Chat and More; More holds Tasks, Issues, Worktrees and Settings.
+
+**One card, everywhere.** Home's board, the Feed's thread headers and the top of every task page use the same card:
+- a state dot, the title, and a 2-line preview of the last agent message or of the pending question, as escaped plain text;
+- then `repo · branch · age`;
+- one primary button, with the rest in `⋯`;
+- Pair cards show the phase and round;
+- reviewer and helper agents fold under their parent;
+- an unread dot until the task is opened (`acknowledged_at`, the attention gate's acknowledgement).
+
+**Home is a board** (it replaces §7's Home bullets):
+- columns Needs you / Working / Done / Idle; Idle is hidden behind "Show idle";
+- only Needs you (amber) and Done (green) are tinted;
+- on a phone, the columns are stacked sections with counts.
+
+**Feed** (new):
+- one chronological stream, threaded by task;
+- entries: a turn finished, waiting on input (only after a delay), a worktree created, a PR opened or merged, each with a short preview;
+- running threads are pinned at the top;
+- an unread badge in the nav; opening a thread acknowledges it, with the same acknowledgement as the attention gate.
+
+**Task page:** the Pair task page of §7 (stage strip, conversation thread, gate buttons), with the shared card as its header.
+
+**Issues** (new):
+- one table of GitHub issues and PRs and Linear issues, with tabs All / Me / PRs / Issues and assignee and status pills;
+- "Start work" on a row hands the issue to the supervisor, which calls `start_work(workflow="auto")`;
+- `GET /api/issues` uses the existing read-only gh and Linear read paths, is cached for 60 s, and escapes untrusted text.
+
+**Worktrees** (new):
+- every worktree with its repo, branch, task, agent state, age, disk use and whether it is dirty;
+- actions: Open task; Clean up (only when no run is live, with a confirm, through the existing worktree removal path, which keeps the plan via `plan_keep`); New task here (New task prefilled with the repo);
+- `GET /api/worktrees`, and `POST` for the cleanup.
+
+**Chat → Decisions tab:** the supervisor's `task.workflow_choice` and `task.steered` events, the escalations it relayed, and links to Pair conversations, from a read API over events.
+
+**Settings → Integrations** (read-mostly):
+- GitHub: the login, and push rights and branch protection per repo (Task 15's doctor checks);
+- Linear and Telegram: status, with the existing connect flows only;
+- MCP: each repo's servers, pinned or not, `allow_mcp`, and when last used;
+- Accounts: a link to the Accounts page.
+
+### B. YOLO everywhere
+
+- **The default:** `yolo: true` in `switchboard.yaml`, on by default. A repo inherits it unless it sets `yolo: false` in `repos.yaml`.
+- **Codex workers** run with approvals off (`approvalPolicy: "never"`), still inside their sandbox.
+- **No asks left:** every remaining policy "ask" for a yolo run becomes a **deny with a reason to the agent**, never an operator question. This covers edits outside the worktree, a changed-skill Skill call, and excluded commands or a sandbox escape.
+- **Unchanged:** the sandbox, Pair's push and gh guards, the secrets scan, the plan gate, the PR, and the orchestrator's closed tool list. The chat is never yolo.
+- **doctor and the Rule of Two:** doctor WARNs for each yolo repo, and the rule-of-two pins are updated.
+
+## Scope change (2026-10-19): Pair engine dropped; this build ships the shared blocks; B (031) replaces Pair; the live week runs on Deliver
+
+**The operator's decision.** Design B ([roadmap 031](../followups/README.md#031--the-supervisor-composes-workflows-design-b)) **replaces Pair**. In B, the chat orchestrator composes each task's workflow with `spawn_agent`, `message_agent`, `wait_for`, `request_plan_approval`, `ask_operator` and `finish`, and Core keeps the invariants. A fixed Pair kind would be built and then thrown away, so this build **drops the Pair engine** and ships only the blocks B reuses.
+
+**Dropped** (superseded by 031):
+- the Pair kind: the conversation channel, rounds, the round cap, escalation, nudges, the plan gate between phases, the coding phase and `published` (§3.2 to §3.6, D2 to D6);
+- starting Pair tasks: New task's Pair / Deliver switch, Pair from intake and Improve, `pair.default_for_intake` as a live key (§7 New task, D1, D11);
+- the Pair chat tools (§7 The chat, D9);
+- the Pair task page (§7, Addendum A "Task page");
+- design A, the supervisor picking the workflow and steering;
+- live check L-Pair (§9).
+
+**Kept as dormant building blocks** (built, tested, and started by nothing in this build):
+- migration 20's `pair_state` and `pair_messages`, the `pair` kind registration and the `pair.*` settings, including the server refusal (§4.4);
+- the peer tools `send_to_peer`, `verdict`, `done`, `linear_read`, `linear_comment` (§3.2, §4.1);
+- the author's push and gh guards and the pre-push secrets scan (§4.3);
+- the `pair-author` and `pair-reviewer` profiles, personas, egress and sandboxes (§4.1, §4.2).
+
+**Kept and generalised:**
+- **PR verification** (§3.5's `done` checks: the PR exists, its head is the task branch, it is not a fork, its head SHA is HEAD, there is no second open PR) becomes a library function for B's `finish`.
+- **§5's recovery applies to every run**, Deliver and manual: a limit moves the run quietly or waits quietly for the reset; the first crash or stall resumes quietly and the second is an interrupt; a restart re-attaches and sends nothing. The quiet events are generic (`run.account_moved`, `crash.first`, `stall.first`, `capacity.waiting`).
+- **§4.4's accepted risk** is not claimed: no Pair author can run, so doctor and the Rule of Two show `pair_author` and `pair_reviewer` as **dormant** rows, which never read PASS and turn into a FAIL if a Pair run could be live. The branch-protection and push-rights checks run for every repo with `github` set, as WARN until an agent can push. B rules on the accepted risk when it gives an agent push rights.
+
+**Unchanged in scope:** the attention gate (§6.1 to §6.3), the Deliver noise fixes (§6.4, all eleven), the Look (Addendum A) for Deliver and manual tasks, and YOLO everywhere (Addendum B). In the Look:
+- the shared card heads every task page and shows the Deliver step and cycle instead of Pair's phase and round;
+- Issues' Start work asks the orchestrator, through the operator's own chat message, to use the existing issue-delivery tools (`create_delivery`'s path for an issue);
+- Chat → Decisions lists what the orchestrator does today: the tasks it created and the escalations it relayed.
+
+**The live week** ([roadmap 034](../followups/README.md#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics)) runs on **Deliver**, made quiet by the attention gate and the noise fixes, with the Look and YOLO. Its interrupt budget is Deliver's happy path: plan approval, PR ready and merged. Deliver is B's baseline.
+
+The plan (`docs/superpowers/plans/2026-10-19-switchboard-pair-mode.md`) records the task-by-task changes and its scope-change rulings S1 to S12.

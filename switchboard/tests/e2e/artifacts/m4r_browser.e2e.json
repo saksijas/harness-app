@@ -1,7 +1,8 @@
 [
   {
     "failures": [
-      "Delivery stalled"
+      "Queue answers 409",
+      "Build stalled again (silent): no output, tool call or worktree change for 20 min. The session went quiet; a fresh sessi\u2026"
     ],
     "step": "1 two stalls: the inbox lists one question",
     "world": {
@@ -436,13 +437,6 @@
       ]
     ],
     "telegram": [
-      {
-        "buttons": [],
-        "lines": [
-          "\u23f8 Build of \"Queue answers 409\" stalled: no output, tool call or worktree change for 20 min (silent).",
-          "Restarted once from the checkpoint. Details: https://box.ts.net/app/tasks/t1"
-        ]
-      },
       {
         "buttons": [
           "Continue (restart from checkpoint)",

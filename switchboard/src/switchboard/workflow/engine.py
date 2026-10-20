@@ -59,6 +59,7 @@ from switchboard.core.runs import (
 from switchboard.core.service import Core, NotFound, TaskClosedError
 from switchboard.core.workspace_copy import WorkspaceCopyError  # P1 Task 3
 from switchboard.workflow import (  # M4b Task 2: kinds
+    blockers,  # Pair Task 14
     executors,  # M5 Task 3
     kinds,
     questions,
@@ -1732,6 +1733,13 @@ class DeliveryEngine:
                 )
         await self.notify_workflow_question(wf_id)
         self.kick(wf_id)
+        # Pair Task 18 (F11): answering a config error's question (Retry,
+        # Manual, Cancel) releases every delivery waiting on its key.
+        if current.body.get("error_kind") == "config_error":
+            from switchboard.workflow.core_steps import release_config_waits
+
+            release_config_waits(self)
+        # end Pair Task 18
         return self.core.get_question(question.id)
 
     def _close_open_step_tx(self, wf_id: str, state: str, why: str) -> None:
@@ -1983,7 +1991,9 @@ class DeliveryEngine:
         excluded = excluded | stalls.restart_excluded(step)
         # end M4R Task 9
         settings = self.config.settings
-        if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
+        # final review I2: the one global-slot rule (lent helper slots and
+        # limit waits included), as every other starter asks it
+        if not self.manager.global_slot_free():
             return StartWaiting(runtime, "slot")
         sel = capacity.select_account(
             self.core,
@@ -2050,6 +2060,12 @@ class DeliveryEngine:
                 "cancelled", task, workflow_id=wf.id, cause=f"task_{status}"
             )
         # end M4R Task 11
+        # Pair Task 18 (F11): a config error's question cancelled with its
+        # task releases the deliveries waiting on it.
+        from switchboard.workflow.core_steps import release_config_waits
+
+        release_config_waits(self)
+        # end Pair Task 18
         await self._release_workspaces(task, status)
 
     async def _release_workspaces(self, task: Task, status: str) -> None:
@@ -2109,6 +2125,107 @@ class DeliveryEngine:
         return self.builder_accounts(step.workflow_id)
 
     # M4R Task 9: the stall policy for step runs (spec §4, §5, §6; R5-R11).
+    # Pair Task 14
+    def _own_open_step(self, run: Run) -> tuple[WorkflowView, Step] | None:
+        """In a transaction: the active workflow's open step this run serves
+        (and no question pending), or None."""
+        if run.step_id is None:
+            return None
+        try:
+            wf_id = records.get_step(self.core, run.step_id).workflow_id
+        except NotFound:
+            return None
+        view = records.load_view(self.core, wf_id)
+        step = view.open_step
+        if (
+            step is None
+            or step.id != run.step_id
+            or step.run_id != run.id
+            or view.question is not None
+            or view.workflow.status != "active"
+        ):
+            return None
+        return view, step
+
+    async def decision_asked(
+        self, run: Run, body: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """WorkflowGuard: a step run asks a `decision`. Keyed as a blocker of
+        the workflow's current cycle (spec §6.4 fix 1): seen in an earlier
+        cycle, the step fails, the delivery stops with the one stuck item and
+        the returned answer denies the question with the stuck text; else
+        its attention item is keyed by the blocker (so the builder's blocker
+        on the same issue is not a second push) and None asks as usual."""
+        text = blockers.decision_text(body)
+        if run.step_id is None or not text.strip():
+            return None
+        core = self.core
+        with core.tx():
+            found = self._own_open_step(run)
+            if found is None:
+                return None
+            view, step = found
+            wf = records.get_workflow(core, view.workflow.id)
+            [seen] = blockers.record_tx(core, wf.id, wf.cycles_used, [(None, text)])
+            if not seen.repeat:
+                # Pair Task 14 x 3: the question's item takes the blocker key
+                body["attention_key"] = blockers.attention_key(wf.id, seen.key)
+                return None
+            n = blockers.rounds(core, wf.id, seen.key)
+            core._set_run_status_tx(
+                run.id, "done", reason="stuck_repeat", step_id=step.id
+            )
+            if not transitions.cas_step_tx(
+                core,
+                step.id,
+                OPEN_STATES,
+                "failed",
+                error=f"the same decision again: {blockers.sentence(text)}"[:2000],
+            ):
+                raise Conflict(f"step {step.id} is not open")
+            blockers.raise_stuck_tx(
+                core,
+                wf_id=wf.id,
+                task_id=wf.task_id,
+                step_id=step.id,
+                seen=seen,
+                text=text,
+            )
+        await self.notify_workflow_question(wf.id)
+        return blockers.deny_answer(body, blockers.stuck_text(n, text))
+
+    def restart_crashed(self, run: Run, detail: str) -> bool:
+        """WorkflowGuard: a step run crashed before its session started (the
+        first crash of its step, F5): the run is stopped and its step goes
+        back to `pending`, so the engine starts it again as a new run with
+        the step's own launch (hooks, guard, prompt). False: not this run's
+        open step (the caller asks as before)."""
+        core = self.core
+        with core.tx():
+            found = self._own_open_step(run)
+            if found is None:
+                return False
+            view, step = found
+            core._set_run_status_tx(
+                run.id, "stopped", reason="crash_restart", step_id=step.id
+            )
+            if not transitions.cas_step_tx(
+                core, step.id, ("running", "waiting_capacity"), "pending"
+            ):
+                raise Conflict(f"step {step.id} is not running")
+            core._event(
+                "workflow",
+                view.workflow.id,
+                "step.crash_restart",
+                step_id=step.id,
+                run_id=run.id,
+                detail=detail[:500],
+            )
+        self.kick(view.workflow.id)
+        return True
+
+    # end Pair Task 14
+
     async def handle_stall(self, run: Run, verdict: Verdict) -> None:
         """WorkflowGuard: the heartbeat judged a step run stalled. Under the
         workflow's lock: the first stall of the step's lineage closes the
@@ -2191,9 +2308,9 @@ class DeliveryEngine:
 
         core, wf_id = self.core, view.workflow.id
         stall_id, lineage = new_id("stl"), stalls.lineage_of(step)
-        notify = bool(
-            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
-        )
+        # Pair Task 4 (noise fix 9): the notice is the web's; no poster needed
+        notify = self.config.settings.heartbeat.notify_first_stall
+        # end Pair Task 4
         notice: dict[str, Any] | None = None
         message_id: str | None = None
         with core.tx():
@@ -2224,6 +2341,8 @@ class DeliveryEngine:
                     cause=cause,
                     detail=verdict.detail,
                 )
+            else:  # Pair Task 4: the first stall is a dot all the same
+                stalls.first_stall_item_tx(core, view.task.id, stall_id)
             stalls.record_tx(
                 core,
                 stall_id=stall_id,
@@ -2241,11 +2360,7 @@ class DeliveryEngine:
                 notice=notice,
                 notice_message_id=message_id,
             )
-        if message_id is not None and self.notify_operator is not None:
-            try:
-                self.notify_operator(message_id)
-            except Exception:
-                log.exception("posting the stall notice %s failed", message_id)
+        # Pair Task 4 (noise fix 9): the notice stays on the web (Unread)
         self.kick(wf_id)
         return restart_id
 
@@ -2754,7 +2869,7 @@ class DeliveryEngine:
         parts += [
             f"{a}: built this delivery (independence)" for a in sorted(excluded & mine)
         ]
-        if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
+        if not self.manager.global_slot_free():  # final review I2
             parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
         elif sel.alias is not None:
             parts.append(

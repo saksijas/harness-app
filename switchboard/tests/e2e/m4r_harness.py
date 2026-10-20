@@ -493,9 +493,15 @@ class M4RWorld(World):
         return [x for x in self.launch_log if x["step_id"] == sid]
 
     def stall_notices(self) -> list[dict]:
-        """The first-stall notices sent to Telegram ("⏸ ..."), oldest
-        first."""
-        return [m for m in self.telegram.sent if m["text"].startswith("⏸")]
+        """The first-stall notices ("⏸ ..."), oldest first. Pair Task 4
+        (noise fix 9): web rows only (`heartbeat.notify_first_stall` on);
+        none may reach Telegram (checked here)."""
+        assert not [m for m in self.telegram.sent if m["text"].startswith("⏸")]
+        rows = self.rows(
+            "SELECT channel, text FROM messages WHERE text LIKE '⏸%' ORDER BY rowid"
+        )
+        assert all(r["channel"] == "web" for r in rows), rows
+        return [{"text": r["text"], "buttons": None} for r in rows]
 
     def telegram_kinds(self) -> list[str]:
         """What each Telegram message was, oldest first: `notice` (a

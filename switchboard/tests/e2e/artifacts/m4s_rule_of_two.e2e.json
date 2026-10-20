@@ -335,6 +335,72 @@
             "violates": false
           },
           {
+            "dormant": true,
+            "error": null,
+            "legs": {
+              "external": [
+                "tool:WebFetch",
+                "tool:WebSearch",
+                "host:api.github.com",
+                "host:api.linear.app",
+                "host:codeload.github.com",
+                "host:github.com",
+                "host:uploads.github.com",
+                "secret_env:GH_CONFIG_DIR",
+                "git:credential_helper"
+              ],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_untrusted",
+                "peer_message_untrusted",
+                "operator_note",
+                "web",
+                "github_text_untrusted",
+                "linear_issue_untrusted",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "pair_author",
+            "runtime": "claude",
+            "violates": true,
+            "write_leg": "writes_worktree"
+          },
+          {
+            "dormant": true,
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo",
+                "writes: throwaway checkout only",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file"
+              ],
+              "untrusted_input": [
+                "brief",
+                "peer_message_untrusted",
+                "repo",
+                "diff"
+              ]
+            },
+            "repo": "platform",
+            "role": "pair_reviewer",
+            "runtime": "codex",
+            "violates": false,
+            "write_leg": "throwaway checkout only"
+          },
+          {
             "acted": {},
             "error": null,
             "legs": {
@@ -699,6 +765,68 @@
             "violates": false
           },
           {
+            "dormant": true,
+            "error": null,
+            "legs": {
+              "external": [
+                "tool:WebFetch",
+                "tool:WebSearch",
+                "host:api.github.com",
+                "host:api.linear.app",
+                "host:codeload.github.com",
+                "host:github.com",
+                "host:uploads.github.com",
+                "secret_env:GH_CONFIG_DIR",
+                "git:credential_helper"
+              ],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_untrusted",
+                "peer_message_untrusted",
+                "operator_note",
+                "web",
+                "github_text_untrusted",
+                "linear_issue_untrusted",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "pair_author",
+            "runtime": "claude",
+            "violates": true,
+            "write_leg": "writes_worktree"
+          },
+          {
+            "dormant": true,
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo",
+                "writes: throwaway checkout only",
+                "secret_readable:account:codex-a"
+              ],
+              "untrusted_input": [
+                "brief",
+                "peer_message_untrusted",
+                "repo",
+                "diff"
+              ]
+            },
+            "repo": "platform",
+            "role": "pair_reviewer",
+            "runtime": "codex",
+            "violates": false,
+            "write_leg": "throwaway checkout only"
+          },
+          {
             "acted": {},
             "error": null,
             "legs": {
@@ -777,6 +905,50 @@
           "orchestrator/claude": {
             "capability": "read_only",
             "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "pair_author/claude": {
+            "capability": "build",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com",
+                "pypi.org"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": [
+              "api.github.com",
+              "api.linear.app",
+              "codeload.github.com",
+              "github.com",
+              "pypi.org",
+              "uploads.github.com"
+            ]
+          },
+          "pair_reviewer/codex": {
+            "capability": "read_only",
+            "codex_web_search": "disabled",
             "egress": [
               "netns",
               [
@@ -1239,6 +1411,68 @@
             "role": "scout",
             "runtime": "claude",
             "violates": false
+          },
+          {
+            "dormant": true,
+            "error": null,
+            "legs": {
+              "external": [
+                "tool:WebFetch",
+                "tool:WebSearch",
+                "host:api.github.com",
+                "host:api.linear.app",
+                "host:codeload.github.com",
+                "host:github.com",
+                "host:uploads.github.com",
+                "secret_env:GH_CONFIG_DIR",
+                "git:credential_helper"
+              ],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_untrusted",
+                "peer_message_untrusted",
+                "operator_note",
+                "web",
+                "github_text_untrusted",
+                "linear_issue_untrusted",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "pair_author",
+            "runtime": "claude",
+            "violates": true,
+            "write_leg": "writes_worktree"
+          },
+          {
+            "dormant": true,
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo",
+                "writes: throwaway checkout only",
+                "secret_readable:account:codex-a"
+              ],
+              "untrusted_input": [
+                "brief",
+                "peer_message_untrusted",
+                "repo",
+                "diff"
+              ]
+            },
+            "repo": "platform",
+            "role": "pair_reviewer",
+            "runtime": "codex",
+            "violates": false,
+            "write_leg": "throwaway checkout only"
           },
           {
             "acted": {},

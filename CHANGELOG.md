@@ -6,7 +6,7 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ## [1.1.0] - 2026-10-15
 
-PRs #30 to #62, merged 2026-10-06 to 2026-10-15 (#52 never reached main); database schema 19.
+PRs #30 to #62, merged 2026-10-06 to 2026-10-15 (#52 never reached main); database schema 20.
 Two PRs carry more than their titles: #51 also brought the Phase 1 code, and #61 brought the
 stacked Phase 2b, 2c and 5a branches (#63, #64, #65). The release notes are in
 [docs/superpowers/releases/v1.1.0.md](docs/superpowers/releases/v1.1.0.md).
@@ -145,8 +145,8 @@ stacked Phase 2b, 2c and 5a branches (#63, #64, #65). The release notes are in
 Back up the database first, then follow
 ["Upgrading to v1.1"](switchboard/deploy/README.md#upgrading-to-v11): install the code
 (`corepack enable` once for pnpm), back up, install the changed `sudoers` and
-`sb-netns-exec`, restart, run `switchboard doctor`. The database migrates itself to schema 19
-(migrations 11 to 19), and a v1.0.0 build refuses it, so a rollback needs the backup.
+`sb-netns-exec`, restart, run `switchboard doctor`. The database migrates itself to schema 20
+(migrations 11 to 20), and a v1.0.0 build refuses it, so a rollback needs the backup.
 
 ## [1.0.0] - 2026-10-06
 
