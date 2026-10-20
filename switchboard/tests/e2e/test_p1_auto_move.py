@@ -280,7 +280,8 @@ def test_provider_out_notice_once(tmp_path, monkeypatch):
         assert len(second) == 2 and "Write the docs (resumes ~" in second[1]
         w.tick(minutes=10)
         assert notices() == second
-        assert not [t for t in telegram() if "all at their limit" in t], "Unread reached Telegram"
+        pushed = [t for t in telegram() if "all at their limit" in t]
+        assert pushed == [], "an Unread notice reached Telegram"
         w.record(
             "4 one provider-out notice per episode",
             first=first,

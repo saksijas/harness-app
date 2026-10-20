@@ -60,6 +60,10 @@ async def codex_world(world):
 @pytest.fixture
 async def codex_tool_on(codex_world):
     codex_world.config.settings.delivery.codex_routine_tool = True  # I7
+    # gate: the M3 rulings are the asking path; Pair Task 20 made yolo the
+    # default (its own tests: test_yolo_everywhere, test_policy_yolo), so
+    # pin it off here as tests/conftest.py does
+    codex_world.config.settings.yolo = False
     return codex_world
 
 

@@ -451,7 +451,12 @@ async def test_codex_rate_limit_takes_the_reset_from_a_fresh_probe(
     s = st.get_state(core, "codex-a")
     assert s.cooldown_kind == "weekly"
     assert s.cooldown_until == "2026-10-05T16:00:00+00:00"
-    assert core.pending_question_for(run.id).body["limit"]["kind"] == "weekly"
+    # gate: since Pair Task 11 a known reset with no other account is a quiet
+    # wait until that reset (the probe's), not a question
+    assert core.pending_question_for(run.id) is None
+    events = core.events_for("run", run.id)
+    [wait] = [e for e in events if e["kind"] == "run.limit_wait"]
+    assert (wait["account"], wait["until"]) == ("codex-a", s.cooldown_until)
 
 
 async def test_a_probe_that_hangs_during_failed_falls_back_and_still_asks(
