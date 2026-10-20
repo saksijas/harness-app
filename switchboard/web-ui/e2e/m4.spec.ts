@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
 import { closeDetails, openSteps } from "./taskPage"; // P2e Task 4
+import { column, openGateQuestion, primary, titles } from "./board"; // gate: Home is a board
 
 // M4 Task 24: conversation -> approved plan -> reviewed PR, in the browser at
 // phone width (390 px), against the real daemon and delivery engine
@@ -98,14 +99,11 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 
-/** A line without its trailing relative time (" · 1h ago", " · just now"). */
-const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) \d{1,2})$/, "");
 
 // repolish Task 15: one Inbox list; an empty section is not drawn.
 /** The row titles of one inbox section ([] when the section is not shown). */
-async function group(page: Page, name: string): Promise<string[]> {
-  // P2e Task 5: Home's Ready lists a watched PR as a ready row (the task title)
-  return page.getByRole("region", { name }).locator(".inbox-title, .action-title, .ready-row > .task-row-title").allInnerTexts();
+async function group(page: Page, name: "Needs you" | "Working" | "Done"): Promise<string[]> {
+  return titles(page, name); // gate: the board's card titles (Pair Task 17)
 }
 // end repolish Task 15
 
@@ -159,9 +157,12 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   });
   const gateState = await control(page.request, "/_test/agent/finish", {});
   const needsYou = page.getByRole("region", { name: "Needs you" });
-  const gateLink = needsYou.locator("li.decision-row .action-choices button.primary").first(); /* P2e Task 5 fix round 1: a DecisionCard opens by its primary button */
+  const gateLink = primary(needsYou.locator("li[data-task] > article.task-card").first()); // gate: the board card's one primary action
   await expect(gateLink).toBeVisible();
-  await expect(needsYou.getByText("Make queueing a locked…", { exact: false })).toBeVisible(); // repolish Task 15: the task's short title
+  // gate: the card names the gate; its Approve opens the plan itself
+  await expect(gateLink).toHaveText("Approve");
+  await expect(gateLink).toHaveAttribute("href", /^\/app\/tasks\/t_[^/]+\/plan$/);
+  await expect(needsYou.locator(".card-step")).toHaveText("Plan approval");
   await checkPage(page, "inbox with the gate", pages);
   await shot(page, "m4-plan-gate");
   steps.push({
@@ -169,14 +170,14 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
     after_finish: gateState,
     needs_you: await group(page, "Needs you"),
     // The relative time ("1h ago") depends on the wall clock: dropped.
-    needs_you_detail: (await needsYou.getByRole("listitem").locator(".muted").allInnerTexts()).map(
-      noAgo,
-    ),
+    needs_you_detail: await needsYou.locator(".card-step, .card-preview").allInnerTexts(), // gate: the card's lines
   });
 
   // 3. The plan page: Markdown as text, the sticky bar on screen; Edit a
   //    line, Save (a new operator version), Approve that version.
-  await gateLink.click();
+  // gate: the board's Approve skips the question page; it still exists (the
+  // Telegram and Chat links open it), so this flow opens it by the gate's id
+  await openGateQuestion(page);
   const gateCard = page.getByRole("article", { name: "Plan approval question" });
   const openPlan = gateCard.getByRole("link", { name: "Open the plan (v1)" });
   await expect(openPlan).toBeVisible();
@@ -341,29 +342,27 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   //    its Review button opens the task page, which carries the PR link.
   await closeDetails(page); // P2e Task 4: the phone's Details sheet is modal
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Ready" } /* P2e Task 5: Home's Ready */);
-  // P2e Task 5: a watched PR is a ready row: its task, then the PR row
-  const deliveryRow = delivered.locator("li.ready-row");
+  // gate: an open PR is the operator's to review (pr.ready interrupts): the
+  // delivered task is the one card under Needs you, its primary opens the PR
+  const deliveryRow = column(page, "Needs you").locator("li[data-task] > article.task-card");
   await expect(deliveryRow).toHaveCount(1);
-  await expect(page.getByRole("region", { name: "Needs you" }).locator("li.inbox-row")).toHaveCount(0); // P2e Task 5
+  await expect(primary(deliveryRow)).toHaveText("Open PR");
+  await expect(column(page, "Done").locator("li[data-task]")).toHaveCount(0);
   await checkPage(page, "inbox delivered", pages);
   await shot(page, "m4-pr");
-  // fix round 1: the row's detail carries the PR's state again
-  await expect(deliveryRow.getByTestId("pr-row").locator(".pr-state")).toHaveText("Open"); // P2e Task 5: the PR row says its state
-  const deliveryHref = await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.getAttribute("href");
-  const deliveryTitles = await group(page, "Ready") /* P2e Task 5 */;
+  const deliveryHref = await deliveryRow.locator(".card-title a").getAttribute("href");
   const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox
-  const prLine = noAgo((await deliveryRow.getByTestId("pr-row").innerText()).replace(/\s+/g, " ").trim()) /* P2e Task 5 */;
-  await deliveryRow.locator(".task-row-title") /* P2e Task 5 */.click();
+  const prAction = primary(deliveryRow);
+  const prLine = `${await prAction.innerText()} ${await prAction.getAttribute("href")}`;
+  await deliveryRow.locator(".card-title a").click();
   await page.waitForURL(/\/app\/tasks\/t_/); // P2e Task 5: Home's h1 must not stand in for the task page's
   await page.getByRole("button", { name: "Details", exact: true }).or(page.getByRole("region", { name: "Details" })).first().waitFor();
   await openSteps(page); // P2e Task 4
   const prLink = rail.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();
   steps.push({
-    step: "7 the inbox lists the PR under Ready to review; Review opens it",
+    step: "7 the PR waits under Needs you; Open PR opens it, the title the task",
     needs_you: needsYouOnInbox,
-    ready_to_review: deliveryTitles,
     delivery_href_is_task: (deliveryHref ?? "").startsWith("/app/tasks/"),
     pr_href: await prLink.getAttribute("href"),
     pr_line: prLine,

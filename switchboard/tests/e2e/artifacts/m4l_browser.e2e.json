@@ -39,10 +39,11 @@
       "workflow": "waiting_operator"
     },
     "needs_you": [
-      "A plan is ready for your approval"
+      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>"
     ],
     "needs_you_detail": [
-      "Queueing a locked task\u2026"
+      "Plan approval",
+      "Answer 409 when a locked task is queued."
     ],
     "step": "3 Start admits the issue; plan v1 waits at the gate under Needs you",
     "task_page": {
@@ -149,10 +150,10 @@
     "step": "5 build, validation, review approved -> PR #1; the PR write-backs succeed"
   },
   {
-    "ready_to_review": [
-      "Queueing a locked task\u2026"
+    "needs_you": [
+      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>"
     ],
-    "step": "6 the inbox lists the PR under Ready to review; Review opens it"
+    "step": "6 the PR waits under Needs you; the card's title opens the task"
   },
   {
     "dialogs": [],

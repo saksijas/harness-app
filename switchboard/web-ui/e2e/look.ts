@@ -27,18 +27,27 @@ export async function checkPage(page: Page, name: string): Promise<void> {
   ).toEqual([]);
 }
 
+/** Where a run keeps a seed's answer: the config's output folder, which
+ * Playwright empties when a run starts. (gate: keyed by the port alone in
+ * test-results/, an answer outlived its server, and a later run that drew the
+ * same port read another daemon's ids: 404s, or a spec acting on rows that
+ * an earlier run's data left.) */
+export function seedFile(name: string): string {
+  return `${test.info().project.outputDir}/seed-${name}.json`;
+}
+
 /** POST a seed route once per server (both projects share one daemon); the
- * answer is cached in test-results/, keyed by the server's port. */
+ * answer is cached for this run (seedFile). */
 export async function seed<T = Record<string, Record<string, string>>>(
   request: APIRequestContext,
   route: string,
 ): Promise<T> {
-  const file = `test-results/look-seed-${process.env.SWITCHBOARD_E2E_LOOK_PORT}-${route.replace(/\W+/g, "_")}.json`;
+  const file = seedFile(`look-${process.env.SWITCHBOARD_E2E_LOOK_PORT}-${route.replace(/\W+/g, "_")}`);
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as T;
   const response = await request.post(route, { data: {} });
   expect(response.ok(), `${route}: ${response.status()}`).toBeTruthy();
   const seeded = (await response.json()) as T;
-  mkdirSync("test-results", { recursive: true });
+  mkdirSync(test.info().project.outputDir, { recursive: true });
   writeFileSync(file, JSON.stringify(seeded));
   return seeded;
 }

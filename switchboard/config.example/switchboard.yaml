@@ -370,8 +370,9 @@ sandbox:
 #   # true: the first stall of a step restarts it by itself (one notice).
 #   # false: every stall asks.
 #   auto_restart: true
-#   # Send the "restarted once" notice on the first stall.
-#   notify_first_stall: true
+#   # The first stall is an Unread item on the web (Pair Task 4). true also
+#   # writes a "restarted once" notice row there (never to Telegram).
+#   notify_first_stall: false
 # budget:
 #   # Per task, all runs together. 0 turns that cap off (doctor WARNs).
 #   # Agent time: minutes with a run starting or running; time waiting on you

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, type Page, test } from "@playwright/test";
 import { closeDetails, details, openSteps } from "./taskPage";
+import { openGateQuestion, primary } from "./board"; // gate: Home is a board
 
 // P2b Task 10: an issue a teammate (alice) labelled `switchboard` on GitHub ->
 // Home's "From GitHub" item -> Start -> plan gate -> approve -> build,
@@ -178,8 +179,10 @@ test("P2b: a teammate's GitHub issue -> Start -> plan gate -> PR with comment ro
   const gateState = await control(request, "/_test/agent/finish", {});
   await closeDetails(page);
   await nav.getByRole("link", { name: /^Home/ }).click();
-  const gateLink = needsYou.locator("li.decision-row .action-choices button.primary").first();
+  const gateLink = primary(needsYou.locator(`li[data-task] > article.task-card:has(.card-title a[href="${taskUrl}"])`)); // gate: this task's card
   await expect(gateLink).toBeVisible();
+  await expect(gateLink).toHaveText("Approve");
+  await expect(gateLink).toHaveAttribute("href", /^\/app\/tasks\/t_[^/]+\/plan$/);
   await expect(fromGitHub).toHaveCount(0); // started: the issue left the list
   await checkPage(page, "home with the gate", pages);
   steps.push({
@@ -189,7 +192,7 @@ test("P2b: a teammate's GitHub issue -> Start -> plan gate -> PR with comment ro
   });
 
   // 4. Plan gate -> approve (the plan page names the issue); a pump sends the comment.
-  await gateLink.click();
+  await openGateQuestion(page); // gate: the board's Approve skips this page
   const gateCard = page.getByRole("article", { name: "Plan approval question" });
   const openPlan = gateCard.getByRole("link", { name: "Open the plan (v1)" });
   await expect(openPlan).toBeVisible();
@@ -257,11 +260,13 @@ test("P2b: a teammate's GitHub issue -> Start -> plan gate -> PR with comment ro
     rows: await opRows(page),
   });
 
-  // 6. Home lists the delivery as Ready; nothing from GitHub waits.
+  // 6. Home lists the open PR under Needs you (pr.ready); nothing from GitHub waits.
   await closeDetails(page);
   await nav.getByRole("link", { name: /^Home/ }).click();
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await expect(needsYou.getByRole("region", { name: "From GitHub" })).toHaveCount(0);
+  // gate: this project's task (the phone and the desktop share the server)
+  await expect(primary(needsYou.locator(`li[data-task] > article.task-card:has(.card-title a[href="${taskUrl}"])`))).toHaveText("Open PR");
   await checkPage(page, "home delivered", pages);
   steps.push({ step: "6 every page fits the screen and kept issue HTML as text", pages, dialogs, desktop });
 

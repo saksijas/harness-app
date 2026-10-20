@@ -128,7 +128,7 @@ async def run(core: Core, now: datetime, *, manager: Any, config: Any) -> None:
     # end P5a Task 2
     if running or _delivery_waiting(core):
         return
-    if not capacity.has_global_slot(core, config.settings.max_concurrent_runs):
+    if not manager.global_slot_free():  # gate (carry 10): lent slots count
         return
     item = next((i for i in backlog.items(core) if i.state == "waiting"), None)
     if item is None:

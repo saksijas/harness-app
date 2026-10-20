@@ -298,6 +298,10 @@ async def test_retry_restarts_from_a_fresh_checkpoint_and_the_next_stall_asks(en
     assert cleared[-1]["stall_id"] == stalls(env, run.id)[1]["id"]
     assert env.core.pending_questions() == []
 
+    # gate: the restarted run's fresh session starts (Pair Task 11: a run with
+    # no session past heartbeat.session_start_seconds is a never-started
+    # crash, not a stall)
+    await env.manager.session_started(run.id, "sess-3")
     # the lineage keeps counting: the next stall asks, never restarts
     assert await tick(env) == [run.id]
     [again] = env.core.pending_questions()
@@ -620,6 +624,10 @@ async def test_a_second_stall_whose_turn_finished_during_the_close_asks_nothing(
     env = hooked
     _, run = await start(env, work=False)
     assert await tick(env) == [run.id]
+    # gate: the restarted run's fresh session starts (Pair Task 11: a run with
+    # no session past heartbeat.session_start_seconds is a never-started
+    # crash, not a stall)
+    await env.manager.session_started(run.id, "sess-2")
     env.fake.on_close = lambda run_id: env.manager.turn_finished(run_id, "done")
     await tick(env)
     assert env.core.pending_questions() == []
@@ -783,6 +791,10 @@ async def test_first_stall_sends_one_recorded_notice(env):
         (f"stall:{row['id']}",),
     ).fetchone()
     assert tuple(item) == ("stall.first", "unread", task.id, mid)
+    # gate: the restarted run's fresh session starts (Pair Task 11: a run with
+    # no session past heartbeat.session_start_seconds is a never-started
+    # crash, not a stall)
+    await env.manager.session_started(run.id, "sess-2")
     # (17) the second stall asks, and writes no notice
     assert await tick(env) == [run.id]
     assert env.core.pending_question_for(run.id) is not None

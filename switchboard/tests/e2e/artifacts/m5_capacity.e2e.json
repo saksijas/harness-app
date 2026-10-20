@@ -83,7 +83,7 @@
     },
     "simulated_minutes": 180,
     "step": "2 three simulated hours of ten-minute ticks: nothing written",
-    "telegram_count": 2,
+    "telegram_count": 1,
     "ticks": 18,
     "waiting": {
       "events_added": 0,

@@ -1315,12 +1315,7 @@ class RunManager:
             )
             # end M4 Task 8
             account = selection.alias
-            full = not capacity.has_global_slot(
-                self.core,
-                self.config.settings.max_concurrent_runs
-                + self._lent_slots()  # P2c Task 3 (H6)
-                + self._lent_waits(),  # Pair Task 11 fix rounds 1, 2
-            )
+            full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
                 self._record_no_capacity(task_id, runtime, selection, not full)
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
@@ -2261,6 +2256,22 @@ class RunManager:
             (task_id,),
         ).fetchone()
         return (row[0],) if row and row[0] else ()
+
+    # gate (carry 10): the one global-slot rule for every starter
+    def global_slot_free(self) -> bool:
+        """A `max_concurrent_runs` slot is free. Runs that lend their slot
+        still count as active, so the cap grows by what they lend: waiting
+        parents of a running helper (P2c Task 3, H6) and runs waiting for a
+        usage limit's reset (Pair Task 11). Scout and the spare-quota backlog
+        ask the same question as a task start."""
+        return capacity.has_global_slot(
+            self.core,
+            self.config.settings.max_concurrent_runs
+            + self._lent_slots()
+            + self._lent_waits(),
+        )
+
+    # end gate (carry 10)
 
     # Pair Task 11 fix round 2
     def _lent_waits(self) -> int:

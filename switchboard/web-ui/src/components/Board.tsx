@@ -76,7 +76,13 @@ export function Board({
     const next = at === -1 ? 0 : (at + delta + order.length) % order.length;
     const id = order[next]!.task_id;
     setSelected(id);
-    root.current?.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+    const li = root.current?.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    li?.scrollIntoView?.({ block: "nearest" });
+    // gate: the focus moves with the selection, onto the card's primary
+    // action, so Enter runs it even when a link elsewhere (the tab just
+    // clicked) had the focus: the key dispatch leaves Enter on a focused
+    // link or button to that element.
+    li?.querySelector<HTMLElement>(".card-actions .button-primary")?.focus({ preventScroll: true });
   };
   useHotkeys(
     {

@@ -1016,7 +1016,8 @@
               "open_task",
               "snooze",
               "clear",
-              "stop"
+              "stop",
+              "dismiss"
             ],
             "title": "Action",
             "type": "string"

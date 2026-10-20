@@ -32,6 +32,18 @@ LIMIT = "You've hit your usage limit."
 H = timedelta(hours=1)
 
 
+def _out_notices(w: M4RWorld) -> list[str]:
+    """The provider-out notices, oldest first. Since Pair Task 3 waiting for
+    capacity is Unread: a row on the web with its own attention item, never
+    a Telegram message."""
+    rows = w.rows(
+        "SELECT m.text FROM attention_items a JOIN messages m ON m.id = a.message_id"
+        " WHERE a.event_kind = 'capacity.waiting' AND a.decision = 'unread'"
+        " ORDER BY a.rowid"
+    )
+    return [r["text"] for r in rows]
+
+
 def _start(w: M4RWorld, title: str) -> dict:
     r = w.api(
         "POST", "/api/tasks", json={"title": title, "repo": "app", "start": True}
@@ -232,6 +244,9 @@ def test_provider_out_notice_once(tmp_path, monkeypatch):
             return ids
 
         def notices() -> list[str]:
+            return _out_notices(w)
+
+        def telegram() -> list[str]:
             return [m["text"] for m in w.telegram.sent[base:]]
 
         def out_key() -> str | None:
@@ -265,6 +280,8 @@ def test_provider_out_notice_once(tmp_path, monkeypatch):
         assert len(second) == 2 and "Write the docs (resumes ~" in second[1]
         w.tick(minutes=10)
         assert notices() == second
+        pushed = [t for t in telegram() if "all at their limit" in t]
+        assert pushed == [], "an Unread notice reached Telegram"
         w.record(
             "4 one provider-out notice per episode",
             first=first,
@@ -303,6 +320,7 @@ def test_busy_account_is_not_a_provider_out(tmp_path, monkeypatch):
         w.tick(minutes=5)
         assert w.call(w.core.get_task, r.json()["id"]).status == "queued"
         assert [m["text"] for m in w.telegram.sent[base:]] == []
+        assert _out_notices(w) == []
         assert w.call(w.core.get_kv, "capacity.out.claude") is None
         w.record(
             "5 a busy account is not a provider-out",

@@ -433,7 +433,8 @@
         "question_limit": {
           "kind": "session",
           "until": "2026-10-05T09:01:00+00:00"
-        }
+        },
+        "waits_until": null
       },
       {
         "cooldown": [
@@ -442,10 +443,8 @@
         ],
         "limit": "a year-2100 epoch",
         "now": "2026-10-05T08:11:00+00:00",
-        "question_limit": {
-          "kind": "session",
-          "until": "2026-10-05T09:11:00+00:00"
-        }
+        "question_limit": null,
+        "waits_until": "2026-10-05T09:11:00+00:00"
       },
       {
         "cooldown": [
@@ -454,10 +453,8 @@
         ],
         "limit": "7am, already past today",
         "now": "2026-10-05T08:11:00+00:00",
-        "question_limit": {
-          "kind": "session",
-          "until": "2026-10-05T13:11:00+00:00"
-        }
+        "question_limit": null,
+        "waits_until": "2026-10-05T13:11:00+00:00"
       },
       {
         "cooldown": [
@@ -466,10 +463,8 @@
         ],
         "limit": "weekly",
         "now": "2026-10-05T08:11:00+00:00",
-        "question_limit": {
-          "kind": "weekly",
-          "until": "2026-10-09T09:00:00+00:00"
-        }
+        "question_limit": null,
+        "waits_until": "2026-10-09T09:00:00+00:00"
       },
       {
         "cooldown": [
@@ -478,10 +473,8 @@
         ],
         "limit": "a 5-hour limit after the weekly one",
         "now": "2026-10-05T08:11:00+00:00",
-        "question_limit": {
-          "kind": "weekly",
-          "until": "2026-10-09T09:00:00+00:00"
-        }
+        "question_limit": null,
+        "waits_until": "2026-10-09T09:00:00+00:00"
       }
     ],
     "step": "6e cooldowns: weekly vs 5-hour, bad times, extend only"

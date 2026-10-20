@@ -643,3 +643,125 @@ def test_a_stopped_wait_lends_no_slot(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "stopped_wait")
     finally:
         w.stop()
+
+
+# --- gate (carry 10): Scout and the backlog use the shared slot rule ---------
+# Ways it can fail: Scout or the spare-quota backlog counts a run waiting for
+# a reset as holding its slot (they never start while a wait lends one), or
+# they ignore the cap altogether (they start while every slot is live).
+
+
+def _wait_and_fill(w: M4RWorld) -> dict:
+    """max_concurrent_runs 1: a Claude run on claude-a waits for a reset 2 h
+    away (its slot lent) and a Codex run takes that slot. claude-b's short
+    cooldown makes the run wait instead of moving, then ends with no tick
+    (a tick would move the wait onto it)."""
+    cool_down(w, "claude-b", timedelta(minutes=30))
+    r = manual_run(w, "Waits for its reset")
+    assert r["account"] == "claude-a"
+    fail(w, r["id"], "rate_limit", limit_text(w, 2 * H))
+    assert row(w, r["id"]) == {
+        "status": "running",
+        "account": "claude-a",
+        "live": False,
+    }
+    assert w.call(w.manager._lent_waits) == 1
+    cx = w.api(
+        "POST",
+        "/api/tasks",
+        json={"title": "Codex work", "repo": "app", "runtime": "codex", "start": True},
+    )
+    assert cx.status_code == 201, cx.text
+    codex = w.wait(
+        lambda: (
+            (rs := w.api("GET", f"/api/tasks/{cx.json()['id']}").json()["runs"])
+            and rs[0]
+        ),
+        "the Codex run",
+    )
+    assert codex["status"] == "running"
+    w.clock.advance(timedelta(minutes=31))  # claude-b is free again
+    return codex
+
+
+def _claude_tasks(w: M4RWorld, before: set[str]) -> list[dict]:
+    return [
+        r
+        for r in w.rows(
+            "SELECT t.id, r.account FROM tasks t JOIN runs r ON r.task_id = t.id"
+        )
+        if r["id"] not in before
+    ]
+
+
+def test_scout_takes_a_slot_a_wait_lends(tmp_path, monkeypatch):
+    from switchboard.improve import scout
+    from tests.e2e.p5a_harness import ImproveWorld
+    from tests.e2e.test_p1_backlog import weekly
+
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.edit_settings(max_concurrent_runs=1)
+    w.start()
+    try:
+        codex = _wait_and_fill(w)
+        weekly(w, "claude-b", 10, 12 * H)
+        before = {t["id"] for t in w.rows("SELECT id FROM tasks")}
+
+        def go() -> str | None:
+            return w.call(
+                scout.run_scout, w.core, w.engine, w.config.settings, now=w.clock()
+            )
+
+        assert go() is None, "Scout started with every slot live"
+        assert _claude_tasks(w, before) == []
+        w.call(w.manager.stop, codex["id"])
+        task_id = go()
+        assert task_id, "Scout did not take the slot the wait lends"
+        started = _claude_tasks(w, before)
+        assert [r["account"] for r in started] == ["claude-b"]
+        w.record(
+            "gate a wait lends its slot to Scout; a live slot does not",
+            full=None,
+            lent=[r["account"] for r in started],
+        )
+        write_world_artifact(w, ARTIFACT, "scout_lent_slot")
+    finally:
+        w.stop()
+
+
+def test_backlog_takes_a_slot_a_wait_lends(tmp_path, monkeypatch):
+    from switchboard.jobs import spare_quota
+    from tests.e2e.test_p1_backlog import add, weekly
+
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.edit_settings(max_concurrent_runs=1)
+    w.start()
+    try:
+        codex = _wait_and_fill(w)
+        add(w, "Write the missing docstrings")
+        weekly(w, "claude-b", 60, 23 * H)
+        before = {t["id"] for t in w.rows("SELECT id FROM tasks")}
+
+        def go() -> None:
+            w.call(
+                spare_quota.run, w.core, w.clock(), manager=w.manager, config=w.config
+            )
+
+        go()
+        assert _claude_tasks(w, before) == [], (
+            "the backlog started with every slot live"
+        )
+        w.call(w.manager.stop, codex["id"])
+        go()
+        started = _claude_tasks(w, before)
+        assert [r["account"] for r in started] == ["claude-b"], (
+            "the backlog did not take the slot the wait lends"
+        )
+        w.record(
+            "gate a wait lends its slot to the backlog; a live slot does not",
+            full=[],
+            lent=[r["account"] for r in started],
+        )
+        write_world_artifact(w, ARTIFACT, "backlog_lent_slot")
+    finally:
+        w.stop()

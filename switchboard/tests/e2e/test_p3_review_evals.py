@@ -609,3 +609,21 @@ def test_judge_spend_counts_toward_max_usd(tmp_path, monkeypatch):
         costs=[r["cost_usd"] for r in rows],
     )
     w.write_artifact("p3_review_max_usd")
+
+
+# gate: a clean review is never contaminated by the length of its own path.
+# Ways it could fail: the run.tool summary (bounded to 200 characters) cuts
+# the reviewer's own workspace path short, the cut no longer matches the own
+# state dir's mask, and the live state dir above it is reported as read; so
+# the review is not counted on a machine with a long TMPDIR (as under
+# pytest-xdist). A deep world path stands in for that TMPDIR here.
+def test_a_long_own_path_is_not_contamination(tmp_path, monkeypatch):
+    deep = tmp_path / "a-long-temporary-directory-name" / "another-long-level"
+    deep.mkdir(parents=True)
+    w = _world(deep, monkeypatch, calibration=calibration_text(disagree=9))
+    reviewer, judge = Reviewer(w), TagJudge()
+    code, _, err = _run(w, monkeypatch, reviewer, judge, "--tasks", _task_id(11))
+    assert code == 0, err
+    _, [row], _, _ = _only_run(w)
+    assert row["contamination"] == [] and not row["contaminated"]
+    assert row["counted"]
