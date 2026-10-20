@@ -108,7 +108,8 @@ test("an unknown settings page says Not found. inside the layout", async () => {
 
 const CARDS: Record<string, string[]> = {
   general: ["Account", "Appearance", "Notifications"],
-  integrations: ["GitHub", "Linear", "GitHub issues", "Telegram", "MCP servers", "Accounts"], // Pair Task 24
+  // Pair Task 24; Connectors Task 8: Subscription connectors
+  integrations: ["GitHub", "Linear", "GitHub issues", "Telegram", "MCP servers", "Subscription connectors", "Accounts"],
   repositories: ["Configured repositories", "Permission presets", "Permission grants"],
   agents: ["Personas"],
   accounts: ["Accounts"],

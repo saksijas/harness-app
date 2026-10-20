@@ -55,6 +55,7 @@ export const keys = {
   feed: ["feed"] as const,
   feedUnread: ["feed", "unread"] as const,
   // end Pair Task 21
+  connectorApprovals: ["connector-approvals"] as const, // Connectors Task 8
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -1057,3 +1058,32 @@ export const useAckThread = () => {
   });
 };
 // end Pair Task 21
+
+// Connectors Task 8: the orchestrator's connector writes waiting for Allow /
+// Deny. Polled while the page is open: the orchestrator waits for the answer.
+export const useConnectorApprovals = () =>
+  useQuery({
+    queryKey: keys.connectorApprovals,
+    queryFn: () => unwrap(api.GET("/api/connector-approvals")),
+    refetchInterval: 3_000,
+  });
+
+export function useConnectorAnswer() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; allow: boolean }) =>
+      args.allow
+        ? unwrap(
+            api.POST("/api/connector-approvals/{approval_id}/allow", {
+              params: { path: { approval_id: args.id } },
+            }),
+          )
+        : unwrap(
+            api.POST("/api/connector-approvals/{approval_id}/deny", {
+              params: { path: { approval_id: args.id } },
+            }),
+          ),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.connectorApprovals }),
+  });
+}
+// end Connectors Task 8
