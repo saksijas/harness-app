@@ -1417,37 +1417,37 @@ Configuration (`config.example/`):
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
-**Changing settings from chat.** The orchestrator can **propose** a `switchboard.yaml`
-change (`propose_config_change`); only your **Apply** writes it. Core applies the change
-in memory and validates the whole result with the daemon's own loader first, so an
-unknown key, an invalid value, an empty change, a no-op, a change that would drop a
-comment, and any key of `accounts.yaml` or `repos.yaml` are refused with the reason the
-orchestrator sees. Some keys are never changed by a proposal at all (Core's deny set,
-`config_proposals.DENIED`; you edit them by hand): executables and CLI paths
+**Changing settings from chat.** Ask the orchestrator to change a setting in your own
+message and it calls `change_config` with dotted keys (`connectors.claude`) and a
+one-line reason; Core changes `switchboard.yaml` at once, with no tap. Only a wake caused
+by your own message can do this: in any other wake (a run going idle, a question, a
+worker's text) the tool is refused. Core applies the change in memory and validates the
+whole result with the daemon's own loader. It refuses, with the reason the orchestrator
+sees: an unknown key, an invalid value, an empty change, a no-op, a value or reason with
+an invisible or control character, a change that would add, drop or repeat a comment, any
+key of `accounts.yaml` or `repos.yaml`, and the keys it never changes from chat (Core's
+deny set, `config_changes.DENIED`; you edit them by hand): executables and CLI paths
 (`claude_cli`, `worker_cli`, `codex_cli`, `codex_worker_cli`, `gh_cli`,
-`delivery.check_worker_cli`), credential and config dirs (`gh_config_dir`,
-`linear_config_dir`, `telegram_token_file`, `home_read_allow`), worker isolation
-(`worker_user`, `codex_worker_user`, `worker_group`, `home_confinement`), `hooks`, `plugin_dir`,
-the state, worktree and repo roots (`db_path`, `worktree_root`, `repos_root`,
-`repos_file`, `eval_dir`, `delivery.validation_log_dir`, `delivery.graph_saves`,
-`egress.staging_dir`, `dashboard_dir`), and the web login and binding (`tailscale_login`,
-`bind_host`, `bind_port`, `bind_socket`, `web_base_url`, `auth`, `push`,
-`telegram_chat_id`, `github_issues.operator_login`). A proposal reaches you once, through
-the attention gate: the reason, "This changes a security setting" for keys such as
-`yolo`, `sandbox`, `egress`, `connectors.hosts`, `budget`, the caps,
-`max_concurrent_runs` and the account keys, and the whole unified diff, with
-**Apply** and **Dismiss** (Chat and Home on the dashboard, and Telegram). A long diff is
-folded until you open it: Apply appears only then. A diff too long for one Telegram
-message gets Dismiss and a dashboard link there, never Apply. Apply re-reads the file and
-refuses with "the file changed since this was proposed" if its SHA-256 differs from the
-one at proposal time. Otherwise it validates again, copies the old file to
-`switchboard.yaml.bak-<UTC stamp>-proposal-<id>` and writes the new one atomically, with
-comments and key order kept (ruamel.yaml). The `config_proposal.applied` event names the
-keys, who applied it, through what and the backup. Dismiss writes nothing; a second
-Apply, or an Apply after Dismiss, is refused. The daemon reads `switchboard.yaml` only at
-startup (only the repo list is re-read while it runs), so the answer is "Saved. Takes
-effect on the next daemon restart." API: `GET /api/config-proposals`,
-`POST /api/config-proposals/{id}/apply|dismiss` (migration 24, `config_proposals`).
+`delivery.check_worker_cli`, `mockups.browser`), credential and config dirs
+(`gh_config_dir`, `linear_config_dir`, `telegram_token_file`, `home_read_allow`), worker
+isolation (`worker_user`, `codex_worker_user`, `worker_group`, `home_confinement`),
+`hooks`, `plugin_dir`, the state, worktree and repo roots (`db_path`, `worktree_root`,
+`repos_root`, `repos_file`, `eval_dir`, `delivery.validation_log_dir`,
+`delivery.graph_saves`, `egress.staging_dir`, `dashboard_dir`), and the web login and
+binding (`tailscale_login`, `bind_host`, `bind_port`, `bind_socket`, `web_base_url`,
+`auth`, `push`, `telegram_chat_id`, `github_issues.operator_login`). A whole block over a
+denied key (`delivery`, `mockups`) is refused too. Then Core re-reads the file and refuses
+if it changed meanwhile (checked again just before the replace), copies the old file to
+`switchboard.yaml.bak-<UTC stamp>-change-<id>`, and writes the new one atomically with
+comments and key order kept (ruamel.yaml). A `config.changed` event records the keys, the
+leaves that changed, the flagged ones, your message that asked, the backup and both
+SHA-256s (migration 24, `config_changes`). You get one quiet notice in the chat (an Unread
+badge, no Telegram push): "This changes a security setting" first when a changed leaf is
+`yolo`, under `sandbox`, `egress` or `connectors`, a GitHub or Linear intake trust switch,
+`budget`, a cap, `max_concurrent_runs` or an account key (decided from the leaves that
+change, so a whole block flags as its children would), then the reason, the whole diff,
+the backup path and "It takes effect on the next daemon restart": the daemon reads
+`switchboard.yaml` only at startup.
 
 ## Command line
 
@@ -1674,10 +1674,10 @@ Planner runs on app without asking?") with **Grant**, **Grant for 1 hour** and *
 Only your tap creates the grant. A new grant also answers the permission questions it
 covers that are already waiting.
 
-**Settings changes work the same way.** Ask the orchestrator to change a setting
-("add Linear and Notion to your connectors") and it calls `propose_config_change` with
-dotted keys (`connectors.claude`) and a one-line reason. It writes nothing; see
-"Changing settings from chat" under Configuration.
+**Settings are different: they change when you ask.** Ask the orchestrator to change a
+setting ("add Linear and Notion to your connectors") and it calls `change_config`; Core
+validates and writes it at once and posts a quiet notice with the diff. Some keys are
+never changed this way; see "Changing settings from chat" under Configuration.
 
 Each call a grant answers is a `permission.auto_allowed` event on the run's timeline,
 with the grant id, the tool and a short summary. `switchboard doctor` prints a
