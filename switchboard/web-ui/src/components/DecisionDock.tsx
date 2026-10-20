@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ChevronDownIcon } from "./icons"; // Pair Task 26
 
 /** The decision dock (P2e Task 6): the oldest open decision, pinned above the
  * composer (Chat) or the steer box (RunDetail), with a "1 of N" counter.
@@ -41,7 +42,8 @@ export function DecisionDock({ total, children, gone, focusKey, position = 1, on
     if (total > 0) setLanded(false);
   }, [total]);
   const mark = (event: { target: EventTarget }) => {
-    if (event.target instanceof HTMLElement && event.target.closest("button")) answeredHere.current = true;
+    // (opening or closing a compact row answers nothing)
+    if (event.target instanceof HTMLElement && event.target.closest("button:not(.compact-toggle)")) answeredHere.current = true;
   };
   if (total === 0) {
     // Everything is answered: a quiet, screen-reader-only landing place for focus,
@@ -77,10 +79,14 @@ export function DecisionDock({ total, children, gone, focusKey, position = 1, on
       {onStep && total > 1 && (
         <span className="dock-steps">
           <button type="button" className="ghost" aria-label="Previous decision" onClick={() => onStep(-1)}>
-            ‹
+            <span className="dock-chevron prev" aria-hidden="true">
+              <ChevronDownIcon size={16} />
+            </span>
           </button>
           <button type="button" className="ghost" aria-label="Next decision" onClick={() => onStep(1)}>
-            ›
+            <span className="dock-chevron next" aria-hidden="true">
+              <ChevronDownIcon size={16} />
+            </span>
           </button>
         </span>
       )}
@@ -100,7 +106,7 @@ export function DecisionDock({ total, children, gone, focusKey, position = 1, on
 export function DockedNote() {
   return (
     <p className="muted small dock-note" role="note">
-      Waiting for you in the box below.
+      Needs you · in the box below
     </p>
   );
 }

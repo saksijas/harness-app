@@ -587,7 +587,7 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
       {(docked || everDocked.current) && (
         <DecisionDock total={dock.total} position={dock.position} onStep={stepDock} focusKey={docked?.key ?? null}>
           {/* keyed: each decision gets its own answer state */}
-          {docked && <div key={docked.key}>{docked.render((update) => setExpanded(update))}</div>}
+          {docked && <div key={docked.key}>{docked.render((update) => setExpanded(update), true)}</div>}
         </DecisionDock>
       )}
       {/* end P2e Task 6 */}
@@ -675,7 +675,7 @@ interface Item {
   /** How many questions this item asks of the operator (0 for a notice). */
   waiting: number;
   notice?: boolean;
-  render: (expand: Expand) => ReactNode;
+  render: (expand: Expand, docked?: boolean) => ReactNode; // Pair Task 26: docked
 }
 
 /** Cards, groups, notices and the other operator questions as thread
@@ -736,6 +736,7 @@ function groupItem(g: ApprovalGroupData, cards: ApprovalCardData[]): Item {
     waiting: g.question_ids.length,
     render: (expand) => (
       <ApprovalGroup
+        compact // Pair Task 26
         group={g}
         cards={cards}
         expanded={false}
@@ -752,7 +753,7 @@ function cardItem(c: ApprovalCardData): Item {
     at: c.created_at,
     pending: pending ? { at: c.created_at, ids: [c.question_id] } : null,
     waiting: pending ? 1 : 0,
-    render: () => <ApprovalCard card={c} />,
+    render: (_expand, docked) => <ApprovalCard card={c} compact keys={docked} />, // Pair Task 26: one row; the dock shows the a/d hint
   };
 }
 

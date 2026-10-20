@@ -34,8 +34,9 @@ export interface CompactRow {
   /** The task title (bold); the first line of the question follows it. */
   headline: string;
   preview: string;
-  /** The one button-styled link or button at the right. */
-  action: { label: string; ariaLabel?: string; href?: string; onChoose?: () => void };
+  /** The one button-styled link or button at the right (none while expanded, for
+   * a button the expanded card repeats). */
+  action?: { label: string; ariaLabel?: string; href?: string; onChoose?: () => void; shortcut?: string };
   expanded: boolean;
   onToggle: () => void;
 }
@@ -81,11 +82,13 @@ function clockOf(at: string): string {
 // Pair Task 26
 const KIND_ICONS = { plan: FileIcon, ask: HelpCircleIcon, grant: ShieldIcon, failure: AlertIcon };
 
-function CompactHead({ row, avatar, resolvedLine }: { row: CompactRow; avatar: DecisionCardProps["avatar"]; resolvedLine?: string }) {
+type Avatar = DecisionCardProps["avatar"];
+
+/** The row's left part: avatar, status ring, the kind icon, title and preview. */
+function CompactLead({ row, avatar, line }: { row: CompactRow; avatar: Avatar; line: string }) {
   const role = roleName(avatar.role ?? "");
   const Kind = KIND_ICONS[row.icon];
-  const toggle = useRef<HTMLButtonElement>(null);
-  const lead = (
+  return (
     <>
       <span className="action-avatar" aria-hidden="true" data-initial={role.charAt(0)} />
       <StatusRing status={avatar.status} showLabel={false} />
@@ -94,11 +97,24 @@ function CompactHead({ row, avatar, resolvedLine }: { row: CompactRow; avatar: D
       </span>
       <span className="compact-text">
         <strong className="compact-title">{row.headline}</strong>
-        {(resolvedLine ?? row.preview) && <span className="compact-preview muted"> · {resolvedLine ?? row.preview}</span>}
+        {line && <span className="compact-preview muted"> · {line}</span>}
       </span>
     </>
   );
-  if (resolvedLine !== undefined) return <div className="compact-row resolved">{lead}</div>;
+}
+
+/** An answered row: one line, nothing to press. */
+export function CompactResolved({ row, avatar, line }: { row: CompactRow; avatar: Avatar; line: string }) {
+  return (
+    <div className="compact-row resolved">
+      <CompactLead row={row} avatar={avatar} line={line} />
+    </div>
+  );
+}
+
+/** An open row: the toggle button (aria-expanded) and, beside it, the action. */
+export function CompactHead({ row, avatar }: { row: CompactRow; avatar: Avatar }) {
+  const toggle = useRef<HTMLButtonElement>(null);
   const { action } = row;
   return (
     // a click on the row's empty space toggles too; the button and link do their own thing
@@ -109,17 +125,22 @@ function CompactHead({ row, avatar, resolvedLine }: { row: CompactRow; avatar: D
       }}
     >
       <button ref={toggle} type="button" className="compact-toggle" aria-expanded={row.expanded} onClick={row.onToggle}>
-        {lead}
+        <CompactLead row={row} avatar={avatar} line={row.preview} />
       </button>
-      {action.href ? (
+      {action?.href ? (
         <Link className="compact-action button-primary" to={action.href} aria-label={action.ariaLabel}>
           {action.label}
         </Link>
-      ) : (
+      ) : action ? (
         <button type="button" className="compact-action primary" aria-label={action.ariaLabel} onClick={action.onChoose}>
           {action.label}
+          {action.shortcut && (
+            <kbd className="keycap" aria-hidden="true">
+              {action.shortcut}
+            </kbd>
+          )}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -140,13 +161,16 @@ export function DecisionCard({ kind, avatar, title, body, choices, more, resolve
       tabIndex={compact ? -1 : undefined} // Pair Task 26: a focus target for "Answer"
     >
       {/* Pair Task 26 */}
-      {compact && (
-        <CompactHead
-          row={compact}
-          avatar={avatar}
-          resolvedLine={resolved ? `${resolved.text}${when ? ` · ${when}` : ""}${resolved.via ? ` · on ${resolved.via}` : ""}` : undefined}
-        />
-      )}
+      {compact &&
+        (resolved ? (
+          <CompactResolved
+            row={compact}
+            avatar={avatar}
+            line={`${resolved.text}${when ? ` · ${when}` : ""}${resolved.via ? ` · on ${resolved.via}` : ""}`}
+          />
+        ) : (
+          <CompactHead row={compact} avatar={avatar} />
+        ))}
       {/* end Pair Task 26 */}
       {!compact && <header className="action-head">
         {/* The initial is CSS content, so it is no part of the card's text. */}

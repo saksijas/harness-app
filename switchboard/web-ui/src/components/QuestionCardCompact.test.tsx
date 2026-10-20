@@ -12,8 +12,9 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { Chat } from "../pages/Chat";
-import { delivery, message, question, task } from "../test/fixtures";
+import { approvalCard, delivery, message, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
+import { ApprovalCard, ApprovalGroup } from "./ApprovalCard";
 import { ChatQuestionCard, QuestionCard } from "./QuestionCard";
 
 const WF = { run_id: null, workflow_id: "wf_1", task_id: "t_1", task_title: "Add health" };
@@ -192,4 +193,74 @@ test("the dock shows only the compact row, steps with the arrows, and an answer 
   expect(screen.getByRole("region", { name: "Needs your answer" }).querySelector('[data-question-id="q_b"]')).not.toBeNull();
   expect(document.querySelectorAll('[data-question-id="q_a"]').length).toBeLessThanOrEqual(1);
   expect(screen.getByRole("region", { name: "Needs your answer" }).querySelector('[data-question-id="q_a"]')).toBeNull();
+});
+
+// Run-permission grants (fix round 1): the same row, Allow at the right.
+test("a grant is one row with Allow; the row opens to the full card", async () => {
+  const calls = mockApi({ "POST /api/questions/q_1/answer": () => json({}) });
+  renderPage(<ApprovalCard card={approvalCard()} compact />);
+  expect(screen.queryByRole("heading")).toBeNull();
+  expect(screen.getByRole("img", { name: "Permission" })).toHaveAttribute("title", "Permission");
+  expect(screen.getByText("Queue 409")).toBeInTheDocument();
+  expect(screen.getByText(/Planner wants to/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Deny" })).toBeNull();
+  expect(screen.queryByText(/cat docs\/ledger/)).toBeNull();
+  const row = screen.getByRole("button", { name: /Queue 409/ });
+  expect(row).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(row);
+  expect(row).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Always allow reading code/ })).toBeInTheDocument();
+  expect(screen.getByText(/cat docs\/ledger/)).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(1); // no second Allow beside the open card
+  await userEvent.click(row);
+  await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]!.body).toEqual({ answer: { allow: true, message: "" } });
+});
+
+test("a grant in the dock shows the a hint; an answered grant is one line", () => {
+  mockApi({});
+  const { unmount } = renderPage(<ApprovalCard card={approvalCard()} compact keys />);
+  expect(screen.getByRole("button", { name: "Allow" }).querySelector("kbd")).toHaveTextContent("A");
+  unmount();
+  renderPage(
+    <ApprovalCard
+      card={approvalCard({ status: "answered", outcome: "allowed", outcome_line: "Allowed by you · 14:05", answered_at: "2026-10-07T14:05:00+00:00" })}
+      compact
+    />,
+  );
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(screen.getByText(/You allowed this/)).toBeInTheDocument();
+});
+
+test("a group is one row with Review, which opens Allow all and the rest", async () => {
+  mockApi({});
+  const cards = [approvalCard({ question_id: "q_1" }), approvalCard({ question_id: "q_2", task_title: "Other" })];
+  const group = {
+    key: "k",
+    title: "2 Planner requests to read code",
+    question_ids: ["q_1", "q_2"],
+    kind: "read",
+    kind_label: "reads code",
+    role_label: "Planner",
+    repo: "app",
+    offer: cards[0]!.offer,
+    created_at: cards[1]!.created_at,
+  };
+  renderPage(<ApprovalGroup group={group} cards={cards} compact />);
+  expect(screen.getByRole("img", { name: "Permission" })).toBeInTheDocument();
+  expect(screen.getByText(/2 permission requests/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Allow all/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Review" }));
+  expect(screen.getByRole("button", { name: "Allow all 2" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Review each" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Queue 409|2 Planner requests/ })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("without `compact` a grant and a group are the full cards", () => {
+  mockApi({});
+  renderPage(<ApprovalCard card={approvalCard()} />);
+  expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+  expect(document.querySelector(".compact-row")).toBeNull();
 });

@@ -436,6 +436,8 @@ test("the strip counts the questions that need you and takes you to the newest",
   expect(card.closest(".decision-dock")).not.toBeNull();
   // The approval card keeps its 48 px buttons class context and its keys.
   expect(within(card).getByRole("button", { name: "Allow" })).toBeInTheDocument();
+  // Pair Task 26: one row; the full card (Deny too) opens on a click
+  await userEvent.click(within(card).getByRole("button", { name: /Queue 409/ }));
   expect(within(card).getByRole("button", { name: "Deny" })).toBeInTheDocument();
 });
 

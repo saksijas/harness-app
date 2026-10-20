@@ -4,12 +4,13 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 // Pair Task 26: Chat's question cards are one row each, and the thread is
 // denser. The world is tests/e2e/look_server.py /_test/chat_world (eight plain
 // messages, then the board's two plan approvals plus three more, one with a
-// very long title) on top of /_test/board_world.
+// very long title, then one run permission request) on top of /_test/board_world.
 //
 // Ways it can fail, written first:
 // 1. no compact row, or the kind heading ("Plan approval") still on screen;
 // 2. Review points anywhere but /tasks/<id>/plan;
 // 3. a row that will not expand or collapse, or loses the plan link inside;
+//    the same for a run's permission request (Allow on the row, Deny inside);
 // 4. the long title makes a phone scroll sideways;
 // 5. a tap target under 44px;
 // 6. the dock shows a full card (not one row), or its arrows leave it stale;
@@ -71,6 +72,21 @@ test("Chat: compact question rows, one Review link, expand and collapse, a dense
     await toggle.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(row.getByRole("link", { name: /Open the plan/ })).toHaveCount(0);
+
+    // 3b. a run's permission request is one row too: Allow at the right, the
+    // rest (Deny, the command) only once the row is open
+    const grant = page.locator(".approval-wrap", { hasText: "Push the branch for chat" });
+    await expect(grant.locator(".compact-row")).toBeVisible();
+    await expect(grant.getByRole("img", { name: "Permission" })).toBeVisible();
+    await expect(grant.getByRole("button", { name: "Allow" })).toBeVisible();
+    await expect(grant.getByRole("button", { name: "Deny" })).toHaveCount(0);
+    const gtoggle = grant.locator(".compact-toggle");
+    await gtoggle.click();
+    await expect(gtoggle).toHaveAttribute("aria-expanded", "true");
+    await expect(grant.getByRole("button", { name: "Deny" })).toBeVisible();
+    await expect(grant.getByText("git push")).toBeVisible();
+    await gtoggle.click();
+    await expect(grant.getByRole("button", { name: "Deny" })).toHaveCount(0);
 
     // 4. the long title never scrolls the page, the thread or a row sideways
     const long = page.locator(".compact-row", { hasText: chat.long!.title.slice(0, 20) });

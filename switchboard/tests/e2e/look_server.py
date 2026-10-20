@@ -589,6 +589,26 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
             gate = g.step(wf, "plan_gate", "running")
             _plan_gate_question(core, wf, gate, out, f"q_chat_{key}")
         made[key] = {"task": task, "title": title, "question": f"q_chat_{key}"}
+    # a run's permission request (an approval card in the thread), asked last
+    grant = core.create_task("Push the branch for chat", "app").id
+    now = core.now()
+    with core.tx():
+        core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (grant,))
+        core.conn.execute(
+            "INSERT INTO runs (id, task_id, runtime, role, account, status,"
+            " last_activity_at, created_at)"
+            " VALUES ('r_chat_grant', ?, 'claude', 'planner', 'claude-a', 'running',"
+            " ?, ?)",
+            (grant, now, now),
+        )
+    question = core.raise_question(
+        "r_chat_grant", "permission", {"tool": "Bash", "input": {"command": "git push"}}
+    )
+    made["grant"] = {
+        "task": grant,
+        "title": "Push the branch for chat",
+        "question": question.id,
+    }
     return made
 
 

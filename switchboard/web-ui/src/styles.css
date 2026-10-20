@@ -3311,3 +3311,10 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
 .chat .messages li.day { margin: 6px 0 2px; }
 .chat .messages li.approval-item { margin: 3px 0; }
 /* end Pair Task 26 */
+
+/* Pair Task 26 fix round 1 */
+.dock-chevron { display: inline-flex; }
+.dock-chevron.prev { transform: rotate(90deg); }
+.dock-chevron.next { transform: rotate(-90deg); }
+.compact-action .keycap { margin-left: var(--s2); }
+/* end Pair Task 26 fix round 1 */

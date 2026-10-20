@@ -8,7 +8,7 @@ import { headingPath, wantsTo } from "../lib/path";
 import { ShieldIcon } from "./icons";
 import { PathChip } from "./PathChip";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
-import { DecisionCard, type DecisionCardProps } from "./DecisionCard"; // repolish Task 19
+import { CompactHead, DecisionCard, type CompactRow, type DecisionCardProps } from "./DecisionCard"; // repolish Task 19; Pair Task 26
 
 /** chat approvals: a permission question as an approval card, from Core's
  * data only (core/approvals.py). The kind label, the command lines and the
@@ -123,7 +123,10 @@ export function approvalResolvedText(card: ApprovalCardData): string {
   return line || (card.outcome === "denied" ? "Denied" : "Answered");
 }
 
-export function ApprovalCard({ card }: { card: ApprovalCardData }) {
+// Pair Task 26: `compact` is one row (Allow at the right; the row expands to the
+// full card); `keys` shows the dock's a/d hint on the row's Allow.
+export function ApprovalCard({ card, compact = false, keys = false }: { card: ApprovalCardData; compact?: boolean; keys?: boolean }) {
+  const [open, setOpen] = useState(false);
   const answer = useAnswer(card.question_id);
   const always = useAlwaysAllow(card.question_id);
   const pending = card.status === "pending";
@@ -144,9 +147,22 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
     choices.push({ label: card.offer.label, onChoose: () => (busy ? undefined : always.mutate()) });
   }
   const error = answer.error ?? always.error;
+  const row: CompactRow | undefined = compact
+    ? {
+        kind: "Permission",
+        icon: "grant",
+        headline: card.task_title,
+        preview: title,
+        expanded: open,
+        onToggle: () => setOpen((o) => !o),
+        // the expanded card has its own Allow: no second one beside it
+        action: open ? undefined : { label: "Allow", onChoose: () => send(true), shortcut: keys ? "A" : undefined },
+      }
+    : undefined;
   return (
     <div className="approval-wrap" data-question-id={card.question_id}>
       <DecisionCard
+        compact={row}
         kind="grant"
         avatar={avatar}
         title={title}
@@ -191,14 +207,17 @@ export function ApprovalGroup({
   cards,
   expanded: controlled,
   onExpand,
+  compact = false,
 }: {
   group: ApprovalGroupData;
   cards: ApprovalCardData[];
   expanded?: boolean;
   onExpand?: () => void;
+  compact?: boolean; // Pair Task 26: one row; Review opens the full group
 }) {
   const many = useAnswerMany();
   const [own, setOwn] = useState(false);
+  const [open, setOpen] = useState(false); // Pair Task 26: the compact row is open
   const expanded = controlled ?? own;
   const members = group.question_ids
     .map((id) => cards.find((c) => c.question_id === id))
@@ -207,7 +226,7 @@ export function ApprovalGroup({
     return (
       <>
         {members.map((c) => (
-          <ApprovalCard key={c.question_id} card={c} />
+          <ApprovalCard key={c.question_id} card={c} compact={compact} />
         ))}
       </>
     );
@@ -215,19 +234,8 @@ export function ApprovalGroup({
   const n = group.question_ids.length;
   const busy = many.isPending || many.isSuccess;
   const first = group.question_ids[0];
-  return (
-    <article className="card question approval group" aria-label="Approval requests">
-      {members.map((c) => (c.note ? <Note key={c.question_id} text={c.note} /> : null))}
-      <header className="approval-head">
-        <Shield />
-        <div className="grow">
-          <h3 className="approval-title">{group.title}</h3>
-          <p className="approval-sub">
-            {group.repo} · {clock(group.created_at)}
-          </p>
-        </div>
-        <KindPill kind={group.kind} label={group.kind_label} />
-      </header>
+  const detail = (
+    <>
       <ul className="small">
         {members.map((c) => (
           <li key={c.question_id}>
@@ -256,6 +264,46 @@ export function ApprovalGroup({
           {answerErrorMessage(many.error)}
         </p>
       )}
+    </>
+  );
+  // Pair Task 26: the one row; Review (or the row) opens the full group below it
+  if (compact) {
+    const row: CompactRow = {
+      kind: "Permission",
+      icon: "grant",
+      headline: group.title,
+      preview: `${n} permission requests`,
+      expanded: open,
+      onToggle: () => setOpen((o) => !o),
+      action: open ? undefined : { label: "Review", onChoose: () => setOpen(true) },
+    };
+    return (
+      <article className="action-card action-grant compact" aria-label="Approval requests">
+        <CompactHead row={row} avatar={{ role: null, status: "needs_you" }} />
+        {open && (
+          <div className="action-body">
+            {members.map((c) => (c.note ? <Note key={c.question_id} text={c.note} /> : null))}
+            {detail}
+          </div>
+        )}
+      </article>
+    );
+  }
+  // end Pair Task 26
+  return (
+    <article className="card question approval group" aria-label="Approval requests">
+      {members.map((c) => (c.note ? <Note key={c.question_id} text={c.note} /> : null))}
+      <header className="approval-head">
+        <Shield />
+        <div className="grow">
+          <h3 className="approval-title">{group.title}</h3>
+          <p className="approval-sub">
+            {group.repo} · {clock(group.created_at)}
+          </p>
+        </div>
+        <KindPill kind={group.kind} label={group.kind_label} />
+      </header>
+      {detail}
     </article>
   );
 }
