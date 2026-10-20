@@ -50,6 +50,14 @@ TOOL_NAMES = (
     "sync_repo",
     "github_read",
     # end Orchestrator repo tools
+    # Orchestrator control: pause and resume, amend (a note or a re-plan
+    # whose plan goes to the user's gate), a task's notes, Core's timings.
+    "pause_delivery",
+    "resume_delivery",
+    "amend_delivery",
+    "read_task_notes",
+    "progress",
+    # end Orchestrator control
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -78,6 +86,14 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "sync_repo",
         "watch_pr",
         # end Orchestrator repo tools
+        # Orchestrator control: they hold, move or re-plan a delivery, or
+        # (read_task_notes) return worker-written text, so only when the
+        # operator asks.
+        "pause_delivery",
+        "resume_delivery",
+        "amend_delivery",
+        "read_task_notes",
+        # end Orchestrator control
     }
 )
 # The rest, with the reason each is safe from any wake.
@@ -89,7 +105,9 @@ UNGATED_TOOLS: dict[str, str] = {
     "close_task": "outside a user-message wake closes only a manual task with "
     "no live run and no worktree on disk, so it stops nothing and deletes no "
     "work (checked in close_task); never one with a pending question, and a "
-    "delivery or stack review only in a user-message wake",
+    "delivery or stack review only in a user-message wake; dismiss_question "
+    "(cancel with a pending question, which is cancelled, never answered) "
+    "only in a user-message wake",
     # end M4S Task 21
     "reply_to_user": "talks to the user only, who is the human in the loop",
     # M4S final fix C: bound to the one question of its session.
@@ -108,6 +126,9 @@ UNGATED_TOOLS: dict[str, str] = {
     "starts, steers or stops no run, and its fenced result goes to the "
     "operator's session",
     # end Orchestrator repo tools
+    # Orchestrator control
+    "progress": "read-only: Core's own timestamps and counts; no worker text",
+    # end Orchestrator control
 }
 # end M4S Task 2
 
@@ -128,6 +149,7 @@ NON_USER_SESSION_TOOLS = (
     "close_task",
     "reply_to_user",
     "create_delivery",
+    "progress",  # Orchestrator control: real numbers in a run_idle wake
 )
 
 

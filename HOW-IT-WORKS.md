@@ -559,6 +559,22 @@ So text from one agent can never steer the orchestrator into acting on another r
 
 **Repos and GitHub from the chat.** The orchestrator has no shell and no GitHub access of its own, so Core does that work through three closed tools. `sync_repo` fetches a registered repo's default branch from GitHub over Switchboard's own git path and fast-forwards the clone. It never merges, resets or forces, and refuses a diverged branch, a dirty clone or an unknown repo. `github_read` reads one PR or issue of a registered repo (`owner/repo#N`, `alias#N` or a github.com link) through the allowlisted, read-only `gh` reads, with all GitHub text fenced and capped. `watch_pr` hands a PR to the PR watcher. `sync_repo` and `watch_pr` act only on your own message. A push or code change is never a command: the chat creates a task or a delivery, and Core publishes it.
 
+**What the orchestrator controls.** On your own message, the orchestrator can run your deliveries, not only watch them:
+- **Steer.** `send_to_run` reaches the running Planner or Builder of a delivery, and each steer is recorded in the delivery's history (`workflow.steered`). `interrupt_run` on such a run also pauses the delivery, so a half-done turn is never read as the step's output. A review step is never steered.
+- **Pause and resume.** `pause_delivery` stops anything new from starting and interrupts the running agent, which keeps its session. The pause never times out, survives a restart, and shows as the delivery's "waiting on". `resume_delivery` tells the interrupted agent to carry on with its full context. A paused agent keeps its run slot.
+- **Cancel with a question waiting.** `close_task` (status cancelled) and `stop_run` take `dismiss_question: true`. The question is cancelled together with the work and recorded as `question.dismissed`. It is never answered.
+- **Continue an existing branch or PR.** `create_delivery` takes `target: {pr: alias#N}` or `{branch: name}`. It must be an open PR from a branch of the same repo (never a fork), or a pushed branch that is not the default branch. The plan and the build start at that branch's head, and the trusted base is its merge-base with the base branch. Pushes are fast-forward only, and Switchboard updates that PR instead of opening another.
+- **Read any task's plan and notes.** `read_task_notes` reads them, cancelled tasks included (see §10). Names come from Core's own list, and the text comes back fenced as data.
+- **Real numbers.** `progress` gives per-step seconds, the open step's elapsed time, typical times from the repo's earlier deliveries, and an ETA. It is read-only, so it also runs in background wakes.
+- **Amend after approval.** `amend_delivery` adds your change to the brief every later step reads (`then: continue`), or plans again with it (`then: replan`, at most 3 per delivery).
+
+The walls stay where they were:
+- Permission, approval, decision and failure questions are still yours.
+- So is every plan approval: a re-plan goes back to your plan gate, and the orchestrator cannot answer a gate.
+- Every new action works only in a wake caused by your message and is refused in background wakes.
+- Publication cannot be paused, re-planned or interrupted.
+- Nothing is ever force-pushed or pushed to the default branch.
+
 ---
 
 ## 5a. Helpers
@@ -920,6 +936,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
 | Chat attachments | `<worktree_root>/_attachments/<id>/<name>`, one row each in the database (size, sha256, kind); dirs 0750, files 0640, so agents can read them and never change them. Uploads never sent are removed after 24 hours |
 | Design mockups | `<state dir>/mockups/<sha256>` (0700, the daemon's only), copied from `.switchboard/mockups/` when a question is raised or a plan accepted; one row per file and slot in the database. Telegram's renders are cached beside them as `<sha256>.png`. Kept for now (a retention sweep is a follow-up) |
+| Task notes | before a worktree is removed (a close, a cancel, the sweep), its `.switchboard/*.md` and `.switchboard/out/<step>/*` are copied to `<state>/notes/<task>/<UTC stamp>/`. Symlinks and hard-linked files are skipped. Each file is capped at 1 MiB and each copy at 50 files and 5 MiB; files are 0600 and are never deleted. `read_task_notes` reads them |
 | Configuration | `switchboard.yaml` (daemon), `accounts.yaml`, `repos.yaml` (repos, hooks, `egress.hosts`) |
 | Secrets | each tool's own token files, owned by the daemon user and never passed to workers |
 

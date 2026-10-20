@@ -82,6 +82,10 @@ _GITHUB_URL = re.compile(
 )
 
 
+# Orchestrator control: the PR number a targeted delivery adopts.
+TARGET_PR_KV = "workflow.target_pr."
+
+
 class AdmissionRefused(Exception):
     """A delivery cannot be admitted (or started); both parts are shown to
     the operator."""
@@ -884,6 +888,7 @@ async def admit_delivery(
     checkout_sha: str | None = None,
     base_ref: str | None = None,
     # end P2 Task 6
+    target_pr: int | None = None,  # Orchestrator control: the PR it adopts
 ) -> Admitted:
     """Check, then write the task, its draft workflow and its brief in one
     transaction; with `start`, start it. Raises AdmissionRefused before any
@@ -947,6 +952,14 @@ async def admit_delivery(
             )
             records.set_checkout_sha_tx(core, task_id, checkout_sha)
         # end P2 Task 6
+        # Orchestrator control: a delivery targeting an existing PR adopts
+        # it at publication (workflow/targets.py, publication._pr).
+        if target_pr is not None:
+            core.conn.execute(
+                "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
+                (TARGET_PR_KV + wf_id, json.dumps({"number": target_pr}), core.now()),
+            )
+        # end Orchestrator control
         core.conn.execute(
             "INSERT INTO task_sources (task_id, source, external_ref, brief_json,"
             " created_at) VALUES (?, ?, ?, ?, ?)",

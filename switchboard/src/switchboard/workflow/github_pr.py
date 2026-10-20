@@ -21,6 +21,7 @@ with `-` is never read as a flag. A PR's url must be
 https://github.com/<slug>/pull/<number> and its state OPEN, CLOSED or MERGED.
 """
 
+import dataclasses  # Orchestrator control
 import json
 import os
 import re
@@ -41,6 +42,7 @@ URL_RE = "^https://github\\.com/{slug}/pull/([0-9]+)$"
 LOGIN_RE = re.compile(r"^[A-Za-z0-9-]{1,39}(\[bot\])?$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 FIELDS = "number,url,state,isDraft,headRefOid,author,headRepositoryOwner"
+TARGET_FIELDS = "headRefName,baseRefName,isCrossRepository"  # Orchestrator control
 STATES = ("OPEN", "CLOSED", "MERGED")
 LIST_LIMIT = 100
 
@@ -64,6 +66,12 @@ class PrInfo:
     # M4 Wave 3 review A (M3): the login owning the PR's head repository
     # (None when gh gives none, e.g. a deleted fork).
     head_owner: str | None = None
+    # Orchestrator control: read only by `view_pr(..., target=True)` (a
+    # delivery targeting the PR); None otherwise.
+    head_ref: str | None = None
+    base_ref: str | None = None
+    cross_repo: bool | None = None
+    # end Orchestrator control
 
 
 def _what(args: Sequence[str]) -> str:
@@ -214,7 +222,29 @@ async def create_pr(
 
 
 async def view_pr(
-    auth: GitHubAuth, *, url: str, slug: str, runner: Runner = run_cmd
+    auth: GitHubAuth,
+    *,
+    url: str,
+    slug: str,
+    runner: Runner = run_cmd,
+    target: bool = False,  # Orchestrator control
 ) -> PrInfo:
-    args = ["pr", "view", url, f"--repo={slug}", f"--json={FIELDS}"]
-    return _pr(await gh_json_strict(auth, args, runner=runner), slug)
+    # Orchestrator control: `target` also reads the branches and whether the
+    # head is in another repository (a fork), strictly.
+    fields = f"{FIELDS},{TARGET_FIELDS}" if target else FIELDS
+    args = ["pr", "view", url, f"--repo={slug}", f"--json={fields}"]
+    item = await gh_json_strict(auth, args, runner=runner)
+    pr = _pr(item, slug)
+    if not target:
+        return pr
+    head, base, cross = (
+        item.get("headRefName"),
+        item.get("baseRefName"),
+        item.get("isCrossRepository"),
+    )
+    if not (isinstance(head, str) and head and isinstance(base, str) and base):
+        raise GhUncertain("gh returned a pull request without its branches")
+    if not isinstance(cross, bool):
+        raise GhUncertain("gh returned a pull request without isCrossRepository")
+    return dataclasses.replace(pr, head_ref=head, base_ref=base, cross_repo=cross)
+    # end Orchestrator control

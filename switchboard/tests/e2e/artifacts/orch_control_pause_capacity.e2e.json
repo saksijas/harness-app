@@ -1,0 +1,17 @@
+[
+  {
+    "plan": "waiting_capacity",
+    "step": "1 paused while waiting for capacity: the pump leaves it"
+  },
+  {
+    "step": "2 resumed: the plan starts",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "running"
+      ]
+    ]
+  }
+]

@@ -1,0 +1,71 @@
+[
+  {
+    "error": "send_to_run on r1 runs only during a wake caused by a user message (this wake: question); leave it as it is and tell the user, who can start it from chat or the dashboard",
+    "step": "1 non-user wakes: refused"
+  },
+  {
+    "event": {
+      "by": "orchestrator",
+      "kind": "workflow.steered",
+      "message_id": "m1",
+      "mode": "queue",
+      "run_id": "r1",
+      "step_id": "st1",
+      "text": "Also add a docstring."
+    },
+    "result": {
+      "run_id": "r1",
+      "status": "running",
+      "step_id": "st1",
+      "workflow_id": "wf1"
+    },
+    "step": "2 steered (queue)"
+  },
+  {
+    "error": "run r1 is waiting and its permission question q1 is waiting for the user; only the user can answer it",
+    "step": "3 a pending permission question: refused"
+  },
+  {
+    "result": {
+      "run_id": "r1",
+      "status": "running",
+      "step_id": "st1",
+      "workflow_id": "wf1"
+    },
+    "statuses": [
+      "running",
+      "waiting",
+      "running"
+    ],
+    "step": "4 interrupt mode: redirected"
+  },
+  {
+    "interrupt": {
+      "interrupted": true,
+      "note": "delivery paused; send_to_run to steer, resume_delivery to continue",
+      "paused": true,
+      "run_id": "r1",
+      "step_id": "st1",
+      "workflow_id": "wf1"
+    },
+    "output_retries": 0,
+    "resumed": {
+      "resumed": true,
+      "task_id": "t1",
+      "told_run_id": null,
+      "workflow_id": "wf1"
+    },
+    "steer": {
+      "run_id": "r1",
+      "status": "running",
+      "step_id": "st1",
+      "workflow_id": "wf1"
+    },
+    "step": "5 interrupt_run paused it; steered while paused; resumed"
+  },
+  {
+    "closed": "run r1 is the build step st1 of a delivery: the step is no longer open; follow the delivery in the status snapshot",
+    "review": "run r2 is the review step st2 of a delivery: review steps are never steered or interrupted (reviewer independence)",
+    "step": "6 refused: a review run, a closed step"
+  }
+]

@@ -353,6 +353,11 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
                 "cycle_cap": wf.cycle_cap,
             }
         )
+        # Orchestrator control: only on a paused row (every other snapshot
+        # keeps its exact shape).
+        if core.get_kv(f"workflow.paused.{wf.id}") is not None:
+            rows[-1]["paused"] = True
+        # end Orchestrator control
     routine = [
         q
         for q in pending

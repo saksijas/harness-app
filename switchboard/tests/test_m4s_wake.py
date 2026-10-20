@@ -208,6 +208,19 @@ def test_every_orchestrator_tool_is_classified() -> None:
     for name in user:
         source = inspect.getsource(getattr(OrchestratorTools, name))
         assert "_needs_user_message" in source or "_user_wake()" in source, name
+    # Orchestrator control: the four that change a delivery or read worker
+    # text are user-wake tools; progress (Core's own numbers) is not.
+    control = {"pause_delivery", "resume_delivery", "amend_delivery"}
+    assert control | {"read_task_notes"} <= user
+    assert "progress" in ungated and "progress" not in user
+    assert policy.TOOL_NAMES[-5:] == (
+        "pause_delivery",
+        "resume_delivery",
+        "amend_delivery",
+        "read_task_notes",
+        "progress",
+    )
+    # end Orchestrator control
 
 
 # M4S Task 21: queueing and closing from a non-user wake ---------------------

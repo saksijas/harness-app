@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from switchboard.core import port_lease, worktrees
+from switchboard.core import plan_keep, port_lease, worktrees
 from switchboard.core.service import Core
 
 log = logging.getLogger(__name__)
@@ -79,6 +79,12 @@ async def sweep_task(core: Core, lifecycle: Any, task_id: str) -> bool:
             ):
                 await lifecycle.before_remove(task, path)
                 ran = True
+            # Orchestrator control: the plan and notes are kept before the
+            # removal, as close_task does (never raises).
+            plan_keep.keep_plan_for_task(
+                core, lifecycle.config.settings.db_path.parent, task.id, path
+            )
+            # end Orchestrator control
             await asyncio.to_thread(worktrees.release_worktree, repo, path)
         with core.tx():
             port_lease.free_ports_tx(core.conn, task.id)

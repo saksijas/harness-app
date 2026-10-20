@@ -1,0 +1,114 @@
+[
+  {
+    "snapshot": {
+      "candidates": [
+        [
+          1,
+          "published",
+          "sha1"
+        ]
+      ],
+      "cycles": [
+        0,
+        5
+      ],
+      "ops": [
+        [
+          "push",
+          "succeeded",
+          1
+        ],
+        [
+          "pr",
+          "succeeded",
+          1
+        ]
+      ],
+      "prs": [
+        [
+          1,
+          false,
+          "sha1",
+          "sb-bot"
+        ]
+      ],
+      "receipts": [
+        [
+          "unit",
+          "passed",
+          0,
+          "..                                                                       [100%]\n2 passed <duration>"
+        ]
+      ],
+      "steps": [
+        [
+          1,
+          "plan",
+          "initial",
+          "succeeded"
+        ],
+        [
+          2,
+          "plan_gate",
+          "initial",
+          "succeeded"
+        ],
+        [
+          3,
+          "build",
+          "initial",
+          "succeeded"
+        ],
+        [
+          4,
+          "freeze",
+          "initial",
+          "succeeded"
+        ],
+        [
+          5,
+          "validate",
+          "initial",
+          "succeeded"
+        ],
+        [
+          6,
+          "review",
+          "initial",
+          "succeeded"
+        ],
+        [
+          7,
+          "publish",
+          "initial",
+          "succeeded"
+        ]
+      ],
+      "telegram": [
+        [
+          "\ud83e\udded Queue 409 \u00b7 delivery",
+          "https://box.ts.net/app/tasks/t1/plan"
+        ],
+        [
+          "PR opened: Queue 409. 1 check(s) passed, review: approved (0). https://github.com/octo/app/pull/1",
+          "https://github.com/octo/app/pull/1"
+        ]
+      ],
+      "validations": [
+        [
+          1,
+          "passed",
+          "dig1"
+        ]
+      ],
+      "verdicts": [
+        [
+          "approved",
+          "accepted"
+        ]
+      ],
+      "workflow": "delivered"
+    },
+    "step": "1 paused and resumed under LangGraph"
+  }
+]
