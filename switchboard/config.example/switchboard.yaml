@@ -161,6 +161,32 @@ sandbox:
 #     claude: [api.anthropic.com, console.anthropic.com, claude.ai]
 #     codex: [chatgpt.com, auth.openai.com, api.openai.com]
 
+# --- Subscription connectors ----------------------------------------------------
+# The connectors linked to your Claude account (claude.ai, Settings,
+# Connectors) or your ChatGPT account (apps): Linear, Notion, ... Off until
+# you list one. Then the orchestrator's own session (your messages; never a
+# non-user wake) loads `claude`, and the planner and builder runs of a repo
+# with `connectors: true` (repos.yaml) load their runtime's list. Reads (a
+# tool whose bare name matches `read_tools`) run unasked; every other tool of
+# a listed connector waits for your Allow or Deny, every time and in yolo
+# repos too (no grant, no "Always allow"). Subscription connectors need a
+# claude.ai / ChatGPT login: an account with model_key_env has none (doctor
+# WARNs). Server mode: after a change, `switchboard egress render` and
+# egress-setup (the sb-mcp namespace). deploy/README.md, "Connectors".
+# connectors:
+#   claude: [Linear, Notion]     # the display names claude.ai shows
+#   codex: [linear, notion]      # the ChatGPT app ids
+#   # fnmatch on the bare tool name; anything else is a write that asks.
+#   # A pattern that matches every tool (*, ?*) is a config error.
+#   read_tools: ["get_*", "list_*", "search*", "fetch*", "query*"]
+#   # How long the orchestrator waits for your answer to a write (30..480).
+#   approval_timeout_seconds: 300
+#   # What the connectors reach (server mode: sb-mcp and the opted-in repos'
+#   # builder namespaces). A runtime left out keeps its default.
+#   hosts:
+#     claude: [mcp-proxy.anthropic.com]
+#     codex: [chatgpt.com]
+
 # --- Deliveries (M4) ----------------------------------------------------------
 # chat -> plan -> plan gate -> build -> validate -> review -> PR. Every key
 # below has a working default: uncomment `delivery:` and the keys you change.

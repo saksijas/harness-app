@@ -17,6 +17,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - [5a. Helpers](#5a-helpers)
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
+   - [Connectors](#connectors)
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
 9. [Accounts, personas and runtimes](#9-accounts-personas-and-runtimes)
@@ -619,6 +620,7 @@ Agents read untrusted text: issues, PR descriptions, the repo itself. A prompt i
 | **Builder** | yes | the worktree only (no credentials in its environment) | the model API plus the repo's own `egress.hosts` |
 | **Validation** | yes (candidate code) | none | **none** (offline) |
 | **Orchestrator** | only fenced, in fresh sessions | your tasks | Telegram replies to you only |
+| **With connectors** (opt-in) | plus what a listed connector returns (unfenced) | plus your connected workspaces (read) | a connector write, **only on your Allow** |
 | **Core** | reads everything as data | holds the tokens | pushes and posts **only after scans and gates** |
 
 How each leg is enforced (M4S):
@@ -626,7 +628,7 @@ How each leg is enforced (M4S):
   - On a server, each role runs in its own network namespace (`sb-ro` for read-only roles, `sb-b-<alias>` for a repo's builders). The only exit is an allowlisting CONNECT proxy with exact host names, so nothing is reachable unless listed.
   - An nft firewall backstops it, and a root launcher hides the host's `/run` sockets so DNS can't be used as a side channel.
   - Validation never has a network.
-- **Tools:** fixed tool profiles with no web tools. The Codex connectors, plugins, browser, computer use and memories are turned off.
+- **Tools:** fixed tool profiles with no web tools. The Codex connectors, plugins, browser, computer use and memories are turned off (connectors only until you list one: see [Connectors](#connectors)).
 - **MCP servers** are pinned by hash on the default branch. A server that isn't pinned fails the run.
 - **Repo instructions** (`CLAUDE.md`, `AGENTS.md`, skills) are read as data from a trusted commit, never from the agent's own checkout.
 - **Credentials:** GitHub and Linear tokens never reach a worker. Model credentials are scrubbed from worker environments.
@@ -640,6 +642,16 @@ How each leg is enforced (M4S):
 - **Yolo mode (on by default):** `yolo` in `switchboard.yaml` (default `true`) is inherited by every repo unless its `repos.yaml` entry sets `yolo: false`. A yolo repo's Claude runs are never asked: every Bash command and every edit inside the worktree runs unasked, and what used to ask (edits or reads outside the worktree, a changed skill, an excluded command, an escape flag, any command while the sandbox is off) is denied with a reason to the agent. Codex build runs have approvals off (`approvalPolicy: "never"`) inside their sandbox. The sandbox, egress allowlist, credential scrub, the scan of everything that leaves and every operator gate still hold, web tools stay off, and `AskUserQuestion` still reaches you. Pair's push and gh guards and its pre-push secrets scan apply only to Pair runs, which cannot start in this build. Core does every push itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default), and adding `github.com` to that list removes that wall, though a worker still gets no GitHub token and no SSH agent to push with. Pair runs ignore yolo; the orchestrator is never in yolo. Narrower **permission grants** follow the same rules: repo × roles × request kinds, with an optional expiry, decided by Core before a question is raised and audited per call. The orchestrator can only propose one; your tap creates it. Doctor WARNs for each yolo repo (naming where its yolo comes from) and grant.
 
 Known, accepted risks (domain fronting, CI running builder code before you merge, and the rest) are listed with their mitigations in the [deploy README](switchboard/deploy/README.md) and the M4S spec.
+
+### Connectors
+
+The connectors you linked to your Claude account (claude.ai) or your ChatGPT account (apps), such as Linear or Notion, can reach Switchboard. Nothing loads until `switchboard.yaml` lists them (`connectors: {claude: [...], codex: [...]}`), and then only those:
+
+- **Who gets them:** the orchestrator's own session, the one your message starts (never a non-user wake or a routine question's session), and the planner and builder runs of a repo with `connectors: true` in `repos.yaml`, on Claude or Codex. Never a reviewer, stack reviewer, validation, helper, Scout or Pair run.
+- **Reads run, writes ask.** A tool whose bare name matches `connectors.read_tools` (`get_*`, `list_*`, `search*`, `fetch*`, `query*` by default) runs unasked. Every other tool of a listed connector waits for your **Allow** or **Deny**, every time and in yolo repos too; no permission grant covers it and there is no "Always allow". The orchestrator's write is a card in the chat and on Telegram that expires after `approval_timeout_seconds` (and at a restart); its record keeps the call's input as a sha256 only (migration 22, `connector_approvals`). A worker's write is a permission question of kind `connector_write`. A tool of a connector you did not list is denied.
+- **How they load.** The Claude CLI drops claude.ai connectors under strict MCP, so a connector session runs without it and Switchboard checks what loaded right after the CLI starts: an unlisted claude.ai connector is switched off, and any other MCP server closes the session before its first turn. Codex threads turn `features.apps` on from Switchboard's own flags only, with every app off but the listed ones and each asking before every call; an app call that is not allowed fails the run.
+- **Egress:** on a server, connector sessions run in `sb-mcp` (the model hosts plus `connectors.hosts`), and an opted-in repo's builder namespace gains the same hosts; `sb-ro` never changes.
+- **Rule of Two:** a connector adds untrusted input (`connector_untrusted`) and sensitive access (`connector_read`); its writes are gated by you (`connector_write_approval`), and the evaluator calls a write through the real permission path to prove it. Without that gate the role FAILs. Accepted risk: the orchestrator reads unfenced connector text in the session that can start and steer runs (writes still ask, and only your own message starts or steers a run), and an opted-in planner or builder could copy what it read into a commit. Doctor WARNs per opted-in repo. The [deploy README](switchboard/deploy/README.md#connectors-subscription-connectors) has the setup and the connectors live checklist.
 
 ---
 
@@ -895,7 +907,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, the event log | the Core SQLite database (one writer; additive migrations, now version 21) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, the event log | the Core SQLite database (one writer; additive migrations, now version 22) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
