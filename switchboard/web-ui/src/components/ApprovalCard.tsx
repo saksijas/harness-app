@@ -263,6 +263,13 @@ export function ApprovalGroup({
         {members.map((c) => (
           <li key={c.question_id}>
             <span className="muted">{c.task_title}</span>
+            {/* final review I3: an edit or a write names its file, in full,
+                before its diff: Allow all never approves an unnamed file */}
+            {c.lines.length > 0 && headingTarget(c.heading) && (
+              <p className="small approval-target" data-testid="group-target">
+                {headingTarget(c.heading)}
+              </p>
+            )}
             {/* every line of the exact command, never just the first */}
             <pre className="input">{c.lines.length ? c.lines.join("\n") : c.heading}</pre>
           </li>

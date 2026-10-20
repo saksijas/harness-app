@@ -192,3 +192,86 @@ test("a group: Always allow uses the first member; Review each expands", async (
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]!.path).toBe("/api/approvals/q_1/always");
 });
+
+// final review I3: an open group of file edits names each file before its
+// diff, so "Allow all N" (and the dock's `a` on the open group) never
+// approves a write to a file the operator was not shown.
+// Ways it can fail: the member shows only its diff (`lines`) and drops the
+// heading; the path is cut so a `.github/workflows/` parent is hidden; a bare
+// file name ("app.py", no "/") or a Write is missed; the name comes after
+// the diff, or only in the compact row's collapsed state.
+function editGroup(): { group: ApprovalGroupData; cards: ApprovalCardData[] } {
+  const wf = "/wt/app-t1/.github/workflows/release.yml";
+  const cards = [
+    approvalCard({
+      question_id: "q_1",
+      run_id: "r_1",
+      kind: "edit",
+      kind_label: "edits files",
+      tool: "Edit",
+      heading: `Agent wants to edit ${wf}`,
+      lines: ["- on: push", "+ on: [push, pull_request]"],
+      offer: null,
+    }),
+    approvalCard({
+      question_id: "q_2",
+      run_id: "r_2",
+      task_title: "Other",
+      kind: "edit",
+      kind_label: "edits files",
+      tool: "Write",
+      heading: "Agent wants to write app.py",
+      lines: ["+ print('hi')"],
+      offer: null,
+    }),
+  ];
+  return {
+    cards,
+    group: {
+      key: "edit-group",
+      title: "2 Planner requests to edit files",
+      question_ids: ["q_1", "q_2"],
+      kind: "edit",
+      kind_label: "edits files",
+      role_label: "Planner",
+      repo: "app",
+      offer: null,
+      created_at: cards[1]!.created_at,
+    },
+  };
+}
+
+function namedBeforeDiff(item: HTMLElement, file: string, diff: string) {
+  const target = item.querySelector("[data-testid='group-target']");
+  expect(target).not.toBeNull();
+  expect(target).toHaveTextContent(file);
+  expect(target!.textContent).toBe(file); // the whole path, never cut
+  const pre = item.querySelector("pre")!;
+  expect(pre).toHaveTextContent(diff);
+  expect(target!.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+for (const compact of [false, true]) {
+  test(`a group of edits names each file before Allow all (${compact ? "compact, open" : "full"})`, async () => {
+    const calls = mockApi({
+      "POST /api/approvals/answer": () => json({ answered: ["q_1", "q_2"], skipped: [] }),
+    });
+    const g = editGroup();
+    renderPage(<ApprovalGroup group={g.group} cards={g.cards} compact={compact} />);
+    if (compact) await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    namedBeforeDiff(items[0]!, "/wt/app-t1/.github/workflows/release.yml", "+ on: [push, pull_request]");
+    namedBeforeDiff(items[1]!, "app.py", "+ print('hi')");
+    await userEvent.click(screen.getByRole("button", { name: "Allow all 2" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ body: { question_ids: ["q_1", "q_2"], allow: true } });
+  });
+}
+
+test("a group of commands shows no file line (the command is its whole target)", () => {
+  mockApi({});
+  const g = group();
+  renderPage(<ApprovalGroup group={g.group} cards={g.cards} />);
+  expect(screen.queryAllByTestId("group-target")).toHaveLength(0);
+});

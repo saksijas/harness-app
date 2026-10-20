@@ -991,6 +991,13 @@ mark {
   margin: 0 0 10px;
 }
 
+/* final review I3: a group member's file, in full (never cut) */
+.approval-target {
+  margin: 4px 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
 .approval .input {
   margin: 0 0 10px;
 }
