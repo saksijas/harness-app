@@ -592,9 +592,15 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
         made[key] = {"task": task, "title": title, "question": f"q_chat_{key}"}
     # two runs' permission requests (approval cards in the thread), asked last:
     # a short command and one far too long for any row
-    for key, title, command in (
-        ("grant", "Push the branch for chat", "git push"),
-        ("longgrant", "Run the long script for chat", LONG_COMMAND),
+    edit = {
+        "file_path": "/work/app/src/app.py",
+        "old_string": "x = 1",
+        "new_string": "x = 2",
+    }
+    for key, title, tool, given in (
+        ("grant", "Push the branch for chat", "Bash", {"command": "git push"}),
+        ("longgrant", "Run the long script", "Bash", {"command": LONG_COMMAND}),
+        ("editgrant", "Edit the app for chat", "Edit", edit),
     ):
         task = core.create_task(title, "app").id
         now = core.now()
@@ -610,7 +616,7 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
                 (run, task, now, now),
             )
         question = core.raise_question(
-            run, "permission", {"tool": "Bash", "input": {"command": command}}
+            run, "permission", {"tool": tool, "input": given}
         )
         made[key] = {"task": task, "title": title, "question": question.id}
     return made

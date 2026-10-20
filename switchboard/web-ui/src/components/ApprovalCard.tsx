@@ -153,7 +153,9 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
   // fully visible: the row offers Review (which opens the card) instead of
   // Allow, and the dock's a/d only open it.
   const shown = path ?? (card.lines.length ? card.lines.join("; ") : card.heading);
-  const hidden = cut;
+  // An edit or a write carries lines (the diff or the new text) that the row
+  // cannot show: Review only, like a group.
+  const hidden = cut || (path !== null && card.lines.length > 0);
   const safe = open || !hidden;
   const row: CompactRow | undefined = compact
     ? {

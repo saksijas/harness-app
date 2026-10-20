@@ -81,7 +81,7 @@ test("Chat: compact question rows, one Review link, expand and collapse, a dense
         (e) => [e, ...e.querySelectorAll(".compact-sub")].some((x) => x.scrollWidth > x.clientWidth),
       );
     const short = page.locator(".approval-wrap", { hasText: "Push the branch for chat" });
-    const longRow = page.locator(".approval-wrap", { hasText: "Run the long script for chat" });
+    const longRow = page.locator(".approval-wrap", { hasText: "Run the long script" });
     for (const g of [short, longRow]) {
       await expect(g.locator(".compact-row")).toBeVisible();
       await expect(g.getByRole("img", { name: "Permission" })).toBeVisible();
@@ -96,6 +96,15 @@ test("Chat: compact question rows, one Review link, expand and collapse, a dense
     await expect(short.getByRole("button", { name: shortCut ? "Review" : "Allow" })).toBeVisible();
     await expect(short.getByRole("button", { name: shortCut ? "Allow" : "Review" })).toHaveCount(0);
     if (who === "desktop") expect(shortCut, "git push fits a desktop row").toBe(false);
+    // an edit carries its diff, which the row cannot show: Review only, however short
+    const edit = page.locator(".approval-wrap", { hasText: "Edit the app for chat" });
+    await expect(edit.locator("code.compact-code")).toContainText("/src/app.py");
+    await expect(edit.getByRole("button", { name: "Review" })).toBeVisible();
+    await expect(edit.getByRole("button", { name: "Allow" })).toHaveCount(0);
+    await edit.locator(".compact-toggle").click();
+    await expect(edit.locator("pre.input")).toContainText("x = 2");
+    await expect(edit.getByRole("button", { name: "Allow" })).toBeVisible();
+    await edit.locator(".compact-toggle").click();
     // open the long one: the whole command, Deny, and the full card's Allow
     const gtoggle = longRow.locator(".compact-toggle");
     await gtoggle.click();

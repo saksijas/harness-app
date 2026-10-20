@@ -364,3 +364,64 @@ test("in the dock, a on a collapsed group sends nothing; opened, it allows all",
   await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
   expect(calls.find((c) => c.method === "POST")!.body).toEqual({ question_ids: ["q_1", "q_2"], allow: true });
 });
+
+// Fix round 3: an edit or write carries lines the row cannot show.
+const editCard = () =>
+  approvalCard({
+    kind: "edit",
+    tool: "Edit",
+    heading: "Agent wants to edit /work/app/src/a.py",
+    lines: ["- x = 1", "+ x = 2"],
+  });
+
+test("a path grant with lines (an edit) is Review only, however short", async () => {
+  mockApi({});
+  renderPage(<ApprovalCard card={editCard()} compact />);
+  expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Review" }));
+  expect(screen.getByText(/\+ x = 2/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
+});
+
+test("a path with no lines (a read) keeps Allow", () => {
+  mockApi({});
+  renderPage(<ApprovalCard card={approvalCard({ tool: "Read", heading: "Agent wants to read /work/app/a.py", lines: [] })} compact />);
+  expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
+});
+
+test("in the dock, a on an edit opens it and sends nothing; once open, a allows", async () => {
+  const calls = mockApi({
+    "GET /api/conversation": () => json(chatPage),
+    "GET /api/approvals": () => json({ cards: [editCard()], groups: [], notices: [] }),
+    "POST /api/questions/q_1/answer": () => json({}),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(within(dock).getByRole("button", { name: /Queue 409/ })).toHaveAttribute("aria-expanded", "true"));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+});
+
+test("in the dock, d on a collapsed group sends nothing", async () => {
+  const cards = [approvalCard({ question_id: "q_1" }), approvalCard({ question_id: "q_2", task_title: "Other" })];
+  const calls = mockApi({
+    "GET /api/conversation": () => json(chatPage),
+    "GET /api/approvals": () =>
+      json({
+        cards,
+        groups: [
+          { key: "k", title: "2 Planner requests to read code", question_ids: ["q_1", "q_2"], kind: "read", kind_label: "reads code", role_label: "Planner", repo: "app", offer: null, created_at: cards[1]!.created_at },
+        ],
+        notices: [],
+      }),
+    "POST /api/approvals/answer": () => json({}),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.keyboard("d");
+  await within(dock).findByRole("button", { name: "Allow all 2" }); // the key opened it
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+});
