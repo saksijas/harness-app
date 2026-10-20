@@ -11,7 +11,7 @@ All notable changes to Switchboard are recorded here. The format follows
 - **Attachments in the dashboard chat.** Attach any file with the paperclip, paste an image
   (Cmd/Ctrl+V) or drop files on the composer: up to 10 a message, 20 MB each, refused in the
   browser and by the server. Core stores each file under `worktree_root/_attachments/`
-  (migration 20 records its size, sha256 and a kind read from its bytes) and serves it back
+  (migration 21 records its size, sha256 and a kind read from its bytes) and serves it back
   sandboxed: only real raster images open inline. The orchestrator reads images, PDFs and text
   with its Read tool (allowed for that folder only); a delivery made from the conversation
   carries the files in its brief, and Core copies them, checked by sha256, into the plan, build

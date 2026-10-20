@@ -18,9 +18,9 @@ DEPLOY = ROOT / "deploy" / "README.md"
 ROADMAP = DOCS / "specs" / "2026-10-01-switchboard-roadmap.md"
 LATEST = migrations.LATEST_VERSION
 V1_0_SCHEMA = 10  # what a v1.0.0 build knows (its SchemaTooNew text)
-# attachments (deliberate): what v1.1.0 shipped. Its changelog section and its
-# upgrade note are history; LATEST moved on with migration 20 (attachments).
-V1_1_SCHEMA = 19
+# attachments (deliberate): the schema the v1.1.0 changelog section and upgrade
+# note name. They are history; LATEST moved on with migration 21 (attachments).
+V1_1_SCHEMA = 20
 # Every PR merged to main since v1.0.0 (#29). #52 never reached main.
 V1_1_PRS = [n for n in range(30, 63) if n != 52]
 DASH = "\u2013"  # HOW-IT-WORKS writes the ranges with an en dash
