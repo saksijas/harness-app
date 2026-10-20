@@ -15,10 +15,11 @@
       "workflow": "waiting_operator"
     },
     "needs_you": [
-      "A plan is ready for your approval"
+      "make queueing a locked task a 409 in app"
     ],
     "needs_you_detail": [
-      "Make queueing a locked\u2026"
+      "Plan approval",
+      "Answer 409 when a locked task is queued."
     ],
     "step": "2 plan v1 is handed in and the gate waits under Needs you"
   },
@@ -157,13 +158,12 @@
   },
   {
     "delivery_href_is_task": true,
-    "needs_you": [],
-    "pr_href": "https://github.com/octo/app/pull/1",
-    "pr_line": "Open #1 Checks not read yet 0 open comments Stop Open on GitHub",
-    "ready_to_review": [
-      "Make queueing a locked\u2026"
+    "needs_you": [
+      "make queueing a locked task a 409 in app"
     ],
-    "step": "9 the inbox lists the PR under Ready to review; Review opens it"
+    "pr_href": "https://github.com/octo/app/pull/1",
+    "pr_line": "Open PR https://github.com/octo/app/pull/1",
+    "step": "9 the PR waits under Needs you; Open PR opens it, the title the task"
   },
   {
     "dialogs": [],
