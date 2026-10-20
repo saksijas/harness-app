@@ -103,7 +103,8 @@
           "scratch_dirs",
           "session_id",
           "skills",
-          "tools"
+          "tools",
+          "yolo"
         ],
         "step": "1 the plan run: no worker sees the key",
         "steps": [
