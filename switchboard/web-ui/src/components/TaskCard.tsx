@@ -77,6 +77,12 @@ export function TaskCard({
         );
       if (a.action === "clear")
         return unwrap(api.POST("/api/inbox/items/{key}/clear", { params: { path: { key } } }));
+      // gate: a helper's proposal (item "proposal:<helper id>") is dismissed
+      // by the same call as P2c's decision card and Telegram's button
+      if (a.action === "dismiss" && key.startsWith("proposal:"))
+        return unwrap(
+          api.POST("/api/helpers/{helper_id}/dismiss", { params: { path: { helper_id: key.slice(key.indexOf(":") + 1) } } }),
+        );
       const run = /^\/runs\/([A-Za-z0-9_]+)$/.exec(a.href ?? "")?.[1];
       if (a.action === "stop" && run)
         return unwrap(api.POST("/api/runs/{run_id}/stop", { params: { path: { run_id: run } } }));
@@ -116,6 +122,15 @@ export function TaskCard({
       return;
     }
     if (a.action === "snooze" || a.action === "clear") return act.mutate(a);
+    // gate: P2c Task 7's words; it cannot be undone, so it asks first
+    if (a.action === "dismiss") {
+      void confirm({
+        title: "Dismiss this proposal?",
+        consequence: "The draft task is cancelled and cannot be started afterwards.",
+        confirmLabel: "Dismiss",
+      }).then((ok) => ok && act.mutate(a));
+      return;
+    }
     if (a.action === "open_pr" && a.href && isHttpsUrl(a.href)) {
       window.open(a.href, "_blank", "noopener,noreferrer");
       return;

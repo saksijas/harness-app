@@ -37,11 +37,15 @@ async function seed(request: APIRequestContext): Promise<Record<string, Family>>
 }
 
 /** This project's proposal card on Home (the other project's is on the page too). */
+// gate: on the board (Pair Task 17) a proposal folds into its parent's card,
+// which carries the proposal's Approve (to the draft) and, in its ⋯, Dismiss.
 function proposalCard(page: Page, ids: Family) {
-  return page
-    .getByRole("region", { name: "Needs you" })
-    .locator(`li[data-key="proposal:${ids.proposal}"]`)
-    .getByRole("article", { name: "Task draft" });
+  return page.getByRole("region", { name: "Needs you" }).locator(`li[data-task="${ids.parent}"] > article.task-card`);
+}
+
+async function dismissFromMenu(page: Page, ids: Family) {
+  await proposalCard(page, ids).getByRole("button", { name: /^More actions for/ }).click();
+  await page.getByRole("menuitem", { name: "Dismiss proposal" }).click();
 }
 
 test("the task page lists its helpers; the agents' text stays plain text", async ({ page, request }, info) => {
@@ -107,24 +111,25 @@ test("a pending proposal is a decision on Home; Dismiss cancels the draft", asyn
     await page.goto("/app/");
     const card = proposalCard(page, ids);
     await expect(card).toBeVisible();
-    await expect(card.getByRole("heading", { name: "A separate task is proposed" })).toBeVisible();
-    await expect(card).toContainText("Implement for Queue fix");
+    await expect(card).toHaveAttribute("data-tint", "attention");
     await expect(card).not.toContainText("health");
-    await expect(card.getByRole("button", { name: "Start" })).toHaveClass(/primary/);
-    await expect(card.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    const approve = card.locator(".card-actions .button-primary");
+    await expect(approve).toHaveText("Approve");
+    await expect(approve).toHaveAttribute("href", `/app/tasks/${ids.draft}`);
     await checkPage(page, `home with a proposal ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2c-home-${scheme}-${who}.png`, fullPage: true });
   }
-  // Dismiss asks first; "Keep it" changes nothing.
+  // Dismiss (in the card's ⋯) asks first; "Keep it" changes nothing.
   const card = () => proposalCard(page, ids);
-  await card().getByRole("button", { name: "Dismiss" }).click();
+  await dismissFromMenu(page, ids);
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("Dismiss this proposal?");
   await checkPage(page, "dismiss dialog");
   await dialog.getByRole("button", { name: "Keep it" }).click();
   await expect(card()).toBeVisible();
-  await card().getByRole("button", { name: "Dismiss" }).click();
+  await dismissFromMenu(page, ids);
   await page.getByRole("alertdialog").getByRole("button", { name: "Dismiss" }).click();
+  // the parent no longer waits on the operator: it leaves Needs you
   await expect(card()).toHaveCount(0);
   // the draft is cancelled and the parent's list says so
   await page.goto(`/app/tasks/${ids.parent}`);

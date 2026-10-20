@@ -56,6 +56,7 @@ _SCAN = 50  # run.message rows looked back for a preview
 ActionKind = Literal[
     "approve", "answer", "open", "open_pr", "start",
     "open_task", "snooze", "clear", "stop",
+    "dismiss",  # gate: a helper's proposal (P2c Task 7)
 ]  # fmt: skip
 
 
@@ -405,6 +406,14 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             menu.append(
                 CardActionOut(label="Clear", action="clear", item_key=opened.key)
             )
+    # gate: an implement helper's proposal keeps its Dismiss on the board (P2c
+    # Task 7's decision card had Start and Dismiss; the card's Approve opens
+    # the draft, and Dismiss cancels it, as Telegram's button does)
+    if state == "needs_you" and opened is not None and opened.key.startswith("proposal:"):
+        menu.append(
+            CardActionOut(label="Dismiss proposal", action="dismiss", item_key=opened.key)
+        )
+    # end gate
     if state == "working" and live is not None:
         menu.append(CardActionOut(label="Stop", action="stop", href=f"/runs/{live.id}"))
     # Pair Task 17 (P2e R6): a task waiting for a free account says where to look

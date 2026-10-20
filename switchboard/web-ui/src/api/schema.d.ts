@@ -2243,7 +2243,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "approve" | "answer" | "open" | "open_pr" | "start" | "open_task" | "snooze" | "clear" | "stop";
+            action: "approve" | "answer" | "open" | "open_pr" | "start" | "open_task" | "snooze" | "clear" | "stop" | "dismiss";
             /** Href */
             href?: string | null;
             /** Item Key */
