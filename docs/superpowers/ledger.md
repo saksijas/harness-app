@@ -152,6 +152,15 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | actual | |
 | gap and cause | |
 
+### CLI-style Chat (PR #83; plan `2026-10-20-switchboard-cli-style-chat.md`)
+| | |
+| --- | --- |
+| **estimate** (2026-10-20, before delivery 1's build) | Delivery 1 (tokens and the Chat test world, plan `2026-10-20-cli-chat-delivery-1.md`): **2 tasks**, 1 agent, **~1.5h** wall-clock including the full checks; deliveries 2–5 not estimated yet (nine tasks in the five-delivery plan) |
+| basis | one token test and one fenced token block; one seed with a pytest E2E and a small Look spec; at the M5 rate (~13 min a task) plus the full `pytest`, `e2e:look` and build runs (~45 min) |
+| weight | 9 tasks for the five deliveries (2 of them in delivery 1); the project total was not recounted |
+| actual | |
+| gap and cause | |
+
 ## Rates (update as data comes in)
 
 - **A clean wave** of 3–6 parallel tasks: **~25–50 min** for small tasks (M4L), **~1–1.75h** for M4-sized tasks.

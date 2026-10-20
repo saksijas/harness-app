@@ -47,6 +47,16 @@ with a live run and a worktree (pinned in Running) and one whose agent
 finished its turn with a hostile last message (an unread thread).
 Pair Task 25: `POST /_test/nav_world` -> the same shape, a second pair of
 tasks (so the nav spec's unread count and running pulse are its own).
+CLI Chat Task 2: `POST /_test/cli_chat_world` -> `{marker, turns, tables:
+{small, wide}, crew: {phone|desktop: {running, needs_you, idle}}, decisions:
+{plan, permission, text}, eta: {done: [workflow ids], live: workflow id}}`:
+the CLI-style Chat's world, seeded after chat_world (the route calls it
+first). Web turns from the one starting `CLI chat:` (Markdown, a 3x3 and an
+8-column table, hostile text, one long word, two user lines in a row); per
+browser project a running run, one waiting on a question and a queued task;
+three open decisions (a plan approval with a hostile title, a permission
+request, a free-text question); and Deliver history with fixed step times
+from AT (plan 6, build 18, review 9 minutes; three merged, one building).
 """
 
 import argparse
@@ -55,6 +65,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timedelta  # CLI Chat Task 2
 from pathlib import Path
 from typing import Any  # Pair Task 17, Pair Task 21
 
@@ -636,6 +647,169 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
 # end Pair Task 26
 
 
+# CLI Chat Task 2
+CLI_MARKER = "CLI chat:"
+CLI_LONG_WORD = "Overhaul" + "internationalisationandlocalisation" * 4
+CLI_HOSTILE_TITLE = "CLI decision: plan <img src=x onerror=alert(1)> **export**"
+CLI_SMALL_TABLE = (
+    "**The export is about half done.**\n\n"
+    "| Phase | Tasks | Done |\n|---|---|---|\n"
+    "| Plan | 2 | ✅ 100% |\n| Build | 5 | 🔄 60% |\n| Review | 1 | 0% |"
+)
+CLI_LONG_PATH = "src/components/" + "ExportButtonWithAVeryLongName" * 3 + ".tsx"
+CLI_WIDE_TABLE = (
+    "Every column:\n\n"
+    "| Task | Stage | Elapsed | Left | Branch | Account | PR | Note |\n"
+    "|---|---|---|---|---|---|---|---|\n"
+    f"| Export | build 2/5 | 24m | ~18 min | {CLI_LONG_PATH} | claude-a | #71 |"
+    " on track |\n"
+    "| Docs | plan 1/5 | 6m | no estimate yet | sb/docs | claude-a | — |"
+    " <img src=x onerror=alert(1)> |"
+)
+CLI_TURNS = (
+    ("user_to_orch", f"{CLI_MARKER} where are we on the export? progress and ETA"),
+    ("orch_to_user", "About half done; the build is running."),
+    ("user_to_orch", "What changed today?"),
+    ("orch_to_user", "**Three things changed.**\n\n- the CSV writer, in"
+     " `export/csv.py`\n- the button\n- the tests\n\n```\n"
+     "uv run pytest -q tests/test_export.py\n```"),
+    ("user_to_orch", "Show it as a table."),
+    ("orch_to_user", CLI_SMALL_TABLE),
+    ("user_to_orch", "Now every column, please."),
+    ("orch_to_user", CLI_WIDE_TABLE),
+    ("user_to_orch", "Did the agent say anything odd?"),
+    ("orch_to_user", "It wrote this, shown as text:\n" + HOSTILE),
+    ("user_to_orch", f"Rename the task to {CLI_LONG_WORD}"),
+    ("orch_to_user", f"Renamed it to {CLI_LONG_WORD}."),
+    ("user_to_orch", "One more thing."),
+    ("user_to_orch", "Make the button blue."),
+    ("orch_to_user", "\n  **Done.** The button is blue, and the tests pass.\n\n"),
+)  # fmt: skip
+CLI_MINUTES = {"plan": 6, "build": 18, "review": 9}  # every other step takes 0
+
+
+def _at(minutes: float) -> str:
+    return (datetime.fromisoformat(AT) + timedelta(minutes=minutes)).isoformat()
+
+
+def _retime(core: Core, wf: str, start: float, running: str | None = None) -> None:
+    """The workflow's steps back to back from AT + `start` minutes, each taking
+    CLI_MINUTES (0 if not listed); `running` is the open step's kind."""
+    at = start
+    for row in core.conn.execute(
+        "SELECT id, kind FROM workflow_steps WHERE workflow_id = ? ORDER BY seq", (wf,)
+    ).fetchall():
+        took = CLI_MINUTES.get(row["kind"], 0)
+        end = None if row["kind"] == running else _at(at + took)
+        core.conn.execute(
+            "UPDATE workflow_steps SET created_at = ?, started_at = ?, finished_at = ?"
+            " WHERE id = ?",
+            (_at(at), _at(at), end, row["id"]),
+        )
+        at += took
+
+
+def _cli_run(core: Core, run: str, task: str, now: str, session: bool = False) -> None:
+    core.conn.execute(
+        "INSERT INTO runs (id, task_id, runtime, role, account, branch, status,"
+        " session_id, last_activity_at, created_at) VALUES (?, ?, 'claude', 'build',"
+        " 'claude-a', ?, 'running', ?, ?, ?)",
+        (run, task, f"sb/{task}", f"sess-{run}" if session else None, now, now),
+    )  # fmt: skip
+
+
+def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
+    """The CLI Chat world (see the module doc). `fake`: the fake runtime, which
+    keeps the running runs' sessions (else the heartbeat restarts them)."""
+    turns = [core.record_message(d, "web", text).id for d, text in CLI_TURNS]
+    texts = [text for _, text in CLI_TURNS]
+    out: dict[str, Any] = {
+        "marker": CLI_MARKER,
+        "turns": turns,
+        "tables": {
+            "small": turns[texts.index(CLI_SMALL_TABLE)],
+            "wide": turns[texts.index(CLI_WIDE_TABLE)],
+        },
+        "crew": {},
+    }
+    # crew, per browser project: running (with a recent step), needs you, idle
+    for who in WHOS:
+        ids = {
+            "running": core.create_task(f"CLI crew: run the tests for {who}", "app").id,
+            "needs_you": core.create_task(f"CLI crew: ask about {who}", "app").id,
+            "idle": core.create_task(f"CLI crew: up next for {who}", "app",
+                                     queued=True).id,
+        }  # fmt: skip
+        now = core.now()
+        with core.tx():
+            for name in ("running", "needs_you"):
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (ids[name],)
+                )
+                _cli_run(core, f"r_cli_{name}_{who}", ids[name], now, session=True)
+        if fake is not None:
+            fake._live.add(f"r_cli_running_{who}")
+        core.record_run_tool(f"r_cli_running_{who}", "Bash", "uv run pytest -q")
+        core.raise_question(
+            f"r_cli_needs_you_{who}", "routine",
+            {"question": f"Which test file should I start with for {who}?"},
+        )  # fmt: skip
+        out["crew"][who] = ids
+    # decisions: a plan approval (hostile title), a permission, a free text
+    plan = core.create_task(CLI_HOSTILE_TITLE, "app", body=BRIEF, workflow="deliver").id
+    allow = core.create_task("CLI decision: allow the build", "app").id
+    text = core.create_task("CLI decision: pick the docs branch", "app").id
+    now = core.now()
+    with core.tx():
+        for tid in (plan, allow, text):
+            core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+        g = _Seed(core, "cli_plan")
+        wf = g.workflow(plan, "waiting_operator", cycles=0)
+        gout = g.plan(wf)
+        gate = g.step(wf, "plan_gate", "running")
+        _plan_gate_question(core, wf, gate, gout, "q_cli_plan")
+        _cli_run(core, "r_cli_permission", allow, now)
+        _cli_run(core, "r_cli_text", text, now)
+    out["decisions"] = {
+        "plan": "q_cli_plan",
+        "permission": core.raise_question(
+            "r_cli_permission", "permission",
+            {"tool": "Bash", "input": {"command": "pnpm run build"}},
+        ).id,
+        "text": core.raise_question(
+            "r_cli_text", "routine", {"question": "Which branch should the docs go to?"}
+        ).id,
+    }  # fmt: skip
+    # timed history: three merged deliveries an hour apart, then one building
+    done: list[str] = []
+    for n in (1, 2, 3):
+        tid = core.create_task(f"CLI history {n}: ship the export", "app", body=BRIEF,
+                               workflow="deliver").id  # fmt: skip
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
+            m = _Seed(core, f"cli_done_{n}")
+            mwf = m.workflow(tid, "delivered", cycles=0)
+            url = m.delivered(tid, mwf, 70 + n)
+            m.watch(tid, url, 70 + n, state="stopped", stop_reason="merged",
+                    pr_state="MERGED")  # fmt: skip
+            _retime(core, mwf, 60 * (n - 1))
+        done.append(mwf)
+    tid = core.create_task("CLI history 4: build the export", "app", body=BRIEF,
+                           workflow="deliver").id  # fmt: skip
+    with core.tx():
+        core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+        b = _Seed(core, "cli_live")
+        live = b.workflow(tid, "active", cycles=0)
+        b.approved_plan(live)
+        b.run(tid, b.step(live, "build", "running"), "build")
+        _retime(core, live, 180, running="build")
+    out["eta"] = {"done": done, "live": live}
+    return out
+
+
+# end CLI Chat Task 2
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -763,6 +937,19 @@ def make_app(port: int, state: Path) -> FastAPI:
         return chat_ids
 
     # end Pair Task 26
+    # CLI Chat Task 2
+    cli_ids: dict[str, Any] = {}
+
+    @control.post("/cli_chat_world")
+    async def cli_chat_world() -> dict[str, Any]:
+        """After chat_world (called first), so its turns come last."""
+        await chat_world()
+        if not cli_ids:
+            fake = app.state.manager.runtimes["claude"]
+            cli_ids.update(seed_cli_chat(core, fake))
+        return cli_ids
+
+    # end CLI Chat Task 2
     app.include_router(control)
     return app
 
