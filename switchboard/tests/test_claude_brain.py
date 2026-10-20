@@ -206,7 +206,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
     # Orchestrator control, a deliberate change: + pause_delivery,
     # resume_delivery, amend_delivery, read_task_notes, progress.
-    assert len(options.allowed_tools) == 26  # M4 Task 16: + 3 delivery tools
+    # config changes, a deliberate change: + change_config.
+    assert len(options.allowed_tools) == 27  # M4 Task 16: + 3 delivery tools
     assert all(t.startswith("mcp__switchboard__") for t in options.allowed_tools)
     assert not {"Read", "Glob", "Grep"} & set(options.allowed_tools)
     assert list(options.mcp_servers) == ["switchboard"]

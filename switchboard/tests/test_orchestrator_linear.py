@@ -331,7 +331,8 @@ def test_tool_list_policy_and_prompt_agree():
     # P2b Task 8, a deliberate change: deliver_github_issue is last.
     # Orchestrator repo tools, a deliberate change: sync_repo, github_read last.
     # Orchestrator control, a deliberate change: five control tools after them.
-    assert names == TOOL_NAMES and names[-14] == "deliver_linear_issue"
+    # config changes, a deliberate change: change_config too.
+    assert names == TOOL_NAMES and names[-15] == "deliver_linear_issue"
     assert orchestrator_allows(f"{MCP_PREFIX}deliver_linear_issue", {}, [])
     text = " ".join(system_prompt([]).split())
     assert "deliver_linear_issue" in text

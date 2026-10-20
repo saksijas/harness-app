@@ -8,6 +8,16 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Settings changes from chat** (`change_config`, migration 24 `config_changes`). When your
+  own message asks, the orchestrator changes `switchboard.yaml` through Core at once: the
+  whole file is validated with the daemon's own loader, a hand edit made meanwhile refuses it,
+  the old file is kept as `switchboard.yaml.bak-<UTC>-change-<id>`, comments and key order
+  are kept, and a `config.changed` event records the keys, the changed leaves, the message
+  that asked and the backup. One quiet notice (Unread, no push) shows the whole diff and the
+  backup path, with "This changes a security setting" first for flagged leaves. Never from a
+  worker-event wake; never for Core's deny set (CLI and binary paths, credential dirs, worker
+  isolation, hooks, plugins, the state and repo roots, the web login and binding), which a
+  test keeps complete for every path-typed setting. Takes effect on the next restart.
 - **CLI-style Chat, delivery 1: shared size tokens and a Chat test world** (nothing on screen
   changes). Six tokens in the dashboard's token block (`--gutter` 16px, 24px from 1024px;
   `--line-gap`, `--turn-gap`, `--glyph-col`, `--footer-h`, `--drawer-w`), pinned by

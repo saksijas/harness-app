@@ -1,0 +1,516 @@
+{
+  "worlds": {
+    "change": [
+      {
+        "backup_is_the_old_file": true,
+        "backups": [
+          "switchboard.yaml.bak-20261005T090000Z-change-cc1"
+        ],
+        "events": [
+          {
+            "asked_in": "m1",
+            "backup": "<tmp>/cfg/switchboard.yaml.bak-20261005T090000Z-change-cc1",
+            "base_sha256": "dig1",
+            "by": "orchestrator",
+            "changed": [
+              "connectors.claude",
+              "max_concurrent_runs"
+            ],
+            "keys": [
+              "connectors.claude",
+              "max_concurrent_runs"
+            ],
+            "kind": "config.changed",
+            "new_sha256": "dig2",
+            "sensitive": [
+              "connectors.claude",
+              "max_concurrent_runs"
+            ]
+          }
+        ],
+        "file": [
+          "# Switchboard settings: the operator's own notes.",
+          "dashboard_dir: <tmp>/no-dashboard",
+          "db_path: <tmp>/state/sb.db",
+          "delivery:",
+          "  executor: python",
+          "  max_correction_cycles: 5",
+          "gh_config_dir: <tmp>/ghdir",
+          "improve:",
+          "  enabled: false",
+          "# how many agents run at once (a laptop)",
+          "max_concurrent_runs: 3  # keep it low",
+          "orchestrator_enabled: true",
+          "repos_file: <tmp>/cfg/repos.yaml",
+          "stall_minutes: 100000",
+          "tailscale_login: me@example.com",
+          "telegram_chat_id: 42",
+          "web_base_url: https://box.ts.net",
+          "worktree_root: <tmp>/worktrees",
+          "yolo: false",
+          "# connectors: none until the operator says so",
+          "connectors:",
+          "  claude:     # the orchestrator's subscription connectors",
+          "  - Linear",
+          "  - Notion",
+          "  - Gmail"
+        ],
+        "note": "Saved. Takes effect on the next daemon restart.",
+        "reread": [
+          [
+            "Linear",
+            "Notion",
+            "Gmail"
+          ],
+          3
+        ],
+        "result": {
+          "changed": [
+            "connectors.claude",
+            "max_concurrent_runs"
+          ],
+          "keys": [
+            "connectors.claude",
+            "max_concurrent_runs"
+          ],
+          "sensitive": [
+            "connectors.claude",
+            "max_concurrent_runs"
+          ],
+          "status": "changed"
+        },
+        "step": "1 change_config: written at once, comments and order kept, backed up, audited",
+        "stored": [
+          "cc1"
+        ]
+      },
+      {
+        "attention": [
+          "config.changed",
+          "unread"
+        ],
+        "channel": "web",
+        "notice": [
+          "Settings changed as you asked (switchboard.yaml), by the orchestrator.",
+          "\u26a0 This changes a security setting: connectors.claude, max_concurrent_runs.",
+          "Reason: the operator asked for Linear, Notion and Gmail and three runs at once",
+          "--- switchboard.yaml",
+          "+++ switchboard.yaml (new)",
+          "@@ -8,7 +8,7 @@",
+          " improve:",
+          "   enabled: false",
+          " # how many agents run at once (a laptop)",
+          "-max_concurrent_runs: 4  # keep it low",
+          "+max_concurrent_runs: 3  # keep it low",
+          " orchestrator_enabled: true",
+          " repos_file: <tmp>/cfg/repos.yaml",
+          " stall_minutes: 100000",
+          "@@ -19,4 +19,7 @@",
+          " yolo: false",
+          " # connectors: none until the operator says so",
+          " connectors:",
+          "-  claude: []  # the orchestrator's subscription connectors",
+          "+  claude:     # the orchestrator's subscription connectors",
+          "+  - Linear",
+          "+  - Notion",
+          "+  - Gmail",
+          "Backup of the old file: <tmp>/cfg/switchboard.yaml.bak-20261005T090000Z-change-cc1",
+          "It takes effect on the next daemon restart."
+        ],
+        "running_daemon_max_concurrent_runs": 4,
+        "step": "2 one quiet notice: security line first, the whole diff, the backup",
+        "telegram_pushes": 0
+      },
+      {
+        "backups": 1,
+        "refused": "no change: switchboard.yaml already says that",
+        "step": "3 the same change again: refused, nothing written",
+        "stored": [
+          "cc1"
+        ]
+      }
+    ],
+    "comments": [
+      {
+        "comments_kept": true,
+        "diff": [
+          "--- switchboard.yaml",
+          "+++ switchboard.yaml (new)",
+          "@@ -10,7 +10,7 @@",
+          " max_concurrent_runs: 4",
+          " orchestrator_enabled: true",
+          " repos_file: <tmp>/cfg/repos.yaml",
+          "-stall_minutes: 100000",
+          "+stall_minutes: 30",
+          " tailscale_login: me@example.com",
+          " telegram_chat_id: 42",
+          " web_base_url: https://box.ts.net",
+          "@@ -20,13 +20,16 @@",
+          " # --- connectors ---",
+          " connectors:",
+          "   # names as the CLI reports them",
+          "-  claude: [Linear]  # the first one",
+          "+  claude: [Linear, Notion] # the first one",
+          "   codex:",
+          "     - Gmail   # mail only",
+          "+    - Drive",
+          "   # end of the connectors block",
+          " # --- sandbox ---",
+          " sandbox:",
+          "   enabled: true  # never off on this laptop",
+          "-  network_allowed_domains: [github.com]  # keep it tight",
+          "+  network_allowed_domains: [github.com, pypi.org] # keep it tight",
+          "   excluded_commands: []",
+          "+heartbeat:",
+          "+  auto_restart: false",
+          " # trailing notes: keep this file under version control"
+        ],
+        "sensitive": [
+          "connectors.claude",
+          "connectors.codex",
+          "sandbox.network_allowed_domains"
+        ],
+        "step": "a heavily commented file: every comment kept once, one-line lists intact, the change read back"
+      }
+    ],
+    "denied": [
+      {
+        "file_unchanged": true,
+        "mixed": "claude_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand",
+        "parent_block": "mockups (covers mockups.browser): an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand",
+        "path_fields": [
+          "db_path",
+          "worktree_root",
+          "mockups.browser",
+          "bind_socket",
+          "telegram_token_file",
+          "worker_cli",
+          "codex_cli",
+          "codex_worker_cli",
+          "claude_cli",
+          "delivery.check_worker_cli",
+          "delivery.validation_log_dir",
+          "delivery.graph_saves",
+          "egress.staging_dir",
+          "dashboard_dir",
+          "plugin_dir",
+          "home_read_allow",
+          "gh_cli",
+          "gh_config_dir",
+          "linear_config_dir",
+          "repos_root",
+          "repos_file",
+          "eval_dir",
+          "hooks.events.command"
+        ],
+        "path_fields_not_denied_or_allowed": [],
+        "refused": {
+          "a credential, token or config dir": [
+            [
+              "gh_config_dir",
+              "gh_config_dir: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "linear_config_dir",
+              "linear_config_dir: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "telegram_token_file",
+              "telegram_token_file: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "home_read_allow",
+              "home_read_allow: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "a plugin or skill dir": [
+            [
+              "plugin_dir",
+              "plugin_dir: a plugin or skill dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "an executable or CLI path": [
+            [
+              "mockups.browser",
+              "mockups.browser: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "claude_cli",
+              "claude_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "worker_cli",
+              "worker_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "codex_cli",
+              "codex_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "codex_worker_cli",
+              "codex_worker_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "gh_cli",
+              "gh_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "delivery.check_worker_cli",
+              "delivery.check_worker_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "hooks": [
+            [
+              "hooks.events",
+              "hooks.events: hooks, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "hooks",
+              "hooks: hooks, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "the state, worktree or repo roots": [
+            [
+              "db_path",
+              "db_path: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "worktree_root",
+              "worktree_root: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "repos_root",
+              "repos_root: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "repos_file",
+              "repos_file: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "eval_dir",
+              "eval_dir: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "delivery.validation_log_dir",
+              "delivery.validation_log_dir: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "delivery.graph_saves",
+              "delivery.graph_saves: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "egress.staging_dir",
+              "egress.staging_dir: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "dashboard_dir",
+              "dashboard_dir: the state, worktree or repo roots, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "the web login or binding": [
+            [
+              "tailscale_login",
+              "tailscale_login: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "bind_host",
+              "bind_host: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "bind_port",
+              "bind_port: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "bind_socket",
+              "bind_socket: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "web_base_url",
+              "web_base_url: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "telegram_chat_id",
+              "telegram_chat_id: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "github_issues.operator_login",
+              "github_issues.operator_login: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "auth",
+              "auth: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "push",
+              "push: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "worker isolation": [
+            [
+              "worker_user",
+              "worker_user: worker isolation, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "codex_worker_user",
+              "codex_worker_user: worker isolation, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "worker_group",
+              "worker_group: worker isolation, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "home_confinement",
+              "home_confinement: worker isolation, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ]
+        },
+        "step": "denied keys: each kind refused with its reason; nothing written"
+      },
+      {
+        "connectors_block": [
+          [
+            "connectors.hosts.claude"
+          ],
+          [
+            "connectors.hosts.claude"
+          ]
+        ],
+        "improve_block": [
+          [
+            "improve.max_usd_per_week",
+            "yolo"
+          ],
+          [
+            "improve.max_usd_per_week",
+            "yolo"
+          ]
+        ],
+        "improve_leaf": [
+          [
+            "improve.max_usd_per_week"
+          ],
+          [
+            "improve.max_usd_per_week"
+          ]
+        ],
+        "step": "a parent block is flagged by the leaves it changes"
+      }
+    ],
+    "huge": [
+      {
+        "diff_lines": 158,
+        "first_and_last": [
+          "--- switchboard.yaml",
+          "+  - tool-149-run-outside-the-sandbox"
+        ],
+        "notice_has_the_whole_diff": true,
+        "sensitive": [
+          "sandbox.excluded_commands"
+        ],
+        "step": "a long diff: applied, and the notice carries every line of it"
+      }
+    ],
+    "refusals": [
+      {
+        "backups": [],
+        "file_unchanged": true,
+        "notices": 0,
+        "refused": [
+          [
+            "an unknown key",
+            "unknown key 'connectors.slack' (no 'slack' in connectors)"
+          ],
+          [
+            "an unknown top-level key",
+            "unknown key 'max_runs' (no 'max_runs' in switchboard.yaml)"
+          ],
+          [
+            "an invalid value",
+            "invalid: switchboard.yaml max_concurrent_runs: Input should be a valid integer, unable to parse string as an integer"
+          ],
+          [
+            "an out-of-range value",
+            "invalid: switchboard.yaml connectors.approval_timeout_seconds: Input should be greater than or equal to 30"
+          ],
+          [
+            "an empty change",
+            "changes is empty: name at least one key"
+          ],
+          [
+            "not a map",
+            "changes must be a map of dotted key -> new value"
+          ],
+          [
+            "a no-op",
+            "no change: switchboard.yaml already says that"
+          ],
+          [
+            "an accounts key",
+            "accounts.claude-a.max_runs: accounts.yaml and the repo list are never changed from chat; the operator edits them"
+          ],
+          [
+            "a repos key",
+            "repos.app.yolo: accounts.yaml and the repo list are never changed from chat; the operator edits them"
+          ],
+          [
+            "a path into a scalar",
+            "max_concurrent_runs.value: max_concurrent_runs is one value; set max_concurrent_runs whole"
+          ],
+          [
+            "an empty key segment",
+            "key 'connectors..claude' has an empty part"
+          ],
+          [
+            "a change that drops a comment",
+            "this change would add, drop or repeat a comment in switchboard.yaml (# the orchestrator's subscription connectors); the operator edits it by hand"
+          ],
+          [
+            "overlapping keys",
+            "connectors and connectors.claude overlap; set one of them"
+          ],
+          [
+            "a bidi override in a value",
+            "connectors.claude: the value has an invisible or control character"
+          ],
+          [
+            "a control character in a value",
+            "linear.label: the value has an invisible or control character"
+          ],
+          [
+            "a bidi override in the reason",
+            "the reason has an invisible or control character"
+          ],
+          [
+            "a run_idle wake",
+            "change_config runs only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
+          ],
+          [
+            "a routine_question wake",
+            "change_config is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question run here. Anything else waits for the user's own message."
+          ],
+          [
+            "a events wake",
+            "change_config runs only during a wake caused by a user message (this wake: events); leave it as it is and tell the user, who can start it from chat or the dashboard"
+          ]
+        ],
+        "step": "refusals: each reason as the orchestrator reads it; nothing written",
+        "stored": []
+      }
+    ],
+    "stale": [
+      {
+        "backups": [],
+        "change_config_needs_a_user_message": true,
+        "file_kept": true,
+        "orchestrator_file_writes": {
+          "Bash": false,
+          "Edit": false,
+          "Write": false
+        },
+        "refused": "not changed: the file changed while the change was being made; nothing was written",
+        "step": "a hand edit while Core works: refused, the edit stays; only Core writes, only for the operator's own message",
+        "stored": []
+      }
+    ]
+  }
+}
