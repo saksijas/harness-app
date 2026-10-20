@@ -153,6 +153,7 @@ All six fixes (I1, I2, I3, M1, M2, M3) landed one commit each on `pair-final`, m
 | Integrations `mcp_rows` cache (per-request scans) | Follow-up |
 | Task 11: a slow crash loop (crash every 30+ minutes) retries forever | Watch in 034 |
 | Task 14: a review-only rewording under the same id is not caught | Watch in 034 |
+| A network blip (DNS lost while switching VPN, 2026-10-20) during the worktree fetch became "Delivery failed · internal", a question to the operator; one quiet retry after a short wait would have absorbed it | 034: retry transient network errors once before asking |
 | Tasks 6, 7, 8 minors (role inferred from the tool list, abbreviated long options, Unicode slug regex, and others) and the Task 8 carries for design B | 031, when B turns the dormant paths on |
 | 031 spec: drop "at most 4 live agents per task" (the caps are now 64) | 031 |
 | Deliver correction packets cite "the plan", which the builder cannot read | Follow-up: include the cited criteria, or B's task notebook |
