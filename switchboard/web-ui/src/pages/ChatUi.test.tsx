@@ -22,6 +22,7 @@ import { clock } from "../lib/chatTime";
 import { event, message } from "../test/fixtures";
 import { json, latestSource, mockApi, renderPage } from "../test/utils";
 import { Chat } from "./Chat";
+import { ChatPage } from "./ChatPage"; // CLI Chat Task 3: the search toggle is in its top bar
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const days = (n: number) => ago(n * 24 * 60);
@@ -340,7 +341,7 @@ test("search covers the loaded messages, and a result opens its day and shows it
         orchestrator_on: true,
       }),
   });
-  renderPage(<Chat />);
+  renderPage(<ChatPage />); // CLI Chat Task 3: the search toggle lives in ChatPage's top bar
   await screen.findByText("today reply");
   expect(screen.queryByText(/Changelog task/)).toBeNull(); // in a collapsed day
   await userEvent.click(screen.getByRole("button", { name: "Search chat" }));
@@ -447,5 +448,7 @@ test("no strip when nothing waits", async () => {
   mockApi({ "GET /api/conversation": () => json(conv([message({ id: "m_1", text: "hi", created_at: ago(30) })])) });
   renderPage(<Chat />);
   await screen.findByText("hi");
-  expect(screen.queryByRole("button", { name: /need/ })).toBeNull();
+  // CLI Chat Task 3: no pill; the footer's "need you" stays, disabled at 0
+  expect(document.querySelector(".need-pill")).toBeNull();
+  expect(screen.getByRole("button", { name: /need/ })).toBeDisabled();
 });

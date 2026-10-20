@@ -1,5 +1,7 @@
 // repolish Task 17: the crew (spec §13.1, R9). Every string from an agent is a
 // React text child: no Markdown, no HTML.
+// CLI Chat Task 2: the shared crew code, moved out of CrewRow.tsx, plus the
+// footer's counts and the drawer's list (CLI-style Chat spec §3.4).
 import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useInboxItems, useOverview } from "../api/queries";
@@ -23,7 +25,6 @@ export type CrewItem = {
 
 const ORDER: Status[] = ["needs_you", "stuck", "working", "starting", "quiet", "waiting", "up_next"];
 const NOTE_MAX = 60;
-const COLLAPSED_KEY = "sb.crewCollapsed";
 
 export function noteOf(run: { latest?: { step?: { kind: string; text: string } | null } | null }): string {
   const s = run.latest?.step;
@@ -62,7 +63,7 @@ export function revealQuestion(questionId: string): boolean {
   return true;
 }
 
-function useCrew(): { items: CrewItem[]; pending: boolean; error: Error | null; retry: () => void } {
+export function useCrew(): { items: CrewItem[]; pending: boolean; error: Error | null; retry: () => void } {
   const overview = useOverview();
   const runs = overview.data?.runs ?? [];
   const queued = (overview.data?.queue ?? []).filter((t) => t.status === "queued");
@@ -96,9 +97,9 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: Error | null; 
   return { items: crewOrder(items), pending: overview.isPending, error: overview.isError ? overview.error : null, retry: () => void overview.refetch() };
 }
 
-const labelOf = (item: CrewItem) => `${item.name}, ${item.pill.word}`; // P2e Task 3
+export const labelOf = (item: CrewItem) => `${item.name}, ${item.pill.word}`; // P2e Task 3
 
-function Avatar({ item }: { item: CrewItem }) {
+export function Avatar({ item }: { item: CrewItem }) {
   const initial = (item.role ? roleName(item.role) : item.name).trim().charAt(0).toUpperCase() || "?";
   return (
     <span className="crew-avatar" data-role={item.role ?? "task"} aria-hidden="true">
@@ -110,62 +111,24 @@ function Avatar({ item }: { item: CrewItem }) {
   );
 }
 
-const onOpen = (item: CrewItem) => (event: MouseEvent) => {
+export const onOpen = (item: CrewItem) => (event: MouseEvent) => {
   if (item.questionId && revealQuestion(item.questionId)) event.preventDefault();
 };
 
-/** Phones: a horizontally scrolling row above the chat. */
-export function CrewRow() {
-  const { items } = useCrew();
-  if (items.length === 0) return null;
-  return (
-    <div className="crew-wrap">
-      <nav aria-label="Crew" className="crew-row">
-        {items.map((item) => (
-          <Link
-            key={item.id}
-            to={item.href}
-            className="crew-item"
-            aria-label={labelOf(item)}
-            onClick={onOpen(item)}
-          >
-            <Avatar item={item} />
-            <span className="crew-name">{item.name}</span>
-            <span className="crew-note">{item.note}</span>
-          </Link>
-        ))}
-      </nav>
-    </div>
-  );
+// CLI Chat Task 2: the footer's counts and the drawer's list (spec §3.4).
+export type CrewCounts = { working: number; needsYou: number; queued: number };
+
+export function crewCounts(items: CrewItem[]): CrewCounts {
+  const n = (...statuses: Status[]) => items.filter((i) => statuses.includes(i.status)).length;
+  return { working: n("working", "starting", "quiet"), needsYou: n("needs_you", "stuck"), queued: n("up_next", "waiting") };
 }
 
-export function readCollapsed(): boolean { // repolish final fix: ChatPage reads the same one
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Desktop: a right-hand panel, collapsible to avatars. j/k move between
- * cards only while focus is inside the panel. */
-export function CrewPanel({ onCollapsedChange }: { onCollapsedChange?: (collapsed: boolean) => void }) {
+/** The crew as a list: needs you first; j/k move between rows while focus is
+ * inside it; a pick runs `onPicked` (the drawer closes) after its own open. */
+export function CrewList({ onPicked }: { onPicked?: () => void }) {
   const { items, pending, error, retry } = useCrew();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
   const [selected, setSelected] = useState(-1);
-  const root = useRef<HTMLElement>(null);
-
-  const toggle = () => {
-    const next = !collapsed;
-    setCollapsed(next);
-    onCollapsedChange?.(next);
-    try {
-      localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
-    } catch {
-      // private mode: keep the choice for this visit only
-    }
-  };
-
+  const root = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "j" && event.key !== "k") return;
     if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
@@ -178,40 +141,34 @@ export function CrewPanel({ onCollapsedChange }: { onCollapsedChange?: (collapse
     setSelected(next);
     rows[next]!.querySelector<HTMLElement>("a")?.focus();
   };
-
   return (
-    <aside
-      aria-label="Crew"
-      className="crew-panel"
-      data-collapsed={collapsed ? "true" : "false"}
-      ref={root}
-      onKeyDown={onKeyDown}
-    >
-      <div className="crew-head">
-        {!collapsed && <h2>Crew</h2>}
-        <button type="button" className="crew-toggle" onClick={toggle}>
-          {collapsed ? "Expand" : "Collapse"}
-        </button>
-      </div>
-      {pending && !collapsed && <ListSkeleton rows={3} />}
+    <div className="crew-drawer-body" ref={root} onKeyDown={onKeyDown}>
+      {pending && <ListSkeleton rows={3} />}
       {error && <ErrorNotice error={error} onRetry={retry} />}
-      {!pending && !error && items.length === 0 && !collapsed && <p className="muted">No agents running.</p>}
+      {!pending && !error && items.length === 0 && <p className="muted">No agents running.</p>}
       <ul className="crew-list">
         {items.map((item, i) => (
           <li key={item.id} className={i === selected ? "selected" : undefined} data-status={item.status}>
-            <Link to={item.href} className="crew-card" aria-label={labelOf(item)} onClick={onOpen(item)}>
+            <Link
+              to={item.href}
+              className="crew-card"
+              aria-label={labelOf(item)}
+              onClick={(event) => {
+                onOpen(item)(event);
+                onPicked?.();
+              }}
+            >
               <Avatar item={item} />
-              {!collapsed && (
-                <span className="crew-text">
-                  <span className="crew-name">{item.name}</span>
-                  <span className="crew-state">{item.pill.word}</span>
-                  <span className="crew-note">{item.note}</span>
-                </span>
-              )}
+              <span className="crew-text">
+                <span className="crew-name">{item.name}</span>
+                <span className="crew-state">{item.pill.word}</span>
+                <span className="crew-note">{item.note}</span>
+              </span>
             </Link>
           </li>
         ))}
       </ul>
-    </aside>
+    </div>
   );
 }
+// end CLI Chat Task 2

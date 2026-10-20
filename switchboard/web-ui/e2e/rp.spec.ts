@@ -20,7 +20,8 @@ import { type APIRequestContext, type Locator, type Page, chromium, expect, test
 // 6. the Inbox scrolls sideways while a row is swiped; a snooze shows a toast
 //    but the row stays; Undo does not bring it back;
 // 7. a notice canary or a crew note creates an element; a crew note over 60
-//    characters; the crew panel forgets it was collapsed;
+//    characters; the drawer does not open from the footer (CLI Chat Task 3:
+//    the crew drawer replaced the panel and the row);
 // 8. the palette lists a stop/pause/grant command; a Settings page on a phone
 //    without a way back.
 // Facts go to tests/e2e/artifacts/rp_browser.e2e.json through the server
@@ -412,37 +413,30 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await expect(delivery.getByRole("heading", { name: /^PR ready:/ })).toBeVisible();
   const draft = page.getByRole("article", { name: "Task draft" });
   await expect(draft).toBeVisible();
-  const crew = phone
-    ? page.getByRole("navigation", { name: "Crew" })
-    : page.getByRole("complementary", { name: "Crew" });
-  await expect(crew).toBeVisible();
+  // CLI Chat Task 3: the crew is a drawer, opened from the footer's "crew ▸"
+  await noHScroll(page);
+  const chatTaps = await tapTargets(page);
+  await page.getByRole("group", { name: "Status" }).getByRole("button", { name: "crew ▸" }).click();
+  const crew = page.getByRole("dialog", { name: "Crew" });
+  await expect(crew.getByRole("link").first()).toBeVisible();
   const notes = await crew.locator(".crew-note").allTextContents();
   // repolish C33: the note follows the status (a run that needs you never says "Working")
   const needsYouNotes = await crew
     .locator("a[aria-label$=', Needs you']")
     .evaluateAll((els) => els.map((e) => e.querySelector(".crew-note")?.textContent ?? ""));
-  await noHScroll(page);
-  const chatTaps = await tapTargets(page);
+  const drawerTaps = phone ? await tapTargets(page) : []; // the bottom sheet's rows, 44px on touch
+  const canaryCount = await canaries(page);
   await page.screenshot({ path: `${SHOTS}/${project}-chat-crew.png`, fullPage: true });
-  let collapsed: Record<string, unknown> | null = null;
-  if (!phone) {
-    await crew.getByRole("button", { name: "Collapse" }).click();
-    await expect(crew).toHaveAttribute("data-collapsed", "true");
-    await page.reload();
-    await expect(page.getByRole("complementary", { name: "Crew" })).toHaveAttribute("data-collapsed", "true");
-    await page.screenshot({ path: `${SHOTS}/${project}-chat-crew-collapsed.png`, fullPage: true });
-    collapsed = { afterReload: true, tapFailures: await tapTargets(page) };
-    await page.getByRole("complementary", { name: "Crew" }).getByRole("button", { name: "Expand" }).click();
-  }
+  await page.keyboard.press("Escape");
+  await expect(crew).toHaveCount(0);
   record("crew", {
     project,
     notes,
     longestNote: Math.max(...notes.map((n) => n.length)),
     needsYouNotes,
-    canaryElements: await canaries(page),
+    canaryElements: canaryCount,
     composerClearOfTabBar: phone ? (await clearOfTabBar(page, page.locator("form.composer"))) >= 0 : null,
-    collapsed,
-    tapFailures: chatTaps,
+    tapFailures: [...chatTaps, ...drawerTaps],
   });
   expect(Math.max(...notes.map((n) => n.length))).toBeLessThanOrEqual(60);
   record("cards", {
