@@ -57,7 +57,8 @@ Python) sit on top of those.
   `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`, and since
   M4 `create_delivery`, `answer_question`, `escalate_question`, since M4L
 `deliver_linear_issue`, since M4b `create_stack_review` and `rerun_stack_review`, and
-  `watch_pr`, `pr_watch_status`, `deliver_github_issue`, `sync_repo`, `github_read`) plus
+  `watch_pr`, `pr_watch_status`, `deliver_github_issue`, `sync_repo`, `github_read`,
+  `push_branch`) plus
   read-only Read/Glob/Grep inside your repos. It wakes for your messages and when runs
   go idle, with a status snapshot each time. It cannot answer permission, approval,
   decision or failure questions, nor resume a run that has one pending: those come to
@@ -76,7 +77,15 @@ Python) sit on top of those.
   `github_read` has Core read one PR or issue of a registered repo through the
   allowlisted read-only `gh` calls (its text fenced, capped at 20 KB), and `watch_pr`
   hands a PR to the PR watcher. `sync_repo` and `watch_pr` need your message;
-  `github_read` only reads. A push is never a command: it is a task or a delivery.
+  `github_read` only reads. Workers never push; `push_branch` has Core push a
+  manual task's committed `sb/<task>` branch to an `sb/*` branch with your GitHub
+  login, **without asking you**, when every check passes: never `main`, the default
+  branch, a protected branch or an open delivery's branch; fast-forward only (never a
+  force); at least one new commit (at most 500); no agent or CI configuration (you get a
+  notice instead); and Deliver's pre-PR scan finds nothing. Uncommitted files are never
+  pushed. One attempt, no retry loop. It posts a quiet Feed item naming the open PR of
+  that branch, and acts on your message, or from another wake only for a manual task
+  you started (see [HOW-IT-WORKS](../HOW-IT-WORKS.md)).
   The status snapshot lists routine question ids only, never their text. Its
   session id is kept across restarts. After two consecutive
   errors on one event the session is reset and re-seeded (you are told); while it keeps
