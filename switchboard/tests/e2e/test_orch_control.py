@@ -1439,3 +1439,113 @@ def _replan_validation(w: World) -> None:
 
 
 # end correction cycle 1
+
+
+# --- correction cycle 2 ------------------------------------------------------------
+# Ways it can fail, written down before the code (review vd_619c41a7a225):
+# 25. An explicit pause asked while a deferred re-plan holds the delivery is
+#     acknowledged, then lifted by the re-plan once validation ends: the
+#     revision Planner starts without the user's resume.
+# 26. A deferred re-plan's cleanup removes a pause made after its own hold
+#     (a resume, then a pause again), by any pause row being there.
+
+
+def _to_deferred_replan(w: World) -> str:
+    """A build committed, validation blocked, a re-plan asked: deferred."""
+    f = admit_to_build(w, w.agents, "Queue 409")
+    commit_build(w.agents, f["build_run"])
+    end_turn(w, f["build_run"])
+    w.wait(lambda: w.step("validate", "running"), "validation running", 90)
+    got = _ok(
+        w.tool("user_message", "amend_delivery", _amend_args(f["task"], "replan"))
+    )
+    assert got["deferred"] is True
+    return f["task"]
+
+
+def _revision_held(w: World) -> dict:
+    """Validation ends; the re-plan runs; its Planner does not start."""
+    w.flag.write_text("go")
+    rev = w.wait(lambda: w.step("plan", purpose="revision"), "the revision step", 90)
+    w.wait(
+        lambda: w.kv(control.REPLAN_KV + w._wf()) is None, "the deferred re-plan", 60
+    )
+    w.settle()
+    w.tick(minutes=5)
+    rev = w.step("plan", purpose="revision")
+    assert rev["state"] == "pending" and w.run_of(rev) is None  # no Planner turn
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None  # the user's pause stays
+    assert w.waiting_on() == "paused by the orchestrator"
+    review = w.step("review")
+    assert review is not None and review["state"] == "superseded"
+    assert w.run_of(review) is None
+    return rev
+
+
+def _gate_after_resume(w: World, task: str) -> dict:
+    _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    gate = _plan_and_gate(w, "# Plan v2\n\n1. JSON too.\n")
+    assert "goes to the operator" in _err(
+        w.tool(
+            "user_message", "answer_question", {"question_id": gate["id"], "text": "ok"}
+        )
+    )
+    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
+    w.wait(lambda: w.step("build", "running", "initial"), "the new build", 60)
+    return gate
+
+
+def test_pause_during_deferred_replan(tmp_path: Path, monkeypatch) -> None:
+    flag = tmp_path / "release-validation"
+    w = World(tmp_path, monkeypatch, validation=_blocked_validation(flag))
+    w.flag = flag
+    _run(w, "replan_paused", _replan_paused)
+
+
+def _replan_paused(w: World) -> None:
+    task = _to_deferred_replan(w)
+    paused = _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    assert paused["already_paused"] is True
+    _revision_held(w)  # failure mode 25
+    w.record(
+        "1 a pause asked while the re-plan waited stays after it ran",
+        pause=paused,
+        steps=w.snapshot()["steps"],
+    )
+    _gate_after_resume(w, task)
+    w.record(
+        "2 resumed: the revision plan, then the user's gate",
+        steps=w.snapshot()["steps"],
+    )
+
+
+def test_repause_during_deferred_replan(tmp_path: Path, monkeypatch) -> None:
+    flag = tmp_path / "release-validation"
+    w = World(tmp_path, monkeypatch, validation=_blocked_validation(flag))
+    w.flag = flag
+    _run(w, "replan_repaused", _replan_repaused)
+
+
+def _replan_repaused(w: World) -> None:
+    task = _to_deferred_replan(w)
+    resumed = _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    # the user's resume keeps the re-plan's own hold (no stale review)
+    assert resumed["held_for_replan"] is True
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None
+    again = _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    assert again["already_paused"] is True
+    _revision_held(w)  # failure mode 26: the replacement pause stays
+    w.record(
+        "1 resume then pause while the re-plan waited: the pause stays",
+        resume=resumed,
+        pause=again,
+        steps=w.snapshot()["steps"],
+    )
+    _gate_after_resume(w, task)
+    w.record(
+        "2 resumed: the revision plan, then the user's gate",
+        steps=w.snapshot()["steps"],
+    )
+
+
+# end correction cycle 2

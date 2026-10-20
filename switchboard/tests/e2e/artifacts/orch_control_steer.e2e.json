@@ -29,6 +29,7 @@
     "held": [
       {
         "by": "orchestrator",
+        "hold_id": "hold1",
         "interrupted_run_id": "r1",
         "kind": "workflow.paused",
         "message_id": "m2",

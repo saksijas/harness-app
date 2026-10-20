@@ -36,6 +36,13 @@ Rules this module keeps:
   validate: it holds the workflow lock for its whole run) holds the
   delivery and runs under the lock as soon as the check releases it
   (`kv['workflow.replan_pending.<wf_id>']`, re-armed at a restart).
+- Every hold has a durable `hold_id`. A hand-off (a steer, an early
+  resume) or a deferred re-plan lifts only the hold it owns, checked by
+  that id when it finishes: never a hold made after it. An explicit pause
+  asked while one of them holds the delivery takes the hold over (only
+  resume_delivery lifts it then); a resume while a re-plan is still
+  deferred keeps the re-plan's own hold, so the stale candidate is never
+  reviewed.
 """
 
 import json
@@ -44,6 +51,7 @@ from typing import TYPE_CHECKING, Any
 
 from switchboard.core.runs import RunClosed
 from switchboard.core.service import Core, NotFound
+from switchboard.core.store import new_id
 from switchboard.workflow import questions, records, transitions
 from switchboard.workflow.records import OPEN_STATES, TERMINAL
 
@@ -95,6 +103,57 @@ def is_paused(core: Core, wf_id: str) -> bool:
     return core.get_kv(PAUSE_KV + wf_id) is not None
 
 
+def _owns_hold(core: Core, wf_id: str, owner: dict[str, Any]) -> bool:
+    """The current pause is the very hold `owner` (a hand-off or a deferred
+    re-plan) made or took over, by its durable id."""
+    current = paused(core, wf_id)
+    if current is None:
+        return False
+    hold_id = owner.get("hold_id")
+    return hold_id is None or current.get("hold_id") == hold_id
+
+
+def _hold_record(
+    core: Core,
+    *,
+    by: str,
+    via: str,
+    message_id: str | None,
+    reason: str,
+    step_id: str | None,
+    interrupted_run_id: str | None,
+) -> dict[str, Any]:
+    return {
+        "hold_id": new_id("hold"),
+        "by": by,
+        "via": via,
+        "message_id": message_id,
+        "reason": reason[:500],
+        "at": core.now(),
+        "step_id": step_id,
+        "interrupted_run_id": interrupted_run_id,
+    }
+
+
+def _take_over_tx(core: Core, wf_id: str, current: dict[str, Any], **who: Any) -> bool:
+    """An explicit pause while a hand-off or a deferred re-plan holds the
+    delivery: neither may lift the hold any more. True when one did."""
+    took = False
+    for key in (STEER_KV + wf_id, REPLAN_KV + wf_id):
+        raw = core.get_kv(key)
+        if raw is None:
+            continue
+        owner = json.loads(raw)
+        if owner.get("release"):
+            core.set_kv_tx(key, json.dumps({**owner, "release": False}, sort_keys=True))
+            took = True
+    if took:
+        record = {**current, **who, "at": core.now()}
+        core.set_kv_tx(PAUSE_KV + wf_id, json.dumps(record, sort_keys=True))
+        core._event("workflow", wf_id, "workflow.paused", adopted=True, **record)
+    return took
+
+
 def wait_reason(record: dict[str, Any] | None) -> str:
     by = (record or {}).get("by")
     return (
@@ -132,10 +191,19 @@ async def pause(
     if wf.status not in PAUSABLE:
         raise ControlRefused(f"delivery {task_id} is {wf.status}; nothing to pause")
     if (current := paused(core, wf.id)) is not None:
-        # a steer's own hold becomes this pause: delivering the steer no
-        # longer lifts it (only resume does)
-        if (pending := _pending_steer(core, wf.id)) and pending.get("release"):
-            core.set_kv(STEER_KV + wf.id, json.dumps({**pending, "release": False}))
+        # a steer's or a deferred re-plan's own hold becomes this pause:
+        # finishing them no longer lifts it (only resume does)
+        with core.tx():
+            _take_over_tx(
+                core,
+                wf.id,
+                current,
+                by=by,
+                via=via,
+                message_id=message_id,
+                reason=reason[:500],
+            )
+        current = paused(core, wf.id) or current
         return {**current, "workflow_id": wf.id, "paused": True, "already_paused": True}
     if publishing(engine, wf.id):
         raise ControlRefused(f"delivery {task_id}: {_PUBLISHING}")
@@ -144,15 +212,15 @@ async def pause(
     live = run if run is not None and run.status == "running" else None
     if step is not None and step.kind in records.REVIEW_KINDS:
         live = None  # reviewer independence: its turn ends on its own
-    record = {
-        "by": by,
-        "via": via,
-        "message_id": message_id,
-        "reason": reason[:500],
-        "at": core.now(),
-        "step_id": step.id if step is not None else None,
-        "interrupted_run_id": live.id if live is not None else None,
-    }
+    record = _hold_record(
+        core,
+        by=by,
+        via=via,
+        message_id=message_id,
+        reason=reason,
+        step_id=step.id if step is not None else None,
+        interrupted_run_id=live.id if live is not None else None,
+    )
     with core.tx():
         if records.get_workflow(core, wf.id).status not in PAUSABLE:
             raise ControlRefused(f"delivery {task_id} is no longer open")
@@ -218,6 +286,7 @@ async def resume(
                 "step_id": step.id,
                 "text": text,
                 "release": True,
+                "hold_id": record.get("hold_id"),
                 "via": "resume",
                 "by": by,
                 "message_id": message_id,
@@ -256,6 +325,47 @@ async def resume(
                 told = run_id
             except (RunClosed, NotFound):
                 log.info("run %s closed before it could be resumed", run_id)
+    # a re-plan still waits for its check: the user's pause goes, the
+    # re-plan's own hold stays (the stale candidate is never reviewed)
+    if (raw := core.get_kv(REPLAN_KV + wf.id)) is not None:
+        owner = json.loads(raw)
+        hold = _hold_record(
+            core,
+            by=str(owner.get("by") or "orchestrator"),
+            via="orchestrator",
+            message_id=owner.get("message_id"),
+            reason="a re-plan waits for the check to end",
+            step_id=step.id if step is not None else None,
+            interrupted_run_id=None,
+        )
+        with core.tx():
+            core.conn.execute("DELETE FROM kv WHERE key = ?", (STEER_KV + wf.id,))
+            core.set_kv_tx(PAUSE_KV + wf.id, json.dumps(hold, sort_keys=True))
+            core.set_kv_tx(
+                REPLAN_KV + wf.id,
+                json.dumps(
+                    {**owner, "release": True, "hold_id": hold["hold_id"]},
+                    sort_keys=True,
+                ),
+            )
+            core._event(
+                "workflow",
+                wf.id,
+                "workflow.resumed",
+                by=by,
+                via=via,
+                message_id=message_id,
+                told_run_id=told,
+                held_for_replan=True,
+            )
+        return {
+            "workflow_id": wf.id,
+            "resumed": True,
+            "told_run_id": told,
+            "held_for_replan": True,
+            "note": "your pause is lifted; the delivery stays held only until the "
+            "waiting re-plan runs, as soon as the check ends",
+        }
     with core.tx():
         core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf.id,))
         core.conn.execute("DELETE FROM kv WHERE key = ?", (STEER_KV + wf.id,))
@@ -307,15 +417,15 @@ async def steer_interrupt(
     if publishing(engine, wf_id):
         raise ControlRefused(_PUBLISHING)
     step = records.open_step(core, wf_id)
-    record = {
-        "by": "orchestrator",
-        "via": "orchestrator",
-        "message_id": message_id,
-        "reason": "interrupted to steer",
-        "at": core.now(),
-        "step_id": step.id if step is not None else None,
-        "interrupted_run_id": run_id,
-    }
+    record = _hold_record(
+        core,
+        by="orchestrator",
+        via="orchestrator",
+        message_id=message_id,
+        reason="interrupted to steer",
+        step_id=step.id if step is not None else None,
+        interrupted_run_id=run_id,
+    )
     with core.tx():
         held = core.get_kv(PAUSE_KV + wf_id) is None
         if held:
@@ -329,6 +439,7 @@ async def steer_interrupt(
             "step_id": step.id if step is not None else None,
             "text": text,
             "release": held,
+            "hold_id": record["hold_id"] if held else None,
             "via": "steer",
             "message_id": message_id,
         }
@@ -370,8 +481,11 @@ async def deliver_steer(engine: "DeliveryEngine", wf_id: str, run_id: str) -> No
         except (RunClosed, NotFound):
             log.info("run %s closed before its steer could be sent", run_id)
     with core.tx():
+        # read again: an explicit pause may have taken the hold meanwhile
+        pending = _pending_steer(core, wf_id) or pending
         core.conn.execute("DELETE FROM kv WHERE key = ?", (STEER_KV + wf_id,))
-        if pending.get("release") and core.get_kv(PAUSE_KV + wf_id) is not None:
+        # only the hold this hand-off owns, by its id (never a newer pause)
+        if pending.get("release") and _owns_hold(core, wf_id, pending):
             core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf_id,))
             core._event(
                 "workflow",
@@ -706,20 +820,28 @@ def _defer_replan(
                 f"delivery {task_id} already has a re-plan waiting for its check"
             )
         held = core.get_kv(PAUSE_KV + wf_id) is None
+        hold_id = None
         if held:
             step = records.open_step(core, wf_id)
-            record = {
-                "by": by,
-                "via": "orchestrator",
-                "message_id": message_id,
-                "reason": "a re-plan waits for the check to end",
-                "at": core.now(),
-                "step_id": step.id if step is not None else None,
-                "interrupted_run_id": None,
-            }
+            record = _hold_record(
+                core,
+                by=by,
+                via="orchestrator",
+                message_id=message_id,
+                reason="a re-plan waits for the check to end",
+                step_id=step.id if step is not None else None,
+                interrupted_run_id=None,
+            )
+            hold_id = record["hold_id"]
             core.set_kv_tx(PAUSE_KV + wf_id, json.dumps(record, sort_keys=True))
             core._event("workflow", wf_id, "workflow.paused", **record)
-        pending = {"note": note, "by": by, "message_id": message_id, "release": held}
+        pending = {
+            "note": note,
+            "by": by,
+            "message_id": message_id,
+            "release": held,
+            "hold_id": hold_id,
+        }
         core.set_kv_tx(REPLAN_KV + wf_id, json.dumps(pending, sort_keys=True))
         core._event(
             "workflow", wf_id, "workflow.replan_requested", by=by, message_id=message_id
@@ -764,8 +886,12 @@ async def _run_deferred(engine: "DeliveryEngine", wf_id: str, task_id: str) -> N
             log.exception("the deferred re-plan of %s failed", wf_id)
             outcome = f"failed: {type(exc).__name__}"
         with core.tx():
+            # read again: an explicit pause may have taken the hold meanwhile
+            if (fresh := core.get_kv(REPLAN_KV + wf_id)) is not None:
+                pending = json.loads(fresh)
             core.conn.execute("DELETE FROM kv WHERE key = ?", (REPLAN_KV + wf_id,))
-            if pending.get("release") and core.get_kv(PAUSE_KV + wf_id) is not None:
+            # only the hold this re-plan owns, by its id (never a newer pause)
+            if pending.get("release") and _owns_hold(core, wf_id, pending):
                 core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf_id,))
                 core._event(
                     "workflow",
