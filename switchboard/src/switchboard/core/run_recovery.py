@@ -94,9 +94,12 @@ async def on_failed(
     """True: handled (moved, waiting, or a crash retried); False: the caller
     asks the failure question as before. `limit` and `until` are the limit
     `failed()` read and the account's effective cooldown end."""
+    # gate: a refused account move reports itself as a "crash" only to reach
+    # the failure question (M3c Task 7): it is never retried quietly, which
+    # would resume the run on the account it was leaving (a limit, say)
+    if run.id in manager._refused_kind:
+        return False
     if error_kind == "rate_limit" and limit is not None:
-        if run.id in manager._refused_kind:
-            return False
         others = manager._other_accounts(run, "rate_limit")
         if others and manager.config.settings.auto_move_on_limit:
             await move(manager, run, others[0])
