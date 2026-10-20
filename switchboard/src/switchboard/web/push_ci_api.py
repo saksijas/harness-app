@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from switchboard.config import Config
-from switchboard.core.github import run_cmd
+from switchboard.core.github import Runner, run_cmd
 from switchboard.core.service import Core
 from switchboard.orchestrator import push_ci
 
@@ -26,7 +26,7 @@ class PushCiAnswerOut(BaseModel):
     detail: str
 
 
-def push_ci_router(core: Core, config: Config) -> APIRouter:
+def push_ci_router(core: Core, config: Config, runner: Runner = run_cmd) -> APIRouter:
     router = APIRouter()
 
     async def answer(ask_id: str, choice: str) -> PushCiAnswerOut:
@@ -34,7 +34,7 @@ def push_ci_router(core: Core, config: Config) -> APIRouter:
             raise HTTPException(404, "That question no longer exists.")
         try:
             got = await push_ci.answer(
-                core, config, ask_id, choice, by="operator", via="web", runner=run_cmd
+                core, config, ask_id, choice, by="operator", via="web", runner=runner
             )
         except push_ci.AnswerRefused as exc:
             raise HTTPException(409, str(exc)) from exc

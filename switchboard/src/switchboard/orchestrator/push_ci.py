@@ -18,6 +18,11 @@ interrupting notice) or on the dashboard (the Inbox card,
 - Deny pushes nothing and posts one quiet Feed line.
 Answering twice, or answering an ask that no longer exists, writes nothing.
 
+A question goes stale, and closes itself (`superseded`, with a Feed line),
+when its task closes or the worker commits a new SHA on the task's branch:
+on the next `push_branch` for that target, on an answer, and in the daemon's
+tick (`sweep`). Its Telegram buttons then answer "no longer open".
+
 Notice text is Core's own; paths are shown bounded and quoted (a worker
 names them).
 """
@@ -40,6 +45,8 @@ ASKED = "push_ci.asked"
 ANSWERED = "push_ci.answered"
 GATE_KIND = "gate.push_ci"  # attention.INTERRUPT_KINDS
 DENIED_KIND = "branch.push_denied"  # attention.UNREAD_KINDS
+CLOSED_KIND = "branch.push_question_closed"  # UNREAD and CLOSE_EXEMPT
+SWITCHBOARD = "switchboard"  # who closed a stale question
 PREFIX = "pc"
 CHOICES = ("allow", "deny")
 _DATA = re.compile(r"^pc:(allow|deny):(pc_[0-9a-f]{12})$")
@@ -63,8 +70,9 @@ class Ask:
     target: str
     source_sha: str
     paths: list[str]
-    status: str  # pending | allowed | denied
+    status: str  # pending | allowed | denied | superseded
     answered_by: str | None = None
+    reason: str | None = None  # why a superseded question closed
 
 
 def shown_path(path: str) -> str:
@@ -84,7 +92,9 @@ def _ask_of(core: Core, ask_id: str, data: dict[str, Any]) -> Ask:
         (SUBJECT, ask_id, ANSWERED),
     ).fetchone()
     answer = json.loads(row["data_json"]) if row else {}
-    status = {"allow": "allowed", "deny": "denied"}.get(answer.get("choice"), "pending")
+    status = {
+        "allow": "allowed", "deny": "denied", "superseded": "superseded"
+    }.get(answer.get("choice"), "pending")  # fmt: skip
     return Ask(
         id=ask_id,
         task_id=str(data.get("task_id")),
@@ -93,6 +103,7 @@ def _ask_of(core: Core, ask_id: str, data: dict[str, Any]) -> Ask:
         paths=[str(p) for p in data.get("paths") or []],
         status=status,
         answered_by=answer.get("by"),
+        reason=answer.get("reason"),
     )
 
 
@@ -175,6 +186,78 @@ def ask(
     return found
 
 
+def close_stale(core: Core, a: Ask, reason: str) -> None:
+    """Close a pending question that no longer applies (`reason`: "task
+    closed" or "superseded by <sha>"): the answer event, its gate item
+    closed, one quiet Feed line. Inside nothing; one transaction."""
+    text = (
+        f"Push question for {a.task_id}'s commit {a.source_sha[:12]} to "
+        f"{a.target} closed: {reason}. Nothing was pushed."
+    )
+    with core.tx():
+        core._event(
+            SUBJECT, a.id, ANSWERED, choice="superseded", reason=reason,
+            by=SWITCHBOARD, via="core",
+        )  # fmt: skip
+        attention_store.close_key_tx(core, _gate_key(a.id), f"push_ci {reason}")
+        mid = core._record_message_tx("core_to_user", "web", text, kind="notice")
+        attention_store.record_tx(
+            core,
+            Event(CLOSED_KIND, f"push_closed:{a.id}", a.task_id, core.clock()),
+            message_id=mid,
+        )
+    notices.post(core, mid)
+
+
+def supersede_for(core: Core, task_id: str, target: str, sha: str) -> None:
+    """The task's branch is at `sha` now: close its pending questions for
+    `target` about any other SHA."""
+    for a in pending(core):
+        if a.task_id == task_id and a.target == target and a.source_sha != sha:
+            close_stale(core, a, f"superseded by {sha[:12]}")
+
+
+def _branch_head(config: Any, task: Any) -> str | None:
+    """The task's `sb/<task>` SHA in its repo, or None (unreadable).
+    Blocking."""
+    from switchboard.workflow import gitops
+
+    try:
+        repo = config.repo(task.repo)
+        out = gitops._read(
+            repo, "rev-parse", "--verify", "-q", f"refs/heads/sb/{task.id}^{{commit}}"
+        )
+        return gitops._sha(out)
+    except Exception:
+        return None
+
+
+async def stale_reason(core: Core, config: Any, a: Ask) -> str | None:
+    """Why `a` no longer applies (its task closed, or the branch moved on),
+    or None."""
+    try:
+        task = core.get_task(a.task_id)
+    except Exception:
+        return "task closed"
+    if task.status in ("done", "cancelled"):
+        return "task closed"
+    head = await asyncio.to_thread(_branch_head, config, task)
+    if head is not None and head != a.source_sha:
+        return f"superseded by {head[:12]}"
+    return None
+
+
+async def sweep(core: Core, config: Any) -> None:
+    """The daemon's tick: close every pending question that went stale."""
+    for a in pending(core):
+        async with _lock(core, a.id):
+            fresh = get(core, a.id)
+            if fresh is None or fresh.status != "pending":
+                continue
+            if reason := await stale_reason(core, config, fresh):
+                close_stale(core, fresh, reason)
+
+
 def _lock(core: Core, ask_id: str) -> asyncio.Lock:
     return _LOCKS.setdefault(core, {}).setdefault(ask_id, asyncio.Lock())
 
@@ -201,8 +284,13 @@ async def answer(
         a = get(core, ask_id)
         if a is None:
             raise AnswerRefused("That question no longer exists.")
+        if a.status == "superseded":
+            raise AnswerRefused(f"That question is no longer open: {a.reason}.")
         if a.status != "pending":
             raise AnswerRefused(f"That push was already {a.status}.")
+        if reason := await stale_reason(core, config, a):
+            close_stale(core, a, reason)
+            raise AnswerRefused(f"That question is no longer open: {reason}.")
         with core.tx():
             core._event(SUBJECT, ask_id, ANSWERED, choice=choice, by=by, via=via)
             attention_store.close_key_tx(core, _gate_key(ask_id), f"push_ci {choice}")

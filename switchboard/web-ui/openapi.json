@@ -2549,7 +2549,9 @@
               "worktree_created",
               "pr_opened",
               "pr_merged",
-              "branch_pushed"
+              "branch_pushed",
+              "branch_push_denied",
+              "push_question_closed"
             ],
             "title": "Kind",
             "type": "string"

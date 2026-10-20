@@ -70,6 +70,33 @@ def _err(result: dict) -> str:
 
 
 class World(P2World):
+    def start(self) -> object:
+        """The daemon with a spying gh runner (`gh_calls`): the push
+        question's Allow must use the injected runner, as other gh reads do."""
+        from switchboard.core.github import run_cmd
+        from tests.e2e import m4_harness
+
+        self.gh_calls: list[list[str]] = []
+        calls = self.gh_calls
+
+        async def spy(argv, env, timeout):
+            calls.append(list(argv[1:]))
+            return await run_cmd(argv, env, timeout)
+
+        real = m4_harness.build
+
+        def build(*args: object, **kwargs: object) -> object:
+            return real(*args, **kwargs, gh_runner=spy)
+
+        m4_harness.build = build  # type: ignore[assignment]
+        try:
+            return super().start()
+        finally:
+            m4_harness.build = real  # type: ignore[assignment]
+
+    def spied(self, since: int, path: str) -> bool:
+        return any(path in " ".join(c) for c in self.gh_calls[since:])
+
     def in_wake(self, kind: str, tool: str, args: dict) -> dict:
         assert self.brain is not None
         return self.call(self.brain.call_in_wake, kind, tool, args)
@@ -213,7 +240,8 @@ class World(P2World):
                 " a.closed_at IS NOT NULL AS closed FROM"
                 " attention_items a JOIN messages m ON m.id = a.message_id"
                 " WHERE a.event_kind IN ('branch.pushed', 'branch.push_denied',"
-                " 'gate.push_ci', 'core.notice') ORDER BY a.rowid"
+                " 'branch.push_question_closed', 'gate.push_ci', 'core.notice')"
+                " ORDER BY a.rowid"
             ).fetchall()
         )
         return [[r[0], r[1], r[2], r[3], bool(r[4])] for r in rows]
@@ -353,6 +381,7 @@ def _scenario(w: World) -> None:
     # denied
     r = w.api("POST", f"/api/ci-gate/{q1.id}/deny")
     assert r.status_code == 200 and r.json()["status"] == "denied", r.text
+    assert "branch_push_denied" in [k for k, _ in w.feed_entries(a)]  # its own kind
     again = w.api("POST", f"/api/ci-gate/{q1.id}/allow")
     assert again.status_code == 409
     denied = _err(w.push("user_message", task=a))
@@ -360,8 +389,7 @@ def _scenario(w: World) -> None:
     assert (
         w.push_ci_pending() == [] and ["push_ci", f"/tasks/{a}"] not in w.inbox_kinds()
     )
-    # a new SHA asks again; Allow (a Telegram tap) pushes exactly that SHA,
-    # even after the worker committed more
+    # a new SHA asks again
     c_ci2 = commit_files(
         wt_a, {".github/workflows/ci.yml": "on: [push]\n"}, "ci2", w.clock
     )
@@ -370,13 +398,23 @@ def _scenario(w: World) -> None:
     msg3 = _err(w.push("user_message", task=a))
     [q2] = w.push_ci_pending()
     assert q2.source_sha == c_ci2 and "asked" in msg3
+    # the worker commits again: q2 is stale; its button says so and pushes
+    # nothing, and it closes with a Feed line
     c_more = commit_files(wt_a, {"after.txt": "later\n"}, "after", w.clock)
-    tapped = w.tap(f"pc:allow:{q2.id}")
-    assert tapped.startswith("Pushed 2 commits") and w.remote_sha(f"sb/{a}") == c_ci2
-    assert w.tap(f"pc:allow:{q2.id}") == "That push was already allowed."
-    # the Allow covers that SHA: the next commit pushes as usual
-    got = _ok(w.push("user_message", task=a))
-    assert got["sha"] == c_more == w.remote_sha(f"sb/{a}") and got["commits"] == 1
+    stale_tap = w.tap(f"pc:allow:{q2.id}")
+    assert stale_tap == f"That question is no longer open: superseded by {c_more[:12]}."
+    assert w.remote_sha(f"sb/{a}") == c2 and w.push_ci_pending() == []
+    # asked again for the new SHA; Allow (a Telegram tap) pushes exactly it
+    msg4 = _err(w.push("run_idle", task=a))
+    [q3] = w.push_ci_pending()
+    assert q3.source_sha == c_more and "asked" in msg4
+    n = len(w.gh_calls)
+    tapped = w.tap(f"pc:allow:{q3.id}")
+    assert w.spied(n, f"repos/octo/app/rules/branches/sb/{a}")  # the injected gh
+    assert tapped.startswith("Pushed 3 commits") and w.remote_sha(f"sb/{a}") == c_more
+    assert w.tap(f"pc:allow:{q3.id}") == "That push was already allowed."
+    got = _err(w.push("user_message", task=a))  # the Allow pushed it all
+    assert "nothing to push" in got
     w.record(
         "8 agent/CI configuration: one question per commit, Deny, then Allow",
         asked=msg,
@@ -386,8 +424,44 @@ def _scenario(w: World) -> None:
         denied_again=denied,
         allow_ci_without_allow=msg2,
         asked_again=msg3,
+        stale_tap=stale_tap,
+        asked_for_new_sha=msg4,
         tapped=tapped,
-        result=got,
+        after=got,
+    )
+
+    # 8c. stale questions close themselves in the daemon's tick: the branch
+    # moved on, or the task closed (mode 4)
+    g, wt_g = w.manual_task("Stale CI questions")
+    commit_files(wt_g, {".github/workflows/g.yml": "on: push\n"}, "g ci", w.clock)
+    _err(w.push("user_message", task=g))
+    [qg1] = w.push_ci_pending()
+    g2 = commit_files(wt_g, {"g.txt": "more\n"}, "g more", w.clock)
+    w.tick(seconds=1)
+    assert w.push_ci_pending() == []
+    _err(w.push("user_message", task=g))
+    [qg2] = w.push_ci_pending()
+    assert qg2.source_sha == g2
+    # a push_branch call that finds a newer commit closes the older question
+    g3 = commit_files(wt_g, {".github/workflows/g.yml": "on: [push]\n"}, "g3", w.clock)
+    _err(w.push("user_message", task=g))
+    [qg3] = w.push_ci_pending()
+    assert qg3.source_sha == g3 and qg3.id != qg2.id
+    r = w.api("POST", f"/api/tasks/{g}/close", json={"status": "cancelled"})
+    assert r.status_code == 200, r.text
+    w.tick(seconds=1)
+    assert w.push_ci_pending() == []
+    closed_tap = w.tap(f"pc:deny:{qg3.id}")
+    assert closed_tap == "That question is no longer open: task closed."
+    gone = w.api("POST", f"/api/ci-gate/{qg1.id}/allow")
+    assert gone.status_code == 409 and "no longer open" in gone.json()["detail"]
+    g_feed = w.feed_entries(g)
+    assert [k for k, _ in g_feed].count("push_question_closed") == 3
+    assert w.remote_sha(f"sb/{g}") is None
+    w.record(
+        "8c stale questions close: superseded, then task closed",
+        closed_tap=closed_tap,
+        feed=g_feed,
     )
 
     # 8b. a non-secret scan finding (a new URL host): a worker-event wake
@@ -425,6 +499,20 @@ def _scenario(w: World) -> None:
         events_operator_task=msg_e,
         user_message_core_task=got_c,
     )
+
+    # 9b. the dashboard's Allow (the ci-gate route) pushes with the injected
+    # gh runner too
+    c_ci = commit_files(
+        wt_c, {".github/workflows/c.yml": "on: push\n"}, "c ci", w.clock
+    )
+    _err(w.push("user_message", task=c))
+    [qc] = w.push_ci_pending()
+    n = len(w.gh_calls)
+    r = w.api("POST", f"/api/ci-gate/{qc.id}/allow")
+    assert r.status_code == 200 and r.json()["status"] == "pushed", r.text
+    assert w.remote_sha(f"sb/{c}") == c_ci
+    assert w.spied(n, f"repos/octo/app/rules/branches/sb/{c}")
+    w.record("9b dashboard Allow pushes", answer=r.json())
 
     # 10. the PR #83 case: another task's existing branch with an open PR.
     # A worker-event wake pushes only to the task's own branch; the
@@ -491,8 +579,8 @@ def _scenario(w: World) -> None:
             "sb/ffonly": [{"type": "non_fast_forward"}, {"type": "deletion"}],
         }
     )
-    # (task c's commits: they change no agent or CI configuration)
-    ff = _ok(w.push("user_message", task=c, target_branch="sb/ffonly"))
+    # (task d's commits: they change no agent or CI configuration)
+    ff = _ok(w.push("user_message", task=d, target_branch="sb/ffonly"))
     assert ff["sha"] == w.remote_sha("sb/ffonly")
     w.record("12 protected target refused; ff-only rules allowed", error=msg, ff=ff)
 
@@ -540,7 +628,8 @@ def _scenario(w: World) -> None:
     events = w.push_events()
     pushed = [ev for ev in events if ev["kind"] == "task.branch_pushed"]
     assert [ev["target"] for ev in pushed] == [
-        *[f"sb/{a}"] * 5,
+        *[f"sb/{a}"] * 4,
+        f"sb/{c}",
         f"sb/{c}",
         "sb/t_pr83head0000",
         "sb/ffonly",
@@ -555,8 +644,10 @@ def _scenario(w: World) -> None:
     denied = [i for i in items if i[0] == "branch.push_denied"]
     assert len(denied) == 1 and denied[0][1] == "unread"
     gates = [i for i in items if i[0] == "gate.push_ci"]
-    assert len(gates) == 2 and all(g[1] == "interrupt" for g in gates)
-    assert all(g[4] for g in gates)  # both closed by their answers
+    assert len(gates) == 7 and all(i[1] == "interrupt" for i in gates)
+    assert all(i[4] for i in gates)  # every one closed: answered or stale
+    closed = [i for i in items if i[0] == "branch.push_question_closed"]
+    assert len(closed) == 4 and all(i[1] == "unread" for i in closed)
     w.record(
         "15 audit events and notices",
         events=events,

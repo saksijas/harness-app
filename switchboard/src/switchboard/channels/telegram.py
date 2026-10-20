@@ -192,6 +192,8 @@ class _Parked:
 
 
 class TelegramChannel:
+    gh_runner: Any = None  # Orchestrator push_branch: app.build sets it
+
     def __init__(
         self,
         manager: RunManager,
@@ -1187,7 +1189,7 @@ class TelegramChannel:
             from switchboard.core.github import run_cmd
 
             return await push_ci.handle_button(
-                self.core, self.manager.config, data, run_cmd
+                self.core, self.manager.config, data, self.gh_runner or run_cmd
             )
         # end Orchestrator push_branch
         # P2 Task 4: PR watch buttons (`pw:`)

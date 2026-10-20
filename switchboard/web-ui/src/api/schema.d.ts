@@ -2875,7 +2875,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "turn_finished" | "waiting" | "worktree_created" | "pr_opened" | "pr_merged" | "branch_pushed";
+            kind: "turn_finished" | "waiting" | "worktree_created" | "pr_opened" | "pr_merged" | "branch_pushed" | "branch_push_denied" | "push_question_closed";
             /** Preview */
             preview: string;
             /** Text */

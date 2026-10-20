@@ -41,7 +41,7 @@ WAITING_DELAY = timedelta(seconds=60)
 ENTRIES_PER_THREAD = 5
 FeedKind = Literal[
     "turn_finished", "waiting", "worktree_created", "pr_opened", "pr_merged",
-    "branch_pushed",  # Orchestrator push_branch
+    "branch_pushed", "branch_push_denied", "push_question_closed",  # push_branch
 ]  # fmt: skip
 FEED_KINDS: dict[str, FeedKind] = {
     "run.turn_finished": "turn_finished",
@@ -61,7 +61,8 @@ FEED_KINDS: dict[str, FeedKind] = {
     # Orchestrator push_branch: Core's push of a task's commits (or the
     # operator's Deny), and the agent/CI question waiting for them
     "branch.pushed": "branch_pushed",
-    "branch.push_denied": "branch_pushed",
+    "branch.push_denied": "branch_push_denied",
+    "branch.push_question_closed": "push_question_closed",
     "gate.push_ci": "waiting",
     # end Orchestrator push_branch
 }
@@ -85,8 +86,8 @@ _WAITING_WORDS = {
 # Entries of one second (the clock reads whole seconds) in the order a task
 # lives them: its worktree, its turns, a wait, its PR opened, then merged.
 _LIFE: tuple[FeedKind, ...] = (
-    "worktree_created", "turn_finished", "waiting", "branch_pushed", "pr_opened",
-    "pr_merged",
+    "worktree_created", "turn_finished", "waiting", "branch_pushed",
+    "branch_push_denied", "push_question_closed", "pr_opened", "pr_merged",
 )  # fmt: skip
 _NAMED_ROLES = frozenset({"build", "plan", "review", "stack_review"})
 
@@ -312,7 +313,8 @@ def _text(core: Core, e: _Raw, roles: dict[str, str]) -> str:
     if e.kind == "worktree_created":
         branch = e.data.get("branch")
         return f"Worktree created on {branch}" if branch else "Worktree created"
-    if e.kind == "branch_pushed":  # Orchestrator push_branch: Core's notice
+    if e.kind in ("branch_pushed", "branch_push_denied", "push_question_closed"):
+        # Orchestrator push_branch: Core's own notice
         row = core.conn.execute(
             "SELECT text FROM messages WHERE id = ?", (e.data.get("message_id"),)
         ).fetchone()

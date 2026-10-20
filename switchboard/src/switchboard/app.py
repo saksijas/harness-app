@@ -276,6 +276,11 @@ def build(
         telegram.connector_approvals = connector_approvals
         connector_approvals.on_raised.append(telegram.post_connector_card)
         # end Connectors Task 3
+        # Orchestrator push_branch: the `pc:` buttons' push uses this gh
+        from switchboard.core.github import run_cmd as _run_cmd
+
+        telegram.gh_runner = gh_runner or _run_cmd
+        # end Orchestrator push_branch
 
     # Pair Task 3: a task nobody looks at any more (the focus moved or the
     # stream closed) gets what Telegram held for it.
@@ -741,6 +746,15 @@ def build(
             except Exception:
                 log.exception("job runner tick failed; will retry")
             # end P1 Task 7
+            # Orchestrator push_branch: push questions whose task closed or
+            # whose branch moved on close themselves
+            try:
+                from switchboard.orchestrator import push_ci
+
+                await push_ci.sweep(core, config)
+            except Exception:
+                log.exception("closing stale push questions failed; will retry")
+            # end Orchestrator push_branch
             # Pair Task 3: held Telegram texts whose burst or focus ended (the
             # channel's own timers do this too; the tick is the backstop)
             if telegram is not None:
@@ -927,7 +941,7 @@ def build(
     from switchboard.web.push_ci_api import push_ci_router
 
     app.include_router(
-        push_ci_router(core, config),
+        push_ci_router(core, config, gh_runner or run_cmd),
         prefix="/api",
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )

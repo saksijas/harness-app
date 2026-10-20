@@ -502,6 +502,8 @@ async def _push(
         gitops.remote_auth, auth, config.settings.db_path.parent
     )
     m = await asyncio.to_thread(measure, remote, repo, task, target, pin)
+    if pin is None:  # the branch is at m.source: older questions are stale
+        push_ci.supersede_for(core, task.id, target, m.source)
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):
         raise Refused(why)
