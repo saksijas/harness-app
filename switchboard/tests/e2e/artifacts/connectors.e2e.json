@@ -1,5 +1,73 @@
 {
   "worlds": {
+    "codex": [
+      {
+        "step": "1 apps on, only linear, for the opted-in planner/builder",
+        "threads": {
+          "builder app": {
+            "apps": {
+              "_default": {
+                "enabled": false
+              },
+              "linear": {
+                "approvals_reviewer": "user",
+                "default_tools_approval_mode": "prompt",
+                "enabled": true
+              }
+            },
+            "connectors": [
+              "linear"
+            ],
+            "features.apps": true
+          },
+          "planner app": {
+            "apps": {
+              "_default": {
+                "enabled": false
+              },
+              "linear": {
+                "approvals_reviewer": "user",
+                "default_tools_approval_mode": "prompt",
+                "enabled": true
+              }
+            },
+            "connectors": [
+              "linear"
+            ],
+            "features.apps": true
+          },
+          "planner docs": {
+            "apps": null,
+            "connectors": [],
+            "features.apps": false
+          },
+          "reviewer app": {
+            "apps": null,
+            "connectors": [],
+            "features.apps": false
+          }
+        }
+      },
+      {
+        "refusal": "Codex connectors, plugins, browser or computer use, or memories may be on (the effective config sets features.apps). Set them to false there or remove the keys, then start the run again.",
+        "step": "2 an account layer with apps = true: refused"
+      },
+      {
+        "read": "accept",
+        "step": "3 unlisted app: run failed; read accepted unasked; writes asked; an unasked write failed the run",
+        "unasked_write": "policy",
+        "unlisted": "policy",
+        "writes": [
+          "accept",
+          "decline"
+        ]
+      },
+      {
+        "mutation": "runtimes.codex.features_problem -> None",
+        "started": true,
+        "step": "4 REGRESSION caught: without the check the account's apps start"
+      }
+    ],
     "default": [
       {
         "namespaces": [

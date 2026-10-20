@@ -62,6 +62,7 @@ from switchboard.core import (
     worktrees,
 )
 from switchboard.core.runs import RunClosed
+from switchboard.runtimes import connectors as connector_rules  # Connectors T6
 from switchboard.runtimes import worker_tools  # M4 Task 13b
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.codex_rpc import (
@@ -93,11 +94,13 @@ from switchboard.runtimes.repo_context import (  # M4S Task 19
 
 # M4S Task 5
 from switchboard.runtimes.tool_profiles import (
+    CODEX_APPS_KEY,  # Connectors Task 6
     CODEX_FEATURES_OFF,  # M4S final fix A
     CODEX_MEMORIES_OFF,  # M4S final fix A
     CODEX_SETTINGS,
     CODEX_WEB_SEARCH_KEY,
     CODEX_WEB_SEARCH_OFF,
+    codex_apps_config,  # Connectors Task 6
 )
 
 # end M4S Task 5
@@ -247,6 +250,13 @@ MCP_UNPINNED_RAN = (
     "Codex called a tool of an MCP server that is not pinned (a connector or "
     "a server Switchboard turned off; M4S)"
 )
+# Connectors Task 6: an allowlisted app's write that Codex ran without the
+# operator's Allow (it did not ask first): the run fails `policy`.
+CONNECTOR_WRITE_UNASKED = (
+    "Codex ran a connector write the operator did not allow (it did not ask "
+    "first; connectors)"
+)
+APP_APPROVAL_KIND = "mcp_tool_call"  # codex-cli 0.159.3 `codex_approval_kind`
 
 
 def features_problem(result: Any) -> str | None:
@@ -281,6 +291,35 @@ def features_problem(result: Any) -> str | None:
 
 
 # end M4S final fix A
+
+
+# Connectors Task 6
+def layer_apps(result: Any, listed: Collection[str]) -> tuple[str, ...]:
+    """The apps any `config/read` layer (or the effective view) names in an
+    `apps` table that the run does not list: the thread turns each off by
+    name. Sorted; nothing for a shape it cannot read (features_problem and
+    the thread's `_default` off still hold)."""
+    keep = {n.casefold() for n in listed}
+    sources: list[Any] = []
+    if isinstance(result, dict):
+        sources.append(result.get("config"))
+        layers = result.get("layers")
+        for layer in layers if isinstance(layers, list) else []:
+            if isinstance(layer, dict):
+                sources.append(layer.get("config"))
+    out: set[str] = set()
+    for cfg in sources:
+        apps = cfg.get(CODEX_APPS_KEY) if isinstance(cfg, dict) else None
+        if isinstance(apps, dict):
+            out |= {
+                str(a)
+                for a in apps
+                if str(a) != "_default" and str(a).casefold() not in keep
+            }
+    return tuple(sorted(out))
+
+
+# end Connectors Task 6
 
 
 # M4S Task 12: every MCP server of every config layer is turned off unless
@@ -442,6 +481,10 @@ class _Session:
     # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
     signals: SessionSignals = field(default_factory=SessionSignals)
     # end M4R Task 3
+    # Connectors Task 6: connector writes the operator allowed and Codex has
+    # not reported done yet ((app, tool) -> count)
+    approved: dict[tuple[str, str], int] = field(default_factory=dict)
+    # end Connectors Task 6
 
 
 def error_kind(error: dict[str, Any] | None) -> str:
@@ -649,6 +692,13 @@ class CodexRuntime:
         config["features"] = dict(CODEX_FEATURES_OFF)
         config["memories"] = dict(CODEX_MEMORIES_OFF)
         # end M4S final fix A
+        # Connectors Task 6: the run's apps, and only from these flags
+        if spec.connectors:
+            config["features"]["apps"] = True
+            config[CODEX_APPS_KEY] = codex_apps_config(
+                tuple(spec.connectors), layer_apps(result, spec.connectors)
+            )
+        # end Connectors Task 6
         config.update(CODEX_SETTINGS)  # M4S Task 5
         config.update(codex_config(spec.cwd, spec.git_dir))  # M4S Task 19
         project = {n for kind, n, _ in _layer_servers(result) if kind == "project"}
@@ -748,9 +798,13 @@ class CodexRuntime:
         pins = spec.mcp_pins if spec.allow_mcp else None
         return frozenset(pins.by_name()) if pins is not None else frozenset()
 
-    async def _unpinned_mcp_ran(self, session: _Session, call: dict[str, Any]) -> None:
+    async def _unpinned_mcp_ran(
+        self, session: _Session, call: dict[str, Any], problem: str | None = None
+    ) -> None:
         """As `_web_search_ran`: stop the session, record the call, fail the
-        run `policy`. The server name is repo or account data: quoted, cut."""
+        run `policy`. The server name is repo or account data: quoted, cut.
+        Connectors Task 6: `problem` names what was wrong (default: the
+        server is not pinned)."""
         assert self.callbacks
         run_id = session.spec.run_id
         if self._sessions.get(run_id) is session:
@@ -759,7 +813,84 @@ class CodexRuntime:
         await session.conn.close()
         await self._report_tool(run_id, call)
         name = mcp_pins.q(str(call.get("server")))
-        await self.callbacks.failed(run_id, "policy", f"{MCP_UNPINNED_RAN}: {name}")
+        await self.callbacks.failed(
+            run_id, "policy", problem or f"{MCP_UNPINNED_RAN}: {name}"
+        )
+
+    # Connectors Task 6
+    @staticmethod
+    def _app_of(spec: RunSpec, call: dict[str, Any]) -> tuple[str, str] | None:
+        """(allowlisted app, tool) of an `mcpToolCall` of the `codex_apps`
+        server whose `appContext.connectorId` the run lists; None else."""
+        if not spec.connectors or call.get("server") != connector_rules.CODEX_APPS:
+            return None
+        ctx = call.get("appContext")
+        app = ctx.get("connectorId") if isinstance(ctx, dict) else None
+        tool = call.get("tool")
+        if not isinstance(app, str) or not isinstance(tool, str) or not tool:
+            return None
+        tool_id = connector_rules.codex_tool_id(app, tool)
+        name = connector_rules.connector_of(tool_id, "codex", spec.connectors)
+        return None if name is None else (name, tool)
+
+    def _mcp_call_problem(
+        self, session: _Session, call: dict[str, Any], method: str
+    ) -> str | None:
+        """Why an `mcpToolCall` fails the run (None: it may run): a server
+        neither pinned nor an allowlisted app, or (on completion) an app's
+        write the operator did not allow."""
+        spec = session.spec
+        if str(call.get("server")) in self._pinned_servers(spec):
+            return None
+        app = self._app_of(spec, call)
+        if app is None:
+            return f"{MCP_UNPINNED_RAN}: {mcp_pins.q(str(call.get('server')))}"
+        name, tool = app
+        if connector_rules.is_read(tool, spec.connector_read_tools):
+            return None
+        if method != "item/completed":
+            return None  # asked (or being asked) before it ran
+        key = (name.casefold(), tool)
+        if session.approved.get(key, 0) < 1:
+            return f"{CONNECTOR_WRITE_UNASKED}: {mcp_pins.q(name)} {mcp_pins.q(tool)}"
+        session.approved[key] -= 1
+        return None
+
+    async def _app_approval(
+        self, session: _Session, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Codex asks before an app's tool call: a read of an allowlisted app
+        is accepted, a write is the operator's (a `permission` question of
+        kind connector_write; yolo does not apply), anything else declined."""
+        spec = session.spec
+        meta = params.get("_meta")
+        meta = meta if isinstance(meta, dict) else {}
+        app, tool = meta.get("connector_id"), meta.get("tool_name")
+        if not isinstance(app, str) or not isinstance(tool, str) or not tool:
+            return {"action": "decline"}
+        tool_id = connector_rules.codex_tool_id(app, tool)
+        name = connector_rules.connector_of(tool_id, "codex", spec.connectors)
+        if name is None:
+            return {"action": "decline"}
+        if connector_rules.is_read(tool, spec.connector_read_tools):
+            return {"action": "accept", "content": {}}
+        args = meta.get("tool_params")
+        shown = meta.get("connector_name") or name
+        body = {
+            "tool": tool_id,
+            "input": args if isinstance(args, dict) else {},
+            "title": f"Write to {shown}: {meta.get('tool_title') or tool}",
+        }
+        answer = await self._ask(session, "permission", body)
+        if answer is None:
+            return {"action": "cancel"}
+        if not answer.get("allow"):
+            return {"action": "decline"}
+        key = (name.casefold(), tool)
+        session.approved[key] = session.approved.get(key, 0) + 1
+        return {"action": "accept", "content": {}}
+
+    # end Connectors Task 6
 
     # end M4S final fix A
 
@@ -1140,11 +1271,13 @@ class CodexRuntime:
                 await self._web_search_ran(session, searched)
                 return
             # M4S final fix A: was only logged (`_report_tool`).
-            if searched.get("type") == "mcpToolCall" and str(
-                searched.get("server")
-            ) not in self._pinned_servers(session.spec):
-                await self._unpinned_mcp_ran(session, searched)
-                return
+            # Connectors Task 6: an allowlisted app's call passes when it
+            # reads, or writes with the operator's Allow (on completion).
+            if searched.get("type") == "mcpToolCall":
+                problem = self._mcp_call_problem(session, searched, method)
+                if problem is not None:
+                    await self._unpinned_mcp_ran(session, searched, problem)
+                    return
             # end M4S final fix A
         # end M4S Task 5
         await cb.activity(run_id)
@@ -1205,6 +1338,14 @@ class CodexRuntime:
             name, tool_input = "Edit", {"file_path": path}
         elif kind == "mcpToolCall":
             name = f"mcp__{started.get('server')}__{started.get('tool')}"
+            # Connectors Task 6: an app's call names its app
+            ctx = started.get("appContext")
+            app = ctx.get("connectorId") if isinstance(ctx, dict) else None
+            if started.get("server") == connector_rules.CODEX_APPS and app:
+                name = connector_rules.codex_tool_id(
+                    str(app), str(started.get("tool"))
+                )
+            # end Connectors Task 6
             tool_input = started.get("arguments") or {}
         elif kind == "webSearch":
             name, tool_input = "WebSearch", {"query": started.get("query") or ""}
@@ -1414,6 +1555,15 @@ class CodexRuntime:
             )
             return {"permissions": {}}
         if method == "mcpServer/elicitation/request":
+            # Connectors Task 6: an app tool call Codex asks about first
+            meta = params.get("_meta")
+            if (
+                spec.connectors
+                and isinstance(meta, dict)
+                and meta.get("codex_approval_kind") == APP_APPROVAL_KIND
+            ):
+                return await self._app_approval(session, params)
+            # end Connectors Task 6
             return {"action": "decline"}
         # M4 Task 13b: exactly `ask_orchestrator`, un-namespaced, and only on
         # a session that registered it; any other dynamic tool call is

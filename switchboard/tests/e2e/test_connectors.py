@@ -875,12 +875,16 @@ def codex_session(w: Any, rid: str) -> Any:
 
 
 def failure_kind(w: Any, rid: str) -> str:
+    """The run's failure kind; the failed run is then stopped (its account
+    slot freed)."""
     q = w.wait(
         lambda: (q := w.call(w.core.pending_question_for, rid))
         and q.kind == "failure"
         and q,
         f"run {rid}'s failure question",
     )
+    r = w.answer(q.id, {"action": "stop"})
+    assert r.status_code == 200, r.text
     return q.body["error_kind"]
 
 
