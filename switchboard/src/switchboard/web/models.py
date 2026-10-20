@@ -1250,6 +1250,7 @@ class InboxItemOut(BaseModel):
         "finished",
         "paused",
         "proposal",  # P2c Task 7
+        "push_ci",  # Orchestrator push_branch
     ]
     section: Literal["needs_you", "ready", "heads_up"]
     title: str

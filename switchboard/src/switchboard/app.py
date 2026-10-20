@@ -923,6 +923,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Connectors Task 3
+    # Orchestrator push_branch: the agent/CI push question's Allow / Deny
+    from switchboard.web.push_ci_api import push_ci_router
+
+    app.include_router(
+        push_ci_router(core, config),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end Orchestrator push_branch
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:

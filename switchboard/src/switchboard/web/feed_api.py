@@ -40,7 +40,8 @@ from switchboard.web.cards import LIVE_RUN, Dot, cards_for, preview_text
 WAITING_DELAY = timedelta(seconds=60)
 ENTRIES_PER_THREAD = 5
 FeedKind = Literal[
-    "turn_finished", "waiting", "worktree_created", "pr_opened", "pr_merged"
+    "turn_finished", "waiting", "worktree_created", "pr_opened", "pr_merged",
+    "branch_pushed",  # Orchestrator push_branch
 ]  # fmt: skip
 FEED_KINDS: dict[str, FeedKind] = {
     "run.turn_finished": "turn_finished",
@@ -57,6 +58,12 @@ FEED_KINDS: dict[str, FeedKind] = {
     "pr.ready": "pr_opened",
     "review.ready": "pr_opened",
     "pr.merged": "pr_merged",
+    # Orchestrator push_branch: Core's push of a task's commits (or the
+    # operator's Deny), and the agent/CI question waiting for them
+    "branch.pushed": "branch_pushed",
+    "branch.push_denied": "branch_pushed",
+    "gate.push_ci": "waiting",
+    # end Orchestrator push_branch
 }
 WORKTREE_EVENT = "task.worktree"
 _SCAN = 50  # run.message rows looked back for a preview
@@ -73,11 +80,13 @@ _WAITING_WORDS = {
     "gate.grant": "A permission grant",
     "gate.helper_proposal": "A proposed task",
     "gate.linear_held": "A Linear update held",
+    "gate.push_ci": "A push of agent or CI files",  # Orchestrator push_branch
 }
 # Entries of one second (the clock reads whole seconds) in the order a task
 # lives them: its worktree, its turns, a wait, its PR opened, then merged.
 _LIFE: tuple[FeedKind, ...] = (
-    "worktree_created", "turn_finished", "waiting", "pr_opened", "pr_merged",
+    "worktree_created", "turn_finished", "waiting", "branch_pushed", "pr_opened",
+    "pr_merged",
 )  # fmt: skip
 _NAMED_ROLES = frozenset({"build", "plan", "review", "stack_review"})
 
@@ -230,7 +239,8 @@ def _thread_entries(core: Core, tid: str, now: datetime) -> tuple[list[_Raw], in
     and how many it has in all."""
     rows: list[_Raw] = []
     for r in core.conn.execute(
-        "SELECT rowid, id, event_kind, key, created_at FROM attention_items"
+        "SELECT rowid, id, event_kind, key, created_at, message_id"
+        " FROM attention_items"
         f" WHERE task_id = ? AND {_ITEMS} ORDER BY created_at DESC, rowid DESC"
         " LIMIT ?",
         (tid, *_item_args(now), _BATCH),
@@ -238,7 +248,8 @@ def _thread_entries(core: Core, tid: str, now: datetime) -> tuple[list[_Raw], in
         rows.append(
             _Raw(
                 r["id"], FEED_KINDS[r["event_kind"]], _when(r["created_at"]),
-                r["event_kind"], r["key"], {}, r["rowid"],
+                r["event_kind"], r["key"], {"message_id": r["message_id"]},
+                r["rowid"],
             )
         )  # fmt: skip
     for r in core.conn.execute(
@@ -301,6 +312,12 @@ def _text(core: Core, e: _Raw, roles: dict[str, str]) -> str:
     if e.kind == "worktree_created":
         branch = e.data.get("branch")
         return f"Worktree created on {branch}" if branch else "Worktree created"
+    if e.kind == "branch_pushed":  # Orchestrator push_branch: Core's notice
+        row = core.conn.execute(
+            "SELECT text FROM messages WHERE id = ?", (e.data.get("message_id"),)
+        ).fetchone()
+        text = row["text"].splitlines()[0] if row and row["text"] else ""
+        return text[:300] or "Branch pushed"
     if e.source == "review.ready":
         return "Stack review ready"
     n = _number(core, e)

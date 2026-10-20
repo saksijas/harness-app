@@ -739,10 +739,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "HEAD goes to target_branch (default: sb/<task>), automatically when "
         "every check passes. The target must be sb/<name>, never main or the "
         "default branch, not protected, and a fast-forward (never forced); "
-        "the commits must pass the pre-PR secret scan and must not touch "
-        "agent or CI configuration unless the user answered Core's notice "
-        "about those files (then pass allow_ci=true, only in that message's "
-        "wake). Uncommitted files are never pushed. Returns the pushed SHA, "
+        "the commits must pass the pre-PR secret scan. Agent or CI "
+        "configuration always asks the user once (Allow/Deny): Core raises "
+        "that question itself and pushes on Allow; allow_ci=true is accepted "
+        "only when the user already allowed exactly this commit. Uncommitted "
+        "files are never pushed. Returns the pushed SHA, "
         "the commit count and the open PR of that branch, if any. From an "
         "event that is not the user's message: only a task the operator "
         "started, only to its own sb/<task>, and any scan finding refuses.",
@@ -1913,11 +1914,6 @@ class OrchestratorTools:
             task = self.core.get_task(task_id)
         except NotFound:
             return _error(f"no task {task_id[:ID_MAX]}")
-        if allow_ci and not self._user_wake():
-            return _error(
-                "allow_ci counts only in a wake caused by the user's own message "
-                f"(this wake: {self.wake.kind or 'none'}); nothing was pushed"
-            )
         # The wake rule: the user's own message, or a task the operator
         # started (a worker's text must not get Core's work pushed).
         if not self._user_wake() and not push.operator_started(self.core, task):
@@ -1935,7 +1931,7 @@ class OrchestratorTools:
                 (target or "").strip() or None,
                 operator=bool(self._user_wake()),
                 runner=self.gh_runner or run_cmd,
-                allow_ci_message=self._user_wake() if allow_ci else None,
+                allow_ci=allow_ci,
             )
         except repo_tools.Refused as exc:
             return _error(str(exc))

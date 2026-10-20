@@ -21,13 +21,15 @@ The checks, in order:
   `exfil_scan.MAX_COMMITS` commits (Deliver's scan cap);
 - GitHub: the target is not protected (its rulesets, and branch protection
   when it exists); a read that fails refuses (fail closed);
-- the operator's gate for agent and CI configuration (`gitops`' gated set,
-  the paths Deliver asks about): any such path in the change is never
-  pushed; the operator gets a notice instead (Core's own words) and the
-  orchestrator a refusal;
 - Deliver's pre-PR scan (`exfil_scan.scan_candidate`) over everything the
-  push would upload: any finding refuses (there is no operator to allow a
-  non-secret one here; Deliver's publish step asks instead).
+  push would upload. The floor, on every wake: a secret, or content the scan
+  did not read (`unscanned`, `large_file`), refuses. Other findings refuse
+  from a worker's event; on the operator's own message they are listed in
+  the Feed notice after the push;
+- the operator's gate for agent and CI configuration (`gitops`' gated set,
+  the paths Deliver asks about), on every wake: one Allow/Deny question per
+  (task, target, SHA) (`push_ci`); Allow pushes exactly that SHA, Deny pushes
+  nothing. While it waits, a call refuses without asking again.
 
 One attempt, never a retry loop: a failed push is reconciled with ls-remote
 (it may have landed); an auth failure says how to fix the login. Every push
@@ -40,9 +42,9 @@ Blocking git runs in threads; Core's SQLite stays on the event loop.
 """
 
 import asyncio
-import json
 import os
 import re
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,6 +57,7 @@ from switchboard.core.github import GitHubAuth, GitHubError, Runner, github_auth
 from switchboard.core.models import Task
 from switchboard.core.service import Core
 from switchboard.core.worktrees import WorktreeError
+from switchboard.orchestrator import push_ci
 from switchboard.orchestrator.repo_tools import GITHUB_OFF, Refused
 from switchboard.prwatch import notices
 from switchboard.workflow import exfil_scan, github_pr, gitops, records
@@ -63,8 +66,6 @@ PREFIX = "sb/"
 NEVER = ("main", "master")
 PUSH_REF_PREFIX = "refs/switchboard/push/"  # Core's copy of the target
 OP_EVENT = "task.push_branch_op"
-CI_HELD_EVENT = "task.push_ci_held"  # the CI notice: target, source SHA, message
-ALLOW_CI_WORDS = "push it including the CI files"
 PUSHED_EVENT = "task.branch_pushed"
 NOTICE_KIND = "branch.pushed"  # attention.UNREAD_KINDS
 # A task the operator started: made in the dashboard or CLI, or by the
@@ -79,7 +80,12 @@ _AUTH = re.compile(
     r"|could not read (username|password)|terminal prompts disabled"
     r"|permission to \S+ denied|requested url returned error: 40[13]"
 )
-_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+# Fast-forward-compatible ruleset rules: a push that is neither a force nor a
+# deletion satisfies them, so they do not make the target "protected" here.
+FF_RULES = frozenset({"non_fast_forward", "deletion", "required_linear_history"})
+_LOCKS: "weakref.WeakKeyDictionary[Core, dict[tuple[str, str], asyncio.Lock]]" = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _s(n: int, word: str) -> str:
@@ -121,10 +127,12 @@ def check_target(name: str, repo: RepoConfig) -> str:
 
 
 def open_delivery_of(core: Core, branch: str) -> records.Workflow | None:
-    """The open (not terminal) workflow whose branch is `branch`."""
+    """The open (not terminal) workflow whose branch is `branch` (any case:
+    a case-only difference is one file on a case-insensitive disk)."""
     marks = ",".join("?" * len(records.TERMINAL))
     row = core.conn.execute(
-        f"SELECT id FROM workflows WHERE branch = ? AND status NOT IN ({marks})"
+        "SELECT id FROM workflows WHERE lower(branch) = lower(?)"
+        f" AND status NOT IN ({marks})"
         " ORDER BY created_at LIMIT 1",
         (branch, *records.TERMINAL),
     ).fetchone()
@@ -166,10 +174,17 @@ def _count(repo: RepoConfig, head: str, nots: list[str]) -> int:
     return int(gitops._read(repo, "rev-list", "--count", head, "--not", *nots))
 
 
-def measure(remote: GitHubAuth, repo: RepoConfig, task: Task, target: str) -> Measured:
+def measure(
+    remote: GitHubAuth,
+    repo: RepoConfig,
+    task: Task,
+    target: str,
+    pin: str | None = None,
+) -> Measured:
     """The source SHA, GitHub's target and default branch (fetched), and the
-    commits to push. Refused: not on its branch, not a fast-forward,
-    nothing to push, too many commits. Blocking."""
+    commits to push. `pin`: push exactly this commit (an Allow), which must
+    still be on the task's branch. Refused: not on its branch, not a
+    fast-forward, nothing to push, too many commits. Blocking."""
     gitops.refuse_shallow(repo)
     slug = str(repo.github)
     own = f"{PREFIX}{task.id}"
@@ -184,6 +199,13 @@ def measure(remote: GitHubAuth, repo: RepoConfig, task: Task, target: str) -> Me
     source = gitops._sha(
         gitops._read(repo, "rev-parse", "--verify", f"refs/heads/{own}^{{commit}}")
     )
+    if pin is not None and pin != source:
+        if not gitops.is_ancestor(repo, gitops._sha(pin), source):
+            raise Refused(
+                f"commit {pin[:12]} is no longer on {own} (rewritten since it was "
+                "allowed); nothing was pushed"
+            )
+        source = pin
     try:
         dirty: int | None = len(gitops.dirty_paths(repo, wt))
     except gitops.GitTimeout:
@@ -249,8 +271,9 @@ def check_range(repo: RepoConfig, m: Measured) -> Checked:
 
 def blocking(f: exfil_scan.Finding) -> bool:
     """A finding that refuses even the operator's own request: a secret, or
-    a range the scan could not read (it cannot say there is no secret)."""
-    return f.kind in exfil_scan.SECRET_KINDS or f.kind == "unscanned"
+    content the scan did not read (an unreadable range, or a file too large
+    to read): it cannot say there is no secret there."""
+    return f.kind in exfil_scan.SECRET_KINDS or f.kind in ("unscanned", "large_file")
 
 
 # --- GitHub reads (async) ------------------------------------------------------------
@@ -283,12 +306,15 @@ async def protection_problem(
             "unreadable. Ask again later, or push it yourself"
         )
     kinds = sorted({str(r.get("type"))[:40] for r in rules if isinstance(r, dict)})
-    if rules:
+    if any(not isinstance(r, dict) for r in rules):
+        kinds.append("unreadable")
+    if set(kinds) - FF_RULES:
         return (
             f"not pushed: {target} is protected on GitHub (ruleset: "
-            f"{', '.join(kinds) or 'rules'}), and Switchboard never pushes to a "
-            "protected branch. To go on: push to another sb/ branch and open a "
-            "PR from it, or change the rule on GitHub, or push it yourself"
+            f"{', '.join(sorted(set(kinds) - FF_RULES))}), and Switchboard never "
+            "pushes to a protected branch. To go on: push to another sb/ branch "
+            "and open a PR from it, or change the rule on GitHub, or push it "
+            "yourself"
         )
     if exists and isinstance(branch, dict) and branch.get("protected") is True:
         return (
@@ -322,67 +348,6 @@ async def open_pr(
 # --- the push ------------------------------------------------------------------------
 
 
-def _gate_notice(
-    core: Core, task: Task, target: str, source: str, chk: Checked
-) -> None:
-    """The operator's agent/CI configuration gate for a push (manual tasks
-    have no gate question): an interrupting Core notice in Core's own words,
-    and a CI_HELD_EVENT naming its message, which `ci_allowed` reads."""
-    paths = [*chk.agent, *chk.ci]
-    shown = ", ".join(paths[:SHOWN]) + (
-        f" and {len(paths) - SHOWN} more" if len(paths) > SHOWN else ""
-    )
-    kinds = " and ".join(
-        k for k, found in (("agent", chk.agent), ("CI", chk.ci)) if found
-    )
-    text = (
-        f"Not pushed: task {task.id}'s commits for {target} change {kinds} "
-        f"configuration ({shown}). Switchboard pushes that only when you say "
-        f'so: reply "{ALLOW_CI_WORDS}", or push it yourself.'
-    )
-    with core.tx():
-        mid = notices.record_notice_tx(core, text)
-        core._event(
-            "task", task.id, CI_HELD_EVENT,
-            target=target, source_sha=source, paths=[*chk.agent, *chk.ci],
-            message_id=mid,
-        )  # fmt: skip
-    notices.post(core, mid)
-
-
-def _rowid(core: Core, message_id: str | None) -> int | None:
-    if not message_id:
-        return None
-    row = core.conn.execute(
-        "SELECT rowid FROM messages WHERE id = ?", (message_id,)
-    ).fetchone()
-    return int(row[0]) if row else None
-
-
-def ci_allowed(
-    core: Core, task: Task, target: str, source: str, user_message: str | None
-) -> bool:
-    """`allow_ci` counts only in the operator's own message (`user_message`,
-    its id) written after Core's CI notice for exactly this push: the
-    latest CI_HELD_EVENT of the task names this target and source SHA, and
-    its notice is older than the message."""
-    asked = _rowid(core, user_message)
-    if asked is None:
-        return False
-    row = core.conn.execute(
-        "SELECT data_json FROM events WHERE subject_type = 'task' AND"
-        " subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
-        (task.id, CI_HELD_EVENT),
-    ).fetchone()
-    if row is None:
-        return False
-    held = json.loads(row["data_json"])
-    if held.get("target") != target or held.get("source_sha") != source:
-        return False
-    noticed = _rowid(core, held.get("message_id"))
-    return noticed is not None and noticed < asked
-
-
 def _shown(items: list[str]) -> str:
     more = f" and {len(items) - SHOWN} more" if len(items) > SHOWN else ""
     return "; ".join(items[:SHOWN]) + more
@@ -402,7 +367,8 @@ def _pushed_notice(
     if pr is not None:
         text += f" (PR #{pr['number']}: {pr['url']})"
     if config_paths:
-        text += f". It changes agent or CI configuration: {_shown(config_paths)}"
+        shown = push_ci.shown_paths(config_paths)
+        text += f". It changes agent or CI configuration (you allowed it): {shown}"
     if findings:
         text += f". The pre-PR scan flagged (not secrets): {_shown(findings)}"
     with core.tx():
@@ -425,15 +391,16 @@ async def push_task_branch(
     *,
     operator: bool,
     runner: Runner,
-    allow_ci_message: str | None = None,
+    allow_ci: bool = False,
+    pin: str | None = None,
 ) -> dict[str, Any]:
     """Push `task`'s committed `sb/<task>` to `target_arg` (default: its own
     branch) when every check passes; the result. Raises Refused. The wake
     rule is the caller's; `operator`: this is the operator's own message
     (the thin floor: from any other wake only the task's own branch, and
-    any finding refuses). `allow_ci_message`: the operator's message id when
-    they passed allow_ci (agent/CI configuration always needs it,
-    `ci_allowed`)."""
+    any finding refuses). Agent/CI configuration needs the operator's Allow
+    for exactly this push (`push_ci`); `allow_ci` asserts one exists. `pin`:
+    push exactly this SHA (the Allow's)."""
     if problem := task_problem(core, task):
         raise Refused(problem)
     try:
@@ -461,7 +428,8 @@ async def push_task_branch(
             f"{target} belongs to delivery {wf.task_id}, which is still open "
             f"({wf.status}); its publish step owns that branch"
         )
-    lock = _LOCKS.setdefault((repo.alias, target), asyncio.Lock())
+    locks = _LOCKS.setdefault(core, {})
+    lock = locks.setdefault((repo.alias, target.casefold()), asyncio.Lock())
     async with lock:
         with worktrees.guard_scope():
             try:
@@ -470,7 +438,7 @@ async def push_task_branch(
                 )
                 return await _push(
                     core, config, auth, repo, task, target, runner, operator,
-                    allow_ci_message,
+                    allow_ci, pin,
                 )  # fmt: skip
             except worktrees.GitConfigRefused as exc:
                 raise Refused(f"not pushed: {exc}"[:600]) from None
@@ -479,6 +447,42 @@ async def push_task_branch(
                     f"not pushed: git could not read the branch or GitHub "
                     f"({str(exc)[:300]})"
                 ) from None
+
+
+def _ci_gate(
+    core: Core, task: Task, target: str, sha: str, chk: Checked, allow_ci: bool
+) -> None:
+    """Agent/CI configuration in the range: pass only with the operator's
+    Allow for exactly this push; otherwise ask once (or say it waits, or
+    that they denied it) and refuse."""
+    a = push_ci.latest_for(core, task.id, target, sha)
+    if a is not None and a.status == "allowed":
+        return
+    paths = push_ci.shown_paths([*chk.agent, *chk.ci])
+    if a is not None and a.status == "pending":
+        raise Refused(
+            f"waiting for the operator's answer on the CI files ({paths}) for "
+            f"commit {sha[:12]} to {target}; nothing was pushed. Do not call "
+            "again: Allow pushes it by itself"
+        )
+    if a is not None:
+        raise Refused(
+            f"the operator denied pushing commit {sha[:12]} to {target} (agent or "
+            f"CI configuration: {paths}); nothing was pushed. A new commit asks "
+            "again"
+        )
+    if allow_ci:
+        raise Refused(
+            "not pushed: allow_ci needs the operator's Allow for exactly this "
+            f"push (commit {sha[:12]} to {target}), and there is none"
+        )
+    asked = push_ci.ask(core, task.id, target, sha, chk.agent, chk.ci)
+    raise Refused(
+        f"not pushed yet: the commits change agent or CI configuration ({paths}), "
+        f"which always needs the operator's answer. Core asked them ({asked.id}); "
+        "Allow pushes exactly this commit by itself, Deny pushes nothing. Tell "
+        "the user, and do not call again for this commit"
+    )
 
 
 async def _push(
@@ -490,13 +494,14 @@ async def _push(
     target: str,
     runner: Runner,
     operator: bool,
-    allow_ci_message: str | None,
+    allow_ci: bool,
+    pin: str | None,
 ) -> dict[str, Any]:
     slug = str(repo.github)
     remote = await asyncio.to_thread(
         gitops.remote_auth, auth, config.settings.db_path.parent
     )
-    m = await asyncio.to_thread(measure, remote, repo, task, target)
+    m = await asyncio.to_thread(measure, remote, repo, task, target, pin)
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):
         raise Refused(why)
@@ -510,27 +515,6 @@ async def _push(
             "from the branch's history (amend or rebase; a later commit that "
             "deletes it still pushes it), then push again"
         )
-    if (chk.agent or chk.ci) and not (
-        allow_ci_message and ci_allowed(core, task, target, m.source, allow_ci_message)
-    ):
-        paths = [*chk.agent, *chk.ci]
-        shown = ", ".join(paths[:SHOWN]) + (
-            f" and {len(paths) - SHOWN} more" if len(paths) > SHOWN else ""
-        )
-        if allow_ci_message:
-            raise Refused(
-                f"not pushed: allow_ci counts only in the user's own message "
-                f"written after Core's notice about these files ({shown}) for "
-                "this exact push; it was not. Wait for the user to answer that "
-                "notice"
-            )
-        _gate_notice(core, task, target, m.source, chk)
-        raise Refused(
-            f"not pushed: the commits change agent or CI configuration ({shown}). "
-            "That always needs the user's say-so, even on their own request: they "
-            f'got a notice. If they reply "{ALLOW_CI_WORDS}", call push_branch '
-            "again with allow_ci=true; otherwise they push it themselves"
-        )
     if not operator and chk.findings:
         shown = "; ".join(exfil_scan.display(f) for f in chk.findings[:SHOWN])
         raise Refused(
@@ -538,6 +522,8 @@ async def _push(
             f"{shown}. From this wake any finding refuses; the user's own "
             "message can push it (the findings are then listed in its notice)"
         )
+    if chk.agent or chk.ci:
+        _ci_gate(core, task, target, m.source, chk, allow_ci)
     config_paths = [*chk.agent, *chk.ci]
     findings = [exfil_scan.display(f) for f in chk.findings]
     facts = {

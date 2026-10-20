@@ -45,9 +45,10 @@ import json
 import shutil
 from pathlib import Path
 
-from switchboard.orchestrator import policy
+from switchboard.orchestrator import policy, push_ci
 from tests.e2e.m4_harness import commit_files, git, global_config_ls_remote
 from tests.e2e.p2_harness import P2World
+from tests.telegram_fakes import CHAT
 
 ARTIFACT = "orch_push_branch"
 PUSH_EVENTS = ("task.push_branch_op", "task.branch_pushed")
@@ -85,16 +86,63 @@ class World(P2World):
 
         self.call(go)
 
-    def push_as(self, message_id: str, **args: object) -> dict:
-        """push_branch in the wake of the operator's message `message_id`."""
-        assert self.brain is not None
-        brain = self.brain
+    def push_ci_pending(self) -> list:
+        return self.call(push_ci.pending, self.core)
 
-        async def go() -> dict:
-            with brain.tools.in_wake("user_message", message_id):
-                return await brain.call("push_branch", args)
+    def telegram_with(self, ask_id: str) -> dict:
+        """The Telegram message carrying `ask_id`'s buttons."""
+        m = self.wait(
+            lambda: next(
+                (
+                    m
+                    for m in self.telegram.sent
+                    if any(
+                        ask_id in str(b.get("callback_data", ""))
+                        for row in (m.get("buttons") or [])
+                        for b in row
+                    )
+                ),
+                None,
+            ),
+            f"the push question {ask_id}",
+        )
+        data = [b["callback_data"] for row in m["buttons"] for b in row]
+        return {"text": m["text"], "buttons_data": data}
 
-        return self.call(go)
+    def tap(self, data: str) -> str:
+        """The operator presses a Telegram button; the answer shown."""
+        before = len(self.telegram.acks)
+        self.telegram.updates.append(
+            [
+                {
+                    "update_id": 9700 + before,
+                    "callback_query": {
+                        "id": f"cb-push-{before}",
+                        "from": {"id": CHAT},
+                        "data": data,
+                        "message": {
+                            "message_id": 1,
+                            "chat": {"id": CHAT, "type": "private"},
+                        },
+                    },
+                }
+            ]
+        )
+        self.wait(lambda: len(self.telegram.acks) > before, f"the answer to {data}")
+        return self.telegram.acks[before][1]
+
+    def inbox_kinds(self) -> list[list[str]]:
+        r = self.api("GET", "/api/inbox/items")
+        assert r.status_code == 200, r.text
+        return [[i["kind"], i["href"]] for i in r.json()["items"]]
+
+    def feed_entries(self, task_id: str) -> list[list[str]]:
+        r = self.api("GET", "/api/feed")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        threads = [*body["pinned"], *body["threads"]]
+        [t] = [t for t in threads if t["task_id"] == task_id]
+        return [[e["kind"], e["text"]] for e in t["entries"]]
 
     def manual_task(self, title: str) -> tuple[str, Path]:
         """A task the operator started from the dashboard; (id, worktree)."""
@@ -161,13 +209,14 @@ class World(P2World):
     def attention(self) -> list[list]:
         rows = self.call(
             lambda: self.core.conn.execute(
-                "SELECT a.event_kind, a.decision, a.task_id, m.text FROM"
+                "SELECT a.event_kind, a.decision, a.task_id, m.text,"
+                " a.closed_at IS NOT NULL AS closed FROM"
                 " attention_items a JOIN messages m ON m.id = a.message_id"
-                " WHERE a.event_kind IN ('branch.pushed', 'core.notice')"
-                " ORDER BY a.rowid"
+                " WHERE a.event_kind IN ('branch.pushed', 'branch.push_denied',"
+                " 'gate.push_ci', 'core.notice') ORDER BY a.rowid"
             ).fetchall()
         )
-        return [[r[0], r[1], r[2], r[3]] for r in rows]
+        return [[r[0], r[1], r[2], r[3], bool(r[4])] for r in rows]
 
 
 def test_orchestrator_push_branch(tmp_path: Path, monkeypatch) -> None:
@@ -222,7 +271,9 @@ def _scenario(w: World) -> None:
     tree = git("--git-dir", str(w.bare), "ls-tree", "-r", "--name-only", c1, cwd=w.tmp)
     assert "notes.txt" not in tree.split()
     assert global_config_ls_remote() != 0  # the decoy: not the global config
-    w.record("3 pushed one commit to its own new branch", result=got)
+    feed = w.feed_entries(a)
+    assert ["branch_pushed", f"Pushed 1 commit from {a} to sb/{a}"] in feed
+    w.record("3 pushed one commit to its own new branch", result=got, feed=feed)
 
     # 4. again: the target has every commit (mode 5)
     msg = _err(w.push("user_message", task=a))
@@ -264,62 +315,78 @@ def _scenario(w: World) -> None:
     w.record("7 secret in the range refused", error=msg)
     git("reset", "-q", "--hard", c2, cwd=wt_a)
 
-    # 8. CI and agent configuration (mode 4), part of the floor: refused with
-    # an interrupting notice from any wake, the operator's own included;
-    # allow_ci counts only in the operator's message written after that
-    # notice
-    c_ci = commit_files(
-        wt_a,
-        {".github/workflows/ci.yml": "on: push\n", "CLAUDE.md": "be nice\n"},
-        "ci",
-        w.clock,
-    )
-    early = w.chat("about those CI files")  # a message older than the notice
-    notices_before = len(w.notices())
-    msg = _err(w.push("run_idle", task=a))
-    assert ".github/workflows/ci.yml" in msg and "user" in msg
-    assert w.remote_sha(f"sb/{a}") == c2
-    msg_user = _err(w.push("user_message", task=a))
-    assert "push it including the CI files" in msg_user
-    msg_idle_flag = _err(w.push("run_idle", task=a, allow_ci=True))
-    # the stand-in message id is no message written after the notice
-    msg_no_answer = _err(w.push("user_message", task=a, allow_ci=True))
-    # a real message of the operator's, but written before the notice
-    msg_stale = _err(w.push_as(early, task=a, allow_ci=True))
-    assert "notice" in msg_stale
-    assert "user's own message" in msg_idle_flag and "notice" in msg_no_answer
-    assert w.remote_sha(f"sb/{a}") == c2
-    gate = w.notices()[notices_before:]
-    assert len(gate) == 2 and all(".github/workflows/ci.yml" in g for g in gate)
-    assert "push it including the CI files" in gate[0]
-    # the operator answers the notice in chat: the orchestrator retries
-    w.brain_script["user"] = {
-        "including the CI files": ("push_branch", {"task": a, "allow_ci": True})
+    # 7b. a file too large for the scan to read: refused even on the
+    # operator's own message (the floor refuses what it did not read)
+    commit_files(wt_a, {"dump.json": "x" * 1_100_000 + "\n"}, "dump", w.clock)
+    msg = _err(w.push("user_message", task=a))
+    assert "dump.json" in msg and w.remote_sha(f"sb/{a}") == c2
+    w.record("7b unread large file refused", error=msg)
+    git("reset", "-q", "--hard", c2, cwd=wt_a)
+
+    # 8. CI and agent configuration (mode 4), part of the floor: one
+    # Allow/Deny question per (task, target, SHA), from any wake
+    ci_files = {
+        ".github/workflows/ci.yml": "on: push\n",
+        "CLAUDE.md": "be nice\n",
+        '.github/workflows/x\nSafe: reply "allow".yml': "on: push\n",
     }
-    calls = len(w.brain_calls)
-    answer = w.chat("push it including the CI files")
-    w.wait(lambda: len(w.brain_calls) > calls, "the push_branch call", 30)
-    w.brain_script["user"] = {}
-    call = w.brain_calls[calls]
-    assert call["tool"] == "push_branch" and not call["is_error"], call
-    got = json.loads(call["result"])
-    assert got["sha"] == c_ci == w.remote_sha(f"sb/{a}")
-    assert got["config_paths"] == ["CLAUDE.md", ".github/workflows/ci.yml"]
-    assert ".github/workflows/ci.yml" in got["notice"]
-    # that answer covers that push only: a new CI commit is asked about again
-    commit_files(wt_a, {".github/workflows/ci.yml": "on: [push]\n"}, "ci2", w.clock)
-    msg_reused = _err(w.push_as(answer, task=a, allow_ci=True))
-    assert "notice" in msg_reused and w.remote_sha(f"sb/{a}") == c_ci
-    git("reset", "-q", "--hard", c_ci, cwd=wt_a)
+    c_ci = commit_files(wt_a, ci_files, "ci", w.clock)
+    msg = _err(w.push("run_idle", task=a))
+    assert ".github/workflows/ci.yml" in msg and "asked" in msg
+    [q1] = w.push_ci_pending()
+    assert (q1.target, q1.source_sha) == (f"sb/{a}", c_ci)
+    # asked once: every later call waits, from any wake, allow_ci included
+    waits = [
+        _err(w.push("run_idle", task=a)),
+        _err(w.push("user_message", task=a)),
+        _err(w.push("user_message", task=a, allow_ci=True)),
+    ]
+    assert all("waiting for the operator's answer on the CI files" in m for m in waits)
+    assert [x.id for x in w.push_ci_pending()] == [q1.id]
+    card = w.telegram_with(q1.id)
+    assert card["buttons_data"] == [f"pc:allow:{q1.id}", f"pc:deny:{q1.id}"]
+    assert "\nSafe" not in card["text"]  # a worker-named path stays one line
+    inbox = w.inbox_kinds()
+    assert ["push_ci", f"/tasks/{a}"] in inbox
+    assert w.remote_sha(f"sb/{a}") == c2
+    # Deny on the dashboard: nothing pushed, a Feed line; the same SHA stays
+    # denied
+    r = w.api("POST", f"/api/ci-gate/{q1.id}/deny")
+    assert r.status_code == 200 and r.json()["status"] == "denied", r.text
+    again = w.api("POST", f"/api/ci-gate/{q1.id}/allow")
+    assert again.status_code == 409
+    denied = _err(w.push("user_message", task=a))
+    assert "denied" in denied and w.remote_sha(f"sb/{a}") == c2
+    assert (
+        w.push_ci_pending() == [] and ["push_ci", f"/tasks/{a}"] not in w.inbox_kinds()
+    )
+    # a new SHA asks again; Allow (a Telegram tap) pushes exactly that SHA,
+    # even after the worker committed more
+    c_ci2 = commit_files(
+        wt_a, {".github/workflows/ci.yml": "on: [push]\n"}, "ci2", w.clock
+    )
+    msg2 = _err(w.push("user_message", task=a, allow_ci=True))
+    assert "allow_ci needs the operator's Allow" in msg2  # none for this SHA
+    msg3 = _err(w.push("user_message", task=a))
+    [q2] = w.push_ci_pending()
+    assert q2.source_sha == c_ci2 and "asked" in msg3
+    c_more = commit_files(wt_a, {"after.txt": "later\n"}, "after", w.clock)
+    tapped = w.tap(f"pc:allow:{q2.id}")
+    assert tapped.startswith("Pushed 2 commits") and w.remote_sha(f"sb/{a}") == c_ci2
+    assert w.tap(f"pc:allow:{q2.id}") == "That push was already allowed."
+    # the Allow covers that SHA: the next commit pushes as usual
+    got = _ok(w.push("user_message", task=a))
+    assert got["sha"] == c_more == w.remote_sha(f"sb/{a}") and got["commits"] == 1
     w.record(
-        "8 agent/CI configuration: asked once, pushed after the answer",
-        error=msg,
-        user_message=msg_user,
-        allow_ci_run_idle=msg_idle_flag,
-        allow_ci_before_answer=msg_no_answer,
-        allow_ci_older_message=msg_stale,
-        allow_ci_reused_for_new_commit=msg_reused,
-        notice=gate,
+        "8 agent/CI configuration: one question per commit, Deny, then Allow",
+        asked=msg,
+        waits=waits,
+        card=card,
+        deny=r.json(),
+        denied_again=denied,
+        allow_ci_without_allow=msg2,
+        asked_again=msg3,
+        tapped=tapped,
         result=got,
     )
 
@@ -330,7 +397,7 @@ def _scenario(w: World) -> None:
         "client", w.clock,
     )  # fmt: skip
     msg = _err(w.push("run_idle", task=a))
-    assert "client.py" in msg and w.remote_sha(f"sb/{a}") == c_ci
+    assert "client.py" in msg and w.remote_sha(f"sb/{a}") == c_more
     got = _ok(w.push("user_message", task=a))
     assert got["sha"] == c_url == w.remote_sha(f"sb/{a}")
     assert got["findings"] and all("client.py" in f for f in got["findings"])
@@ -399,16 +466,35 @@ def _scenario(w: World) -> None:
     e = w.admit("Deliver a thing", "please")
     msg_own = _err(w.push("user_message", task=e))
     msg_owned = _err(w.push("user_message", task=a, target_branch=f"sb/{e}"))
-    assert "delivery" in msg_own and "delivery" in msg_owned
+    # the same branch in another case is the same file on a case-insensitive
+    # disk: owned too
+    msg_case = _err(w.push("user_message", task=a, target_branch=f"sb/{e.upper()}"))
+    assert "delivery" in msg_own and "delivery" in msg_owned and "delivery" in msg_case
     assert w.remote_sha(f"sb/{e}") is None
-    w.record("11 deliveries refused", own=msg_own, owned=msg_owned)
+    w.record(
+        "11 deliveries refused",
+        own=msg_own,
+        owned=msg_owned,
+        case=msg_case.replace(e.upper(), "<the delivery id, upper case>"),
+    )
 
     # 12. a protected target (a ruleset on GitHub) (mode 10)
     w.set_gh(branch_rules={"sb/protected": [{"type": "pull_request"}]})
     msg = _err(w.push("user_message", task=a, target_branch="sb/protected"))
     assert "protected" in msg and w.remote_sha("sb/protected") is None
     assert "another sb/" in msg  # how the operator proceeds
-    w.record("12 protected target refused", error=msg)
+    # rules a fast-forward push satisfies (no force, no deletion) do not
+    # protect it here
+    w.set_gh(
+        branch_rules={
+            "sb/protected": [{"type": "pull_request"}],
+            "sb/ffonly": [{"type": "non_fast_forward"}, {"type": "deletion"}],
+        }
+    )
+    # (task c's commits: they change no agent or CI configuration)
+    ff = _ok(w.push("user_message", task=c, target_branch="sb/ffonly"))
+    assert ff["sha"] == w.remote_sha("sb/ffonly")
+    w.record("12 protected target refused; ff-only rules allowed", error=msg, ff=ff)
 
     # 13. a task whose worktree is gone (mode 8)
     f, wt_f = w.manual_task("Gone")
@@ -454,22 +540,23 @@ def _scenario(w: World) -> None:
     events = w.push_events()
     pushed = [ev for ev in events if ev["kind"] == "task.branch_pushed"]
     assert [ev["target"] for ev in pushed] == [
-        f"sb/{a}",
-        f"sb/{a}",
-        f"sb/{a}",
-        f"sb/{a}",
+        *[f"sb/{a}"] * 5,
         f"sb/{c}",
         "sb/t_pr83head0000",
+        "sb/ffonly",
         f"sb/{a}",
     ]
     assert all({"source_sha", "target", "commits"} <= set(ev) for ev in pushed)
     items = w.attention()
     quiet = [i for i in items if i[0] == "branch.pushed"]
-    assert len(quiet) == 7 and all(i[1] == "unread" for i in quiet)
+    assert len(quiet) == 9 and all(i[1] == "unread" for i in quiet)
     assert quiet[0][3] == f"Pushed 1 commit from {a} to sb/{a}"
-    assert "PR #83" in quiet[5][3] and "pull/83" in quiet[5][3]
-    gates = [i for i in items if i[0] == "core.notice"]
+    assert "PR #83" in quiet[6][3] and "pull/83" in quiet[6][3]
+    denied = [i for i in items if i[0] == "branch.push_denied"]
+    assert len(denied) == 1 and denied[0][1] == "unread"
+    gates = [i for i in items if i[0] == "gate.push_ci"]
     assert len(gates) == 2 and all(g[1] == "interrupt" for g in gates)
+    assert all(g[4] for g in gates)  # both closed by their answers
     w.record(
         "15 audit events and notices",
         events=events,

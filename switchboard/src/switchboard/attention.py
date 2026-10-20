@@ -74,8 +74,10 @@ UNREAD_KINDS: frozenset[str] = frozenset(
 # Pair Task 11: Core moved a run to another account on a usage limit
 UNREAD_KINDS = UNREAD_KINDS | {"run.account_moved"}
 # end Pair Task 11
-# Orchestrator push_branch: Core pushed a task's commits (a quiet Feed item)
-UNREAD_KINDS = UNREAD_KINDS | {"branch.pushed"}
+# Orchestrator push_branch: Core pushed a task's commits, or the operator
+# denied a push (quiet Feed items); the agent/CI question waits for them.
+UNREAD_KINDS = UNREAD_KINDS | {"branch.pushed", "branch.push_denied"}
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"gate.push_ci"}
 # end Orchestrator push_branch
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})

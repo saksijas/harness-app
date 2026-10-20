@@ -81,7 +81,8 @@ Python) sit on top of those.
   manual task's committed `sb/<task>` branch to an `sb/*` branch with your GitHub
   login, **without asking you**. The floor: no secret (Deliver's pre-PR scan), no
   force-push, nothing to `main` or the default branch. Agent or CI configuration always
-  asks you once (a notice; reply "push it including the CI files"). It refuses
+  asks you once: an Allow/Deny question per commit (Telegram, the task card, the
+  Inbox); Allow pushes exactly that commit, Deny nothing. It refuses
   protected branches and open deliveries' branches. Other scan findings do not block
   your own request; the Feed notice lists them. Uncommitted files are never pushed. One
   attempt, no retry loop. It posts a quiet Feed item naming the open PR of that

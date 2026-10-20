@@ -1180,6 +1180,16 @@ class TelegramChannel:
                 self.manager.workflow_guard, data
             )
         # end P2c Task 5
+        # Orchestrator push_branch: the agent/CI push question (`pc:`)
+        from switchboard.orchestrator import push_ci
+
+        if push_ci.is_button(data):
+            from switchboard.core.github import run_cmd
+
+            return await push_ci.handle_button(
+                self.core, self.manager.config, data, run_cmd
+            )
+        # end Orchestrator push_branch
         # P2 Task 4: PR watch buttons (`pw:`)
         if data.startswith("pw:"):
             return await self._watch_button(data)

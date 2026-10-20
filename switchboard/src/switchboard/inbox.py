@@ -32,11 +32,11 @@ log = logging.getLogger(__name__)
 KEY_RE = re.compile(r"^[a-z_]+:[A-Za-z0-9_]+$")
 SNOOZE_MAX = timedelta(days=7)
 CLEARED_DAYS = timedelta(days=7)  # the Cleared filter's window
-UNCLEARABLE = frozenset({"approval", "question", "stuck", "proposal"})  # P2c Task 7
+UNCLEARABLE = frozenset({"approval", "question", "stuck", "proposal", "push_ci"})
 SECTIONS = ("needs_you", "ready", "heads_up")
 KIND_ORDER = (
-    "approval", "question", "stuck", "proposal", "delivery", "stack_review", "finished",
-    "paused",
+    "approval", "question", "stuck", "proposal", "push_ci", "delivery", "stack_review",
+    "finished", "paused",
 )  # fmt: skip
 _EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write", "NotebookEdit"})
 RATE_LIMIT = "run.runtime.rate_limit"
@@ -146,6 +146,7 @@ _SECTION = {
     "question": "needs_you",
     "stuck": "needs_you",
     "proposal": "needs_you",  # P2c Task 7
+    "push_ci": "needs_you",  # Orchestrator push_branch: Allow / Deny
     "delivery": "ready",
     "stack_review": "ready",
     "finished": "ready",
@@ -175,6 +176,8 @@ def event_of(item: InboxItem, core: Core) -> Event:
         return Event("agent.escalate", blocking=True, **base)
     if item.kind == "proposal":
         return Event("gate.helper_proposal", blocking=True, **base)
+    if item.kind == "push_ci":  # Orchestrator push_branch
+        return Event("gate.push_ci", blocking=True, **base)
     if item.kind == "delivery":
         return Event("pr.ready", pr_state=_pr_state(core, item.task_id), **base)
     if item.kind == "stack_review":
@@ -375,6 +378,23 @@ def _built(core: Core, now: datetime, *, needs_only: bool = False) -> list[Inbox
             items,
         )  # fmt: skip
     # end P2c Task 7
+    # Orchestrator push_branch: a push that changes agent or CI configuration
+    # waits for the operator's Allow or Deny (Core's words; paths quoted)
+    from switchboard.orchestrator import push_ci
+
+    for a in _source("push questions", push_ci.pending, core):
+        _guarded(
+            f"push_ci {a.id}",
+            lambda a=a: _item(
+                "push_ci", a.id, f"Push agent or CI configuration to {a.target}?",
+                detail=f"commit {a.source_sha[:12]}: {push_ci.shown_paths(a.paths)}",
+                at=_latest(_asked_at(core, a.id)), role=None,
+                href=f"/tasks/{a.task_id}", primary="Allow push", run_id=None,
+                question_id=None, task_id=a.task_id,
+            ),
+            items,
+        )  # fmt: skip
+    # end Orchestrator push_branch
     if needs_only:  # repolish final fix (A-I1): deliveries and reviews are Ready
         return items
     for d in _source("deliveries", _delivered, core):
@@ -454,6 +474,19 @@ def _paused(core: Core, run_id: str, now: datetime) -> bool:
     if not isinstance(at, int) or isinstance(at, bool):
         return True
     return at > now.timestamp()
+
+
+# Orchestrator push_branch
+def _asked_at(core: Core, ask_id: str) -> str | None:
+    row = core.conn.execute(
+        "SELECT at FROM events WHERE subject_type = 'push_ci'"
+        " AND subject_id = ? ORDER BY id LIMIT 1",
+        (ask_id,),
+    ).fetchone()
+    return row["at"] if row else None
+
+
+# end Orchestrator push_branch
 
 
 # P2c Task 7

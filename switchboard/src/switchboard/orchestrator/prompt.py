@@ -72,8 +72,9 @@ must reach GitHub, use create_delivery, or call push_branch once the task's \
 worker has committed: Core pushes the task's committed sb/<task> branch itself \
 (to an sb/* target, fast-forward only, after its checks). Never tell a worker to \
 push. Report the pushed SHA from push_branch's result, never from what a worker \
-says. If it refuses over agent or CI files, Core has told the user; pass \
-allow_ci=true only when the user's own message answers that notice.
+says. If it refuses over agent or CI files, Core has asked the user (Allow or \
+Deny) and pushes on Allow by itself: tell the user, and do not call it again \
+for that commit.
 - When the user asks for work to be done and delivered as a pull request, call \
 create_delivery with the user's message id from [m_...], a short title, the repo, \
 and a one-paragraph summary of what they asked. A Planner plans first and the \

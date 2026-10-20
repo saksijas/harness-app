@@ -57,6 +57,7 @@ ActionKind = Literal[
     "approve", "answer", "open", "open_pr", "start",
     "open_task", "snooze", "clear", "stop",
     "dismiss",  # gate: a helper's proposal (P2c Task 7)
+    "allow_push", "deny_push",  # Orchestrator push_branch: the agent/CI question
 ]  # fmt: skip
 
 
@@ -369,7 +370,14 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
 
     task_href = f"/tasks/{task.id}"
     if state == "needs_you" and opened is not None:
-        if opened.kind in APPROVE_KINDS or opened.kind.startswith("gate."):
+        # Orchestrator push_branch: the agent/CI push question is answered
+        # on the card (Allow here, Deny in the menu), as on Telegram
+        if opened.key.startswith("push_ci:"):
+            primary = CardActionOut(
+                label="Allow push", action="allow_push", item_key=opened.key
+            )
+        # end Orchestrator push_branch
+        elif opened.kind in APPROVE_KINDS or opened.kind.startswith("gate."):
             href = (
                 f"/tasks/{task.id}/plan"
                 if opened.kind == "deliver.plan_approval"
@@ -417,6 +425,13 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             )
         )
     # end gate
+    # Orchestrator push_branch
+    ci = opened is not None and opened.key.startswith("push_ci:")
+    if state == "needs_you" and opened is not None and ci:
+        menu.append(
+            CardActionOut(label="Deny push", action="deny_push", item_key=opened.key)
+        )
+    # end Orchestrator push_branch
     if state == "working" and live is not None:
         menu.append(CardActionOut(label="Stop", action="stop", href=f"/runs/{live.id}"))
     # Pair Task 17 (P2e R6): a task waiting for a free account says where to look

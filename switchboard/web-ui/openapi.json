@@ -1057,7 +1057,9 @@
               "snooze",
               "clear",
               "stop",
-              "dismiss"
+              "dismiss",
+              "allow_push",
+              "deny_push"
             ],
             "title": "Action",
             "type": "string"
@@ -2546,7 +2548,8 @@
               "waiting",
               "worktree_created",
               "pr_opened",
-              "pr_merged"
+              "pr_merged",
+              "branch_pushed"
             ],
             "title": "Kind",
             "type": "string"
@@ -4455,7 +4458,8 @@
               "stack_review",
               "finished",
               "paused",
-              "proposal"
+              "proposal",
+              "push_ci"
             ],
             "title": "Kind",
             "type": "string"
@@ -7141,6 +7145,34 @@
           "updated_at"
         ],
         "title": "PublicationOpOut",
+        "type": "object"
+      },
+      "PushCiAnswerOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pushed",
+              "denied",
+              "refused"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "detail"
+        ],
+        "title": "PushCiAnswerOut",
         "type": "object"
       },
       "QuestionOut": {
@@ -11825,6 +11857,128 @@
           }
         },
         "summary": "Chat Route"
+      }
+    },
+    "/api/ci-gate/{ask_id}/allow": {
+      "post": {
+        "operationId": "allow_api_ci_gate__ask_id__allow_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ask_id",
+            "required": true,
+            "schema": {
+              "title": "Ask Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushCiAnswerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow"
+      }
+    },
+    "/api/ci-gate/{ask_id}/deny": {
+      "post": {
+        "operationId": "deny_api_ci_gate__ask_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ask_id",
+            "required": true,
+            "schema": {
+              "title": "Ask Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushCiAnswerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deny"
       }
     },
     "/api/connector-approvals": {

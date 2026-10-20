@@ -165,6 +165,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ci-gate/{ask_id}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allow */
+        post: operations["allow_api_ci_gate__ask_id__allow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ci-gate/{ask_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny */
+        post: operations["deny_api_ci_gate__ask_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/connector-approvals": {
         parameters: {
             query?: never;
@@ -2365,7 +2399,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "approve" | "answer" | "open" | "open_pr" | "start" | "open_task" | "snooze" | "clear" | "stop" | "dismiss";
+            action: "approve" | "answer" | "open" | "open_pr" | "start" | "open_task" | "snooze" | "clear" | "stop" | "dismiss" | "allow_push" | "deny_push";
             /** Href */
             href?: string | null;
             /** Item Key */
@@ -2841,7 +2875,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "turn_finished" | "waiting" | "worktree_created" | "pr_opened" | "pr_merged";
+            kind: "turn_finished" | "waiting" | "worktree_created" | "pr_opened" | "pr_merged" | "branch_pushed";
             /** Preview */
             preview: string;
             /** Text */
@@ -3412,7 +3446,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "approval" | "question" | "stuck" | "delivery" | "stack_review" | "finished" | "paused" | "proposal";
+            kind: "approval" | "question" | "stuck" | "delivery" | "stack_review" | "finished" | "paused" | "proposal" | "push_ci";
             /** Primary */
             primary: string | null;
             /** Question Id */
@@ -4287,6 +4321,18 @@ export interface components {
             state: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** PushCiAnswerOut */
+        PushCiAnswerOut: {
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pushed" | "denied" | "refused";
         };
         /** QuestionOut */
         QuestionOut: {
@@ -5878,6 +5924,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SentOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_api_ci_gate__ask_id__allow_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                ask_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushCiAnswerOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_api_ci_gate__ask_id__deny_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                ask_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushCiAnswerOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
