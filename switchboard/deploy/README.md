@@ -1482,7 +1482,10 @@ connectors:
   **Deny**, every time, in yolo repos too. There is no "Always allow" and no grant covers
   it. An orchestrator write is a card in the chat and on Telegram (`c:<id>:allow|deny`)
   that expires after `approval_timeout_seconds` (and at a restart); a worker's write is a
-  permission question of kind `connector_write`.
+  permission question of kind `connector_write` (stored like every permission question,
+  input included; only the orchestrator's approvals keep the input as a sha256 alone).
+  On a connector run any other MCP tool (an unlisted connector's, a server Switchboard
+  did not pass) is denied, never asked.
 - **Who gets them:** the orchestrator's own session (started by your message), and the
   planner and builder runs of a repo with `connectors: true`. Never a non-user wake of the
   orchestrator, a reviewer, a stack reviewer, validation, a helper, Scout or a Pair run.
@@ -2721,12 +2724,16 @@ opt-in test (`tests/live/test_connectors_live.py`, `-m live`); the rest are by h
   write. Expected: the read runs unasked, the write raises a `connector_write` question,
   Allow runs it, Deny refuses it; the item's `appContext.connectorId` and `tool` equal the
   elicitation's `connector_id` and `tool_name` (else an allowed write fails the run: fail
-  closed). Also in a yolo repo (`approvalPolicy: never`): if Codex no longer asks, its
-  writes fail the run; record it.
+  closed), and whether the elicitation comes before the item's `item/started` (the
+  runtime checks the operator's Allow when the item completes). A yolo repo's connector
+  build run keeps `approvalPolicy: on-request` so Codex still asks; record that it does.
 - (C6) **Other servers refuse the session.** Add a stdio server to the orchestrator
-  account's `.claude.json` (or install a plugin with one). Expected: the next connector
-  session closes before its first turn with "MCP servers other than Switchboard's and the
-  allowlisted connectors loaded"; remove it again.
+  account's `.claude.json` (or install a plugin with one), and separately commit a
+  `.mcp.json` with one to an opted-in repo. Expected: the next connector session (the
+  orchestrator's; the repo's planner) closes before its first turn with "MCP servers
+  other than Switchboard's and the allowlisted connectors loaded"; remove them again.
+  Record whether the CLI spawned the server's command before the check (strict MCP is off
+  until then).
 - (C7) **API-key accounts.** An account with `model_key_env`: doctor's `connectors` line
   WARNs, and a session on it lists no claude.ai connector.
 

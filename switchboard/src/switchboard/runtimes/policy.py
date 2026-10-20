@@ -685,6 +685,13 @@ ASK_CONNECTOR_WRITE = (
     "a write to a connected workspace (a subscription connector): the "
     "operator allows or denies each one"
 )
+DENY_CONNECTOR = (
+    "this connector is not enabled for Switchboard runs (switchboard.yaml "
+    "connectors); use the ones listed"
+)
+DENY_MCP_SERVER = (
+    "this MCP server was not given to this run by Switchboard: denied"
+)
 
 
 def connector_rule(
@@ -761,9 +768,11 @@ def decide(
     scratch: tuple[Path, ...] = (),
     # end Pair Task 1
     yolo: bool = False,  # Pair Task 20: RunSpec.yolo
-    # Connectors Task 5: RunSpec.connectors / connector_read_tools
+    # Connectors Task 5: RunSpec.connectors / connector_read_tools, and the
+    # MCP servers Switchboard passed the run (its own and the pinned ones)
     connectors: tuple[str, ...] = (),
     connector_read_tools: tuple[str, ...] = (),
+    own_servers: frozenset[str] = frozenset(),
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -786,7 +795,10 @@ def decide(
     and a Pair run's answer is final before it.
     `connectors` (Connectors Task 5): the run's subscription connectors: a
     read of one is allowed, any other of its tools is asked
-    (ASK_CONNECTOR_WRITE) before the grants and yolo are consulted.
+    (ASK_CONNECTOR_WRITE) before the grants and yolo are consulted. Such a
+    run loads MCP without strict mode, so any other MCP tool is denied
+    unless its server is one of `own_servers` (switched-off or late servers
+    never reach the operator's Allow or a grant).
     """
     # Pair Task 7: a Pair agent never asks the operator, and its git push
     # and gh commands pass the guard (runtimes/pair_guard) before any rule
@@ -817,6 +829,11 @@ def decide(
         rule = connector_rule(tool_name, connectors, connector_read_tools)
         if rule is not None:
             return rule
+        if connector_rules.is_connector_tool(tool_name):
+            return Decision("deny", DENY_CONNECTOR)
+        parts = connector_rules.split(tool_name)
+        if parts is not None and parts[0] not in own_servers:
+            return Decision("deny", DENY_MCP_SERVER)
     # end Connectors Task 5
     # yolo mode
     d = _decide(

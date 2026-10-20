@@ -263,4 +263,6 @@ def test_labels_are_cores_plain_words() -> None:
         "network": "network",
         "outside": "outside its workspace",
         "command": "runs a command",
+        # Connectors Task 5
+        "connector_write": "writes to a connected workspace (Linear, Notion, ...)",
     }

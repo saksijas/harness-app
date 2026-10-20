@@ -129,8 +129,13 @@ def approval_for(spec: RunSpec) -> str:
     """APPROVAL_YOLO for a yolo build run, else APPROVAL. A read-only role
     keeps on-request: its readOnly sandbox writes nothing, so its
     `.switchboard/` artifacts arrive only as file-change approvals (decided
-    here, never asked). A Pair reviewer is never yolo (RunSpec)."""
-    return APPROVAL_YOLO if spec.yolo and spec.capability == "build" else APPROVAL
+    here, never asked). A Pair reviewer is never yolo (RunSpec).
+    Connectors Task 6: a connector run keeps on-request too, so Codex asks
+    before every app tool call (yolo never skips a connector write); its
+    other escapes are still declined unasked (`_on_request`, `_decide`)."""
+    if spec.yolo and spec.capability == "build" and not spec.connectors:
+        return APPROVAL_YOLO
+    return APPROVAL
 
 
 # end Pair Task 20
@@ -294,29 +299,26 @@ def features_problem(result: Any) -> str | None:
 
 
 # Connectors Task 6
-def layer_apps(result: Any, listed: Collection[str]) -> tuple[str, ...]:
-    """The apps any `config/read` layer (or the effective view) names in an
-    `apps` table that the run does not list: the thread turns each off by
-    name. Sorted; nothing for a shape it cannot read (features_problem and
-    the thread's `_default` off still hold)."""
-    keep = {n.casefold() for n in listed}
-    sources: list[Any] = []
-    if isinstance(result, dict):
-        sources.append(result.get("config"))
-        layers = result.get("layers")
-        for layer in layers if isinstance(layers, list) else []:
-            if isinstance(layer, dict):
-                sources.append(layer.get("config"))
-    out: set[str] = set()
-    for cfg in sources:
-        apps = cfg.get(CODEX_APPS_KEY) if isinstance(cfg, dict) else None
-        if isinstance(apps, dict):
-            out |= {
-                str(a)
-                for a in apps
-                if str(a) != "_default" and str(a).casefold() not in keep
-            }
-    return tuple(sorted(out))
+def apps_problem(result: Any) -> str | None:
+    """Why a connector run may not start: a `config/read` layer (or the
+    effective view) has an `apps` table, which could turn on another app or
+    change how a listed one asks (`approval_mode = "auto"` on one tool).
+    Switchboard writes a connector thread's `apps` itself; nothing else may.
+    Names the layer type only."""
+    if not isinstance(result, dict) or not isinstance(result.get("layers"), list):
+        return "config/read returned no layers"
+    sources: list[tuple[str, Any]] = [("the effective config", result.get("config"))]
+    for layer in result["layers"]:
+        name = layer.get("name") if isinstance(layer, dict) else None
+        kind = name.get("type") if isinstance(name, dict) else None
+        cfg = layer.get("config") if isinstance(layer, dict) else None
+        sources.append(("layer " + json.dumps(str(kind)[:40]), cfg))
+    for where, cfg in sources:
+        if cfg is not None and not isinstance(cfg, dict):
+            return f"{where} is malformed"
+        if isinstance(cfg, dict) and cfg.get(CODEX_APPS_KEY) not in (None, {}):
+            return f"{where} has an {CODEX_APPS_KEY} table"
+    return None
 
 
 # end Connectors Task 6
@@ -694,10 +696,9 @@ class CodexRuntime:
         # end M4S final fix A
         # Connectors Task 6: the run's apps, and only from these flags
         if spec.connectors:
+            self._verify_connector_config(result, pinned)
             config["features"]["apps"] = True
-            config[CODEX_APPS_KEY] = codex_apps_config(
-                tuple(spec.connectors), layer_apps(result, spec.connectors)
-            )
+            config[CODEX_APPS_KEY] = codex_apps_config(tuple(spec.connectors))
         # end Connectors Task 6
         config.update(CODEX_SETTINGS)  # M4S Task 5
         config.update(codex_config(spec.cwd, spec.git_dir))  # M4S Task 19
@@ -818,6 +819,22 @@ class CodexRuntime:
         )
 
     # Connectors Task 6
+    @staticmethod
+    def _verify_connector_config(result: Any, pinned: Collection[str]) -> None:
+        """Refuse a connector run whose Codex configuration has its own
+        `apps` table, or a pinned repo server named like the apps server."""
+        problem = apps_problem(result)
+        if problem is None and connector_rules.CODEX_APPS in pinned:
+            problem = f"a pinned MCP server is named {connector_rules.CODEX_APPS}"
+        if problem is None:
+            return
+        raise CodexSetupRefused(
+            f"{REFUSED_PREFIX}this run gets subscription connectors, and "
+            f"{problem}. Remove it (Switchboard sets a connector run's apps "
+            "itself), or turn connectors off for the repo, then start the run "
+            "again."
+        )
+
     @staticmethod
     def _app_of(spec: RunSpec, call: dict[str, Any]) -> tuple[str, str] | None:
         """(allowlisted app, tool) of an `mcpToolCall` of the `codex_apps`
@@ -1422,6 +1439,11 @@ class CodexRuntime:
         # end P2c Task 3
         if auto:
             return "accept"
+        # Connectors Task 6: a yolo connector build run has approvals on (for
+        # its app calls); what it would escape with is still nobody's to allow.
+        if session.spec.yolo:
+            return "decline"
+        # end Connectors Task 6
         answer = await self._ask(session, "permission", body)
         if answer is None:
             return "cancel"

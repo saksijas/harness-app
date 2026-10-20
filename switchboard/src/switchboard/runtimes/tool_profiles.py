@@ -98,10 +98,10 @@ CODEX_MEMORIES_OFF = {"generate_memories": False, "use_memories": False}
 # app is off by default; each listed app is on with every tool call asked
 # first (`prompt`: Codex sends an `mcpServer/elicitation/request` carrying
 # `codex_approval_kind: mcp_tool_call`), answered by the runtime: a read
-# unasked, a write by the operator. An app another layer names but the
-# operator did not list is turned off by name. Only Switchboard's thread
-# flags turn `features.apps` on (codex.features_problem refuses any layer
-# that does). Live checklist C4 confirms the keys on the pinned binary.
+# unasked, a write by the operator. Only Switchboard's thread flags turn
+# `features.apps` on (codex.features_problem refuses any layer that does),
+# and only they hold an `apps` table (codex.apps_problem refuses a layer's).
+# Live checklist C4 confirms the keys on the pinned binary.
 CODEX_APPS_KEY = "apps"
 CODEX_APP_ON = {
     "enabled": True,
@@ -110,12 +110,8 @@ CODEX_APP_ON = {
 }
 
 
-def codex_apps_config(
-    listed: tuple[str, ...], unlisted: tuple[str, ...] = ()
-) -> dict[str, dict[str, object]]:
+def codex_apps_config(listed: tuple[str, ...]) -> dict[str, dict[str, object]]:
     out: dict[str, dict[str, object]] = {"_default": {"enabled": False}}
-    for app in unlisted:
-        out[app] = {"enabled": False}
     for app in listed:
         out[app] = dict(CODEX_APP_ON)
     return out

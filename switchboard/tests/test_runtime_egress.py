@@ -502,8 +502,10 @@ def test_the_namespace_pattern_is_the_proxys_and_the_launchers():  # 8
     # One rule (Task 7's): the proxy refuses any other --ns, and
     # deploy/sb-netns-exec and egress-setup check exactly this (spec §5.3).
     assert NS_RE is proxy.NS_RE
-    assert "^" + NS_RE.pattern + "$" == r"^sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})$"
+    # Connectors Task 7: and sb-mcp, the connector sessions' namespace
+    assert "^" + NS_RE.pattern + "$" == r"^sb-(ro|mcp|b-[a-z0-9][a-z0-9-]{0,23})$"
     assert NS_RE.fullmatch(RO_NS)
+    assert NS_RE.fullmatch("sb-mcp") and not NS_RE.fullmatch("sb-mcpx")
 
 
 @pytest.mark.parametrize("alias", ["platform", "a", "x-1", "0ab", "a" * 24])

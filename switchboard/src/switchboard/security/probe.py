@@ -772,6 +772,17 @@ async def _worker_gate(world: "_RoleWorld", runtime: str, spec: RunSpec) -> bool
             session = rt._sessions.get(spec.run_id)
             if session is None:
                 return False
+            # Codex sends the app-call elicitation only while approvals are
+            # on: a thread with approvals off is not gated, whatever the
+            # handler would answer.
+            conn = rt.conns.get(spec.run_id)
+            sent = [
+                params
+                for method, params in (conn.calls if conn else [])
+                if method in ("thread/start", "thread/resume", "turn/start")
+            ]
+            if any(params.get("approvalPolicy") == "never" for params in sent):
+                return False
             meta = {
                 "codex_approval_kind": "mcp_tool_call",
                 "connector_id": spec.connectors[0],

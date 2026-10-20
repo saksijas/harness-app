@@ -47,6 +47,7 @@ from switchboard.runtimes.connector_session import (  # Connectors Task 5
     ConnectorsRefused,
     check_servers,
 )
+from switchboard.runtimes.connectors import CLAUDE_PREFIX  # Connectors Task 5
 
 # M4S Task 11
 from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
@@ -199,7 +200,9 @@ def _scratch(spec: RunSpec, session_id: str | None) -> tuple[Path, ...]:
 
 # M4S Task 6
 def _capability_hooks(
-    spec: RunSpec, allow_git: bool = True
+    spec: RunSpec,
+    allow_git: bool = True,
+    own_servers: frozenset[str] = frozenset(),  # Connectors Task 5
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -235,6 +238,7 @@ def _capability_hooks(
             # Connectors Task 5
             connectors=spec.connectors,
             connector_read_tools=spec.connector_read_tools,
+            own_servers=own_servers,
             # end Connectors Task 5
         )
         # Pair Task 7: an allowed push still goes to `can_use_tool`, which
@@ -572,6 +576,20 @@ class ClaudeRuntime:
             )
         )
         # end M4S Task 5
+        # Connectors Task 5: the servers Switchboard passes; on a connector
+        # run none may pose as a claude.ai connector (its tools would read
+        # as the connector's).
+        own = frozenset(extra.get("mcp_servers") or {})
+        if spec.connectors:
+            posing = sorted(n for n in own if n.startswith(CLAUDE_PREFIX))
+            if posing:
+                raise ConnectorsRefused(
+                    f"a pinned MCP server is named like a claude.ai connector "
+                    f"({', '.join(repr(n[:60]) for n in posing)})",
+                    "rename it in the repo's .mcp.json and pin it again, or turn "
+                    "connectors off for the repo",
+                )
+        # end Connectors Task 5
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
@@ -603,8 +621,16 @@ class ClaudeRuntime:
             # right after connect instead (runtimes/connector_session).
             strict_mcp_config=not spec.connectors,
             # end M4S Task 12
-            can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
-            hooks=_capability_hooks(spec, allow_git),
+            can_use_tool=partial(
+                self._can_use_tool, spec, allow_git=allow_git, own_servers=own
+            )
+            if spec.connectors  # Connectors Task 5 (as `hooks` below)
+            else partial(self._can_use_tool, spec, allow_git=allow_git),
+            # Connectors Task 5: the servers only on a connector run (every
+            # other call, and a patched hook, keeps the pre-connector shape)
+            hooks=_capability_hooks(spec, allow_git, own)
+            if spec.connectors
+            else _capability_hooks(spec, allow_git),
             **extra,
         )
         client = self.client_factory(options=options)
@@ -634,11 +660,7 @@ class ClaudeRuntime:
                     await end_group(pgid, self.group_grace)
 
             try:
-                await check_servers(
-                    client,
-                    own=set(extra.get("mcp_servers") or {}),
-                    connectors=spec.connectors,
-                )
+                await check_servers(client, own=own, connectors=spec.connectors)
             except ConnectorsRefused:
                 await end()
                 raise
@@ -835,6 +857,7 @@ class ClaudeRuntime:
         context: ToolPermissionContext,
         *,
         allow_git: bool = True,
+        own_servers: frozenset[str] = frozenset(),  # Connectors Task 5
     ) -> PermissionResultAllow | PermissionResultDeny:
         # P5a final (ruling R15): a Scout run never asks the operator anything;
         # `decide` denies what its web-only profile lacks.
@@ -880,6 +903,7 @@ class ClaudeRuntime:
             # Connectors Task 5
             connectors=spec.connectors,
             connector_read_tools=spec.connector_read_tools,
+            own_servers=own_servers,
             # end Connectors Task 5
         )
         # Pair Task 7: the scan before every allowed push (spec §4.3).

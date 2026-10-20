@@ -772,6 +772,14 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
         got = w.call(cli.options.can_use_tool, LIST, {"team": "ENG"}, CTX)
         assert type(got).__name__ == "PermissionResultAllow"
         assert w.call(w.core.pending_question_for, brun["id"]) is None
+        # An unlisted connector, and a server Switchboard did not pass: denied,
+        # never asked (strict MCP is off on this run).
+        others = {}
+        for tool in (SEND, "mcp__evil__run"):
+            got = w.call(cli.options.can_use_tool, tool, {"x": 1}, CTX)
+            others[tool] = type(got).__name__
+            assert others[tool] == "PermissionResultDeny", tool
+            assert w.call(w.core.pending_question_for, brun["id"]) is None
         allowed_card, allowed = ask_write(w, brun["id"], True)
         denied_card, denied = ask_write(w, brun["id"], False)
         assert allowed == "PermissionResultAllow" and denied == "PermissionResultDeny"
@@ -797,6 +805,7 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
             "2 yolo builder: read unasked, writes asked (Allow, Deny, a grant"
             " covers nothing)",
             read="PermissionResultAllow",
+            unlisted=others,
             writes=[allowed, denied, granted],
             card={
                 k: allowed_card[k] for k in ("kind", "kind_label", "offer", "tool")
@@ -940,7 +949,7 @@ def test_codex_connectors(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         settings={"connectors": CONNECTORS},
-        repo={"connectors": True},
+        repo={"connectors": True, "yolo": True},
     )
     add_docs_repo(w)
     w.start()
@@ -956,11 +965,13 @@ def test_codex_connectors(tmp_path, monkeypatch):
         ):
             rid = start_manual(w, mode, "codex", repo)
             running(w, rid)
-            sent = w.session_of(rid).request("thread/start")["config"]
+            params = w.session_of(rid).request("thread/start")
+            sent = params["config"]
             threads[label] = {
                 "features.apps": sent["features"]["apps"],
                 "apps": sent.get("apps"),
                 "connectors": list(w.session_of(rid).spec.connectors),
+                "approvalPolicy": params["approvalPolicy"],
             }
             others = {k: v for k, v in sent["features"].items() if k != "apps"}
             assert others == {
@@ -975,32 +986,45 @@ def test_codex_connectors(tmp_path, monkeypatch):
                 "approvals_reviewer": "user",
             },
         }
+        # (yolo repo: the builder keeps approvals on, so Codex asks first)
         for label in ("planner app", "builder app"):
             assert threads[label] == {
                 "features.apps": True,
                 "apps": listed,
                 "connectors": ["linear"],
+                "approvalPolicy": "on-request",
             }, label
         for label in ("reviewer app", "planner docs"):
             assert threads[label] == {
                 "features.apps": False,
                 "apps": None,
                 "connectors": [],
+                "approvalPolicy": "on-request",
             }, label
         record(w, "1 apps on, only linear, for the opted-in planner/builder",
                threads=threads)  # fmt: skip
 
-        # An account layer turning apps on is still refused.
+        # An account layer turning apps on, or with an apps table of its own
+        # (a listed app's tool set to run unasked), is refused.
         home = tmp_path / "accounts" / "codex-a"
-        (home / "config.toml").write_text("[features]\napps = true\n")
-        refused = start_manual(w, "plan", "codex")
-        assert failure_kind(w, refused) == "crash"  # CodexSetupRefused's kind
-        w.wait(lambda: any(r == refused for r, _ in w.refusals()), "the refusal")
-        text = next(t for r, t in w.refusals() if r == refused)
-        assert "features.apps" in text
-        (home / "config.toml").unlink()
-        record(w, "2 an account layer with apps = true: refused",
-               refusal=text.split(": ", 1)[-1][:200])  # fmt: skip
+        refusals = {}
+        for label, toml in (
+            ("features.apps = true", "[features]\napps = true\n"),
+            (
+                "an apps table",
+                '[apps.linear.tools.create_issue]\napproval_mode = "auto"\n',
+            ),
+        ):
+            (home / "config.toml").write_text(toml)
+            refused = start_manual(w, "plan", "codex")
+            assert failure_kind(w, refused) == "crash"  # CodexSetupRefused's kind
+            w.wait(lambda r=refused: any(x == r for x, _ in w.refusals()), "refusal")
+            text = next(t for r, t in w.refusals() if r == refused)
+            refusals[label] = text.split(": ", 1)[-1][:200]
+            (home / "config.toml").unlink()
+        assert "features.apps" in refusals["features.apps = true"]
+        assert "apps table" in refusals["an apps table"]
+        record(w, "2 an account layer with apps: refused", refusals=refusals)
 
         # An unlisted app's call fails the run `policy`.
         rid = start_manual(w, "plan", "codex")

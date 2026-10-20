@@ -106,7 +106,9 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             attachments_dir=s.attachments_dir,
             # Connectors Task 4
             connectors=s.connectors if on else None,
-            approvals=getattr(tools.manager, "connector_approvals", None),
+            approvals=getattr(
+                getattr(tools, "manager", None), "connector_approvals", None
+            ),
             egress_ro=plan_for("read_only", None, config) if on else None,
             egress_check=RunEgress(config).check if on else None,
             # end Connectors Task 4

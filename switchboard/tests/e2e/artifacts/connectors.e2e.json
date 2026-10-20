@@ -5,6 +5,7 @@
         "step": "1 apps on, only linear, for the opted-in planner/builder",
         "threads": {
           "builder app": {
+            "approvalPolicy": "on-request",
             "apps": {
               "_default": {
                 "enabled": false
@@ -21,6 +22,7 @@
             "features.apps": true
           },
           "planner app": {
+            "approvalPolicy": "on-request",
             "apps": {
               "_default": {
                 "enabled": false
@@ -37,11 +39,13 @@
             "features.apps": true
           },
           "planner docs": {
+            "approvalPolicy": "on-request",
             "apps": null,
             "connectors": [],
             "features.apps": false
           },
           "reviewer app": {
+            "approvalPolicy": "on-request",
             "apps": null,
             "connectors": [],
             "features.apps": false
@@ -49,8 +53,11 @@
         }
       },
       {
-        "refusal": "Codex connectors, plugins, browser or computer use, or memories may be on (the effective config sets features.apps). Set them to false there or remove the keys, then start the run again.",
-        "step": "2 an account layer with apps = true: refused"
+        "refusals": {
+          "an apps table": "this run gets subscription connectors, and the effective config has an apps table. Remove it (Switchboard sets a connector run's apps itself), or turn connectors off for the repo, then start the run a",
+          "features.apps = true": "Codex connectors, plugins, browser or computer use, or memories may be on (the effective config sets features.apps). Set them to false there or remove the keys, then start the run again."
+        },
+        "step": "2 an account layer with apps: refused"
       },
       {
         "read": "accept",
@@ -745,6 +752,10 @@
         "grant": "gr1",
         "read": "PermissionResultAllow",
         "step": "2 yolo builder: read unasked, writes asked (Allow, Deny, a grant covers nothing)",
+        "unlisted": {
+          "mcp__claude_ai_Gmail__send_email": "PermissionResultDeny",
+          "mcp__evil__run": "PermissionResultDeny"
+        },
         "writes": [
           "PermissionResultAllow",
           "PermissionResultDeny",
