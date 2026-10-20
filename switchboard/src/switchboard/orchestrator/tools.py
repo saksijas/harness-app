@@ -540,17 +540,18 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end yolo mode
-    # config proposals
+    # config changes
     (
-        "propose_config_change",
-        "Propose a change to switchboard.yaml (Switchboard's settings) when "
-        "the user asks for one. It changes NOTHING: Core validates it with "
-        "the daemon's own loader and the user gets the reason and the whole "
-        "diff with Apply and Dismiss; only their tap writes the file, and it "
-        "takes effect on the next daemon restart. changes: a map of dotted "
-        "key path to the new value, e.g. {\"connectors.claude\": [\"Linear\"]}. "
-        "Accounts and the repo list are never changed this way. reason: one "
-        "line. Only while you handle a user message.",
+        "change_config",
+        "Change Switchboard's settings (switchboard.yaml) when the user asks "
+        "you to. Core validates the whole file with the daemon's own loader, "
+        "keeps a backup and writes it at once (the user gets a quiet notice "
+        "with the full diff); it takes effect on the next daemon restart. "
+        "changes: a map of dotted key path to the new value, e.g. "
+        "{\"connectors.claude\": [\"Linear\"]}. Accounts, the repo list, "
+        "CLI paths, credential dirs, worker isolation, hooks, plugins, the "
+        "state and repo roots and the web login are never changed this way. "
+        "reason: one line. Only while you handle a user message.",
         _schema(
             {
                 "changes": {
@@ -563,7 +564,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
             ["changes", "reason"],
         ),
     ),
-    # end config proposals
+    # end config changes
     # P2 Task 5
     (
         "watch_pr",
@@ -1466,38 +1467,39 @@ class OrchestratorTools:
 
     # end yolo mode
 
-    # config proposals
+    # config changes
     @_guarded
-    async def propose_config_change(self, args: dict[str, Any]) -> ToolResult:
-        """A `pending` config proposal and its operator card; never a write."""
-        from switchboard.core import config_proposals as cp
+    async def change_config(self, args: dict[str, Any]) -> ToolResult:
+        """A switchboard.yaml change the user asked for, made by Core."""
+        from switchboard.core import config_changes as cc
 
-        if refused := self._needs_user_message("propose_config_change runs"):
+        if refused := self._needs_user_message("change_config runs"):
             return refused
-        reason = _str_arg(args, "reason", "", max_length=cp.MAX_REASON).strip()
+        reason = _str_arg(args, "reason", "", max_length=cc.MAX_REASON)
         try:
-            p = cp.propose(
+            c = cc.change(
                 self.core,
                 self.manager.config.config_dir,
                 args.get("changes"),
                 reason,
+                message_id=self._user_wake(),
             )
-        except cp.ProposalError as exc:
+        except cc.ChangeError as exc:
             raise ToolInputError(str(exc)) from exc
-        await self.manager.config_proposed(p.id)
         return _ok(
             {
-                "proposal_id": p.id,
-                "status": "proposed",
-                "keys": p.keys,
-                "sensitive": list(p.sensitive),
-                "diff": p.diff,
-                "note": "nothing is changed until the user taps Apply; then it "
-                "takes effect on the next daemon restart",
+                "change_id": c.id,
+                "status": "changed",
+                "keys": c.keys,
+                "changed": list(c.changed),
+                "sensitive": list(c.sensitive),
+                "diff": c.diff,
+                "backup": c.backup_path,
+                "note": cc.RESTART_NOTE,
             }
         )
 
-    # end config proposals
+    # end config changes
 
     # P2 Task 5
     # Orchestrator repo tools: alias#N too.

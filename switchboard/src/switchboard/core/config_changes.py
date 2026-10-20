@@ -1,37 +1,39 @@
-"""Config proposals: the orchestrator may only PROPOSE a change to
-switchboard.yaml; the operator's tap applies it (the grants pattern,
-core/grants.py, for the settings file).
+"""Config changes from chat: when the operator asks the orchestrator to
+change Switchboard's settings, Core changes switchboard.yaml (the
+orchestrator's `change_config`, only in a wake caused by the operator's own
+message; a worker's text never gets here, orchestrator/policy.USER_WAKE_TOOLS).
 
-- `propose` (the orchestrator's `propose_config_change`): `changes` maps a
-  dotted key path of switchboard.yaml (`connectors.claude`) to its new value.
-  Core reads the file, applies the changes in memory with comments and key
-  order kept (ruamel.yaml round trip), and validates the WHOLE result with
-  the daemon's own loader (`config.load_config(settings_text=...)`). Refused,
-  with the reason the orchestrator reads: an unknown key (every part must be
-  a Settings field), a key of accounts.yaml or the repo list, an invalid
-  value, an empty change, a no-op, a change already waiting. A stored
-  proposal keeps the file's SHA-256 at proposal time, the SHA-256 of the
-  exact bytes it would write, the unified diff, the reason and who proposed.
-- The operator sees ONE card through the attention gate (`gate.config`):
-  the reason, "This changes a security setting" when a key is in SENSITIVE,
-  the whole diff, Apply and Dismiss (dashboard: Chat and Home; Telegram:
-  channels/config_telegram.py, which offers no Apply on a diff too long to
-  show in one message).
-- `apply` (the operator only): the file is read again; a different SHA-256
-  refuses it ("the file changed since this was proposed") and closes the
-  proposal `stale`. Otherwise the change is rendered and validated again, the
-  bytes must be the ones proposed, the old file is copied to
-  `switchboard.yaml.bak-<UTC stamp>-proposal-<id>` (kept, never deleted) and
-  the new bytes replace it atomically (temp file in the same directory,
-  fsync, os.replace, the old mode). The `config_proposal.applied` event names
-  the keys, who, through what and the backup.
-- `dismiss` closes it with no write. Every answer is a compare-and-set on a
-  `pending` row: a second Apply, or an Apply after Dismiss, changes nothing.
+`change`: `changes` maps a dotted key path of switchboard.yaml
+(`connectors.claude`) to its new value. Core reads the file and its SHA-256,
+applies the changes in memory with comments and key order kept (ruamel.yaml
+round trip), and validates the WHOLE result with the daemon's own loader
+(`config.load_config(settings_text=...)`). Refused, with the reason the
+orchestrator reads:
+- a key in DENIED (the floor: what the daemon executes or trusts, its state,
+  worker isolation, who may reach it), a key above one, or a change whose
+  changed leaves include one;
+- an unknown key (every part must be a Settings field), a key of
+  accounts.yaml or the repo list;
+- an invalid value, an empty change, a no-op, a value or reason with an
+  invisible or control character;
+- a change that would add, drop or duplicate a comment, or would not read
+  back exactly as intended.
+Then the file is read again: a different SHA-256 refuses it ("the file
+changed while the change was being made"; checked once more just before the
+replace). The old file is copied to `switchboard.yaml.bak-<UTC stamp>-change-
+<id>` (kept, never deleted) and the new bytes replace it atomically (temp
+file in the same directory, fsync, os.replace, the old mode). One
+`config_changes` row and one `config.changed` event record the keys, the
+changed leaves, the security-flagged ones, the operator's message that asked,
+the backup and both SHA-256s. One quiet notice (the attention gate's Unread
+`config.changed`: a badge, no push) shows the full diff and the backup path,
+security-flagged leaves first.
 
-The daemon reads switchboard.yaml once, at startup (only the repo list is
-re-read while it runs), so an applied change takes effect on the next daemon
-restart (RESTART_NOTE). accounts.yaml and the repo list are never read for
-writing here.
+SENSITIVE is decided from the leaves that actually change (a whole parent
+block flags exactly as its changed children would). The daemon reads
+switchboard.yaml once, at startup, so a change takes effect on the next
+daemon restart (RESTART_NOTE). accounts.yaml and the repo list are never
+written here.
 """
 
 import collections
@@ -43,11 +45,11 @@ import itertools
 import json
 import os
 import re
-import sqlite3
 import stat
 import time
 import types
 import typing
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -69,23 +71,23 @@ if TYPE_CHECKING:
     from switchboard.core.service import Core
 
 FILE = "switchboard.yaml"
-SUBJECT = "config_proposal"
-STATUSES = ("pending", "applied", "dismissed", "stale")
+SUBJECT = "config_change"
 MAX_REASON = 500  # grants.MAX_REASON
 MAX_CHANGES = 20
 MAX_KEY = 200
 MAX_VALUE = 8000  # characters of a value's JSON
 MAX_DIFF_LINES = 600
-STALE = "the file changed since this was proposed"
+STALE = "the file changed while the change was being made"
 RESTART_NOTE = "Saved. Takes effect on the next daemon restart."
 SECURITY_LINE = "This changes a security setting"
 REFUSED_ROOTS = ("accounts", "repos")
-# Keys no proposal may touch, whatever the operator would tap: they name what
-# the daemon executes or trusts (a binary, a credential, a hook, a plugin), the
-# state it keeps, or who may reach it. Refused at proposal time and again at
-# Apply, with the kind as the reason; a key above one of them (`delivery`,
-# `egress`, `github_issues` whole) is refused too. The operator edits these
-# by hand.
+# The floor: keys the orchestrator never changes, even when the operator asks.
+# They name what the daemon executes or trusts (a binary, a credential, a hook,
+# a plugin), the state it keeps, worker isolation, or who may reach it.
+# Refused with the kind as the reason; a key above one of them (`delivery`,
+# `egress`, `github_issues`, `mockups` whole) is refused too. The operator
+# edits these by hand. Every path-typed Settings field must be here or on
+# PATH_ALLOWED (tests/e2e/test_config_changes.py walks Settings).
 DENIED: dict[str, str] = {
     # executables and CLI paths
     "claude_cli": "an executable or CLI path",
@@ -94,6 +96,7 @@ DENIED: dict[str, str] = {
     "codex_worker_cli": "an executable or CLI path",
     "gh_cli": "an executable or CLI path",
     "delivery.check_worker_cli": "an executable or CLI path",
+    "mockups.browser": "an executable or CLI path",  # the daemon runs it
     # credentials, tokens and config dirs (account homes live in accounts.yaml)
     "gh_config_dir": "a credential, token or config dir",
     "linear_config_dir": "a credential, token or config dir",
@@ -130,13 +133,22 @@ DENIED: dict[str, str] = {
     "telegram_chat_id": "the web login or binding",
     "github_issues.operator_login": "the web login or binding",
 }
-# Keys a proposal may change that weaken or move a security boundary: the
-# card says so in one plain line. A key matches itself and everything under it.
+# Path-typed Settings fields deliberately left changeable (reviewed; none yet).
+PATH_ALLOWED: frozenset[str] = frozenset()
+# Leaves a change may set that weaken or move a security boundary, or let more
+# untrusted text or tools reach agents: the notice flags them first. A leaf
+# matches an entry when it is the entry or sits under it.
 SENSITIVE = (
     "yolo",
     "sandbox",
     "egress",
-    "connectors.hosts",
+    "connectors",  # which connectors load, their reads and hosts
+    # more untrusted text reaching agents
+    "github_issues.comments_from",
+    "github_issues.require_own_label",
+    "github_issues.auto_start",
+    "linear.require_own_label",
+    "linear.auto_start",
     # budget and caps
     "budget",
     "max_concurrent_runs",
@@ -151,88 +163,31 @@ SENSITIVE = (
 )
 
 
-class ProposalError(ValueError):
-    """A proposal refused, or an answer that cannot be made; says why."""
+class ChangeError(ValueError):
+    """A change refused; the message says why (the orchestrator reads it)."""
 
 
-class AlreadyDecided(ProposalError):
-    pass
-
-
-class StaleFile(ProposalError):
-    pass
-
-
-class Missing(ProposalError):
+class StaleFile(ChangeError):
     pass
 
 
 @dataclass(frozen=True)
-class Proposal:
+class Change:
     id: str
     changes: dict[str, Any]
     reason: str
     diff: str
+    changed: tuple[str, ...]
+    sensitive: tuple[str, ...]
     base_sha256: str
     new_sha256: str
-    sensitive: tuple[str, ...]
-    status: str
-    proposed_by: str
+    message_id: str | None
+    backup_path: str
     created_at: str
-    decided_at: str | None
-    decided_by: str | None
-    via: str | None
-    backup_path: str | None
-
-    @classmethod
-    def from_row(cls, row: sqlite3.Row) -> "Proposal":
-        return cls(
-            id=row["id"],
-            changes=json.loads(row["changes_json"]),
-            reason=row["reason"],
-            diff=row["diff"],
-            base_sha256=row["base_sha256"],
-            new_sha256=row["new_sha256"],
-            sensitive=tuple(json.loads(row["sensitive_json"])),
-            status=row["status"],
-            proposed_by=row["proposed_by"],
-            created_at=row["created_at"],
-            decided_at=row["decided_at"],
-            decided_by=row["decided_by"],
-            via=row["via"],
-            backup_path=row["backup_path"],
-        )
 
     @property
     def keys(self) -> list[str]:
         return list(self.changes)
-
-    @property
-    def diff_lines(self) -> int:
-        return len(self.diff.splitlines())
-
-    @property
-    def security_line(self) -> str | None:
-        return SECURITY_LINE if self.sensitive else None
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "keys": self.keys,
-            "changes": self.changes,
-            "reason": self.reason,
-            "diff": self.diff,
-            "diff_lines": self.diff_lines,
-            "sensitive": list(self.sensitive),
-            "security_line": self.security_line,
-            "status": self.status,
-            "proposed_by": self.proposed_by,
-            "created_at": self.created_at,
-            "decided_at": self.decided_at,
-            "decided_by": self.decided_by,
-            "via": self.via,
-            "backup_path": self.backup_path,
-        }
 
 
 # --- the change, in memory ---------------------------------------------------
@@ -255,46 +210,68 @@ def _model_of(annotation: Any) -> type[BaseModel] | None:
 
 
 def check_key(key: Any) -> list[str]:
-    """The key's parts; ProposalError unless every part is a Settings field."""
+    """The key's parts; ChangeError unless every part is a Settings field."""
     if not isinstance(key, str) or not key.strip():
-        raise ProposalError("each key is a dotted path of switchboard.yaml")
+        raise ChangeError("each key is a dotted path of switchboard.yaml")
     if len(key) > MAX_KEY:
-        raise ProposalError(f"key {key[:40]!r}... is too long")
+        raise ChangeError(f"key {key[:40]!r}... is too long")
     parts = key.split(".")
     if any(not p for p in parts):
-        raise ProposalError(f"key {key!r} has an empty part")
+        raise ChangeError(f"key {key!r} has an empty part")
     if parts[0] in REFUSED_ROOTS:
-        raise ProposalError(
-            f"{key}: accounts.yaml and the repo list are never changed by a "
-            "proposal; the operator edits them"
+        raise ChangeError(
+            f"{key}: accounts.yaml and the repo list are never changed from "
+            "chat; the operator edits them"
         )
     for denied, kind in DENIED.items():
         covers = denied.startswith(f"{key}.")
         if key == denied or key.startswith(f"{denied}.") or covers:
             what = f"{key} (covers {denied})" if covers else key
-            raise ProposalError(
-                f"{what}: {kind}, never changed by a proposal; the operator edits "
+            raise ChangeError(
+                f"{what}: {kind}, never changed from chat; the operator edits "
                 f"{FILE} by hand"
             )
     model: type[BaseModel] | None = Settings
     for i, part in enumerate(parts):
         if model is None:
             whole = ".".join(parts[:i])
-            raise ProposalError(f"{key}: {whole} is one value; set {whole} whole")
+            raise ChangeError(f"{key}: {whole} is one value; set {whole} whole")
         fields = model.model_fields
         if part not in fields:
             where = ".".join(parts[:i]) or "switchboard.yaml"
             close = difflib.get_close_matches(part, list(fields), n=3)
             hint = f"; did you mean {', '.join(close)}?" if close else ""
-            raise ProposalError(f"unknown key {key!r} (no {part!r} in {where}){hint}")
+            raise ChangeError(f"unknown key {key!r} (no {part!r} in {where}){hint}")
         model = _model_of(fields[part].annotation)
     return parts
 
 
-def sensitive_keys(keys: list[str]) -> tuple[str, ...]:
-    return tuple(
-        k for k in keys if any(k == s or k.startswith(f"{s}.") for s in SENSITIVE)
-    )
+def _under(leaf: str, entries: Any) -> str | None:
+    return next((e for e in entries if leaf == e or leaf.startswith(f"{e}.")), None)
+
+
+def sensitive_keys(leaves: Any) -> tuple[str, ...]:
+    """The changed leaves SENSITIVE flags."""
+    return tuple(leaf for leaf in leaves if _under(leaf, SENSITIVE) is not None)
+
+
+_MISSING = object()
+
+
+def changed_leaves(before: Any, after: Any, prefix: str = "") -> list[str]:
+    """Dotted paths of the values that differ (a map is walked; a list or a
+    single value is one leaf). A block added or removed whole lists its
+    leaves."""
+    empty = (None, _MISSING)
+    a = before if isinstance(before, dict) else {} if before in empty else None
+    b = after if isinstance(after, dict) else {} if after in empty else None
+    if a is not None and b is not None and (a or b):
+        out: list[str] = []
+        for k in sorted(set(a) | set(b), key=str):
+            key = f"{prefix}{k}."
+            out += changed_leaves(a.get(k, _MISSING), b.get(k, _MISSING), key)
+        return out
+    return [] if before == after else [prefix.rstrip(".")]
 
 
 _BLOCK_KEY = re.compile(r"""^[^#'"]*:\s*(#.*)?$""")
@@ -438,6 +415,13 @@ def _replace(node: Any, key: Any, value: Any) -> None:
         for k, v in value.items():
             _replace(old, k, v)
         return
+    flow = isinstance(old, CommentedSeq) and old.fa.flow_style()
+    if flow and isinstance(value, list):
+        # a one-line [a, b]: its end-of-line comment hangs on the key's slot
+        # (ruamel keeps a copy on the list too, which would print it twice)
+        value.fa.set_flow_style()
+        node[key] = value
+        return
     if isinstance(old, CommentedSeq) and isinstance(value, list) and value and len(old):
         where = _carrier(node, key)
         inline, rest = _split(_token(where))
@@ -448,8 +432,6 @@ def _replace(node: Any, key: Any, value: Any) -> None:
         if inline is not None and last < len(value):
             value.ca.items[last] = [inline, None, None, None]
         value.ca.comment = old.ca.comment
-        if old.fa.flow_style():
-            value.fa.set_flow_style()
         node[key] = value
         if rest is not None:
             _append(_carrier(node, key), rest)
@@ -498,35 +480,36 @@ class Rendered:
     new_text: str
     new_raw: bytes
     diff: str
+    changed: tuple[str, ...]
 
 
 def render(
     raw: bytes, changes: dict[str, list[str]], values: dict[str, Any]
 ) -> Rendered:
     """switchboard.yaml's bytes with `values` set at each key's parts
-    (`changes`: key -> parts), comments and order kept. ProposalError when
+    (`changes`: key -> parts), comments and order kept. ChangeError when
     the file cannot be edited safely or the result is no change."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
-        raise ProposalError(f"{FILE} is not UTF-8 text") from None
+        raise ChangeError(f"{FILE} is not UTF-8 text") from None
     bom = "﻿" if text.startswith("﻿") else ""
     body = text[len(bom) :]
     crlf = "\r\n" in body
     lf = body.replace("\r\n", "\n")
     if "\r" in lf:
-        raise ProposalError(f"{FILE} mixes line endings; edit it by hand")
+        raise ChangeError(f"{FILE} mixes line endings; edit it by hand")
     try:
         before = _plain(lf)
     except yaml.YAMLError:
-        raise ProposalError(f"{FILE} is not valid YAML") from None
+        raise ChangeError(f"{FILE} is not valid YAML") from None
     if not isinstance(before, dict):
-        raise ProposalError(f"{FILE} is not a mapping")
+        raise ChangeError(f"{FILE} is not a mapping")
     y = _yaml(lf)
     try:
         doc = y.load(lf)
     except RuamelError:
-        raise ProposalError(f"{FILE} is not valid YAML") from None
+        raise ChangeError(f"{FILE} is not valid YAML") from None
     if doc is None:
         doc = CommentedMap()
     expected = _plain(yaml.safe_dump(before))  # the same types safe_load gives
@@ -543,7 +526,7 @@ def render(
                 break
             if not isinstance(child, dict):
                 where = ".".join(parts[: i + 1])
-                raise ProposalError(f"{key}: {where} is not a mapping in {FILE}")
+                raise ChangeError(f"{key}: {where} is not a mapping in {FILE}")
             node = child
         else:
             _replace(node, parts[-1], value)
@@ -556,48 +539,57 @@ def render(
     except yaml.YAMLError:
         after = None
     if after != expected:
-        raise ProposalError(
+        raise ChangeError(
             f"{FILE} would not read back as proposed (an unusual layout such "
             "as anchors); the operator edits it by hand"
         )
     if after == before:
-        raise ProposalError(f"no change: {FILE} already says that")
-    if lost := sorted((_comments(lf) - _comments(new_lf)).elements()):
-        raise ProposalError(
-            f"this change would drop a comment from {FILE} ({lost[0][:80]}); "
-            "the operator edits it by hand"
+        raise ChangeError(f"no change: {FILE} already says that")
+    old_c, new_c = _comments(lf), _comments(new_lf)
+    if old_c != new_c:
+        odd = sorted(((old_c - new_c) + (new_c - old_c)).elements())
+        raise ChangeError(
+            f"this change would add, drop or repeat a comment in {FILE} "
+            f"({odd[0][:80]}); the operator edits it by hand"
         )
+    changed = tuple(changed_leaves(before, after))
+    for leaf in changed:
+        if (denied := _under(leaf, DENIED)) is not None:
+            raise ChangeError(
+                f"{leaf}: {DENIED[denied]}, never changed from chat; the "
+                f"operator edits {FILE} by hand"
+            )
     diff = "".join(
         difflib.unified_diff(
             lf.splitlines(keepends=True),
             new_lf.splitlines(keepends=True),
             fromfile=FILE,
-            tofile=f"{FILE} (proposed)",
+            tofile=f"{FILE} (new)",
         )
     ).rstrip("\n")
     new_text = bom + (new_lf.replace("\n", "\r\n") if crlf else new_lf)
-    return Rendered(lf, new_lf, new_text.encode("utf-8"), diff)
+    return Rendered(lf, new_lf, new_text.encode("utf-8"), diff, changed)
 
 
 def validate(config_dir: Path, new_text: str) -> None:
     """The whole config with this switchboard.yaml, through the daemon's own
-    loader; ProposalError with its reason (never the input values)."""
+    loader; ChangeError with its reason (never the input values)."""
     try:
         load_config(config_dir, settings_text=new_text)
     except ValidationError as exc:
-        raise ProposalError(f"invalid: {config_error_text(exc)}") from None
+        raise ChangeError(f"invalid: {config_error_text(exc)}") from None
     except Exception as exc:
         first = str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
-        raise ProposalError(f"invalid: {first}") from None
+        raise ChangeError(f"invalid: {first}") from None
 
 
 def _changes(changes: Any) -> tuple[dict[str, list[str]], dict[str, Any]]:
     if not isinstance(changes, dict):
-        raise ProposalError("changes must be a map of dotted key -> new value")
+        raise ChangeError("changes must be a map of dotted key -> new value")
     if not changes:
-        raise ProposalError("changes is empty: name at least one key")
+        raise ChangeError("changes is empty: name at least one key")
     if len(changes) > MAX_CHANGES:
-        raise ProposalError(f"at most {MAX_CHANGES} keys in one proposal")
+        raise ChangeError(f"at most {MAX_CHANGES} keys in one change")
     parts: dict[str, list[str]] = {}
     values: dict[str, Any] = {}
     for key, value in changes.items():
@@ -605,147 +597,49 @@ def _changes(changes: Any) -> tuple[dict[str, list[str]], dict[str, Any]]:
         try:
             encoded = json.dumps(value)
         except (TypeError, ValueError):
-            raise ProposalError(f"{key}: the value is not plain data") from None
+            raise ChangeError(f"{key}: the value is not plain data") from None
         if len(encoded) > MAX_VALUE:
-            raise ProposalError(f"{key}: the value is too long")
+            raise ChangeError(f"{key}: the value is too long")
+        if _invisible(value):
+            raise ChangeError(
+                f"{key}: the value has an invisible or control character"
+            )
         values[key] = json.loads(encoded)
     keys = sorted(parts)
     for a, b in itertools.pairwise(keys):
         if b.startswith(f"{a}."):
-            raise ProposalError(f"{a} and {b} overlap; set one of them")
+            raise ChangeError(f"{a} and {b} overlap; set one of them")
     return parts, values
+
+
+def _invisible(value: Any) -> bool:
+    """Whether a string in `value` (keys too) carries a format or control
+    character (a bidi override shows a path or domain other than its bytes)."""
+    if isinstance(value, str):
+        return any(unicodedata.category(c) in ("Cf", "Cc") for c in value)
+    if isinstance(value, dict):
+        return any(_invisible(k) or _invisible(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_invisible(v) for v in value)
+    return False
 
 
 def _path(config_dir: Path | None) -> Path:
     if config_dir is None:
-        raise ProposalError("the config directory is unknown; nothing to change")
+        raise ChangeError("the config directory is unknown; nothing to change")
     return config_dir / FILE
 
 
 def _read(path: Path) -> bytes:
     if path.is_symlink():
-        raise ProposalError(f"{FILE} is a symlink; a replace would break it")
+        raise ChangeError(f"{FILE} is a symlink; a replace would break it")
     try:
         return path.read_bytes()
     except OSError as exc:
-        raise ProposalError(f"cannot read {FILE}: {exc.strerror or exc}") from None
+        raise ChangeError(f"cannot read {FILE}: {exc.strerror or exc}") from None
 
 
-# --- the store ---------------------------------------------------------------
-
-
-def get(core: "Core", proposal_id: str) -> Proposal:
-    row = core.conn.execute(
-        "SELECT * FROM config_proposals WHERE id = ?", (proposal_id,)
-    ).fetchone()
-    if row is None:
-        raise Missing(f"no config proposal {proposal_id}")
-    return Proposal.from_row(row)
-
-
-def pending(core: "Core") -> list[Proposal]:
-    rows = core.conn.execute(
-        "SELECT * FROM config_proposals WHERE status = 'pending' ORDER BY rowid"
-    )
-    return [Proposal.from_row(r) for r in rows]
-
-
-def _event_data(p: Proposal) -> dict[str, Any]:
-    return {"keys": p.keys, "sensitive": list(p.sensitive)}
-
-
-def propose(
-    core: "Core",
-    config_dir: Path | None,
-    changes: Any,
-    reason: str,
-    *,
-    by: str = "orchestrator",
-) -> Proposal:
-    """A `pending` proposal (see the module doc); writes nothing to the file."""
-    reason = " ".join(str(reason or "").split())[:MAX_REASON]
-    parts, values = _changes(changes)
-    path = _path(config_dir)
-    raw = _read(path)
-    got = render(raw, parts, values)
-    if len(got.diff.splitlines()) > MAX_DIFF_LINES:
-        raise ProposalError(
-            f"the diff is over {MAX_DIFF_LINES} lines; propose a smaller change"
-        )
-    assert config_dir is not None
-    validate(config_dir, got.new_text)
-    base = sha256(raw)
-    changes_json = json.dumps(values, sort_keys=True)
-    for p in pending(core):
-        same = json.dumps(p.changes, sort_keys=True) == changes_json
-        if p.base_sha256 == base and same:
-            raise ProposalError(
-                f"already proposed as {p.id}; it is waiting for the operator"
-            )
-    proposal_id = new_id("cp")
-    sensitive = sensitive_keys(list(values))
-    with core.tx():
-        core.conn.execute(
-            "INSERT INTO config_proposals (id, changes_json, reason, diff,"
-            " base_sha256, new_sha256, sensitive_json, status, proposed_by,"
-            " created_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)",
-            (
-                proposal_id,
-                json.dumps(values),
-                reason,
-                got.diff,
-                base,
-                sha256(got.new_raw),
-                json.dumps(list(sensitive)),
-                by,
-                core.now(),
-            ),
-        )
-        core._event(
-            SUBJECT, proposal_id, "config_proposal.proposed",
-            keys=list(values), sensitive=list(sensitive), by=by,
-            base_sha256=f"sha256:{base}",
-        )  # fmt: skip
-    return get(core, proposal_id)
-
-
-def _close(
-    core: "Core",
-    proposal_id: str,
-    status: str,
-    *,
-    by: str,
-    via: str,
-    backup: str | None = None,
-) -> Proposal:
-    """Compare-and-set pending -> `status`, with its event."""
-    with core.tx():
-        cur = core.conn.execute(
-            "UPDATE config_proposals SET status = ?, decided_at = ?,"
-            " decided_by = ?, via = ?, backup_path = ?"
-            " WHERE id = ? AND status = 'pending'",
-            (status, core.now(), by, via, backup, proposal_id),
-        )
-        p = get(core, proposal_id)
-        if cur.rowcount != 1:
-            raise AlreadyDecided(f"config proposal {proposal_id} is already {p.status}")
-        extra: dict[str, Any] = {"backup": backup} if backup else {}
-        core._event(
-            SUBJECT, proposal_id, f"config_proposal.{status}",
-            **_event_data(p), by=by, via=via, **extra,
-        )  # fmt: skip
-    return p
-
-
-def _operator(by: str) -> None:
-    if by == "orchestrator":
-        raise ProposalError("only the operator applies or dismisses a config proposal")
-
-
-def dismiss(core: "Core", proposal_id: str, *, by: str, via: str = "api") -> Proposal:
-    _operator(by)
-    get(core, proposal_id)
-    return _close(core, proposal_id, "dismissed", by=by, via=via)
+# --- the write -----------------------------------------------------------------
 
 
 def _reserve(base: Path) -> Path:
@@ -757,11 +651,12 @@ def _reserve(base: Path) -> Path:
         except FileExistsError:
             continue
         return candidate
-    raise ProposalError(f"too many files named {base.name}*")
+    raise ChangeError(f"too many files named {base.name}*")
 
 
 def _write(path: Path, old: bytes, new: bytes, backup_name: str) -> Path:
-    """Back up `old`, then replace `path` with `new` atomically."""
+    """Back up `old`, then replace `path` with `new` atomically; StaleFile
+    when the file no longer holds `old` just before the replace."""
     mode = stat.S_IMODE(path.stat().st_mode)
     gid = path.stat().st_gid
     backup = _reserve(path.with_name(backup_name))
@@ -776,10 +671,13 @@ def _write(path: Path, old: bytes, new: bytes, backup_name: str) -> Path:
         os.chmod(tmp, mode)
         with contextlib.suppress(OSError):
             os.chown(tmp, -1, gid)
+        if _read(path) != old:  # a hand edit since the first read
+            tmp.unlink()
+            raise StaleFile(f"not changed: {STALE}; nothing was written")
         os.replace(tmp, path)
     except OSError as exc:
         # a temp file left behind is the operator's to look at (never deleted)
-        raise ProposalError(f"could not write {FILE}: {exc.strerror or exc}") from None
+        raise ChangeError(f"could not write {FILE}: {exc.strerror or exc}") from None
     with contextlib.suppress(OSError):
         fd = os.open(path.parent, os.O_RDONLY)
         try:
@@ -789,33 +687,89 @@ def _write(path: Path, old: bytes, new: bytes, backup_name: str) -> Path:
     return backup
 
 
-def apply(
+def notice_text(c: Change) -> str:
+    """The quiet notice: security-flagged leaves first, then the reason, the
+    whole diff, the backup and when it takes effect."""
+    lines = [f"Settings changed as you asked ({FILE}), by the orchestrator."]
+    if c.sensitive:
+        lines.append(f"⚠ {SECURITY_LINE}: {', '.join(c.sensitive)}.")
+    lines.append(f"Reason: {c.reason or '(none given)'}")
+    lines.append(c.diff)
+    lines.append(f"Backup of the old file: {c.backup_path}")
+    lines.append("It takes effect on the next daemon restart.")
+    return "\n".join(lines)
+
+
+def change(
     core: "Core",
-    proposal_id: str,
-    *,
     config_dir: Path | None,
-    by: str,
-    via: str = "api",
-) -> Proposal:
-    """The operator's Apply (see the module doc). Returns the applied
-    proposal; ProposalError (AlreadyDecided, StaleFile, Missing) when
-    nothing was written."""
-    _operator(by)
-    p = get(core, proposal_id)
-    if p.status != "pending":
-        raise AlreadyDecided(f"config proposal {proposal_id} is already {p.status}")
+    changes: Any,
+    reason: Any,
+    *,
+    message_id: str | None,
+    by: str = "orchestrator",
+) -> Change:
+    """Change switchboard.yaml now (see the module doc); ChangeError (with
+    StaleFile) when nothing was written."""
+    from switchboard import attention_store
+    from switchboard.attention import Event
+
+    text = " ".join(str(reason or "").split())
+    if _invisible(text):
+        raise ChangeError("the reason has an invisible or control character")
+    reason = text[:MAX_REASON]
+    parts, values = _changes(changes)
     path = _path(config_dir)
     raw = _read(path)
-    if sha256(raw) != p.base_sha256:
-        with contextlib.suppress(AlreadyDecided):
-            _close(core, proposal_id, "stale", by=by, via=via)
-        raise StaleFile(f"not applied: {STALE}; ask for it again")
-    parts, values = _changes(p.changes)
     got = render(raw, parts, values)
+    if len(got.diff.splitlines()) > MAX_DIFF_LINES:
+        raise ChangeError(
+            f"the diff is over {MAX_DIFF_LINES} lines; change less at once"
+        )
     assert config_dir is not None
     validate(config_dir, got.new_text)
-    if sha256(got.new_raw) != p.new_sha256:
-        raise ProposalError("the change would not write what was proposed; not applied")
+    if _read(path) != raw:
+        raise StaleFile(f"not changed: {STALE}; nothing was written")
+    change_id = new_id("cc")
     stamp = core.clock().strftime("%Y%m%dT%H%M%SZ")
-    backup = _write(path, raw, got.new_raw, f"{FILE}.bak-{stamp}-proposal-{p.id}")
-    return _close(core, proposal_id, "applied", by=by, via=via, backup=str(backup))
+    backup = _write(path, raw, got.new_raw, f"{FILE}.bak-{stamp}-change-{change_id}")
+    c = Change(
+        id=change_id,
+        changes=values,
+        reason=reason,
+        diff=got.diff,
+        changed=got.changed,
+        sensitive=sensitive_keys(got.changed),
+        base_sha256=sha256(raw),
+        new_sha256=sha256(got.new_raw),
+        message_id=message_id,
+        backup_path=str(backup),
+        created_at=core.now(),
+    )
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO config_changes (id, changes_json, reason, diff,"
+            " changed_json, sensitive_json, base_sha256, new_sha256, changed_by,"
+            " message_id, backup_path, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                c.id, json.dumps(values), reason, c.diff, json.dumps(list(c.changed)),
+                json.dumps(list(c.sensitive)), c.base_sha256, c.new_sha256, by,
+                message_id, c.backup_path, c.created_at,
+            ),
+        )  # fmt: skip
+        core._event(
+            SUBJECT, c.id, "config.changed",
+            keys=c.keys, changed=list(c.changed), sensitive=list(c.sensitive),
+            by=by, asked_in=message_id, backup=c.backup_path,
+            base_sha256=f"sha256:{c.base_sha256}",
+            new_sha256=f"sha256:{c.new_sha256}",
+        )  # fmt: skip
+        notice = core._record_message_tx(
+            "core_to_user", "web", notice_text(c), kind="notice"
+        )
+        attention_store.record_tx(
+            core,
+            Event("config.changed", f"config:{c.id}", None, core.clock()),
+            message_id=notice,
+        )
+    return c

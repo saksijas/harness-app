@@ -2032,13 +2032,6 @@ class RunManager:
         its Grant / Grant for 1 hour / No buttons; the dashboard lists it)."""
         await self._notify("grant_proposed", {"grant_id": grant_id})
 
-    # config proposals
-    async def config_proposed(self, proposal_id: str) -> None:
-        """A switchboard.yaml proposal reaches the operator (Telegram posts
-        its Apply / Dismiss card; the dashboard lists it)."""
-        await self._notify("config_proposed", {"proposal_id": proposal_id})
-
-    # end config proposals
 
     # end yolo mode
 

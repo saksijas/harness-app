@@ -1956,13 +1956,13 @@ def repo_yolo(config: "Config", alias: str) -> bool:
 
 
 def load_config(config_dir: Path, *, settings_text: str | None = None) -> Config:
-    # config proposals: `settings_text` stands in for switchboard.yaml's text
-    # (a proposed change, validated by this same loader before it is written)
+    # config changes: `settings_text` stands in for switchboard.yaml's text
+    # (a change from chat, validated by this same loader before it is written)
     if settings_text is None:
         settings = Settings(**_read(config_dir / "switchboard.yaml"))
     else:
         settings = Settings(**(yaml.safe_load(settings_text) or {}))
-    # end config proposals
+    # end config changes
     # M3c Task 9 fixes: `repos_file` when set (a missing one is an empty
     # list: `repo add` creates it), else <config dir>/repos.yaml.
     repos_path = settings.repos_file or config_dir / "repos.yaml"

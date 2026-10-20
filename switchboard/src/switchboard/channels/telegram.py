@@ -19,7 +19,6 @@ from switchboard.attention import Event, push_now  # Pair Task 3
 from switchboard.attention_store import Item, Presence  # Pair Task 3
 from switchboard.channels import (
     approval_cards,  # chat approvals
-    config_telegram,  # config proposals
     connector_cards,  # Connectors Task 3
     grants_telegram,  # yolo mode
 )
@@ -42,7 +41,6 @@ from switchboard.channels.render import (
 from switchboard.channels.telegram_api import Buttons, TelegramApi, TelegramError
 from switchboard.core import (
     approvals,  # chat approvals
-    config_proposals,  # config proposals
     grants,  # yolo mode
     mockups,  # mockups Task 5
 )
@@ -600,20 +598,6 @@ class TelegramChannel:
                 log.exception("could not post grant proposal %s", data)
             return
         # end yolo mode
-        # config proposals: a switchboard.yaml change, with Apply / Dismiss
-        if kind == "config_proposed":
-            try:
-                p = config_proposals.get(self.core, data["proposal_id"])
-                text, buttons = config_telegram.card_message(p, self.base_url)
-                mid, item = self._gated(
-                    text,
-                    lambda m: Event("gate.config", f"config:{p.id}", None, self._now()),
-                )
-                self.post(text, item=item, buttons=buttons, message_id=mid)
-            except Exception:
-                log.exception("could not post config proposal %s", data)
-            return
-        # end config proposals
         # P2c Task 5: an `implement` proposal, with its Start / Dismiss buttons.
         if kind == "helper_proposed":
             try:
@@ -1202,10 +1186,6 @@ class TelegramChannel:
         # end P2 Task 4
         if grants_telegram.is_grant_button(data):
             return await grants_telegram.handle_button(self.manager, data)
-        # config proposals: Apply / Dismiss (`cfg:`)
-        if config_telegram.is_config_button(data):
-            return await config_telegram.handle_button(self.manager, data)
-        # end config proposals
         # end yolo mode
         # Connectors Task 3: a connector write's Allow / Deny (`c:`)
         if connector_cards.is_connector_button(data):

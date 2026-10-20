@@ -714,24 +714,23 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end mockups Task 2
-    # config proposals: a switchboard.yaml change the orchestrator proposed
-    # (core/config_proposals.py); only the operator's Apply writes the file.
+    # config changes: a switchboard.yaml change the operator asked for in
+    # chat (core/config_changes.py), applied by Core: what changed, the
+    # message that asked, both SHA-256s and the backup.
     (
         24,
         (
-            "CREATE TABLE config_proposals(id TEXT PRIMARY KEY,"
+            "CREATE TABLE config_changes(id TEXT PRIMARY KEY,"
             " changes_json TEXT NOT NULL, reason TEXT NOT NULL,"
-            " diff TEXT NOT NULL, base_sha256 TEXT NOT NULL,"
-            " new_sha256 TEXT NOT NULL, sensitive_json TEXT NOT NULL,"
-            " status TEXT NOT NULL CHECK (status IN"
-            " ('pending', 'applied', 'dismissed', 'stale')),"
-            " proposed_by TEXT NOT NULL, created_at TEXT NOT NULL,"
-            " decided_at TEXT, decided_by TEXT, via TEXT, backup_path TEXT)",
-            "CREATE INDEX config_proposals_pending ON config_proposals(status)"
-            " WHERE status = 'pending'",
+            " diff TEXT NOT NULL, changed_json TEXT NOT NULL,"
+            " sensitive_json TEXT NOT NULL, base_sha256 TEXT NOT NULL,"
+            " new_sha256 TEXT NOT NULL, changed_by TEXT NOT NULL,"
+            " message_id TEXT, backup_path TEXT NOT NULL,"
+            " created_at TEXT NOT NULL)",
+            "CREATE INDEX config_changes_created ON config_changes(created_at)",
         ),
     ),
-    # end config proposals
+    # end config changes
 ]
 
 

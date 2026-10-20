@@ -23,7 +23,6 @@ INTERRUPT_KINDS: frozenset[str] = frozenset(
         "decision.asked",
         "routine.escalated",
         "gate.grant",
-        "gate.config",  # config proposals: a switchboard.yaml Apply/Dismiss
         "gate.connector",  # Connectors Task 3: a connector write's Allow/Deny
         "gate.helper_proposal",
         "gate.linear_held",
@@ -67,6 +66,7 @@ UNREAD_KINDS: frozenset[str] = frozenset(
         "prwatch.update",
         "merge_next.drafted",
         "chat.relay",
+        "config.changed",  # config changes: the quiet notice of a change made
         # Pair Task 18: a delivery waiting on an open config error (F11)
         "config_error.waiting",
         # end Pair Task 18
