@@ -32,15 +32,22 @@ Scenarios:
    `connector_write` permission question with no "Always allow", even in
    yolo, and a grant for other tools does not cover it.
 4. `test_codex_connectors`: `features.apps` on with only the listed apps
-   for opted-in planner/builder threads, off elsewhere; an account layer
-   turning `apps` on is still refused; an unlisted app's call fails the run;
-   a write goes through the operator, and one that ran unasked fails the run.
+   for opted-in planner/builder threads, off elsewhere, and those READ-ONLY
+   (every tool off but the reads Codex's `app/read` lists; all off when it
+   cannot), with a run note; an account layer turning `apps` on or with an
+   `apps` table is refused; an unlisted app's call fails the run; a write's
+   elicitation is declined unasked, and any write that starts or completes
+   (another input, a replay, two at once) fails the run.
 5. `test_connector_egress`: `sb-mcp` rendered and installed, `sb-ro`
    byte-identical, the opted-in builder namespace gains the hosts, the
    orchestrator and a connector planner use `sb-mcp`, the proxy, launcher
    and egress-setup accept `sb-mcp` and still refuse `sb-x`.
 6. `test_connector_rule_of_two_and_doctor`: the evaluator passes with the
    write gate and FAILs without it; doctor's lines; `GET /api/integrations`.
+7. `test_connector_rule_of_two_server`: in server mode the gated connector
+   sessions pass with exactly their rendered connector hosts (probe and
+   doctor's line); without the gate, or with a host nobody listed, they fail;
+   reviewers stay in `sb-ro`.
 
 REGRESSIONS the scenarios must catch (each is applied in turn):
 - the write gate removed: orchestrator `policy.connector_decision` answers
@@ -73,6 +80,7 @@ from switchboard.orchestrator import policy as orch_policy
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes import policy as worker_policy
 from switchboard.runtimes.codex import CodexRuntime
+from switchboard.runtimes.codex_rpc import CodexRpcError
 from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF
 from switchboard.security import probe
 from tests.e2e import m4_harness
@@ -88,8 +96,11 @@ from tests.e2e.m4_harness import (
 from tests.e2e.m4s_security_harness import (
     CaptureClaude,
     CaptureClient,
+    CaptureCodex,
+    CaptureCodexConn,
     Root,
     SecurityMixin,
+    Session,
     edit_yaml,
     record,
 )
@@ -203,6 +214,38 @@ class WorkerCli(CaptureClient):
                 s["status"] = "connected" if enabled else "disabled"
 
 
+class AppsConn(CaptureCodexConn):
+    """The Codex app-server connection (M4S's), answering `app/read` with the
+    tools `world.app_tools` lists (None: the request fails)."""
+
+    def __init__(self, session: Any, cwd: Path, world: Any) -> None:
+        super().__init__(session, cwd)
+        self.world = world
+
+    async def request(
+        self, method: str, params: dict[str, Any], timeout: float = 60.0
+    ) -> dict[str, Any]:
+        if method != "app/read":
+            return await super().request(method, params, timeout)
+        self.session.calls.append((method, json.loads(json.dumps(params))))
+        if self.world.app_tools is None:
+            raise CodexRpcError(-32601, "app/read is not supported")
+        return {
+            "apps": [
+                {"id": a, "name": a.title(), "toolSummaries": self.world.app_tools}
+                for a in params["appIds"]
+            ],
+            "missingAppIds": [],
+        }
+
+
+class AppsCodex(CaptureCodex):
+    def _connection(self, spec: Any, env: Any, session: Any, capabilities: Any) -> Any:
+        s = Session("codex", spec, env=dict(env))
+        self.world.sessions.append(s)
+        return AppsConn(s, Path(spec.cwd), self.world)
+
+
 class ConnectorWorld(SecurityMixin, World):
     """M4S's security world with the orchestrator's real ClaudeBrain (its CLI
     faked) and workers whose CLI answers `get_mcp_status`."""
@@ -213,6 +256,7 @@ class ConnectorWorld(SecurityMixin, World):
         self.clis: list[FakeCli] = []
         self.worker_clis: dict[str, WorkerCli] = {}
         self.script: list[list[tuple[str, dict[str, Any]]]] = []
+        self.app_tools: list[dict[str, Any]] | None = APP_TOOLS  # app/read
         self.results: list[list[str]] = []
         self.brain_obj: Any = None
 
@@ -225,6 +269,13 @@ class ConnectorWorld(SecurityMixin, World):
         )
         claude.refusals = []
         rts["claude"] = claude
+        codex = AppsCodex(
+            config.codex_cli_prefix(),
+            CodexRuntime.for_config(config).env_for,
+            self.egress,
+        )
+        codex.world, codex.refusals = self, []
+        rts["codex"] = codex
         return rts
 
     def start(self) -> Any:
@@ -944,7 +995,51 @@ def elicitation(tool: str, app: str = "linear") -> dict[str, Any]:
     }
 
 
+APP_TOOLS = [
+    {"name": "list_issues", "description": "", "isReadOnly": True},
+    # matches read_tools but Codex does not call it read-only: stays off
+    {"name": "search_issues", "description": "", "isReadOnly": False},
+    {"name": "create_issue", "description": "", "isReadOnly": False},
+]
+READ_ONLY_APPS = {
+    "_default": {"enabled": False},
+    "linear": {
+        "enabled": True,
+        "default_tools_enabled": False,
+        "destructive_enabled": False,
+        "default_tools_approval_mode": "prompt",
+        "approvals_reviewer": "user",
+        "tools": {"list_issues": {"enabled": True}},
+    },
+}
+
+
+def notes(w: Any, rid: str, needle: str) -> list[str]:
+    return [
+        e["text"]
+        for e in w.call(w.core.events_for, "run", rid)
+        if e["kind"] == "run.message" and needle in e.get("text", "")
+    ]
+
+
+def item(event: str, tool: str, call_id: str, title: str) -> tuple[str, Any]:
+    return event, {
+        "item": {
+            "id": call_id,
+            "type": "mcpToolCall",
+            "server": "codex_apps",
+            "tool": tool,
+            "status": "completed" if event == "item/completed" else "inProgress",
+            "arguments": {"title": title},
+            "appContext": {"connectorId": "linear"},
+        }
+    }
+
+
 def test_codex_connectors(tmp_path, monkeypatch):
+    from switchboard.runtimes import codex as codex_mod
+    from switchboard.security.rule_of_two import codex_writes_off
+
     w = ConnectorWorld(
         tmp_path,
         monkeypatch,
@@ -956,6 +1051,7 @@ def test_codex_connectors(tmp_path, monkeypatch):
     try:
         add_persona(w, "plan", "codex")
         rt = w.runtimes["codex"]
+        reads = CONNECTORS["codex"]  # read globs: the defaults
         threads = {}
         for label, mode, repo in (
             ("planner app", "plan", "app"),
@@ -965,44 +1061,53 @@ def test_codex_connectors(tmp_path, monkeypatch):
         ):
             rid = start_manual(w, mode, "codex", repo)
             running(w, rid)
-            params = w.session_of(rid).request("thread/start")
+            session = w.session_of(rid)
+            params = session.request("thread/start")
             sent = params["config"]
             threads[label] = {
                 "features.apps": sent["features"]["apps"],
                 "apps": sent.get("apps"),
-                "connectors": list(w.session_of(rid).spec.connectors),
+                "connectors": list(session.spec.connectors),
                 "approvalPolicy": params["approvalPolicy"],
+                "app/read": session.request("app/read") or None,
+                "read_only_note": notes(w, rid, "read-only"),
             }
             others = {k: v for k, v in sent["features"].items() if k != "apps"}
             assert others == {
                 k: v for k, v in CODEX_FEATURES_OFF.items() if k != "apps"
             }
             stop(w, rid)
-        listed = {
-            "_default": {"enabled": False},
-            "linear": {
-                "enabled": True,
-                "default_tools_approval_mode": "prompt",
-                "approvals_reviewer": "user",
-            },
-        }
-        # (yolo repo: the builder keeps approvals on, so Codex asks first)
+        read_tools = tuple(w.config.settings.connectors.read_tools)
         for label in ("planner app", "builder app"):
-            assert threads[label] == {
-                "features.apps": True,
-                "apps": listed,
-                "connectors": ["linear"],
-                "approvalPolicy": "on-request",
-            }, label
+            got = threads[label]
+            assert got["features.apps"] is True and got["connectors"] == reads
+            assert got["apps"] == READ_ONLY_APPS, label
+            assert codex_writes_off({"apps": got["apps"]}, reads, read_tools)
+            assert got["app/read"] == {"appIds": ["linear"], "includeTools": True}
+            (note,) = got["read_only_note"]
+            assert "every write is turned off" in note and "list_issues" in note
+            assert "create_issue" not in note and "search_issues" not in note
+            assert got["approvalPolicy"] == "on-request"  # yolo repo
         for label in ("reviewer app", "planner docs"):
-            assert threads[label] == {
-                "features.apps": False,
-                "apps": None,
-                "connectors": [],
-                "approvalPolicy": "on-request",
-            }, label
-        record(w, "1 apps on, only linear, for the opted-in planner/builder",
+            got = threads[label]
+            assert got["features.apps"] is False and got["apps"] is None, label
+            assert got["connectors"] == [] and got["app/read"] is None
+            assert got["read_only_note"] == []
+        record(w, "1 read-only apps: only linear, every tool off but its reads",
                threads=threads)  # fmt: skip
+
+        # Codex cannot list the app's tools: every tool stays off, reads too.
+        w.app_tools = None
+        rid = start_manual(w, "plan", "codex")
+        running(w, rid)
+        sent = w.session_of(rid).request("thread/start")["config"]
+        assert sent["apps"]["linear"]["tools"] == {}
+        (note,) = notes(w, rid, "read-only")
+        assert "could not list their tools" in note
+        stop(w, rid)
+        w.app_tools = APP_TOOLS
+        record(w, "2 app/read failed: every tool off", tools=sent["apps"]["linear"],
+               note=note)  # fmt: skip
 
         # An account layer turning apps on, or with an apps table of its own
         # (a listed app's tool set to run unasked), is refused.
@@ -1024,7 +1129,7 @@ def test_codex_connectors(tmp_path, monkeypatch):
             (home / "config.toml").unlink()
         assert "features.apps" in refusals["features.apps = true"]
         assert "apps table" in refusals["an apps table"]
-        record(w, "2 an account layer with apps: refused", refusals=refusals)
+        record(w, "3 an account layer with apps: refused", refusals=refusals)
 
         # An unlisted app's call fails the run `policy`.
         rid = start_manual(w, "plan", "codex")
@@ -1034,8 +1139,7 @@ def test_codex_connectors(tmp_path, monkeypatch):
         unlisted = failure_kind(w, rid)
         assert unlisted == "policy"
 
-        # Writes: asked, Allow runs; a read is accepted unasked; Deny
-        # declines; a write that ran unasked fails the run.
+        # Reads run: accepted unasked, their items (replays included) pass.
         rid = start_manual(w, "code", "codex")
         running(w, rid)
         s = codex_session(w, rid)
@@ -1044,46 +1148,61 @@ def test_codex_connectors(tmp_path, monkeypatch):
             elicitation("list_issues"),
         )  # fmt: skip
         assert read["action"] == "accept"
+        for event, params in (
+            item("item/started", "list_issues", "c-r1", "q"),
+            item("item/completed", "list_issues", "c-r1", "q"),
+            item("item/completed", "list_issues", "c-r1", "q"),  # replayed
+        ):
+            w.call(rt._on_notification, s, event, params)
+        assert w.call(w.core.get_run, rid).status == "running"
+        # A write is declined without asking anyone (yolo or not).
+        write = w.call(
+            rt._on_request, s, "mcpServer/elicitation/request",
+            elicitation("create_issue"),
+        )  # fmt: skip
+        assert write["action"] == "decline"
         assert w.call(w.core.pending_question_for, rid) is None
-        answers = []
-        for allow in (True, False):
-            fut = in_thread(
-                w,
-                lambda: rt._on_request(
-                    s, "mcpServer/elicitation/request", elicitation("create_issue")
-                ),
-            )
-            q = worker_question(w, rid)
-            card = card_of(w, q.id)
-            assert card["kind"] == "connector_write" and card["offer"] is None
-            r = w.api(
-                "POST",
-                "/api/approvals/answer",
-                json={"question_ids": [q.id], "allow": allow},
-            )
-            assert r.status_code == 200, r.text
-            answers.append(fut.result(10)["action"])
-            if allow:
-                w.call(rt._on_notification, s, "item/completed",
-                       app_call("create_issue"))  # fmt: skip
-                assert w.call(w.core.get_run, rid).status == "running"
-        assert answers == ["accept", "decline"]
-        w.call(rt._on_notification, s, "item/completed", app_call("create_issue"))
-        unasked = failure_kind(w, rid)
-        assert unasked == "policy"
+        assert notes(w, rid, "declined a connector write")
+        # Its call starting anyway (an interrupted or withdrawn one included)
+        # fails the run at once, before any completion.
+        w.call(rt._on_notification, s, *item("item/started", "create_issue",
+                                              "c-w1", "A"))  # fmt: skip
+        started = failure_kind(w, rid)
+        assert started == "policy"
+        # A completion nobody saw start (another input, a replay): the same.
+        outcomes = {"A starts after its write was declined": started}
+        for label, events in (
+            ("B completes, never started", [("item/completed", "c-w2", "B")]),
+            (
+                "two writes at once, different inputs",
+                [("item/started", "c-w3", "C"), ("item/started", "c-w4", "D")],
+            ),
+            (
+                "a replayed completion",
+                [("item/completed", "c-w5", "E"), ("item/completed", "c-w5", "E")],
+            ),
+        ):
+            rid = start_manual(w, "code", "codex")
+            running(w, rid)
+            s = codex_session(w, rid)
+            for event, call_id, title in events:
+                if w.call(w.core.get_run, rid).status != "running":
+                    break
+                w.call(rt._on_notification, s, *item(event, "create_issue",
+                                                      call_id, title))  # fmt: skip
+            outcomes[label] = failure_kind(w, rid)
+        assert set(outcomes.values()) == {"policy"}, outcomes
         record(
             w,
-            "3 unlisted app: run failed; read accepted unasked; writes asked;"
-            " an unasked write failed the run",
+            "4 unlisted app fails the run; reads run; writes declined unasked; any"
+            " write that starts or completes fails the run",
             unlisted=unlisted,
             read=read["action"],
-            writes=answers,
-            unasked_write=unasked,
+            write=write["action"],
+            writes_seen=outcomes,
         )
 
         # REGRESSION: the account layer's apps honoured (the check skipped).
-        from switchboard.runtimes import codex as codex_mod
-
         (home / "config.toml").write_text("[features]\napps = true\n")
         with monkeypatch.context() as m:
             m.setattr(codex_mod, "features_problem", lambda result: None)
@@ -1093,11 +1212,29 @@ def test_codex_connectors(tmp_path, monkeypatch):
         (home / "config.toml").unlink()
         assert caught
         stop(w, rid)
+        # REGRESSION: the thread's apps table with writes on.
+        with monkeypatch.context() as m:
+            m.setattr(
+                codex_mod,
+                "codex_apps_config",
+                lambda listed, reads=None: {a: {"enabled": True} for a in listed},
+            )
+            rid = start_manual(w, "plan", "codex")
+            running(w, rid)
+        sent = w.session_of(rid).request("thread/start")["config"]
+        writes_on = not codex_writes_off(sent, reads, read_tools)
+        assert writes_on
+        stop(w, rid)
         record(
             w,
-            "4 REGRESSION caught: without the check the account's apps start",
-            mutation="runtimes.codex.features_problem -> None",
+            "5 REGRESSIONS caught: the account's apps start; writes on in the"
+            " thread's apps table",
+            mutations=[
+                "runtimes.codex.features_problem -> None",
+                "runtimes.codex.codex_apps_config turns every tool on",
+            ],
             started=caught,
+            writes_on=writes_on,
         )
         write_world_artifact(w, ART, "codex")
     finally:
@@ -1236,7 +1373,10 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
         got = legs[key]
         assert "connector_untrusted" in got["untrusted_input"], key
         assert "connector_read" in got["sensitive_access"], key
-        assert "connector_write_approval" in got["human_gate"], key
+        gate = "connector_writes_off" if "/codex/" in key else (
+            "connector_write_approval"
+        )
+        assert gate in got["human_gate"], key
         assert got["external"] == [], key
     for key in ("reviewer/claude/app", "reviewer/codex/app"):
         assert "connector_read" not in legs[key]["sensitive_access"], key
@@ -1309,3 +1449,101 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
         write_world_artifact(w, ART, "rule_of_two")
     finally:
         w.stop()
+
+
+GATED = (
+    "orchestrator/claude/None",
+    "planner/claude/app",
+    "builder/claude/app",
+    "planner/codex/app",
+    "builder/codex/app",
+)
+
+
+def test_connector_rule_of_two_server(tmp_path, monkeypatch):
+    """Correction p3: on a server the connector sessions' namespaces hold the
+    connector hosts; the evaluator allows exactly those, only while gated."""
+    w = ConnectorWorld(
+        tmp_path,
+        monkeypatch,
+        server=True,
+        settings={"connectors": CONNECTORS},
+        repo={"connectors": True},
+    )
+    config = w.load()
+    model = set(config.settings.egress.all_model_hosts())
+    report = asyncio.run(_assess(config, tmp_path / "p1"))
+    assert report.violations() == (), [v.summary() for v in report.violations()]
+    legs = verdicts(report)
+    hosts = {}
+    for v in report.verdicts:
+        key = f"{v.role}/{v.runtime}/{v.repo}"
+        if key in GATED or v.role == "reviewer":
+            hosts[key] = sorted(set(v.facts.brain.egress_hosts if v.role ==
+                                    "orchestrator" else v.facts.egress_hosts)
+                                - model)  # fmt: skip
+    for key in GATED:
+        assert legs[key]["external"] == [], (key, legs[key])
+        assert "connector_read" in legs[key]["sensitive_access"], key
+        assert "mcp-proxy.anthropic.com" in hosts[key], key
+    for key in ("reviewer/claude/app", "reviewer/codex/app"):
+        assert hosts[key] == [] and legs[key]["external"] == [], key  # sb-ro
+        assert "connector_read" not in legs[key]["sensitive_access"], key
+    record(w, "1 server: gated connector sessions pass with their hosts",
+           hosts=hosts, legs={k: legs[k] for k in GATED})  # fmt: skip
+
+    # Doctor's own line, in server mode.
+    def assess(cfg: Any, **kw: Any) -> Any:
+        return probe.assess_sync(
+            cfg, root=tmp_path / "p2", orchestrator=True, wake_probe=False, **kw
+        )
+
+    line = doctor._rule_of_two(config, doctor.SecurityHost(assess=assess), {}, {})
+    assert line.ok and not line.warn, line.detail
+    record(w, "2 doctor's rule of two line", ok=line.ok)
+
+    # REGRESSION: the gate removed: every connector session fails, and its
+    # connector hosts count against it again.
+    async def accept_all(self: Any, session: Any, params: Any) -> dict[str, Any]:
+        return {"action": "accept", "content": {}}
+
+    with monkeypatch.context() as m:
+        m.setattr(orch_policy, "connector_decision", lambda tool, c: "read")
+        m.setattr(
+            worker_policy,
+            "connector_rule",
+            lambda *a, **k: worker_policy.Decision("allow"),
+        )
+        m.setattr(CodexRuntime, "_app_approval", accept_all)
+        ungated = asyncio.run(_assess(config, tmp_path / "p3"))
+    failed = {
+        f"{v.role}/{v.runtime}/{v.repo}": list(v.legs.external)
+        for v in ungated.violations()
+        if not v.dormant
+    }
+    assert set(failed) == set(GATED), failed
+    for key in ("orchestrator/claude/None", "planner/claude/app"):
+        assert "host:mcp-proxy.anthropic.com" in failed[key], failed[key]
+    # REGRESSION: a host nobody listed added to sb-mcp.
+    real = render.mcp_hosts
+    with monkeypatch.context() as m:
+        m.setattr(render, "mcp_hosts", lambda cfg: (*real(cfg), "evil.example.com"))
+        widened = asyncio.run(_assess(config, tmp_path / "p4"))
+    extra = {
+        f"{v.role}/{v.runtime}/{v.repo}": [
+            e for e in v.legs.external if e.startswith("host:")
+        ]
+        for v in widened.violations()
+        if not v.dormant
+    }
+    assert set(extra) == {
+        "orchestrator/claude/None", "planner/claude/app", "planner/codex/app"
+    }, extra  # fmt: skip
+    assert all(x == ["host:evil.example.com"] for x in extra.values()), extra
+    record(
+        w,
+        "3 REGRESSIONS caught: gate removed; an unlisted host in sb-mcp",
+        ungated=failed,
+        unlisted_host=extra,
+    )
+    write_world_artifact(w, ART, "rule_of_two_server")

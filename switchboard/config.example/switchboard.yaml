@@ -169,7 +169,8 @@ sandbox:
 # with `connectors: true` (repos.yaml) load their runtime's list. Reads (a
 # tool whose bare name matches `read_tools`) run unasked; every other tool of
 # a listed connector waits for your Allow or Deny, every time and in yolo
-# repos too (no grant, no "Always allow"). Subscription connectors need a
+# repos too (no grant, no "Always allow"). Codex connectors are read-only for
+# now (writes off until live check C5). Subscription connectors need a
 # claude.ai / ChatGPT login: an account with model_key_env has none (doctor
 # WARNs). Server mode: after a change, `switchboard egress render` and
 # egress-setup (the sb-mcp namespace). deploy/README.md, "Connectors".

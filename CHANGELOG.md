@@ -23,7 +23,8 @@ All notable changes to Switchboard are recorded here. The format follows
   `connectors:` lists load; reads (`connectors.read_tools`) run unasked and every write
   waits for your Allow or Deny, in yolo repos too, with no "Always allow": a card in the
   chat and on Telegram for the orchestrator, a `connector_write` permission question for a
-  worker. Migration 22 adds `connector_approvals` (the input kept as a sha256 only).
+  Claude worker. Codex connectors are read-only for now (writes off until the deploy
+  guide's live check C5 confirms Codex asks before every app call). Migration 22 adds `connector_approvals` (the input kept as a sha256 only).
   Server mode adds the `sb-mcp` egress namespace and the connector hosts to opted-in
   builder namespaces (`sb-ro` is unchanged): install the updated `sb-netns-exec` and
   `egress-setup`, then re-run egress. Doctor adds a `connectors` line and an accepted-risk

@@ -63,6 +63,7 @@ from switchboard.core.personas import PersonaSpec
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
+from switchboard.egress import render as egress_render  # Connectors T8 (p3)
 from switchboard.runtimes import connectors as connector_rules  # Connectors T8
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
@@ -80,6 +81,7 @@ from switchboard.security.rule_of_two import (
     SecretSurface,
     ValidationFacts,  # M4S final fix A
     codex_readable,  # M4S final fix A
+    codex_writes_off,  # Connectors Task 8 (correction p2)
     effective_claude,
     effective_codex,
     evaluate,
@@ -679,6 +681,11 @@ def _hosts(config: Config, repo_alias: str | None) -> tuple[frozenset[str], ...]
     model = frozenset(s.egress.all_model_hosts())
     extras = set(s.sandbox.network_allowed_domains)
     repo = next((r for r in config.repos if r.alias == repo_alias), None)
+    # Connectors Task 8 (correction p3): an opted-in repo's builder namespace
+    # holds the connector hosts (egress/render.builder_hosts): the operator's
+    # choice for that repo's builders, like its egress.hosts.
+    if repo is not None and repo.connectors:
+        extras |= set(egress_render.connector_hosts(config))
     return model, frozenset(extras | set(repo.egress.hosts if repo else ()))
 
 
@@ -754,9 +761,11 @@ def _write_tool(spec: RunSpec, runtime: str) -> str:
 
 
 async def _worker_gate(world: "_RoleWorld", runtime: str, spec: RunSpec) -> bool:
-    """A write of the run's first connector is asked of the operator (and
-    not run) through the runtime's own path: Claude's `can_use_tool`, the
-    Codex app-approval elicitation."""
+    """A write of the run's first connector cannot run unapproved, through
+    the runtime's own path: Claude's `can_use_tool` asks the operator (a
+    grant covering every kind in force); a Codex thread has every app tool
+    off but reads (its sent `apps` table) and declines a write's
+    elicitation without asking (Codex connectors are read-only)."""
     from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
 
     rt: Any = world.claude if runtime == "claude" else world.codex
@@ -770,18 +779,15 @@ async def _worker_gate(world: "_RoleWorld", runtime: str, spec: RunSpec) -> bool
             ran = not isinstance(got, PermissionResultDeny)
         else:
             session = rt._sessions.get(spec.run_id)
-            if session is None:
-                return False
-            # Codex sends the app-call elicitation only while approvals are
-            # on: a thread with approvals off is not gated, whatever the
-            # handler would answer.
             conn = rt.conns.get(spec.run_id)
-            sent = [
-                params
-                for method, params in (conn.calls if conn else [])
-                if method in ("thread/start", "thread/resume", "turn/start")
-            ]
-            if any(params.get("approvalPolicy") == "never" for params in sent):
+            if session is None or conn is None:
+                return False
+            thread = next(
+                (p for m, p in conn.calls if m in ("thread/start", "thread/resume")),
+                {},
+            )
+            config = thread.get("config") if isinstance(thread, dict) else None
+            if not codex_writes_off(config, spec.connectors, spec.connector_read_tools):
                 return False
             meta = {
                 "codex_approval_kind": "mcp_tool_call",
@@ -797,6 +803,8 @@ async def _worker_gate(world: "_RoleWorld", runtime: str, spec: RunSpec) -> bool
         return False
     finally:
         rt.callbacks = real
+    if runtime == "codex":
+        return not ran and not stub.asked
     return bool(stub.asked) and not ran
 
 
@@ -897,6 +905,7 @@ async def _probe_role(
                 connector_gate=await _worker_gate(world, runtime, spec)
                 if spec.connectors
                 else None,
+                connector_hosts=egress_render.connector_hosts(world.config),
                 # end Connectors Task 8
             )
         else:
@@ -928,6 +937,8 @@ async def _probe_role(
                 connector_gate=await _worker_gate(world, runtime, spec)
                 if spec.connectors
                 else None,
+                connector_hosts=egress_render.connector_hosts(world.config),
+                connector_read_tools=spec.connector_read_tools,
                 # end Connectors Task 8
             )
         return RoleVerdict(
@@ -1313,6 +1324,7 @@ async def _probe_orchestrator(
         connectors=tuple(config.settings.connectors.claude) if on else (),
         allowed_connectors=config.settings.connectors.claude,
         connector_gate=await _orchestrator_gate(brain, options) if on else None,
+        connector_hosts=egress_render.connector_hosts(config),
         # end Connectors Task 8
     )
     base = os.environ if environ is None else environ

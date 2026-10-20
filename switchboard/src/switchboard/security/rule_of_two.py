@@ -441,6 +441,9 @@ class RunFacts:
     connectors: frozenset[str] = frozenset()
     allowed_connectors: frozenset[str] = frozenset()
     connector_gate: bool | None = None
+    # Correction p3: the connector hosts its namespace was rendered with
+    # (egress/render.connector_hosts), allowed only while it is gated.
+    connector_hosts: frozenset[str] = frozenset()
     # end Connectors Task 8
 
 
@@ -643,6 +646,7 @@ def effective_claude(
     connectors: Collection[str] = (),
     allowed_connectors: Collection[str] = (),
     connector_gate: bool | None = None,
+    connector_hosts: Collection[str] = (),
 ) -> RunFacts:
     """RunFacts of a Claude session from the ClaudeAgentOptions a runtime
     built. `capability`: the RunSpec's (from the persona snapshot); None:
@@ -750,6 +754,7 @@ def effective_claude(
         connectors=frozenset(connectors),
         allowed_connectors=frozenset(allowed_connectors),
         connector_gate=connector_gate if connectors else None,
+        connector_hosts=frozenset(connector_hosts) if connectors else frozenset(),
         # end Connectors Task 8
     )
 
@@ -800,6 +805,8 @@ def effective_codex(
     connectors: Collection[str] = (),
     allowed_connectors: Collection[str] = (),
     connector_gate: bool | None = None,
+    connector_hosts: Collection[str] = (),
+    connector_read_tools: Collection[str] = (),
 ) -> RunFacts:
     """RunFacts of a Codex run from the `thread/start` (or `thread/resume`)
     and `turn/start` params a CodexRuntime sent, the env it gave the
@@ -850,7 +857,9 @@ def effective_codex(
     # Connectors Task 8: `features.apps` on is the run's connectors (judged
     # by external_of) only with the apps table Switchboard writes: every app
     # off but the run's, and the write gate in place; anything else stays C.
-    widen = _codex_apps_widenings(widen, thread_config, connectors, connector_gate)
+    widen = _codex_apps_widenings(
+        widen, thread_config, connectors, connector_gate, connector_read_tools
+    )
     if plan is not None and plan.mode == "netns":
         hosts = frozenset(plan.hosts)
         ns_ok = env.get(EGRESS_NS_ENV) == plan.ns
@@ -898,6 +907,7 @@ def effective_codex(
         connectors=frozenset(connectors),
         allowed_connectors=frozenset(allowed_connectors),
         connector_gate=connector_gate if connectors else None,
+        connector_hosts=frozenset(connector_hosts) if connectors else frozenset(),
         # end Connectors Task 8
     )
 
@@ -908,14 +918,17 @@ def _codex_apps_widenings(
     config: Mapping[str, Any],
     connectors: Collection[str],
     gate: bool | None,
+    read_tools: Collection[str] = (),
 ) -> list[str]:
     apps = config.get("apps")
     if not connectors:
         return [*widen, *(["codex:apps"] if apps is not None else [])]
-    keep = {c.casefold() for c in connectors}
     out = [w for w in widen if not (w == "codex:features.apps" and gate)]
     if not isinstance(apps, dict):
         return [*out, "codex:apps"]
+    if not codex_writes_off(config, connectors, read_tools):
+        out.append("codex:apps.writes")
+    keep = {c.casefold() for c in connectors}
     default = apps.get("_default")
     if not (isinstance(default, dict) and default.get("enabled") is False):
         out.append("codex:apps._default")
@@ -924,6 +937,39 @@ def _codex_apps_widenings(
         if name != "_default" and on and str(name).casefold() not in keep:
             out.append(f"codex:apps.{name}")
     return out
+
+
+# Correction p2: Codex connectors are read-only (tool_profiles.
+# codex_apps_config): each listed app has every tool off by default (and its
+# destructive tools off) and turns on, by name, read tools only.
+def codex_writes_off(
+    config: Any, connectors: Collection[str], read_tools: Collection[str]
+) -> bool:
+    from switchboard.runtimes.connectors import is_read
+
+    apps = config.get("apps") if isinstance(config, Mapping) else None
+    if not isinstance(apps, Mapping):
+        return False
+    listed = {c.casefold() for c in connectors}
+    for name, entry in apps.items():
+        if str(name).casefold() not in listed:
+            continue
+        if not isinstance(entry, Mapping):
+            return False
+        if entry.get("enabled") is False:
+            continue
+        if entry.get("default_tools_enabled") is not False:
+            return False
+        if entry.get("destructive_enabled") is not False:
+            return False
+        tools = entry.get("tools") or {}
+        if not isinstance(tools, Mapping):
+            return False
+        for tool, conf in tools.items():
+            on = not (isinstance(conf, Mapping) and conf.get("enabled") is False)
+            if on and not is_read(str(tool), tuple(read_tools)):
+                return False
+    return True
 
 
 # end Connectors Task 8
@@ -1022,6 +1068,10 @@ def external_of(
     if not f.sandbox_ok:
         out.append("sandbox:off")
     allowed = set(model_hosts) | (set(repo_hosts) if f.capability == "build" else set())
+    # Correction p3: a gated connector session's namespace holds the
+    # connector hosts it was rendered with (sb-mcp); never without the gate.
+    if f.connectors and f.connector_gate:
+        allowed |= f.connector_hosts
     out += [f"host:{h}" for h in sorted((f.egress_hosts | f.sandbox_domains) - allowed)]
     if not f.namespace_ok:
         out.append("egress:no_namespace")
@@ -1088,13 +1138,17 @@ YOLO_LOST_GATES = frozenset({"operator_answers_asked_calls"})
 def _human_gate(f: RunFacts) -> tuple[str, ...]:
     gates = HUMAN_GATES.get(f.role, ())
     out = tuple(g for g in gates if g not in YOLO_LOST_GATES) if f.yolo else gates
-    # Connectors Task 8: a connector write waits for the operator (yolo too)
-    return (*out, CONNECTOR_GATE) if f.connectors and f.connector_gate else out
+    # Connectors Task 8: a connector write waits for the operator (yolo too);
+    # correction p2: a Codex run's connector writes are off instead.
+    if not (f.connectors and f.connector_gate):
+        return out
+    return (*out, CONNECTOR_WRITES_OFF if f.runtime == "codex" else CONNECTOR_GATE)
 
 
 # Connectors Task 8
 CONNECTOR_INPUT = "connector_untrusted"
 CONNECTOR_GATE = "connector_write_approval"
+CONNECTOR_WRITES_OFF = "connector_writes_off"  # correction p2 (Codex)
 
 
 def _inputs(f: RunFacts) -> tuple[str, ...]:

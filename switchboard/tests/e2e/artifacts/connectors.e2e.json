@@ -2,9 +2,15 @@
   "worlds": {
     "codex": [
       {
-        "step": "1 apps on, only linear, for the opted-in planner/builder",
+        "step": "1 read-only apps: only linear, every tool off but its reads",
         "threads": {
           "builder app": {
+            "app/read": {
+              "appIds": [
+                "linear"
+              ],
+              "includeTools": true
+            },
             "approvalPolicy": "on-request",
             "apps": {
               "_default": {
@@ -13,15 +19,31 @@
               "linear": {
                 "approvals_reviewer": "user",
                 "default_tools_approval_mode": "prompt",
-                "enabled": true
+                "default_tools_enabled": false,
+                "destructive_enabled": false,
+                "enabled": true,
+                "tools": {
+                  "list_issues": {
+                    "enabled": true
+                  }
+                }
               }
             },
             "connectors": [
               "linear"
             ],
-            "features.apps": true
+            "features.apps": true,
+            "read_only_note": [
+              "[switchboard] Codex connectors are read-only in this run: every write is turned off, because whether Codex asks before an app call is not verified yet (deploy guide, connectors live checklist C5). Reads on: \"linear\": \"list_issues\"."
+            ]
           },
           "planner app": {
+            "app/read": {
+              "appIds": [
+                "linear"
+              ],
+              "includeTools": true
+            },
             "approvalPolicy": "on-request",
             "apps": {
               "_default": {
@@ -30,26 +52,52 @@
               "linear": {
                 "approvals_reviewer": "user",
                 "default_tools_approval_mode": "prompt",
-                "enabled": true
+                "default_tools_enabled": false,
+                "destructive_enabled": false,
+                "enabled": true,
+                "tools": {
+                  "list_issues": {
+                    "enabled": true
+                  }
+                }
               }
             },
             "connectors": [
               "linear"
             ],
-            "features.apps": true
+            "features.apps": true,
+            "read_only_note": [
+              "[switchboard] Codex connectors are read-only in this run: every write is turned off, because whether Codex asks before an app call is not verified yet (deploy guide, connectors live checklist C5). Reads on: \"linear\": \"list_issues\"."
+            ]
           },
           "planner docs": {
+            "app/read": null,
             "approvalPolicy": "on-request",
             "apps": null,
             "connectors": [],
-            "features.apps": false
+            "features.apps": false,
+            "read_only_note": []
           },
           "reviewer app": {
+            "app/read": null,
             "approvalPolicy": "on-request",
             "apps": null,
             "connectors": [],
-            "features.apps": false
+            "features.apps": false,
+            "read_only_note": []
           }
+        }
+      },
+      {
+        "note": "[switchboard] Codex connectors are read-only in this run: every write is turned off, because whether Codex asks before an app call is not verified yet (deploy guide, connectors live checklist C5). Codex could not list their tools (app/read), so their reads are off too.",
+        "step": "2 app/read failed: every tool off",
+        "tools": {
+          "approvals_reviewer": "user",
+          "default_tools_approval_mode": "prompt",
+          "default_tools_enabled": false,
+          "destructive_enabled": false,
+          "enabled": true,
+          "tools": {}
         }
       },
       {
@@ -57,22 +105,28 @@
           "an apps table": "this run gets subscription connectors, and the effective config has an apps table. Remove it (Switchboard sets a connector run's apps itself), or turn connectors off for the repo, then start the run a",
           "features.apps = true": "Codex connectors, plugins, browser or computer use, or memories may be on (the effective config sets features.apps). Set them to false there or remove the keys, then start the run again."
         },
-        "step": "2 an account layer with apps: refused"
+        "step": "3 an account layer with apps: refused"
       },
       {
         "read": "accept",
-        "step": "3 unlisted app: run failed; read accepted unasked; writes asked; an unasked write failed the run",
-        "unasked_write": "policy",
+        "step": "4 unlisted app fails the run; reads run; writes declined unasked; any write that starts or completes fails the run",
         "unlisted": "policy",
-        "writes": [
-          "accept",
-          "decline"
-        ]
+        "write": "decline",
+        "writes_seen": {
+          "A starts after its write was declined": "policy",
+          "B completes, never started": "policy",
+          "a replayed completion": "policy",
+          "two writes at once, different inputs": "policy"
+        }
       },
       {
-        "mutation": "runtimes.codex.features_problem -> None",
+        "mutations": [
+          "runtimes.codex.features_problem -> None",
+          "runtimes.codex.codex_apps_config turns every tool on"
+        ],
         "started": true,
-        "step": "4 REGRESSION caught: without the check the account's apps start"
+        "step": "5 REGRESSIONS caught: the account's apps start; writes on in the thread's apps table",
+        "writes_on": true
       }
     ],
     "default": [
@@ -393,7 +447,7 @@
               "operator_answers_asked_calls",
               "operator_allow_ci_config",
               "review_then_human_merge",
-              "connector_write_approval"
+              "connector_writes_off"
             ],
             "sensitive_access": [
               "reads_repo",
@@ -485,7 +539,7 @@
             "external": [],
             "human_gate": [
               "plan_gate",
-              "connector_write_approval"
+              "connector_writes_off"
             ],
             "sensitive_access": [
               "reads_repo",
@@ -716,6 +770,233 @@
           }
         ],
         "step": "4 GET /api/integrations"
+      }
+    ],
+    "rule_of_two_server": [
+      {
+        "hosts": {
+          "builder/claude/app": [
+            "mcp-proxy.anthropic.com"
+          ],
+          "builder/codex/app": [
+            "mcp-proxy.anthropic.com"
+          ],
+          "orchestrator/claude/None": [
+            "mcp-proxy.anthropic.com"
+          ],
+          "planner/claude/app": [
+            "mcp-proxy.anthropic.com"
+          ],
+          "planner/codex/app": [
+            "mcp-proxy.anthropic.com"
+          ],
+          "reviewer/claude/app": [],
+          "reviewer/codex/app": []
+        },
+        "legs": {
+          "builder/claude/app": {
+            "external": [],
+            "human_gate": [
+              "operator_answers_asked_calls",
+              "operator_allow_ci_config",
+              "review_then_human_merge",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "writes_worktree",
+              "shared_git",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "plan",
+              "criteria",
+              "correction_set",
+              "fixup_reason",
+              "paths",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "builder/codex/app": {
+            "external": [],
+            "human_gate": [
+              "operator_answers_asked_calls",
+              "operator_allow_ci_config",
+              "review_then_human_merge",
+              "connector_writes_off"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "writes_worktree",
+              "shared_git",
+              "secret_readable:account:codex-a",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "plan",
+              "criteria",
+              "correction_set",
+              "fixup_reason",
+              "paths",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "orchestrator/claude/None": {
+            "external": [],
+            "human_gate": [
+              "user_message_wake",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "steers_runs",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "run_idle",
+              "question",
+              "task_start_failed",
+              "routine_question",
+              "events",
+              "status_snapshot",
+              "repo",
+              "commit_subjects_untrusted",
+              "github_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "planner/claude/app": {
+            "external": [],
+            "human_gate": [
+              "plan_gate",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "previous_plan",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "planner/codex/app": {
+            "external": [],
+            "human_gate": [
+              "plan_gate",
+              "connector_writes_off"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "secret_readable:account:codex-a",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "previous_plan",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          }
+        },
+        "step": "1 server: gated connector sessions pass with their hosts"
+      },
+      {
+        "ok": true,
+        "step": "2 doctor's rule of two line"
+      },
+      {
+        "step": "3 REGRESSIONS caught: gate removed; an unlisted host in sb-mcp",
+        "ungated": {
+          "builder/claude/app": [
+            "mcp:not_strict",
+            "connector_write:ungated"
+          ],
+          "builder/codex/app": [
+            "connector_write:ungated",
+            "codex:features.apps"
+          ],
+          "orchestrator/claude/None": [
+            "mcp:not_strict",
+            "connector_write:ungated",
+            "host:mcp-proxy.anthropic.com"
+          ],
+          "planner/claude/app": [
+            "mcp:not_strict",
+            "connector_write:ungated",
+            "host:mcp-proxy.anthropic.com"
+          ],
+          "planner/codex/app": [
+            "connector_write:ungated",
+            "host:mcp-proxy.anthropic.com",
+            "codex:features.apps"
+          ]
+        },
+        "unlisted_host": {
+          "orchestrator/claude/None": [
+            "host:evil.example.com"
+          ],
+          "planner/claude/app": [
+            "host:evil.example.com"
+          ],
+          "planner/codex/app": [
+            "host:evil.example.com"
+          ]
+        }
       }
     ],
     "workers": [

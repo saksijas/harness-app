@@ -255,11 +255,17 @@ MCP_UNPINNED_RAN = (
     "Codex called a tool of an MCP server that is not pinned (a connector or "
     "a server Switchboard turned off; M4S)"
 )
-# Connectors Task 6: an allowlisted app's write that Codex ran without the
-# operator's Allow (it did not ask first): the run fails `policy`.
-CONNECTOR_WRITE_UNASKED = (
-    "Codex ran a connector write the operator did not allow (it did not ask "
-    "first; connectors)"
+# Connectors Task 6: Codex connectors are read-only (tool_profiles.
+# codex_apps_config): an allowlisted app's write that Codex reports anyway
+# fails the run `policy` at its first notification.
+CONNECTOR_WRITE_RAN = (
+    "Codex called a connector write although connector writes are off for "
+    "Codex runs (connectors)"
+)
+CONNECTOR_READ_ONLY_NOTE = (
+    "[switchboard] Codex connectors are read-only in this run: every write is "
+    "turned off, because whether Codex asks before an app call is not verified "
+    "yet (deploy guide, connectors live checklist C5). "
 )
 APP_APPROVAL_KIND = "mcp_tool_call"  # codex-cli 0.159.3 `codex_approval_kind`
 
@@ -483,10 +489,6 @@ class _Session:
     # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
     signals: SessionSignals = field(default_factory=SessionSignals)
     # end M4R Task 3
-    # Connectors Task 6: connector writes the operator allowed and Codex has
-    # not reported done yet ((app, tool) -> count)
-    approved: dict[tuple[str, str], int] = field(default_factory=dict)
-    # end Connectors Task 6
 
 
 def error_kind(error: dict[str, Any] | None) -> str:
@@ -624,7 +626,11 @@ class CodexRuntime:
         return {**cls._thread_params(spec), "serviceName": "switchboard"}
 
     async def _thread_config(
-        self, conn: Any, spec: RunSpec, git_env: Mapping[str, str]
+        self,
+        conn: Any,
+        spec: RunSpec,
+        git_env: Mapping[str, str],
+        app_reads: dict[str, tuple[str, ...]] | None = None,  # Connectors T6
     ) -> tuple[dict[str, Any], dict[str, str], Any]:
         """The thread/start and thread/resume `config` ({} = none), the
         MCP servers it turns off (name -> "project" or "account") and Codex's
@@ -698,7 +704,9 @@ class CodexRuntime:
         if spec.connectors:
             self._verify_connector_config(result, pinned)
             config["features"]["apps"] = True
-            config[CODEX_APPS_KEY] = codex_apps_config(tuple(spec.connectors))
+            config[CODEX_APPS_KEY] = codex_apps_config(
+                tuple(spec.connectors), app_reads
+            )
         # end Connectors Task 6
         config.update(CODEX_SETTINGS)  # M4S Task 5
         config.update(codex_config(spec.cwd, spec.git_dir))  # M4S Task 19
@@ -854,8 +862,8 @@ class CodexRuntime:
         self, session: _Session, call: dict[str, Any], method: str
     ) -> str | None:
         """Why an `mcpToolCall` fails the run (None: it may run): a server
-        neither pinned nor an allowlisted app, or (on completion) an app's
-        write the operator did not allow."""
+        neither pinned nor an allowlisted app, or any write of an allowlisted
+        app (Codex connector writes are off), at its first notification."""
         spec = session.spec
         if str(call.get("server")) in self._pinned_servers(spec):
             return None
@@ -865,20 +873,14 @@ class CodexRuntime:
         name, tool = app
         if connector_rules.is_read(tool, spec.connector_read_tools):
             return None
-        if method != "item/completed":
-            return None  # asked (or being asked) before it ran
-        key = (name.casefold(), tool)
-        if session.approved.get(key, 0) < 1:
-            return f"{CONNECTOR_WRITE_UNASKED}: {mcp_pins.q(name)} {mcp_pins.q(tool)}"
-        session.approved[key] -= 1
-        return None
+        return f"{CONNECTOR_WRITE_RAN}: {mcp_pins.q(name)} {mcp_pins.q(tool)}"
 
     async def _app_approval(
         self, session: _Session, params: dict[str, Any]
     ) -> dict[str, Any]:
         """Codex asks before an app's tool call: a read of an allowlisted app
-        is accepted, a write is the operator's (a `permission` question of
-        kind connector_write; yolo does not apply), anything else declined."""
+        is accepted; anything else is declined, never asked (Codex connector
+        writes are off; yolo does not change that)."""
         spec = session.spec
         meta = params.get("_meta")
         meta = meta if isinstance(meta, dict) else {}
@@ -887,25 +889,72 @@ class CodexRuntime:
             return {"action": "decline"}
         tool_id = connector_rules.codex_tool_id(app, tool)
         name = connector_rules.connector_of(tool_id, "codex", spec.connectors)
-        if name is None:
-            return {"action": "decline"}
-        if connector_rules.is_read(tool, spec.connector_read_tools):
+        if name is not None and connector_rules.is_read(
+            tool, spec.connector_read_tools
+        ):
             return {"action": "accept", "content": {}}
-        args = meta.get("tool_params")
-        shown = meta.get("connector_name") or name
-        body = {
-            "tool": tool_id,
-            "input": args if isinstance(args, dict) else {},
-            "title": f"Write to {shown}: {meta.get('tool_title') or tool}",
-        }
-        answer = await self._ask(session, "permission", body)
-        if answer is None:
-            return {"action": "cancel"}
-        if not answer.get("allow"):
-            return {"action": "decline"}
-        key = (name.casefold(), tool)
-        session.approved[key] = session.approved.get(key, 0) + 1
-        return {"action": "accept", "content": {}}
+        if name is not None:
+            assert self.callbacks
+            await self.callbacks.message(
+                spec.run_id,
+                f"[switchboard] declined a connector write ({mcp_pins.q(name)} "
+                f"{mcp_pins.q(tool)}): Codex connectors are read-only",
+            )
+        return {"action": "decline"}
+
+    @staticmethod
+    async def _app_reads(conn: Any, spec: RunSpec) -> dict[str, tuple[str, ...]] | None:
+        """The read tools of each listed app, from Codex's own `app/read`
+        (codex-cli 0.159.3, experimental): a tool counts when its name
+        matches `connectors.read_tools` and Codex marks it read-only. None
+        when the list cannot be read: every tool of every app stays off."""
+        try:
+            result = await conn.request(
+                "app/read",
+                {"appIds": list(spec.connectors), "includeTools": True},
+                CONFIG_READ_TIMEOUT,
+            )
+        except (CodexRpcError, CodexUnavailable, TimeoutError):
+            return None
+        apps = result.get("apps") if isinstance(result, dict) else None
+        if not isinstance(apps, list):
+            return None
+        listed = {n.casefold(): n for n in spec.connectors}
+        out: dict[str, tuple[str, ...]] = {}
+        for meta in apps:
+            ident = meta.get("id") if isinstance(meta, dict) else None
+            name = listed.get(str(ident).casefold()) if ident is not None else None
+            tools = meta.get("toolSummaries") if name is not None else None
+            if name is None or not isinstance(tools, list):
+                continue
+            out[name] = tuple(
+                sorted(
+                    t["name"]
+                    for t in tools
+                    if isinstance(t, dict)
+                    and isinstance(t.get("name"), str)
+                    and t.get("isReadOnly") is True
+                    and connector_rules.is_read(t["name"], spec.connector_read_tools)
+                )
+            )
+        return out
+
+    @staticmethod
+    def _read_only_note(
+        spec: RunSpec, reads: dict[str, tuple[str, ...]] | None
+    ) -> str:
+        if reads is None:
+            return CONNECTOR_READ_ONLY_NOTE + (
+                "Codex could not list their tools (app/read), so their reads "
+                "are off too."
+            )
+        shown = "; ".join(
+            f"{mcp_pins.q(n)}: {', '.join(mcp_pins.q(t) for t in reads.get(n, ()))}"
+            if reads.get(n)
+            else f"{mcp_pins.q(n)}: none"
+            for n in spec.connectors
+        )
+        return CONNECTOR_READ_ONLY_NOTE + f"Reads on: {shown}."
 
     # end Connectors Task 6
 
@@ -1112,8 +1161,10 @@ class CodexRuntime:
         # back (the tools are registered on thread/start only; a resumed
         # thread keeps them).
         pair = spec.pair_role is not None
+        # Connectors Task 6: `app/read` (the apps' tools) is experimental too
+        exp = routine or helper or pair or bool(spec.connectors)
         session.conn = self._connection(
-            spec, env, session, EXPERIMENTAL if routine or helper or pair else None
+            spec, env, session, EXPERIMENTAL if exp else None
         )
         # end Pair Task 6
         # end M4 Task 13b
@@ -1122,7 +1173,8 @@ class CodexRuntime:
             try:
                 await session.conn.start()
             except CodexRpcError:
-                if not (routine or helper) or pair:  # P2c Task 2; Pair Task 6
+                # P2c Task 2; Pair Task 6; Connectors Task 6
+                if not (routine or helper or spec.connectors) or pair:
                     raise
                 # start() closed the refused connection: a plain one instead
                 routine, refused = False, "the experimental API"
@@ -1131,10 +1183,15 @@ class CodexRuntime:
                 await session.conn.start()
             # end M4 Task 13b
             # M4S Task 19: and the view before the thread, for the backstop.
+            # Connectors Task 6: the read tools the thread may call
+            reads = (
+                await self._app_reads(session.conn, spec) if spec.connectors else None
+            )
             config, turned_off, before = await self._thread_config(
                 session.conn,
                 spec,
                 {**git_env, **spec.env},  # P1 Task 1: the identity in the policy too
+                **({"app_reads": reads} if spec.connectors else {}),
             )
             if resume:
                 # ThreadResumeParams has no dynamicTools (codex-cli 0.159.3)
@@ -1177,6 +1234,10 @@ class CodexRuntime:
         # only now: the thread accepted the overrides (M4S Task 12: two notes)
         for note in self._mcp_notes(turned_off, spec.allow_mcp):
             await self.callbacks.message(spec.run_id, note)
+        if spec.connectors:  # Connectors Task 6
+            await self.callbacks.message(
+                spec.run_id, self._read_only_note(spec, reads)
+            )
         # M4 Task 13b: what the thread got, for the run's timeline and for
         # the next prompt of a step that resumes this thread (AgentSteps).
         if refused is not None and spec.routine_tool:  # P2c Task 2: and asked

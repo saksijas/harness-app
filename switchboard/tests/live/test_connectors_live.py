@@ -104,7 +104,7 @@ def test_c4_codex_schema_has_the_apps_keys(tmp_path):
     [
         "C2: the connector's real tool names against connectors.read_tools",
         "C3: the hosts a connector call reaches (the proxy journal)",
-        "C5: Codex asks before an app tool call; accept runs it, decline refuses it",
+        "C5: Codex read-only (reads on by name, writes off); does it ask first",
         "C6: an account or plugin MCP server refuses a connector session",
         "C7: an API-key login lists no claude.ai connector",
     ],

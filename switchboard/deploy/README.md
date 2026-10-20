@@ -1484,6 +1484,11 @@ connectors:
   that expires after `approval_timeout_seconds` (and at a restart); a worker's write is a
   permission question of kind `connector_write` (stored like every permission question,
   input included; only the orchestrator's approvals keep the input as a sha256 alone).
+  **Codex connectors are read-only for now** (until C5 is verified): each listed app has
+  every tool off but its read tools (Codex's own `app/read`: a tool matching `read_tools`
+  that Codex marks read-only), a write Codex asks about is declined without asking you,
+  and an app write that starts or completes anyway fails the run. A run note says so.
+  If `app/read` fails, the app's reads are off too.
   On a connector run any other MCP tool (an unlisted connector's, a server Switchboard
   did not pass) is denied, never asked.
 - **Who gets them:** the orchestrator's own session (started by your message), and the
@@ -1496,8 +1501,9 @@ connectors:
   operator plugin's, a project `.mcp.json`) closes the session before its first turn (a
   worker run fails `mcp`; the orchestrator records `orchestrator.connectors_refused`).
   Codex threads turn `features.apps` on from Switchboard's own flags only (a `config.toml`
-  that sets it still refuses the run), with every app off but the listed ones, each set to
-  ask before every tool call; an app call nobody allowed fails the run.
+  that sets it still refuses the run, and so does a layer's own `apps` table), with every
+  app off but the listed ones and those read-only (above); an app call nobody allowed
+  fails the run at its first notification.
 - **A subscription login.** Connectors come with a claude.ai or ChatGPT login: an account
   with `model_key_env` (an API key) has none, and doctor's `connectors` line WARNs.
 - **Server mode:** after listing connectors (or opting a repo in), `switchboard egress
@@ -2698,9 +2704,12 @@ repo, with `delivery.executor: langgraph` set and the daemon restarted first.
   before an app tool call with an `mcpServer/elicitation/request` whose `_meta` carries
   `codex_approval_kind: "mcp_tool_call"`, `connector_id`, `tool_name`, `tool_title` and
   `tool_params`; an app call is an `mcpToolCall` item of the `codex_apps` server with
-  `appContext.connectorId`. So Codex writes go through your approval (no write-off
-  branch is needed), and a write that completes without your Allow fails the run. Apps
-  talk to `chatgpt.com` (already a Codex model host).
+  `appContext.connectorId`; `app/read` (experimental) lists an app's tools with
+  `isReadOnly`. Whether Codex really asks before every app call, and before the call
+  starts, cannot be checked without a ChatGPT login, so the plan's fail-closed branch
+  holds: Codex connectors are read-only until C5 is recorded (every tool off by default,
+  reads on by name, writes declined, an app write that shows up fails the run). Apps talk
+  to `chatgpt.com` (already a Codex model host).
 
 Run each item once with real output and record it here. A mismatch is an open item or a
 fix with the fake changed to match, never a fake adjusted on its own. C1 and C4 have an
@@ -2720,13 +2729,13 @@ opt-in test (`tests/live/test_connectors_live.py`, `-m live`); the rest are by h
   set `connectors.hosts`, render and run egress-setup.
 - (C4) **The Codex keys.** `uv run pytest -m live tests/live/test_connectors_live.py -k c4`
   (needs `codex` on PATH, no login). Passed on codex-cli 0.159.3 at Task 0.
-- (C5) **Codex asks first.** An opted-in Codex builder calls a listed app's read and a
-  write. Expected: the read runs unasked, the write raises a `connector_write` question,
-  Allow runs it, Deny refuses it; the item's `appContext.connectorId` and `tool` equal the
-  elicitation's `connector_id` and `tool_name` (else an allowed write fails the run: fail
-  closed), and whether the elicitation comes before the item's `item/started` (the
-  runtime checks the operator's Allow when the item completes). A yolo repo's connector
-  build run keeps `approvalPolicy: on-request` so Codex still asks; record that it does.
+- (C5) **Codex read-only, and whether it asks first.** An opted-in Codex builder: its
+  run note lists the reads on; `app/read` names the app's tools as the thread's
+  `apps.<id>.tools` keys and the items' `tool`; a listed read runs; a write is not offered
+  to the model or, if called, is declined (run note) and its item fails the run. Then
+  record whether Codex sends the `mcp_tool_call` elicitation before `item/started` for
+  every app call (in a yolo repo too, `approvalPolicy: on-request`): only that evidence
+  can turn Codex writes into operator-approved writes in a later change.
 - (C6) **Other servers refuse the session.** Add a stdio server to the orchestrator
   account's `.claude.json` (or install a plugin with one), and separately commit a
   `.mcp.json` with one to an opted-in repo. Expected: the next connector session (the
