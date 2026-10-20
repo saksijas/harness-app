@@ -62,6 +62,9 @@ TOOL_NAMES = [
     "deliver_github_issue",
     # Orchestrator repo tools, a deliberate change: Core syncs and reads.
     "sync_repo", "github_read",
+    # Orchestrator control, a deliberate change: pause, amend, notes, timings.
+    "pause_delivery", "resume_delivery", "amend_delivery", "read_task_notes",
+    "progress",
     # Orchestrator push_branch, a deliberate change: Core pushes a task's
     # committed sb/ branch.
     "push_branch",
@@ -304,7 +307,8 @@ async def test_no_tool_raises_on_garbage(env, name) -> None:
     method = getattr(env.tools, name)
     for args in ({}, {"task_id": 1, "run_id": [], "text": None, "repo": {}}):
         result = await method(args)
-        if name == "status":
+        # Orchestrator control: progress takes no required argument either
+        if name == "status" or (name == "progress" and not args):
             payload(result)
         else:
             error_text(result)

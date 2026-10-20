@@ -1,0 +1,100 @@
+[
+  {
+    "done": "dismiss_question needs status cancelled: a task with a pending question is never closed as done",
+    "events": "close_task with dismiss_question runs only during a wake caused by a user message (this wake: events); leave it and tell the user",
+    "plain": "run r1 has a pending permission question q1 waiting for the user; only the user can answer it (pass dismiss_question=true only when the user asked to cancel: the question is then cancelled with the work, never answered)",
+    "step": "1 refused: no user wake, no flag, status done"
+  },
+  {
+    "event": {
+      "by": "orchestrator",
+      "kind": "question.dismissed",
+      "message_id": "m1",
+      "via": "orchestrator"
+    },
+    "late_answer": 409,
+    "result": {
+      "dismissed": [
+        "q1"
+      ],
+      "status": "cancelled",
+      "task_id": "t1"
+    },
+    "step": "2 cancelled with its permission question dismissed"
+  },
+  {
+    "result": {
+      "dismissed": [
+        "q2"
+      ],
+      "status": "cancelled",
+      "task_id": "t2"
+    },
+    "step": "3 a failed run's failure question dismissed by the close"
+  },
+  {
+    "result": {
+      "dismissed": [
+        "q3"
+      ],
+      "run_id": "r2",
+      "status": "stopped"
+    },
+    "step": "4 stop_run dismissed its failure question"
+  },
+  {
+    "result": {
+      "dismissed": [
+        "q4"
+      ],
+      "status": "cancelled",
+      "task_id": "t3"
+    },
+    "snapshot": {
+      "candidates": [],
+      "cycles": [
+        0,
+        5
+      ],
+      "ops": [],
+      "prs": [],
+      "receipts": [],
+      "steps": [
+        [
+          1,
+          "plan",
+          "initial",
+          "succeeded"
+        ],
+        [
+          2,
+          "plan_gate",
+          "initial",
+          "cancelled"
+        ]
+      ],
+      "telegram": [
+        [
+          "\u2753 Manual with a question",
+          "https://box.ts.net/q/q1"
+        ],
+        [
+          "\u2753 Builder \u00b7 Manual that failed",
+          "https://box.ts.net/q/q2"
+        ],
+        [
+          "\u2753 Builder \u00b7 Manual stop",
+          "https://box.ts.net/q/q3"
+        ],
+        [
+          "\ud83e\udded Queue 409 \u00b7 delivery",
+          "https://box.ts.net/app/tasks/t3/plan"
+        ]
+      ],
+      "validations": [],
+      "verdicts": [],
+      "workflow": "cancelled"
+    },
+    "step": "5 a delivery's plan gate dismissed, never approved"
+  }
+]

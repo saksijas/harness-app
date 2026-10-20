@@ -537,6 +537,7 @@ def test_session_tool_lists() -> None:
         "close_task",
         "reply_to_user",
         "create_delivery",
+        "progress",  # Orchestrator control: read-only numbers
         # Orchestrator push_branch, a deliberate change: operator-started
         # tasks only (its own wake rule, OrchestratorTools.push_branch).
         "push_branch",

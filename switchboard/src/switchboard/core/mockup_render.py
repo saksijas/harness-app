@@ -113,6 +113,9 @@ def flags(tmp: Path, extra: tuple[str, ...] = ()) -> list[str]:
         "--no-default-browser-check",
         "--disable-extensions",
         "--disable-sync",
+        # never the login Keychain: no "Chrome Safe Storage" prompt per render
+        "--use-mock-keychain",
+        "--password-store=basic",
         "--disable-background-networking",
         "--disable-component-update",
         "--disable-default-apps",

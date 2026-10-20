@@ -773,6 +773,12 @@ def build(
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Orchestrator control: a paused delivery's run is held before
+        # recovery resumes live runs (its turn ended with the old daemon).
+        from switchboard.workflow import control as delivery_control
+
+        delivery_control.hold_on_restart(core)
+        # end Orchestrator control
         await manager.recover()
         # M4R Task 5: running runs resume their heartbeat from its snapshot
         # with every clock at now: a restart never fires a stall by itself.

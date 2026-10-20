@@ -7,11 +7,12 @@
       "close_task",
       "reply_to_user",
       "create_delivery",
+      "progress",
       "push_branch"
     ],
     "step": "0 classification",
     "ungated": {
-      "push_branch": "outside a user-message wake it pushes only a manual task the operator started (orchestrator/push_branch.operator_started), and always only that task's committed sb/<task> to an sb/* branch: a fast-forward, never main, the default or a protected branch, never agent or CI configuration, and only past Deliver's pre-PR scan; it starts, steers or stops no run"
+      "push_branch": "outside a user-message wake it pushes only a manual task the operator started (orchestrator/push_branch.operator_started), only to its own sb/<task>, and any scan finding refuses; from any wake a fast-forward of committed work only, never main or the default branch, never a secret, and agent or CI configuration only after the operator answers Core's notice; it starts, steers or stops no run"
     }
   },
   {

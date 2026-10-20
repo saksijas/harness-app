@@ -446,8 +446,9 @@ def test_tool_list_policy_and_prompt_agree():
     # P2 Task 5, a deliberate change: + watch_pr, pr_watch_status.
     # P2b Task 8, a deliberate change: + deliver_github_issue.
     # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
-    # Orchestrator push_branch, a deliberate change: + push_branch.
-    assert names[-9:-7] == ("create_stack_review", "rerun_stack_review")
+    # Orchestrator control, a deliberate change: + five control tools last.
+    # Orchestrator push_branch, a deliberate change: + push_branch last.
+    assert names[-14:-12] == ("create_stack_review", "rerun_stack_review")
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):
         assert orchestrator_allows(f"{MCP_PREFIX}{name}", {}, [])

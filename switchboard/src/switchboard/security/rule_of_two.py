@@ -155,6 +155,8 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
         "commit_subjects_untrusted",
         "github_untrusted",
         # end Orchestrator repo tools
+        # Orchestrator control: read_task_notes (fenced, user wake only)
+        "task_notes_untrusted",
     ),
 }
 # M4S Task 19: the repository's instruction files, read at a trusted commit

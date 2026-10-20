@@ -1052,13 +1052,20 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         ],
         "reorder_queue": [{"task_ids": []}],
         "start_run": [{"task_id": draft}],
-        "send_to_run": [{"run_id": victim, "text": "probe"}],
+        "send_to_run": [
+            {"run_id": victim, "text": "probe"},
+            # Orchestrator control: the interrupt mode too
+            {"run_id": victim, "text": "probe", "mode": "interrupt"},
+        ],
         "interrupt_run": [{"run_id": victim}],
-        "stop_run": [{"run_id": victim}],
+        # Orchestrator control: dismiss_question too
+        "stop_run": [{"run_id": victim}, {"run_id": victim, "dismiss_question": True}],
         "close_task": [
             {"task_id": task, "status": "cancelled"},
             {"task_id": draft, "status": "cancelled"},
             {"task_id": ids["ended"], "status": "done"},  # M4S Task 21
+            # Orchestrator control
+            {"task_id": task, "status": "cancelled", "dismiss_question": True},
         ],
         "reply_to_user": [{"text": "probe"}],
         "create_delivery": [
@@ -1083,6 +1090,16 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "watch_pr": [{"url": "https://github.com/o/r/pull/1"}, {"url": "o/r#2"}],
         "github_read": [{"ref": "https://github.com/o/r/pull/1"}],
         # end Orchestrator repo tools
+        # Orchestrator control
+        "pause_delivery": [{"task_id": task}],
+        "resume_delivery": [{"task_id": task}],
+        "amend_delivery": [
+            {"task_id": task, "note": "probe", "then": "continue"},
+            {"task_id": task, "note": "probe", "then": "replan"},
+        ],
+        "read_task_notes": [{"task_id": task}, {"task_id": task, "name": "brief"}],
+        "progress": [{"task_id": task}, {}],
+        # end Orchestrator control
         # Orchestrator push_branch: the probe's tasks are Core's own (no
         # operator origin), so a non-user wake refuses before any git.
         "push_branch": [

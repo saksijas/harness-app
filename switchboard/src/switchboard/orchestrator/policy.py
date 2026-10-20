@@ -50,6 +50,14 @@ TOOL_NAMES = (
     "sync_repo",
     "github_read",
     # end Orchestrator repo tools
+    # Orchestrator control: pause and resume, amend (a note or a re-plan
+    # whose plan goes to the user's gate), a task's notes, Core's timings.
+    "pause_delivery",
+    "resume_delivery",
+    "amend_delivery",
+    "read_task_notes",
+    "progress",
+    # end Orchestrator control
     # Orchestrator push_branch: Core pushes a manual task's commits.
     "push_branch",
     # end Orchestrator push_branch
@@ -81,6 +89,14 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "sync_repo",
         "watch_pr",
         # end Orchestrator repo tools
+        # Orchestrator control: they hold, move or re-plan a delivery, or
+        # (read_task_notes) return worker-written text, so only when the
+        # operator asks.
+        "pause_delivery",
+        "resume_delivery",
+        "amend_delivery",
+        "read_task_notes",
+        # end Orchestrator control
     }
 )
 # The rest, with the reason each is safe from any wake.
@@ -92,7 +108,9 @@ UNGATED_TOOLS: dict[str, str] = {
     "close_task": "outside a user-message wake closes only a manual task with "
     "no live run and no worktree on disk, so it stops nothing and deletes no "
     "work (checked in close_task); never one with a pending question, and a "
-    "delivery or stack review only in a user-message wake",
+    "delivery or stack review only in a user-message wake; dismiss_question "
+    "(cancel with a pending question, which is cancelled, never answered) "
+    "only in a user-message wake",
     # end M4S Task 21
     "reply_to_user": "talks to the user only, who is the human in the loop",
     # M4S final fix C: bound to the one question of its session.
@@ -111,13 +129,16 @@ UNGATED_TOOLS: dict[str, str] = {
     "starts, steers or stops no run, and its fenced result goes to the "
     "operator's session",
     # end Orchestrator repo tools
+    # Orchestrator control
+    "progress": "read-only: Core's own timestamps and counts; no worker text",
+    # end Orchestrator control
     # Orchestrator push_branch
     "push_branch": "outside a user-message wake it pushes only a manual task "
-    "the operator started (orchestrator/push_branch.operator_started), and "
-    "always only that task's committed sb/<task> to an sb/* branch: a "
-    "fast-forward, never main, the default or a protected branch, never "
-    "agent or CI configuration, and only past Deliver's pre-PR scan; it "
-    "starts, steers or stops no run",
+    "the operator started (orchestrator/push_branch.operator_started), only "
+    "to its own sb/<task>, and any scan finding refuses; from any wake a "
+    "fast-forward of committed work only, never main or the default branch, "
+    "never a secret, and agent or CI configuration only after the operator "
+    "answers Core's notice; it starts, steers or stops no run",
     # end Orchestrator push_branch
 }
 # end M4S Task 2
@@ -140,6 +161,7 @@ NON_USER_SESSION_TOOLS = (
     "close_task",
     "reply_to_user",
     "create_delivery",
+    "progress",  # Orchestrator control: real numbers in a run_idle wake
     "push_branch",  # Orchestrator push_branch: operator-started tasks only
 )
 

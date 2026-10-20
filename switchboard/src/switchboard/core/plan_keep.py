@@ -119,10 +119,21 @@ def keep_plan(
     worktree: Path,
     now: datetime,
     journal: Callable[[str, int], None] | None = None,
+    notes_journal: Callable[[int, int], None] | None = None,  # Orch. control
 ) -> Path | None:
     """Copy `<worktree>/.switchboard/plan.md` into the state dir; the path of
     the copy, or None (no file, or it was refused/failed: logged). Never
-    raises, so the caller's worktree removal always goes ahead."""
+    raises, so the caller's worktree removal always goes ahead.
+    Orchestrator control: the worktree's other notes are kept too
+    (`keep_notes`), whatever happens to plan.md."""
+    # Orchestrator control
+    kept, size = keep_notes(state_dir, task_id, worktree, now)
+    if kept and notes_journal is not None:
+        try:
+            notes_journal(kept, size)
+        except Exception:
+            log.exception("task %s: recording task.notes_saved failed", task_id)
+    # end Orchestrator control
     try:
         data = read_plan(worktree)
         if data is None:
@@ -151,6 +162,10 @@ def keep_plan_for_task(
         core.clock(),
         lambda path, size: core.record_task_event(
             task_id, "task.plan_saved", path=path, bytes=size
+        ),
+        # Orchestrator control
+        lambda count, size: core.record_task_event(
+            task_id, "task.notes_saved", count=count, bytes=size
         ),
     )
 
@@ -189,3 +204,212 @@ def read_saved(state_dir: Path, task_id: str, name: str) -> str | None:
             return None
         raw = f.read(MAX_PLAN_BYTES + len(TRUNCATION_MARKER))
     return raw.decode("utf-8", errors="replace")
+
+
+# Orchestrator control
+# A task's notes for `read_task_notes` (core/task_notes.py): the worktree's
+# `.switchboard/*.md` and `.switchboard/out/<step>/<file>`, copied into
+# `<state>/notes/<task_id>/<UTC stamp>[-n]/` before the worktree goes, with
+# read_plan's rules (no symlink anywhere, regular files with one link only,
+# 0600 copies, nothing ever deleted) and caps per stamp.
+NOTES_DIR = "notes"
+OUT_DIR = "out"
+MAX_NOTE_BYTES = MAX_PLAN_BYTES
+NOTE_MARKER = b"\n\n[switchboard: note truncated at 1 MiB]\n"
+MAX_NOTE_FILES = 50
+MAX_NOTES_BYTES = 5 * 1024 * 1024
+NOTE_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
+STAMP_NAME = re.compile(r"^\d{8}T\d{6}Z(-\d{1,3})?$")
+
+
+def _read_note(
+    dir_fd: int, name: str, limit: int, *, marker: bytes = NOTE_MARKER
+) -> bytes | None:
+    """A regular, singly linked file under `dir_fd` (at most `limit` bytes,
+    then `marker`); None when it is refused or unreadable."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            return None
+        data = b""
+        while len(data) <= limit:
+            chunk = os.read(fd, limit + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > limit:
+            data = data[:limit] + marker
+        return data
+    finally:
+        os.close(fd)
+
+
+def _subdirs(dir_fd: int) -> list[tuple[str, int]]:
+    """(name, fd) of each real directory under `dir_fd` (never a symlink)."""
+    out = []
+    for name in sorted(os.listdir(dir_fd)):
+        if not NOTE_NAME.fullmatch(name):
+            continue
+        try:
+            out.append((name, _open_dir(name, dir_fd)))
+        except OSError:
+            continue
+    return out
+
+
+def read_notes(worktree: Path) -> list[tuple[str, bytes]]:
+    """The worktree's notes as (relative path, bytes), in a fixed order,
+    within the caps. Raises OSError when `.switchboard` cannot be opened
+    safely (missing: an empty list)."""
+    fds: list[int] = []
+    got: list[tuple[str, bytes]] = []
+    total = 0
+
+    def take(dir_fd: int, rel: str, name: str) -> None:
+        nonlocal total
+        if len(got) >= MAX_NOTE_FILES or total >= MAX_NOTES_BYTES:
+            return
+        data = _read_note(dir_fd, name, min(MAX_NOTE_BYTES, MAX_NOTES_BYTES - total))
+        if data is not None:
+            got.append((rel, data))
+            total += len(data)
+
+    try:
+        try:
+            root = _open_dir(str(worktree), None)
+            fds.append(root)
+            sub = _open_dir(PLAN_DIR, root)
+            fds.append(sub)
+        except FileNotFoundError:
+            return []
+        for name in sorted(os.listdir(sub)):
+            if name.endswith(".md") and NOTE_NAME.fullmatch(name):
+                take(sub, name, name)
+        try:
+            out = _open_dir(OUT_DIR, sub)
+        except OSError:
+            return got
+        fds.append(out)
+        for step, step_fd in _subdirs(out):
+            fds.append(step_fd)
+            for name in sorted(os.listdir(step_fd)):
+                if NOTE_NAME.fullmatch(name):
+                    take(step_fd, f"{OUT_DIR}/{step}/{name}", name)
+        return got
+    finally:
+        for f in fds:
+            os.close(f)
+
+
+def task_notes_dir(state_dir: Path, task_id: str) -> Path:
+    if not _TASK_ID.fullmatch(task_id) or ".." in task_id:
+        raise ValueError(f"unsafe task id: {task_id!r}")
+    return state_dir / NOTES_DIR / task_id
+
+
+def _stamp_dir(directory: Path, stamp: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for n in range(1, 1000):
+        path = directory / (stamp if n == 1 else f"{stamp}-{n}")
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            continue
+        return path
+    raise OSError(f"no free notes stamp in {directory}")
+
+
+def keep_notes(
+    state_dir: Path, task_id: str, worktree: Path, now: datetime
+) -> tuple[int, int]:
+    """Copy the worktree's notes into the state dir: (files, bytes) kept.
+    Never raises (a refused or failed copy is logged)."""
+    try:
+        notes = read_notes(worktree)
+        if not notes:
+            return 0, 0
+        stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+        target = _stamp_dir(task_notes_dir(state_dir, task_id), stamp)
+        size = 0
+        for rel, data in notes:
+            path = target / rel
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd = os.open(
+                path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+            )
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+            size += len(data)
+        return len(notes), size
+    except Exception as exc:
+        log.warning("task %s: notes in %s not kept: %s", task_id, worktree, exc)
+        return 0, 0
+
+
+@dataclass(frozen=True)
+class KeptNote:
+    stamp: str
+    rel: str
+    size: int
+
+
+def list_notes(state_dir: Path, task_id: str) -> list[KeptNote]:
+    """Every kept note of the task (stamp order, then path), by walking the
+    notes dir without following a symlink."""
+    try:
+        root = task_notes_dir(state_dir, task_id)
+        stamps = sorted(
+            (n for n in os.listdir(root) if STAMP_NAME.fullmatch(n)),
+            key=lambda n: (n[:16], int(n[17:] or 1)),  # -10 after -2
+        )
+    except (OSError, ValueError):
+        return []
+    out: list[KeptNote] = []
+    for stamp in stamps:
+        base = root / stamp
+        for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+            dirnames.sort()
+            for name in sorted(filenames):
+                path = Path(dirpath) / name
+                try:
+                    st = os.lstat(path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    out.append(KeptNote(stamp, str(path.relative_to(base)), st.st_size))
+    return out
+
+
+def read_kept(state_dir: Path, task_id: str, stamp: str, rel: str) -> bytes | None:
+    """A kept note's bytes; None for anything `list_notes` would not list."""
+    if not STAMP_NAME.fullmatch(stamp):
+        return None
+    parts = rel.split("/")
+    if not parts or not all(NOTE_NAME.fullmatch(p) for p in parts):
+        return None
+    try:
+        fd = _open_dir(str(task_notes_dir(state_dir, task_id)), None)
+    except (OSError, ValueError):
+        return None
+    fds = [fd]
+    try:
+        cur = _open_dir(stamp, fd)
+        fds.append(cur)
+        for part in parts[:-1]:
+            cur = _open_dir(part, cur)
+            fds.append(cur)
+        # a copy is at most MAX_NOTE_BYTES plus its marker: read it whole
+        cap = MAX_NOTE_BYTES + len(NOTE_MARKER)
+        return _read_note(cur, parts[-1], cap, marker=b"")
+    except OSError:
+        return None
+    finally:
+        for f in fds:
+            os.close(f)
+
+
+# end Orchestrator control

@@ -740,6 +740,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Orchestrator repo tools: a fast-forward and a GitHub read; neither
         # writes configuration
         "sync_repo", "github_read",
+        # Orchestrator control: they hold, move or read deliveries and notes;
+        # none writes configuration
+        "pause_delivery", "resume_delivery", "amend_delivery",
+        "read_task_notes", "progress",
         # Orchestrator push_branch: a push of committed sb/ work; writes no
         # configuration (it refuses agent and CI configuration)
         "push_branch",

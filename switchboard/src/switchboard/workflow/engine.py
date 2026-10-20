@@ -60,6 +60,7 @@ from switchboard.core.service import Core, NotFound, TaskClosedError
 from switchboard.core.workspace_copy import WorkspaceCopyError  # P1 Task 3
 from switchboard.workflow import (  # M4b Task 2: kinds
     blockers,  # Pair Task 14
+    control,  # Orchestrator control
     executors,  # M5 Task 3
     kinds,
     questions,
@@ -192,6 +193,10 @@ def decide(view: WorkflowView) -> Action:
         return Wait("not admitted")
     if view.question is not None or wf.status == "waiting_operator":
         return Wait("waiting for the operator")
+    # Orchestrator control: a paused delivery starts and reads nothing.
+    if view.paused:
+        return Wait(control.wait_reason({"by": view.paused_by}))
+    # end Orchestrator control
     s = view.open_step
     if s is None:
         last = view.last_step
@@ -1217,6 +1222,11 @@ class DeliveryEngine:
         if await self.hooks.before_run(view, step, launch):
             await self._guard_hooks(view, step, launch)
         # end M4R Task 11
+        # Orchestrator control: a pause that landed while this start was on
+        # its way starts nothing (the step stays as it is; resume kicks it).
+        if control.is_paused(self.core, view.workflow.id):
+            return None
+        # end Orchestrator control
         out = await self.manager.start_step_or_wait(view.task.id, launch)
         cols: dict[str, Any] = {}
         if workspace_id is not None:
@@ -1940,6 +1950,10 @@ class DeliveryEngine:
         wf = records.workflow_for_task(self.core, task.id)
         if wf is None or wf.status != "active":
             return None
+        # Orchestrator control: a paused step stays where it waits.
+        if control.is_paused(self.core, wf.id):
+            return None
+        # end Orchestrator control
         step = records.open_step(self.core, wf.id)
         if step is None:
             return None
@@ -2827,6 +2841,10 @@ class DeliveryEngine:
             view = records.load_view(self.core, wf_id)
         except NotFound:
             return None
+        # Orchestrator control: a pause says so before a capacity wait.
+        if view.paused and view.workflow.status not in TERMINAL:
+            return control.wait_reason({"by": view.paused_by})
+        # end Orchestrator control
         step = view.open_step
         if (
             step is not None
@@ -2917,6 +2935,11 @@ class DeliveryEngine:
             except Exception:
                 log.exception("after_run hooks of %s could not be started", run.id)
         # end M4R Task 11
+        # Orchestrator control: an interrupt-mode steer waits for this run's
+        # interrupted turn to end; it goes now (the delivery is held until).
+        if control.steer_waiting(self.core, wf_id, run.id):
+            self._spawn(control.deliver_steer(self, wf_id, run.id))
+        # end Orchestrator control
         self.kick(wf_id)
 
     # --- recovery ----------------------------------------------------------
@@ -2975,6 +2998,9 @@ class DeliveryEngine:
                 self._spawn(self._close_cancelled(wf.task_id))
         for task_id, status in self._unreplayed_close_failures():
             self._spawn(self._replay_close(task_id, status))
+        # Orchestrator control: hand-offs and deferred re-plans left waiting
+        self._spawn(control.recover(self))
+        # end Orchestrator control
         # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
         # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
         # M5 wave review fix: only threads not already at END are selected,

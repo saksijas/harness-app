@@ -533,6 +533,11 @@ class WorkflowView:
     verdict: Verdict | None
     question: Question | None
     ops: tuple[PublicationOp, ...]
+    # Orchestrator control: the delivery is paused (kv
+    # `workflow.paused.<wf_id>`, workflow/control.py) and by whom.
+    paused: bool = False
+    paused_by: str | None = None
+    # end Orchestrator control
 
 
 def _read_view(core: Core, wf_id: str) -> WorkflowView:
@@ -552,7 +557,21 @@ def _read_view(core: Core, wf_id: str) -> WorkflowView:
         verdict=accepted_verdict(core, cand.id) if cand else None,
         question=pending_question(core, wf_id),
         ops=tuple(ops_of(core, wf_id)),
+        **_pause_of(core, wf_id),  # Orchestrator control
     )
+
+
+# Orchestrator control
+def _pause_of(core: Core, wf_id: str) -> dict[str, Any]:
+    from switchboard.workflow import control
+
+    record = control.paused(core, wf_id)
+    if record is None:
+        return {}
+    return {"paused": True, "paused_by": str(record.get("by") or "orchestrator")}
+
+
+# end Orchestrator control
 
 
 def load_view(core: Core, wf_id: str) -> WorkflowView:
