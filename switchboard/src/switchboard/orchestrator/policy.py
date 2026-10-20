@@ -50,6 +50,9 @@ TOOL_NAMES = (
     "sync_repo",
     "github_read",
     # end Orchestrator repo tools
+    # Orchestrator push_branch: Core pushes a manual task's commits.
+    "push_branch",
+    # end Orchestrator push_branch
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -108,6 +111,14 @@ UNGATED_TOOLS: dict[str, str] = {
     "starts, steers or stops no run, and its fenced result goes to the "
     "operator's session",
     # end Orchestrator repo tools
+    # Orchestrator push_branch
+    "push_branch": "outside a user-message wake it pushes only a manual task "
+    "the operator started (orchestrator/push_branch.operator_started), and "
+    "always only that task's committed sb/<task> to an sb/* branch: a "
+    "fast-forward, never main, the default or a protected branch, never "
+    "agent or CI configuration, and only past Deliver's pre-PR scan; it "
+    "starts, steers or stops no run",
+    # end Orchestrator push_branch
 }
 # end M4S Task 2
 
@@ -117,8 +128,9 @@ UNGATED_TOOLS: dict[str, str] = {
 # question's session: its question alone, `status` and the two answering
 # tools, which answer only that question (OrchestratorTools). Every other
 # non-user wake: the tools that can still act there (drafts, the queue's
-# order, a close that stops and deletes nothing, the user's phone); the rest
-# would only be refused.
+# order, a close that stops and deletes nothing, the user's phone, and
+# (Orchestrator push_branch) a push of a task the operator started); the
+# rest would only be refused.
 ROUTINE_WAKE = "routine_question"
 QUESTION_SESSION_TOOLS = ("status", "answer_question", "escalate_question")
 NON_USER_SESSION_TOOLS = (
@@ -128,6 +140,7 @@ NON_USER_SESSION_TOOLS = (
     "close_task",
     "reply_to_user",
     "create_delivery",
+    "push_branch",  # Orchestrator push_branch: operator-started tasks only
 )
 
 

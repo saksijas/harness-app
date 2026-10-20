@@ -1083,6 +1083,13 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "watch_pr": [{"url": "https://github.com/o/r/pull/1"}, {"url": "o/r#2"}],
         "github_read": [{"ref": "https://github.com/o/r/pull/1"}],
         # end Orchestrator repo tools
+        # Orchestrator push_branch: the probe's tasks are Core's own (no
+        # operator origin), so a non-user wake refuses before any git.
+        "push_branch": [
+            {"task": task},
+            {"task": ids["ended"], "target_branch": f"sb/{task}"},
+        ],
+        # end Orchestrator push_branch
     }
     return table.get(name, [{}])
 

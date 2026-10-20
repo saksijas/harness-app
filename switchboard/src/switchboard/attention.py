@@ -74,6 +74,9 @@ UNREAD_KINDS: frozenset[str] = frozenset(
 # Pair Task 11: Core moved a run to another account on a usage limit
 UNREAD_KINDS = UNREAD_KINDS | {"run.account_moved"}
 # end Pair Task 11
+# Orchestrator push_branch: Core pushed a task's commits (a quiet Feed item)
+UNREAD_KINDS = UNREAD_KINDS | {"branch.pushed"}
+# end Orchestrator push_branch
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Pair Task 3: a delivery's task is `done` once its PR is open, and the PR

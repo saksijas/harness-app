@@ -76,8 +76,18 @@ class World(P2World):
     def push(self, kind: str, **args: str) -> dict:
         return self.in_wake(kind, "push_branch", args)
 
+    def stop_runs(self) -> None:
+        """Stop every live run (the worktrees stay): accounts free up."""
+
+        async def go() -> None:
+            for r in self.core.list_runs(statuses=("running", "waiting", "idle")):
+                await self.manager.stop(r.id)
+
+        self.call(go)
+
     def manual_task(self, title: str) -> tuple[str, Path]:
         """A task the operator started from the dashboard; (id, worktree)."""
+        self.stop_runs()
         r = self.api(
             "POST",
             "/api/tasks",
@@ -96,6 +106,7 @@ class World(P2World):
 
     def core_task(self, title: str) -> tuple[str, Path]:
         """A task Core made and started itself (no operator origin)."""
+        self.stop_runs()
 
         async def go() -> tuple[str, Path]:
             task = self.core.create_task(title, "app", body="work")
@@ -107,8 +118,8 @@ class World(P2World):
 
     def remote_refs(self) -> dict[str, str]:
         out = git(
-            "--git-dir", str(self.bare), "for-each-ref", "--format=%(refname) %(objectname)",
-            cwd=self.tmp,
+            "--git-dir", str(self.bare), "for-each-ref",
+            "--format=%(refname) %(objectname)", cwd=self.tmp,
         )  # fmt: skip
         return dict(line.split(" ", 1) for line in out.splitlines())
 
@@ -187,7 +198,9 @@ def _scenario(w: World) -> None:
 
     # 3. a commit, plus an edit and an untracked file: the commit is pushed
     # to sb/<task> (new), the two others ignored and counted (modes 7, 12, 13)
-    c1 = commit_files(wt_a, {"login.py": "def login():\n    return 1\n"}, "login", w.clock)
+    c1 = commit_files(
+        wt_a, {"login.py": "def login():\n    return 1\n"}, "login", w.clock
+    )
     (wt_a / "README.md").write_text("half-done edit\n")
     (wt_a / "notes.txt").write_text("scratch\n")
     got = _ok(w.push("user_message", task=a))
@@ -210,7 +223,9 @@ def _scenario(w: World) -> None:
     refused = []
     for target in ("main", "feature/x", "sb", "sb/", "sb/../main", "refs/heads/sb/x",
                    "sb/-x", "SB/x"):  # fmt: skip
-        refused.append([target, _err(w.push("user_message", task=a, target_branch=target))])
+        refused.append(
+            [target, _err(w.push("user_message", task=a, target_branch=target))]
+        )
     assert all("sb/" in m for _, m in refused), refused
     assert w.remote_refs() == refs
     w.record("5 targets outside sb/* refused", refused=refused)
@@ -305,6 +320,7 @@ def _scenario(w: World) -> None:
 
     # 11. deliveries: a delivery's own task, and a target a live delivery
     # owns (mode 8)
+    w.stop_runs()
     e = w.admit("Deliver a thing", "please")
     msg_own = _err(w.push("user_message", task=e))
     msg_owned = _err(w.push("user_message", task=a, target_branch=f"sb/{e}"))
@@ -337,7 +353,7 @@ def _scenario(w: World) -> None:
         '  if [ "$a" = "push" ]; then\n'
         f"    echo push >> '{log}'\n"
         "    echo 'remote: Invalid username or password.' >&2\n"
-        "    echo \"fatal: Authentication failed for "
+        '    echo "fatal: Authentication failed for '
         "'https://github.com/octo/app.git/'\" >&2\n"
         "    exit 128\n"
         "  fi\n"
@@ -362,7 +378,11 @@ def _scenario(w: World) -> None:
     events = w.push_events()
     pushed = [ev for ev in events if ev["kind"] == "task.branch_pushed"]
     assert [ev["target"] for ev in pushed] == [
-        f"sb/{a}", f"sb/{a}", f"sb/{c}", "sb/t_pr83head0000", f"sb/{a}"
+        f"sb/{a}",
+        f"sb/{a}",
+        f"sb/{c}",
+        "sb/t_pr83head0000",
+        f"sb/{a}",
     ]
     assert all({"source_sha", "target", "commits"} <= set(ev) for ev in pushed)
     items = w.attention()
@@ -376,6 +396,12 @@ def _scenario(w: World) -> None:
         "15 audit events and notices",
         events=events,
         attention=items,
-        remote=w.remote_refs(),
+        # [branch, sha] by branch: ids and SHAs in values are aliased
+        remote=[
+            [ref.removeprefix("refs/heads/"), sha]
+            for ref, sha in sorted(
+                w.remote_refs().items(), key=lambda kv: (kv[1] != seed, kv[1])
+            )
+        ],
         tool_calls=[[c["tool"], c["is_error"]] for c in w.brain_calls],
     )

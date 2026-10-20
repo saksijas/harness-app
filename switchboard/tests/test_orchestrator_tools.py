@@ -62,6 +62,9 @@ TOOL_NAMES = [
     "deliver_github_issue",
     # Orchestrator repo tools, a deliberate change: Core syncs and reads.
     "sync_repo", "github_read",
+    # Orchestrator push_branch, a deliberate change: Core pushes a task's
+    # committed sb/ branch.
+    "push_branch",
 ]  # fmt: skip
 
 
