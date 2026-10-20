@@ -23,6 +23,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     cooldowns,
     hook_guard,
     mcp_pins,  # M4S Task 12
+    mockups,  # mockups Task 3
     persona_resolve,
     persona_store,  # P5a final
     plan_keep,
@@ -350,8 +351,17 @@ def build_prompt(task: Task, capability: str = "build") -> str:
             "Work in the current directory. You cannot change product source. "
             "Write your output as files under .switchboard/ in the current "
             "directory (create it if needed). Ask with AskUserQuestion when a "
-            "product decision is needed. When finished, summarize your result "
-            "and name the file."
+            "product decision is needed. "
+            # mockups Task 7: reaches the Planner in databases seeded before
+            "When a question is about UI, draw the options: write each one as "
+            "a self-contained SVG, PNG or HTML file (inline CSS, no scripts, no "
+            "external URLs, at most 2 MB) in .switchboard/mockups/ (a plain "
+            "file name, no sub-folders), and name its path, e.g. "
+            ".switchboard/mockups/option-a.svg, in that option's description "
+            "or preview, or in the question. Switchboard shows it to the "
+            "operator. "
+            # end mockups Task 7
+            "When finished, summarize your result and name the file."
         )
     else:
         parts.append(
@@ -2070,7 +2080,28 @@ class RunManager:
                         self._spawn_helper(self.close_session(run_id))
                         return denied
             # end Pair Task 14
-            q = self.core.raise_question(run_id, kind, body)
+            # mockups Task 3: Core's copy of the mockups the question names,
+            # read from the run's worktree in a thread; the run is checked
+            # again after the wait. A question that names none (or a run
+            # without a worktree) is raised as before, with no wait at all.
+            snaps: list[Any] = []
+            worktree = self.core.get_run(run_id).worktree
+            if (
+                kind in ("decision", ROUTINE_KIND)
+                and worktree
+                and mockups.names_any(kind, body)
+            ):
+                snaps = await asyncio.to_thread(
+                    mockups.take,
+                    worktree,
+                    kind,
+                    body,
+                    self.config.settings.mockups_dir,
+                )
+                if self._closed(run_id) or self.core.pending_question_for(run_id):
+                    raise RunClosed(run_id)
+            q = self.core.raise_question(run_id, kind, body, mockups=snaps)
+            # end mockups Task 3
             future: asyncio.Future[dict[str, Any]] = (
                 asyncio.get_running_loop().create_future()
             )

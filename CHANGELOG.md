@@ -15,6 +15,24 @@ All notable changes to Switchboard are recorded here. The format follows
   hostile text and a long word, a crew per browser project, three open decisions and Deliver
   history with fixed step times. E2E: `tests/e2e/test_look_cli_chat.py`,
   `web-ui/e2e/look-cli-chat.spec.ts`. Design: `docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md`.
+- **Design mockups on question and plan cards, and on Telegram.** A planner that asks
+  about UI (or plans it) draws the options as self-contained SVG, PNG or HTML files in
+  `.switchboard/mockups/` and names the path in an option, the question or `plan.md`
+  (plan-v1, revision-v1, the read-only rule of manual runs and the Planner seed say so).
+  Core copies each named file when the question is raised or the plan accepted: plain
+  files only (no `..`, sub-folder, absolute path, symlink, hard link or FIFO), the type
+  from the bytes, 8 files, 2 MB each and 8 MB in all; anything else is a one-line
+  problem. Migration 23 adds `mockups`; the copies live in `<state dir>/mockups/`.
+  The dashboard shows a thumbnail under each option, the question, the plan gate card
+  and the plan page (SVG and PNG as images, HTML in an empty-`sandbox` iframe; click or
+  Enter enlarges), served by `GET /api/mockups/{id}` under a sandboxing CSP, `nosniff`
+  and same-origin CORP. Telegram gets them first as photos (headless Chrome or Chromium
+  draws SVG and HTML in a sandboxed frame with script off and the network blocked;
+  sources and captions pass the secret scan), then the question with a "🖼 N mockups
+  above" or "on the dashboard" line. Config `mockups: {telegram, browser}`; doctor adds
+  a `mockup renderer` line (WARN without a browser). E2E:
+  `tests/e2e/test_mockups.py`, `tests/test_mockup_render_chrome.py`,
+  `web-ui/e2e/mockups.spec.ts` (`pnpm e2e:mockups`).
 - **Attachments in the dashboard chat.** Attach any file with the paperclip, paste an image
   (Cmd/Ctrl+V) or drop files on the composer: up to 10 a message, 20 MB each, refused in the
   browser and by the server. Core stores each file under `worktree_root/_attachments/`

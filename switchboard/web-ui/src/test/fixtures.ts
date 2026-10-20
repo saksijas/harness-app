@@ -121,6 +121,7 @@ export function question(overrides: Partial<Question> = {}): Question {
     answered_via: null,
     answered_at: null,
     created_at: AT,
+    mockups: [], // mockups Task 6
     ...overrides,
   };
 }

@@ -392,6 +392,11 @@ class World:
     # on (tests/e2e/test_attention_telegram.py).
     attention_burst_seconds = 0
     # end Pair Task 3
+    # mockups Task 1: the SVG/HTML rasteriser Telegram uses (an external
+    # boundary: a real browser). None: the daemon's own (ChromeRenderer when a
+    # browser is found); tests/e2e/test_mockups.py sets a fake.
+    mockup_renderer: Any = None
+    # end mockups Task 1
 
     def __init__(
         self,
@@ -628,6 +633,7 @@ class World:
             telegram_min_interval=0.0,
             check_runner=self.check_runner,
             monotonic=self.tick,
+            mockup_renderer=self.mockup_renderer,  # mockups Task 1
             # M5 Task 10
             **m5_kwargs,
             # end M5 Task 10

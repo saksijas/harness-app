@@ -48,6 +48,10 @@ Python) sit on top of those.
   answers through core, with no model in between. `/status`, `/inbox` and
   `/stop <run_id>` bypass the orchestrator; any other text goes to it. At most one
   message per second is sent, and long text is cut with a link to the web page.
+  A question or plan gate with design mockups sends them first as photos (one, or an
+  album of up to 8; SVG and HTML drawn by a headless Chrome or Chromium, see
+  `mockups:` in `config.example/switchboard.yaml`), then the text with a
+  "🖼 N mockups above" or "on the dashboard" line.
 - **Orchestrator** (`src/switchboard/orchestrator/`) is one long-lived Claude session
   with a closed tool list (`status`, `create_task`, `reorder_queue`, `start_run`,
   `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`, and since
@@ -85,7 +89,10 @@ Python) sit on top of those.
   takes a file of any type as the raw body, at most 20 MB, 413 over it;
   `GET /api/attachments/{id}` serves it, inline only for PNG, JPEG, GIF and WebP;
   `DELETE /api/attachments/{id}` drops an upload not yet sent; `POST /api/chat`
-  sends at most 10 `attachment_ids`), the dashboard under `/app/`, and the M1 phone pages
+  sends at most 10 `attachment_ids`), design mockups (`GET /api/mockups/{id}`: the copy
+  Core took of a file an agent named under `.switchboard/mockups/`, served under a
+  sandboxing CSP; `QuestionOut.mockups` and `PlanVersionOut.mockups` list them), the
+  dashboard under `/app/`, and the M1 phone pages
   (`/inbox`, `/q/<id>`, `/run/<id>`, `/task/<id>`, `/new`). Every request must carry
   `Tailscale-User-Login` matching your login, which `tailscale serve` adds (see
   [Access](#access)).

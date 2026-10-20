@@ -138,7 +138,7 @@ describe("the plan gate", () => {
         status: "waiting_operator",
         question_id: "q_gate",
         latest_plan_id: "so_1",
-        plans: [{ id: "so_1", step_id: "st_1", version: 2, author: "agent", sha256: "0".repeat(64), summary_plain: "Add a CSV export", created_at: "2026-10-01T12:00:00+00:00" }],
+        plans: [{ id: "so_1", step_id: "st_1", version: 2, author: "agent", sha256: "0".repeat(64), summary_plain: "Add a CSV export", created_at: "2026-10-01T12:00:00+00:00", mockups: [] }],
         questions: [
           {
             id: "q_gate", run_id: null, kind: "approval", status: "pending", answer: null, answered_by: null,
