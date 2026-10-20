@@ -18,6 +18,18 @@ All notable changes to Switchboard are recorded here. The format follows
   worker-event wake; never for Core's deny set (CLI and binary paths, credential dirs, worker
   isolation, hooks, plugins, the state and repo roots, the web login and binding), which a
   test keeps complete for every path-typed setting. Takes effect on the next restart.
+- **CLI-style Chat, delivery 3: Chat rows read like a CLI transcript (time gutter, `›`/`●`,
+  no avatars, left-aligned; prose at 15px within 120ch); notices are dim monospace lines;
+  decision rows in the thread are borderless with an attention tick; the prompt shows `❯`.**
+  A group's first row carries the time and the marker (`›` yours, `●` the orchestrator's);
+  grouped rows leave both empty, and screen readers still hear the sender on every row. Your
+  lines are plain text on a faint tint, a Telegram group says "via Telegram" on a dim line,
+  and attachments sit on the left. A notice is "ⓘ text · 2 min ago" in the body column (a
+  settings diff keeps every line). Decision rows have no box and a 2px attention tick while
+  open; their buttons are 32px with a mouse and 44px on touch. The dock keeps its frame. The
+  Look world gains a Telegram line, a grouped long reply and a notice (`seed_cli_rows`). E2E:
+  `web-ui/e2e/look-cli-chat.spec.ts`, `tests/e2e/test_look_cli_chat.py`. Plan:
+  `docs/superpowers/plans/2026-10-21-cli-chat-delivery-3.md`.
 - **CLI-style Chat, delivery 2: every page full width; Chat edge to edge with one top bar,
   a CLI status footer and a Crew drawer (`c`).** The page caps are gone (`main` 1400px,
   `--page-max`, `.run` 780px, `.inbox-page` 720px); only prose keeps a measure
