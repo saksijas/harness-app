@@ -740,6 +740,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Orchestrator repo tools: a fast-forward and a GitHub read; neither
         # writes configuration
         "sync_repo", "github_read",
+        # Orchestrator push_branch: a push of committed sb/ work; writes no
+        # configuration (it refuses agent and CI configuration)
+        "push_branch",
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

@@ -761,6 +761,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "sync_repo": {"repo": "app"},
         "github_read": {"ref": "app#1"},
         # end Orchestrator repo tools
+        # Orchestrator push_branch, a deliberate change: refused too.
+        "push_branch": {"task": task_id},
     }
 
 

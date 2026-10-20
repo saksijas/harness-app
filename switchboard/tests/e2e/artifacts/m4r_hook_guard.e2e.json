@@ -195,6 +195,7 @@
           "interrupt_run",
           "pr_watch_status",
           "propose_grant",
+          "push_branch",
           "reorder_queue",
           "reply_to_user",
           "rerun_stack_review",
