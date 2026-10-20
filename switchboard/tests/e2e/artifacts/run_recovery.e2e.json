@@ -1,5 +1,14 @@
 {
   "worlds": {
+    "backlog_lent_slot": [
+      {
+        "full": [],
+        "lent": [
+          "claude-b"
+        ],
+        "step": "gate a wait lends its slot to the backlog; a live slot does not"
+      }
+    ],
     "crash_10_min": [
       {
         "crashes": [
@@ -204,6 +213,15 @@
         ],
         "peak": 2,
         "step": "1 cap 2, two waits and a Codex run: one wait resumes at the reset, the other when the Codex run stops"
+      }
+    ],
+    "scout_lent_slot": [
+      {
+        "full": null,
+        "lent": [
+          "claude-b"
+        ],
+        "step": "gate a wait lends its slot to Scout; a live slot does not"
       }
     ],
     "stopped_wait": [

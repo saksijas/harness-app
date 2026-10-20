@@ -182,14 +182,7 @@ def _slot_free(manager: "RunManager") -> bool:
     """Fix round 2: a waiting run takes its session back only when a global
     slot is free. The active count includes every wait (this one too), and
     each lends its slot, so this is live runs < max_concurrent_runs."""
-    from switchboard.core import capacity
-
-    return capacity.has_global_slot(
-        manager.core,
-        manager.config.settings.max_concurrent_runs
-        + manager._lent_slots()
-        + lent(manager),
-    )
+    return manager.global_slot_free()  # gate (carry 10): the shared rule
 
 
 def _end(manager: "RunManager", run_id: str, how: str) -> None:
