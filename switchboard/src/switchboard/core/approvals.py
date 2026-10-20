@@ -25,7 +25,8 @@ answers anything.
 grant may cover: a Codex run, a request `policy.request_kinds` returns ()
 for (web tools, a changed Skill, AskUserQuestion, edits outside the
 worktree, commands outside the sandbox), a network or outside request,
-and every question that is not a permission question (operator gates).
+a subscription connector's write (Connectors Task 5), and every question
+that is not a permission question (operator gates).
 """
 
 import json
@@ -52,6 +53,7 @@ GROUP_PHRASES = {
     "command": "to run a command",
     "network": "to use the network",
     "outside": "to reach outside their workspaces",
+    "connector_write": "to write to a connected workspace",  # Connectors Task 5
 }
 # The grant an "Always allow" makes, by the narrowest kind that covers the
 # request (policy.request_kinds), and how the button names it.
@@ -62,7 +64,8 @@ OFFERS: dict[str, tuple[tuple[str, ...], str]] = {
     "bash": (("bash",), "commands"),
     "other_tool": (("other_tool",), "other tools"),
 }
-NO_OFFER_KINDS = frozenset({"network", "outside"})
+# Connectors Task 5: a connector write is asked every time (no grant).
+NO_OFFER_KINDS = frozenset({"network", "outside", "connector_write"})
 RECENT = timedelta(hours=24)
 MAX_RECENT = 50
 MAX_NOTE_TEXT = 300

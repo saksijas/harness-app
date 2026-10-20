@@ -13,6 +13,12 @@ Namespaces:
   for that repo's build runs. Hosts: the model hosts plus the repo's
   `egress.hosts`. A repo without a validation block has none: its manual
   build runs use `sb-ro` (plan Decisions).
+- (Connectors Task 7) `sb-mcp`: sessions with subscription connectors that
+  are not a delivery repo's build run (the orchestrator's own session, an
+  opted-in repo's planner). Only when `connectors:` lists a connector.
+  Hosts: the model hosts plus `connectors.hosts` of each runtime with a
+  connector listed. A repo with `connectors: true` adds the same hosts to
+  its `sb-b-<alias>`. `sb-ro` never changes.
 
 A hosts file is the line `# sha256 <hex>`, then one host per line, sorted,
 each ending in `\\n`. `<hex>` is the sha256 of every byte after the header
@@ -32,11 +38,12 @@ from typing import Any
 from switchboard.egress.hosts import is_valid_host
 
 # The one namespace-name rule, the proxy's (Task 7; `fullmatch`):
-# `sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})`. deploy/sb-netns-exec and egress-setup
-# check the same in bash (Task 10 pins theirs to NS_RE.pattern).
+# `sb-(ro|mcp|b-[a-z0-9][a-z0-9-]{0,23})`. deploy/sb-netns-exec and
+# egress-setup check the same in bash (Task 10 pins theirs to NS_RE.pattern).
 from switchboard.egress.proxy import NS_RE
 
 RO_NS = "sb-ro"
+MCP_NS = "sb-mcp"  # Connectors Task 7
 BUILDER_PREFIX = "sb-b-"
 HOSTS_SUFFIX = ".hosts"
 NAMESPACES_FILE = "namespaces"
@@ -70,15 +77,38 @@ def model_hosts(config: Any) -> tuple[str, ...]:
 
 
 def builder_hosts(config: Any, repo: Any) -> tuple[str, ...]:
-    """What a builder namespace's proxy allows: model hosts plus the repo's."""
-    return tuple(sorted({*model_hosts(config), *repo.egress.hosts}))
+    """What a builder namespace's proxy allows: model hosts plus the repo's
+    (Connectors Task 7: plus the connector hosts when the repo opted in)."""
+    extra = connector_hosts(config) if getattr(repo, "connectors", False) else ()
+    return tuple(sorted({*model_hosts(config), *repo.egress.hosts, *extra}))
+
+
+# Connectors Task 7
+def connector_hosts(config: Any) -> tuple[str, ...]:
+    """`connectors.hosts` of every runtime with a connector listed."""
+    return tuple(config.settings.connectors.hosts_of(("claude", "codex")))
+
+
+def mcp_hosts(config: Any) -> tuple[str, ...]:
+    """What `sb-mcp`'s proxy allows: the model hosts plus connector_hosts."""
+    return tuple(sorted({*model_hosts(config), *connector_hosts(config)}))
+
+
+def has_mcp_namespace(config: Any) -> bool:
+    return bool(config.settings.connectors.any())
+
+
+# end Connectors Task 7
 
 
 def namespaces_for(config: Any) -> dict[str, tuple[str, ...]]:
-    """{namespace: sorted hosts}, sorted by name: `sb-ro` and one builder
-    namespace per delivery repo. ValueError naming every delivery repo whose
-    alias cannot name a namespace (doctor reports it, Task 14)."""
+    """{namespace: sorted hosts}, sorted by name: `sb-ro`, `sb-mcp` when a
+    connector is listed, and one builder namespace per delivery repo.
+    ValueError naming every delivery repo whose alias cannot name a
+    namespace (doctor reports it, Task 14)."""
     out: dict[str, tuple[str, ...]] = {RO_NS: model_hosts(config)}
+    if has_mcp_namespace(config):  # Connectors Task 7
+        out[MCP_NS] = mcp_hosts(config)
     bad: list[str] = []
     for repo in config.repos:
         if not has_builder_namespace(repo):

@@ -1373,7 +1373,8 @@ allowlisting proxy is its only way out ("What isolation means here"):
 | namespace | who runs in it | reaches |
 | --- | --- | --- |
 | `sb-ro` | planner, reviewers, stack reviewer, the orchestrator brain, account probes and `account login`; a manual build run on a repo without a `validation:` block | the model hosts (`egress.model_hosts`, both runtimes) |
-| `sb-b-<alias>` | builders of the repo `<alias>` (one per repo with a `validation:` block) | the model hosts plus the repo's `egress.hosts` |
+| `sb-b-<alias>` | builders of the repo `<alias>` (one per repo with a `validation:` block) | the model hosts plus the repo's `egress.hosts` (plus `connectors.hosts` when the repo has `connectors: true`) |
+| `sb-mcp` | only when `connectors:` lists a subscription connector: the orchestrator's own chat session, and the planner (and a manual build run without `validation:`) of a repo with `connectors: true` | the model hosts plus `connectors.hosts` of each runtime with a connector listed |
 
 Only root widens an allowlist. The daemon writes what it wants; root checks and installs
 it:
@@ -1458,6 +1459,62 @@ sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard egres
   purpose. Prefer a read-only mirror of a registry over `registry.npmjs.org` or
   `github.com`; doctor's `upload-capable hosts` names each one a repo lists.
 
+### Connectors (subscription connectors)
+
+The connectors you linked to your Claude account (claude.ai, Settings, Connectors) or your
+ChatGPT account (apps: Linear, Notion, ...) can reach Switchboard's orchestrator and, per
+repo, its planner and builder runs. Nothing changes until you list one:
+
+```yaml
+# switchboard.yaml
+connectors:
+  claude: [Linear, Notion]       # the display names claude.ai shows
+  codex: [linear, notion]        # the ChatGPT app ids
+  read_tools: ["get_*", "list_*", "search*", "fetch*", "query*"]   # the default
+  approval_timeout_seconds: 300
+  # hosts: {claude: [mcp-proxy.anthropic.com], codex: [chatgpt.com]}  # the defaults
+# repos.yaml, per repo: its planner and builder runs get them too
+#   connectors: true
+```
+
+- **Reads run unasked, every write asks you.** A tool whose bare name matches
+  `read_tools` runs; any other tool of a listed connector waits for your **Allow** or
+  **Deny**, every time, in yolo repos too. There is no "Always allow" and no grant covers
+  it. An orchestrator write is a card in the chat and on Telegram (`c:<id>:allow|deny`)
+  that expires after `approval_timeout_seconds` (and at a restart); a worker's write is a
+  permission question of kind `connector_write` (stored like every permission question,
+  input included; only the orchestrator's approvals keep the input as a sha256 alone).
+  **Codex connectors are read-only for now** (until C5 is verified): each listed app has
+  every tool off but its read tools (Codex's own `app/read`: a tool matching `read_tools`
+  that Codex marks read-only), a write Codex asks about is declined without asking you,
+  and an app write that starts or completes anyway fails the run. A run note says so.
+  If `app/read` fails, the app's reads are off too.
+  On a connector run any other MCP tool (an unlisted connector's, a server Switchboard
+  did not pass) is denied, never asked.
+- **Who gets them:** the orchestrator's own session (started by your message), and the
+  planner and builder runs of a repo with `connectors: true`. Never a non-user wake of the
+  orchestrator, a reviewer, a stack reviewer, validation, a helper, Scout or a Pair run.
+- **How they load (live checklist C1).** The pinned Claude CLI drops claude.ai connectors
+  under `--strict-mcp-config`, so a connector session runs without it and Switchboard
+  checks what loaded right after the CLI connects: an unlisted claude.ai connector is
+  switched off for that session; any other MCP server (the account's `.claude.json`, an
+  operator plugin's, a project `.mcp.json`) closes the session before its first turn (a
+  worker run fails `mcp`; the orchestrator records `orchestrator.connectors_refused`).
+  Codex threads turn `features.apps` on from Switchboard's own flags only (a `config.toml`
+  that sets it still refuses the run, and so does a layer's own `apps` table), with every
+  app off but the listed ones and those read-only (above); an app call nobody allowed
+  fails the run at its first notification.
+- **A subscription login.** Connectors come with a claude.ai or ChatGPT login: an account
+  with `model_key_env` (an API key) has none, and doctor's `connectors` line WARNs.
+- **Server mode:** after listing connectors (or opting a repo in), `switchboard egress
+  render` and `sudo /usr/local/libexec/switchboard/egress-setup`; until then connector
+  sessions refuse to start with that fix line.
+- **Accepted risk.** The orchestrator reads unfenced connector text in the session that
+  can start and steer runs (writes still ask; only your own message starts or steers a
+  run), and an opted-in planner or builder could copy what it read into a commit or a PR
+  body (the exfiltration scan looks for secrets, not prose). Doctor WARNs per opted-in
+  repo.
+
 ### Adding a repo or changing its hosts
 
 Edit `egress.hosts` in the repo list (a new `validation:` block also gives a repo its own
@@ -1493,6 +1550,8 @@ database read-only.
 | `mcp pins` | both | every server an `allow_mcp` repo defines at its default branch is pinned and matches | `switchboard repo mcp-pin <alias>` |
 | `git config guard` | laptop | each repo's `.git/config` is what Switchboard recorded (a WARN while unrecorded) | review it, then `switchboard repo trust-git-config <alias>` |
 | `rule of two` | both | the Rule-of-Two evaluator, run over the options the real runtimes build (capturing fakes, no CLI started), finds no role holding untrusted input, sensitive access and an external leg at once | names the role and its legs |
+| `connectors` | both, when a connector is listed or a repo opted in | the lists per runtime, the read globs, where they load; a WARN when an account of a listed runtime signs in with an API key (no subscription connectors) or a repo opted in with nothing listed. On a server `sb-mcp` is judged by `egress namespaces` | drop `model_key_env`; list the connectors |
+| `connectors <alias>` | both | always a WARN per repo with `connectors: true`: the accepted risk (its planner and builder read your connected workspaces; a write needs your tap) | `connectors: false` on the repo |
 | `model key env <alias>` | both | (a WARN per account with `model_key_env`) | drop it and keep the key in the account dir |
 | `codex trust <repo>/<account>` | both | passes: Codex runs are untrusted by design (step 5b) | — |
 
@@ -2624,6 +2683,69 @@ repo, with `delivery.executor: langgraph` set and the daemon restarted first.
   --no-deps .`), then `switchboard doctor`. Expected: `langgraph` PASS. Record the exact
   commands that worked if they differ from step 6e.
 
+### Connectors live checklist (unverified until run here)
+
+**Task 0 findings (2026-10-20, on the pinned binaries, without an operator login).**
+- Claude CLI 2.1.285 (bundled with claude-agent-sdk 0.2.162): claude.ai connectors are
+  `claudeai-proxy` servers with scope `claudeai`, named `claude.ai <display name>`
+  normalised to `claude_ai_<name>` (every character but letters, digits, `_` and `-`
+  becomes `_`, runs of `_` fold); tool ids are `mcp__claude_ai_<name>__<tool>`.
+  `--strict-mcp-config` (and `--bare`) drops them ("MCP servers are restricted to
+  explicitly passed config"); `ENABLE_CLAUDEAI_MCP_SERVERS` and the
+  `disableClaudeAiConnectors` setting can only turn them off; an API key that takes
+  precedence over the claude.ai login turns them off too. So there is no flag that keeps
+  them under strict MCP: Switchboard uses mechanism B (strict MCP off for the connector
+  session, then `get_mcp_status` checked, unlisted connectors switched off with
+  `toggle_mcp_server`). Their traffic goes through `https://mcp-proxy.anthropic.com`.
+- codex-cli 0.159.3 (`codex app-server generate-json-schema`): `features.apps` turns
+  ChatGPT apps on; `apps._default.enabled` and `apps.<id>.enabled`,
+  `default_tools_approval_mode` (`auto` | `prompt` | `writes` | `approve`),
+  `approvals_reviewer` and per-tool `tools.<name>.approval_mode|enabled` exist. Codex asks
+  before an app tool call with an `mcpServer/elicitation/request` whose `_meta` carries
+  `codex_approval_kind: "mcp_tool_call"`, `connector_id`, `tool_name`, `tool_title` and
+  `tool_params`; an app call is an `mcpToolCall` item of the `codex_apps` server with
+  `appContext.connectorId`; `app/read` (experimental) lists an app's tools with
+  `isReadOnly`. Whether Codex really asks before every app call, and before the call
+  starts, cannot be checked without a ChatGPT login, so the plan's fail-closed branch
+  holds: Codex connectors are read-only until C5 is recorded (every tool off by default,
+  reads on by name, writes declined, an app write that shows up fails the run). Apps talk
+  to `chatgpt.com` (already a Codex model host).
+
+Run each item once with real output and record it here. A mismatch is an open item or a
+fix with the fake changed to match, never a fake adjusted on its own. C1 and C4 have an
+opt-in test (`tests/live/test_connectors_live.py`, `-m live`); the rest are by hand.
+
+- (C1) **Claude loads them only without strict MCP.** `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=<a
+  logged-in account dir> SWITCHBOARD_LIVE_CONNECTOR=Linear uv run pytest -m live
+  tests/live/test_connectors_live.py -k c1 -s`. Expected: none with strict MCP; without
+  it `claude_ai_Linear`, scope `claudeai`. Also record whether `toggle_mcp_server` (an
+  unlisted connector switched off) persists beyond the session, and where.
+- (C2) **The read globs.** List each listed connector's real tool names (one orchestrator
+  session, `/mcp`) and check `read_tools` calls exactly the reads a read; narrow it if a
+  write matches.
+- (C3) **The hosts.** In server mode, one connector read from the orchestrator and from an
+  opted-in planner; `journalctl -u switchboard-egress@sb-mcp.service` names the hosts.
+  Expected: `mcp-proxy.anthropic.com` (Claude) and `chatgpt.com` (Codex) only; otherwise
+  set `connectors.hosts`, render and run egress-setup.
+- (C4) **The Codex keys.** `uv run pytest -m live tests/live/test_connectors_live.py -k c4`
+  (needs `codex` on PATH, no login). Passed on codex-cli 0.159.3 at Task 0.
+- (C5) **Codex read-only, and whether it asks first.** An opted-in Codex builder: its
+  run note lists the reads on; `app/read` names the app's tools as the thread's
+  `apps.<id>.tools` keys and the items' `tool`; a listed read runs; a write is not offered
+  to the model or, if called, is declined (run note) and its item fails the run. Then
+  record whether Codex sends the `mcp_tool_call` elicitation before `item/started` for
+  every app call (in a yolo repo too, `approvalPolicy: on-request`): only that evidence
+  can turn Codex writes into operator-approved writes in a later change.
+- (C6) **Other servers refuse the session.** Add a stdio server to the orchestrator
+  account's `.claude.json` (or install a plugin with one), and separately commit a
+  `.mcp.json` with one to an opted-in repo. Expected: the next connector session (the
+  orchestrator's; the repo's planner) closes before its first turn with "MCP servers
+  other than Switchboard's and the allowlisted connectors loaded"; remove them again.
+  Record whether the CLI spawned the server's command before the check (strict MCP is off
+  until then).
+- (C7) **API-key accounts.** An account with `model_key_env`: doctor's `connectors` line
+  WARNs, and a session on it lists no claude.ai connector.
+
 ## Updating
 
 ```bash
@@ -3136,6 +3258,20 @@ by the daemon user, put the v1.0.0 code back (and the v1.0.0 `sudoers` and `sb-n
 step 4) and start. Everything recorded after the upgrade, grants and PR watches included,
 stays only in the moved-aside file.
 
+
+### Upgrading for connectors
+
+Migration 22 adds the `connector_approvals` table; nothing else changes until you list a
+connector. Before you do, on a server: install the updated root scripts, whose namespace
+rule now accepts `sb-mcp` (`install -m 0755 -o root -g root -t
+/usr/local/libexec/switchboard deploy/sb-netns-exec deploy/egress-setup`), restart, list
+the connectors (["Connectors"](#connectors-subscription-connectors)), then **re-run
+egress**: `switchboard egress render` as the daemon user and `sudo
+/usr/local/libexec/switchboard/egress-setup`, so `sb-mcp` exists and an opted-in repo's
+builder namespace holds the connector hosts. Until then connector sessions refuse to start
+with that fix line. `switchboard doctor` then shows the `connectors` line and one `WARN
+connectors <alias>` per opted-in repo. Run the [connectors live
+checklist](#connectors-live-checklist-unverified-until-run-here).
 
 ## Appendix: laptop mode
 

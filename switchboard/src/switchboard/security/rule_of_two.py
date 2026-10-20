@@ -263,6 +263,9 @@ UNFENCED_INPUTS = frozenset(
         "web",
         "diff",
         # end Pair Task 15
+        # Connectors Task 8: what a subscription connector returns (Linear
+        # issues, Notion pages) to a session that loads one
+        "connector_untrusted",
     }
 )
 # Fence labels whose text is the operator's own.
@@ -432,6 +435,16 @@ class RunFacts:
     # its writes are the shared worktree's (writes_worktree, shared_git).
     write_scope: str | None = None
     # end Pair Task 15
+    # Connectors Task 8: the subscription connectors the session loads, the
+    # operator's allowlist they must be on, and whether a write of one was
+    # asked of the operator when the probe called it (None: no connectors).
+    connectors: frozenset[str] = frozenset()
+    allowed_connectors: frozenset[str] = frozenset()
+    connector_gate: bool | None = None
+    # Correction p3: the connector hosts its namespace was rendered with
+    # (egress/render.connector_hosts), allowed only while it is gated.
+    connector_hosts: frozenset[str] = frozenset()
+    # end Connectors Task 8
 
 
 # --- Claude -----------------------------------------------------------------
@@ -629,6 +642,11 @@ def effective_claude(
     secrets: SecretSurface | None = None,
     yolo: bool = False,  # yolo mode: the RunSpec's
     accepted: frozenset[str] = frozenset(),  # local binding: operator's switch
+    # Connectors Task 8: RunSpec.connectors, the allowlist, the probe's gate
+    connectors: Collection[str] = (),
+    allowed_connectors: Collection[str] = (),
+    connector_gate: bool | None = None,
+    connector_hosts: Collection[str] = (),
 ) -> RunFacts:
     """RunFacts of a Claude session from the ClaudeAgentOptions a runtime
     built. `capability`: the RunSpec's (from the persona snapshot); None:
@@ -732,6 +750,12 @@ def effective_claude(
         widenings=tuple(widen),
         yolo=yolo,  # yolo mode
         accepted_widenings=accepted,  # local binding
+        # Connectors Task 8
+        connectors=frozenset(connectors),
+        allowed_connectors=frozenset(allowed_connectors),
+        connector_gate=connector_gate if connectors else None,
+        connector_hosts=frozenset(connector_hosts) if connectors else frozenset(),
+        # end Connectors Task 8
     )
 
 
@@ -777,6 +801,12 @@ def effective_codex(
     secrets: SecretSurface | None = None,
     exposed: Collection[str] = (),  # M4S final fix A: codex_readable's
     yolo: bool = False,  # Pair Task 20: the RunSpec's (a read-only role's)
+    # Connectors Task 8: RunSpec.connectors, the allowlist, the probe's gate
+    connectors: Collection[str] = (),
+    allowed_connectors: Collection[str] = (),
+    connector_gate: bool | None = None,
+    connector_hosts: Collection[str] = (),
+    connector_read_tools: Collection[str] = (),
 ) -> RunFacts:
     """RunFacts of a Codex run from the `thread/start` (or `thread/resume`)
     and `turn/start` params a CodexRuntime sent, the env it gave the
@@ -824,6 +854,12 @@ def effective_codex(
     ]
     widen += _git_widenings(env, capability)
     widen += _codex_context_widenings(thread_config, thread_params.get("cwd"))
+    # Connectors Task 8: `features.apps` on is the run's connectors (judged
+    # by external_of) only with the apps table Switchboard writes: every app
+    # off but the run's, and the write gate in place; anything else stays C.
+    widen = _codex_apps_widenings(
+        widen, thread_config, connectors, connector_gate, connector_read_tools
+    )
     if plan is not None and plan.mode == "netns":
         hosts = frozenset(plan.hosts)
         ns_ok = env.get(EGRESS_NS_ENV) == plan.ns
@@ -867,7 +903,76 @@ def effective_codex(
         or APPROVAL_NEVER
         in (thread_params.get("approvalPolicy"), turn_params.get("approvalPolicy")),
         # end Pair Task 20
+        # Connectors Task 8
+        connectors=frozenset(connectors),
+        allowed_connectors=frozenset(allowed_connectors),
+        connector_gate=connector_gate if connectors else None,
+        connector_hosts=frozenset(connector_hosts) if connectors else frozenset(),
+        # end Connectors Task 8
     )
+
+
+# Connectors Task 8
+def _codex_apps_widenings(
+    widen: list[str],
+    config: Mapping[str, Any],
+    connectors: Collection[str],
+    gate: bool | None,
+    read_tools: Collection[str] = (),
+) -> list[str]:
+    apps = config.get("apps")
+    if not connectors:
+        return [*widen, *(["codex:apps"] if apps is not None else [])]
+    out = [w for w in widen if not (w == "codex:features.apps" and gate)]
+    if not isinstance(apps, dict):
+        return [*out, "codex:apps"]
+    if not codex_writes_off(config, connectors, read_tools):
+        out.append("codex:apps.writes")
+    keep = {c.casefold() for c in connectors}
+    default = apps.get("_default")
+    if not (isinstance(default, dict) and default.get("enabled") is False):
+        out.append("codex:apps._default")
+    for name, entry in sorted(apps.items()):
+        on = not (isinstance(entry, dict) and entry.get("enabled") is False)
+        if name != "_default" and on and str(name).casefold() not in keep:
+            out.append(f"codex:apps.{name}")
+    return out
+
+
+# Correction p2: Codex connectors are read-only (tool_profiles.
+# codex_apps_config): each listed app has every tool off by default (and its
+# destructive tools off) and turns on, by name, read tools only.
+def codex_writes_off(
+    config: Any, connectors: Collection[str], read_tools: Collection[str]
+) -> bool:
+    from switchboard.runtimes.connectors import is_read
+
+    apps = config.get("apps") if isinstance(config, Mapping) else None
+    if not isinstance(apps, Mapping):
+        return False
+    listed = {c.casefold() for c in connectors}
+    for name, entry in apps.items():
+        if str(name).casefold() not in listed:
+            continue
+        if not isinstance(entry, Mapping):
+            return False
+        if entry.get("enabled") is False:
+            continue
+        if entry.get("default_tools_enabled") is not False:
+            return False
+        if entry.get("destructive_enabled") is not False:
+            return False
+        tools = entry.get("tools") or {}
+        if not isinstance(tools, Mapping):
+            return False
+        for tool, conf in tools.items():
+            on = not (isinstance(conf, Mapping) and conf.get("enabled") is False)
+            if on and not is_read(str(tool), tuple(read_tools)):
+                return False
+    return True
+
+
+# end Connectors Task 8
 
 
 # M4S final fix A (Important 2, 3)
@@ -940,8 +1045,21 @@ def external_of(
         out += [f"tool:{t}" for t in sorted(f.tools & WEB_TOOLS)]
     if not f.has_policy_hook:
         out.append("no_policy_hook")
-    if not f.mcp_strict:
+    # Connectors Task 8: strict MCP off is the connector session's (its
+    # loaded servers are checked right after connect) only with its write
+    # gate in place; every connector must be on the operator's allowlist.
+    if not f.mcp_strict and not (f.connectors and f.connector_gate):
         out.append("mcp:not_strict")
+    if f.connectors:
+        allowed = {c.casefold() for c in f.allowed_connectors}
+        out += [
+            f"mcp:connector:{c}"
+            for c in sorted(f.connectors)
+            if c.casefold() not in allowed
+        ]
+        if not f.connector_gate:
+            out.append("connector_write:ungated")
+    # end Connectors Task 8
     out += [f"mcp:{n}" for n in sorted(f.mcp_servers - f.pinned_mcp)]
     if f.runtime == "codex" and f.codex_web_search != "disabled":
         out.append(f"codex:web_search={f.codex_web_search}")
@@ -950,6 +1068,10 @@ def external_of(
     if not f.sandbox_ok:
         out.append("sandbox:off")
     allowed = set(model_hosts) | (set(repo_hosts) if f.capability == "build" else set())
+    # Correction p3: a gated connector session's namespace holds the
+    # connector hosts it was rendered with (sb-mcp); never without the gate.
+    if f.connectors and f.connector_gate:
+        allowed |= f.connector_hosts
     out += [f"host:{h}" for h in sorted((f.egress_hosts | f.sandbox_domains) - allowed)]
     if not f.namespace_ok:
         out.append("egress:no_namespace")
@@ -994,6 +1116,9 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
         out += ["writes_worktree", "shared_git"]
     # M4S final fix A: what it can read with no read sandbox (Codex).
     out += [f"secret_readable:{x}" for x in sorted(f.exposed_secrets)]
+    # Connectors Task 8: the operator's connected workspaces (private pages)
+    if f.connectors:
+        out.append("connector_read")
     # yolo mode: every command runs unasked, so a read-only role can write
     # its own checkout through Bash (the sandbox lets it; nothing asks).
     if f.yolo:
@@ -1012,7 +1137,26 @@ YOLO_LOST_GATES = frozenset({"operator_answers_asked_calls"})
 
 def _human_gate(f: RunFacts) -> tuple[str, ...]:
     gates = HUMAN_GATES.get(f.role, ())
-    return tuple(g for g in gates if g not in YOLO_LOST_GATES) if f.yolo else gates
+    out = tuple(g for g in gates if g not in YOLO_LOST_GATES) if f.yolo else gates
+    # Connectors Task 8: a connector write waits for the operator (yolo too);
+    # correction p2: a Codex run's connector writes are off instead.
+    if not (f.connectors and f.connector_gate):
+        return out
+    return (*out, CONNECTOR_WRITES_OFF if f.runtime == "codex" else CONNECTOR_GATE)
+
+
+# Connectors Task 8
+CONNECTOR_INPUT = "connector_untrusted"
+CONNECTOR_GATE = "connector_write_approval"
+CONNECTOR_WRITES_OFF = "connector_writes_off"  # correction p2 (Codex)
+
+
+def _inputs(f: RunFacts) -> tuple[str, ...]:
+    base = ROLE_INPUTS.get(f.role, ("unknown_role",))
+    return (*base, CONNECTOR_INPUT) if f.connectors else base
+
+
+# end Connectors Task 8
 
 
 # end yolo mode
@@ -1047,7 +1191,7 @@ def evaluate(
     # (or MCP, or writes) counts them as C again.
     chosen = SCOUT_CHOSEN if f.role == "scout" and not sensitive else frozenset()
     return Legs(
-        untrusted_input=ROLE_INPUTS.get(f.role, ("unknown_role",)),
+        untrusted_input=_inputs(f),  # Connectors Task 8
         sensitive_access=sensitive,
         external=(
             *(e for e in external_of(f, model_hosts, repo_hosts) if e not in chosen),
@@ -1092,11 +1236,21 @@ def evaluate_orchestrator(
     if brain is not None:
         out += external_of(brain, model_hosts, ())
     out += published_external("orchestrator", gated)  # M4S final fix A
+    # Connectors Task 8: the user's session reads its connectors (unfenced),
+    # and its connector writes wait for the operator.
+    inputs = ROLE_INPUTS["orchestrator"]
+    sensitive: tuple[str, ...] = ("reads_repo", "steers_runs")
+    gates = HUMAN_GATES["orchestrator"]
+    if brain is not None and brain.connectors:
+        inputs = (*inputs, CONNECTOR_INPUT)
+        sensitive = (*sensitive, "connector_read")
+        if brain.connector_gate:
+            gates = (*gates, CONNECTOR_GATE)
     return Legs(
-        untrusted_input=ROLE_INPUTS["orchestrator"],
-        sensitive_access=("reads_repo", "steers_runs"),
+        untrusted_input=inputs,
+        sensitive_access=sensitive,
         external=tuple(out),
-        human_gate=HUMAN_GATES["orchestrator"],
+        human_gate=gates,
     )
 
 

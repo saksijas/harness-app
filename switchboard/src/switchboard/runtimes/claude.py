@@ -43,6 +43,11 @@ from switchboard.core.runs import RunClosed
 from switchboard.runtimes import worker_tools  # M4 Task 13a
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.claude_signals import ConnectionSignals, cli_pid  # M4R T2
+from switchboard.runtimes.connector_session import (  # Connectors Task 5
+    ConnectorsRefused,
+    check_servers,
+)
+from switchboard.runtimes.connectors import CLAUDE_PREFIX  # Connectors Task 5
 
 # M4S Task 11
 from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
@@ -195,7 +200,9 @@ def _scratch(spec: RunSpec, session_id: str | None) -> tuple[Path, ...]:
 
 # M4S Task 6
 def _capability_hooks(
-    spec: RunSpec, allow_git: bool = True
+    spec: RunSpec,
+    allow_git: bool = True,
+    own_servers: frozenset[str] = frozenset(),  # Connectors Task 5
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -228,6 +235,11 @@ def _capability_hooks(
             pair=spec.pair,
             scratch=_scratch(spec, spec.session_id),
             # end Pair Task 7
+            # Connectors Task 5
+            connectors=spec.connectors,
+            connector_read_tools=spec.connector_read_tools,
+            own_servers=own_servers,
+            # end Connectors Task 5
         )
         # Pair Task 7: an allowed push still goes to `can_use_tool`, which
         # runs the scan before it allows (an `ask` here makes the CLI call it).
@@ -564,6 +576,20 @@ class ClaudeRuntime:
             )
         )
         # end M4S Task 5
+        # Connectors Task 5: the servers Switchboard passes; on a connector
+        # run none may pose as a claude.ai connector (its tools would read
+        # as the connector's).
+        own = frozenset(extra.get("mcp_servers") or {})
+        if spec.connectors:
+            posing = sorted(n for n in own if n.startswith(CLAUDE_PREFIX))
+            if posing:
+                raise ConnectorsRefused(
+                    f"a pinned MCP server is named like a claude.ai connector "
+                    f"({', '.join(repr(n[:60]) for n in posing)})",
+                    "rename it in the repo's .mcp.json and pin it again, or turn "
+                    "connectors off for the repo",
+                )
+        # end Connectors Task 5
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
@@ -590,10 +616,21 @@ class ClaudeRuntime:
             # CLI loads only `mcp_servers` (the worker server and, with
             # allow_mcp, the pinned repo servers) and ignores .mcp.json,
             # user (~/.claude.json) and plugin MCP servers.
-            strict_mcp_config=True,
+            # Connectors Task 5: but not on a connector run (the CLI drops
+            # claude.ai connectors under strict MCP): what loaded is checked
+            # right after connect instead (runtimes/connector_session).
+            strict_mcp_config=not spec.connectors,
             # end M4S Task 12
-            can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
-            hooks=_capability_hooks(spec, allow_git),
+            can_use_tool=partial(
+                self._can_use_tool, spec, allow_git=allow_git, own_servers=own
+            )
+            if spec.connectors  # Connectors Task 5 (as `hooks` below)
+            else partial(self._can_use_tool, spec, allow_git=allow_git),
+            # Connectors Task 5: the servers only on a connector run (every
+            # other call, and a patched hook, keeps the pre-connector shape)
+            hooks=_capability_hooks(spec, allow_git, own)
+            if spec.connectors
+            else _capability_hooks(spec, allow_git),
             **extra,
         )
         client = self.client_factory(options=options)
@@ -611,6 +648,32 @@ class ClaudeRuntime:
                     pid,
                 )
         # end M4R final fix S-B
+        # Connectors Task 5: Switchboard's servers and the run's connectors
+        # only; anything else ends the session before its first turn (the
+        # run fails `mcp`). Unlisted claude.ai connectors are switched off.
+        if spec.connectors:
+
+            async def end() -> None:
+                with contextlib.suppress(Exception):
+                    await client.disconnect()
+                if pgid is not None:
+                    await end_group(pgid, self.group_grace)
+
+            try:
+                await check_servers(client, own=own, connectors=spec.connectors)
+            except ConnectorsRefused:
+                await end()
+                raise
+            except asyncio.CancelledError:
+                await end()
+                raise
+            except Exception as exc:
+                await end()
+                raise ConnectorsRefused(
+                    f"the connector check failed ({type(exc).__name__})",
+                    "start the run again; if it repeats, turn connectors off",
+                ) from exc
+        # end Connectors Task 5
         pump = asyncio.create_task(self._pump(spec.run_id, client))
         self._sessions[spec.run_id] = _Session(client=client, pump=pump, pgid=pgid)
 
@@ -794,6 +857,7 @@ class ClaudeRuntime:
         context: ToolPermissionContext,
         *,
         allow_git: bool = True,
+        own_servers: frozenset[str] = frozenset(),  # Connectors Task 5
     ) -> PermissionResultAllow | PermissionResultDeny:
         # P5a final (ruling R15): a Scout run never asks the operator anything;
         # `decide` denies what its web-only profile lacks.
@@ -836,6 +900,11 @@ class ClaudeRuntime:
                 spec, self._live_session_ids.get(spec.run_id) or spec.session_id
             ),
             # end Pair Task 7
+            # Connectors Task 5
+            connectors=spec.connectors,
+            connector_read_tools=spec.connector_read_tools,
+            own_servers=own_servers,
+            # end Connectors Task 5
         )
         # Pair Task 7: the scan before every allowed push (spec §4.3).
         if decision.kind == "allow" and decision.reason == PAIR_PUSH:

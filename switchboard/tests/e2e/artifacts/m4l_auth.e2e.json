@@ -81,6 +81,8 @@
           "auto_allow_commands",
           "capability",
           "config_dir",
+          "connector_read_tools",
+          "connectors",
           "cwd",
           "disable_mcp",
           "effort",

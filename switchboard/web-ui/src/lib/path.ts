@@ -69,6 +69,9 @@ export function wantsTo(kind: string, tool: string): string {
       return "use the network";
     case "outside":
       return file ?? "reach outside its workspace";
+    // Connectors Task 5: a write through a subscription connector
+    case "connector_write":
+      return "write to a connected workspace";
     default:
       return "use a tool";
   }

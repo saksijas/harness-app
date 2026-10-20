@@ -47,6 +47,12 @@ repos: []
 #     # file; a change refuses the run until you pin again. An npx/uvx launcher
 #     # or a command inside a worktree or /tmp cannot be pinned.
 #     # allow_mcp: false  # true lets this repo's pinned MCP servers run
+#     # Subscription connectors (switchboard.yaml `connectors:`): with true,
+#     # this repo's planner and builder runs get the listed connectors of
+#     # their runtime (never its reviewers, helpers, Scout or Pair runs).
+#     # Accepted risk, WARNed by doctor: they can read your connected
+#     # workspaces and copy what they read into a commit; a write asks you.
+#     # connectors: false
 #     # --- Yolo mode ------------------------------------------------------------
 #     # Unset: the repo inherits switchboard.yaml's `yolo` (default true; Pair
 #     # Task 20). yolo: false turns it off for this repo.

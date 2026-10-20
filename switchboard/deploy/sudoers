@@ -41,7 +41,7 @@ switchboard ALL=(sbcodex) NOPASSWD: /usr/local/libexec/switchboard/codex-worker
 # on the host, overridable only in tests, so sudo must never keep them).
 switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/check-worker
 # M4S Task 10: on a server every agent CLI starts in its role's network
-# namespace (sb-ro or sb-b-<alias>) through the root launcher
+# namespace (sb-ro, sb-mcp or sb-b-<alias>) through the root launcher
 # (deploy/sb-netns-exec), which worker-cli and codex-worker-cli exec when
 # the daemon sets SB_EGRESS_NS. It runs as root: it checks the namespace
 # and the target (both arguments, both validated; no variable names a path),

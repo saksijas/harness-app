@@ -18,6 +18,7 @@ from switchboard.attention import Event, push_now  # Pair Task 3
 from switchboard.attention_store import Item, Presence  # Pair Task 3
 from switchboard.channels import (
     approval_cards,  # chat approvals
+    connector_cards,  # Connectors Task 3
     grants_telegram,  # yolo mode
 )
 from switchboard.channels.render import (
@@ -202,6 +203,9 @@ class TelegramChannel:
         self._inflight: dict[str, int] = {}
         self._pending: set[str] = set()
         # end Pair Task 3
+        # Connectors Task 3: the orchestrator's connector write approvals
+        # (app.build sets it; None: no `c:` button is valid).
+        self.connector_approvals: Any = None
 
     # --- outgoing ------------------------------------------------------
 
@@ -445,6 +449,25 @@ class TelegramChannel:
         self.post(truncate(text, f"{self.base_url}/"), item=item, message_id=mid)
 
     # end Pair Task 3
+
+    # Connectors Task 3
+    def post_connector_card(self, approval: Any, lines: list[str]) -> None:
+        """An orchestrator connector write waiting for Allow / Deny
+        (ConnectorApprovals.on_raised). Never raises into the caller."""
+        try:
+            timeout = getattr(self.connector_approvals, "timeout", 0) or 0
+            text, buttons = connector_cards.card_message(approval, lines, timeout)
+            mid, item = self._gated(
+                text,
+                lambda m: Event(
+                    "gate.connector", f"connector:{approval.id}", None, self._now()
+                ),
+            )
+            self.post(text, item=item, buttons=buttons, message_id=mid)
+        except Exception:
+            log.exception("could not post connector approval %s", approval.id)
+
+    # end Connectors Task 3
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
@@ -971,6 +994,10 @@ class TelegramChannel:
         if grants_telegram.is_grant_button(data):
             return await grants_telegram.handle_button(self.manager, data)
         # end yolo mode
+        # Connectors Task 3: a connector write's Allow / Deny (`c:`)
+        if connector_cards.is_connector_button(data):
+            return await connector_cards.handle_button(self.connector_approvals, data)
+        # end Connectors Task 3
         # chat approvals: a batch's buttons (`b:`)
         if approval_cards.is_batch_button(data):
             return await self._batch_note(data)

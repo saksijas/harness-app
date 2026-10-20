@@ -59,7 +59,8 @@ MAX_HOSTS_FILE = 64 << 10
 CHUNK = 64 << 10
 SD_LISTEN_FDS_START = 3
 # The namespace names deploy/sb-netns-exec accepts (spec §5.3).
-NS_RE = re.compile(r"sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})", re.ASCII)
+# Connectors Task 7: and `sb-mcp`, the connector sessions' (egress/render.py).
+NS_RE = re.compile(r"sb-(ro|mcp|b-[a-z0-9][a-z0-9-]{0,23})", re.ASCII)
 _CONNECT_RE = re.compile(r"CONNECT (\S+):(\d{1,5}) HTTP/1\.[01]", re.ASCII)
 _LOGGABLE_RE = re.compile(r"[a-z0-9.:\[\]-]{1,253}", re.ASCII)
 _OK = b"HTTP/1.1 200 Connection established\r\n\r\n"
@@ -195,7 +196,7 @@ class ProxyServer:
     ) -> None:
         if not NS_RE.fullmatch(ns):
             raise ValueError(
-                "egress proxy: the namespace must be sb-ro or sb-b-<alias>"
+                "egress proxy: the namespace must be sb-ro, sb-mcp or sb-b-<alias>"
             )
         for h in hosts:
             if not (is_valid_host(h) and normalise_host(h) == h):
@@ -516,7 +517,9 @@ def listen_socket(spec: str) -> socket.socket:
 
 
 def add_arguments(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--ns", required=True, help="sb-ro or sb-b-<alias> (log lines)")
+    p.add_argument(
+        "--ns", required=True, help="sb-ro, sb-mcp or sb-b-<alias> (log lines)"
+    )
     p.add_argument(
         "--hosts", required=True, type=Path, help="/etc/switchboard/egress/<ns>.hosts"
     )
@@ -535,7 +538,7 @@ def run(args: argparse.Namespace) -> int:
         return 64
 
     if not NS_RE.fullmatch(args.ns):
-        return refuse("--ns must be sb-ro or sb-b-<alias>")
+        return refuse("--ns must be sb-ro, sb-mcp or sb-b-<alias>")
     try:
         hosts = load_hosts(args.hosts)
     except (OSError, ValueError) as e:

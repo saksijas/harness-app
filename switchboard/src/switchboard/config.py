@@ -24,6 +24,7 @@ from pydantic import (
 
 from switchboard.core.personas import ROLES, SKILL_RE
 from switchboard.egress.hosts import DEFAULT_MODEL_HOSTS, validate_hosts  # M4S Task 4
+from switchboard.runtimes import connectors as connector_rules  # Connectors Task 2
 
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
 GOOGLE_CLIENT_SECRET_ENV = "SWITCHBOARD_GOOGLE_CLIENT_SECRET"
@@ -598,6 +599,103 @@ class EgressSettings(BaseModel):
 # end M4S Task 4
 
 
+# Connectors Task 2: subscription connectors (plan 2026-10-20 §2.1). Empty
+# lists (the default) change nothing anywhere.
+# orchestrator/agent.WAKE_TIMEOUT_SECONDS (600) minus room for the turn: an
+# approval wait must end inside the wake (tests/test_connectors.py pins it).
+APPROVAL_TIMEOUT_MIN = 30
+APPROVAL_TIMEOUT_MAX = 600 - 120
+
+
+class ConnectorHosts(BaseModel):
+    """`connectors.hosts`: what each engine's connectors reach (server mode:
+    the `sb-mcp` namespace and opted-in repos' builder namespaces)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claude: list[str] = Field(
+        default_factory=lambda: list(connector_rules.DEFAULT_HOSTS["claude"])
+    )
+    codex: list[str] = Field(
+        default_factory=lambda: list(connector_rules.DEFAULT_HOSTS["codex"])
+    )
+
+    @field_validator("claude", "codex")
+    @classmethod
+    def _exact_hosts(cls, v: list[str], info: Any) -> list[str]:
+        return validate_hosts(v, f"connectors.hosts.{info.field_name}")
+
+
+class ConnectorsSettings(BaseModel):
+    """`switchboard.yaml` `connectors:`. `claude` / `codex`: the subscription
+    connectors that may load (the names the CLI reports: claude.ai's display
+    names, Codex app ids); the orchestrator uses `claude` whenever it is not
+    empty, a repo's planner and builder runs only with `repos.yaml`
+    `connectors: true`. `read_tools`: fnmatch patterns of the bare tool name
+    that run unasked; every other tool is a write the operator allows or
+    denies. `approval_timeout_seconds`: how long the orchestrator waits for
+    that answer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claude: list[str] = Field(default_factory=list)
+    codex: list[str] = Field(default_factory=list)
+    read_tools: list[str] = Field(
+        default_factory=lambda: list(connector_rules.DEFAULT_READ_TOOLS)
+    )
+    approval_timeout_seconds: int = Field(
+        default=300, ge=APPROVAL_TIMEOUT_MIN, le=APPROVAL_TIMEOUT_MAX
+    )
+    hosts: ConnectorHosts = Field(default_factory=ConnectorHosts)
+
+    @field_validator("claude", "codex")
+    @classmethod
+    def _names(cls, v: list[str], info: Any) -> list[str]:
+        what = f"connectors.{info.field_name}"
+        if len(v) > connector_rules.MAX_NAMES:
+            raise ValueError(f"{what}: at most {connector_rules.MAX_NAMES} connectors")
+        out: list[str] = []
+        for name in v:
+            if problem := connector_rules.name_problem(name):
+                raise ValueError(f"{what}: {problem}")
+            out.append(name.strip())
+        if len({n.casefold() for n in out}) != len(out):
+            raise ValueError(f"{what}: duplicate connector name")
+        return out
+
+    @field_validator("read_tools")
+    @classmethod
+    def _read_tools(cls, v: list[str]) -> list[str]:
+        if len(v) > connector_rules.MAX_PATTERNS:
+            raise ValueError(
+                f"at most {connector_rules.MAX_PATTERNS} connectors.read_tools"
+            )
+        for pattern in v:
+            if problem := connector_rules.pattern_problem(pattern):
+                raise ValueError(problem)
+        return v
+
+    def names(self, runtime: str) -> list[str]:
+        return list(self.claude if runtime == "claude" else self.codex)
+
+    def on(self, runtime: str) -> bool:
+        return bool(self.names(runtime))
+
+    def any(self) -> bool:
+        return bool(self.claude or self.codex)
+
+    def hosts_of(self, runtimes: Collection[str]) -> tuple[str, ...]:
+        """The connector hosts of each of `runtimes` with a connector listed."""
+        out: set[str] = set()
+        for runtime in runtimes:
+            if self.on(runtime):
+                out |= set(getattr(self.hosts, runtime))
+        return tuple(sorted(out))
+
+
+# end Connectors Task 2
+
+
 # M4S Task 20: the pre-PR exfiltration scan (workflow/exfil_scan.py).
 MAX_IGNORE_PATTERNS = 100
 MAX_IGNORE_PATTERN = 200
@@ -727,6 +825,11 @@ class RepoConfig(BaseModel):
     # Plan docs PR: where "Open docs PR" commits a plan-mode task's plan
     # (None: docs/superpowers/specs when the base has it, else docs/plans).
     plan_docs_dir: str | None = None
+    # Connectors Task 2: this repo's planner and builder runs get the
+    # subscription connectors `switchboard.yaml` lists for their runtime
+    # (never a reviewer, helper, Scout or Pair run). Doctor WARNs per repo.
+    connectors: bool = False
+    # end Connectors Task 2
 
     @field_validator("plan_docs_dir")
     @classmethod
@@ -1133,6 +1236,9 @@ class Settings(BaseModel):
     # end M4b Task 1
     # M4S Task 4: egress mode, model hosts, the render staging dir.
     egress: EgressSettings = Field(default_factory=EgressSettings)
+    # Connectors Task 2
+    connectors: ConnectorsSettings = Field(default_factory=ConnectorsSettings)
+    # end Connectors Task 2
     # end M4S Task 4
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header

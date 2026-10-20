@@ -392,6 +392,8 @@ HELPER_BRIEF_TOO_LONG = (  # P2c Task 7 fix round 1
 HELPER_QUESTION_PENDING = "a question to the operator is already pending for this run"
 # Fix round 1 (ruling R3): manual runs of these roles are reviewers too.
 HELPER_REVIEW_ROLES = ("review", "review_stack")
+# Connectors Task 5: the persona roles and step kinds that may get connectors
+CONNECTOR_ROLES = ("plan", "build")
 HELPER_WAITING_ON = "helper:"  # + the request id: the run.status event's waiting_on
 HELPER_RESTATED = "helpers.restated."  # + the request id: the kv key, set once
 HELPER_EVENT = "run.runtime.helper_tool"  # runtimes/codex.HELPER_EVENT
@@ -472,6 +474,10 @@ class RunManager:
         self.pair: PairHandler | None = None
         self.linear_transport: Any = None
         # end Pair Task 6
+        # Connectors Task 3: the orchestrator's connector write approvals
+        # (core/connector_approvals.ConnectorApprovals, set by app.build).
+        self.connector_approvals: Any = None
+        # end Connectors Task 3
         # end M4 Task 8
         # M4R Task 5: the Core-measured heartbeat (core/heartbeat.py), fed by
         # the callbacks below; check_stalls runs its tick. app.build gives it
@@ -679,6 +685,9 @@ class RunManager:
             budget = scout.run_budget(self.core, self.config.settings, run.task_id)
         # end P5a final
         pair_role, pair_ctx = self._pair_of(run, task, repo)  # Pair Task 6
+        # Connectors Task 5: an opted-in repo's planner and builder only
+        connectors = self._connectors_for(run, repo, snap, helper, scout_run, pair_role)
+        # end Connectors Task 5
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
@@ -756,7 +765,48 @@ class RunManager:
             # end Pair Task 6
             # Pair Task 20: Pair runs ignore yolo (L13)
             yolo=repo_yolo(self.config, task.repo) and pair_role is None,
+            # Connectors Task 5
+            connectors=connectors,
+            connector_read_tools=tuple(self.config.settings.connectors.read_tools)
+            if connectors
+            else (),
+            # end Connectors Task 5
         )
+
+    # Connectors Task 5
+    def _connector_role(self, run: Run, snap: PersonaSnapshot) -> bool:
+        """A planner or builder run: its frozen persona's role is `plan` or
+        `build` and, for a step run, its step is a plan or build step (never
+        a review, stack review or Pair step, whatever the persona says)."""
+        if snap.role not in CONNECTOR_ROLES:
+            return False
+        if run.step_id is None:
+            return True
+        row = self.core.conn.execute(
+            "SELECT kind FROM workflow_steps WHERE id = ?", (run.step_id,)
+        ).fetchone()
+        return row is not None and row["kind"] in CONNECTOR_ROLES
+
+    def _connectors_for(
+        self,
+        run: Run,
+        repo: RepoConfig,
+        snap: PersonaSnapshot,
+        helper: bool,
+        scout_run: bool,
+        pair_role: str | None,
+    ) -> tuple[str, ...]:
+        """The subscription connectors a run may load: `connectors.<runtime>`
+        for a planner or builder run of a repo with `connectors: true`; ()
+        for every other run (reviewers, stack reviewers, helpers, Scout,
+        Pair, repos that did not opt in)."""
+        if not repo.connectors or helper or scout_run or pair_role is not None:
+            return ()
+        if not self._connector_role(run, snap):
+            return ()
+        return tuple(self.config.settings.connectors.names(run.runtime))
+
+    # end Connectors Task 5
 
     # Pair Task 6
     def _pair_of(

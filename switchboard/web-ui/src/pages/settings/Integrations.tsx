@@ -84,6 +84,45 @@ function McpTable({ rows }: { rows: IntegrationsData["mcp"] }) {
   );
 }
 
+// Connectors Task 8: the subscription connectors and where each loads.
+function scopeText(scope: string): string {
+  if (scope === "orchestrator") return "Orchestrator (your own chat session)";
+  return scope.startsWith("repo:") ? `Planner and builder of ${scope.slice(5)}` : scope;
+}
+
+function ConnectorsTable({ rows }: { rows: IntegrationsData["connectors"] | undefined }) {
+  if (!rows || rows.length === 0) {
+    return (
+      <p className="muted">
+        No subscription connectors are listed (connectors: in switchboard.yaml).
+      </p>
+    );
+  }
+  return (
+    <table className="integrations-table small" aria-label="Subscription connectors">
+      <thead>
+        <tr>
+          <th scope="col">Connector</th>
+          <th scope="col">Runtime</th>
+          <th scope="col">Loads in</th>
+          <th scope="col">Last used</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={`${r.runtime}/${r.name}/${r.scope}`}>
+            <td data-label="Connector">{r.name}</td>
+            <td data-label="Runtime">{r.runtime}</td>
+            <td data-label="Loads in">{scopeText(r.scope)}</td>
+            <td data-label="Last used">{ago(r.last_used_at)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+// end Connectors Task 8
+
 export function Integrations() {
   const q = useIntegrations();
   const data = q.data;
@@ -110,6 +149,15 @@ export function Integrations() {
         <h2 id="mcp-heading">MCP servers</h2>
         {data && <McpTable rows={data.mcp} />}
       </section>
+      {/* Connectors Task 8 */}
+      <section aria-labelledby="connectors-heading" className="connectors-status">
+        <h2 id="connectors-heading">Subscription connectors</h2>
+        <p className="muted small">
+          Reads run unasked; every write waits for your Allow.
+        </p>
+        {data && <ConnectorsTable rows={data.connectors} />}
+      </section>
+      {/* end Connectors Task 8 */}
       <section aria-labelledby="int-accounts-heading">
         <h2 id="int-accounts-heading">Accounts</h2>
         <p>

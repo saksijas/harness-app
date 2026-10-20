@@ -51,3 +51,38 @@ test("the tables say what the server said, as text", async () => {
   expect(screen.queryByRole("textbox", { name: /telegram|token/i })).toBeNull();
   expect(screen.getByRole("link", { name: /agent accounts/ })).toHaveAttribute("href", "/settings/accounts");
 });
+
+// Connectors Task 8: ways the Connectors block can fail, written first:
+// 1. a connector name rendered as HTML; 2. its scope (the orchestrator, a
+// repo) or last use missing; 3. a server without the field breaks the page.
+test("the Connectors block lists each connector and where it loads", async () => {
+  mockApi({
+    "GET /api/integrations": () =>
+      json({
+        ...DATA,
+        connectors: [
+          { runtime: "claude", name: `Linear${HOSTILE}`, scope: "orchestrator", last_used_at: null },
+          { runtime: "codex", name: "linear", scope: "repo:app", last_used_at: "2026-10-19T10:00:00+00:00" },
+        ],
+      }),
+    "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }),
+  });
+  renderPage(<Integrations />);
+  const table = await screen.findByRole("table", { name: "Subscription connectors" });
+  expect(table.querySelector("img")).toBeNull();
+  const [first, second] = within(table).getAllByRole("row").slice(1) as [HTMLElement, HTMLElement];
+  expect(first).toHaveTextContent(`Linear${HOSTILE}`);
+  expect(first).toHaveTextContent("Orchestrator");
+  expect(first).toHaveTextContent("never");
+  expect(second).toHaveTextContent("Planner and builder of app");
+  expect(second).toHaveTextContent("codex");
+});
+
+test("no connectors: a plain line, also from a server without the field", async () => {
+  mockApi({
+    "GET /api/integrations": () => json(DATA),
+    "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }),
+  });
+  renderPage(<Integrations />);
+  expect(await screen.findByText(/No subscription connectors are listed/)).toBeInTheDocument();
+});

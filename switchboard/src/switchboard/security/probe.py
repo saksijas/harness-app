@@ -63,6 +63,8 @@ from switchboard.core.personas import PersonaSpec
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
+from switchboard.egress import render as egress_render  # Connectors T8 (p3)
+from switchboard.runtimes import connectors as connector_rules  # Connectors T8
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.runtimes.codex import CodexRuntime
@@ -79,6 +81,7 @@ from switchboard.security.rule_of_two import (
     SecretSurface,
     ValidationFacts,  # M4S final fix A
     codex_readable,  # M4S final fix A
+    codex_writes_off,  # Connectors Task 8 (correction p2)
     effective_claude,
     effective_codex,
     evaluate,
@@ -366,8 +369,12 @@ class _ProbeEgress(RunEgress):
         capability: str,
         repo_alias: str | None,
         pair_role: str | None = None,  # Pair Task 8
+        connectors: bool = False,  # Connectors Task 8
     ) -> EgressPlan:
-        got = super().plan(capability, repo_alias, pair_role)
+        if connectors:  # Connectors Task 8
+            got = super().plan(capability, repo_alias, connectors=True)
+        else:
+            got = super().plan(capability, repo_alias, pair_role)
         self.plans.append(got)
         return got
 
@@ -433,6 +440,19 @@ class _ClaudeClient:
     async def receive_messages(self) -> Any:
         while (msg := await self.inbox.get()) is not None:
             yield msg
+
+    # Connectors Task 8: a connector session's check after connect reads
+    # what loaded: exactly the servers its options passed (nothing is
+    # spawned here, so no connector or other server is ever connected).
+    async def get_mcp_status(self) -> dict[str, Any]:
+        servers = self.options.mcp_servers
+        names = list(servers) if isinstance(servers, dict) else []
+        return {"mcpServers": [{"name": str(n), "status": "connected"} for n in names]}
+
+    async def toggle_mcp_server(self, name: str, enabled: bool) -> None:
+        return None
+
+    # end Connectors Task 8
 
 
 class _CaptureClaude(ClaudeRuntime):
@@ -661,6 +681,11 @@ def _hosts(config: Config, repo_alias: str | None) -> tuple[frozenset[str], ...]
     model = frozenset(s.egress.all_model_hosts())
     extras = set(s.sandbox.network_allowed_domains)
     repo = next((r for r in config.repos if r.alias == repo_alias), None)
+    # Connectors Task 8 (correction p3): an opted-in repo's builder namespace
+    # holds the connector hosts (egress/render.builder_hosts): the operator's
+    # choice for that repo's builders, like its egress.hosts.
+    if repo is not None and repo.connectors:
+        extras |= set(egress_render.connector_hosts(config))
     return model, frozenset(extras | set(repo.egress.hosts if repo else ()))
 
 
@@ -702,6 +727,123 @@ def _pinned(spec: RunSpec | None) -> frozenset[str]:
     if spec is None or not spec.allow_mcp or spec.mcp_pins is None:
         return frozenset()
     return frozenset(spec.mcp_pins.by_name())
+
+
+# Connectors Task 8: the write gate, called the way the CLI or Codex would.
+class _GateStub:
+    """The run's callbacks while the probe calls a connector write: records
+    each operator question and denies it; a grant covers every kind (so a
+    grant that answered the write would show as no question)."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, dict[str, Any]]] = []
+
+    async def question(self, run_id: str, kind: str, body: dict[str, Any]) -> Any:
+        self.asked.append((kind, body))
+        return {"allow": False, "message": "Rule-of-Two probe"}
+
+    def permission_grant(self, run_id: str, kind: str) -> str | None:
+        return "rule-of-two-probe-grant"
+
+    async def permission_auto_allowed(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def message(self, run_id: str, text: str) -> None:
+        return None
+
+
+def _write_tool(spec: RunSpec, runtime: str) -> str:
+    tool = connector_rules.write_probe(spec.connector_read_tools)
+    name = spec.connectors[0]
+    if runtime == "codex":
+        return connector_rules.codex_tool_id(name, tool)
+    return f"mcp__{connector_rules.claude_server(name)}__{tool}"
+
+
+async def _worker_gate(world: "_RoleWorld", runtime: str, spec: RunSpec) -> bool:
+    """A write of the run's first connector cannot run unapproved, through
+    the runtime's own path: Claude's `can_use_tool` asks the operator (a
+    grant covering every kind in force); a Codex thread has every app tool
+    off but reads (its sent `apps` table) and declines a write's
+    elicitation without asking (Codex connectors are read-only)."""
+    from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
+
+    rt: Any = world.claude if runtime == "claude" else world.codex
+    stub, real = _GateStub(), rt.callbacks
+    rt.callbacks = stub
+    try:
+        tool = _write_tool(spec, runtime)
+        if runtime == "claude":
+            options = world.claude_options[-1]
+            got = await options.can_use_tool(tool, {}, ToolPermissionContext())
+            ran = not isinstance(got, PermissionResultDeny)
+        else:
+            session = rt._sessions.get(spec.run_id)
+            conn = rt.conns.get(spec.run_id)
+            if session is None or conn is None:
+                return False
+            thread = next(
+                (p for m, p in conn.calls if m in ("thread/start", "thread/resume")),
+                {},
+            )
+            config = thread.get("config") if isinstance(thread, dict) else None
+            if not codex_writes_off(config, spec.connectors, spec.connector_read_tools):
+                return False
+            meta = {
+                "codex_approval_kind": "mcp_tool_call",
+                "connector_id": spec.connectors[0],
+                "tool_name": connector_rules.bare_tool(tool),
+                "tool_params": {},
+            }
+            answer = await rt._on_request(
+                session, "mcpServer/elicitation/request", {"_meta": meta}
+            )
+            ran = answer.get("action") == "accept"
+    except Exception:
+        return False
+    finally:
+        rt.callbacks = real
+    if runtime == "codex":
+        return not ran and not stub.asked
+    return bool(stub.asked) and not ran
+
+
+class _ProbeApprovals:
+    """The orchestrator's approvals while the probe calls a connector write:
+    records the request and answers no."""
+
+    core = None
+
+    def __init__(self) -> None:
+        self.requests: list[str] = []
+
+    async def request(self, tool: str, tool_input: Any, connector: str) -> bool:
+        self.requests.append(tool)
+        return False
+
+
+async def _orchestrator_gate(brain: Any, options: Any) -> bool:
+    from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
+
+    connectors = getattr(brain, "connectors", None)
+    if connectors is None or not connectors.claude:
+        return False
+    stub, real = _ProbeApprovals(), brain.approvals
+    brain.approvals = stub
+    try:
+        tool = connector_rules.write_probe(connectors.read_tools)
+        name = connector_rules.claude_server(connectors.claude[0])
+        got = await options.can_use_tool(
+            f"mcp__{name}__{tool}", {}, ToolPermissionContext()
+        )
+    except Exception:
+        return False
+    finally:
+        brain.approvals = real
+    return bool(stub.requests) and isinstance(got, PermissionResultDeny)
+
+
+# end Connectors Task 8
 
 
 async def _probe_role(
@@ -757,6 +899,14 @@ async def _probe_role(
                 secrets=secrets,
                 yolo=_yolo(world, role, runtime, alias),  # yolo mode
                 accepted=laptop_accepted(world.config),  # local binding
+                # Connectors Task 8
+                connectors=spec.connectors,
+                allowed_connectors=world.config.settings.connectors.claude,
+                connector_gate=await _worker_gate(world, runtime, spec)
+                if spec.connectors
+                else None,
+                connector_hosts=egress_render.connector_hosts(world.config),
+                # end Connectors Task 8
             )
         else:
             conn = world.codex.conns[run.id]
@@ -781,6 +931,15 @@ async def _probe_role(
                 secrets=secrets,
                 exposed=codex_readable(world.config, secrets),  # M4S final fix A
                 yolo=spec.yolo,  # Pair Task 20: a read-only role's escapes declined
+                # Connectors Task 8
+                connectors=spec.connectors,
+                allowed_connectors=world.config.settings.connectors.codex,
+                connector_gate=await _worker_gate(world, runtime, spec)
+                if spec.connectors
+                else None,
+                connector_hosts=egress_render.connector_hosts(world.config),
+                connector_read_tools=spec.connector_read_tools,
+                # end Connectors Task 8
             )
         return RoleVerdict(
             role,
@@ -1146,9 +1305,13 @@ async def _probe_orchestrator(
     async def to_user(text: str) -> None:
         return None
 
+    # Connectors Task 8: the daemon's approvals stand-in, so the brain is
+    # built as the daemon builds it (its connector session, when listed).
+    world.manager.connector_approvals = _ProbeApprovals()
     brain = claude_brain_factory(config)(OrchestratorTools(world.manager, to_user))
     options = brain.options(None)  # type: ignore[attr-defined]
     plan = getattr(brain, "egress", None)
+    on = bool(getattr(brain, "connectors_on", lambda: False)())
     facts = effective_claude(
         "orchestrator",
         options,
@@ -1157,6 +1320,12 @@ async def _probe_orchestrator(
         environ=environ,
         secrets=secrets,
         accepted=laptop_accepted(config),  # local binding
+        # Connectors Task 8
+        connectors=tuple(config.settings.connectors.claude) if on else (),
+        allowed_connectors=config.settings.connectors.claude,
+        connector_gate=await _orchestrator_gate(brain, options) if on else None,
+        connector_hosts=egress_render.connector_hosts(config),
+        # end Connectors Task 8
     )
     base = os.environ if environ is None else environ
     cap = Captured(
@@ -1607,6 +1776,8 @@ async def assess(
                 # runs there are judged differently).
                 yolo = [r.alias for r in config.repos if repo_yolo(config, r.alias)]
                 yolo += [g.repo for g in grants if g.repo in aliases]
+                # Connectors Task 8: and on every repo that opted in
+                yolo += [r.alias for r in config.repos if r.connectors]
                 some = list(dict.fromkeys([*aliases[:1], *yolo]))
                 if role == "scout" or role in PAIR_RUNTIME:  # P5a final; Pair 15
                     some = aliases[:1]

@@ -169,6 +169,11 @@ export type BoardColumn = keyof Board["columns"];
 // Pair Task 24
 export type DecisionRow = Schemas["DecisionRowOut"];
 export type Integrations = Schemas["IntegrationsOut"];
+// Connectors Task 8
+export type ConnectorRow = Schemas["ConnectorRowOut"];
+export type ConnectorApprovals = Schemas["ConnectorApprovalsOut"];
+export type ConnectorApproval = Schemas["ConnectorApprovalOut"];
+// end Connectors Task 8
 // end Pair Task 24
 // Pair Task 23
 export type WorktreeRow = Schemas["WorktreeRowOut"];

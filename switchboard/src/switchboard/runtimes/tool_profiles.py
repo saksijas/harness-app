@@ -93,6 +93,47 @@ CODEX_FEATURES_OFF = {
 CODEX_MEMORIES_OFF = {"generate_memories": False, "use_memories": False}
 # end M4S final fix A
 
+# Connectors Task 6: an opted-in planner/builder thread's `apps` table
+# (codex-cli 0.159.3 schema: AppsConfig, AppConfig, AppToolsConfig). Codex
+# connectors are READ-ONLY in this build: whether the pinned Codex asks
+# before every app tool call (live checklist C5) is not verified, so the
+# plan's fail-closed branch holds. Every app is off by default; each listed
+# app is on with every tool off (`default_tools_enabled: false`,
+# `destructive_enabled: false`) but the read tools it names by name (from
+# Codex's own `app/read`, each matching `connectors.read_tools` and marked
+# read-only by Codex). A call that still reaches the operator is asked
+# (`prompt`) and a write is declined; one that runs anyway fails the run.
+# Only Switchboard's thread flags turn `features.apps` on
+# (codex.features_problem refuses any layer that does), and only they hold an
+# `apps` table (codex.apps_problem refuses a layer's). Live checklist C4
+# confirms the keys on the pinned binary.
+CODEX_APPS_KEY = "apps"
+CODEX_APP_ON = {
+    "enabled": True,
+    "default_tools_enabled": False,
+    "destructive_enabled": False,
+    "default_tools_approval_mode": "prompt",
+    "approvals_reviewer": "user",
+}
+
+
+def codex_apps_config(
+    listed: tuple[str, ...], reads: dict[str, tuple[str, ...]] | None = None
+) -> dict[str, dict[str, object]]:
+    """The thread's `apps` table: `reads` maps a listed app to the read tools
+    it may call (none known: every tool of it stays off)."""
+    out: dict[str, dict[str, object]] = {"_default": {"enabled": False}}
+    for app in listed:
+        tools = (reads or {}).get(app, ())
+        out[app] = {
+            **CODEX_APP_ON,
+            "tools": {name: {"enabled": True} for name in tools},
+        }
+    return out
+
+
+# end Connectors Task 6
+
 
 def profile_for(capability: str) -> tuple[str, ...]:
     """The tool profile of a capability; anything but `build` is read-only

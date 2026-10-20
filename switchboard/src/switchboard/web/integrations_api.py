@@ -14,6 +14,10 @@ One read for the GitHub, Telegram and MCP rows. Linear's status stays
   (`.mcp.json`, `.codex/config.toml` at `default_rev`) united with the live
   pins; `last_used_at` is the newest `run.tool` event named `mcp__<name>__*`
   on a run of that repo's tasks with that runtime.
+- Connectors (Connectors Task 8): one row per listed subscription connector
+  and where it loads: the orchestrator's own session (Claude) and each repo
+  with `connectors: true`; `last_used_at` from the orchestrator's tool
+  events, or the repo's runs' `run.tool` events.
 
 Mounted inside `api_router`, so every route has its login and same-origin
 guards.
@@ -31,6 +35,7 @@ from switchboard.core import github_setup as gs
 from switchboard.core import mcp_pins
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.runs import RunManager
+from switchboard.runtimes import connectors as connector_rules  # Connectors T8
 from switchboard.steps import clean
 
 INTEGRATIONS_CACHE_S = 60  # read at call time (tests change it)
@@ -69,10 +74,22 @@ class McpRowOut(BaseModel):
     last_used_at: str | None
 
 
+# Connectors Task 8
+class ConnectorRowOut(BaseModel):
+    runtime: Literal["claude", "codex"]
+    name: str
+    scope: str  # "orchestrator" | "repo:<alias>"
+    last_used_at: str | None
+
+
+# end Connectors Task 8
+
+
 class IntegrationsOut(BaseModel):
     github: GithubIntegrationOut
     telegram: TelegramOut
     mcp: list[McpRowOut]
+    connectors: list[ConnectorRowOut] = []  # Connectors Task 8
     accounts_href: str = "/settings/accounts"
 
 
@@ -145,6 +162,73 @@ def _defined(repo: object, runtime: str) -> set[str]:
         return set()
 
 
+# Connectors Task 8
+def _like(prefix: str) -> str:
+    escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return escaped + "%"
+
+
+def _connector_prefix(runtime: str, name: str) -> str:
+    if runtime == "claude":
+        return f"mcp__{connector_rules.claude_server(name)}__"
+    return connector_rules.codex_tool_id(name, "")
+
+
+def _orchestrator_use(manager: RunManager, prefix: str) -> str | None:
+    row = manager.core.conn.execute(
+        "SELECT MAX(at) AS at FROM events WHERE subject_type = 'orchestrator'"
+        " AND kind = 'orchestrator.tool'"
+        " AND json_extract(data_json, '$.tool') LIKE ? ESCAPE '\\'",
+        (_like(prefix),),
+    ).fetchone()
+    return row["at"] if row is not None else None
+
+
+def _repo_use(manager: RunManager, repo: str, runtime: str, prefix: str) -> str | None:
+    row = manager.core.conn.execute(
+        "SELECT MAX(e.at) AS at FROM events e"
+        " JOIN runs r ON r.id = e.subject_id AND e.subject_type = 'run'"
+        " JOIN tasks t ON t.id = r.task_id"
+        " WHERE e.kind = 'run.tool' AND t.repo = ? AND r.runtime = ?"
+        " AND json_extract(e.data_json, '$.tool') LIKE ? ESCAPE '\\'",
+        (repo, runtime, _like(prefix)),
+    ).fetchone()
+    return row["at"] if row is not None else None
+
+
+def connector_rows(manager: RunManager) -> list[ConnectorRowOut]:
+    settings = manager.config.settings
+    c = settings.connectors
+    out: list[ConnectorRowOut] = []
+    for runtime in RUNTIMES:
+        for name in c.names(runtime):
+            prefix = _connector_prefix(runtime, name)
+            if runtime == "claude" and settings.orchestrator_on:
+                out.append(
+                    ConnectorRowOut(
+                        runtime=runtime,
+                        name=clean(name),
+                        scope="orchestrator",
+                        last_used_at=_orchestrator_use(manager, prefix),
+                    )
+                )
+            for repo in manager.config.repos:
+                if not repo.connectors:
+                    continue
+                out.append(
+                    ConnectorRowOut(
+                        runtime=runtime,
+                        name=clean(name),
+                        scope=f"repo:{repo.alias}",
+                        last_used_at=_repo_use(manager, repo.alias, runtime, prefix),
+                    )
+                )
+    return out
+
+
+# end Connectors Task 8
+
+
 def mcp_rows(manager: RunManager) -> list[McpRowOut]:
     """Blocking (git reads): run it off the event loop."""
     out: list[McpRowOut] = []
@@ -213,6 +297,7 @@ def integrations_router(
                 last_sent_at=sent["at"] if sent is not None else None,
             ),
             mcp=await asyncio.to_thread(mcp_rows, manager),
+            connectors=connector_rows(manager),  # Connectors Task 8
         )
 
     return router
