@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type APIRequestContext, chromium, expect, test, type Page } from "@playwright/test";
-import { checkPage } from "./look"; // Pair Task 16: the helper moved there
+import { checkPage, seedFile } from "./look"; // Pair Task 16: the helper moved there
 
 // Phase 2c browser checks: where the operator sees helper agents (the task
 // page's Helpers card, a helper's "Helper of" line, and an implement
@@ -25,14 +25,15 @@ if (!existsSync(chromium.executablePath())) {
 
 type Family = Record<"parent" | "review_child" | "draft" | "review" | "refused" | "proposal", string>;
 
-const SEEDED = `test-results/p2c-seed-${process.env.SWITCHBOARD_E2E_P2C_PORT}.json`;
+// gate: per run (look.ts seedFile), never a file left by an earlier run
+const seededFile = () => seedFile(`p2c-${process.env.SWITCHBOARD_E2E_P2C_PORT}`);
 async function seed(request: APIRequestContext): Promise<Record<string, Family>> {
-  if (existsSync(SEEDED)) return JSON.parse(readFileSync(SEEDED, "utf8"));
+  if (existsSync(seededFile())) return JSON.parse(readFileSync(seededFile(), "utf8"));
   const response = await request.post("/_test/helpers_world", { data: {} });
   expect(response.ok(), `helpers_world: ${response.status()}`).toBeTruthy();
   const seeded = await response.json();
-  mkdirSync("test-results", { recursive: true });
-  writeFileSync(SEEDED, JSON.stringify(seeded));
+  mkdirSync(test.info().project.outputDir, { recursive: true });
+  writeFileSync(seededFile(), JSON.stringify(seeded));
   return seeded;
 }
 

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, test, type Page } from "@playwright/test";
 import { details, openSteps } from "./taskPage"; // P2e Task 4
+import { seedFile } from "./look"; // gate: per-run seed cache
 
 // Phase 2e browser checks, against the M2b world (a seeded delivery).
 // Each Phase 2e task adds its tests here, fenced `// P2e Task <n>`.
@@ -19,12 +20,13 @@ async function control(request: APIRequestContext, path: string, data: unknown) 
 }
 
 /** The world seeds once; the desktop project reads the ids the phone project saw. */
-const SEEDED = `test-results/p2e-seed-${process.env.SWITCHBOARD_E2E_P2E_PORT}.json`;
+// gate: per run (look.ts seedFile), never a file left by an earlier run
+const seededFile = () => seedFile(`p2e-${process.env.SWITCHBOARD_E2E_P2E_PORT}`);
 async function seedDelivery(request: APIRequestContext): Promise<{ delivered: string; gate: string }> {
-  if (existsSync(SEEDED)) return JSON.parse(readFileSync(SEEDED, "utf8"));
+  if (existsSync(seededFile())) return JSON.parse(readFileSync(seededFile(), "utf8"));
   const seeded = await control(request, "/_test/deliveries", {});
-  mkdirSync("test-results", { recursive: true });
-  writeFileSync(SEEDED, JSON.stringify(seeded));
+  mkdirSync(test.info().project.outputDir, { recursive: true });
+  writeFileSync(seededFile(), JSON.stringify(seeded));
   return seeded;
 }
 
