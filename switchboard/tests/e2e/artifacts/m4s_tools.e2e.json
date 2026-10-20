@@ -193,7 +193,12 @@
                 "mcp__switchboard__pr_watch_status",
                 "mcp__switchboard__deliver_github_issue",
                 "mcp__switchboard__sync_repo",
-                "mcp__switchboard__github_read"
+                "mcp__switchboard__github_read",
+                "mcp__switchboard__pause_delivery",
+                "mcp__switchboard__resume_delivery",
+                "mcp__switchboard__amend_delivery",
+                "mcp__switchboard__read_task_notes",
+                "mcp__switchboard__progress"
               ],
               "mcp_servers": [
                 "switchboard"

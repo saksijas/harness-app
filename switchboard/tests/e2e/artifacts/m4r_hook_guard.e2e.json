@@ -183,6 +183,7 @@
           "Write switchboard.yaml": false
         },
         "orchestrator_tools": [
+          "amend_delivery",
           "answer_question",
           "close_task",
           "create_delivery",
@@ -193,11 +194,15 @@
           "escalate_question",
           "github_read",
           "interrupt_run",
+          "pause_delivery",
           "pr_watch_status",
+          "progress",
           "propose_grant",
+          "read_task_notes",
           "reorder_queue",
           "reply_to_user",
           "rerun_stack_review",
+          "resume_delivery",
           "send_to_run",
           "start_run",
           "status",
