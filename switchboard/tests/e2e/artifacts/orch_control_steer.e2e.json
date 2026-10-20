@@ -56,6 +56,24 @@
     "step": "4 interrupt mode: redirected"
   },
   {
+    "pause": {
+      "already_paused": true,
+      "interrupted_run_id": "r1",
+      "note": "nothing new starts until resume_delivery; questions stay answerable",
+      "paused": true,
+      "step_id": "st1",
+      "task_id": "t1",
+      "workflow_id": "wf1"
+    },
+    "resume": {
+      "resumed": true,
+      "task_id": "t1",
+      "told_run_id": null,
+      "workflow_id": "wf1"
+    },
+    "step": "4b a pause during a steer's hold stays"
+  },
+  {
     "interrupt": {
       "interrupted": true,
       "note": "delivery paused; send_to_run to steer, resume_delivery to continue",

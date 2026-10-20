@@ -531,10 +531,29 @@ def _steer(w: World) -> None:
     assert [e["via"] for e in lifted] == ["steer"]
     w.record("4 interrupt mode: redirected", result=got, held=held, lifted=lifted)
 
+    # a pause asked while a steer's hold is on keeps the delivery paused
+    _ok(
+        w.tool(
+            "user_message",
+            "send_to_run",
+            {"run_id": brun["id"], "text": "Then the docs.", "mode": "interrupt"},
+        )
+    )
+    adopted = _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    assert adopted["already_paused"] is True
+    end_turn(w, brun)
+    w.settle()
+    assert fake.sent[-1] == (brun["id"], "Then the docs.", "queue")
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None  # still paused
+    again = _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    assert again["told_run_id"] is None  # it already had the steer
+    assert w.call(w.core.get_run, brun["id"]).status == "running"
+    w.record("4b a pause during a steer's hold stays", pause=adopted, resume=again)
+
     # interrupt_run pauses the delivery (S1c)
     got = _ok(w.tool("user_message", "interrupt_run", {"run_id": brun["id"]}))
     assert got["paused"] is True and "resume_delivery" in got["note"]
-    assert fake.interrupted == [brun["id"], brun["id"]]
+    assert fake.interrupted == [brun["id"]] * 3
     end_turn(w, brun)
     w.settle()
     assert w.outputs_of(f["build_step"]["id"]) == 0

@@ -116,6 +116,10 @@ async def pause(
     if wf.status not in PAUSABLE:
         raise ControlRefused(f"delivery {task_id} is {wf.status}; nothing to pause")
     if (current := paused(core, wf.id)) is not None:
+        # a steer's own hold becomes this pause: delivering the steer no
+        # longer lifts it (only resume does)
+        if (pending := _pending_steer(core, wf.id)) and pending.get("release"):
+            core.set_kv(STEER_KV + wf.id, json.dumps({**pending, "release": False}))
         return {**current, "workflow_id": wf.id, "paused": True, "already_paused": True}
     if publishing(engine, wf.id):
         raise ControlRefused(f"delivery {task_id}: {_PUBLISHING}")
