@@ -13,10 +13,18 @@ The operator answers on Telegram (`pc:allow|deny:<ask id>` buttons on the
 interrupting notice) or on the dashboard (the Inbox card,
 `POST /api/ci-gate/{ask_id}/{choice}`), both through `answer`:
 - Allow pushes exactly the asked SHA (`push_branch.push_task_branch` with
-  `pin`), with every other check run again (the floor holds: a secret, a
-  force-push or the default branch still refuse);
+  `allow`), and only while that SHA is still the branch's tip: inside the
+  push lock, the answer is written only when the tip is the asked SHA;
+  otherwise nothing is pushed and the question closes as superseded. Every
+  other check runs again (the floor holds: a secret, a force-push or the
+  default branch still refuse);
 - Deny pushes nothing and posts one quiet Feed line.
 Answering twice, or answering an ask that no longer exists, writes nothing.
+
+One outcome per question: every write of an answer (Allow, Deny, a stale
+close) takes the per-question lock and checks, in the same transaction that
+writes it, that no answer exists yet. Lock order: a push's lock, then a
+question's (an answer never waits on a push lock while holding its own).
 
 A question goes stale, and closes itself (`superseded`, with a Feed line),
 when its task closes or the worker commits a new SHA on the task's branch:
@@ -186,20 +194,45 @@ def ask(
     return found
 
 
-def close_stale(core: Core, a: Ask, reason: str) -> None:
+def _answer_tx(core: Core, ask_id: str, choice: str, **data: Any) -> bool:
+    """Write `ask_id`'s one answer and close its gate item, inside the
+    caller's transaction; False (nothing written) when it has one already."""
+    row = core.conn.execute(
+        "SELECT 1 FROM events WHERE subject_type = ? AND subject_id = ?"
+        " AND kind = ? LIMIT 1",
+        (SUBJECT, ask_id, ANSWERED),
+    ).fetchone()
+    if row is not None:
+        return False
+    core._event(SUBJECT, ask_id, ANSWERED, choice=choice, **data)
+    attention_store.close_key_tx(core, _gate_key(ask_id), f"push_ci {choice}")
+    return True
+
+
+def _refusal(core: Core, ask_id: str) -> AnswerRefused:
+    """Why `ask_id` takes no answer now (closed, or answered already)."""
+    a = get(core, ask_id)
+    if a is None:
+        return AnswerRefused("That question no longer exists.")
+    if a.status == "superseded":
+        return AnswerRefused(f"That question is no longer open: {a.reason}.")
+    return AnswerRefused(f"That push was already {a.status}.")
+
+
+def close_stale(core: Core, a: Ask, reason: str) -> bool:
     """Close a pending question that no longer applies (`reason`: "task
     closed" or "superseded by <sha>"): the answer event, its gate item
-    closed, one quiet Feed line. Inside nothing; one transaction."""
+    closed, one quiet Feed line, in one transaction. Callers hold its lock.
+    False (nothing written) when it was answered or closed already."""
     text = (
         f"Push question for {a.task_id}'s commit {a.source_sha[:12]} to "
         f"{a.target} closed: {reason}. Nothing was pushed."
     )
     with core.tx():
-        core._event(
-            SUBJECT, a.id, ANSWERED, choice="superseded", reason=reason,
-            by=SWITCHBOARD, via="core",
-        )  # fmt: skip
-        attention_store.close_key_tx(core, _gate_key(a.id), f"push_ci {reason}")
+        if not _answer_tx(
+            core, a.id, "superseded", reason=reason, by=SWITCHBOARD, via="core"
+        ):
+            return False
         mid = core._record_message_tx("core_to_user", "web", text, kind="notice")
         attention_store.record_tx(
             core,
@@ -207,14 +240,48 @@ def close_stale(core: Core, a: Ask, reason: str) -> None:
             message_id=mid,
         )
     notices.post(core, mid)
+    return True
 
 
-def supersede_for(core: Core, task_id: str, target: str, sha: str) -> None:
+async def close_if_open(core: Core, ask_id: str, reason: str) -> bool:
+    """Close `ask_id` as `reason` under its lock, when it is still pending."""
+    async with _lock(core, ask_id):
+        a = get(core, ask_id)
+        if a is None or a.status != "pending":
+            return False
+        return close_stale(core, a, reason)
+
+
+async def supersede_for(core: Core, task_id: str, target: str, sha: str) -> None:
     """The task's branch is at `sha` now: close its pending questions for
-    `target` about any other SHA."""
+    `target` about any other SHA (each under its lock, like an answer)."""
     for a in pending(core):
         if a.task_id == task_id and a.target == target and a.source_sha != sha:
-            close_stale(core, a, f"superseded by {sha[:12]}")
+            await close_if_open(core, a.id, f"superseded by {sha[:12]}")
+
+
+@dataclass(frozen=True)
+class Allowing:
+    """An Allow on its way to the push: written only at push time, inside
+    the push lock, once the branch's tip is still `sha`."""
+
+    ask_id: str
+    sha: str
+    by: str
+    via: str
+
+
+async def record_allow(core: Core, allowing: Allowing) -> None:
+    """Write the Allow (the branch's tip is its SHA, the caller holds the
+    push lock). AnswerRefused when the question was answered or closed
+    meanwhile: nothing is pushed then."""
+    async with _lock(core, allowing.ask_id):
+        with core.tx():
+            ok = _answer_tx(
+                core, allowing.ask_id, "allow", by=allowing.by, via=allowing.via
+            )
+        if not ok:
+            raise _refusal(core, allowing.ask_id)
 
 
 def _branch_head(config: Any, task: Any) -> str | None:
@@ -255,7 +322,7 @@ async def sweep(core: Core, config: Any) -> None:
             if fresh is None or fresh.status != "pending":
                 continue
             if reason := await stale_reason(core, config, fresh):
-                close_stale(core, fresh, reason)
+                close_stale(core, fresh, reason)  # False: answered meanwhile
 
 
 def _lock(core: Core, ask_id: str) -> asyncio.Lock:
@@ -272,9 +339,10 @@ async def answer(
     via: str,
     runner: Any,
 ) -> dict[str, Any]:
-    """The operator's Allow or Deny. Allow pushes exactly the asked SHA and
-    returns push_branch's result (or `{"refused": reason}`); Deny returns
-    `{"denied": True}`. AnswerRefused for an unknown or answered ask."""
+    """The operator's Allow or Deny. Allow pushes exactly the asked SHA, only
+    while it is the branch's tip (else the question closes as superseded),
+    and returns push_branch's result (or `{"refused": reason}`); Deny returns
+    `{"denied": True}`. AnswerRefused for an unknown, answered or closed ask."""
     from switchboard.orchestrator import push_branch
     from switchboard.orchestrator.repo_tools import Refused
 
@@ -289,17 +357,17 @@ async def answer(
         if a.status != "pending":
             raise AnswerRefused(f"That push was already {a.status}.")
         if reason := await stale_reason(core, config, a):
-            close_stale(core, a, reason)
+            if not close_stale(core, a, reason):
+                raise _refusal(core, ask_id)
             raise AnswerRefused(f"That question is no longer open: {reason}.")
-        with core.tx():
-            core._event(SUBJECT, ask_id, ANSWERED, choice=choice, by=by, via=via)
-            attention_store.close_key_tx(core, _gate_key(ask_id), f"push_ci {choice}")
         if choice == "deny":
             text = (
                 f"Not pushed: you denied pushing {a.task_id}'s commit "
                 f"{a.source_sha[:12]} to {a.target} (agent or CI configuration)."
             )
             with core.tx():
+                if not _answer_tx(core, ask_id, "deny", by=by, via=via):
+                    raise _refusal(core, ask_id)
                 mid = core._record_message_tx(
                     "core_to_user", "web", text, kind="notice"
                 )
@@ -311,11 +379,14 @@ async def answer(
                 )  # fmt: skip
             notices.post(core, mid)
             return {"denied": True, "notice": text}
+    # Allow: the answer is written at push time, inside the push lock, once
+    # the branch's tip is still the asked SHA (push_branch._push). This lock
+    # is released first: a push holding its lock may need it (lock order).
     task = core.get_task(a.task_id)
     try:
         return await push_branch.push_task_branch(
             core, config, task, a.target, operator=True, runner=runner,
-            pin=a.source_sha,
+            allow=Allowing(ask_id, a.source_sha, by, via),
         )  # fmt: skip
     except Refused as exc:
         return {"refused": str(exc)}

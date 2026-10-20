@@ -83,6 +83,8 @@ class World(P2World):
             calls.append(list(argv[1:]))
             return await run_cmd(argv, env, timeout)
 
+        self.gh_spy = spy
+
         real = m4_harness.build
 
         def build(*args: object, **kwargs: object) -> object:
@@ -660,4 +662,235 @@ def _scenario(w: World) -> None:
             )
         ],
         tool_calls=[[c["tool"], c["is_error"]] for c in w.brain_calls],
+    )
+
+
+# --- Round 4: an Allow racing the worker or a supersede (deterministic hooks) --
+
+RACES = "orch_push_branch_races"
+
+
+def _answers(w: World, ask_id: str) -> list[str]:
+    """Every `push_ci.answered` choice written for `ask_id`, in order."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = ? AND"
+            " subject_id = ? AND kind = ? ORDER BY id",
+            (push_ci.SUBJECT, ask_id, push_ci.ANSWERED),
+        ).fetchall()
+    )
+    return [json.loads(r["data_json"])["choice"] for r in rows]
+
+
+def test_allow_races(tmp_path: Path, monkeypatch) -> None:
+    """Ways it can fail (an Allow pushes exactly the asked SHA, and only while
+    it is still the branch's tip):
+    1. The worker commits after Allow's stale check and before the push:
+       the older SHA is pushed anyway (it is an ancestor of the tip).
+    2. A push_branch call supersedes the question while Allow holds it: both
+       the close and the Allow land (two answers), a push lands while the
+       Feed says "Nothing was pushed".
+    3. The push-time refusal closes a question that is already closed
+       (a second answer, a duplicate Feed line).
+    4. The Feed disagrees with what happened (a pushed line with no push, or
+       a closed line missing).
+    5. A supersede does not wait for an answer in progress: it closes the
+       question under a Deny the operator gave while it was open.
+    6. Two Allows at once both write an answer (the second is not refused
+       in the transaction that writes it)."""
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        _races(w, monkeypatch)
+    finally:
+        w.stop()
+    w.write_artifact(RACES)
+
+
+def _races(w: World, monkeypatch) -> None:
+    import asyncio
+
+    a, wt = w.manual_task("Allow races")
+    branch = f"sb/{a}"
+    c1 = commit_files(wt, {".github/workflows/r.yml": "on: push\n"}, "r ci", w.clock)
+    _err(w.push("user_message", task=a))
+    [q1] = w.push_ci_pending()
+    assert q1.source_sha == c1
+
+    # 1. the worker commits between Allow's check and the push (modes 1, 4)
+    real_stale = push_ci.stale_reason
+    moved: dict[str, str] = {}
+
+    async def then_commit(core, config, ask):
+        why = await real_stale(core, config, ask)
+        if ask.id == q1.id and not moved:
+            moved["sha"] = commit_files(wt, {"r.txt": "more\n"}, "r more", w.clock)
+        return why
+
+    monkeypatch.setattr(push_ci, "stale_reason", then_commit)
+    r = w.api("POST", f"/api/ci-gate/{q1.id}/allow")
+    monkeypatch.setattr(push_ci, "stale_reason", real_stale)
+    c2 = moved["sha"]
+    assert r.status_code == 200 and r.json()["status"] == "refused", r.text
+    assert f"superseded by {c2[:12]}" in r.json()["detail"]
+    assert w.remote_sha(branch) is None  # nothing pushed
+    got = w.call(push_ci.get, w.core, q1.id)
+    assert (got.status, got.reason) == ("superseded", f"superseded by {c2[:12]}")
+    assert _answers(w, q1.id) == ["superseded"]
+    feed = w.feed_entries(a)
+    kinds = [k for k, _ in feed]
+    assert kinds.count("push_question_closed") == 1 and "branch_pushed" not in kinds
+    w.record(
+        "1 the worker commits between Allow's check and the push",
+        answer=r.json(),
+        answers=_answers(w, q1.id),
+        feed=feed,
+    )
+
+    # 2. a push_branch call supersedes the question during an Allow (modes 2-4)
+    _err(w.push("user_message", task=a))
+    [q2] = w.push_ci_pending()
+    assert q2.source_sha == c2
+    real_sup = push_ci.supersede_for
+    state: dict = {}
+
+    def spy_sup(*args, **kwargs):
+        state["entered"].set()
+        return real_sup(*args, **kwargs)
+
+    async def race(core, config, ask):
+        why = await real_stale(core, config, ask)  # the branch is still at c2
+        if ask.id == q2.id and "push" not in state:
+            state["entered"] = asyncio.Event()
+            state["c3"] = commit_files(wt, {"r.txt": "again\n"}, "r again", w.clock)
+            assert w.brain is not None
+            state["push"] = asyncio.ensure_future(
+                w.brain.call_in_wake("user_message", "push_branch", {"task": a})
+            )
+            await asyncio.wait_for(state["entered"].wait(), 60)
+            for _ in range(5):  # an unlocked supersede finishes here
+                await asyncio.sleep(0)
+        return why
+
+    monkeypatch.setattr(push_ci, "stale_reason", race)
+    monkeypatch.setattr(push_ci, "supersede_for", spy_sup)
+    r2 = w.api("POST", f"/api/ci-gate/{q2.id}/allow")
+
+    async def concurrent_push() -> dict:
+        return await state["push"]
+
+    concurrent = w.call(concurrent_push)
+    monkeypatch.setattr(push_ci, "stale_reason", real_stale)
+    monkeypatch.setattr(push_ci, "supersede_for", real_sup)
+    c3 = state["c3"]
+    assert w.remote_sha(branch) is None  # exactly one outcome: nothing pushed
+    got2 = w.call(push_ci.get, w.core, q2.id)
+    assert (got2.status, got2.reason) == ("superseded", f"superseded by {c3[:12]}")
+    assert _answers(w, q2.id) == ["superseded"]  # closed once, never answered
+    assert r2.status_code in (200, 409), r2.text
+    shown = r2.json().get("detail", "")
+    assert "superseded" in shown and r2.json().get("status") != "pushed"
+    assert concurrent.get("is_error") is True and "asked" in _text(concurrent)
+    [q3] = w.push_ci_pending()
+    assert q3.source_sha == c3
+    feed2 = w.feed_entries(a)
+    kinds2 = [k for k, _ in feed2]
+    assert kinds2.count("push_question_closed") == 2 and "branch_pushed" not in kinds2
+    closed_texts = [t for k, t in feed2 if k == "push_question_closed"]
+    assert any(c3[:12] in t and c2[:12] in t for t in closed_texts)
+    w.record(
+        "2 a supersede during an Allow: one outcome",
+        answer=r2.json(),
+        answers=_answers(w, q2.id),
+        concurrent=_text(concurrent),
+        feed=feed2,
+    )
+
+    # 2b. a supersede during a Deny waits for it: the Deny lands, the
+    # supersede skips the answered question (modes 3, 5)
+    q3 = next(x for x in w.push_ci_pending())
+    state.clear()
+
+    async def deny_race(core, config, ask):
+        why = await real_stale(core, config, ask)
+        if ask.id == q3.id and "push" not in state:
+            state["entered"] = asyncio.Event()
+            state["c4"] = commit_files(wt, {"r.txt": "fourth\n"}, "r 4", w.clock)
+            assert w.brain is not None
+            state["push"] = asyncio.ensure_future(
+                w.brain.call_in_wake("user_message", "push_branch", {"task": a})
+            )
+            await asyncio.wait_for(state["entered"].wait(), 60)
+            for _ in range(5):
+                await asyncio.sleep(0)
+        return why
+
+    monkeypatch.setattr(push_ci, "stale_reason", deny_race)
+    monkeypatch.setattr(push_ci, "supersede_for", spy_sup)
+    r_deny = w.api("POST", f"/api/ci-gate/{q3.id}/deny")
+    concurrent = w.call(concurrent_push)
+    monkeypatch.setattr(push_ci, "stale_reason", real_stale)
+    monkeypatch.setattr(push_ci, "supersede_for", real_sup)
+    c4 = state["c4"]
+    assert r_deny.status_code == 200, r_deny.text
+    assert r_deny.json()["status"] == "denied"
+    assert _answers(w, q3.id) == ["deny"]
+    assert concurrent.get("is_error") is True and "asked" in _text(concurrent)
+    [q4] = w.push_ci_pending()
+    assert q4.source_sha == c4
+    feed3 = w.feed_entries(a)
+    kinds3 = [k for k, _ in feed3]
+    assert kinds3.count("push_question_closed") == 2  # no close for the Deny
+    assert kinds3.count("branch_push_denied") == 1 and "branch_pushed" not in kinds3
+    w.record(
+        "2b a supersede during a Deny: the Deny lands, the supersede skips",
+        answer=r_deny.json(),
+        answers=_answers(w, q3.id),
+        feed=feed3,
+    )
+
+    # 3. two Allows at once on the tip: one answer, one push of exactly it,
+    # the second refused (modes 4, 6)
+    state.clear()
+
+    async def second_allow(core, config, ask):
+        why = await real_stale(core, config, ask)
+        if ask.id == q4.id and "second" not in state:
+            state["second"] = asyncio.ensure_future(
+                push_ci.answer(
+                    core,
+                    config,
+                    q4.id,
+                    "allow",
+                    by="operator",
+                    via="web",
+                    runner=w.gh_spy,
+                )
+            )
+            await asyncio.sleep(0)
+        return why
+
+    monkeypatch.setattr(push_ci, "stale_reason", second_allow)
+    r3 = w.api("POST", f"/api/ci-gate/{q4.id}/allow")
+
+    async def second_result() -> str:
+        try:
+            got = await state["second"]
+        except push_ci.AnswerRefused as exc:
+            return f"refused: {exc}"
+        return f"answered: {got}"
+
+    second = w.call(second_result)
+    monkeypatch.setattr(push_ci, "stale_reason", real_stale)
+    assert r3.status_code == 200 and r3.json()["status"] == "pushed", r3.text
+    assert w.remote_sha(branch) == c4
+    assert second == "refused: That push was already allowed.", second
+    assert _answers(w, q4.id) == ["allow"]
+    feed4 = w.feed_entries(a)
+    assert [k for k, _ in feed4].count("branch_pushed") == 1
+    w.record(
+        "3 two Allows at once: one answer, one push",
+        answer=r3.json(),
+        second=second,
+        answers=_answers(w, q4.id),
     )

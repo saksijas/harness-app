@@ -28,8 +28,10 @@ The checks, in order:
   the Feed notice after the push;
 - the operator's gate for agent and CI configuration (`gitops`' gated set,
   the paths Deliver asks about), on every wake: one Allow/Deny question per
-  (task, target, SHA) (`push_ci`); Allow pushes exactly that SHA, Deny pushes
-  nothing. While it waits, a call refuses without asking again.
+  (task, target, SHA) (`push_ci`); Allow pushes exactly that SHA, and only
+  while it is still the branch's tip when the push lock is held (else nothing
+  is pushed and the question closes as superseded); Deny pushes nothing.
+  While it waits, a call refuses without asking again.
 
 One attempt, never a retry loop: a failed push is reconciled with ls-remote
 (it may have landed); an auth failure says how to fix the login. Every push
@@ -174,38 +176,36 @@ def _count(repo: RepoConfig, head: str, nots: list[str]) -> int:
     return int(gitops._read(repo, "rev-list", "--count", head, "--not", *nots))
 
 
-def measure(
-    remote: GitHubAuth,
-    repo: RepoConfig,
-    task: Task,
-    target: str,
-    pin: str | None = None,
-) -> Measured:
-    """The source SHA, GitHub's target and default branch (fetched), and the
-    commits to push. `pin`: push exactly this commit (an Allow), which must
-    still be on the task's branch. Refused: not on its branch, not a
-    fast-forward, nothing to push, too many commits. Blocking."""
+def source_of(repo: RepoConfig, task: Task) -> str:
+    """The tip of the task's `sb/<task>` (its worktree must be on it): the
+    one SHA a push reads and pushes. Blocking."""
     gitops.refuse_shallow(repo)
-    slug = str(repo.github)
     own = f"{PREFIX}{task.id}"
-    wt = Path(task.worktree or "")
-    head_ref = gitops.head_branch(repo, wt)
+    head_ref = gitops.head_branch(repo, Path(task.worktree or ""))
     if head_ref != f"refs/heads/{own}":
         raise Refused(
             f"the worktree of task {task.id} is not on {own} "
             f"({'detached' if head_ref is None else head_ref[:120]}); its worker "
             f"checks out {own} first"
         )
-    source = gitops._sha(
+    return gitops._sha(
         gitops._read(repo, "rev-parse", "--verify", f"refs/heads/{own}^{{commit}}")
     )
-    if pin is not None and pin != source:
-        if not gitops.is_ancestor(repo, gitops._sha(pin), source):
-            raise Refused(
-                f"commit {pin[:12]} is no longer on {own} (rewritten since it was "
-                "allowed); nothing was pushed"
-            )
-        source = pin
+
+
+def measure(
+    remote: GitHubAuth,
+    repo: RepoConfig,
+    task: Task,
+    target: str,
+    source: str,
+) -> Measured:
+    """GitHub's target and default branch (fetched), and the commits from
+    `source` (`source_of`) to push. Refused: not a fast-forward, nothing to
+    push, too many commits. Blocking."""
+    slug = str(repo.github)
+    own = f"{PREFIX}{task.id}"
+    wt = Path(task.worktree or "")
     try:
         dirty: int | None = len(gitops.dirty_paths(repo, wt))
     except gitops.GitTimeout:
@@ -392,15 +392,17 @@ async def push_task_branch(
     operator: bool,
     runner: Runner,
     allow_ci: bool = False,
-    pin: str | None = None,
+    allow: push_ci.Allowing | None = None,
 ) -> dict[str, Any]:
     """Push `task`'s committed `sb/<task>` to `target_arg` (default: its own
     branch) when every check passes; the result. Raises Refused. The wake
     rule is the caller's; `operator`: this is the operator's own message
     (the thin floor: from any other wake only the task's own branch, and
     any finding refuses). Agent/CI configuration needs the operator's Allow
-    for exactly this push (`push_ci`); `allow_ci` asserts one exists. `pin`:
-    push exactly this SHA (the Allow's)."""
+    for exactly this push (`push_ci`); `allow_ci` asserts one exists.
+    `allow`: the operator's Allow, pushing exactly its SHA while that is the
+    branch's tip (push_ci.AnswerRefused when it was answered or closed
+    meanwhile)."""
     if problem := task_problem(core, task):
         raise Refused(problem)
     try:
@@ -438,7 +440,7 @@ async def push_task_branch(
                 )
                 return await _push(
                     core, config, auth, repo, task, target, runner, operator,
-                    allow_ci, pin,
+                    allow_ci, allow,
                 )  # fmt: skip
             except worktrees.GitConfigRefused as exc:
                 raise Refused(f"not pushed: {exc}"[:600]) from None
@@ -495,15 +497,27 @@ async def _push(
     runner: Runner,
     operator: bool,
     allow_ci: bool,
-    pin: str | None,
+    allow: push_ci.Allowing | None,
 ) -> dict[str, Any]:
     slug = str(repo.github)
     remote = await asyncio.to_thread(
         gitops.remote_auth, auth, config.settings.db_path.parent
     )
-    m = await asyncio.to_thread(measure, remote, repo, task, target, pin)
-    if pin is None:  # the branch is at m.source: older questions are stale
-        push_ci.supersede_for(core, task.id, target, m.source)
+    # The tip, read once inside the push lock: everything below pushes it.
+    source = await asyncio.to_thread(source_of, repo, task)
+    if allow is not None:
+        if source != allow.sha:  # the worker committed past the Allow
+            reason = f"superseded by {source[:12]}"
+            await push_ci.close_if_open(core, allow.ask_id, reason)
+            raise Refused(
+                f"not pushed: {PREFIX}{task.id} moved on to {source[:12]} after "
+                f"commit {allow.sha[:12]} was asked about, so that question "
+                f"closed ({reason}). A push of the new commit asks again"
+            )
+        await push_ci.record_allow(core, allow)
+    m = await asyncio.to_thread(measure, remote, repo, task, target, source)
+    if allow is None:  # the branch is at m.source: older questions are stale
+        await push_ci.supersede_for(core, task.id, target, m.source)
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):
         raise Refused(why)
