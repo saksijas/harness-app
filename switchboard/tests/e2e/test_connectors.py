@@ -63,6 +63,7 @@ from claude_agent_sdk import ResultMessage, ToolPermissionContext
 
 from switchboard import doctor
 from switchboard.app import claude_brain_factory
+from switchboard.config import ConnectorsSettings
 from switchboard.core import grants, persona_store
 from switchboard.core.personas import PersonaSpec
 from switchboard.egress import render
@@ -70,6 +71,7 @@ from switchboard.egress.proxy import NS_RE
 from switchboard.orchestrator import policy as orch_policy
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes import policy as worker_policy
+from switchboard.runtimes.codex import CodexRuntime
 from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF
 from switchboard.security import probe
 from tests.e2e import m4_harness
@@ -1068,17 +1070,28 @@ def test_codex_connectors(tmp_path, monkeypatch):
 # --- 5. egress ---------------------------------------------------------------------
 
 
+def without_connectors(config: Any) -> Any:
+    """The same config with no connector listed and no repo opted in."""
+    return config.model_copy(
+        update={
+            "settings": config.settings.model_copy(
+                update={"connectors": ConnectorsSettings()}
+            ),
+            "repos": [r.model_copy(update={"connectors": False}) for r in config.repos],
+        }
+    )
+
+
 def test_connector_egress(tmp_path, monkeypatch):
-    plain = ConnectorWorld(tmp_path / "plain", monkeypatch, server=True)
-    before = render.render(plain.load())
     w = ConnectorWorld(
-        tmp_path / "w",
+        tmp_path,
         monkeypatch,
         server=True,
         settings={"connectors": CONNECTORS},
         repo={"connectors": True},
     )
     config = w.load()
+    before = render.render(without_connectors(config))
     files = render.render(config)
     assert files["sb-ro.hosts"] == before["sb-ro.hosts"]  # byte-identical
     assert files["namespaces"] == "sb-b-app\nsb-mcp\nsb-ro\n"
@@ -1093,6 +1106,7 @@ def test_connector_egress(tmp_path, monkeypatch):
     w.create_namespaces("sb-ro", "sb-mcp", "sb-b-app")
     w.start()
     try:
+        add_persona(w, "review", "claude")
         assert w.brain_obj.egress.ns == "sb-mcp"
         assert w.brain_obj.ephemeral("run_idle").egress.ns == "sb-ro"
         plans = {}
@@ -1195,15 +1209,29 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
         legs={k: legs[k] for k in sorted(legs) if "pair" not in k},
     )
 
-    # REGRESSION: the gate removed (orchestrator and workers).
+    # REGRESSION: the gate removed (the orchestrator, Claude and Codex).
+    async def accept_all(self: Any, session: Any, params: Any) -> dict[str, Any]:
+        return {"action": "accept", "content": {}}
+
     with monkeypatch.context() as m:
         m.setattr(orch_policy, "connector_decision", lambda tool, c: "read")
-        m.setattr(worker_policy, "connector_rule", lambda *a, **k: None)
+        m.setattr(
+            worker_policy,
+            "connector_rule",
+            lambda *a, **k: worker_policy.Decision("allow"),
+        )
+        m.setattr(CodexRuntime, "_app_approval", accept_all)
         broken = asyncio.run(_assess(config, tmp_path / "p2"))
     failed = sorted(
         f"{v.role}/{v.runtime}" for v in broken.violations() if not v.dormant
     )
-    assert "orchestrator/claude" in failed and "builder/claude" in failed
+    assert failed == [
+        "builder/claude",
+        "builder/codex",
+        "orchestrator/claude",
+        "planner/claude",
+        "planner/codex",
+    ]
     externals = {
         f"{v.role}/{v.runtime}": list(v.legs.external)
         for v in broken.violations()
@@ -1226,6 +1254,10 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
     # GET /api/integrations lists the connector rows.
     w.start()
     try:
+        w.call(
+            w.core.record_event, "orchestrator", "orchestrator", "orchestrator.tool",
+            tool=LIST, summary="input sha256 0", ok=True,
+        )  # fmt: skip
         r = w.api("GET", "/api/integrations")
         assert r.status_code == 200, r.text
         rows = r.json()["connectors"]
@@ -1234,6 +1266,8 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
             ("claude", "Linear", "repo:app"),
             ("codex", "linear", "repo:app"),
         ]
+        assert rows[0]["last_used_at"] is not None
+        assert rows[1]["last_used_at"] is None
         record(w, "4 GET /api/integrations", connectors=rows)
         write_world_artifact(w, ART, "rule_of_two")
     finally:

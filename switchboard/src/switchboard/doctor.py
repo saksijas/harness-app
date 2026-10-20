@@ -1819,6 +1819,7 @@ def security_checks(
     checks.append(_rule_of_two(config, security, environ, views, stored))
     checks += _yolo_checks(config, stored)
     # end yolo mode
+    checks += connector_checks(config)  # Connectors Task 8
     # M4S final fix D: only for repos with workflows at the default branch.
     if (ci := _ci_secrets(config)) is not None:
         checks.append(ci)
@@ -3040,6 +3041,77 @@ def _dormant_text(report: Any, shown: Sequence[Any] = ()) -> str:
 
 
 # end Pair Task 15
+
+
+# Connectors Task 8
+LOGIN = {"claude": "claude.ai", "codex": "ChatGPT"}
+
+
+def connector_checks(config: Config) -> list[Check]:
+    """Nothing unless a connector is listed or a repo opted in. Then one
+    `connectors` line (the lists, the read globs, each listed runtime's
+    login: subscription connectors need a claude.ai or ChatGPT login, so an
+    account with an API key WARNs; on a server `sb-mcp` is judged by the
+    `egress namespaces` line) and one WARN per opted-in repo, the accepted
+    risk (as yolo's)."""
+    c = config.settings.connectors
+    opted = [r for r in config.repos if r.connectors]
+    if not c.any() and not opted:
+        return []
+    parts = [f"{rt}: {', '.join(c.names(rt)) or 'none'}" for rt in ("claude", "codex")]
+    problems: list[str] = []
+    for rt in ("claude", "codex"):
+        keyed = [
+            a.alias
+            for a in config.accounts
+            if a.provider == rt and a.model_key_env and c.on(rt)
+        ]
+        if keyed:
+            problems.append(
+                f"{', '.join(keyed)} sign in with an API key: {rt}'s subscription "
+                f"connectors need a {LOGIN[rt]} login (fix: drop model_key_env)"
+            )
+    if opted and not c.any():
+        problems.append(
+            "a repo opted in but switchboard.yaml lists no connector (fix: list "
+            "them under connectors.claude / connectors.codex)"
+        )
+    where = (
+        "egress: sb-mcp and opted-in builder namespaces (see egress namespaces)"
+        if config.settings.worker_user
+        else "laptop: the CLIs reach the connector hosts themselves"
+    )
+    orchestrator = (
+        "the orchestrator's own session loads connectors.claude"
+        if c.on("claude") and config.settings.orchestrator_on
+        else "the orchestrator loads none"
+    )
+    detail = (
+        f"{'; '.join(parts)}; reads run unasked ({', '.join(c.read_tools)}); "
+        f"every other connector tool waits for your Allow, yolo included; "
+        f"{orchestrator}; {where}"
+    )
+    if problems:
+        detail += "; " + "; ".join(problems)
+    out = [Check("connectors", True, detail, warn=bool(problems))]
+    for repo in opted:
+        names = ", ".join(
+            f"{rt}: {', '.join(c.names(rt))}" for rt in ("claude", "codex") if c.on(rt)
+        )
+        out.append(
+            Check(
+                f"connectors {repo.alias}", True,
+                f"accepted risk: planner/builder runs of {repo.alias} can read "
+                f"your connected workspaces ({names or 'none listed'}) and could "
+                "copy what they read into a commit or PR; a write needs your "
+                f"tap; fix: set connectors: false on {repo.alias} in repos.yaml",
+                warn=True,
+            )
+        )  # fmt: skip
+    return out
+
+
+# end Connectors Task 8
 
 
 # yolo mode

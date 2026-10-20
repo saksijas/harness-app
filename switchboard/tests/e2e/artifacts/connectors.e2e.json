@@ -111,6 +111,49 @@
         }
       }
     ],
+    "egress": [
+      {
+        "builder_gained": [
+          "mcp-proxy.anthropic.com"
+        ],
+        "launcher": {
+          "sb-mcp": 0,
+          "sb-x": 64
+        },
+        "namespaces": [
+          "sb-b-app",
+          "sb-mcp",
+          "sb-ro"
+        ],
+        "orchestrator": "sb-mcp",
+        "plans": {
+          "builder": "sb-b-app",
+          "planner": "sb-mcp",
+          "reviewer": "sb-ro"
+        },
+        "sb_mcp": [
+          "api.anthropic.com",
+          "api.openai.com",
+          "auth.openai.com",
+          "chatgpt.com",
+          "claude.ai",
+          "console.anthropic.com",
+          "mcp-proxy.anthropic.com"
+        ],
+        "sb_ro_unchanged": true,
+        "setup": [
+          "egress-setup: installed sb-b-app (7 hosts, sha256 5bfba7952fd8, changed)",
+          "egress-setup: installed sb-mcp (7 hosts, sha256 5bfba7952fd8, changed)",
+          "egress-setup: installed sb-ro (6 hosts, sha256 2e6db70f0ffb, changed)"
+        ],
+        "step": "1 sb-mcp rendered and installed; sb-ro unchanged; plans"
+      },
+      {
+        "caught": true,
+        "mutation": "egress.render.namespaces_for adds the hosts to sb-ro",
+        "step": "2 REGRESSION caught: sb-ro widened"
+      }
+    ],
     "orchestrator": [
       {
         "mcp_servers": [
@@ -282,6 +325,377 @@
         ],
         "mutation": "orchestrator.policy.connector_decision -> read",
         "step": "6 REGRESSION caught: connector_decision answers read"
+      }
+    ],
+    "rule_of_two": [
+      {
+        "legs": {
+          "builder/claude/app": {
+            "external": [],
+            "human_gate": [
+              "operator_answers_asked_calls",
+              "operator_allow_ci_config",
+              "review_then_human_merge",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "writes_worktree",
+              "shared_git",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "plan",
+              "criteria",
+              "correction_set",
+              "fixup_reason",
+              "paths",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "builder/codex/app": {
+            "external": [],
+            "human_gate": [
+              "operator_answers_asked_calls",
+              "operator_allow_ci_config",
+              "review_then_human_merge",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "writes_worktree",
+              "shared_git",
+              "secret_readable:account:claude-a",
+              "secret_readable:account:claude-b",
+              "secret_readable:account:codex-a",
+              "secret_readable:gh_config_dir",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "plan",
+              "criteria",
+              "correction_set",
+              "fixup_reason",
+              "paths",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "orchestrator/claude/None": {
+            "external": [],
+            "human_gate": [
+              "user_message_wake",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "steers_runs",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "run_idle",
+              "question",
+              "task_start_failed",
+              "routine_question",
+              "events",
+              "status_snapshot",
+              "repo",
+              "commit_subjects_untrusted",
+              "github_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "planner/claude/app": {
+            "external": [],
+            "human_gate": [
+              "plan_gate",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "previous_plan",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "planner/codex/app": {
+            "external": [],
+            "human_gate": [
+              "plan_gate",
+              "connector_write_approval"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "secret_readable:account:claude-a",
+              "secret_readable:account:claude-b",
+              "secret_readable:account:codex-a",
+              "secret_readable:gh_config_dir",
+              "connector_read"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "previous_plan",
+              "problems",
+              "task_body",
+              "routine_answer",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted",
+              "helper_result_untrusted",
+              "connector_untrusted"
+            ]
+          },
+          "reviewer/claude/app": {
+            "external": [],
+            "human_gate": [
+              "operator_answers_sandbox_escapes"
+            ],
+            "sensitive_access": [
+              "reads_repo"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "plan",
+              "criteria",
+              "receipts",
+              "checklist",
+              "prior_packets",
+              "builder_dispositions",
+              "delta_files",
+              "problems",
+              "task_body",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted"
+            ]
+          },
+          "reviewer/codex/app": {
+            "external": [],
+            "human_gate": [
+              "operator_answers_sandbox_escapes"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "secret_readable:account:claude-a",
+              "secret_readable:account:claude-b",
+              "secret_readable:account:codex-a",
+              "secret_readable:gh_config_dir"
+            ],
+            "untrusted_input": [
+              "brief",
+              "brief_pr_review_untrusted",
+              "brief_linear_issue_untrusted",
+              "brief_untrusted",
+              "plan",
+              "criteria",
+              "receipts",
+              "checklist",
+              "prior_packets",
+              "builder_dispositions",
+              "delta_files",
+              "problems",
+              "task_body",
+              "repo",
+              "repo_instructions_untrusted",
+              "brief_helper_untrusted",
+              "brief_github_issue_untrusted",
+              "pr_review_untrusted",
+              "helper_brief_untrusted"
+            ]
+          },
+          "scout/claude/app": {
+            "external": [],
+            "human_gate": [
+              "operator_starts_findings"
+            ],
+            "sensitive_access": [],
+            "untrusted_input": [
+              "web_pages"
+            ]
+          },
+          "stack_reviewer/claude/app": {
+            "external": [],
+            "human_gate": [
+              "export_pasted_by_hand"
+            ],
+            "sensitive_access": [
+              "reads_repo"
+            ],
+            "untrusted_input": [
+              "stack_prs_untrusted",
+              "pr_description_untrusted",
+              "commits_untrusted",
+              "files_untrusted",
+              "per_pr_findings",
+              "checklist",
+              "problems",
+              "repo",
+              "repo_instructions_untrusted"
+            ]
+          },
+          "stack_reviewer/codex/app": {
+            "external": [],
+            "human_gate": [
+              "export_pasted_by_hand"
+            ],
+            "sensitive_access": [
+              "reads_repo",
+              "secret_readable:account:claude-a",
+              "secret_readable:account:claude-b",
+              "secret_readable:account:codex-a",
+              "secret_readable:gh_config_dir"
+            ],
+            "untrusted_input": [
+              "stack_prs_untrusted",
+              "pr_description_untrusted",
+              "commits_untrusted",
+              "files_untrusted",
+              "per_pr_findings",
+              "checklist",
+              "problems",
+              "repo",
+              "repo_instructions_untrusted"
+            ]
+          },
+          "validation/check/app": {
+            "external": [],
+            "human_gate": [],
+            "sensitive_access": [
+              "reads_repo"
+            ],
+            "untrusted_input": [
+              "repo"
+            ]
+          }
+        },
+        "step": "1 the evaluator passes with the write gate"
+      },
+      {
+        "external": {
+          "builder/claude": [
+            "mcp:not_strict",
+            "connector_write:ungated"
+          ],
+          "builder/codex": [
+            "connector_write:ungated",
+            "codex:features.apps"
+          ],
+          "orchestrator/claude": [
+            "mcp:not_strict",
+            "connector_write:ungated"
+          ],
+          "planner/claude": [
+            "mcp:not_strict",
+            "connector_write:ungated"
+          ],
+          "planner/codex": [
+            "connector_write:ungated",
+            "codex:features.apps"
+          ]
+        },
+        "failed": [
+          "builder/claude",
+          "builder/codex",
+          "orchestrator/claude",
+          "planner/claude",
+          "planner/codex"
+        ],
+        "step": "2 REGRESSION caught: the gate removed -> FAIL"
+      },
+      {
+        "lines": [
+          [
+            "connectors",
+            true,
+            false,
+            "claude: Linear; codex: linear; reads run unasked (get_*, list_*, search*, fetch*, query*); every other connector tool waits for your Allow, yolo included; the orchestrator's own session loads connectors.claude; laptop: the CLIs reach the connector hosts themselves"
+          ],
+          [
+            "connectors app",
+            true,
+            true,
+            "accepted risk: planner/builder runs of app can read your connected workspaces (claude: Linear, codex: linear) and could copy what they read into a commit or PR; a write needs your tap; fix: set connectors: false on app in repos.yaml"
+          ]
+        ],
+        "step": "3 doctor"
+      },
+      {
+        "connectors": [
+          {
+            "last_used_at": "2026-10-05T09:00:00+00:00",
+            "name": "Linear",
+            "runtime": "claude",
+            "scope": "orchestrator"
+          },
+          {
+            "last_used_at": null,
+            "name": "Linear",
+            "runtime": "claude",
+            "scope": "repo:app"
+          },
+          {
+            "last_used_at": null,
+            "name": "linear",
+            "runtime": "codex",
+            "scope": "repo:app"
+          }
+        ],
+        "step": "4 GET /api/integrations"
       }
     ],
     "workers": [
