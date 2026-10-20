@@ -688,9 +688,10 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "answered); the new plan goes to the user's plan gate, which only the "
         "user approves. At most 20 notes and 3 re-plans per delivery; a "
         "re-plan is refused while planning (steer the Planner with "
-        "send_to_run instead), while it checks or publishes a candidate, and "
-        "while another question waits for the user. Only while you handle a "
-        "user message.",
+        "send_to_run instead), while it publishes, and while another question "
+        "waits for the user; asked while it checks a candidate, the delivery "
+        "is held and the re-plan runs as soon as the check ends. Only while "
+        "you handle a user message.",
         _schema(
             {
                 "task_id": {"type": "string", "maxLength": ID_MAX},

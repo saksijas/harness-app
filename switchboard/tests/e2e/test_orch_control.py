@@ -1223,3 +1223,219 @@ def _amend(w: World) -> None:
         fourth=msg4,
         replans=len(w.events("workflow.replanned")),
     )
+
+
+# --- correction cycle 1 ------------------------------------------------------------
+# Ways it can fail, written down before the code (review vd_7d63173b82ab):
+# 21. A resume asked before the interrupted turn ended clears the hold: the
+#     turn's end is then read as the step's output (a retry, or half-done
+#     work advances), and a steer still waiting is deleted, unsent.
+# 22. A crash after the pause committed, before or after its interrupt
+#     reached the runtime, restarts the worker at boot (RunManager.recover
+#     resumes running runs) while the delivery still reads as paused.
+# 23. A restart while an interrupt-mode steer waits loses its text.
+# 24. A re-plan asked while validation runs is refused, or races the
+#     check and lets a stale candidate go on to review.
+
+
+def _no_restart_turn(w: World, run_id: str) -> None:
+    prompts = [p["prompt"] for p in w.prompts_for(run_id)]
+    assert not any(w.manager.RESTART_PROMPT in p for p in prompts), prompts
+
+
+def _finish_delivery(w: World, brun: dict) -> None:
+    commit_build(w.agents, brun)
+    w.agents.finish(brun)
+    rstep = w.wait(lambda: w.step("review", "running"), "the review run", 90)
+    rrun = w.wait(lambda: w.run_of(rstep), "the review run row")
+    w.agents.review(rrun)
+    w.agents.finish(rrun)
+    w.wait_status("delivered")
+
+
+def _resume_early(w: World) -> None:
+    f = admit_to_build(w, w.agents, "Queue 409")
+    brun, task, bstep = f["build_run"], f["task"], f["build_step"]
+    fake = w.fake(brun["runtime"])
+
+    # an interrupt-mode steer, then a resume before the interrupted turn ends:
+    # the steer's text is kept and sent at the turn's end (failure mode 21)
+    _ok(
+        w.tool(
+            "user_message",
+            "send_to_run",
+            {"run_id": brun["id"], "text": "Use 409.", "mode": "interrupt"},
+        )
+    )
+    early = _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    assert early["waiting_for_turn_end"] is True and early["told_run_id"] is None
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None
+    end_turn(w, brun)
+    w.settle()
+    assert fake.sent[-1] == (brun["id"], "Use 409.", "queue")
+    assert w.kv(control.PAUSE_KV + w._wf()) is None
+    assert w.outputs_of(bstep["id"]) == 0
+    w.record(
+        "1 steer, early resume: the steer's text went at the turn's end", resume=early
+    )
+
+    # pause, then a resume before the interrupted turn ends
+    _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    early = _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    assert early["waiting_for_turn_end"] is True
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None  # still held
+    end_turn(w, brun)  # the interrupted turn ends now
+    w.settle()
+    assert fake.sent[-1] == (brun["id"], control.RESUME_TEXT, "queue")
+    assert w.kv(control.PAUSE_KV + w._wf()) is None
+    assert w.call(w.core.get_run, brun["id"]).status == "running"
+    assert w.outputs_of(bstep["id"]) == 0
+    assert w.step("build")["output_retries"] == 0
+    _finish_delivery(w, brun)
+    build = next(s for s in w.steps() if s["id"] == bstep["id"])
+    assert build["output_retries"] == 0
+    w.record(
+        "2 pause, early resume: Core's text at the turn's end; delivered",
+        resume=early,
+        resumed=[_event(e) for e in w.events("workflow.resumed")],
+        snapshot=w.snapshot(),
+    )
+
+
+def test_resume_early(tmp_path: Path, monkeypatch) -> None:
+    _run(World(tmp_path, monkeypatch), "resume_early", _resume_early)
+
+
+def test_resume_early_langgraph(tmp_path: Path, monkeypatch) -> None:
+    w = World(tmp_path, monkeypatch, executor="langgraph")
+    _run(w, "resume_early_langgraph", _resume_early)
+    assert w.executor == "langgraph"
+
+
+def _pause_restart(w: World) -> None:
+    f = admit_to_build(w, w.agents, "Queue 409")
+    brun, task, bstep = f["build_run"], f["task"], f["build_step"]
+
+    # the daemon dies after the pause committed, before its interrupt reached
+    # the runtime (failure mode 22): the interrupt never happens here
+    async def lost(run_id: str) -> None:
+        return None
+
+    real = w.manager.interrupt
+    w.manager.interrupt = lost
+    _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    w.manager.interrupt = real
+    assert w.call(w.core.get_run, brun["id"]).status == "running"
+    assert w.fake(brun["runtime"]).interrupted == []
+    w.restart()
+    w.settle()
+    assert w.call(w.core.get_run, brun["id"]).status == "idle"  # held, no turn
+    _no_restart_turn(w, brun["id"])
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None
+    assert w.waiting_on() == "paused by the orchestrator"
+    assert w.tick(minutes=30) == [] and w.outputs_of(bstep["id"]) == 0
+    got = _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    assert got["told_run_id"] == brun["id"]
+    prompts = [p["prompt"] for p in w.prompts_for(brun["id"])]
+    assert control.RESUME_TEXT in prompts[-1]
+    w.record("1 crash before the interrupt: held at restart, resumed", resume=got)
+
+    # a crash after the interrupt request, before its turn ended
+    _ok(w.tool("user_message", "pause_delivery", {"task_id": task}))
+    assert w.fake(brun["runtime"]).interrupted == [brun["id"]]
+    w.restart()
+    w.settle()
+    assert w.call(w.core.get_run, brun["id"]).status == "idle"
+    _no_restart_turn(w, brun["id"])
+    got = _ok(w.tool("user_message", "resume_delivery", {"task_id": task}))
+    assert got["told_run_id"] == brun["id"]
+    assert control.RESUME_TEXT in w.prompts_for(brun["id"])[-1]["prompt"]
+    w.record("2 crash after the interrupt: held at restart, resumed", resume=got)
+
+    # an interrupt-mode steer waiting when the daemon dies (failure mode 23)
+    _ok(
+        w.tool(
+            "user_message",
+            "send_to_run",
+            {"run_id": brun["id"], "text": "Keep the 409.", "mode": "interrupt"},
+        )
+    )
+    w.restart()
+    w.settle()
+    _no_restart_turn(w, brun["id"])
+    assert "Keep the 409." in w.prompts_for(brun["id"])[-1]["prompt"]
+    assert w.kv(control.PAUSE_KV + w._wf()) is None  # its hold lifted
+    assert w.call(w.core.get_run, brun["id"]).status == "running"
+    assert w.outputs_of(bstep["id"]) == 0
+    _finish_delivery(w, brun)
+    build = next(s for s in w.steps() if s["id"] == bstep["id"])
+    assert build["output_retries"] == 0
+    w.record(
+        "3 crash while a steer waited: its text went after restart; delivered",
+        held=[_event(e) for e in w.events("workflow.held_on_restart")],
+        snapshot=w.snapshot(),
+    )
+
+
+def test_pause_restart(tmp_path: Path, monkeypatch) -> None:
+    _run(World(tmp_path, monkeypatch), "pause_restart", _pause_restart)
+
+
+def _blocked_validation(flag: Path) -> list[dict]:
+    import sys
+
+    wait = (
+        "import os, time\n"
+        f"while not os.path.exists({str(flag)!r}):\n"
+        "    time.sleep(0.05)\n"
+    )
+    return [{"name": "unit", "run": [sys.executable, "-c", wait]}]
+
+
+def test_replan_during_validation(tmp_path: Path, monkeypatch) -> None:
+    flag = tmp_path / "release-validation"
+    w = World(tmp_path, monkeypatch, validation=_blocked_validation(flag))
+    w.flag = flag
+    _run(w, "replan_validation", _replan_validation)
+
+
+def _replan_validation(w: World) -> None:
+    f = admit_to_build(w, w.agents, "Queue 409")
+    brun, task = f["build_run"], f["task"]
+    build_ws = f["build_step"]["workspace_id"]
+    commit_build(w.agents, brun)
+    end_turn(w, brun)
+    vstep = w.wait(lambda: w.step("validate", "running"), "validation running", 90)
+    # the check holds the workflow lock: the re-plan is held, not refused
+    got = _ok(w.tool("user_message", "amend_delivery", _amend_args(task, "replan")))
+    assert got["deferred"] is True
+    assert w.kv(control.PAUSE_KV + w._wf()) is not None
+    assert w.step("plan", purpose="revision") is None
+    w.flag.write_text("go")  # validation ends
+    rev = w.wait(lambda: w.step("plan", "running", "revision"), "the revision plan", 90)
+    assert rev["input"]["feedback"] == NOTE
+    assert w.step("validate")["id"] == vstep["id"]
+    review = w.step("review")
+    assert review is not None and review["state"] == "superseded"
+    assert w.run_of(review) is None  # the stale candidate was never reviewed
+    assert w.kv(control.PAUSE_KV + w._wf()) is None
+    assert len(w.events("workflow.replanned")) == 1
+    gate = _plan_and_gate(w, "# Plan v2\n\n1. JSON too.\n")
+    refused = _err(
+        w.tool(
+            "user_message", "answer_question", {"question_id": gate["id"], "text": "ok"}
+        )
+    )
+    assert "goes to the operator" in refused
+    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
+    bstep = w.wait(lambda: w.step("build", "running", "initial"), "the new build", 60)
+    assert bstep["workspace_id"] == build_ws
+    w.record(
+        "1 re-plan during validation: held, then planned; the user approved",
+        result=got,
+        steps=w.snapshot()["steps"],
+        resumed=[_event(e) for e in w.events("workflow.resumed")],
+    )
+
+
+# end correction cycle 1

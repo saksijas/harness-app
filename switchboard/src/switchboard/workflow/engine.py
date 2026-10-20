@@ -2998,6 +2998,9 @@ class DeliveryEngine:
                 self._spawn(self._close_cancelled(wf.task_id))
         for task_id, status in self._unreplayed_close_failures():
             self._spawn(self._replay_close(task_id, status))
+        # Orchestrator control: hand-offs and deferred re-plans left waiting
+        self._spawn(control.recover(self))
+        # end Orchestrator control
         # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
         # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
         # M5 wave review fix: only threads not already at END are selected,

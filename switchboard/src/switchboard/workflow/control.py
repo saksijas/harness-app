@@ -23,6 +23,19 @@ Rules this module keeps:
   delivery is held (a pause row) while the turn is interrupted, the text is
   kept, and only once that turn has ended (`deliver_steer`, on its
   run_idle) is the text sent and the hold lifted, in that order.
+- A resume asked while the interrupted turn is still ending is the same
+  kind of hand-off: the hold stays, and Core's RESUME_TEXT (or a steer
+  still waiting) goes to that same run and step once the turn has ended.
+- A restart never starts a paused delivery's worker again: before
+  RunManager.recover resumes live runs (`hold_on_restart`, from the app's
+  lifespan), a paused delivery's running run is marked as having ended its
+  turn with the daemon; a hand-off still waiting is delivered after
+  recovery (`recover`, from engine.recover), and an explicit resume tells
+  the run to carry on.
+- A re-plan asked while a Core step checks the candidate (freeze,
+  validate: it holds the workflow lock for its whole run) holds the
+  delivery and runs under the lock as soon as the check releases it
+  (`kv['workflow.replan_pending.<wf_id>']`, re-armed at a restart).
 """
 
 import json
@@ -42,6 +55,9 @@ log = logging.getLogger(__name__)
 PAUSE_KV = "workflow.paused."
 # A steer that interrupted a step run, waiting for that turn to end.
 STEER_KV = "workflow.steer_after_interrupt."
+# A re-plan waiting for a Core step (freeze, validate) to release the lock.
+REPLAN_KV = "workflow.replan_pending."
+CHECK_KINDS = ("freeze", "validate")
 MAX_REPLANS = 3
 MAX_AMENDMENTS = 20
 NOTE_MAX = 8000
@@ -191,7 +207,46 @@ async def resume(
     pending = _pending_steer(core, wf.id)
     if isinstance(run_id, str) and step is not None and step.run_id == run_id:
         run = core.get_run(run_id)
-        if run.status == "idle" and not _turned_since_pause(core, wf.id, run_id):
+        turned = _turned_since_pause(core, wf.id, run_id)
+        # the interrupted turn has not ended yet: hand off on its end
+        if run.status in ("running", "starting") and not turned:
+            text = RESUME_TEXT
+            if pending is not None and pending.get("run_id") == run_id:
+                text = str(pending.get("text") or RESUME_TEXT)
+            handoff = {
+                "run_id": run_id,
+                "step_id": step.id,
+                "text": text,
+                "release": True,
+                "via": "resume",
+                "by": by,
+                "message_id": message_id,
+            }
+            with core.tx():
+                core.conn.execute(
+                    "INSERT OR REPLACE INTO kv (key, value, updated_at)"
+                    " VALUES (?, ?, ?)",
+                    (STEER_KV + wf.id, json.dumps(handoff, sort_keys=True), core.now()),
+                )
+                core._event(
+                    "workflow",
+                    wf.id,
+                    "workflow.resume_requested",
+                    by=by,
+                    via=via,
+                    message_id=message_id,
+                    run_id=run_id,
+                    step_id=step.id,
+                )
+            return {
+                "workflow_id": wf.id,
+                "resumed": True,
+                "told_run_id": None,
+                "waiting_for_turn_end": True,
+                "note": "the interrupted turn is still ending; the agent is told to "
+                "carry on as soon as it has",
+            }
+        if run.status == "idle" and not turned:
             # a steer still waiting for this run goes instead of Core's text
             text = RESUME_TEXT
             if pending is not None and pending.get("run_id") == run_id:
@@ -269,7 +324,14 @@ async def steer_interrupt(
                 (PAUSE_KV + wf_id, json.dumps(record, sort_keys=True), core.now()),
             )
             core._event("workflow", wf_id, "workflow.paused", **record)
-        pending = {"run_id": run_id, "text": text, "release": held}
+        pending = {
+            "run_id": run_id,
+            "step_id": step.id if step is not None else None,
+            "text": text,
+            "release": held,
+            "via": "steer",
+            "message_id": message_id,
+        }
         core.conn.execute(
             "INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
             (STEER_KV + wf_id, json.dumps(pending, sort_keys=True), core.now()),
@@ -294,7 +356,12 @@ async def deliver_steer(engine: "DeliveryEngine", wf_id: str, run_id: str) -> No
         return  # its turn has not ended yet
     step = records.open_step(core, wf_id)
     sent = False
-    if run.status == "idle" and step is not None and step.run_id == run_id:
+    same = (
+        step is not None
+        and step.run_id == run_id
+        and pending.get("step_id") in (None, step.id)
+    )
+    if run.status == "idle" and same:
         try:
             await engine.manager.send(
                 run_id, str(pending.get("text") or ""), source="orchestrator"
@@ -310,12 +377,95 @@ async def deliver_steer(engine: "DeliveryEngine", wf_id: str, run_id: str) -> No
                 "workflow",
                 wf_id,
                 "workflow.resumed",
-                by="orchestrator",
-                via="steer",
-                message_id=None,
+                by=str(pending.get("by") or "orchestrator"),
+                via=str(pending.get("via") or "steer"),
+                message_id=pending.get("message_id"),
                 told_run_id=run_id if sent else None,
             )
     engine.kick(wf_id)
+
+
+# --- restarts ------------------------------------------------------------------
+
+
+def _paused_workflows(core: Core) -> list[str]:
+    rows = core.conn.execute(
+        "SELECT key FROM kv WHERE substr(key, 1, ?) = ? ORDER BY key",
+        (len(PAUSE_KV), PAUSE_KV),
+    ).fetchall()
+    return [row["key"][len(PAUSE_KV) :] for row in rows]
+
+
+def hold_on_restart(core: Core) -> list[str]:
+    """Daemon start, before RunManager.recover resumes live runs: each
+    paused delivery's open step run still `running` (its turn ended with
+    the old daemon, before or after its interrupt landed) is marked idle, so
+    no new turn starts; the pause names it, so the resume tells it to carry
+    on. The ids of the runs held. Never raises."""
+    from switchboard.core import run_recovery
+
+    held: list[str] = []
+    for wf_id in _paused_workflows(core):
+        try:
+            wf = records.get_workflow(core, wf_id)
+            if wf.kind != "deliver" or wf.status in TERMINAL:
+                continue
+            step = records.open_step(core, wf_id)
+            run = records.run_for_step(core, step.id) if step is not None else None
+            if (
+                run is None
+                or step is None
+                or step.run_id != run.id
+                or run.status != "running"
+                or not run.session_id
+                or run_recovery.open_wait(core, run.id) is not None
+            ):
+                continue
+            record = paused(core, wf_id) or {}
+            with core.tx():
+                core._set_run_status_tx(
+                    run.id, "idle", held="the delivery is paused; restarted"
+                )
+                if record.get("interrupted_run_id") != run.id:
+                    record = {**record, "interrupted_run_id": run.id}
+                    core.set_kv_tx(PAUSE_KV + wf_id, json.dumps(record, sort_keys=True))
+                core._event(
+                    "workflow", wf_id, "workflow.held_on_restart", run_id=run.id
+                )
+            held.append(run.id)
+        except Exception:
+            log.exception("holding the paused delivery %s at restart failed", wf_id)
+    return held
+
+
+async def recover(engine: "DeliveryEngine") -> None:
+    """Daemon start, after RunManager.recover: a hand-off whose turn ended
+    with the old daemon is delivered now; a deferred re-plan is re-armed.
+    Never raises."""
+    core = engine.core
+    try:
+        rows = core.conn.execute(
+            "SELECT key FROM kv WHERE substr(key, 1, ?) = ?"
+            " OR substr(key, 1, ?) = ? ORDER BY key",
+            (len(STEER_KV), STEER_KV, len(REPLAN_KV), REPLAN_KV),
+        ).fetchall()
+    except Exception:
+        log.exception("listing the delivery hand-offs failed")
+        return
+    for row in rows:
+        key = row["key"]
+        try:
+            if key.startswith(STEER_KV):
+                wf_id = key[len(STEER_KV) :]
+                pending = _pending_steer(core, wf_id) or {}
+                if isinstance(pending.get("run_id"), str):
+                    await deliver_steer(engine, wf_id, pending["run_id"])
+            else:
+                wf_id = key[len(REPLAN_KV) :]
+                task_id = records.get_workflow(core, wf_id).task_id
+                engine._spawn(_run_deferred(engine, wf_id, task_id))
+        except Exception:
+            log.exception("recovering the delivery hand-off %s failed", key)
 
 
 # --- records -----------------------------------------------------------------
@@ -512,11 +662,6 @@ def _replan_refusal(
             f"delivery {task_id} is planning now: use send_to_run to steer the "
             "Planner instead"
         )
-    if step is not None and step.kind in ("freeze", "validate"):
-        raise ControlRefused(
-            f"delivery {task_id} is checking its candidate ({step.kind}); re-plan "
-            "once it reaches review"
-        )
     q = records.pending_question(core, wf_id)
     if q is not None and not questions.is_plan_gate(q):
         raise ControlRefused(
@@ -535,63 +680,169 @@ async def _replan(
     by: str,
     message_id: str | None,
 ) -> dict[str, Any]:
-    core = engine.core
-    _replan_refusal(engine, wf.id, task_id)
+    step, _ = _replan_refusal(engine, wf.id, task_id)
+    # a Core step checks the candidate under the workflow lock: hold the
+    # delivery and re-plan as soon as it lets go (never a guess when to retry)
+    if step is not None and step.kind in CHECK_KINDS:
+        return _defer_replan(engine, wf.id, task_id, note, by, message_id)
     async with engine.workflow_lock(wf.id):
-        step, q = _replan_refusal(engine, wf.id, task_id)
-        if step is not None:
-            run = records.run_for_step(core, step.id)
-            if run is not None and run.status not in ("done", "stopped"):
-                await engine.manager.stop(run.id, reason=REPLAN_STOP_REASON)
-        latest = records.latest_plan(core, wf.id)
-        current = records.get_workflow(core, wf.id)
-        previous = current.approved_plan_id or (latest.id if latest else None)
-        with core.tx():
-            if q is not None:
-                record_dismissed_tx(
-                    core, q.id, by=by, via="orchestrator", message_id=message_id
-                )
-                questions.cancel_pending_tx(core, wf.id)
-                transitions.set_status_tx(
-                    core,
-                    wf.id,
-                    "active",
-                    expect=("waiting_operator",),
-                    question_id=q.id,
-                    reason=REPLAN_STOP_REASON,
-                )
-            open_ = records.open_step(core, wf.id)
-            if open_ is not None and not transitions.cas_step_tx(
-                core, open_.id, OPEN_STATES, "superseded", error=REPLAN_STOP_REASON
-            ):
-                raise ControlRefused("the delivery moved on; try again")
-            seq = _amend_tx(
-                core, wf.id, note=note, then="replan", by=by, message_id=message_id
-            )
-            step_id = transitions.insert_step_tx(
-                core,
-                wf.id,
-                "plan",
-                purpose="revision",
-                input={"feedback": note, "previous_plan_id": previous},
-            )
-            core._event(
-                "workflow",
-                wf.id,
-                "workflow.replanned",
-                step_id=step_id,
-                superseded_step_id=open_.id if open_ is not None else None,
-                dismissed_question_id=q.id if q is not None else None,
-                by=by,
-                message_id=message_id,
-            )
+        got = await _replan_locked(engine, wf.id, task_id, note, by, message_id)
     engine.kick(wf.id)
+    return got
+
+
+def _defer_replan(
+    engine: "DeliveryEngine",
+    wf_id: str,
+    task_id: str,
+    note: str,
+    by: str,
+    message_id: str | None,
+) -> dict[str, Any]:
+    core = engine.core
+    with core.tx():
+        if core.get_kv(REPLAN_KV + wf_id) is not None:
+            raise ControlRefused(
+                f"delivery {task_id} already has a re-plan waiting for its check"
+            )
+        held = core.get_kv(PAUSE_KV + wf_id) is None
+        if held:
+            step = records.open_step(core, wf_id)
+            record = {
+                "by": by,
+                "via": "orchestrator",
+                "message_id": message_id,
+                "reason": "a re-plan waits for the check to end",
+                "at": core.now(),
+                "step_id": step.id if step is not None else None,
+                "interrupted_run_id": None,
+            }
+            core.set_kv_tx(PAUSE_KV + wf_id, json.dumps(record, sort_keys=True))
+            core._event("workflow", wf_id, "workflow.paused", **record)
+        pending = {"note": note, "by": by, "message_id": message_id, "release": held}
+        core.set_kv_tx(REPLAN_KV + wf_id, json.dumps(pending, sort_keys=True))
+        core._event(
+            "workflow", wf_id, "workflow.replan_requested", by=by, message_id=message_id
+        )
+    engine._spawn(_run_deferred(engine, wf_id, task_id))
     return {
-        "workflow_id": wf.id,
+        "workflow_id": wf_id,
+        "then": "replan",
+        "deferred": True,
+        "replans_used": replans_used(core, wf_id),
+        "note": "the delivery is held while it checks the candidate; the re-plan "
+        "runs as soon as the check ends, and the new plan goes to the user's "
+        "plan gate",
+    }
+
+
+async def _run_deferred(engine: "DeliveryEngine", wf_id: str, task_id: str) -> None:
+    """The deferred re-plan, once the check let go of the workflow lock;
+    refusals are checked again there. The hold it made goes either way."""
+    core = engine.core
+    async with engine.workflow_lock(wf_id):
+        raw = core.get_kv(REPLAN_KV + wf_id)
+        if raw is None:
+            return
+        pending = json.loads(raw)
+        outcome = "replanned"
+        try:
+            await _replan_locked(
+                engine,
+                wf_id,
+                task_id,
+                str(pending.get("note") or ""),
+                str(pending.get("by") or "orchestrator"),
+                pending.get("message_id"),
+            )
+        except ControlRefused as exc:
+            outcome = f"dropped: {exc}"
+            core.record_event(
+                "workflow", wf_id, "workflow.replan_dropped", reason=str(exc)[:500]
+            )
+        except Exception as exc:
+            log.exception("the deferred re-plan of %s failed", wf_id)
+            outcome = f"failed: {type(exc).__name__}"
+        with core.tx():
+            core.conn.execute("DELETE FROM kv WHERE key = ?", (REPLAN_KV + wf_id,))
+            if pending.get("release") and core.get_kv(PAUSE_KV + wf_id) is not None:
+                core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf_id,))
+                core._event(
+                    "workflow",
+                    wf_id,
+                    "workflow.resumed",
+                    by=str(pending.get("by") or "orchestrator"),
+                    via="replan",
+                    message_id=pending.get("message_id"),
+                    told_run_id=None,
+                    outcome=outcome,
+                )
+    engine.kick(wf_id)
+
+
+async def _replan_locked(
+    engine: "DeliveryEngine",
+    wf_id: str,
+    task_id: str,
+    note: str,
+    by: str,
+    message_id: str | None,
+) -> dict[str, Any]:
+    """The re-plan itself; the caller holds the workflow lock."""
+    core = engine.core
+    step, q = _replan_refusal(engine, wf_id, task_id)
+    if step is not None:
+        run = records.run_for_step(core, step.id)
+        if run is not None and run.status not in ("done", "stopped"):
+            await engine.manager.stop(run.id, reason=REPLAN_STOP_REASON)
+    latest = records.latest_plan(core, wf_id)
+    current = records.get_workflow(core, wf_id)
+    previous = current.approved_plan_id or (latest.id if latest else None)
+    with core.tx():
+        if q is not None:
+            record_dismissed_tx(
+                core, q.id, by=by, via="orchestrator", message_id=message_id
+            )
+            questions.cancel_pending_tx(core, wf_id)
+            transitions.set_status_tx(
+                core,
+                wf_id,
+                "active",
+                expect=("waiting_operator",),
+                question_id=q.id,
+                reason=REPLAN_STOP_REASON,
+            )
+        open_ = records.open_step(core, wf_id)
+        if open_ is not None and not transitions.cas_step_tx(
+            core, open_.id, OPEN_STATES, "superseded", error=REPLAN_STOP_REASON
+        ):
+            raise ControlRefused("the delivery moved on; try again")
+        seq = _amend_tx(
+            core, wf_id, note=note, then="replan", by=by, message_id=message_id
+        )
+        step_id = transitions.insert_step_tx(
+            core,
+            wf_id,
+            "plan",
+            purpose="revision",
+            input={"feedback": note, "previous_plan_id": previous},
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "workflow.replanned",
+            step_id=step_id,
+            superseded_step_id=open_.id if open_ is not None else None,
+            dismissed_question_id=q.id if q is not None else None,
+            by=by,
+            message_id=message_id,
+        )
+    return {
+        "workflow_id": wf_id,
         "amendment": seq,
         "then": "replan",
         "plan_step_id": step_id,
-        "replans_used": replans_used(core, wf.id),
-        "replans_left": MAX_REPLANS - replans_used(core, wf.id),
+        "replans_used": replans_used(core, wf_id),
+        "replans_left": MAX_REPLANS - replans_used(core, wf_id),
         "note": "the new plan goes to the user's plan gate; only the user approves it",
     }

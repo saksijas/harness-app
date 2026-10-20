@@ -41,7 +41,7 @@
       {
         "by": "orchestrator",
         "kind": "workflow.resumed",
-        "message_id": null,
+        "message_id": "m2",
         "told_run_id": "r1",
         "via": "steer"
       }
