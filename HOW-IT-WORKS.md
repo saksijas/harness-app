@@ -550,6 +550,13 @@ It lives at Settings → Improve (not a main tab). It shows the new ideas in pla
 
 So text from one agent can never steer the orchestrator into acting on another run, or reach your conversation unmarked. A test probe that tries exactly this attack now finds nothing.
 
+**Design mockups.** When a question or a plan is about UI, the planner draws the options. It writes each one as a self-contained SVG, PNG or HTML file in `.switchboard/mockups/` and names that path in an option (its description or preview), in the question, or in `plan.md`. Nothing about the question tools changes: the path in the text is the reference.
+- **Core copies each named file** when the question is raised or the plan is accepted, so you always see what the agent asked about, whatever the worktree holds later. The copy is kept in the state dir by its sha256 (migration 23, table `mockups`).
+- **Only plain files are read.** A name with `..`, a sub-folder or an absolute path, a symlink anywhere, a hard link, a FIFO, a file over 2 MB, a 9th file, more than 8 MB in all, or bytes that are not what the extension says (an `.svg` holding HTML) is never read. It shows as one plain line: "Mockup x.svg not shown: …".
+- **The dashboard** shows a thumbnail under each option, under the question for its own, and on the plan gate card and the plan page. Click or Enter enlarges it. SVG and PNG are images (an image cannot run script or load anything); HTML is in an iframe with an empty `sandbox` attribute. `GET /api/mockups/{id}` adds a sandboxing CSP, `nosniff` and same-origin CORP, so even a direct visit runs nothing.
+- **Telegram** gets them as photos just before the question: one photo, or an album of up to 8, captioned with the option labels or file names. A PNG is sent as it is. SVG and HTML are drawn by headless Chrome or Chromium in a throwaway profile, with script off, the network blocked and a 20 s limit; their source and every caption pass the same secret scan as the text. The question then says "🖼 3 mockups above", "🖼 3 mockups on the dashboard" (no browser, or a render failed), or that some were withheld as a possible secret. A text that is itself withheld sends no photos, and a held question keeps its photos with it.
+- `tests/e2e/test_mockups.py`, `tests/test_mockup_render_chrome.py` and `web-ui/e2e/mockups.spec.ts` check all of this.
+
 **Repos and GitHub from the chat.** The orchestrator has no shell and no GitHub access of its own, so Core does that work through three closed tools. `sync_repo` fetches a registered repo's default branch from GitHub over Switchboard's own git path and fast-forwards the clone. It never merges, resets or forces, and refuses a diverged branch, a dirty clone or an unknown repo. `github_read` reads one PR or issue of a registered repo (`owner/repo#N`, `alias#N` or a github.com link) through the allowlisted, read-only `gh` reads, with all GitHub text fenced and capped. `watch_pr` hands a PR to the PR watcher. `sync_repo` and `watch_pr` act only on your own message. A push or code change is never a command: the chat creates a task or a delivery, and Core publishes it.
 
 ---
@@ -907,11 +914,12 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, the event log | the Core SQLite database (one writer; additive migrations, now version 22) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, the event log | the Core SQLite database (one writer; additive migrations, now version 23) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
 | Chat attachments | `<worktree_root>/_attachments/<id>/<name>`, one row each in the database (size, sha256, kind); dirs 0750, files 0640, so agents can read them and never change them. Uploads never sent are removed after 24 hours |
+| Design mockups | `<state dir>/mockups/<sha256>` (0700, the daemon's only), copied from `.switchboard/mockups/` when a question is raised or a plan accepted; one row per file and slot in the database. Telegram's renders are cached beside them as `<sha256>.png`. Kept for now (a retention sweep is a follow-up) |
 | Configuration | `switchboard.yaml` (daemon), `accounts.yaml`, `repos.yaml` (repos, hooks, `egress.hosts`) |
 | Secrets | each tool's own token files, owned by the daemon user and never passed to workers |
 

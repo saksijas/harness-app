@@ -50,7 +50,7 @@ test("plan approval: the link names the latest plan version", async () => {
         delivery: delivery({
           latest_plan_id: "so_2",
           plans: [
-            { id: "so_2", step_id: "st_1", version: 3, author: "operator", sha256: "b", summary_plain: "", created_at: "2026-10-01T12:00:00+00:00" },
+            { id: "so_2", step_id: "st_1", version: 3, author: "operator", sha256: "b", summary_plain: "", created_at: "2026-10-01T12:00:00+00:00", mockups: [] },
           ],
         }),
       }),

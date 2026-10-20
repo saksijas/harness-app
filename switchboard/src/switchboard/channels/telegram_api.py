@@ -1,5 +1,6 @@
 """Thin async client for the Telegram Bot API: long polling, plain-text sends."""
 
+import json  # mockups Task 5
 import logging
 from typing import Any
 
@@ -11,6 +12,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 POLL_TIMEOUT = 30
 Buttons = list[list[dict[str, str]]]
+MAX_CAPTION = 1024  # mockups Task 5
 
 
 class TelegramError(Exception):
@@ -53,6 +55,21 @@ class TelegramApi:
 
     async def call(self, method: str, payload: dict[str, Any]) -> Any:
         response = await self._client.post(method, json=payload)
+        return self._result(method, response)
+
+    # mockups Task 5: photos are uploaded as multipart form data.
+    async def call_multipart(
+        self,
+        method: str,
+        data: dict[str, str],
+        files: dict[str, tuple[str, bytes, str]],
+    ) -> Any:
+        response = await self._client.post(method, data=data, files=files)
+        return self._result(method, response)
+
+    # end mockups Task 5
+
+    def _result(self, method: str, response: httpx.Response) -> Any:
         try:
             data = response.json()
         except ValueError:
@@ -108,6 +125,46 @@ class TelegramApi:
             payload["disable_notification"] = True
         # end Pair Task 3
         return await self.call("sendMessage", payload)
+
+    # mockups Task 5: design mockups as photos (PNG bytes), before the
+    # question they belong to. Captions are plain text, cut to Telegram's 1024.
+    async def send_photo(
+        self,
+        chat_id: int,
+        png: bytes,
+        caption: str = "",
+        *,
+        disable_notification: bool = False,
+    ) -> dict[str, Any]:
+        data = {"chat_id": str(chat_id), "caption": caption[:MAX_CAPTION]}
+        if disable_notification:
+            data["disable_notification"] = "true"
+        return await self.call_multipart(
+            "sendPhoto", data, {"photo": ("mockup.png", png, "image/png")}
+        )
+
+    async def send_media_group(
+        self,
+        chat_id: int,
+        items: list[tuple[bytes, str]],
+        *,
+        disable_notification: bool = False,
+    ) -> list[dict[str, Any]]:
+        """An album of 2 to 10 photos, each (png, caption)."""
+        media = [
+            {"type": "photo", "media": f"attach://p{i}", "caption": c[:MAX_CAPTION]}
+            for i, (_, c) in enumerate(items)
+        ]
+        data = {"chat_id": str(chat_id), "media": json.dumps(media)}
+        if disable_notification:
+            data["disable_notification"] = "true"
+        files = {
+            f"p{i}": (f"mockup-{i}.png", png, "image/png")
+            for i, (png, _) in enumerate(items)
+        }
+        return await self.call_multipart("sendMediaGroup", data, files)
+
+    # end mockups Task 5
 
     async def edit_message_text(self, chat_id: int, message_id: int, text: str) -> None:
         # Omitting reply_markup removes the inline keyboard.

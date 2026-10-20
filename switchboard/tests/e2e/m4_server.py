@@ -140,6 +140,7 @@ class BrowserWorld(World):
             telegram_min_interval=0.0,
             check_runner=self.check_runner,
             monotonic=self.tick,
+            mockup_renderer=self.mockup_renderer,  # mockups Task 6
         )
         self.app, self.manager = app, manager
         self.core = manager.core

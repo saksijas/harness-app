@@ -277,6 +277,37 @@ class Attachment:
 # end attachments Task 1
 
 
+# mockups Task 2
+@dataclass(frozen=True)
+class Mockup:
+    """A design mockup Core copied from an agent's worktree when a question
+    was raised or a plan accepted (core/mockups.py keeps the bytes at
+    `<mockups_dir>/<sha256>`). `owner_kind` is `question` or `plan_output`;
+    `slot_q`/`slot_o` are the decision question and option it belongs to
+    (None: the question, or the whole routine question or plan). A row with
+    a `problem` was never read: no kind, no sha256."""
+
+    id: str
+    owner_kind: str
+    owner_id: str
+    seq: int
+    name: str
+    kind: str | None  # svg | png | html
+    size: int
+    sha256: str | None
+    slot_q: int | None
+    slot_o: int | None
+    problem: str | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**dict(row))
+
+
+# end mockups Task 2
+
+
 @dataclass(frozen=True)
 class Reservation:
     id: str

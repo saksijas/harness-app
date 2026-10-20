@@ -694,6 +694,26 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end Connectors Task 3
+    # mockups Task 2: the design mockups an agent named in a question or a
+    # plan (core/mockups.py): Core's snapshot, one row per file and slot. A
+    # row with a `problem` was never read (sha256 and kind are NULL).
+    (
+        23,
+        (
+            "CREATE TABLE mockups(id TEXT PRIMARY KEY,"
+            " owner_kind TEXT NOT NULL"
+            " CHECK(owner_kind IN ('question', 'plan_output')),"
+            " owner_id TEXT NOT NULL, seq INTEGER NOT NULL, name TEXT NOT NULL,"
+            " kind TEXT CHECK(kind IN ('svg', 'png', 'html')),"
+            " size INTEGER NOT NULL DEFAULT 0, sha256 TEXT,"
+            " slot_q INTEGER, slot_o INTEGER, problem TEXT,"
+            " created_at TEXT NOT NULL,"
+            " CHECK((problem IS NULL) = (sha256 IS NOT NULL)),"
+            " CHECK((problem IS NULL) = (kind IS NOT NULL)))",
+            "CREATE INDEX mockups_owner ON mockups(owner_kind, owner_id)",
+        ),
+    ),
+    # end mockups Task 2
 ]
 
 

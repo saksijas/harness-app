@@ -1,0 +1,62 @@
+{
+  "chrome": {
+    "beacon_requests": 0,
+    "control_without_the_fence": [
+      "/control"
+    ],
+    "local_file_not_shown": true,
+    "pngs": 6,
+    "scripts_changed_nothing": true,
+    "slow_page": {
+      "result": null,
+      "within_timeout": true
+    },
+    "temp_dir_removed": true
+  },
+  "fence": {
+    "argv_flags": [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-extensions",
+      "--disable-sync",
+      "--disable-background-networking",
+      "--disable-component-update",
+      "--disable-default-apps",
+      "--disable-breakpad",
+      "--mute-audio",
+      "--hide-scrollbars",
+      "--proxy-server=http://127.0.0.1:9",
+      "--proxy-bypass-list=<-loopback>",
+      "--host-resolver-rules=MAP * ~NOTFOUND",
+      "--user-data-dir",
+      "--window-size=1200,900",
+      "--screenshot"
+    ],
+    "cache": {
+      "corrupt_entry_rendered_again": true,
+      "reused": true
+    },
+    "env": [
+      "HOME",
+      "PATH",
+      "TMPDIR"
+    ],
+    "hang": {
+      "group_killed": true,
+      "result": null,
+      "within_timeout": true
+    },
+    "home_is_the_temp_dir": true,
+    "html_in_sandboxed_srcdoc": true,
+    "page_starts_with_csp": true,
+    "refused": {
+      "big": true,
+      "fail": true,
+      "text": true
+    },
+    "svg_as_data_img": true,
+    "temp_dir_removed": true
+  }
+}

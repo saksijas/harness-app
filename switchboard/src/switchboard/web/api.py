@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from switchboard.core import account_state, capacity, worktrees
+from switchboard.core import account_state, capacity, mockups, worktrees
 from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
 from switchboard.core.attachments import MAX_PER_MESSAGE  # attachments Task 2
@@ -57,6 +57,7 @@ from switchboard.web.auth import (
 )
 from switchboard.web.github_api import RepoAdds, add_routes  # M3c Task 10
 from switchboard.web.github_issues_api import link_out as github_link  # P2b Task 9
+from switchboard.web.mockups_api import mockup_out  # mockups Task 4
 from switchboard.web.models import (
     AccountOut,
     ActiveRunOut,
@@ -284,6 +285,9 @@ def api_router(
             # M4L final fixes (22): "Linear issue ENG-1" for a Linear task (D3).
             extra = {"task_id": task.id, "task_title": agent_title(task)}
             extra["workflow_kind"] = task.workflow  # M4b final fix 6
+        # mockups Task 4
+        extra["mockups"] = [mockup_out(m) for m in mockups.for_question(core, q)]
+        # end mockups Task 4
         return QuestionOut(**asdict(q), **extra)
 
     # end M4 Task 9
@@ -980,6 +984,11 @@ def api_router(
 
     router.include_router(attachments_router(core, lambda: settings.attachments_dir))
     # end attachments Task 2
+    # mockups Task 4: the design mockups on question and plan cards.
+    from switchboard.web.mockups_api import mockups_router
+
+    router.include_router(mockups_router(core, lambda: settings.mockups_dir))
+    # end mockups Task 4
     # P5a Task 2: the bucket list.
     from switchboard.web.improve_api import improve_router
 

@@ -188,6 +188,18 @@ sandbox:
 #     claude: [mcp-proxy.anthropic.com]
 #     codex: [chatgpt.com]
 
+# --- Design mockups ------------------------------------------------------------
+# An agent that asks about UI (or plans it) can draw the options as SVG, PNG
+# or HTML files in .switchboard/mockups/ and name them in its question or
+# plan.md. Core copies them (state dir: <db_path dir>/mockups/); the dashboard
+# shows them on the card. Telegram gets them as photos before the question:
+# PNGs as they are, SVG and HTML rasterised by a headless Chrome or Chromium
+# (JavaScript off, no network). Without a browser (doctor WARNs) Telegram
+# says "🖼 N mockups on the dashboard" instead. Both keys are optional.
+# mockups:
+#   telegram: true        # false: never send photos, only the line
+#   browser: /usr/bin/chromium   # default: found (macOS apps, then PATH)
+
 # --- Deliveries (M4) ----------------------------------------------------------
 # chat -> plan -> plan gate -> build -> validate -> review -> PR. Every key
 # below has a working default: uncomment `delivery:` and the keys you change.

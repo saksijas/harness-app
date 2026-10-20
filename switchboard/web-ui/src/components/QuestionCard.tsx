@@ -29,6 +29,8 @@ import {
 import { useConfirm } from "./ConfirmDialog";
 import { plainError } from "./Notice";
 // end M4R Task 13
+import { Mockups, mockupsAt, shownCount } from "./Mockups"; // mockups Task 6
+import type { Mockup } from "../api/types"; // mockups Task 6
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
 // permission/approval {allow, message}, failure {action: one of body.actions},
@@ -231,9 +233,11 @@ export function QuestionCard({
       {gate === "agent_config" && <AgentConfig body={body} />}
       {/* M4b Task 16: a stack review's agent-config gate (same body shape). */}
       {gate === "stack_config" && <AgentConfig body={body} />}
-      {question.kind === "routine" && <Routine body={body} />}
+      {question.kind === "routine" && <Routine body={body} mockups={question.mockups} />}
       {/* end M4 Task 19 */}
-      {question.kind === "decision" && !pending && <DecisionSummary body={body} />}
+      {question.kind === "decision" && !pending && (
+        <DecisionSummary body={body} mockups={question.mockups} />
+      )}
 
       {!pending && (
         <p className="muted">
@@ -290,7 +294,7 @@ export function QuestionCard({
       )}
       {/* end M4 Task 19 */}
       {pending && question.kind === "decision" && (
-        <DecisionForm body={body} disabled={busy} onSubmit={send} />
+        <DecisionForm body={body} mockups={question.mockups} disabled={busy} onSubmit={send} />
       )}
       {/* M4 Task 19: an escalated routine question is the operator's. */}
       {pending && question.kind === "routine" && body.escalated === true && (
@@ -526,11 +530,15 @@ function FailureActions({
   );
 }
 
-function DecisionSummary({ body }: { body: Body }) {
+function DecisionSummary({ body, mockups }: { body: Body; mockups?: Mockup[] }) {
   return (
     <ul>
       {decisionQuestions(body).map((q, i) => (
-        <li key={i}>{q.question}</li>
+        <li key={i}>
+          {q.question}
+          {/* mockups Task 6: the question's and its options' */}
+          <Mockups mockups={(mockups ?? []).filter((m) => m.question === i)} />
+        </li>
       ))}
     </ul>
   );
@@ -538,10 +546,12 @@ function DecisionSummary({ body }: { body: Body }) {
 
 function DecisionForm({
   body,
+  mockups, // mockups Task 6
   disabled,
   onSubmit,
 }: {
   body: Body;
+  mockups?: Mockup[];
   disabled: boolean;
   onSubmit: (answer: Answer) => void;
 }) {
@@ -589,19 +599,24 @@ function DecisionForm({
             {q.header && <span className="muted">{q.header}: </span>}
             {q.question}
           </legend>
+          <Mockups mockups={mockupsAt(mockups, i, null)} /> {/* mockups Task 6 */}
           {(q.options ?? []).map((option, k) => (
-            <label key={k} className="option">
-              <input
-                type={q.multiSelect ? "checkbox" : "radio"}
-                name={`q${i}`}
-                checked={(chosen[i] ?? []).includes(option.label)}
-                onChange={() => toggle(i, option.label, Boolean(q.multiSelect))}
-              />
-              <span>
-                {option.label}
-                {option.description && <span className="muted"> — {option.description}</span>}
-              </span>
-            </label>
+            <div key={k} className="option-row">
+              <label className="option">
+                <input
+                  type={q.multiSelect ? "checkbox" : "radio"}
+                  name={`q${i}`}
+                  checked={(chosen[i] ?? []).includes(option.label)}
+                  onChange={() => toggle(i, option.label, Boolean(q.multiSelect))}
+                />
+                <span>
+                  {option.label}
+                  {option.description && <span className="muted"> — {option.description}</span>}
+                </span>
+              </label>
+              {/* mockups Task 6: outside the label, so a thumbnail never picks the option */}
+              <Mockups mockups={mockupsAt(mockups, i, k)} />
+            </div>
           ))}
           <input
             type="text"
@@ -816,6 +831,7 @@ function PlanGate({ question }: { question: Question }) {
   return (
     <>
       {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
+      <Mockups mockups={question.mockups} /> {/* mockups Task 6: the plan's */}
       {question.task_id && (
         <p>
           <Link to={`/tasks/${question.task_id}/plan`}>Open the plan{version}</Link>
@@ -851,13 +867,14 @@ function AgentConfig({ body }: { body: Body }) {
   );
 }
 
-function Routine({ body }: { body: Body }) {
+function Routine({ body, mockups }: { body: Body; mockups?: Mockup[] }) {
   const options = stringList(body.options);
   return (
     <>
       <p>{str(body.question) || str(body.text)}</p>
       {str(body.context) && <p className="muted small">{str(body.context)}</p>}
       {options.length > 0 && <p className="small">Options: {options.join(" | ")}</p>}
+      <Mockups mockups={mockups} /> {/* mockups Task 6 */}
       {body.escalated === true && (
         <p className="small warn">
           Escalated to you{str(body.note) && `: ${str(body.note)}`}
@@ -1170,9 +1187,12 @@ function ChatQuestionBody({ question, compact = false }: { question: Question; c
       {question.kind === "failure" && workflow && str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
       {gate === "plan" && <PlanGate question={question} />}
       {(gate === "agent_config" || gate === "stack_config") && <AgentConfig body={body} />}
-      {question.kind === "routine" && <Routine body={body} />}
+      {question.kind === "routine" && <Routine body={body} mockups={question.mockups} />}
       {question.kind === "decision" &&
         decisionQuestions(body).map((q, i) => <p key={i}>{q.question}</p>)}
+      {/* mockups Task 6: a decision's mockups (the plan's and a routine
+          question's are in their own parts above) */}
+      {!compact && question.kind === "decision" && <Mockups mockups={question.mockups} />}
     </>
   );
 }
@@ -1204,6 +1224,13 @@ function chatPreview(question: Question): string {
   return firstLine(str(body.summary_plain) || str(body.detail) || str(body.text));
 }
 // end Pair Task 26
+
+// mockups Task 6: the one-row form says how many mockups the card has.
+function withMockupHint(preview: string, mockups: Mockup[] | undefined): string {
+  const n = shownCount(mockups);
+  return n > 0 ? `${preview} 🖼 ${n}`.trim() : preview;
+}
+// end mockups Task 6
 
 export function ChatQuestionCard({ question, compact = false }: { question: Question; compact?: boolean }) { // Pair Task 26: compact
   const answer = useAnswer(question.id);
@@ -1239,7 +1266,7 @@ export function ChatQuestionCard({ question, compact = false }: { question: Ques
         kind: title,
         icon: plan ? "plan" : failure ? "failure" : question.kind === "permission" || question.kind === "approval" ? "grant" : "ask",
         headline: question.task_title || title,
-        preview: chatPreview(question),
+        preview: withMockupHint(chatPreview(question), question.mockups), // mockups Task 6
         expanded: open,
         onToggle: () => setOpen((o) => !o),
         action: plan

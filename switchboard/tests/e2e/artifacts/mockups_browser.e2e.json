@@ -1,0 +1,134 @@
+{
+  "desktop": [
+    {
+      "beacon_hits": 0,
+      "option_cards": [
+        [
+          "option-a.svg",
+          "img",
+          null
+        ]
+      ],
+      "option_list": [
+        [
+          "option-b.html",
+          "iframe",
+          ""
+        ]
+      ],
+      "step": "1 the decision card: under the legend and under each option",
+      "title_unchanged": true,
+      "under_legend": [
+        [
+          "today.png",
+          "img",
+          null
+        ]
+      ]
+    },
+    {
+      "enlarged_html_sandbox": "",
+      "focus_back": true,
+      "options_picked": false,
+      "step": "2 click and Enter enlarge, Escape and Close shut it"
+    },
+    {
+      "beacon_hits": 0,
+      "content_type": "text/html; charset=utf-8",
+      "step": "3 a direct navigation runs no script"
+    },
+    {
+      "gate": [
+        [
+          "settings-a.svg",
+          "img",
+          null
+        ],
+        [
+          "settings-b.png",
+          "img",
+          null
+        ]
+      ],
+      "plan_page": [
+        [
+          "settings-a.svg",
+          "img",
+          null
+        ],
+        [
+          "settings-b.png",
+          "img",
+          null
+        ]
+      ],
+      "step": "4 the plan gate card and the plan page"
+    }
+  ],
+  "phone": [
+    {
+      "beacon_hits": 0,
+      "option_cards": [
+        [
+          "option-a.svg",
+          "img",
+          null
+        ]
+      ],
+      "option_list": [
+        [
+          "option-b.html",
+          "iframe",
+          ""
+        ]
+      ],
+      "step": "1 the decision card: under the legend and under each option",
+      "title_unchanged": true,
+      "under_legend": [
+        [
+          "today.png",
+          "img",
+          null
+        ]
+      ]
+    },
+    {
+      "enlarged_html_sandbox": "",
+      "focus_back": true,
+      "options_picked": false,
+      "step": "2 click and Enter enlarge, Escape and Close shut it"
+    },
+    {
+      "beacon_hits": 0,
+      "content_type": "text/html; charset=utf-8",
+      "step": "3 a direct navigation runs no script"
+    },
+    {
+      "gate": [
+        [
+          "settings-a.svg",
+          "img",
+          null
+        ],
+        [
+          "settings-b.png",
+          "img",
+          null
+        ]
+      ],
+      "plan_page": [
+        [
+          "settings-a.svg",
+          "img",
+          null
+        ],
+        [
+          "settings-b.png",
+          "img",
+          null
+        ]
+      ],
+      "step": "4 the plan gate card and the plan page"
+    }
+  ]
+}

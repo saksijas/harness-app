@@ -24,6 +24,7 @@ from switchboard.core.models import (
     Attachment,  # attachments Task 1
     Event,
     Message,
+    Mockup,  # mockups Task 3
     PushSubscription,
     Question,
     Reservation,
@@ -787,7 +788,13 @@ class Core:
 
     # --- questions -------------------------------------------------------
 
-    def raise_question(self, run_id: str, kind: str, body: dict[str, Any]) -> Question:
+    def raise_question(
+        self,
+        run_id: str,
+        kind: str,
+        body: dict[str, Any],
+        mockups: Sequence[Any] = (),  # mockups Task 3: core/mockups.Snap
+    ) -> Question:
         self.get_run(run_id)
         question_id = new_id("q")
         with self.tx():
@@ -796,6 +803,8 @@ class Core:
                 " created_at) VALUES (?,?,?,?, 'pending', ?)",
                 (question_id, run_id, kind, json.dumps(body), self.now()),
             )
+            # mockups Task 3: the question and its mockups commit together
+            self._insert_mockups_tx("question", question_id, mockups)
             self.conn.execute(
                 "UPDATE runs SET status = 'waiting', last_activity_at = ? WHERE id = ?",
                 (self.now(), run_id),
@@ -1132,6 +1141,51 @@ class Core:
             for row in rows:
                 out.setdefault(row["message_id"], []).append(Attachment.from_row(row))
         return out
+
+    # mockups Task 3: the design mockups of a question or a plan version
+    # (core/mockups.py takes the snapshot and keeps the bytes).
+    def _insert_mockups_tx(
+        self, owner_kind: str, owner_id: str, snaps: Sequence[Any]
+    ) -> None:
+        """Inside a transaction: one row per Snap, in order."""
+        for seq, s in enumerate(snaps):
+            self.conn.execute(
+                "INSERT INTO mockups (id, owner_kind, owner_id, seq, name, kind,"
+                " size, sha256, slot_q, slot_o, problem, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    new_id("mk"),
+                    owner_kind,
+                    owner_id,
+                    seq,
+                    s.name,
+                    s.kind,
+                    s.size,
+                    s.sha256,
+                    s.slot_q,
+                    s.slot_o,
+                    s.problem,
+                    self.now(),
+                ),
+            )
+
+    def mockups_for(self, owner_kind: str, owner_id: str) -> list[Mockup]:
+        rows = self.conn.execute(
+            "SELECT * FROM mockups WHERE owner_kind = ? AND owner_id = ?"
+            " ORDER BY seq",
+            (owner_kind, owner_id),
+        )
+        return [Mockup.from_row(r) for r in rows]
+
+    def get_mockup(self, mockup_id: str) -> Mockup:
+        row = self.conn.execute(
+            "SELECT * FROM mockups WHERE id = ?", (mockup_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(mockup_id)
+        return Mockup.from_row(row)
+
+    # end mockups Task 3
 
     def delete_staged(self, att_id: str) -> None:
         """Forget a staged upload (the caller removes its files). NotFound;

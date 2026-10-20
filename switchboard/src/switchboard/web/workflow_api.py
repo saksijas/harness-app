@@ -23,10 +23,11 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException
 
 from switchboard.activity import redact
-from switchboard.core import persona_store
+from switchboard.core import mockups, persona_store  # mockups Task 4: mockups
 from switchboard.core.models import Question, Task, agent_title
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core, NotFound
+from switchboard.web.mockups_api import mockup_out  # mockups Task 4
 from switchboard.web.models import (
     CandidateOut,
     DeliveredOut,
@@ -222,6 +223,9 @@ def question_out(core: Core, q: Question, task: Task | None = None) -> QuestionO
         # M4L final fixes (22): "Linear issue ENG-1" for a Linear task (D3).
         extra = {"task_id": task.id, "task_title": agent_title(task)}
         extra["workflow_kind"] = task.workflow  # M4b final fix 6
+    # mockups Task 4
+    extra["mockups"] = [mockup_out(m) for m in mockups.for_question(core, q)]
+    # end mockups Task 4
     return QuestionOut(**asdict(q), **extra)
 
 
@@ -249,6 +253,7 @@ def _plan_versions(core: Core, wf_id: str) -> list[PlanVersionOut]:
             sha256=p.sha256,
             summary_plain=str((p.body or {}).get("summary_plain", "")),
             created_at=p.created_at,
+            mockups=[mockup_out(m) for m in mockups.for_plan(core, p.id)],  # mockups 4
         )
         for p in records.accepted_plans(core, wf_id)
     ]
