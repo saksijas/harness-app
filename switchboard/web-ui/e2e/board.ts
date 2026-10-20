@@ -41,3 +41,14 @@ export async function goTo(page: Page, name: "Home" | "Feed" | "Chat" | "Tasks" 
   await nav.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("dialog", { name: "More" }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
 }
+
+/** The board's Approve opens the plan itself; the plan gate's question page
+ * still exists (Telegram and Chat link it): open it by the gate's id. */
+export async function openGateQuestion(page: Page) {
+  const inbox = (await (await page.request.get("/api/inbox")).json()) as {
+    questions: { id: string; kind: string; workflow_id?: string | null; body?: { gate?: string } }[];
+  };
+  const gate = inbox.questions.find((q) => q.kind === "approval" && q.body?.gate === "plan");
+  if (!gate) throw new Error("no open plan gate question");
+  await page.goto(`/app/questions/${gate.id}`);
+}

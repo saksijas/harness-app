@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
 import { closeDetails, openSteps } from "./taskPage"; // P2e Task 4
-import { column, primary, titles } from "./board"; // gate: Home is a board
+import { column, openGateQuestion, primary, titles } from "./board"; // gate: Home is a board
 
 // M4 Task 24: conversation -> approved plan -> reviewed PR, in the browser at
 // phone width (390 px), against the real daemon and delivery engine
@@ -177,11 +177,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   //    line, Save (a new operator version), Approve that version.
   // gate: the board's Approve skips the question page; it still exists (the
   // Telegram and Chat links open it), so this flow opens it by the gate's id
-  const gateQuestion = (
-    (await (await page.request.get("/api/inbox")).json()) as { questions: { id: string; kind: string }[] }
-  ).questions.find((q) => q.kind === "approval");
-  expect(gateQuestion, "no open plan gate question").toBeTruthy();
-  await page.goto(`/app/questions/${gateQuestion!.id}`);
+  await openGateQuestion(page);
   const gateCard = page.getByRole("article", { name: "Plan approval question" });
   const openPlan = gateCard.getByRole("link", { name: "Open the plan (v1)" });
   await expect(openPlan).toBeVisible();
