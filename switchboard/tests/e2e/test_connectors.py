@@ -425,7 +425,8 @@ def test_default_is_unchanged(tmp_path, monkeypatch):
         assert brain.egress is not None and brain.egress.mode == "laptop"
         # Workers: Claude plan and build, Codex plan.
         views = {}
-        for mode, runtime in (("plan", "claude"), ("code", "claude"), ("plan", "codex")):
+        modes = (("plan", "claude"), ("code", "claude"), ("plan", "codex"))
+        for mode, runtime in modes:
             rid = start_manual(w, mode, runtime)
             running(w, rid)
             s = w.session_of(rid)
