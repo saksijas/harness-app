@@ -179,6 +179,17 @@ describe("Home as a board (Pair Task 17)", () => {
     await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_gate/plan"));
   });
 
+  // gate: arriving by the Home tab leaves the focus on that link; Enter
+  // must still run the selected card's action, not follow the tab again.
+  it("Enter runs the selected card's action after the Home tab was clicked", async () => {
+    mockMatchMedia(true);
+    const { router } = renderApp(<App />, { route: "/", boardCards: cards });
+    await screen.findByRole("article", { name: "Add login" });
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /^Home/ }));
+    await userEvent.keyboard("j{Enter}");
+    await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_gate/plan"));
+  });
+
   it("the Capacity strip sits below the board", async () => {
     mockMatchMedia(true);
     const cap = {
