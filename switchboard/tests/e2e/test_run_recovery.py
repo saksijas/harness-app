@@ -765,3 +765,45 @@ def test_backlog_takes_a_slot_a_wait_lends(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "backlog_lent_slot")
     finally:
         w.stop()
+
+
+# --- final review I1: a crash restart keeps the task's account pin -----------
+# Ways it can fail: the restart of a pinned task's run (crash with no
+# session) calls `start_task` without the pin, so `_start` picks any account
+# (the least used, here the operator's main one) and spends quota the
+# operator kept back; or the restart is refused and asks instead.
+
+
+def test_crash_restart_keeps_the_backlog_pin(tmp_path, monkeypatch):
+    from switchboard.jobs import backlog, spare_quota
+    from tests.e2e.test_p1_backlog import add, weekly
+
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        add(w, "Write the missing docstrings")
+        weekly(w, "claude-a", 5, 6 * 24 * H)  # main account: least used
+        weekly(w, "claude-b", 60, 23 * H)  # spare quota near its reset
+        w.call(spare_quota.run, w.core, w.clock(), manager=w.manager, config=w.config)
+        tid = w.rows("SELECT task_id FROM backlog")[0]["task_id"]
+        assert tid and w.call(backlog.pinned_account, w.core, tid) == "claude-b"
+        first = newest_run(w, tid)
+        assert first["account"] == "claude-b"
+        drop_session(w, first["id"])
+        fail(w, first["id"], "crash", "ClosedResourceError()")
+        second = newest_run(w, tid)
+        assert second["id"] != first["id"], "the crash did not restart the task"
+        assert row(w, first["id"])["status"] == "stopped"
+        assert pending(w, first["id"]) is None
+        assert second["account"] == "claude-b", (
+            f"the restart left the pin: ran on {second['account']}"
+        )
+        w.record(
+            "I1 a pinned backlog task's crash restart stays on its account",
+            pinned="claude-b",
+            runs=[first["account"], second["account"]],
+            crashes=crash_kinds(w, tid),
+        )
+        write_world_artifact(w, ARTIFACT, "crash_keeps_pin")
+    finally:
+        w.stop()

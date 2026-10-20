@@ -2572,7 +2572,13 @@ class RunManager:
                 mode = "restart"
                 self.core.set_run_status(run.id, "stopped", reason="crash_restart")
                 try:
-                    new = await self.start_task(run.task_id, runtime=run.runtime)
+                    # final review I1: a pinned (backlog, Scout) task
+                    # restarts on its account, never another
+                    new = await self.start_task(
+                        run.task_id,
+                        runtime=run.runtime,
+                        account=self._pinned_account(run.task_id),
+                    )
                 except Exception as exc:
                     log.exception("restarting the task of run %s failed", run.id)
                     self.core.set_run_status(run.id, "failed", error_kind="crash")

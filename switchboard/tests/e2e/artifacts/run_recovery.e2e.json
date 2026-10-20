@@ -31,6 +31,19 @@
         "step": "1 a step run's second crash 10 min later: one question"
       }
     ],
+    "crash_keeps_pin": [
+      {
+        "crashes": [
+          "crash.first"
+        ],
+        "pinned": "claude-b",
+        "runs": [
+          "claude-b",
+          "claude-b"
+        ],
+        "step": "I1 a pinned backlog task's crash restart stays on its account"
+      }
+    ],
     "crash_window": [
       {
         "At thirty": {
