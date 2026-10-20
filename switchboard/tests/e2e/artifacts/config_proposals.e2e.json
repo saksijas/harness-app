@@ -1,0 +1,372 @@
+{
+  "worlds": {
+    "apply": [
+      {
+        "file_unchanged": true,
+        "result": {
+          "keys": [
+            "connectors.claude",
+            "max_concurrent_runs"
+          ],
+          "note": "nothing is changed until the user taps Apply; then it takes effect on the next daemon restart",
+          "sensitive": [
+            "max_concurrent_runs"
+          ],
+          "status": "proposed"
+        },
+        "step": "1 propose_config_change: a proposal only; the file is untouched",
+        "stored": [
+          [
+            "cp1",
+            "pending"
+          ]
+        ]
+      },
+      {
+        "api": [
+          "backup_path",
+          "changes",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "diff",
+          "diff_lines",
+          "id",
+          "keys",
+          "proposed_by",
+          "reason",
+          "security_line",
+          "sensitive",
+          "status",
+          "via"
+        ],
+        "api_security_line": "This changes a security setting",
+        "api_sensitive": [
+          "max_concurrent_runs"
+        ],
+        "attention": [
+          "gate.config",
+          "config:cp1",
+          "interrupt"
+        ],
+        "buttons": [
+          "Apply",
+          "Dismiss"
+        ],
+        "step": "2 one gated card: reason, security line, the whole diff, Apply/Dismiss",
+        "telegram": [
+          "Settings change proposed by the orchestrator (switchboard.yaml):",
+          "Its reason: the operator asked for Linear, Notion and Gmail and three runs at once",
+          "This changes a security setting: max_concurrent_runs.",
+          "--- switchboard.yaml",
+          "+++ switchboard.yaml (proposed)",
+          "@@ -8,7 +8,7 @@",
+          " improve:",
+          "   enabled: false",
+          " # how many agents run at once (a laptop)",
+          "-max_concurrent_runs: 4  # keep it low",
+          "+max_concurrent_runs: 3  # keep it low",
+          " orchestrator_enabled: true",
+          " repos_file: <tmp>/cfg/repos.yaml",
+          " stall_minutes: 100000",
+          "@@ -19,4 +19,7 @@",
+          " yolo: false",
+          " # connectors: none until the operator says so",
+          " connectors:",
+          "-  claude: []  # the orchestrator's subscription connectors",
+          "+  claude:     # the orchestrator's subscription connectors",
+          "+  - Linear",
+          "+  - Notion",
+          "+  - Gmail",
+          "Apply writes it (the old file is kept as a backup); it takes effect on the next daemon restart. Dismiss changes nothing."
+        ]
+      },
+      {
+        "ack": "\u2713 Saved. Takes effect on the next daemon restart.",
+        "backup_is_the_old_file": true,
+        "backups": [
+          "switchboard.yaml.bak-20261005T090000Z-proposal-cp1"
+        ],
+        "events": [
+          {
+            "base_sha256": "dig1",
+            "by": "orchestrator",
+            "keys": [
+              "connectors.claude",
+              "max_concurrent_runs"
+            ],
+            "kind": "config_proposal.proposed",
+            "sensitive": [
+              "max_concurrent_runs"
+            ]
+          },
+          {
+            "backup": "<tmp>/cfg/switchboard.yaml.bak-20261005T090000Z-proposal-cp1",
+            "by": "operator",
+            "keys": [
+              "connectors.claude",
+              "max_concurrent_runs"
+            ],
+            "kind": "config_proposal.applied",
+            "sensitive": [
+              "max_concurrent_runs"
+            ],
+            "via": "telegram"
+          }
+        ],
+        "file": [
+          "# Switchboard settings: the operator's own notes.",
+          "dashboard_dir: <tmp>/no-dashboard",
+          "db_path: <tmp>/state/sb.db",
+          "delivery:",
+          "  executor: python",
+          "  max_correction_cycles: 5",
+          "gh_config_dir: <tmp>/ghdir",
+          "improve:",
+          "  enabled: false",
+          "# how many agents run at once (a laptop)",
+          "max_concurrent_runs: 3  # keep it low",
+          "orchestrator_enabled: true",
+          "repos_file: <tmp>/cfg/repos.yaml",
+          "stall_minutes: 100000",
+          "tailscale_login: me@example.com",
+          "telegram_chat_id: 42",
+          "web_base_url: https://box.ts.net",
+          "worktree_root: <tmp>/worktrees",
+          "yolo: false",
+          "# connectors: none until the operator says so",
+          "connectors:",
+          "  claude:     # the orchestrator's subscription connectors",
+          "  - Linear",
+          "  - Notion",
+          "  - Gmail"
+        ],
+        "reread": [
+          [
+            "Linear",
+            "Notion",
+            "Gmail"
+          ],
+          3
+        ],
+        "running_daemon_max_concurrent_runs": 4,
+        "step": "3 Apply: written with comments and order kept, backed up, audited",
+        "stored": [
+          [
+            "cp1",
+            "applied"
+          ]
+        ]
+      },
+      {
+        "api": [
+          409,
+          "config proposal cp1 is already applied"
+        ],
+        "backups": 1,
+        "step": "4 a double Apply is refused; one write, one backup",
+        "telegram_ack": "config proposal cp1 is already applied"
+      }
+    ],
+    "comments": [
+      {
+        "answer": "Saved. Takes effect on the next daemon restart.",
+        "comments_kept": true,
+        "diff": [
+          "--- switchboard.yaml",
+          "+++ switchboard.yaml (proposed)",
+          "@@ -10,7 +10,7 @@",
+          " max_concurrent_runs: 4",
+          " orchestrator_enabled: true",
+          " repos_file: <tmp>/cfg/repos.yaml",
+          "-stall_minutes: 100000",
+          "+stall_minutes: 30",
+          " tailscale_login: me@example.com",
+          " telegram_chat_id: 42",
+          " web_base_url: https://box.ts.net",
+          "@@ -22,9 +22,14 @@",
+          "   # names as the CLI reports them",
+          "   claude:",
+          "     - Linear   # the first one",
+          "+    - Notion",
+          "+  codex:",
+          "+    - Gmail",
+          "   # end of the connectors block",
+          " # --- sandbox ---",
+          " sandbox:",
+          "   enabled: true  # never off on this laptop",
+          "   excluded_commands: []",
+          "+heartbeat:",
+          "+  auto_restart: false",
+          " # trailing notes: keep this file under version control"
+        ],
+        "reread": [
+          [
+            "Linear",
+            "Notion"
+          ],
+          [
+            "Gmail"
+          ],
+          false,
+          30
+        ],
+        "step": "a heavily commented file: every comment kept, the change read back"
+      }
+    ],
+    "huge": [
+      {
+        "api_diff_lines": 158,
+        "api_first_and_last": [
+          "--- switchboard.yaml",
+          "+  - tool-149-run-outside-the-sandbox"
+        ],
+        "buttons": [
+          "Dismiss"
+        ],
+        "file_unchanged": true,
+        "sensitive": [
+          "sandbox.excluded_commands"
+        ],
+        "step": "a diff too long for Telegram: no Apply there; the API has every line",
+        "telegram": [
+          "Settings change proposed by the orchestrator (switchboard.yaml):",
+          "Its reason: r",
+          "This changes a security setting: sandbox.excluded_commands.",
+          "The diff is 158 lines, too long to show here in full. Read it and apply it on the dashboard: https://box.ts.net/chat",
+          "Dismiss changes nothing."
+        ]
+      }
+    ],
+    "refusals": [
+      {
+        "cards": [
+          "Settings change proposed by the orchestrator (switchboard.yaml):"
+        ],
+        "file_unchanged": true,
+        "refused": [
+          [
+            "an unknown key",
+            "unknown key 'connectors.slack' (no 'slack' in connectors)"
+          ],
+          [
+            "an unknown top-level key",
+            "unknown key 'max_runs' (no 'max_runs' in switchboard.yaml)"
+          ],
+          [
+            "an invalid value",
+            "invalid: switchboard.yaml max_concurrent_runs: Input should be a valid integer, unable to parse string as an integer"
+          ],
+          [
+            "an out-of-range value",
+            "invalid: switchboard.yaml connectors.approval_timeout_seconds: Input should be greater than or equal to 30"
+          ],
+          [
+            "an empty change",
+            "changes is empty: name at least one key"
+          ],
+          [
+            "not a map",
+            "changes must be a map of dotted key -> new value"
+          ],
+          [
+            "a no-op",
+            "no change: switchboard.yaml already says that"
+          ],
+          [
+            "an accounts key",
+            "accounts.claude-a.max_runs: accounts.yaml and the repo list are never changed by a proposal; the operator edits them"
+          ],
+          [
+            "a repos key",
+            "repos.app.yolo: accounts.yaml and the repo list are never changed by a proposal; the operator edits them"
+          ],
+          [
+            "a path into a scalar",
+            "max_concurrent_runs.value: max_concurrent_runs is one value; set max_concurrent_runs whole"
+          ],
+          [
+            "an empty key segment",
+            "key 'connectors..claude' has an empty part"
+          ],
+          [
+            "a change that drops a comment",
+            "this change would drop a comment from switchboard.yaml (# the orchestrator's subscription connectors); the operator edits it by hand"
+          ],
+          [
+            "overlapping keys",
+            "connectors and connectors.claude overlap; set one of them"
+          ],
+          [
+            "a worker-event wake",
+            "propose_config_change runs only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
+          ],
+          [
+            "the same change twice",
+            "already proposed as cp1; it is waiting for the operator"
+          ]
+        ],
+        "step": "refusals: each reason as the orchestrator reads it; nothing stored",
+        "stored": [
+          [
+            "cp1",
+            "pending"
+          ]
+        ]
+      }
+    ],
+    "stale": [
+      {
+        "api": [
+          409,
+          "not applied: the file changed since this was proposed; ask for it again"
+        ],
+        "backups": [],
+        "events": [
+          "config_proposal.proposed",
+          "config_proposal.stale"
+        ],
+        "file_kept": true,
+        "step": "1 the file changed since the proposal: refused, the hand edit stays",
+        "stored": [
+          [
+            "cp1",
+            "stale"
+          ]
+        ],
+        "telegram_ack": "config proposal cp1 is already stale"
+      },
+      {
+        "cross_site": 403,
+        "file_unchanged": true,
+        "no_login": 403,
+        "orchestrator": "only the operator applies or dismisses a config proposal",
+        "orchestrator_file_writes": {
+          "Bash": false,
+          "Edit": false,
+          "Write": false
+        },
+        "step": "2 only the operator applies: no login, cross-site and the orchestrator are refused",
+        "tools_with_apply": []
+      },
+      {
+        "apply_after": [
+          409,
+          "config proposal cp2 is already dismissed"
+        ],
+        "dismissed": {
+          "decided_by": "operator",
+          "status": "dismissed",
+          "via": "web"
+        },
+        "events": [
+          "config_proposal.proposed",
+          "config_proposal.dismissed"
+        ],
+        "file_unchanged": true,
+        "pending": [],
+        "step": "3 Dismiss writes nothing; Apply after Dismiss is refused"
+      }
+    ]
+  }
+}
