@@ -207,7 +207,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # Orchestrator control, a deliberate change: + pause_delivery,
     # resume_delivery, amend_delivery, read_task_notes, progress.
     # config changes, a deliberate change: + change_config.
-    assert len(options.allowed_tools) == 27  # M4 Task 16: + 3 delivery tools
+    # Orchestrator push_branch, a deliberate change: + push_branch.
+    assert len(options.allowed_tools) == 28  # M4 Task 16: + 3 delivery tools
     assert all(t.startswith("mcp__switchboard__") for t in options.allowed_tools)
     assert not {"Read", "Glob", "Grep"} & set(options.allowed_tools)
     assert list(options.mcp_servers) == ["switchboard"]
@@ -569,8 +570,11 @@ async def test_other_non_user_sessions_see_only_tools_that_can_act(brain) -> Non
     options = idle.options(None)
     names = [t.removeprefix("mcp__switchboard__") for t in options.allowed_tools]
     # Orchestrator control, a deliberate change: + progress (read-only numbers)
+    # Orchestrator push_branch, a deliberate change: + push_branch (its own
+    # wake rule: operator-started tasks, their own branch)
     assert names == ["status", "create_task", "reorder_queue", "close_task",
-                     "reply_to_user", "create_delivery", "progress"]  # fmt: skip
+                     "reply_to_user", "create_delivery", "progress",
+                     "push_branch"]  # fmt: skip
     assert "mcp__switchboard__send_to_run" in options.disallowed_tools
     assert options.system_prompt == brain.options(None).system_prompt
     # the user's own session is unchanged: every tool, nothing hidden

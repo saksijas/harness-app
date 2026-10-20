@@ -42,6 +42,15 @@ def bind_poster(core: Core, poster: Poster | None) -> None:
         _POSTERS[core] = poster
 
 
+# Orchestrator push_branch
+def bound(core: Core) -> bool:
+    """Whether the daemon has a poster (Telegram) for `core`'s notices."""
+    return core in _POSTERS
+
+
+# end Orchestrator push_branch
+
+
 def notify_once_tx(
     core: Core, watch_id: str, key: str, text: str, *, now: datetime
 ) -> str | None:

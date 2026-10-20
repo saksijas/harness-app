@@ -67,6 +67,9 @@ TOOL_NAMES = [
     # Orchestrator control, a deliberate change: pause, amend, notes, timings.
     "pause_delivery", "resume_delivery", "amend_delivery", "read_task_notes",
     "progress",
+    # Orchestrator push_branch, a deliberate change: Core pushes a task's
+    # committed sb/ branch.
+    "push_branch",
 ]  # fmt: skip
 
 

@@ -1,0 +1,90 @@
+[
+  {
+    "answer": {
+      "detail": "not pushed: sb/t1 moved on to 8de45f57a73a after commit fc76ec586056 was asked about, so that question closed (superseded by 8de45f57a73a). A push of the new commit asks again",
+      "id": "pc1",
+      "status": "refused"
+    },
+    "answers": [
+      "superseded"
+    ],
+    "feed": [
+      [
+        "push_question_closed",
+        "Push question for t1's commit fc76ec586056 to sb/t1 closed: superseded by 8de45f57a73a. Nothing was pushed."
+      ],
+      [
+        "worktree_created",
+        "Worktree created on sb/t1"
+      ]
+    ],
+    "step": "1 the worker commits between Allow's check and the push"
+  },
+  {
+    "answer": {
+      "detail": "not pushed: sb/t1 moved on to 23e7f80f3091 after commit 8de45f57a73a was asked about, so that question closed (superseded by 23e7f80f3091). A push of the new commit asks again",
+      "id": "pc2",
+      "status": "refused"
+    },
+    "answers": [
+      "superseded"
+    ],
+    "concurrent": "not pushed yet: the commits change agent or CI configuration ('.github/workflows/r.yml'), which always needs the operator's answer. Core asked them (pc3); Allow pushes exactly this commit by itself, Deny pushes nothing. Tell the user, and do not call again for this commit",
+    "feed": [
+      [
+        "push_question_closed",
+        "Push question for t1's commit 8de45f57a73a to sb/t1 closed: superseded by 23e7f80f3091. Nothing was pushed."
+      ],
+      [
+        "push_question_closed",
+        "Push question for t1's commit fc76ec586056 to sb/t1 closed: superseded by 8de45f57a73a. Nothing was pushed."
+      ],
+      [
+        "worktree_created",
+        "Worktree created on sb/t1"
+      ]
+    ],
+    "step": "2 a supersede during an Allow: one outcome"
+  },
+  {
+    "answer": {
+      "detail": "Not pushed: you denied pushing t1's commit 23e7f80f3091 to sb/t1 (agent or CI configuration).",
+      "id": "pc3",
+      "status": "denied"
+    },
+    "answers": [
+      "deny"
+    ],
+    "feed": [
+      [
+        "push_question_closed",
+        "Push question for t1's commit 8de45f57a73a to sb/t1 closed: superseded by 23e7f80f3091. Nothing was pushed."
+      ],
+      [
+        "push_question_closed",
+        "Push question for t1's commit fc76ec586056 to sb/t1 closed: superseded by 8de45f57a73a. Nothing was pushed."
+      ],
+      [
+        "branch_push_denied",
+        "Not pushed: you denied pushing t1's commit 23e7f80f3091 to sb/t1 (agent or CI configuration)."
+      ],
+      [
+        "worktree_created",
+        "Worktree created on sb/t1"
+      ]
+    ],
+    "step": "2b a supersede during a Deny: the Deny lands, the supersede skips"
+  },
+  {
+    "answer": {
+      "detail": "Pushed 4 commits from t1 to sb/t1. It changes agent or CI configuration (you allowed it): '.github/workflows/r.yml'",
+      "id": "pc4",
+      "status": "pushed"
+    },
+    "answers": [
+      "allow"
+    ],
+    "second": "refused: That push was already allowed.",
+    "step": "3 two Allows at once: one answer, one push"
+  }
+]

@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../api/types";
 import { cardMeta, stepLine, waitingLine } from "../lib/cards";
-import { mockApi, renderPage } from "../test/utils";
+import { json, mockApi, renderPage } from "../test/utils";
 import { StateDot, TaskCard } from "./TaskCard";
 
 export function card(over: Partial<Card> = {}): Card {
@@ -104,6 +104,34 @@ describe("TaskCard", () => {
     expect(sent?.method).toBe("POST");
     const until = new Date((sent?.body as { until: string }).until).getTime();
     expect(Math.abs(until - Date.now() - 3_600_000)).toBeLessThan(60_000);
+  });
+
+  // Orchestrator push_branch: the agent/CI push question on the card. Ways
+  // it can fail: Allow navigates or pushes without asking first; Deny calls
+  // the wrong endpoint; the ask id is taken from anything but the item key.
+  it("answers the push question: Allow asks first, Deny from the menu", async () => {
+    const calls = mockApi({
+      "POST /api/ci-gate/pc_1/allow": () => json({ id: "pc_1", status: "pushed", detail: "Pushed 1 commit" }),
+      "POST /api/ci-gate/pc_1/deny": () => json({ id: "pc_1", status: "denied", detail: "Not pushed" }),
+    });
+    renderPage(
+      <TaskCard
+        variant="board"
+        card={card({
+          state: "needs_you",
+          dot: "attention",
+          primary: { label: "Allow push", action: "allow_push", href: null, question_id: null, item_key: "push_ci:pc_1" },
+          menu: [{ label: "Deny push", action: "deny_push", href: null, question_id: null, item_key: "push_ci:pc_1" }],
+        })}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Allow push" }));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0); // asked first
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Allow push" }));
+    await waitFor(() => expect(calls.map((c) => c.path)).toContain("/api/ci-gate/pc_1/allow"));
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Add login" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Deny push" }));
+    await waitFor(() => expect(calls.map((c) => c.path)).toContain("/api/ci-gate/pc_1/deny"));
   });
 
   it("shows the step and cycle on a Deliver card", () => {

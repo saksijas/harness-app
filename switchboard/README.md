@@ -57,7 +57,8 @@ Python) sit on top of those.
   `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`, and since
   M4 `create_delivery`, `answer_question`, `escalate_question`, since M4L
 `deliver_linear_issue`, since M4b `create_stack_review` and `rerun_stack_review`, and
-  `watch_pr`, `pr_watch_status`, `deliver_github_issue`, `sync_repo`, `github_read`) plus
+  `watch_pr`, `pr_watch_status`, `deliver_github_issue`, `sync_repo`, `github_read`,
+  `push_branch`) plus
   read-only Read/Glob/Grep inside your repos. It wakes for your messages and when runs
   go idle, with a status snapshot each time. It cannot answer permission, approval,
   decision or failure questions, nor resume a run that has one pending: those come to
@@ -76,7 +77,17 @@ Python) sit on top of those.
   `github_read` has Core read one PR or issue of a registered repo through the
   allowlisted read-only `gh` calls (its text fenced, capped at 20 KB), and `watch_pr`
   hands a PR to the PR watcher. `sync_repo` and `watch_pr` need your message;
-  `github_read` only reads. A push is never a command: it is a task or a delivery.
+  `github_read` only reads. Workers never push; `push_branch` has Core push a
+  manual task's committed `sb/<task>` branch to an `sb/*` branch with your GitHub
+  login, **without asking you**. The floor: no secret (Deliver's pre-PR scan), no
+  force-push, nothing to `main` or the default branch. Agent or CI configuration always
+  asks you once: an Allow/Deny question per commit (Telegram, the task card, the
+  Inbox); Allow pushes exactly that commit, Deny nothing. It refuses
+  protected branches and open deliveries' branches. Other scan findings do not block
+  your own request; the Feed notice lists them. Uncommitted files are never pushed. One
+  attempt, no retry loop. It posts a quiet Feed item naming the open PR of that
+  branch. From a worker's event it acts only for a manual task you started, only to
+  its own `sb/<task>`, and any finding refuses (see [HOW-IT-WORKS](../HOW-IT-WORKS.md)).
   The status snapshot lists routine question ids only, never their text. Its
   session id is kept across restarts. After two consecutive
   errors on one event the session is reset and re-seeded (you are told); while it keeps

@@ -83,6 +83,18 @@ export function TaskCard({
         return unwrap(
           api.POST("/api/helpers/{helper_id}/dismiss", { params: { path: { helper_id: key.slice(key.indexOf(":") + 1) } } }),
         );
+      // Orchestrator push_branch: the agent/CI push question (item
+      // "push_ci:<ask id>"), answered by the same calls as Telegram's buttons
+      if ((a.action === "allow_push" || a.action === "deny_push") && key.startsWith("push_ci:")) {
+        const ask_id = key.slice(key.indexOf(":") + 1);
+        const path = { params: { path: { ask_id } } };
+        return unwrap(
+          a.action === "allow_push"
+            ? api.POST("/api/ci-gate/{ask_id}/allow", path)
+            : api.POST("/api/ci-gate/{ask_id}/deny", path),
+        );
+      }
+      // end Orchestrator push_branch
       const run = /^\/runs\/([A-Za-z0-9_]+)$/.exec(a.href ?? "")?.[1];
       if (a.action === "stop" && run)
         return unwrap(api.POST("/api/runs/{run_id}/stop", { params: { path: { run_id: run } } }));
@@ -92,6 +104,12 @@ export function TaskCard({
     // Pair Task 17: a snooze or clear from the board's ⋯ says so, with Undo
     // (the Inbox's restore), as the Inbox's rows did
     onSuccess: (out, a) => {
+      // Orchestrator push_branch: what Core did with the answer
+      if ((a.action === "allow_push" || a.action === "deny_push") && out && typeof out === "object" && "detail" in out) {
+        toast(String(out.detail));
+        return;
+      }
+      // end Orchestrator push_branch
       const key = a.item_key;
       if (!key || (a.action !== "snooze" && a.action !== "clear")) return;
       // a failed Undo says so (the item stays snoozed or cleared)
@@ -122,6 +140,17 @@ export function TaskCard({
       return;
     }
     if (a.action === "snooze" || a.action === "clear") return act.mutate(a);
+    // Orchestrator push_branch: a push of agent or CI files is asked first
+    if (a.action === "allow_push") {
+      void confirm({
+        title: "Push these agent or CI files?",
+        consequence: "Switchboard pushes exactly this commit to GitHub now.",
+        confirmLabel: "Allow push",
+      }).then((ok) => ok && act.mutate(a));
+      return;
+    }
+    if (a.action === "deny_push") return act.mutate(a);
+    // end Orchestrator push_branch
     // gate: P2c Task 7's words; it cannot be undone, so it asks first
     if (a.action === "dismiss") {
       void confirm({

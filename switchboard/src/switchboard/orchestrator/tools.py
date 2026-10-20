@@ -48,6 +48,7 @@ from switchboard.core import (
     task_notes,  # Orchestrator control
 )
 from switchboard.core import progress as core_progress  # Orchestrator control
+from switchboard.core.github import run_cmd  # Orchestrator push_branch
 from switchboard.core.models import Task
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
 from switchboard.core.personas import MODES
@@ -73,6 +74,7 @@ from switchboard.github_issues.records import (  # P2b Task 8
 from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
 from switchboard.linear.outbox import LinearConflict  # M4L Task 10
 from switchboard.linear.records import LinearPickRefused  # M4L Task 10
+from switchboard.orchestrator import push_branch as push  # Orchestrator push_branch
 from switchboard.orchestrator import repo_tools  # Orchestrator repo tools
 from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
 from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
@@ -120,6 +122,7 @@ ANSWER_MAX = 8000  # a routine answer (RunManager.validate_answer's bound)
 NOTE_MAX = routine.MAX_NOTE  # an escalation note
 ID_MAX = 64  # question, message and task ids are short
 REPO_MAX = 200
+BRANCH_MAX = 200  # Orchestrator push_branch (gitops.BRANCH_RE's bound)
 DELIVERY_ROLES = ("plan", "build", "review")
 OPEN_DELIVERY = ("draft", "active", "waiting_operator")
 NO_ENGINE = "delivery workflows are not running in this daemon"
@@ -753,6 +756,32 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"task_id": {"type": "string", "maxLength": ID_MAX}}, []),
     ),
     # end Orchestrator control
+    # Orchestrator push_branch
+    (
+        "push_branch",
+        "Have Core push a task's committed work to GitHub (workers can never "
+        "push): the task's own branch sb/<task> at its worktree's committed "
+        "HEAD goes to target_branch (default: sb/<task>), automatically when "
+        "every check passes. The target must be sb/<name>, never main or the "
+        "default branch, not protected, and a fast-forward (never forced); "
+        "the commits must pass the pre-PR secret scan. Agent or CI "
+        "configuration always asks the user once (Allow/Deny): Core raises "
+        "that question itself and pushes on Allow; allow_ci=true is accepted "
+        "only when the user already allowed exactly this commit. Uncommitted "
+        "files are never pushed. Returns the pushed SHA, "
+        "the commit count and the open PR of that branch, if any. From an "
+        "event that is not the user's message: only a task the operator "
+        "started, only to its own sb/<task>, and any scan finding refuses.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "target_branch": {"type": "string", "maxLength": BRANCH_MAX},
+                "allow_ci": {"type": "boolean"},
+            },
+            ["task"],
+        ),
+    ),
+    # end Orchestrator push_branch
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1926,6 +1955,48 @@ class OrchestratorTools:
         return _ok(got)
 
     # end Orchestrator repo tools
+
+    # Orchestrator push_branch
+    @_guarded
+    async def push_branch(self, args: dict[str, Any]) -> ToolResult:
+        task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+        target = args.get("target_branch")
+        if target is not None and (
+            not isinstance(target, str) or len(target) > BRANCH_MAX
+        ):
+            raise ToolInputError(
+                f"target_branch must be a branch name of at most {BRANCH_MAX} "
+                "characters"
+            )
+        allow_ci = _bool_arg(args, "allow_ci")
+        try:
+            task = self.core.get_task(task_id)
+        except NotFound:
+            return _error(f"no task {task_id[:ID_MAX]}")
+        # The wake rule: the user's own message, or a task the operator
+        # started (a worker's text must not get Core's work pushed).
+        if not self._user_wake() and not push.operator_started(self.core, task):
+            return _error(
+                f"push_branch from this wake ({self.wake.kind or 'none'}) pushes "
+                "only a manual task the operator started, and task "
+                f"{task.id} is not one; leave it and tell the user, who can ask "
+                "for the push in a message"
+            )
+        try:
+            got = await push.push_task_branch(
+                self.core,
+                self.manager.config,
+                task,
+                (target or "").strip() or None,
+                operator=bool(self._user_wake()),
+                runner=self.gh_runner or run_cmd,
+                allow_ci=allow_ci,
+            )
+        except repo_tools.Refused as exc:
+            return _error(str(exc))
+        return _ok(got)
+
+    # end Orchestrator push_branch
 
     @_guarded
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:

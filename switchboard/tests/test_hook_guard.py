@@ -747,6 +747,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # none writes configuration
         "pause_delivery", "resume_delivery", "amend_delivery",
         "read_task_notes", "progress",
+        # Orchestrator push_branch: a push of committed sb/ work; writes no
+        # configuration (it refuses agent and CI configuration)
+        "push_branch",
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

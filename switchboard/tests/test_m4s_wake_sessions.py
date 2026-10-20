@@ -538,6 +538,9 @@ def test_session_tool_lists() -> None:
         "reply_to_user",
         "create_delivery",
         "progress",  # Orchestrator control: read-only numbers
+        # Orchestrator push_branch, a deliberate change: operator-started
+        # tasks only (its own wake rule, OrchestratorTools.push_branch).
+        "push_branch",
     )
     for kind in ("question", "task_start_failed", "events"):
         assert policy.session_tools(kind) == other

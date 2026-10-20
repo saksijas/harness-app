@@ -448,7 +448,8 @@ def test_tool_list_policy_and_prompt_agree():
     # Orchestrator repo tools, a deliberate change: + sync_repo, github_read.
     # Orchestrator control, a deliberate change: + five control tools last.
     # config changes, a deliberate change: change_config too.
-    assert names[-14:-12] == ("create_stack_review", "rerun_stack_review")
+    # Orchestrator push_branch, a deliberate change: + push_branch last.
+    assert names[-15:-13] == ("create_stack_review", "rerun_stack_review")
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):
         assert orchestrator_allows(f"{MCP_PREFIX}{name}", {}, [])

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { ApiError } from "../api/client";
-import { useInboxAction, useInboxItems, useProposalAction } from "../api/queries"; // P2c Task 7
+import { useQueryClient } from "@tanstack/react-query"; // Orchestrator push_branch
+import { ApiError, api, unwrap } from "../api/client";
+import { keys, useInboxAction, useInboxItems, useProposalAction } from "../api/queries"; // P2c Task 7
 import type { InboxItem } from "../api/types";
 import { StatusRing } from "./StatusRing";
 import { DecisionCard, type DecisionKind } from "./DecisionCard"; // P2e Task 5 fix round 1 (R2)
@@ -43,6 +44,7 @@ export function ringOfKind(kind: string): Status {
     case "approval":
     case "question":
     case "proposal": // P2c Task 7
+    case "push_ci": // Orchestrator push_branch
       return "needs_you";
     case "stuck":
       return "stuck";
@@ -223,7 +225,14 @@ function Second({ item }: { item: InboxItem }) {
   );
 }
 
-export function InboxRow({
+// Orchestrator push_branch: a push_ci item answers its question wherever
+// the Inbox lists it (never a link that only opens the task)
+export function InboxRow(props: Parameters<typeof InboxRowBody>[0]) {
+  if (props.item.kind === "push_ci") return <PushCiCard item={props.item} selected={props.selected} />;
+  return <InboxRowBody {...props} />;
+}
+
+function InboxRowBody({
   item,
   selected,
   menuOpen,
@@ -392,7 +401,12 @@ export function ClearedList({
 // it, a swipe left snoozes for an hour (each also has its button).
 const DECISION_KIND: Record<string, DecisionKind> = { approval: "grant", question: "question", stuck: "question" };
 
-export function NeedsYouCard({ item, selected, note, onSnooze, onClear }: RowProps) {
+export function NeedsYouCard(props: RowProps) {
+  if (props.item.kind === "push_ci") return <PushCiCard item={props.item} selected={props.selected} />;
+  return <NeedsYouCardBody {...props} />;
+}
+
+function NeedsYouCardBody({ item, selected, note, onSnooze, onClear }: RowProps) {
   const ref = useRef<HTMLLIElement>(null);
   const navigate = useNavigate();
   const open = () => void navigate(item.href);
@@ -523,3 +537,78 @@ export function ProposalCard({ item, selected }: Pick<RowProps, "item" | "select
   );
 }
 // end P2c Task 7
+
+// Orchestrator push_branch: the agent/CI push question as a decision. Allow
+// pushes exactly the asked commit (asked first, as on the board card); Deny
+// pushes nothing. Both are the same calls as the Telegram buttons.
+export function PushCiCard({ item, selected }: Pick<RowProps, "item" | "selected">) {
+  const ref = useRef<HTMLLIElement>(null);
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const { confirm, dialog } = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!selected) return;
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+    ref.current?.focus({ preventScroll: true });
+  }, [selected]);
+  const askId = item.key.slice(item.key.indexOf(":") + 1);
+  const answer = (choice: "allow" | "deny") => {
+    setBusy(true);
+    setError(null);
+    const path = { params: { path: { ask_id: askId } } };
+    unwrap(
+      choice === "allow"
+        ? api.POST("/api/ci-gate/{ask_id}/allow", path)
+        : api.POST("/api/ci-gate/{ask_id}/deny", path),
+    )
+      .then((out) => toast(out.detail))
+      .catch((e: unknown) => setError(plainError(e)))
+      .finally(() => {
+        setBusy(false);
+        for (const queryKey of [keys.inbox, keys.home, keys.boards, keys.overview])
+          void client.invalidateQueries({ queryKey });
+      });
+  };
+  return (
+    <li ref={ref} tabIndex={-1} data-key={item.key} className={`decision-row${selected ? " selected" : ""}`}>
+      <DecisionCard
+        kind="grant"
+        avatar={{ role: item.role, status: ringOfKind(item.kind) }}
+        title={item.title}
+        body={
+          <>
+            <Second item={item} />
+            <p role="status" className="small inbox-note">
+              {busy ? "Working on it…" : ""}
+            </p>
+            {error && (
+              <p role="alert" className="small inbox-note">
+                {error}
+              </p>
+            )}
+            {dialog}
+          </>
+        }
+        choices={[
+          {
+            label: "Allow push",
+            tone: "primary",
+            onChoose: () => {
+              if (busy) return;
+              void confirm({
+                title: "Push these agent or CI files?",
+                consequence: "Switchboard pushes exactly this commit to GitHub now.",
+                confirmLabel: "Allow push",
+              }).then((ok) => ok && answer("allow"));
+            },
+          },
+          { label: "Deny push", onChoose: () => !busy && answer("deny") },
+        ]}
+        more={[{ label: "Open the task", onChoose: () => void navigate(item.href) }]}
+      />
+    </li>
+  );
+}
+// end Orchestrator push_branch

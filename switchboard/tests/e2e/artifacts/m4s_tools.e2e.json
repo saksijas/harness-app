@@ -199,7 +199,8 @@
                 "mcp__switchboard__resume_delivery",
                 "mcp__switchboard__amend_delivery",
                 "mcp__switchboard__read_task_notes",
-                "mcp__switchboard__progress"
+                "mcp__switchboard__progress",
+                "mcp__switchboard__push_branch"
               ],
               "mcp_servers": [
                 "switchboard"
