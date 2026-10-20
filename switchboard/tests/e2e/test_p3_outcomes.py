@@ -163,7 +163,22 @@ def test_outcomes_and_labels(tmp_path, monkeypatch):
         ]
         a.review(r2run, verdict="corrections_required", packets=[], resolved=resolved)
         a.finish(r2run)
-        open_run(w, "build", seen)  # the second correction, p3 carried
+        # gate: the same unresolved blocker after two rounds is a stuck
+        # question now (stuck_repeat, Pair Task 2), not a second correction;
+        # p3 is carried into it and stays open
+        stuck = w.wait(
+            lambda: w.call(
+                lambda: w.core.conn.execute(
+                    "SELECT body_json FROM workflow_questions WHERE workflow_id = ?"
+                    " AND kind = 'failure' AND status = 'pending'",
+                    (w.wf_id,),
+                ).fetchone()
+            ),
+            "the stuck question",
+        )
+        body = json.loads(stuck["body_json"])
+        assert body["error_kind"] == "stuck_repeat"
+        assert [p["id"] for p in body["packets"]] == [refs[2]]
         rows = w.call(outcomes.review_outcomes, w.core, since=None)
         assert _suffixes(rows) == [
             ["p1", "fixed"],
