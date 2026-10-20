@@ -204,3 +204,30 @@ Artifacts: committed screens `e2e/screens/look-cli-wide-*.png`, `e2e/screens/loo
 - **`rp_browser` artifact rewrite** could hide an unrelated regression; review the diff and keep it to the crew step.
 - **Merge with the parallel "orchestrator real control" delivery:** this delivery stays in `web-ui/` and docs; if that delivery regenerates `web-ui/src/api/schema.d.ts`, there is no overlap because this one doesn't touch it.
 - **Removed preference:** `sb.crewCollapsed` in users' localStorage becomes dead (harmless).
+
+---
+
+## 7. Builder validation report (correction cycle 1)
+
+Candidate: code commit `f6926a9604ff31727643b04b357a6a1c824b024a` (the commit after it adds only this section). Run on 2026-10-20 in the Builder's macOS sandbox.
+
+**How the browser suites were run.** Chromium cannot start normally in this sandbox: the Mach-port check-in is denied (`bootstrap_check_in … MachPortRendezvousServer: Permission denied`), and with `--single-process --no-zygote` (the flags `playwright.attachments.config.ts` already falls back to) a second browser context in one worker crashes (`browserContext.newPage: Target page, context or browser has been closed`). So each suite ran through an uncommitted wrapper config that adds those two flags to the suite's own config (`playwright.<suite>.config.ts`), with **each test in its own Playwright process**: `npx playwright test -c <wrapper> --project=<phone|desktop> e2e/<file>:<line>`, after one `pnpm build`. `SWITCHBOARD_UPDATE_ARTIFACTS` was unset for every run below.
+
+**Production build:** `pnpm build` (tsc, vite build, `check-sw.mjs`): passed. **Unit:** `pnpm check`: 1188 passed.
+
+| Suite (`pnpm e2e:<suite>`) | Tests at base `38f6584` | Tests at candidate | Passed | Skipped | Failed |
+|---|---|---|---|---|---|
+| look | 28 | 34 (+2 `look-wide`, +4 `look-cli-chat`) | 31 | 0 | 3 (environment, see below) |
+| m4 | 2 | 2 | 2 | 0 | 0 |
+| m5 | 1 | 1 | 1 (on a rerun; see below) | 0 | 0 |
+| rp (no update flag) | 4 | 4 | 4 | 0 | 0 |
+| p2e | 48 | 48 | 47 | 1 (by design) | 0 |
+| mockups | 2 | 2 | 2 | 0 | 0 |
+
+No test was removed; every new test passes on both projects (`look-wide` ×2; `look-cli-chat` "Chat layout" ×2 and "Crew drawer: a needs-you pick" ×2). The rp run without the flag matches the committed `tests/e2e/artifacts/rp_browser.e2e.json` (its diff from base is only the removed `collapsed` fact in the two crew steps).
+
+**Failures and skips, each checked against the base commit** (a detached worktree of `38f6584`, built and run the same way):
+- `look-worktrees.spec.ts:100` "New task here…" (phone and desktop): the test seeds nothing itself and relies on an earlier test in the file having called `/_test/worktrees_world`, which one-test-per-process cannot give it. It fails the same way on the base. With a temporary, uncommitted `await seed(request, "/_test/worktrees_world")` at its top it passes on both projects on the candidate.
+- `look-card.spec.ts:19` (desktop in this run; phone in an earlier one): `getByRole('img', { name: 'Unread' })` still present after the task page's `POST /tasks/{id}/ack`. This is flaky in this sandbox on both commits with the same assertion: candidate 5 failures in 11 runs, base 3 in 6. It does not touch Chat, the crew or the footer, and the trace of a run shows the ack returning 200 before the card refetch.
+- `m5.spec.ts:159` failed once with no assertion error (the browser did not start); the immediate rerun passed (1 passed, 10.3 s).
+- `p2e.spec.ts:928` "1024px is the desktop layout…" skips itself on the phone project (`test.skip(info.project.name !== "desktop")`); it passes on desktop.
