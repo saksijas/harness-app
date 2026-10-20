@@ -1,0 +1,518 @@
+[
+  {
+    "mockups": [
+      {
+        "id": "mk1",
+        "kind": "png",
+        "name": "option-c.png",
+        "option": null,
+        "problem": null,
+        "question": 0
+      },
+      {
+        "id": "mk2",
+        "kind": "svg",
+        "name": "option-a.svg",
+        "option": 0,
+        "problem": null,
+        "question": 0
+      },
+      {
+        "id": "mk3",
+        "kind": "html",
+        "name": "option-b.html",
+        "option": 1,
+        "problem": null,
+        "question": 0
+      }
+    ],
+    "question": "q1",
+    "run_role": "plan",
+    "step": "1 a decision names three mockups",
+    "store_mode": "0o700",
+    "stored": [
+      "01e8fd5e3e02",
+      "45908e647ea3",
+      "9975b698752a"
+    ],
+    "told": {
+      "planner_persona": true,
+      "read_only_rule": true
+    }
+  },
+  {
+    "cross_site": 403,
+    "no_login": 403,
+    "served": {
+      "option-a.svg": {
+        "cache-control": "private, max-age=3600",
+        "content-disposition": "inline; filename*=UTF-8''option-a.svg",
+        "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'",
+        "content-type": "image/svg+xml",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff"
+      },
+      "option-b.html": {
+        "cache-control": "private, max-age=3600",
+        "content-disposition": "inline; filename*=UTF-8''option-b.html",
+        "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'",
+        "content-type": "text/html; charset=utf-8",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff"
+      },
+      "option-c.png": {
+        "cache-control": "private, max-age=3600",
+        "content-disposition": "inline; filename*=UTF-8''option-c.png",
+        "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'",
+        "content-type": "image/png",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff"
+      }
+    },
+    "step": "2 GET /api/mockups: own types, sandboxed",
+    "unknown": 404
+  },
+  {
+    "served_sha12": "45908e647ea3",
+    "step": "3 the snapshot wins over the worktree"
+  },
+  {
+    "ack": "\u2713 List",
+    "album": [
+      {
+        "before": 0,
+        "items": [
+          [
+            "9975b698752a",
+            "option-c.png"
+          ],
+          [
+            "48cc22b84270",
+            "Cards"
+          ],
+          [
+            "01f1851c906a",
+            "List"
+          ]
+        ],
+        "method": "sendMediaGroup",
+        "silent": false
+      }
+    ],
+    "answer": {
+      "answers": {
+        "Which layout? The current page: .switchboard/mockups/option-c.png": "List"
+      }
+    },
+    "first_line": "\u2753 Planner \u00b7 Pick a layout",
+    "renders": [
+      [
+        "svg",
+        "45908e647ea3"
+      ],
+      [
+        "html",
+        "01e8fd5e3e02"
+      ]
+    ],
+    "step": "4 Telegram: an album of three, then the question; a tap answers",
+    "text_tail": [
+      "\ud83d\uddbc 3 mockups above"
+    ]
+  },
+  {
+    "healed": [
+      200,
+      200
+    ],
+    "missing": 410,
+    "mockups": [
+      [
+        "option-a.svg",
+        "svg",
+        0,
+        null,
+        null
+      ],
+      [
+        "option-c.png",
+        "png",
+        0,
+        null,
+        null
+      ]
+    ],
+    "step": "5 a tampered or missing copy is 410; the next snapshot heals it",
+    "tampered": 410
+  },
+  {
+    "fifo_did_not_block": true,
+    "problems": {
+      "../x.svg": [
+        null,
+        "not a plain file name in .switchboard/mockups/"
+      ],
+      "abs.svg": [
+        null,
+        "name it as .switchboard/mockups/abs.svg, relative to the worktree"
+      ],
+      "big.png": [
+        null,
+        "larger than 2 MB"
+      ],
+      "fake.png": [
+        null,
+        "not a valid png file"
+      ],
+      "fake.svg": [
+        null,
+        "not a valid svg file"
+      ],
+      "fifo.svg": [
+        null,
+        "fifo.svg is not a regular file"
+      ],
+      "good1.svg": [
+        "svg",
+        null
+      ],
+      "hard.svg": [
+        null,
+        "hard.svg is a hard link; write a new file instead"
+      ],
+      "link.svg": [
+        null,
+        "link.svg is not a regular file (symlink?)"
+      ],
+      "ninth.svg": [
+        null,
+        "more than 8 mockups in one question"
+      ],
+      "nothere.svg": [
+        null,
+        "the file does not exist"
+      ],
+      "sub/x.svg": [
+        null,
+        "not a plain file name in .switchboard/mockups/"
+      ]
+    },
+    "statuses": {
+      "../x.svg": 404,
+      "abs.svg": 404,
+      "big.png": 404,
+      "fake.png": 404,
+      "fake.svg": 404,
+      "fifo.svg": 404,
+      "good1.svg": 200,
+      "hard.svg": 404,
+      "link.svg": 404,
+      "ninth.svg": 404,
+      "nothere.svg": 404,
+      "sub/x.svg": 404
+    },
+    "step": "6 hostile references: problems, never read or served",
+    "stored_unchanged": true,
+    "telegram_tail": [
+      "\ud83d\uddbc 1 mockup above"
+    ]
+  },
+  {
+    "linked_mockups_dir": [
+      [
+        "a.svg",
+        "mockups is not a plain directory (symlink or other file)"
+      ]
+    ],
+    "linked_switchboard_dir": [
+      [
+        "a.svg",
+        ".switchboard is not a plain directory (symlink or other file)"
+      ]
+    ],
+    "step": "7 the 8 MB total; symlinked mockups and .switchboard dirs",
+    "total": [
+      [
+        "big0.png",
+        null
+      ],
+      [
+        "big1.png",
+        null
+      ],
+      [
+        "big2.png",
+        null
+      ],
+      [
+        "big3.png",
+        null
+      ],
+      [
+        "big4.png",
+        "over the 8 MB total for one question"
+      ]
+    ]
+  },
+  {
+    "no_render": {
+      "photos": [
+        {
+          "before": 6,
+          "items": [
+            [
+              "9975b698752a",
+              "Png"
+            ]
+          ],
+          "method": "sendPhoto",
+          "silent": false
+        }
+      ],
+      "tail": [
+        "\ud83d\uddbc 3 mockups on the dashboard"
+      ]
+    },
+    "photo_refused": {
+      "photos": 0,
+      "tail": [
+        "\ud83d\uddbc 1 mockup on the dashboard"
+      ]
+    },
+    "secret_in_source": {
+      "photos": [
+        {
+          "before": 7,
+          "items": [
+            [
+              "48cc22b84270",
+              "Svg"
+            ],
+            [
+              "9975b698752a",
+              "Png"
+            ]
+          ],
+          "method": "sendMediaGroup",
+          "silent": false
+        }
+      ],
+      "tail": [
+        "\ud83d\uddbc 2 mockups above",
+        "1 mockup withheld from Telegram (possible secret): see the dashboard"
+      ]
+    },
+    "step": "8 Telegram fallbacks",
+    "withheld_text": {
+      "first_line": "[switchboard] Possible secret or data leak: a message was wi",
+      "photos": 0
+    }
+  },
+  {
+    "released": [
+      [
+        "sendPhoto",
+        [
+          [
+            "9975b698752a",
+            "option-c.png"
+          ]
+        ]
+      ]
+    ],
+    "step": "9 a held question keeps its photos until its text goes",
+    "tail": [
+      "\ud83d\uddbc 1 mockup above"
+    ],
+    "while_held": [
+      0,
+      0
+    ]
+  },
+  {
+    "question_cut": {
+      "buttons": null,
+      "count_line": false,
+      "photos": 0,
+      "within_limit": true
+    },
+    "question_first": {
+      "buttons": null,
+      "count_line": "\ud83d\uddbc 1 mockup above",
+      "notice_cut": true,
+      "photos": [
+        [
+          "sendPhoto",
+          [
+            [
+              "9975b698752a",
+              "option-c.png"
+            ]
+          ]
+        ]
+      ],
+      "question_whole": true,
+      "within_limit": true
+    },
+    "question_last": {
+      "buttons": [
+        "Ok"
+      ],
+      "notice_cut": true,
+      "photos": [
+        [
+          "sendPhoto",
+          [
+            [
+              "9975b698752a",
+              "option-c.png"
+            ]
+          ]
+        ]
+      ],
+      "question_whole": true,
+      "tail": [
+        "\ud83d\uddbc 1 mockup above"
+      ],
+      "within_limit": true
+    },
+    "step": "9b a long held text joined with a held mockup question"
+  },
+  {
+    "before_escalation": [
+      0,
+      0
+    ],
+    "card": [
+      [
+        "settings-a.svg",
+        "svg",
+        null,
+        null,
+        null
+      ]
+    ],
+    "photos": [
+      [
+        "sendPhoto",
+        [
+          [
+            "48cc22b84270",
+            "settings-a.svg"
+          ]
+        ]
+      ]
+    ],
+    "step": "10 a routine question: quiet until escalated, then its mockup",
+    "tail": [
+      "Question: is the two-column layout in scope?",
+      "Context: I drew it: .switchboard/mockups/settings-a.svg",
+      "\ud83d\uddbc 1 mockup above"
+    ]
+  },
+  {
+    "build": "running",
+    "gate": [
+      [
+        "settings-a.svg",
+        "svg",
+        null,
+        null,
+        null
+      ],
+      [
+        "settings-b.png",
+        "png",
+        null,
+        null,
+        null
+      ]
+    ],
+    "photos": [
+      [
+        "sendMediaGroup",
+        [
+          [
+            "48cc22b84270",
+            "settings-a.svg"
+          ],
+          [
+            "9975b698752a",
+            "settings-b.png"
+          ]
+        ]
+      ]
+    ],
+    "plan_prompt_rule": true,
+    "step": "11 a plan with two mockups: gate, versions, Telegram, edit, approve",
+    "tail": [
+      "\ud83d\uddbc 2 mockups above"
+    ],
+    "versions": [
+      [
+        1,
+        "agent",
+        [
+          [
+            "settings-a.svg",
+            "svg",
+            null,
+            null,
+            null
+          ],
+          [
+            "settings-b.png",
+            "png",
+            null,
+            null,
+            null
+          ]
+        ]
+      ],
+      [
+        2,
+        "operator",
+        [
+          [
+            "settings-a.svg",
+            "svg",
+            null,
+            null,
+            null
+          ],
+          [
+            "settings-b.png",
+            "png",
+            null,
+            null,
+            null
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "status": {
+      "manual": [],
+      "plan": []
+    },
+    "step": "12 git status never lists mockups"
+  },
+  {
+    "no_worktree_mockups": [],
+    "plain_text": [
+      "\u2753 Planner \u00b7 Pick a layout",
+      "",
+      "Plain question, no pictures?",
+      "\u2022 Fine",
+      "",
+      "Tap an option, or reply to this message to answer in your own words.",
+      "",
+      "Details: https://box.ts.net/q/q2"
+    ],
+    "step": "13 no references, no worktree: no mockups, the text as before"
+  }
+]

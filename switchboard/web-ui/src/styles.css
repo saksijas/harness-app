@@ -3,7 +3,9 @@
    by the inline script in index.html). The dashboard's only colour literals
    live in this fence; src/themeContrast.test.ts checks every text pair at WCAG
    AA in both themes, and src/tokens.test.ts keeps raw type sizes, radii and
-   breakpoints out of the rest of the file. Names follow review §4. */
+   breakpoints out of the rest of the file. Names follow review §4.
+   CLI Chat tokens (--gutter, --line-gap, --turn-gap, --glyph-col, --footer-h,
+   --drawer-w): docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md */
 :root {
   color-scheme: dark;
   --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
@@ -13,6 +15,8 @@
   --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff7070;
   --info: #8fb8ec;
   --on-danger: #0b0b0d;
+  /* mockups Task 6: what an agent's mockup is drawn on, in either theme */
+  --canvas: #fff;
   --control-border: color-mix(in srgb, var(--text) 40%, transparent);
   --scrim: rgb(0 0 0 / .5);
   --highlight: inset 0 1px 0 rgb(255 255 255 / .06);
@@ -36,6 +40,10 @@
   --z-tabbar: 20; --z-sheet: 40; --z-toast: 50; --z-palette: 60;
   --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
   --tap: 44px;
+  /* CLI Chat Task 1 */
+  --gutter: var(--s4); --line-gap: var(--s1); --turn-gap: var(--s3);
+  --glyph-col: 2ch; --footer-h: var(--tap); --drawer-w: var(--panel-w);
+  /* end CLI Chat Task 1 */
   --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
 }
 /* Light. The same block twice (CSS cannot share it between a media query and
@@ -79,6 +87,9 @@
   --info-surface: color-mix(in srgb, var(--info) 8%, transparent);
 }
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
+/* CLI Chat Task 1 */
+@media (min-width: 1024px) { :root { --gutter: var(--s5); } }
+/* end CLI Chat Task 1 */
 /* end tokens */
 
 /* repolish Task 1 */
@@ -3398,6 +3409,46 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
 .action-grant .compact-action { min-width: 7rem; }
 /* end Pair Task 26 fix round 2 */
 
+/* mockups Task 6: design mockups on question and plan cards
+   (components/Mockups.tsx). A thumbnail is 240x150 at most; an HTML mockup
+   is laid out at 1200x750 and scaled down, so it reads like its screenshot.
+   The iframe takes no pointer events: the button over it opens the dialog. */
+.mockups { margin: var(--s2) 0; }
+.mockup-list { display: flex; flex-wrap: wrap; gap: var(--s3); list-style: none; margin: 0; padding: 0; }
+.mockup { display: grid; gap: var(--s1); max-width: 240px; }
+.mockup-thumb {
+  position: relative; width: 240px; height: 150px; overflow: hidden;
+  background: var(--canvas); border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+.mockup-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.mockup-frame {
+  display: block; width: 1200px; height: 750px; border: 0; background: var(--canvas);
+  transform: scale(.2); transform-origin: 0 0; pointer-events: none;
+}
+.mockup-open {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0;
+  margin: 0; border: 0; border-radius: 0; background: transparent; cursor: zoom-in;
+}
+.mockup-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mockup-name { font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
+.mockup-problem { margin: var(--s1) 0; overflow-wrap: anywhere; }
+.option-row { display: grid; }
+.option-row > .mockups { margin: 0 0 var(--s2) calc(var(--s4) + var(--s2)); }
+.mockup-dialog {
+  position: fixed; z-index: calc(var(--z-sheet) + 1); top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(1200px, calc(100vw - var(--s4))); max-height: calc(100dvh - var(--s5)); overflow: auto;
+  padding: var(--s3); display: grid; gap: var(--s3);
+  background: var(--surface-1); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: 0 2px 10px var(--scrim);
+}
+.mockup-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.mockup-dialog-head h2 { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.mockup-img.large { width: 100%; height: auto; max-height: calc(100dvh - 8rem); background: var(--canvas); }
+.mockup-frame.large {
+  width: 100%; height: min(75vh, calc(100dvh - 8rem)); transform: none; pointer-events: auto;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+/* end mockups Task 6 */
 /* config proposals: the whole diff, never a capped scroll box (nothing
    approved unseen); long lines wrap instead of scrolling sideways */
 .config-diff {

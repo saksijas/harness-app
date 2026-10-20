@@ -560,6 +560,29 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
     return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons)
 
 
+# mockups Task 5: what a question's text says about its mockups on Telegram
+# (Switchboard's words only; the photos went before it).
+def mockup_lines(total: int, sent: int, withheld: int) -> list[str]:
+    """`🖼 N mockups above` when every one not withheld was sent, else
+    `🖼 N mockups on the dashboard`; one line more for the withheld."""
+    lines: list[str] = []
+    shown = total - withheld
+    if shown > 0:
+        word = "mockup" if shown == 1 else "mockups"
+        where = "above" if sent == shown else "on the dashboard"
+        lines.append(f"🖼 {shown} {word} {where}")
+    if withheld > 0:
+        word = "mockup" if withheld == 1 else "mockups"
+        lines.append(
+            f"{withheld} {word} withheld from Telegram (possible secret):"
+            " see the dashboard"
+        )
+    return lines
+
+
+# end mockups Task 5
+
+
 # Pair Task 4 (audit item 12): a delivery's stop reason in words, never the
 # raw `error_kind`; another kind keeps the old "(kind)" form.
 ERROR_WORDS = {

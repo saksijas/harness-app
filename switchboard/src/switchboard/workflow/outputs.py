@@ -36,6 +36,14 @@ class OutputRejected(Exception):
     pass
 
 
+# mockups Task 2: `read_under` says which refusal was the size cap.
+class OutputTooLarge(OutputRejected):
+    pass
+
+
+# end mockups Task 2
+
+
 def out_dir_rel(step_id: str) -> str:
     return f"{SWITCHBOARD_DIR}/out/{step_id}"
 
@@ -82,20 +90,32 @@ def read_output_file(
 ) -> tuple[bytes, str]:
     """The bytes of `.switchboard/out/<step_id>/<name>` and their sha256 hex."""
     _one_name(step_id)
+    return read_under(workspace, (SWITCHBOARD_DIR, "out", step_id), name, cap)
+
+
+# mockups Task 2: the walk, shared with core/mockups.py.
+def read_under(
+    workspace: Path, parts: tuple[str, ...], name: str, cap: int
+) -> tuple[bytes, str]:
+    """The bytes of `<workspace>/<parts...>/<name>` and their sha256 hex,
+    walked one directory fd at a time with O_NOFOLLOW (module docstring).
+    OutputMissing when a level or the file is absent; OutputRejected (or
+    OutputTooLarge past `cap`) for anything else."""
+    for part in parts:
+        _one_name(part)
     _one_name(name)
+    rel = "/".join(parts)
     fds: list[int] = []
     try:
         try:
             fds.append(os.open(workspace, _DIR_FLAGS))
         except OSError as exc:
             raise OutputRejected("the workspace is not a plain directory") from exc
-        for part in (SWITCHBOARD_DIR, "out", step_id):
+        for part in parts:
             try:
                 fds.append(os.open(part, _DIR_FLAGS, dir_fd=fds[-1]))
             except FileNotFoundError as exc:
-                raise OutputMissing(
-                    f"{out_dir_rel(step_id)}/{name} does not exist"
-                ) from exc
+                raise OutputMissing(f"{rel}/{name} does not exist") from exc
             except OSError as exc:
                 raise OutputRejected(
                     f"{part} is not a plain directory (symlink or other file)"
@@ -103,9 +123,7 @@ def read_output_file(
         try:
             fd = os.open(name, _FILE_FLAGS, dir_fd=fds[-1])
         except FileNotFoundError as exc:
-            raise OutputMissing(
-                f"{out_dir_rel(step_id)}/{name} does not exist"
-            ) from exc
+            raise OutputMissing(f"{rel}/{name} does not exist") from exc
         except OSError as exc:
             raise OutputRejected(f"{name} is not a regular file (symlink?)") from exc
         fds.append(fd)
@@ -121,11 +139,14 @@ def read_output_file(
             size += len(chunk)
         data = b"".join(chunks)
         if len(data) > cap:
-            raise OutputRejected(f"{name} is larger than {cap} bytes")
+            raise OutputTooLarge(f"{name} is larger than {cap} bytes")
         return data, hashlib.sha256(data).hexdigest()
     finally:
         for fd in reversed(fds):
             os.close(fd)
+
+
+# end mockups Task 2
 
 
 def _depth(value: Any, limit: int) -> None:

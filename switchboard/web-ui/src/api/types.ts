@@ -6,6 +6,7 @@ export type Task = Schemas["TaskOut"];
 export type Run = Schemas["RunOut"];
 export type ActiveRun = Schemas["ActiveRunOut"];
 export type Question = Schemas["QuestionOut"];
+export type Mockup = Schemas["MockupOut"]; // mockups Task 6
 export type ApiEvent = Schemas["EventOut"];
 export type Message = Schemas["MessageOut"];
 export type Overview = Schemas["OverviewOut"];

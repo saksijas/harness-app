@@ -1120,6 +1120,21 @@ class ImproveSettings(BaseModel):
 # end P5a Task 1
 
 
+# mockups Task 4: design mockups on Telegram (core/mockup_render.py).
+class MockupSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Send a question's mockups as photos before its text (else the text
+    # says how many are on the dashboard).
+    telegram: bool = True
+    # The Chrome or Chromium that rasterises SVG and HTML mockups for
+    # Telegram; None: found on its own (macOS app bundles, then PATH).
+    browser: Path | None = None
+
+
+# end mockups Task 4
+
+
 # Pair Task 1: pair mode (spec 2026-10-19).
 class PairSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1148,6 +1163,7 @@ class Settings(BaseModel):
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
     pair: PairSettings = Field(default_factory=PairSettings)  # Pair Task 1
+    mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True
@@ -1441,6 +1457,16 @@ class Settings(BaseModel):
         return self.worktree_root / "_attachments"
 
     # end attachments Task 1
+
+    # mockups Task 4
+    @property
+    def mockups_dir(self) -> Path:
+        """The design mockups Core copied from agents' worktrees
+        (core/mockups.py), content-addressed: the daemon's state dir, 0700,
+        never readable by workers."""
+        return self.db_path.parent / "mockups"
+
+    # end mockups Task 4
 
     @property
     def base_url(self) -> str:

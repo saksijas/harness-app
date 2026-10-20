@@ -1030,6 +1030,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mockups/{mockup_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mockup */
+        get: operations["get_mockup_api_mockups__mockup_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/overview": {
         parameters: {
             query?: never;
@@ -3805,6 +3822,27 @@ export interface components {
             text: string;
         };
         /**
+         * MockupOut
+         * @description A design mockup Core copied when the question was raised or the plan
+         *     accepted; its bytes are GET /api/mockups/{id}. `question`/`option`: the
+         *     decision question and option it belongs to (null: the whole question or
+         *     plan). With a `problem` it was never read, and has no bytes.
+         */
+        MockupOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: ("svg" | "png" | "html") | null;
+            /** Name */
+            name: string;
+            /** Option */
+            option: number | null;
+            /** Problem */
+            problem: string | null;
+            /** Question */
+            question: number | null;
+        };
+        /**
          * MovingOut
          * @description A Moving row: the task, the open Deliver step ("Plan", "Build",
          *     "Review", ...), the correction cycle while that step is a build or a
@@ -4206,6 +4244,11 @@ export interface components {
             created_at: string;
             /** Id */
             id: string;
+            /**
+             * Mockups
+             * @default []
+             */
+            mockups: components["schemas"]["MockupOut"][];
             /** Sha256 */
             sha256: string;
             /** Step Id */
@@ -4366,6 +4409,11 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            /**
+             * Mockups
+             * @default []
+             */
+            mockups: components["schemas"]["MockupOut"][];
             /** Run Id */
             run_id: string | null;
             /** Status */
@@ -7837,6 +7885,55 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MeOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mockup_api_mockups__mockup_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                mockup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                    "text/html": unknown;
+                };
+            };
+            /** @description unknown, or a mockup that was never read */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the stored copy is missing or changed */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

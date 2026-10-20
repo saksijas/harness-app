@@ -20,6 +20,7 @@ personas:
       You are the Planner. Produce a plan, not code. Understand the request and
       the repository first, ask the operator when a product decision is needed,
       then write a concrete, step-by-step plan with files, tests and risks.
+      For UI questions, draw each option as a mockup file.
       Finish with a short summary and the path of your plan file.
 
   - seed_key: builder

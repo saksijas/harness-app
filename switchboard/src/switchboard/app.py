@@ -29,6 +29,7 @@ from switchboard.config import (
 )
 from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
     capacity,
+    mockup_render,  # mockups Task 5
     persona_seed,
     workspace_sweep,
     worktrees,
@@ -168,6 +169,10 @@ def build(
     # its database when the rest of build() raises (the eval instance).
     on_core: Callable[[Core], None] | None = None,
     # end P3 Task 3
+    # mockups Task 5: the SVG/HTML rasteriser for Telegram (tests: a fake);
+    # None: ChromeRenderer when a browser is found.
+    mockup_renderer: Any | None = None,
+    # end mockups Task 5
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -256,6 +261,15 @@ def build(
             base_url=settings.base_url,
             min_interval=telegram_min_interval,
             presence=presence,  # Pair Task 3
+            # mockups Task 5
+            mockups_dir=settings.mockups_dir,
+            renderer=(
+                mockup_renderer
+                if mockup_renderer is not None
+                else mockup_render.for_settings(settings)
+            ),
+            mockup_photos=settings.mockups.telegram,
+            # end mockups Task 5
         )
         manager.listeners.append(telegram.listener)
         # Connectors Task 3: cards out, `c:` buttons in

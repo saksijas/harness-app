@@ -6,6 +6,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta  # P1 Task 10
+from pathlib import Path  # mockups Task 5
 from typing import Any
 
 import httpx
@@ -29,6 +30,7 @@ from switchboard.channels.render import (
     Rendered,
     answered_text,
     callback_to_answer,
+    mockup_lines,  # mockups Task 5
     operator_facing,  # M4 Task 9
     parse_callback,
     question_link,
@@ -42,7 +44,9 @@ from switchboard.core import (
     approvals,  # chat approvals
     config_proposals,  # config proposals
     grants,  # yolo mode
+    mockups,  # mockups Task 5
 )
+from switchboard.core.mockup_render import MAX_PNG, Renderer  # mockups Task 5
 from switchboard.core.models import Message, Question, agent_title  # P2b Final
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
@@ -50,7 +54,7 @@ from switchboard.core.snapshot import format_status, status_snapshot
 from switchboard.core.store import new_id  # Pair Task 3
 from switchboard.helpers import proposals as helper_proposals  # P2c Task 5
 from switchboard.orchestrator.agent import mark_user_message_handled
-from switchboard.text import truncate
+from switchboard.text import MAX_UNITS, truncate, utf16_len  # mockups Task 5
 from switchboard.workflow import exfil_scan  # M4S final fix A
 from switchboard.workflow import questions as wq  # M4 Task 9
 
@@ -112,6 +116,15 @@ def outgoing(
 
 # end M4S final fix A
 
+# mockups correction 1 (vd_38303e12f613/p1): room kept in a text that carries
+# photos for the longest mockup lines `_send` adds after them, and the least
+# room worth keeping for earlier texts joined before the newest.
+MOCKUP_RESERVE = utf16_len(
+    "\n\n" + "\n".join(mockup_lines(2 * mockups.MAX_FILES, 0, mockups.MAX_FILES))
+)
+MIN_EARLIER = 200
+# end mockups correction 1
+
 
 def already_answered_text(q: Question) -> str:
     if q.status == "cancelled":
@@ -130,6 +143,19 @@ def retry_delay(value: Any) -> float:
     return float(seconds)
 
 
+# mockups Task 5
+@dataclass(frozen=True)
+class Photo:
+    """A design mockup to send before its question's text (rendered to PNG
+    in the send path, never when the question is raised)."""
+
+    mockup_id: str
+    caption: str
+
+
+# end mockups Task 5
+
+
 @dataclass(frozen=True)
 class Outgoing:
     text: str
@@ -146,6 +172,9 @@ class Outgoing:
     task_id: str | None = None
     items: tuple[str, ...] = ()
     # end Pair Task 3
+    # mockups Task 5: sent first (one photo or an album), then the text
+    # with a line saying how many are shown above or on the dashboard
+    photos: tuple[Photo, ...] = ()
 
 
 # Pair Task 3
@@ -158,6 +187,7 @@ class _Parked:
     buttons: Buttons | None
     message_id: str | None
     reply_to: int | None
+    photos: tuple[Photo, ...] = ()  # mockups Task 5: held with their text
 
 
 # end Pair Task 3
@@ -176,6 +206,12 @@ class TelegramChannel:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         presence: Presence | None = None,  # Pair Task 3
+        # mockups Task 5: where Core keeps the mockups, the SVG/HTML
+        # rasteriser (None: PNGs only) and whether photos are sent at all
+        mockups_dir: Path | None = None,
+        renderer: Renderer | None = None,
+        mockup_photos: bool = True,
+        # end mockups Task 5
     ) -> None:
         self.manager = manager
         self.core = manager.core
@@ -208,6 +244,11 @@ class TelegramChannel:
         # Connectors Task 3: the orchestrator's connector write approvals
         # (app.build sets it; None: no `c:` button is valid).
         self.connector_approvals: Any = None
+        # mockups Task 5
+        self.mockups_dir = mockups_dir
+        self.renderer = renderer
+        self.mockup_photos = mockup_photos
+        # end mockups Task 5
 
     # --- outgoing ------------------------------------------------------
 
@@ -224,6 +265,7 @@ class TelegramChannel:
         buttons: Buttons | None = None,
         message_id: str | None = None,
         reply_to: int | None = None,
+        photos: tuple[Photo, ...] = (),  # mockups Task 5
     ) -> None:
         if item.decision != "interrupt":
             return
@@ -232,8 +274,10 @@ class TelegramChannel:
         push = item.push if item.push is not None else self._push(item)
         if push == "none":
             return
-        text, buttons = outgoing(text, buttons, self.base_url)  # M4S final fix A
-        parked = _Parked(item, text, buttons, message_id, reply_to)
+        sent, buttons = outgoing(text, buttons, self.base_url)  # M4S final fix A
+        # mockups Task 5: a withheld text takes its photos with it
+        photos = photos if sent == text else ()
+        parked = _Parked(item, sent, buttons, message_id, reply_to, photos)
         task = item.task_id
         if task is not None and (
             push == "hold" or task in self._held or self._inflight.get(task)
@@ -269,9 +313,9 @@ class TelegramChannel:
         """One message for these texts: joined by a blank line, with the
         newest one's buttons, reply and messages row."""
         newest = parked[-1]
-        text = newest.text
-        if len(parked) > 1:
-            text = truncate("\n\n".join(p.text for p in parked), f"{self.base_url}/")
+        # mockups correction 1 (vd_38303e12f613/p1): the text and its photos
+        # are cut together (`_joined`)
+        text, photos = self._joined(parked)
         return Outgoing(
             text,
             newest.buttons,
@@ -280,7 +324,58 @@ class TelegramChannel:
             silent=all(p.item.silent for p in parked),
             task_id=newest.item.task_id,
             items=tuple(p.item.id for p in parked),
+            photos=photos,
         )
+
+    # mockups correction 1 (vd_38303e12f613/p1)
+    def _joined(self, parked: list[_Parked]) -> tuple[str, tuple[Photo, ...]]:
+        """The message text for these texts and the photos it may carry.
+
+        Texts without photos are joined and cut as before. Texts with
+        photos leave room for the mockup lines `_send` adds (MOCKUP_RESERVE),
+        so the text is never cut again after its photos went. When joined
+        texts do not fit and the newest has photos, the newest is kept whole
+        (it owns the buttons, the reply and the messages row) and the
+        earlier ones are cut; otherwise the joined text is cut from its end,
+        as before. Only the photos of a text carried whole are sent, so no
+        photo goes without the text that says what it is."""
+        link = f"{self.base_url}/"
+        texts = [p.text for p in parked]
+        if not any(p.photos for p in parked):  # as before mockups
+            if len(parked) == 1:
+                return texts[0], ()
+            return truncate("\n\n".join(texts), link), ()
+        budget = MAX_UNITS - MOCKUP_RESERVE
+        joined = "\n\n".join(texts)
+        if utf16_len(joined) <= budget:
+            return joined, self._photos_of(parked)
+        if len(parked) == 1:  # its own head and link stay: its photos too
+            return truncate(joined, link, budget), self._photos_of(parked)
+        room = budget - utf16_len(texts[-1]) - 2
+        if parked[-1].photos and room >= MIN_EARLIER:
+            head = truncate("\n\n".join(texts[:-1]), link, room)
+            kept = [*self._carried(parked[:-1], head, link), parked[-1]]
+            return head + "\n\n" + texts[-1], self._photos_of(kept)
+        text = truncate(joined, link, budget)
+        return text, self._photos_of(self._carried(parked, text, link))
+
+    @staticmethod
+    def _carried(parked: list[_Parked], text: str, link: str) -> list[_Parked]:
+        """The texts `text` (their join, maybe cut by `truncate`) holds whole."""
+        cut = f"\n… (truncated) {link}".rstrip()
+        end = len(text) - len(cut) if text.endswith(cut) else len(text)
+        kept, at = [], 0
+        for p in parked:
+            if at + len(p.text) <= end:
+                kept.append(p)
+            at += len(p.text) + 2
+        return kept
+
+    @staticmethod
+    def _photos_of(parked: list[_Parked]) -> tuple[Photo, ...]:
+        return tuple(ph for p in parked for ph in p.photos)[: mockups.MAX_FILES]
+
+    # end mockups correction 1
 
     def _park(self, parked: _Parked) -> None:
         task = parked.item.task_id
@@ -800,8 +895,100 @@ class TelegramChannel:
             item=item,
             buttons=rendered.buttons,
             message_id=message_id,
+            photos=self._photos_for(q),  # mockups Task 5
         )
         # end Pair Task 3
+
+    # mockups Task 5
+    def _photos_for(self, q: Question) -> tuple[Photo, ...]:
+        """The question's mockups that have bytes, with their captions (a
+        run question's own, a plan gate's plan's). Never raises."""
+        if self.mockups_dir is None:
+            return ()
+        try:
+            found = mockups.for_question(self.core, q)
+        except Exception:
+            log.exception("could not read the mockups of question %s", q.id)
+            return ()
+        return tuple(
+            Photo(m.id, mockups.caption(q, m)) for m in found if m.problem is None
+        )[: mockups.MAX_FILES]
+
+    async def _photo_png(self, photo: Photo) -> bytes | str | None:
+        """The PNG to send, None (not sendable: missing, no render, too
+        large) or "withheld" (the caption or SVG/HTML source was flagged)."""
+        assert self.mockups_dir is not None
+        if exfil_scan.scan_published([(TELEGRAM_LABEL, photo.caption)]).findings:
+            return "withheld"
+        m = self.core.get_mockup(photo.mockup_id)
+        try:
+            data = await asyncio.to_thread(mockups.read_verified, self.mockups_dir, m)
+        except mockups.Unverified as exc:
+            log.warning("mockup %s is not sent: %s", m.id, exc)
+            return None
+        if m.kind == "png":
+            png: bytes | None = data
+        else:
+            source = data.decode("utf-8", "replace")
+            if exfil_scan.scan_published([(TELEGRAM_LABEL, source)]).findings:
+                return "withheld"
+            if self.renderer is None:
+                return None
+            png = await self.renderer.render(str(m.kind), data)
+        if png is None or len(png) > MAX_PNG or not png.startswith(mockups.PNG_MAGIC):
+            return None
+        return png
+
+    async def _send_photos(self, item: Outgoing) -> list[str]:
+        """Send the item's mockups first: one sendPhoto, or an album of 2 to
+        8. A failure is logged and never blocks the text; the lines the
+        text gets say what was sent."""
+        if not self.mockup_photos or self.mockups_dir is None:
+            return mockup_lines(len(item.photos), 0, 0)
+        ready: list[tuple[bytes, str]] = []
+        withheld = 0
+        for photo in item.photos:
+            try:
+                got = await self._photo_png(photo)
+            except Exception:
+                log.exception("could not prepare mockup %s", photo.mockup_id)
+                got = None
+            if got == "withheld":
+                withheld += 1
+            elif isinstance(got, bytes):
+                ready.append((got, photo.caption))
+        sent = 0
+        if ready:
+            wait = self._last_sent + self.min_interval - self._monotonic()
+            if wait > 0:
+                await self._sleep(wait)
+            try:
+                if len(ready) == 1:
+                    png, caption = ready[0]
+                    await self.api.send_photo(
+                        self.chat_id, png, caption, disable_notification=item.silent
+                    )
+                else:
+                    await self.api.send_media_group(
+                        self.chat_id, ready, disable_notification=item.silent
+                    )
+                sent = len(ready)
+            except Exception as exc:
+                n = len(ready)
+                log.warning("could not send %d mockups to Telegram: %r", n, exc)
+            finally:
+                self._last_sent = self._monotonic()
+        return mockup_lines(len(item.photos), sent, withheld)
+
+    def _with_lines(self, text: str, lines: list[str]) -> str:
+        if not lines:
+            return text
+        extra = "\n\n" + "\n".join(lines)
+        if utf16_len(text + extra) > MAX_UNITS:
+            text = truncate(text, f"{self.base_url}/", MAX_UNITS - utf16_len(extra))
+        return text + extra
+
+    # end mockups Task 5
 
     async def send_one(self, item: Outgoing) -> None:
         try:
@@ -841,6 +1028,12 @@ class TelegramChannel:
         # end chat approvals
         delay = 1.0
         buttons = item.buttons
+        # mockups Task 5: the photos go first, once (a retried text does not
+        # send them again)
+        text = item.text
+        if item.photos:
+            text = self._with_lines(text, await self._send_photos(item))
+        # end mockups Task 5
         while True:
             wait = self._last_sent + self.min_interval - self._monotonic()
             if wait > 0:
@@ -848,7 +1041,7 @@ class TelegramChannel:
             try:
                 result = await self.api.send_message(
                     self.chat_id,
-                    item.text,
+                    text,
                     buttons=buttons,
                     reply_to=item.reply_to,
                     disable_notification=item.silent,  # Pair Task 3

@@ -295,6 +295,39 @@ def _dashboard(config: Config) -> Check:
     return Check("dashboard", True, f"built at {dist} (served under /app/)")
 
 
+# mockups Task 5
+def _mockup_renderer(config: Config) -> Check:
+    """The headless Chrome or Chromium that turns SVG and HTML mockups into
+    photos for Telegram (core/mockup_render.py). Optional: without one,
+    Telegram gets the question with a "mockups on the dashboard" line, so a
+    missing browser WARNs and never FAILs."""
+    from switchboard.core import mockup_render
+
+    s = config.settings
+    name = "mockup renderer"
+    if s.telegram_chat_id is None or not s.mockups.telegram:
+        return Check(name, True, "off (no Telegram photos of mockups)")
+    browser = mockup_render.find_browser(s.mockups.browser)
+    if browser is not None:
+        return Check(name, True, f"{browser} (SVG and HTML mockups as photos)")
+    where = (
+        f"mockups.browser {s.mockups.browser} is not an executable file"
+        if s.mockups.browser is not None
+        else "no Chrome or Chromium found"
+    )
+    return Check(
+        name,
+        True,
+        f"{where}: Telegram gets links to the dashboard for SVG and HTML"
+        " mockups (PNGs are still sent). Install Chromium or set"
+        " mockups.browser to show them as photos",
+        warn=True,
+    )
+
+
+# end mockups Task 5
+
+
 def _sandbox(config: Config) -> Check:
     """The effective worker sandbox, as ClaudeRuntime builds it for each account.
 
@@ -3244,6 +3277,7 @@ def run_checks(
     checks = [
         _telegram(config, environ),
         _dashboard(config),
+        _mockup_renderer(config),  # mockups Task 5
         *_repo_setups(config),
         _plugin_dir(config),
         *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)

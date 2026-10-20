@@ -132,6 +132,27 @@ class QuestionOut(BaseModel):
     # M4b final fix 6: the workflow's kind (`deliver`, `review_stack`) for a
     # workflow question; None for a run question.
     workflow_kind: str | None = None
+    # mockups Task 4: the design mockups the question (or a plan gate's plan)
+    # names; [] for every other question.
+    mockups: list["MockupOut"] = []
+
+
+# mockups Task 4
+class MockupOut(BaseModel):
+    """A design mockup Core copied when the question was raised or the plan
+    accepted; its bytes are GET /api/mockups/{id}. `question`/`option`: the
+    decision question and option it belongs to (null: the whole question or
+    plan). With a `problem` it was never read, and has no bytes."""
+
+    id: str
+    name: str
+    kind: Literal["svg", "png", "html"] | None
+    question: int | None
+    option: int | None
+    problem: str | None
+
+
+# end mockups Task 4
 
 
 # repolish Task 8
@@ -641,6 +662,8 @@ class PlanVersionOut(BaseModel):
     sha256: str
     summary_plain: str
     created_at: str
+    # mockups Task 4: an operator's edit shows the newest agent version's
+    mockups: list[MockupOut] = []
 
 
 class DeliveryOut(BaseModel):  # plan review I8: was WorkflowOut
