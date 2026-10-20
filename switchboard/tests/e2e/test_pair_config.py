@@ -132,3 +132,23 @@ def test_state_and_message_roundtrip(core_db):  # noqa: F811
     with core.tx():
         pair_records.update_state_tx(core, wf, author_run_id="r-a")
     assert pair_records.state_for_run(core, "r-a").workflow_id == wf
+
+
+# final review M3: Pair stays dormant until design B (roadmap 031).
+# Ways it can fail: `create_task(workflow="pair")` is accepted and the
+# workflow then waits for ever on KindNotBuilt (no `workflow/pair/kind.py`);
+# the refusal still writes a task row or its `task.created` event; the
+# refusal breaks the kinds that do run.
+def test_a_pair_task_is_refused(core_db):  # noqa: F811
+    core, conn = core_db
+    with pytest.raises(ValueError, match="roadmap 031"):
+        core.create_task("Pair on the queue fix", "app", workflow="pair")
+    assert conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM events WHERE kind = 'task.created'"
+        ).fetchone()[0]
+        == 0
+    )
+    for kind in ("manual", "deliver", "review_stack"):
+        assert core.create_task(f"A {kind} task", "app", workflow=kind).workflow == kind

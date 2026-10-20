@@ -192,7 +192,8 @@ NOT_FOR_ROLE = "The {tool} tool is not available to the pair {role}."
 
 
 class PairHandler(Protocol):
-    """What RunManager asks the Pair engine (Task 9 implements it)."""
+    """What RunManager asks the Pair engine. Dormant: nothing implements it
+    until design B ships Pair (roadmap 031)."""
 
     async def handle_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
         """A pair tool call (`send_to_peer`, `verdict`, `done`); the text the
@@ -464,9 +465,10 @@ class RunManager:
         # M4 Task 8: the delivery engine (set by app.build, Task 11b); None:
         # no workflows in this daemon, every task is manual.
         self.workflow_guard: WorkflowGuard | None = None
-        # Pair Task 6: the Pair engine (set by app.build, Task 9); None: no
-        # pair workflows. The Linear transport the pair tools read through
-        # (None: the real one; tests and app.build set it).
+        # Pair Task 6: the Pair engine (dormant: nothing sets it until design
+        # B ships Pair, roadmap 031); None: no pair workflows. The Linear
+        # transport the pair tools read through (None: the real one; tests
+        # and app.build set it).
         self.pair: PairHandler | None = None
         self.linear_transport: Any = None
         # end Pair Task 6
