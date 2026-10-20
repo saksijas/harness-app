@@ -3,7 +3,13 @@ import contextlib
 import logging
 import os
 import time  # M4 Task 11b
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    MutableMapping,
+    Sequence,  # attachments Task 2
+)
 from datetime import timedelta
 from typing import Any
 
@@ -467,8 +473,11 @@ def build(
             telegram.on_user_text = orch.user_message
 
         # attachments Task 2: the staged files the message sends are claimed
-        # with its row (ValueError: an id refused, nothing recorded).
-        async def chat_to_orchestrator(text: str, attachment_ids: list[str]) -> None:
+        # with its row (ValueError: an id refused, nothing recorded). Empty by
+        # default: the Issues page's "Start work" message carries no files.
+        async def chat_to_orchestrator(
+            text: str, attachment_ids: Sequence[str] = ()
+        ) -> None:
             row = core.record_message(
                 "user_to_orch", "api", text, attachment_ids=attachment_ids
             )
