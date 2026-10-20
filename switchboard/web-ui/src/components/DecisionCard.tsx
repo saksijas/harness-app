@@ -1,4 +1,4 @@
-import { type ReactNode, useRef } from "react"; // Pair Task 26: useRef
+import { type ReactNode, useLayoutEffect, useRef } from "react"; // Pair Task 26: useRef, useLayoutEffect
 import { Link } from "react-router";
 import type { Delivered, Question } from "../api/types";
 import { roleName, type Status } from "../lib/status";
@@ -34,6 +34,11 @@ export interface CompactRow {
   /** The task title (bold); the first line of the question follows it. */
   headline: string;
   preview: string;
+  /** Pair Task 26 fix 2: text shown in monospace after the preview (a command
+   * or path the operator is about to allow). */
+  previewCode?: string;
+  /** Called with whether the row's text is cut off (measured), on every resize. */
+  onOverflow?: (cut: boolean) => void;
   /** The one button-styled link or button at the right (none while expanded, for
    * a button the expanded card repeats). */
   action?: { label: string; ariaLabel?: string; href?: string; onChoose?: () => void; shortcut?: string };
@@ -97,7 +102,12 @@ function CompactLead({ row, avatar, line }: { row: CompactRow; avatar: Avatar; l
       </span>
       <span className="compact-text">
         <strong className="compact-title">{row.headline}</strong>
-        {line && <span className="compact-preview muted"> · {line}</span>}
+        {(line || row.previewCode) && (
+          <span className="compact-sub">
+            {line && <span className="compact-preview muted"> · {line}</span>}
+            {row.previewCode && <code className="compact-code"> {row.previewCode}</code>}
+          </span>
+        )}
       </span>
     </>
   );
@@ -115,7 +125,23 @@ export function CompactResolved({ row, avatar, line }: { row: CompactRow; avatar
 /** An open row: the toggle button (aria-expanded) and, beside it, the action. */
 export function CompactHead({ row, avatar }: { row: CompactRow; avatar: Avatar }) {
   const toggle = useRef<HTMLButtonElement>(null);
-  const { action } = row;
+  const { action, onOverflow } = row;
+  // Is any of the row's text cut off by its ellipsis? (Re-measured on resize.)
+  useLayoutEffect(() => {
+    const el = toggle.current?.querySelector<HTMLElement>(".compact-text");
+    if (!el || !onOverflow) return;
+    const measure = () =>
+      onOverflow(
+        [el, ...el.querySelectorAll<HTMLElement>(".compact-sub")].some(
+          (e) => e.scrollWidth > e.clientWidth,
+        ),
+      );
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  });
   return (
     // a click on the row's empty space toggles too; the button and link do their own thing
     <div

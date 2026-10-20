@@ -73,7 +73,8 @@ export function DecisionDock({ total, children, gone, focusKey, position = 1, on
     >
       <p className="dock-count small" data-testid="dock-count" role="status" aria-live="polite">
         {`${position} of ${total}`}
-        <span className="muted"> {total === 1 ? "waiting for you" : onStep ? "waiting for you" : "waiting for you, oldest first"}</span>
+        {/* Pair Task 26 fix 2: with the one-row dock the words give their room to the command */}
+        <span className={onStep ? "sr-only" : "muted"}> {total === 1 || onStep ? "waiting for you" : "waiting for you, oldest first"}</span>
       </p>
       {/* Pair Task 26 */}
       {onStep && total > 1 && (

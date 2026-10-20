@@ -202,16 +202,18 @@ test("a grant is one row with Allow; the row opens to the full card", async () =
   expect(screen.queryByRole("heading")).toBeNull();
   expect(screen.getByRole("img", { name: "Permission" })).toHaveAttribute("title", "Permission");
   expect(screen.getByText("Queue 409")).toBeInTheDocument();
-  expect(screen.getByText(/Planner wants to/)).toBeInTheDocument();
+  // the role, then the command being allowed, in monospace
+  expect(screen.getByText(/Planner/, { selector: ".compact-preview" })).toBeInTheDocument();
+  const code = document.querySelector("code.compact-code");
+  expect(code).toHaveTextContent("$ cat docs/ledger.md; $ grep -n TODO src/a.py");
   expect(screen.queryByRole("button", { name: "Deny" })).toBeNull();
-  expect(screen.queryByText(/cat docs\/ledger/)).toBeNull();
   const row = screen.getByRole("button", { name: /Queue 409/ });
   expect(row).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(row);
   expect(row).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Always allow reading code/ })).toBeInTheDocument();
-  expect(screen.getByText(/cat docs\/ledger/)).toBeInTheDocument();
+  expect(screen.getAllByText(/cat docs\/ledger/).length).toBeGreaterThan(0);
   expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(1); // no second Allow beside the open card
   await userEvent.click(row);
   await userEvent.click(screen.getByRole("button", { name: "Allow" }));
@@ -263,4 +265,102 @@ test("without `compact` a grant and a group are the full cards", () => {
   renderPage(<ApprovalCard card={approvalCard()} />);
   expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
   expect(document.querySelector(".compact-row")).toBeNull();
+});
+
+// Fix round 2: what is allowed must be visible. jsdom has no layout, so a cut
+// command is simulated by giving the row's text more scroll width than room.
+function cutRows(on: boolean) {
+  const get = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return on && this.className.includes("compact-sub") ? 900 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return on && this.className.includes("compact-sub") ? 100 : 0;
+    },
+  });
+  return () => {
+    if (get) Object.defineProperty(HTMLElement.prototype, "scrollWidth", get);
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollWidth;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+  };
+}
+
+const chatPage = { messages: [message({ id: "m_1", text: "hi", created_at: "2026-10-07T14:00:00+00:00" })], next_before: null, orchestrator_on: true };
+
+test("a cut-off command gets Review, not Allow", async () => {
+  const restore = cutRows(true);
+  try {
+    mockApi({});
+    renderPage(<ApprovalCard card={approvalCard({ lines: ["$ " + "x".repeat(400)] })} compact />);
+    expect(await screen.findByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument(); // the full card's own
+  } finally {
+    restore();
+  }
+});
+
+test("in the dock, a allows a short command", async () => {
+  const calls = mockApi({
+    "GET /api/conversation": () => json(chatPage),
+    "GET /api/approvals": () => json({ cards: [approvalCard({ lines: ["$ git push"] })], groups: [], notices: [] }),
+    "POST /api/questions/q_1/answer": () => json({}),
+  });
+  renderPage(<Chat />);
+  await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+  expect(calls.find((c) => c.method === "POST")!.body).toEqual({ answer: { allow: true, message: "" } });
+});
+
+test("in the dock, a on a cut-off command opens the row and sends nothing; once open, a allows", async () => {
+  const restore = cutRows(true);
+  try {
+    const calls = mockApi({
+      "GET /api/conversation": () => json(chatPage),
+      "GET /api/approvals": () => json({ cards: [approvalCard({ lines: ["$ " + "x".repeat(400)] })], groups: [], notices: [] }),
+      "POST /api/questions/q_1/answer": () => json({}),
+    });
+    renderPage(<Chat />);
+    const dock = await screen.findByRole("region", { name: "Needs your answer" });
+    await within(dock).findByRole("button", { name: "Review" });
+    await userEvent.keyboard("a");
+    await waitFor(() => expect(within(dock).getByRole("button", { name: /Queue 409/ })).toHaveAttribute("aria-expanded", "true"));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    await userEvent.keyboard("d");
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1); // open: the full command is on screen
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ answer: { allow: false, message: "Denied by the operator." } });
+  } finally {
+    restore();
+  }
+});
+
+test("in the dock, a on a collapsed group sends nothing; opened, it allows all", async () => {
+  const cards = [approvalCard({ question_id: "q_1" }), approvalCard({ question_id: "q_2", task_title: "Other" })];
+  const calls = mockApi({
+    "GET /api/conversation": () => json(chatPage),
+    "GET /api/approvals": () =>
+      json({
+        cards,
+        groups: [
+          { key: "k", title: "2 Planner requests to read code", question_ids: ["q_1", "q_2"], kind: "read", kind_label: "reads code", role_label: "Planner", repo: "app", offer: null, created_at: cards[1]!.created_at },
+        ],
+        notices: [],
+      }),
+    "POST /api/approvals/answer": () => json({ answered: ["q_1", "q_2"], skipped: [] }),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await userEvent.keyboard("a");
+  await within(dock).findByRole("button", { name: "Allow all 2" }); // the key opened it
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+  expect(calls.find((c) => c.method === "POST")!.body).toEqual({ question_ids: ["q_1", "q_2"], allow: true });
 });

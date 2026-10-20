@@ -561,6 +561,7 @@ CHATTER = (
     ("user_to_orch", "Ok."),
     ("orch_to_user", "Two plans are waiting for your approval."),
 )
+LONG_COMMAND = "pytest -q " + " ".join(f"tests/test_module_{n}.py" for n in range(30))
 LONG_TITLE = "Overhaul " + "internationalisation-and-localisation-" * 4 + "end"
 
 
@@ -589,26 +590,29 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
             gate = g.step(wf, "plan_gate", "running")
             _plan_gate_question(core, wf, gate, out, f"q_chat_{key}")
         made[key] = {"task": task, "title": title, "question": f"q_chat_{key}"}
-    # a run's permission request (an approval card in the thread), asked last
-    grant = core.create_task("Push the branch for chat", "app").id
-    now = core.now()
-    with core.tx():
-        core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (grant,))
-        core.conn.execute(
-            "INSERT INTO runs (id, task_id, runtime, role, account, status,"
-            " last_activity_at, created_at)"
-            " VALUES ('r_chat_grant', ?, 'claude', 'planner', 'claude-a', 'running',"
-            " ?, ?)",
-            (grant, now, now),
+    # two runs' permission requests (approval cards in the thread), asked last:
+    # a short command and one far too long for any row
+    for key, title, command in (
+        ("grant", "Push the branch for chat", "git push"),
+        ("longgrant", "Run the long script for chat", LONG_COMMAND),
+    ):
+        task = core.create_task(title, "app").id
+        now = core.now()
+        run = f"r_chat_{key}"
+        with core.tx():
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active' WHERE id = ?", (task,)
+            )
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, status,"
+                " last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'planner', 'claude-a', 'running', ?, ?)",
+                (run, task, now, now),
+            )
+        question = core.raise_question(
+            run, "permission", {"tool": "Bash", "input": {"command": command}}
         )
-    question = core.raise_question(
-        "r_chat_grant", "permission", {"tool": "Bash", "input": {"command": "git push"}}
-    )
-    made["grant"] = {
-        "task": grant,
-        "title": "Push the branch for chat",
-        "question": question.id,
-    }
+        made[key] = {"task": task, "title": title, "question": question.id}
     return made
 
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
 // Pair Task 26: Chat's question cards are one row each, and the thread is
@@ -11,6 +11,7 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 // 2. Review points anywhere but /tasks/<id>/plan;
 // 3. a row that will not expand or collapse, or loses the plan link inside;
 //    the same for a run's permission request (Allow on the row, Deny inside);
+//    Allow offered on a command the row cuts off (it must be Review);
 // 4. the long title makes a phone scroll sideways;
 // 5. a tap target under 44px;
 // 6. the dock shows a full card (not one row), or its arrows leave it stale;
@@ -73,20 +74,37 @@ test("Chat: compact question rows, one Review link, expand and collapse, a dense
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(row.getByRole("link", { name: /Open the plan/ })).toHaveCount(0);
 
-    // 3b. a run's permission request is one row too: Allow at the right, the
-    // rest (Deny, the command) only once the row is open
-    const grant = page.locator(".approval-wrap", { hasText: "Push the branch for chat" });
-    await expect(grant.locator(".compact-row")).toBeVisible();
-    await expect(grant.getByRole("img", { name: "Permission" })).toBeVisible();
-    await expect(grant.getByRole("button", { name: "Allow" })).toBeVisible();
-    await expect(grant.getByRole("button", { name: "Deny" })).toHaveCount(0);
-    const gtoggle = grant.locator(".compact-toggle");
+    // 3b. a run's permission request is one row too. The row shows the command
+    // in monospace; Allow only if all of it shows, else Review (never Allow on a
+    // cut command). Deny and the full command only once the row is open.
+    const cutOf = (g: Locator) => g.locator(".compact-text").evaluate(
+        (e) => [e, ...e.querySelectorAll(".compact-sub")].some((x) => x.scrollWidth > x.clientWidth),
+      );
+    const short = page.locator(".approval-wrap", { hasText: "Push the branch for chat" });
+    const longRow = page.locator(".approval-wrap", { hasText: "Run the long script for chat" });
+    for (const g of [short, longRow]) {
+      await expect(g.locator(".compact-row")).toBeVisible();
+      await expect(g.getByRole("img", { name: "Permission" })).toBeVisible();
+      await expect(g.locator("code.compact-code")).toBeVisible();
+    }
+    await expect(short.locator("code.compact-code")).toContainText("git push");
+    expect(await cutOf(longRow), "the long command is cut").toBe(true);
+    await expect(longRow.getByRole("button", { name: "Review" })).toBeVisible();
+    await expect(longRow.getByRole("button", { name: "Allow" })).toHaveCount(0);
+    // the short one follows the same rule, whatever the width
+    const shortCut = await cutOf(short);
+    await expect(short.getByRole("button", { name: shortCut ? "Review" : "Allow" })).toBeVisible();
+    await expect(short.getByRole("button", { name: shortCut ? "Allow" : "Review" })).toHaveCount(0);
+    if (who === "desktop") expect(shortCut, "git push fits a desktop row").toBe(false);
+    // open the long one: the whole command, Deny, and the full card's Allow
+    const gtoggle = longRow.locator(".compact-toggle");
     await gtoggle.click();
     await expect(gtoggle).toHaveAttribute("aria-expanded", "true");
-    await expect(grant.getByRole("button", { name: "Deny" })).toBeVisible();
-    await expect(grant.getByText("git push")).toBeVisible();
+    await expect(longRow.getByRole("button", { name: "Deny" })).toBeVisible();
+    await expect(longRow.locator("pre.input")).toContainText("test_module_29.py");
+    await expect(longRow.getByRole("button", { name: "Allow" })).toBeVisible();
     await gtoggle.click();
-    await expect(grant.getByRole("button", { name: "Deny" })).toHaveCount(0);
+    await expect(longRow.getByRole("button", { name: "Deny" })).toHaveCount(0);
 
     // 4. the long title never scrolls the page, the thread or a row sideways
     const long = page.locator(".compact-row", { hasText: chat.long!.title.slice(0, 20) });

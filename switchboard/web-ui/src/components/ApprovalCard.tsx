@@ -127,6 +127,7 @@ export function approvalResolvedText(card: ApprovalCardData): string {
 // full card); `keys` shows the dock's a/d hint on the row's Allow.
 export function ApprovalCard({ card, compact = false, keys = false }: { card: ApprovalCardData; compact?: boolean; keys?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false); // Pair Task 26 fix 2: the row's command is cut off
   const answer = useAnswer(card.question_id);
   const always = useAlwaysAllow(card.question_id);
   const pending = card.status === "pending";
@@ -147,20 +148,33 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
     choices.push({ label: card.offer.label, onChoose: () => (busy ? undefined : always.mutate()) });
   }
   const error = answer.error ?? always.error;
+  // The operator must see all of what they allow: the row shows the command or
+  // path in monospace (every line of it, joined). One the row cuts off is not
+  // fully visible: the row offers Review (which opens the card) instead of
+  // Allow, and the dock's a/d only open it.
+  const shown = path ?? (card.lines.length ? card.lines.join("; ") : card.heading);
+  const hidden = cut;
+  const safe = open || !hidden;
   const row: CompactRow | undefined = compact
     ? {
         kind: "Permission",
         icon: "grant",
         headline: card.task_title,
-        preview: title,
+        preview: actor,
+        previewCode: shown,
+        onOverflow: (c) => setCut((was) => was || c), // once cut, stays Review: never flips back and forth
         expanded: open,
         onToggle: () => setOpen((o) => !o),
         // the expanded card has its own Allow: no second one beside it
-        action: open ? undefined : { label: "Allow", onChoose: () => send(true), shortcut: keys ? "A" : undefined },
+        action: open
+          ? undefined
+          : hidden
+            ? { label: "Review", onChoose: () => setOpen(true) }
+            : { label: "Allow", onChoose: () => send(true), shortcut: keys ? "A" : undefined },
       }
     : undefined;
   return (
-    <div className="approval-wrap" data-question-id={card.question_id}>
+    <div className="approval-wrap" data-question-id={card.question_id} data-hotkey-safe={compact ? String(safe) : undefined}>
       <DecisionCard
         compact={row}
         kind="grant"
@@ -278,7 +292,7 @@ export function ApprovalGroup({
       action: open ? undefined : { label: "Review", onChoose: () => setOpen(true) },
     };
     return (
-      <article className="action-card action-grant compact" aria-label="Approval requests">
+      <article className="action-card action-grant compact" aria-label="Approval requests" data-hotkey-safe={String(open)}>
         <CompactHead row={row} avatar={{ role: null, status: "needs_you" }} />
         {open && (
           <div className="action-body">

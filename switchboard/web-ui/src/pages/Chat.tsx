@@ -119,7 +119,16 @@ export function Chat() { // repolish final fix: the unused headerExtra prop is g
   });
   const press = (allow: boolean) => {
     const target = docked?.pending; // P2e Task 6: the oldest open one, the one shown in the dock
-    if (target && !hotkey.isPending) hotkey.mutate({ target, allow });
+    if (!target) return;
+    // Pair Task 26 fix 2: a one-line row that hides part of what it asks (a cut
+    // command, a collapsed group) is opened by the key, never answered by it.
+    const row = document.querySelector('.decision-dock [data-hotkey-safe="false"]');
+    if (row) {
+      row.querySelector<HTMLElement>(".compact-toggle")?.click();
+      return;
+    }
+    // end Pair Task 26
+    if (!hotkey.isPending) hotkey.mutate({ target, allow });
   };
   // useHotkeys ignores keys typed into the composer (or any field).
   useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && docked?.pending != null, CHAT_KEYS); // repolish Task 25
