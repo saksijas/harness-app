@@ -946,7 +946,13 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
 The dashboard is about **tasks**. It works on a phone first, follows your device's light or dark setting (Settings, then General, then Appearance, can force one), and uses the same few words everywhere: *Needs you*, *Working*, *Waiting*, *Stuck*, *Failed*, *Done*, *Cancelled*.
 
-**Four places** (a bar at the bottom of a phone, a rail on the left of a desktop), and a **+ New** button that starts a task:
+<!-- Pair Task 25 -->
+**Seven places** and a **+ New** button that starts a task. A desktop has a rail on the left: Home, Feed, Tasks, Issues, Worktrees, Chat and Settings. A phone has a bar at the bottom with four items, Home, Feed, Chat and **More**; More opens a sheet with Tasks, Issues, Worktrees and Settings, and is marked as the current place on those pages. Home's badge is the *Needs you* count and Feed's is its unread count (both update live); Tasks' pulse shows on More while Tasks is behind it. On a desktop, `g` then `h`, `f`, `t`, `i`, `w`, `c` or `s` goes to Home, Feed, Tasks, Issues, Worktrees, Chat or Settings (`g a` still opens Tasks; `g i` used to open Home). `web-ui/e2e/look-nav.spec.ts` checks every link, one current place at a time, the badge, the 44 px tap targets and that the bar leaves the page's last block clear.
+
+![The phone's bar and its More sheet](switchboard/web-ui/e2e/screens/look-t25-more-light-phone.png)
+<!-- end Pair Task 25 -->
+
+The places:
 
 <!-- Pair Task 17 -->
 - **Home** is a board of task cards (`GET /api/board`), in columns on a desktop and stacked sections, each with its count, on a phone:

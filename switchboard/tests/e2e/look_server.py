@@ -45,6 +45,8 @@ Pair Task 21: `POST /_test/feed_world` -> `{phone|desktop: {running,
 runningTitle, unread, unreadTitle}}`: per browser project, one manual task
 with a live run and a worktree (pinned in Running) and one whose agent
 finished its turn with a hostile last message (an unread thread).
+Pair Task 25: `POST /_test/nav_world` -> the same shape, a second pair of
+tasks (so the nav spec's unread count and running pulse are its own).
 """
 
 import argparse
@@ -492,7 +494,7 @@ def seed_worktrees(
 
 
 # Pair Task 21
-def seed_feed(app: FastAPI) -> dict[str, dict[str, str]]:
+def seed_feed(app: FastAPI, tag: str = "") -> dict[str, dict[str, str]]:
     """{who: {running, runningTitle, unread, unreadTitle}} (see the module doc).
     The running run has a session id and a session in the fake runtime, so
     the heartbeat does not read it as never started or gone (and restart it)
@@ -500,13 +502,20 @@ def seed_feed(app: FastAPI) -> dict[str, dict[str, str]]:
     core: Core = app.state.core
     fake = app.state.manager.runtimes["claude"]
     out: dict[str, dict[str, str]] = {}
+    sfx = f"-{tag}" if tag else ""  # Pair Task 25: a second world of the same shape
     for who in WHOS:
         titles = {
-            "running": f"Running export for {who}",
-            "unread": f"Finished search for {who}",
+            "running": f"Compile the {tag} bundle for {who}"
+            if tag
+            else f"Running export for {who}",
+            "unread": f"Index the {tag} corpus for {who}"
+            if tag
+            else f"Finished search for {who}",
         }
         ids = {k: core.create_task(t, "app").id for k, t in titles.items()}
-        core.set_task_worktree(ids["running"], f"/w/feed-{who}", f"sb/feed-{who}")
+        core.set_task_worktree(
+            ids["running"], f"/w/feed-{who}{sfx}", f"sb/feed-{who}{sfx}"
+        )
         now = core.now()  # active just now: the heartbeat reads it as live
         with core.tx():
             for name, tid in ids.items():
@@ -519,15 +528,15 @@ def seed_feed(app: FastAPI) -> dict[str, dict[str, str]]:
                     " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL,"
                     " ?, ?, ?, ?, ?)",
                     (
-                        f"r_look_feed_{name}_{who}", tid, f"sb/{tid}",
+                        f"r_look_feed_{name}_{who}{sfx}", tid, f"sb/{tid}",
                         "running" if name == "running" else "idle",
-                        f"sess-look-feed-{name}-{who}", now, now,
+                        f"sess-look-feed-{name}-{who}{sfx}", now, now,
                     ),
                 )  # fmt: skip
-        fake._live.add(f"r_look_feed_running_{who}")
+        fake._live.add(f"r_look_feed_running_{who}{sfx}")
         now = core.now()
         with core.tx():
-            run = f"r_look_feed_unread_{who}"
+            run = f"r_look_feed_unread_{who}{sfx}"
             core.conn.execute(
                 "INSERT INTO events (at, subject_type, subject_id, kind, data_json)"
                 " VALUES (?, 'run', ?, 'run.message', ?)",
@@ -537,7 +546,7 @@ def seed_feed(app: FastAPI) -> dict[str, dict[str, str]]:
                 "INSERT INTO attention_items(id, task_id, event_kind, key, decision,"
                 " blocking, seeded, silent, created_at) VALUES (?, ?,"
                 " 'run.turn_finished', ?, 'unread', 0, 0, 0, ?)",
-                (f"at_look_feed_{who}", ids["unread"], f"turn:{run}:1", AT),
+                (f"at_look_feed_{who}{sfx}", ids["unread"], f"turn:{run}:1", AT),
             )
         out[who] = {
             **ids,
@@ -654,6 +663,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return feeds
 
     # end Pair Task 21
+    # Pair Task 25
+    navs: dict[str, dict[str, str]] = {}
+
+    @control.post("/nav_world")
+    async def nav_world() -> dict[str, dict[str, str]]:
+        if not navs:
+            navs.update(seed_feed(app, "nav"))
+        return navs
+
+    # end Pair Task 25
     app.include_router(control)
     return app
 

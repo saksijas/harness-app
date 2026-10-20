@@ -102,7 +102,8 @@ export type IconName =
   | "chat" | "inbox" | "agents" | "settings" // repolish Task 4
   | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool" // repolish Task 10
   | "x" // P2e Task 3
-  | "info" | "copy" | "pr" | "merged" | "back"; // P2e Task 4
+  | "info" | "copy" | "pr" | "merged" | "back" // P2e Task 4
+  | "feed" | "issues" | "worktree" | "more"; // Pair Task 25
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -130,6 +131,36 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
           <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
         </Icon>
       );
+    // Pair Task 25
+    case "feed":
+      return (
+        <Icon size={size}>
+          <path d="M4 6h16M4 12h16M4 18h10" />
+        </Icon>
+      );
+    case "issues":
+      return (
+        <Icon size={size}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 8v5M12 16h.01" />
+        </Icon>
+      );
+    case "worktree":
+      return (
+        <Icon size={size}>
+          <circle cx="6" cy="6" r="2" />
+          <circle cx="6" cy="18" r="2" />
+          <circle cx="18" cy="9" r="2" />
+          <path d="M6 8v8M18 11c0 4-6 3-12 5" />
+        </Icon>
+      );
+    case "more":
+      return (
+        <Icon size={size}>
+          <path d="M5 12h.01M12 12h.01M19 12h.01" />
+        </Icon>
+      );
+    // end Pair Task 25
     case "alert":
       return <AlertIcon size={size} />;
     case "eye":

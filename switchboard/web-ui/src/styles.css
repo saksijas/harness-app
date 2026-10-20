@@ -3260,3 +3260,15 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
 .feed-entry { overflow-wrap: anywhere; }
 .feed-entry-preview { margin: var(--s1) 0 0; white-space: pre-line; color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* end Pair Task 21 */
+
+/* Pair Task 25: the phone's bottom bar (Home, Feed, Chat, More) and the More sheet */
+.tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
+  font-size: var(--fs-xs); cursor: pointer; }
+.tabbar button.active { color: var(--text); }
+.nav-rail nav { gap: var(--s1); }
+.more-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.more-link { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap); padding: 0 var(--s2);
+  color: var(--text); text-decoration: none; border-radius: var(--r-sm); }
+.more-link[aria-current="page"] { background: var(--surface-3); font-weight: 600; }
+/* end Pair Task 25 */

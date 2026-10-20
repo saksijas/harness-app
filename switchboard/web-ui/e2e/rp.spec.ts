@@ -104,8 +104,14 @@ async function noHScroll(page: Page) {
 
 const canaries = (page: Page) => page.evaluate(() => document.querySelectorAll("img[src=x]").length);
 
-const mainLink = (page: Page, tab: string) =>
-  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: new RegExp(`^${tab}`) });
+// Pair Task 25: on a phone Tasks and Settings are behind the bar's More button
+const mainLink = (page: Page, tab: string) => {
+  const behindMore = ["Tasks", "Issues", "Worktrees", "Settings"].includes(tab) && (page.viewportSize()?.width ?? 0) < 1024;
+  return page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : tab}`) });
+};
+// end Pair Task 25
 
 /** Scrolled to the very bottom: the top of the phone's tab bar minus the
  * bottom of `el` (>= 0: the tab bar never covers it). */
@@ -495,6 +501,9 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   await expect(palette.locator("[cmdk-item]").first()).toBeVisible();
+  // Pair Task 25: the tasks and PR watches load after the pages; read the list once they are in
+  await expect(palette.getByText(/Stop watching/).first()).toBeVisible();
+  // end Pair Task 25
   const labels = await palette.locator("[cmdk-item]").allTextContents();
   const actions = await palette.locator("[cmdk-group]").filter({ hasText: /^Actions/ }).locator("[cmdk-item]").allTextContents();
   const forbidden = [...labels.filter((l) => COMMAND.test(l) && !UNDOABLE.test(l)), ...actions.filter((l) => FORBIDDEN.test(l) && !UNDOABLE.test(l))];
