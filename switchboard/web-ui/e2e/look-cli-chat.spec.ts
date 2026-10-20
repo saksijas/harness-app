@@ -266,3 +266,64 @@ test("Chat layout: one top bar, CLI footer, Crew drawer", async ({ page, request
     }
   }
 });
+
+// CLI Chat Task 3 (review fix): the drawer's main job, end to end. Picking a
+// needs-you run in the Crew drawer on the real Chat page must close the
+// drawer, stay on Chat, and leave that run's own waiting question (its card in
+// the thread) on screen once the drawer has gone.
+//
+// Ways it can fail, written first:
+// 1. the pick navigates to the run page instead of revealing the question;
+// 2. the drawer stays open (or comes back) after the pick;
+// 3. the thread scrolls to the wrong card, or back to the latest when the
+//    drawer closes and focus returns, so the question is off screen;
+// 4. the docked decision is picked, whose thread row is only a note.
+test("Crew drawer: a needs-you pick closes it and shows that question in Chat", async ({ page, request }, info) => {
+  const who = info.project.name;
+  await seed(request, "/_test/cli_chat_world");
+  if (who === "desktop") await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.goto("/app/chat");
+  const footer = page.getByRole("group", { name: "Status" });
+  await expect(footer).toBeVisible();
+  await expect(page.locator("ol.messages > li").first()).toBeVisible();
+
+  // A needs-you run whose pending question has its own card in the thread,
+  // not the docked one (its row there is the "in the box below" note). 4
+  const overview = (await (await request.get("/api/overview")).json()) as {
+    runs: { id: string; pending_question_id?: string | null }[];
+  };
+  const candidates = await page.evaluate(
+    (runs) =>
+      runs
+        .filter((r) => r.pending_question_id)
+        .map((r) => ({ run: r.id, question: r.pending_question_id! }))
+        .filter(({ question }) => {
+          const id = CSS.escape(question);
+          const li = document.querySelector(`li[data-key="c:${id}"], li[data-key="q:${id}"]`);
+          return li !== null && li.querySelector(".dock-note") === null;
+        }),
+    overview.runs,
+  );
+  expect(candidates.length, "a needs-you run with its card in the thread").toBeGreaterThan(0);
+  const { run, question } = candidates[0]!;
+  const card = page.locator(`li[data-key="c:${question}"], li[data-key="q:${question}"]`);
+
+  // Start at the top of the thread, so the card is off screen until the pick reveals it.
+  await page.locator(".chat-scroll").evaluate((el) => el.scrollTo({ top: 0 }));
+  await expect(card).not.toBeInViewport();
+
+  await footer.getByRole("button", { name: "crew ▸" }).click();
+  const drawer = page.getByRole("dialog", { name: "Crew" });
+  const pick = drawer.locator(`a[href$="/runs/${run}"]`);
+  await expect(pick).toHaveAttribute("aria-label", /, Needs you$/);
+  await pick.click();
+
+  await expect(drawer).toHaveCount(0); // 2
+  await expect(page).toHaveURL(/\/app\/chat$/); // 1
+  await expect(card).toBeInViewport(); // 3
+  // still there a moment later: the close (focus back to the footer) does not scroll it away
+  await page.waitForTimeout(600);
+  await expect(drawer).toHaveCount(0);
+  await expect(card).toBeInViewport();
+  await expect(page).toHaveURL(/\/app\/chat$/);
+});
