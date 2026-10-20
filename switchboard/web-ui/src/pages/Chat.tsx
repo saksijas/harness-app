@@ -57,8 +57,9 @@ import { ListSkeleton } from "../components/Skeleton";
  *
  * The page is one full-height column: the scrolling thread, the dock, the
  * composer and the CLI footer (CLI Chat Task 3: the top bar with the tabs
- * and the search toggle is ChatPage's; the footer's counts open the crew). The thread holds the messages (grouped, with local times
- * and day separators) and, in time order, the approval cards (chat
+ * and the search toggle is ChatPage's; the footer's counts open the crew).
+ * The thread holds the messages (grouped, with local times and day
+ * separators) and, in time order, the approval cards (chat
  * approvals): permission questions from Core's data only, the "Always allow"
  * confirmations and the other questions waiting on the operator. `a` / `d`
  * answer the docked (oldest open) card while the composer is empty and not
