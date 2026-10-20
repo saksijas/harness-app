@@ -29,10 +29,6 @@
     },
     {
       "canaryElements": 0,
-      "collapsed": {
-        "afterReload": true,
-        "tapFailures": []
-      },
       "composerClearOfTabBar": null,
       "longestNote": 30,
       "needsYouNotes": [
@@ -217,7 +213,6 @@
     },
     {
       "canaryElements": 0,
-      "collapsed": null,
       "composerClearOfTabBar": true,
       "longestNote": 30,
       "needsYouNotes": [

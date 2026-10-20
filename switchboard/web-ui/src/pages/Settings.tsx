@@ -1,6 +1,6 @@
 import { CapacityBar, type CapacityAccount } from "../components/CapacityBar"; // P2e Task 7
 import { useState } from "react";
-import { useAccountChecks, useCheckAccount } from "../api/queries";
+import { useAccountChecks, useCheckAccount, type CheckPoll } from "../api/queries";
 import type { Account, Repo } from "../api/types";
 import { HealthDot } from "../components/HealthDot"; // repolish Task 22
 import { ErrorNotice, plainError } from "../components/Notice";
@@ -138,9 +138,9 @@ export function RepoDelivery({ repo, sameChecks = false }: { repo: Repo; sameChe
 
 // repolish Task 21: Settings is six pages (pages/settings/*); this file keeps the shared cards
 interface Props {
-  /** The first wait before accounts are refetched while a check is still
-   * running (it then backs off; see `CheckPoll`). */
-  checkPollMs?: number;
+  /** How accounts are refetched while a check is still running (default:
+   * see `CheckPoll`). */
+  checkPoll?: CheckPoll;
 }
 
 /** Check now per account: which ones are waiting for an answer, and the last
@@ -174,10 +174,8 @@ function useChecks(restart: (alias: string) => void) {
  * only action; enable, disable and login stay CLI-only. Only named fields
  * are shown; nothing else the API returns (config paths, ids) reaches the
  * screen. */
-export function AccountsCard({ checkPollMs }: Props = {}) {
-  const { accounts, givenUp, restart } = useAccountChecks(
-    checkPollMs === undefined ? {} : { baseMs: checkPollMs },
-  );
+export function AccountsCard({ checkPoll }: Props = {}) {
+  const { accounts, givenUp, restart } = useAccountChecks(checkPoll);
   const checks = useChecks(restart);
   const now = new Date();
   // P2e Task 7: the one capacity view, matched to each card by alias

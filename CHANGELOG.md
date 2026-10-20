@@ -18,6 +18,19 @@ All notable changes to Switchboard are recorded here. The format follows
   worker-event wake; never for Core's deny set (CLI and binary paths, credential dirs, worker
   isolation, hooks, plugins, the state and repo roots, the web login and binding), which a
   test keeps complete for every path-typed setting. Takes effect on the next restart.
+- **CLI-style Chat, delivery 2: every page full width; Chat edge to edge with one top bar,
+  a CLI status footer and a Crew drawer (`c`).** The page caps are gone (`main` 1400px,
+  `--page-max`, `.run` 780px, `.inbox-page` 720px); only prose keeps a measure
+  (`--measure: 120ch`), and the tokens gain `--fs-chat` and `--fs-mono`. Chat is one screen
+  tall at every width: the Chat · Decisions tabs and the search share one top bar (the
+  "Orchestrator" heading is for screen readers only, the needs-you pill is gone), then the
+  thread, the dock, the prompt strip and a monospace footer (orchestrator on/off, the
+  tightest account's % left, working / need you / queued, PRs watched, last reply,
+  `crew ▸`); "need you" jumps to the oldest open decision. The Crew panel (desktop) and
+  Crew row (phone) are replaced by a Crew drawer (from the right on a desktop, a bottom
+  sheet on a phone), opened from the footer or with `c`. The `sb.crewCollapsed` preference
+  is no longer read. E2E: `web-ui/e2e/look-wide.spec.ts`, `web-ui/e2e/look-cli-chat.spec.ts`.
+  Plan: `docs/superpowers/plans/2026-10-20-cli-chat-delivery-2.md`.
 - **CLI-style Chat, delivery 1: shared size tokens and a Chat test world** (nothing on screen
   changes). Six tokens in the dashboard's token block (`--gutter` 16px, 24px from 1024px;
   `--line-gap`, `--turn-gap`, `--glyph-col`, `--footer-h`, `--drawer-w`), pinned by
