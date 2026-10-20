@@ -9,13 +9,20 @@ with a "mockups on the dashboard" line instead (`switchboard doctor` warns).
 The agent's file is untrusted, so each render is fenced in:
 - a fresh 0700 temp dir (`tempfile.mkdtemp`), removed afterwards, holding the
   browser profile, HOME, TMPDIR and the page;
-- the page is Switchboard's own: a CSP meta tag first (nothing loads but
-  inline styles and data: images and fonts), then the agent's HTML, or for
-  an SVG an <img> of it as a data: URL (image mode: no script, no loads);
-- JavaScript off (`--blink-settings=scriptEnabled=false`), the network
-  blocked twice (a dead proxy for every host, loopback included, and a
-  resolver that finds no name), no extensions, sync, component updates or
-  background networking;
+- the page is Switchboard's own: a CSP meta tag first (no script; nothing
+  loads but inline styles and data: images and fonts), then the agent's
+  HTML in an <iframe sandbox="" srcdoc> (no script again, an opaque origin:
+  it cannot navigate the page or reach a file:// URL, as a meta refresh to
+  a local file would), or for an SVG an <img> of it as a data: URL (image
+  mode: no script, no loads);
+- JavaScript is off twice by the page (the sandbox has no allow-scripts,
+  and the CSP's script-src is 'none'), not by `--blink-settings=
+  scriptEnabled=false`: that switch stops `--screenshot` from writing
+  anything (seen with Chromium 153's headless shell; the page fence is
+  proven in tests/test_mockup_render_chrome.py);
+- the network blocked twice (a dead proxy for every host, loopback
+  included, and a resolver that finds no name), no extensions, sync,
+  component updates or background networking;
 - a minimal environment (HOME, TMPDIR, PATH), Chrome's own sandbox on (never
   `--no-sandbox`), its own process group, killed whole after TIMEOUT;
 - the output must be a PNG of at most MAX_PNG bytes, else None.
@@ -26,6 +33,7 @@ Results are cached as `<mockups_dir>/<sha256 of the source>.png`.
 import asyncio
 import contextlib
 import hashlib
+import html
 import logging
 import os
 import shutil
@@ -54,13 +62,14 @@ CSP_META = (
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\';'
     " style-src 'unsafe-inline'; img-src data:; font-src data:\">"
 )
-SVG_PAGE = (
-    '<!doctype html><html><head><meta charset="utf-8"><style>'
+_FRAME = (
+    '<meta charset="utf-8"><style>'
     "html,body{margin:0;width:100%;height:100%;background:#fff}"
-    "img{display:block;width:100%;height:100%;object-fit:contain}"
-    '</style></head><body><img alt="" src="data:image/svg+xml;base64,{data}">'
-    "</body></html>"
+    "img,iframe{display:block;width:100%;height:100%;border:0}"
+    "img{object-fit:contain}</style>"
 )
+SVG_PAGE = _FRAME + '<img alt="" src="data:image/svg+xml;base64,{data}">'
+HTML_PAGE = _FRAME + '<iframe sandbox="" title="mockup" srcdoc="{data}"></iframe>'
 _ENV_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -92,10 +101,11 @@ def page(kind: str, data: bytes) -> str:
     """Switchboard's page for a mockup: the CSP meta tag first."""
     if kind == "svg":
         return CSP_META + SVG_PAGE.replace("{data}", b64encode(data).decode())
-    return CSP_META + data.decode("utf-8", "replace")
+    source = html.escape(data.decode("utf-8", "replace"), quote=True)
+    return CSP_META + HTML_PAGE.replace("{data}", source)
 
 
-def flags(tmp: Path) -> list[str]:
+def flags(tmp: Path, extra: tuple[str, ...] = ()) -> list[str]:
     return [
         "--headless=new",
         "--disable-gpu",
@@ -109,13 +119,13 @@ def flags(tmp: Path) -> list[str]:
         "--disable-breakpad",
         "--mute-audio",
         "--hide-scrollbars",
-        "--blink-settings=scriptEnabled=false",
         "--proxy-server=http://127.0.0.1:9",
         "--proxy-bypass-list=<-loopback>",
         "--host-resolver-rules=MAP * ~NOTFOUND",
         f"--user-data-dir={tmp / 'profile'}",
         f"--window-size={WIDTH},{HEIGHT}",
         f"--screenshot={tmp / 'out.png'}",
+        *extra,
         (tmp / "page.html").as_uri(),
     ]
 
@@ -134,10 +144,14 @@ class ChromeRenderer:
         *,
         cache_dir: Path | None = None,
         timeout: float = TIMEOUT,
+        # Tests only: an agent's macOS Seatbelt profile refuses the Mach
+        # port Chromium's child processes check in with (one process then).
+        extra_args: tuple[str, ...] = (),
     ) -> None:
         self.browser = browser
         self.cache_dir = cache_dir
         self.timeout = timeout
+        self.extra_args = extra_args
         self._one = asyncio.Lock()
         self.last_dir: Path | None = None  # the temp dir of the last render (tests)
 
@@ -171,7 +185,7 @@ class ChromeRenderer:
             env = {"HOME": str(tmp), "TMPDIR": str(tmp), "PATH": _ENV_PATH}
             proc = await asyncio.create_subprocess_exec(
                 str(self.browser),
-                *flags(tmp),
+                *flags(tmp, self.extra_args),
                 cwd=tmp,
                 env=env,
                 stdin=asyncio.subprocess.DEVNULL,
