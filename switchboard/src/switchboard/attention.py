@@ -23,6 +23,7 @@ INTERRUPT_KINDS: frozenset[str] = frozenset(
         "decision.asked",
         "routine.escalated",
         "gate.grant",
+        "gate.config",  # config proposals: a switchboard.yaml Apply/Dismiss
         "gate.connector",  # Connectors Task 3: a connector write's Allow/Deny
         "gate.helper_proposal",
         "gate.linear_held",

@@ -52,6 +52,7 @@ FEED_KINDS: dict[str, FeedKind] = {
     "routine.escalated": "waiting",
     "budget.cap": "waiting",
     "gate.grant": "waiting",
+    "gate.config": "waiting",  # config proposals
     "gate.helper_proposal": "waiting",
     "gate.linear_held": "waiting",
     "pr.ready": "pr_opened",
@@ -71,6 +72,7 @@ _WAITING_WORDS = {
     "routine.escalated": "A question",
     "budget.cap": "Budget cap reached",
     "gate.grant": "A permission grant",
+    "gate.config": "A settings change",  # config proposals
     "gate.helper_proposal": "A proposed task",
     "gate.linear_held": "A Linear update held",
 }

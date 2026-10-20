@@ -903,6 +903,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Connectors Task 3
+    # config proposals: Apply / Dismiss of a switchboard.yaml change
+    from switchboard.web.config_proposals_api import config_proposals_router
+
+    app.include_router(
+        config_proposals_router(manager),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end config proposals
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:
