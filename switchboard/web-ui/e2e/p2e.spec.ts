@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { type APIRequestContext, chromium, expect, test, type Page } from "@playwright/test";
+import { type APIRequestContext, chromium, expect, type Locator, test, type Page } from "@playwright/test";
 import { details, openSteps } from "./taskPage"; // P2e Task 4
 import { seedFile } from "./look"; // gate: per-run seed cache
 
@@ -666,6 +666,14 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     answered.add(posted.at(-1)!);
     return route.fulfill({ json: { id: "q", status: "answered" } });
   });
+  // Pair Task 26 fix 2: a row that cuts its command (a phone) offers Review, which opens the
+  // full card; only a fully shown command has Allow on the row.
+  const allowDocked = async (d: Locator) => {
+    const review = d.getByRole("button", { name: "Review", exact: true });
+    await expect(d.getByRole("button", { name: /^(Allow|Review)$/ })).toBeVisible();
+    if (await review.count()) await review.click();
+    await d.getByRole("button", { name: "Allow", exact: true }).click();
+  };
   for (const scheme of ["light", "dark"] as const) {
     answered.clear();
     posted.length = 0;
@@ -683,12 +691,12 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     expect(box.y + box.height, "dock sits above the composer").toBeLessThanOrEqual(field.y + 1);
     await checkPage(page, `chat dock ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2e-t6-dock-${scheme}-${info.project.name}.png` });
-    await dock.getByRole("button", { name: "Allow" }).click();
+    await allowDocked(dock);
     await expect(dock.getByTestId("dock-count")).toContainText("1 of 1");
     await expect(dock.locator('[data-question-id="q_new"]')).toHaveCount(1);
     await expect(page.locator('[data-question-id="q_old"]')).toHaveCount(1); // resolved, in the thread
     await expect(dock).toBeFocused(); // focus lands on the dock region, never a choice button
-    await dock.getByRole("button", { name: "Allow" }).click(); // the second decision answers too
+    await allowDocked(dock); // the second decision answers too
     await expect(page.getByTestId("dock-count")).toHaveCount(0);
     await expect(page.getByTestId("decision-dock-empty")).toBeFocused();
     expect(posted).toEqual(["q_old", "q_new"]);

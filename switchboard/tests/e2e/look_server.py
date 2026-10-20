@@ -559,6 +559,83 @@ def seed_feed(app: FastAPI, tag: str = "") -> dict[str, dict[str, str]]:
 # end Pair Task 21
 
 
+# Pair Task 26
+CHATTER = (
+    ("user_to_orch", "Can you add a login page?"),
+    ("orch_to_user", "Yes. I will plan it first and ask you before anything is built."),
+    ("user_to_orch", "Also tidy the docs."),
+    ("orch_to_user", "Done, the docs task is a draft."),
+    ("user_to_orch", "What is the report build doing?"),
+    ("orch_to_user", "It is in its second round after a review asked for changes."),
+    ("user_to_orch", "Ok."),
+    ("orch_to_user", "Two plans are waiting for your approval."),
+)
+LONG_COMMAND = "pytest -q " + " ".join(f"tests/test_module_{n}.py" for n in range(30))
+LONG_TITLE = "Overhaul " + "internationalisation-and-localisation-" * 4 + "end"
+
+
+def seed_chat(core: Core) -> dict[str, dict[str, str]]:
+    """Plain chat messages first (so the thread reads messages, then the
+    plan approvals), then three more plan approvals: two plain, and one whose
+    task title is one very long word run (a phone must not scroll sideways).
+    {long: {task, title}}."""
+    for direction, text in CHATTER:
+        core.record_message(direction, "web", text)
+    made: dict[str, dict[str, str]] = {}
+    titles = {
+        "a": "Add the export button",
+        "b": "Rework the settings page",
+        "long": LONG_TITLE,
+    }
+    for key, title in titles.items():
+        task = core.create_task(title, "app", body=BRIEF, workflow="deliver").id
+        with core.tx():
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active' WHERE id = ?", (task,)
+            )
+            g = _Seed(core, f"chat_{key}")
+            wf = g.workflow(task, "waiting_operator", cycles=0)
+            out = g.plan(wf)
+            gate = g.step(wf, "plan_gate", "running")
+            _plan_gate_question(core, wf, gate, out, f"q_chat_{key}")
+        made[key] = {"task": task, "title": title, "question": f"q_chat_{key}"}
+    # two runs' permission requests (approval cards in the thread), asked last:
+    # a short command and one far too long for any row
+    edit = {
+        "file_path": "/work/app/src/app.py",
+        "old_string": "x = 1",
+        "new_string": "x = 2",
+    }
+    for key, title, tool, given in (
+        ("grant", "Push the branch for chat", "Bash", {"command": "git push"}),
+        ("longgrant", "Run the long script", "Bash", {"command": LONG_COMMAND}),
+        ("editgrant", "Edit the app for chat", "Edit", edit),
+        # fix 4: a bare file name (no "/") is still an edit
+        ("bareedit", "Edit a bare file", "Edit", {**edit, "file_path": "a.py"}),
+    ):
+        task = core.create_task(title, "app").id
+        now = core.now()
+        run = f"r_chat_{key}"
+        with core.tx():
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active' WHERE id = ?", (task,)
+            )
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, status,"
+                " last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'planner', 'claude-a', 'running', ?, ?)",
+                (run, task, now, now),
+            )
+        question = core.raise_question(
+            run, "permission", {"tool": tool, "input": given}
+        )
+        made[key] = {"task": task, "title": title, "question": question.id}
+    return made
+
+
+# end Pair Task 26
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -673,6 +750,19 @@ def make_app(port: int, state: Path) -> FastAPI:
         return navs
 
     # end Pair Task 25
+
+    # Pair Task 26
+    chat_ids: dict[str, dict[str, str]] = {}
+
+    @control.post("/chat_world")
+    async def chat_world() -> dict[str, dict[str, str]]:
+        """Call before board_world: the chatter is recorded first."""
+        if not chat_ids:
+            chat_ids.update(seed_chat(core))
+            await board_world()
+        return chat_ids
+
+    # end Pair Task 26
     app.include_router(control)
     return app
 

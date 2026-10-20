@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react"; // Pair Task 26: useRef, useLayoutEffect
 import { Link } from "react-router";
 import type { Delivered, Question } from "../api/types";
 import { roleName, type Status } from "../lib/status";
 import { StatusRing } from "./StatusRing";
+import { AlertIcon, FileIcon, HelpCircleIcon, ShieldIcon } from "./icons"; // Pair Task 26
 
 // P2e Task 6: the one decision card (merges ActionCard, ApprovalCard's frame
 // and the Inbox row's shape). Plan gates, questions and grants, plus the
@@ -24,6 +25,28 @@ export interface DecisionChoice {
   shortcut?: string;
 }
 
+// Pair Task 26: the one-row form of a question in Chat and its dock.
+export interface CompactRow {
+  /** The kind in words ("Plan approval"): the kind icon's name and tooltip. */
+  kind: string;
+  /** Which kind icon. */
+  icon: "plan" | "ask" | "grant" | "failure";
+  /** The task title (bold); the first line of the question follows it. */
+  headline: string;
+  preview: string;
+  /** Pair Task 26 fix 2: text shown in monospace after the preview (a command
+   * or path the operator is about to allow). */
+  previewCode?: string;
+  /** Called with whether the row's text is cut off (measured), on every resize. */
+  onOverflow?: (cut: boolean) => void;
+  /** The one button-styled link or button at the right (none while expanded, for
+   * a button the expanded card repeats). */
+  action?: { label: string; ariaLabel?: string; href?: string; onChoose?: () => void; shortcut?: string };
+  expanded: boolean;
+  onToggle: () => void;
+}
+// end Pair Task 26
+
 export type DecisionCardProps = {
   /** What is being decided; it sets the card's accessible name. */
   kind: DecisionKind;
@@ -38,6 +61,9 @@ export type DecisionCardProps = {
   /** Once answered the card collapses to this line. `via` names the surface
    * when it was not the dashboard ("Telegram" reads "· on Telegram"). */
   resolved?: { text: string; at: string; via?: string };
+  /** Pair Task 26: render as one row; `body`, `choices` and `more` show only
+   * while it is expanded. */
+  compact?: CompactRow;
 };
 
 export const MAX_CHOICES = 3;
@@ -58,7 +84,95 @@ function clockOf(at: string): string {
     : when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-export function DecisionCard({ kind, avatar, title, body, choices, more, resolved }: DecisionCardProps) {
+// Pair Task 26
+const KIND_ICONS = { plan: FileIcon, ask: HelpCircleIcon, grant: ShieldIcon, failure: AlertIcon };
+
+type Avatar = DecisionCardProps["avatar"];
+
+/** The row's left part: avatar, status ring, the kind icon, title and preview. */
+function CompactLead({ row, avatar, line }: { row: CompactRow; avatar: Avatar; line: string }) {
+  const role = roleName(avatar.role ?? "");
+  const Kind = KIND_ICONS[row.icon];
+  return (
+    <>
+      <span className="action-avatar" aria-hidden="true" data-initial={role.charAt(0)} />
+      <StatusRing status={avatar.status} showLabel={false} />
+      <span className="compact-kind" role="img" aria-label={row.kind} title={row.kind}>
+        <Kind size={16} />
+      </span>
+      <span className="compact-text">
+        <strong className="compact-title">{row.headline}</strong>
+        {(line || row.previewCode) && (
+          <span className="compact-sub">
+            {line && <span className="compact-preview muted"> · {line}</span>}
+            {row.previewCode && <code className="compact-code"> {row.previewCode}</code>}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
+/** An answered row: one line, nothing to press. */
+export function CompactResolved({ row, avatar, line }: { row: CompactRow; avatar: Avatar; line: string }) {
+  return (
+    <div className="compact-row resolved">
+      <CompactLead row={row} avatar={avatar} line={line} />
+    </div>
+  );
+}
+
+/** An open row: the toggle button (aria-expanded) and, beside it, the action. */
+export function CompactHead({ row, avatar }: { row: CompactRow; avatar: Avatar }) {
+  const toggle = useRef<HTMLButtonElement>(null);
+  const { action, onOverflow } = row;
+  // Is any of the row's text cut off by its ellipsis? (Re-measured on resize.)
+  useLayoutEffect(() => {
+    const el = toggle.current?.querySelector<HTMLElement>(".compact-text");
+    if (!el || !onOverflow) return;
+    const measure = () =>
+      onOverflow(
+        [el, ...el.querySelectorAll<HTMLElement>(".compact-sub")].some(
+          (e) => e.scrollWidth > e.clientWidth,
+        ),
+      );
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  });
+  return (
+    // a click on the row's empty space toggles too; the button and link do their own thing
+    <div
+      className="compact-row"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) toggle.current?.click();
+      }}
+    >
+      <button ref={toggle} type="button" className="compact-toggle" aria-expanded={row.expanded} onClick={row.onToggle}>
+        <CompactLead row={row} avatar={avatar} line={row.preview} />
+      </button>
+      {action?.href ? (
+        <Link className="compact-action button-primary" to={action.href} aria-label={action.ariaLabel}>
+          {action.label}
+        </Link>
+      ) : action ? (
+        <button type="button" className="compact-action primary" aria-label={action.ariaLabel} onClick={action.onChoose}>
+          {action.label}
+          {action.shortcut && (
+            <kbd className="keycap" aria-hidden="true">
+              {action.shortcut}
+            </kbd>
+          )}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+// end Pair Task 26
+
+export function DecisionCard({ kind, avatar, title, body, choices, more, resolved, compact }: DecisionCardProps) {
   // Logging instead of throwing keeps a bad server payload from blanking the chat.
   if (choices.length > MAX_CHOICES && import.meta.env.DEV) {
     console.error(`DecisionCard: ${choices.length} choices; at most ${MAX_CHOICES}`);
@@ -68,22 +182,35 @@ export function DecisionCard({ kind, avatar, title, body, choices, more, resolve
   const when = resolved ? clockOf(resolved.at) : "";
   return (
     <article
-      className={`action-card action-${kind}${resolved ? " resolved" : ""}`}
+      className={`action-card action-${kind}${resolved ? " resolved" : ""}${compact ? " compact" : ""}`}
       aria-label={NAMES[kind]}
+      tabIndex={compact ? -1 : undefined} // Pair Task 26: a focus target for "Answer"
     >
-      <header className="action-head">
+      {/* Pair Task 26 */}
+      {compact &&
+        (resolved ? (
+          <CompactResolved
+            row={compact}
+            avatar={avatar}
+            line={`${resolved.text}${when ? ` · ${when}` : ""}${resolved.via ? ` · on ${resolved.via}` : ""}`}
+          />
+        ) : (
+          <CompactHead row={compact} avatar={avatar} />
+        ))}
+      {/* end Pair Task 26 */}
+      {!compact && <header className="action-head">
         {/* The initial is CSS content, so it is no part of the card's text. */}
         <span className="action-avatar" aria-hidden="true" data-initial={role.charAt(0)} />
         <StatusRing status={avatar.status} showLabel={false} />
         <h3 className="action-title">{title}</h3>
-      </header>
-      {resolved ? (
+      </header>}
+      {compact && resolved ? null : resolved ? (
         <p className="action-resolved muted small">
           {resolved.text}
           {when && ` · ${when}`}
           {resolved.via && ` · on ${resolved.via}`}
         </p>
-      ) : (
+      ) : compact && !compact.expanded ? null : (
         <>
           {body && <div className="action-body">{body}</div>}
           {shown.length > 0 && (

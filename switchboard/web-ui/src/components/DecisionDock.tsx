@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ChevronDownIcon } from "./icons"; // Pair Task 26
 
 /** The decision dock (P2e Task 6): the oldest open decision, pinned above the
  * composer (Chat) or the steer box (RunDetail), with a "1 of N" counter.
@@ -15,9 +16,14 @@ export interface DecisionDockProps {
    * to a choice button, so a stray Enter cannot approve anything). A decision
    * answered elsewhere never moves focus. */
   focusKey?: string | null;
+  // Pair Task 26: which of the open decisions this is (1-based) and the
+  // previous/next arrows; without `onStep` the dock is "1 of N" only.
+  position?: number;
+  onStep?: (delta: -1 | 1) => void;
+  // end Pair Task 26
 }
 
-export function DecisionDock({ total, children, gone, focusKey }: DecisionDockProps) {
+export function DecisionDock({ total, children, gone, focusKey, position = 1, onStep }: DecisionDockProps) {
   const root = useRef<HTMLElement>(null);
   const previous = useRef(focusKey);
   const answeredHere = useRef(false); // set when the operator pressed a button in this dock
@@ -36,7 +42,8 @@ export function DecisionDock({ total, children, gone, focusKey }: DecisionDockPr
     if (total > 0) setLanded(false);
   }, [total]);
   const mark = (event: { target: EventTarget }) => {
-    if (event.target instanceof HTMLElement && event.target.closest("button")) answeredHere.current = true;
+    // (opening or closing a compact row answers nothing)
+    if (event.target instanceof HTMLElement && event.target.closest("button:not(.compact-toggle)")) answeredHere.current = true;
   };
   if (total === 0) {
     // Everything is answered: a quiet, screen-reader-only landing place for focus,
@@ -59,15 +66,32 @@ export function DecisionDock({ total, children, gone, focusKey }: DecisionDockPr
     <section
       ref={root}
       tabIndex={-1}
-      className="decision-dock"
+      className={`decision-dock${onStep ? " dock-row" : ""}`} // Pair Task 26: dock-row
       aria-label="Needs your answer"
       data-testid="decision-dock"
       onClickCapture={mark}
     >
       <p className="dock-count small" data-testid="dock-count" role="status" aria-live="polite">
-        {`1 of ${total}`}
-        <span className="muted"> {total === 1 ? "waiting for you" : "waiting for you, oldest first"}</span>
+        {`${position} of ${total}`}
+        {/* Pair Task 26 fix 2: with the one-row dock the words give their room to the command */}
+        <span className={onStep ? "sr-only" : "muted"}> {total === 1 || onStep ? "waiting for you" : "waiting for you, oldest first"}</span>
       </p>
+      {/* Pair Task 26 */}
+      {onStep && total > 1 && (
+        <span className="dock-steps">
+          <button type="button" className="ghost" aria-label="Previous decision" onClick={() => onStep(-1)}>
+            <span className="dock-chevron prev" aria-hidden="true">
+              <ChevronDownIcon size={16} />
+            </span>
+          </button>
+          <button type="button" className="ghost" aria-label="Next decision" onClick={() => onStep(1)}>
+            <span className="dock-chevron next" aria-hidden="true">
+              <ChevronDownIcon size={16} />
+            </span>
+          </button>
+        </span>
+      )}
+      {/* end Pair Task 26 */}
       {gone ? (
         <p className="dock-gone" role="status">
           {gone}
@@ -83,7 +107,7 @@ export function DecisionDock({ total, children, gone, focusKey }: DecisionDockPr
 export function DockedNote() {
   return (
     <p className="muted small dock-note" role="note">
-      Waiting for you in the box below.
+      Needs you · in the box below
     </p>
   );
 }
