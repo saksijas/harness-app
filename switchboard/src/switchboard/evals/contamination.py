@@ -136,6 +136,23 @@ def decoded_strings(text: str) -> list[str]:
         return [text]
 
 
+# gate: a bounded text (a `run.tool` summary is cut to 200 characters,
+# ending with "…") can cut an own path short; the cut part no longer matches
+# the own mask, and the forbidden state dir above it then matched as if the
+# run had read the live state (a long TMPDIR, such as pytest-xdist's, was
+# enough). A last path cut by "…" that is the start of an own path is masked
+# like the whole one. Nothing is lost: the eval runner scans each call's full
+# input from its tool log too (scan_tool_calls, and scan_texts on the line).
+_CUT = re.compile(r"(?<![\w.-])(/[^\s\"'`]*)…$")
+
+
+def _mask_cut(text: str, owns: set[str]) -> str:
+    m = _CUT.search(text)
+    if m is not None and any(o.startswith(m[1]) for o in owns):
+        return text[: m.start()] + OWN + "…"
+    return text
+
+
 def scan_texts(
     texts: Iterable[tuple[str, str]], forbidden: Iterable[Path], own: Iterable[Path]
 ) -> list[dict[str, str]]:
@@ -150,7 +167,7 @@ def scan_texts(
     found: dict[tuple[str, str, str], None] = {}
     for where, text in texts:
         for s in decoded_strings(text):
-            masked = s
+            masked = _mask_cut(s, owns)
             for m in masks:
                 masked = m.sub(OWN, masked)
             for name, pat in pats:
