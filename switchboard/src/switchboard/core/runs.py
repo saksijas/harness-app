@@ -23,6 +23,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     cooldowns,
     hook_guard,
     mcp_pins,  # M4S Task 12
+    mockups,  # mockups Task 3
     persona_resolve,
     persona_store,  # P5a final
     plan_keep,
@@ -2070,7 +2071,22 @@ class RunManager:
                         self._spawn_helper(self.close_session(run_id))
                         return denied
             # end Pair Task 14
-            q = self.core.raise_question(run_id, kind, body)
+            # mockups Task 3: Core's copy of the mockups the question names,
+            # read from the run's worktree in a thread; the run is checked
+            # again after the wait.
+            snaps: list[Any] = []
+            if kind in ("decision", ROUTINE_KIND):
+                snaps = await asyncio.to_thread(
+                    mockups.take,
+                    self.core.get_run(run_id).worktree,
+                    kind,
+                    body,
+                    self.config.settings.mockups_dir,
+                )
+                if self._closed(run_id) or self.core.pending_question_for(run_id):
+                    raise RunClosed(run_id)
+            q = self.core.raise_question(run_id, kind, body, mockups=snaps)
+            # end mockups Task 3
             future: asyncio.Future[dict[str, Any]] = (
                 asyncio.get_running_loop().create_future()
             )

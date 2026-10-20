@@ -28,6 +28,7 @@ from switchboard.config import RepoConfig
 from switchboard.core import (  # M4R Task 9: stalls
     attachments,  # attachments Task 4
     caps,  # M4R Task 12
+    mockups,  # mockups Task 3
     persona_store,
     session_move,
     stalls,
@@ -1105,6 +1106,15 @@ class AgentSteps:
         # end M4R Task 11
         core, wf = self.core, view.workflow
         assert got.body is not None
+        # mockups Task 3: Core's copy of the mockups plan.md names, read from
+        # the plan workspace in a thread before the transaction (the M5 graph
+        # reaches here too, through engine.perform).
+        snaps: list[Any] = []
+        if step.kind == "plan":
+            snaps = await asyncio.to_thread(
+                mockups.take, ws.path, "plan", got.text, self.settings.mockups_dir
+            )
+        # end mockups Task 3
         with core.tx():
             if step.kind == "plan":
                 # Task 11b review M5: after the highest version, read in
@@ -1125,6 +1135,7 @@ class AgentSteps:
                     problems=[],
                     version=version,
                 )
+                core._insert_mockups_tx("plan_output", out, snaps)  # mockups Task 3
                 self.complete_tx(
                     view,
                     step,

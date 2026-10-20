@@ -30,6 +30,40 @@ class FakeApi:
         self.offsets: list[int | None] = []
         self.closed = False
         self._next_id = 100
+        # mockups Task 5: sendPhoto / sendMediaGroup calls, each as
+        # {method, items: [[sha256 prefix, caption]], silent, before} where
+        # `before` is how many messages `sent` held (the text sent next).
+        self.photos: list[dict[str, Any]] = []
+        self.photo_failures: list[BaseException] = []  # raised by the next ones
+        # end mockups Task 5
+
+    # mockups Task 5
+    def _photo(self, method: str, items: list[tuple[bytes, str]], silent: bool):
+        import hashlib
+
+        if self.photo_failures:
+            raise self.photo_failures.pop(0)
+        self.photos.append(
+            {
+                "method": method,
+                "items": [[hashlib.sha256(p).hexdigest()[:12], c] for p, c in items],
+                "silent": silent,
+                "before": len(self.sent),
+            }
+        )
+        message_id = self._next_id
+        self._next_id += len(items)
+        return message_id
+
+    async def send_photo(self, chat_id, png, caption="", *, disable_notification=False):
+        mid = self._photo("sendPhoto", [(png, caption)], disable_notification)
+        return {"message_id": mid}
+
+    async def send_media_group(self, chat_id, items, *, disable_notification=False):
+        mid = self._photo("sendMediaGroup", list(items), disable_notification)
+        return [{"message_id": mid + i} for i in range(len(items))]
+
+    # end mockups Task 5
 
     async def send_message(
         self, chat_id, text, *, buttons=None, reply_to=None, disable_notification=False
