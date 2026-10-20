@@ -153,9 +153,12 @@ Telegram only interrupts you for things that need you: the plan gate, failures, 
 <!-- Pair Task 1: stub; the Pair plan's docs task fills this in. -->
 Pair mode is a third workflow kind, `pair`: two agents write and review one change, an
 author and a reviewer, and talk to each other through Switchboard (a `pair_state` row
-and a `pair_messages` conversation per workflow, schema version 20). It is on by default
-on a laptop (`pair.enabled`) and refused in server mode until per-task scoped tokens
-exist. The attention gate (`attention_items`) and `tasks.acknowledged_at` arrive with it.
+and a `pair_messages` conversation per workflow, schema version 20). **It is not live in
+this build** (see "Dormant in this build" below): Switchboard refuses to create a `pair`
+task until design B (roadmap 031), and the `pair` settings (`pair.enabled`,
+`pair.default_for_intake`, `pair.max_rounds`) have no effect yet. `pair.enabled: true`
+is already refused in server mode, until per-task scoped tokens exist. The attention
+gate (`attention_items`) and `tasks.acknowledged_at` arrive with the same migration.
 
 <!-- Pair Task 6 -->
 **The pair tools.** The two agents act only through tools on Switchboard's own
@@ -634,7 +637,7 @@ How each leg is enforced (M4S):
   - submodules are ignored;
   - on a laptop, a guard refuses to run git after a build changed `.git/config`. That includes the heartbeat's own git probe since PR #24.
 - **Checked continuously:** `switchboard doctor` runs a Rule-of-Two evaluator per role, and so do the tests.
-- **Yolo mode (on by default):** `yolo` in `switchboard.yaml` (default `true`) is inherited by every repo unless its `repos.yaml` entry sets `yolo: false`. A yolo repo's Claude runs are never asked: every Bash command and every edit inside the worktree runs unasked, and what used to ask (edits or reads outside the worktree, a changed skill, an excluded command, an escape flag, any command while the sandbox is off) is denied with a reason to the agent. Codex build runs have approvals off (`approvalPolicy: "never"`) inside their sandbox. The sandbox, egress allowlist, credential scrub, Pair's push and gh guards, the secrets scan and every operator gate still hold, web tools stay off, and `AskUserQuestion` still reaches you. Pair runs ignore yolo; the orchestrator is never in yolo. Narrower **permission grants** follow the same rules: repo × roles × request kinds, with an optional expiry, decided by Core before a question is raised and audited per call. The orchestrator can only propose one; your tap creates it. Doctor WARNs for each yolo repo (naming where its yolo comes from) and grant.
+- **Yolo mode (on by default):** `yolo` in `switchboard.yaml` (default `true`) is inherited by every repo unless its `repos.yaml` entry sets `yolo: false`. A yolo repo's Claude runs are never asked: every Bash command and every edit inside the worktree runs unasked, and what used to ask (edits or reads outside the worktree, a changed skill, an excluded command, an escape flag, any command while the sandbox is off) is denied with a reason to the agent. Codex build runs have approvals off (`approvalPolicy: "never"`) inside their sandbox. The sandbox, egress allowlist, credential scrub, the scan of everything that leaves and every operator gate still hold, web tools stay off, and `AskUserQuestion` still reaches you. Pair's push and gh guards and its pre-push secrets scan apply only to Pair runs, which cannot start in this build. Core does every push itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default), and adding `github.com` to that list removes that wall. Pair runs ignore yolo; the orchestrator is never in yolo. Narrower **permission grants** follow the same rules: repo × roles × request kinds, with an optional expiry, decided by Core before a question is raised and audited per call. The orchestrator can only propose one; your tap creates it. Doctor WARNs for each yolo repo (naming where its yolo comes from) and grant.
 
 Known, accepted risks (domain fronting, CI running builder code before you merge, and the rest) are listed with their mitigations in the [deploy README](switchboard/deploy/README.md) and the M4S spec.
 
