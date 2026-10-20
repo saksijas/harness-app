@@ -354,6 +354,24 @@
               "push",
               "push: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
             ]
+          ],
+          "worker isolation": [
+            [
+              "worker_user",
+              "worker_user: worker isolation, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "codex_worker_user",
+              "codex_worker_user: worker isolation, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "worker_group",
+              "worker_group: worker isolation, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "home_confinement",
+              "home_confinement: worker isolation, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
           ]
         },
         "step": "denied keys: each kind refused with its reason; nothing stored",

@@ -523,6 +523,12 @@ DENIED_CASES = {
         "hooks": {"events": []},
     },
     "a plugin or skill dir": {"plugin_dir": "/tmp/evil/plugins"},
+    "worker isolation": {
+        "worker_user": "evil",
+        "codex_worker_user": "evil",
+        "worker_group": "evil",
+        "home_confinement": "off",
+    },
     "the state, worktree or repo roots": {
         "db_path": "/tmp/evil/sb.db",
         "worktree_root": "/tmp/evil/worktrees",

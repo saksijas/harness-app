@@ -99,6 +99,12 @@ DENIED: dict[str, str] = {
     "linear_config_dir": "a credential, token or config dir",
     "telegram_token_file": "a credential, token or config dir",
     "home_read_allow": "a credential, token or config dir",
+    # worker isolation: the OS users runs execute as and the laptop's home
+    # confinement (unsetting them weakens isolation)
+    "worker_user": "worker isolation",
+    "codex_worker_user": "worker isolation",
+    "worker_group": "worker isolation",
+    "home_confinement": "worker isolation",
     # hooks (operator commands Switchboard runs)
     "hooks": "hooks",
     # plugins and skills
@@ -138,14 +144,10 @@ SENSITIVE = (
     "delivery.fixup_cap",
     "delivery.rebuild_cap",
     "improve.max_usd_per_week",
-    # accounts and the users runs execute as
+    # accounts
     "orchestrator_account",
     "auto_move_on_limit",
     "usage_skip_percent",
-    "worker_user",
-    "worker_group",
-    "codex_worker_user",
-    "home_confinement",
 )
 
 
