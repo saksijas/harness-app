@@ -15,9 +15,14 @@ export interface DecisionDockProps {
    * to a choice button, so a stray Enter cannot approve anything). A decision
    * answered elsewhere never moves focus. */
   focusKey?: string | null;
+  // Pair Task 26: which of the open decisions this is (1-based) and the
+  // previous/next arrows; without `onStep` the dock is "1 of N" only.
+  position?: number;
+  onStep?: (delta: -1 | 1) => void;
+  // end Pair Task 26
 }
 
-export function DecisionDock({ total, children, gone, focusKey }: DecisionDockProps) {
+export function DecisionDock({ total, children, gone, focusKey, position = 1, onStep }: DecisionDockProps) {
   const root = useRef<HTMLElement>(null);
   const previous = useRef(focusKey);
   const answeredHere = useRef(false); // set when the operator pressed a button in this dock
@@ -59,15 +64,27 @@ export function DecisionDock({ total, children, gone, focusKey }: DecisionDockPr
     <section
       ref={root}
       tabIndex={-1}
-      className="decision-dock"
+      className={`decision-dock${onStep ? " dock-row" : ""}`} // Pair Task 26: dock-row
       aria-label="Needs your answer"
       data-testid="decision-dock"
       onClickCapture={mark}
     >
       <p className="dock-count small" data-testid="dock-count" role="status" aria-live="polite">
-        {`1 of ${total}`}
-        <span className="muted"> {total === 1 ? "waiting for you" : "waiting for you, oldest first"}</span>
+        {`${position} of ${total}`}
+        <span className="muted"> {total === 1 ? "waiting for you" : onStep ? "waiting for you" : "waiting for you, oldest first"}</span>
       </p>
+      {/* Pair Task 26 */}
+      {onStep && total > 1 && (
+        <span className="dock-steps">
+          <button type="button" className="ghost" aria-label="Previous decision" onClick={() => onStep(-1)}>
+            ‹
+          </button>
+          <button type="button" className="ghost" aria-label="Next decision" onClick={() => onStep(1)}>
+            ›
+          </button>
+        </span>
+      )}
+      {/* end Pair Task 26 */}
       {gone ? (
         <p className="dock-gone" role="status">
           {gone}
