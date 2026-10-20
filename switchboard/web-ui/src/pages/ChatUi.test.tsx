@@ -35,6 +35,10 @@ const scrollers = new WeakMap<Element, number>();
 let scrollIntoView: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // Midday, local time: `ago(30)` never crosses midnight into a new day group
+  // (only Date is faked; timers and waitFor stay real).
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date(2026, 9, 20, 12, 0, 0));
   window.localStorage.clear();
   scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView as unknown as Element["scrollIntoView"];
@@ -53,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   // biome-ignore lint/performance/noDelete: removes the test's own override
   delete (Element.prototype as unknown as Record<string, unknown>).scrollTop;
