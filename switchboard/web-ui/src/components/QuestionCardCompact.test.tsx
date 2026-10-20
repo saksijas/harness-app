@@ -425,3 +425,64 @@ test("in the dock, d on a collapsed group sends nothing", async () => {
   await within(dock).findByRole("button", { name: "Allow all 2" }); // the key opened it
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
 });
+
+// Fix round 4: a file-writing grant is Review only by its tool, whatever its
+// path looks like (a bare "app.py" has no "/").
+const bareWrite = (tool: string, verb: "edit" | "write", lines: string[]) =>
+  approvalCard({ kind: "edit", tool, heading: `Agent wants to ${verb} app.py`, lines });
+
+test.each([
+  ["Edit", "edit", ["- x = 1", "+ x = 2"]],
+  ["MultiEdit", "edit", ["- a", "+ b"]],
+  ["Write", "write", ["+ print(1)"]],
+] as const)("a bare-filename %s is Review only and names the file", (tool, verb, lines) => {
+  mockApi({});
+  renderPage(<ApprovalCard card={bareWrite(tool, verb, [...lines])} compact />);
+  expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  expect(screen.getByText("app.py")).toBeInTheDocument();
+});
+
+test("a NotebookEdit with no file heading is Review only", () => {
+  mockApi({});
+  renderPage(
+    <ApprovalCard
+      card={approvalCard({ kind: "edit", tool: "NotebookEdit", heading: "Agent wants to use NotebookEdit", lines: ["new_source: x = 1"] })}
+      compact
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+});
+
+test.each(["Edit", "MultiEdit", "Write"] as const)("in the dock, a on a bare-filename %s opens it and sends nothing", async (tool) => {
+  const calls = mockApi({
+    "GET /api/conversation": () => json(chatPage),
+    "GET /api/approvals": () =>
+      json({ cards: [bareWrite(tool, tool === "Write" ? "write" : "edit", ["+ y"])], groups: [], notices: [] }),
+    "POST /api/questions/q_1/answer": () => json({}),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await within(dock).findByRole("button", { name: "Review" });
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(within(dock).getByRole("button", { name: /Queue 409/ })).toHaveAttribute("aria-expanded", "true"));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+});
+
+test("in the dock, d on an edit opens it and sends nothing; once open, d denies", async () => {
+  const calls = mockApi({
+    "GET /api/conversation": () => json(chatPage),
+    "GET /api/approvals": () => json({ cards: [bareWrite("Edit", "edit", ["- x", "+ y"])], groups: [], notices: [] }),
+    "POST /api/questions/q_1/answer": () => json({}),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await within(dock).findByRole("button", { name: "Review" });
+  await userEvent.keyboard("d");
+  await waitFor(() => expect(within(dock).getByRole("button", { name: /Queue 409/ })).toHaveAttribute("aria-expanded", "true"));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.keyboard("d");
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+  expect(calls.find((c) => c.method === "POST")!.body).toEqual({ answer: { allow: false, message: "Denied by the operator." } });
+});

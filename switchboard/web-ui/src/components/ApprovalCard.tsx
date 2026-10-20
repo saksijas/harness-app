@@ -4,7 +4,7 @@ import { api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
 import type { ApprovalCardData, ApprovalGroupData } from "../api/types";
 import { clock } from "../lib/chatTime";
-import { headingPath, wantsTo } from "../lib/path";
+import { headingPath, headingTarget, wantsTo, writesFile } from "../lib/path";
 import { ShieldIcon } from "./icons";
 import { PathChip } from "./PathChip";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
@@ -152,10 +152,17 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
   // path in monospace (every line of it, joined). One the row cuts off is not
   // fully visible: the row offers Review (which opens the card) instead of
   // Allow, and the dock's a/d only open it.
-  const shown = path ?? (card.lines.length ? card.lines.join("; ") : card.heading);
+  // Pair Task 26 fix 4: a file-writing grant (Edit, MultiEdit, Write,
+  // NotebookEdit, by Core's tool name) is Review only, whatever its path looks
+  // like; the row names the file (from the heading when it has no "/").
+  const writes = writesFile(card.tool, card.heading);
+  const shown =
+    path ??
+    (writes ? headingTarget(card.heading) : null) ??
+    (card.lines.length ? card.lines.join("; ") : card.heading);
   // An edit or a write carries lines (the diff or the new text) that the row
   // cannot show: Review only, like a group.
-  const hidden = cut || (path !== null && card.lines.length > 0);
+  const hidden = cut || writes || (path !== null && card.lines.length > 0);
   const safe = open || !hidden;
   const row: CompactRow | undefined = compact
     ? {

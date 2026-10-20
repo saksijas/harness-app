@@ -601,6 +601,8 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
         ("grant", "Push the branch for chat", "Bash", {"command": "git push"}),
         ("longgrant", "Run the long script", "Bash", {"command": LONG_COMMAND}),
         ("editgrant", "Edit the app for chat", "Edit", edit),
+        # fix 4: a bare file name (no "/") is still an edit
+        ("bareedit", "Edit a bare file", "Edit", {**edit, "file_path": "a.py"}),
     ):
         task = core.create_task(title, "app").id
         now = core.now()

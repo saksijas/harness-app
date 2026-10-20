@@ -30,6 +30,24 @@ export function headingPath(heading: string): string | null {
   return path.includes("/") ? path : null;
 }
 
+// Pair Task 26 fix 4: a file-writing grant is known by its tool, never by
+// parsing its path ("app.py" has no "/").
+const WRITE_TOOLS = /^(Edit|MultiEdit|Write|NotebookEdit)$/;
+
+/** True for a grant that writes a file: Core's tool name is a writing tool,
+ * or Core's heading says it edits or writes (it then carries the diff or
+ * the new content). */
+export function writesFile(tool: string, heading: string): boolean {
+  return WRITE_TOOLS.test(tool) || /^Agent wants to (?:edit|write) /.test(heading);
+}
+
+/** The file Core's heading names, slash or not ("app.py"), or null. */
+export function headingTarget(heading: string): string | null {
+  const m = /^Agent wants to (?:read|edit|write) (.+)$/.exec(heading);
+  return m ? m[1]! : null;
+}
+// end Pair Task 26 fix 4
+
 /** "wants to <verb>": Core's kind (the classifier's), refined by the tool
  * name for a path outside the workspace. Never the agent's own text. */
 export function wantsTo(kind: string, tool: string): string {

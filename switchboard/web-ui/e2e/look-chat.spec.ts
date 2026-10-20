@@ -105,6 +105,11 @@ test("Chat: compact question rows, one Review link, expand and collapse, a dense
     await expect(edit.locator("pre.input")).toContainText("x = 2");
     await expect(edit.getByRole("button", { name: "Allow" })).toBeVisible();
     await edit.locator(".compact-toggle").click();
+    // fix 4: an edit of a bare file name ("a.py", no "/") is Review only too, and names the file
+    const bare = page.locator(".approval-wrap", { hasText: "Edit a bare file" });
+    await expect(bare.locator("code.compact-code")).toHaveText("a.py");
+    await expect(bare.getByRole("button", { name: "Review" })).toBeVisible();
+    await expect(bare.getByRole("button", { name: "Allow" })).toHaveCount(0);
     // open the long one: the whole command, Deny, and the full card's Allow
     const gtoggle = longRow.locator(".compact-toggle");
     await gtoggle.click();
