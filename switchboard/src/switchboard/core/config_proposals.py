@@ -80,14 +80,57 @@ STALE = "the file changed since this was proposed"
 RESTART_NOTE = "Saved. Takes effect on the next daemon restart."
 SECURITY_LINE = "This changes a security setting"
 REFUSED_ROOTS = ("accounts", "repos")
-# Keys whose change weakens or moves a security boundary: the card says so in
-# one plain line. A key matches itself and everything under it.
+# Keys no proposal may touch, whatever the operator would tap: they name what
+# the daemon executes or trusts (a binary, a credential, a hook, a plugin), the
+# state it keeps, or who may reach it. Refused at proposal time and again at
+# Apply, with the kind as the reason; a key above one of them (`delivery`,
+# `egress`, `github_issues` whole) is refused too. The operator edits these
+# by hand.
+DENIED: dict[str, str] = {
+    # executables and CLI paths
+    "claude_cli": "an executable or CLI path",
+    "worker_cli": "an executable or CLI path",
+    "codex_cli": "an executable or CLI path",
+    "codex_worker_cli": "an executable or CLI path",
+    "gh_cli": "an executable or CLI path",
+    "delivery.check_worker_cli": "an executable or CLI path",
+    # credentials, tokens and config dirs (account homes live in accounts.yaml)
+    "gh_config_dir": "a credential, token or config dir",
+    "linear_config_dir": "a credential, token or config dir",
+    "telegram_token_file": "a credential, token or config dir",
+    "home_read_allow": "a credential, token or config dir",
+    # hooks (operator commands Switchboard runs)
+    "hooks": "hooks",
+    # plugins and skills
+    "plugin_dir": "a plugin or skill dir",
+    # the state, worktree and repo roots
+    "db_path": "the state, worktree or repo roots",
+    "worktree_root": "the state, worktree or repo roots",
+    "repos_root": "the state, worktree or repo roots",
+    "repos_file": "the state, worktree or repo roots",
+    "eval_dir": "the state, worktree or repo roots",
+    "delivery.validation_log_dir": "the state, worktree or repo roots",
+    "delivery.graph_saves": "the state, worktree or repo roots",
+    "egress.staging_dir": "the state, worktree or repo roots",
+    "dashboard_dir": "the state, worktree or repo roots",
+    # the web login and binding (and who the operator is on Telegram, GitHub)
+    "tailscale_login": "the web login or binding",
+    "bind_host": "the web login or binding",
+    "bind_port": "the web login or binding",
+    "bind_socket": "the web login or binding",
+    "web_base_url": "the web login or binding",
+    "auth": "the web login or binding",
+    "push": "the web login or binding",
+    "telegram_chat_id": "the web login or binding",
+    "github_issues.operator_login": "the web login or binding",
+}
+# Keys a proposal may change that weaken or move a security boundary: the
+# card says so in one plain line. A key matches itself and everything under it.
 SENSITIVE = (
     "yolo",
     "sandbox",
     "egress",
     "connectors.hosts",
-    "hooks",
     # budget and caps
     "budget",
     "max_concurrent_runs",
@@ -102,32 +145,7 @@ SENSITIVE = (
     "worker_user",
     "worker_group",
     "codex_worker_user",
-    # binaries, credential dirs and the files the daemon trusts
-    "worker_cli",
-    "codex_worker_cli",
-    "claude_cli",
-    "codex_cli",
-    "gh_cli",
-    "gh_config_dir",
-    "linear_config_dir",
-    "telegram_token_file",
-    "telegram_chat_id",
-    "plugin_dir",
     "home_confinement",
-    "home_read_allow",
-    "repos_file",
-    "repos_root",
-    "db_path",
-    "worktree_root",
-    "dashboard_dir",
-    # the web and its login
-    "tailscale_login",
-    "bind_host",
-    "bind_port",
-    "bind_socket",
-    "web_base_url",
-    "auth",
-    "push",
 )
 
 
@@ -248,6 +266,14 @@ def check_key(key: Any) -> list[str]:
             f"{key}: accounts.yaml and the repo list are never changed by a "
             "proposal; the operator edits them"
         )
+    for denied, kind in DENIED.items():
+        covers = denied.startswith(f"{key}.")
+        if key == denied or key.startswith(f"{denied}.") or covers:
+            what = f"{key} (covers {denied})" if covers else key
+            raise ProposalError(
+                f"{what}: {kind}, never changed by a proposal; the operator edits "
+                f"{FILE} by hand"
+            )
     model: type[BaseModel] | None = Settings
     for i, part in enumerate(parts):
         if model is None:
@@ -305,7 +331,7 @@ def _yaml(text: str) -> YAML:
 def _commented(value: Any) -> Any:
     """Plain data as ruamel's commented types (so a comment can hang on it)."""
     if isinstance(value, dict) and not isinstance(value, CommentedMap):
-        return CommentedMap((k, _commented(v)) for k, v in value.items())
+        return CommentedMap((_commented(k), _commented(v)) for k, v in value.items())
     if isinstance(value, list) and not isinstance(value, CommentedSeq):
         return CommentedSeq(_commented(v) for v in value)
     if isinstance(value, str) and _reads_as(value) != value:

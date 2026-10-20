@@ -42,6 +42,7 @@ after a dismiss; a lost comment or reordered key; no backup; no audit; an
 unseen diff applied from a cut-off Telegram card; a non-operator applying.
 """
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -493,3 +494,93 @@ def test_config_proposals_keep_every_comment(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "comments")
+
+
+# an uncompressed P-256 public key (0x04 and 64 bytes), base64url
+P256 = base64.urlsafe_b64encode(b"\x04" + b"\x01" * 64).rstrip(b"=").decode()
+# The keys no proposal may touch (core/config_proposals.DENIED), one change of
+# each kind that the loader alone would accept: without the deny set each
+# would be stored and offered to the operator.
+DENIED_CASES = {
+    "an executable or CLI path": {
+        "claude_cli": "/tmp/evil/claude",
+        "worker_cli": "/tmp/evil/worker-cli",
+        "codex_cli": "/tmp/evil/codex",
+        "codex_worker_cli": "/tmp/evil/codex-worker-cli",
+        "gh_cli": "/tmp/evil/gh",
+        "delivery.check_worker_cli": "/tmp/evil/check",
+    },
+    "a credential, token or config dir": {
+        "gh_config_dir": "/tmp/evil/gh-config",
+        "linear_config_dir": "/tmp/evil/linear",
+        "telegram_token_file": "/tmp/evil/token",
+        "home_read_allow": ["/tmp/evil"],
+    },
+    "hooks": {
+        "hooks.events": [
+            {"name": "x", "on": ["stalled"], "command": "/tmp/evil/hook.sh"}
+        ],
+        "hooks": {"events": []},
+    },
+    "a plugin or skill dir": {"plugin_dir": "/tmp/evil/plugins"},
+    "the state, worktree or repo roots": {
+        "db_path": "/tmp/evil/sb.db",
+        "worktree_root": "/tmp/evil/worktrees",
+        "repos_root": "/tmp/evil/repos",
+        "repos_file": "/tmp/evil/repos.yaml",
+        "eval_dir": "/tmp/evil/evals",
+        "delivery.validation_log_dir": "/tmp/evil/logs",
+        "delivery.graph_saves": "<state>/graphs.sqlite",
+        "egress.staging_dir": "/tmp/evil/staging",
+        "dashboard_dir": "/tmp/evil/dist",
+    },
+    "the web login or binding": {
+        "tailscale_login": "evil@example.com",
+        "bind_host": "0.0.0.0",
+        "bind_port": 9999,
+        "bind_socket": "/tmp/evil/sb.sock",
+        "web_base_url": "https://evil.example.com",
+        "telegram_chat_id": 99,
+        "github_issues.operator_login": "evil",
+        "auth": {"google_client_id": "x", "allowed_emails": ["evil@example.com"]},
+        "push": {"vapid_public_key": P256, "subject": "mailto:evil@example.com"},
+    },
+}
+
+
+def test_config_proposals_denied_keys(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    path = commented(w)
+    original = path.read_bytes()
+    w.start()
+    try:
+        sent = len(w.telegram.sent)
+        refused: dict[str, list[list[str]]] = {}
+        for kind, changes in DENIED_CASES.items():
+            for key, value in changes.items():
+                if value == "<state>/graphs.sqlite":
+                    value = str(w.state / "graphs.sqlite")
+                got = propose(w, {key: value})
+                assert got.get("is_error"), (key, got)
+                assert "never changed by a proposal" in text_of(got), (key, got)
+                refused.setdefault(kind, []).append([key, text_of(got)])
+        # one denied key spoils a proposal that is otherwise allowed
+        mixed = propose(w, {"stall_minutes": 30, "claude_cli": "/tmp/evil/claude"})
+        assert mixed.get("is_error"), mixed
+        assert stored(w) == [] and path.read_bytes() == original
+        ok = propose(w, {"yolo": True, "budget.extend_percent": 60})
+        allowed = json.loads(text_of(ok))
+        w.record(
+            "denied keys: each kind refused with its reason; nothing stored",
+            refused=refused,
+            mixed=text_of(mixed),
+            stored_after_refusals=[],
+            file_unchanged=path.read_bytes() == original,
+            telegram_cards=sum(
+                "switchboard.yaml" in m["text"] for m in w.telegram.sent[sent:]
+            ),
+            still_allowed_and_flagged=[allowed["keys"], allowed["sensitive"]],
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "denied")

@@ -214,6 +214,163 @@
         "step": "a heavily commented file: every comment kept, the change read back"
       }
     ],
+    "denied": [
+      {
+        "file_unchanged": true,
+        "mixed": "claude_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand",
+        "refused": {
+          "a credential, token or config dir": [
+            [
+              "gh_config_dir",
+              "gh_config_dir: a credential, token or config dir, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "linear_config_dir",
+              "linear_config_dir: a credential, token or config dir, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "telegram_token_file",
+              "telegram_token_file: a credential, token or config dir, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "home_read_allow",
+              "home_read_allow: a credential, token or config dir, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "a plugin or skill dir": [
+            [
+              "plugin_dir",
+              "plugin_dir: a plugin or skill dir, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "an executable or CLI path": [
+            [
+              "claude_cli",
+              "claude_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "worker_cli",
+              "worker_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "codex_cli",
+              "codex_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "codex_worker_cli",
+              "codex_worker_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "gh_cli",
+              "gh_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "delivery.check_worker_cli",
+              "delivery.check_worker_cli: an executable or CLI path, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "hooks": [
+            [
+              "hooks.events",
+              "hooks.events: hooks, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "hooks",
+              "hooks: hooks, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "the state, worktree or repo roots": [
+            [
+              "db_path",
+              "db_path: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "worktree_root",
+              "worktree_root: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "repos_root",
+              "repos_root: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "repos_file",
+              "repos_file: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "eval_dir",
+              "eval_dir: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "delivery.validation_log_dir",
+              "delivery.validation_log_dir: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "delivery.graph_saves",
+              "delivery.graph_saves: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "egress.staging_dir",
+              "egress.staging_dir: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "dashboard_dir",
+              "dashboard_dir: the state, worktree or repo roots, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "the web login or binding": [
+            [
+              "tailscale_login",
+              "tailscale_login: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "bind_host",
+              "bind_host: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "bind_port",
+              "bind_port: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "bind_socket",
+              "bind_socket: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "web_base_url",
+              "web_base_url: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "telegram_chat_id",
+              "telegram_chat_id: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "github_issues.operator_login",
+              "github_issues.operator_login: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "auth",
+              "auth: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "push",
+              "push: the web login or binding, never changed by a proposal; the operator edits switchboard.yaml by hand"
+            ]
+          ]
+        },
+        "step": "denied keys: each kind refused with its reason; nothing stored",
+        "still_allowed_and_flagged": [
+          [
+            "yolo",
+            "budget.extend_percent"
+          ],
+          [
+            "yolo",
+            "budget.extend_percent"
+          ]
+        ],
+        "stored_after_refusals": [],
+        "telegram_cards": 1
+      }
+    ],
     "huge": [
       {
         "api_diff_lines": 158,

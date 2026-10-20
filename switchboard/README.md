@@ -1415,10 +1415,19 @@ change (`propose_config_change`); only your **Apply** writes it. Core applies th
 in memory and validates the whole result with the daemon's own loader first, so an
 unknown key, an invalid value, an empty change, a no-op, a change that would drop a
 comment, and any key of `accounts.yaml` or `repos.yaml` are refused with the reason the
-orchestrator sees. A proposal reaches you once, through the attention gate: the reason,
-"This changes a security setting" for keys such as `yolo`, `sandbox`, `egress`,
-`connectors.hosts`, `budget`, the caps, the account and worker-user keys,
-`max_concurrent_runs` and the web and login settings, and the whole unified diff, with
+orchestrator sees. Some keys are never changed by a proposal at all (Core's deny set,
+`config_proposals.DENIED`; you edit them by hand): executables and CLI paths
+(`claude_cli`, `worker_cli`, `codex_cli`, `codex_worker_cli`, `gh_cli`,
+`delivery.check_worker_cli`), credential and config dirs (`gh_config_dir`,
+`linear_config_dir`, `telegram_token_file`, `home_read_allow`), `hooks`, `plugin_dir`,
+the state, worktree and repo roots (`db_path`, `worktree_root`, `repos_root`,
+`repos_file`, `eval_dir`, `delivery.validation_log_dir`, `delivery.graph_saves`,
+`egress.staging_dir`, `dashboard_dir`), and the web login and binding (`tailscale_login`,
+`bind_host`, `bind_port`, `bind_socket`, `web_base_url`, `auth`, `push`,
+`telegram_chat_id`, `github_issues.operator_login`). A proposal reaches you once, through
+the attention gate: the reason, "This changes a security setting" for keys such as
+`yolo`, `sandbox`, `egress`, `connectors.hosts`, `budget`, the caps,
+`max_concurrent_runs` and the account and worker-user keys, and the whole unified diff, with
 **Apply** and **Dismiss** (Chat and Home on the dashboard, and Telegram). A long diff is
 folded until you open it: Apply appears only then. A diff too long for one Telegram
 message gets Dismiss and a dashboard link there, never Apply. Apply re-reads the file and
