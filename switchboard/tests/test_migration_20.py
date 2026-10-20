@@ -108,3 +108,32 @@ def test_pair_messages_checks_and_seq_unique(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         msg(3, verdict="maybe")
     msg(4, kind="verdict", verdict="approve")
+
+
+# final review M1: the Decisions read (`decisions_api._SQL`) searches a
+# partial index of its two event kinds, never the whole `events` table.
+# Ways it can fail: no index fits the query (a SCAN of every event plus a
+# temp B-tree for the ORDER BY, growing with every `run.tool`); the index is
+# made at startup instead of in migration 20, so a 19 database upgraded to
+# 20 lacks it; the query's WHERE does not imply the index's, so SQLite never
+# picks it; the tie-break query (`e.at <= ?`) still scans.
+def test_decisions_read_uses_its_partial_index(tmp_path):
+    from switchboard.web import decisions_api
+
+    conn = db_at_version(tmp_path, 19)
+    migrate(conn)  # a released 19 database upgraded: the index comes with 20
+    assert schema_version(conn) == 20
+    names = {
+        r["name"]
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
+    }
+    assert "events_decisions" in names
+    tie = decisions_api._SQL.replace("e.at < ?", "e.at <= ?")
+    for sql, args in ((decisions_api._SQL, (None, None, 50)), (tie, ("n", "n", 50))):
+        details = [
+            r["detail"] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, args)
+        ]
+        on_events = [d for d in details if d.split()[1:2] == ["e"]]
+        assert on_events, details
+        assert all("USING INDEX events_decisions" in d for d in on_events), details
+        assert not any("TEMP B-TREE" in d for d in details), details

@@ -649,6 +649,11 @@ MIGRATIONS: list[Migration] = [
             "CREATE INDEX events_task_worktree ON events(at)"
             " WHERE subject_type = 'task' AND kind = 'task.worktree'",
             # end Pair Task 21
+            # final review M1: the Decisions read (`web/decisions_api.py`) by
+            # time, over its two event kinds only (partial: nothing for the
+            # other events, `run.tool` among them)
+            "CREATE INDEX events_decisions ON events(at)"
+            " WHERE kind IN ('task.created', 'question.escalated')",
             "CREATE TABLE blocker_keys(workflow_id TEXT NOT NULL,"
             " key TEXT NOT NULL, packet_ref TEXT, sentence TEXT,"
             " first_cycle INTEGER, last_cycle INTEGER,"

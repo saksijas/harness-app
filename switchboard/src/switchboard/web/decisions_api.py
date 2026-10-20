@@ -25,13 +25,17 @@ DECISION_EVENTS = (
 )  # task.created only when origin == "orchestrator"
 MAX_LIMIT = 200
 
+# final review M1: the first term repeats the partial index's WHERE word for
+# word (migration 20's `events_decisions`), so SQLite reads only that index
+# (in `at` order) instead of every event.
 _SQL = """
 SELECT e.id, e.at, e.kind, e.subject_id, e.data_json,
        r.task_id AS question_task
 FROM events e
 LEFT JOIN questions q ON e.kind = 'question.escalated' AND q.id = e.subject_id
 LEFT JOIN runs r ON r.id = q.run_id
-WHERE (e.kind = 'question.escalated'
+WHERE e.kind IN ('task.created', 'question.escalated')
+  AND (e.kind = 'question.escalated'
        OR (e.kind = 'task.created'
            AND json_extract(e.data_json, '$.origin') = 'orchestrator'))
   AND (? IS NULL OR e.at < ?)
