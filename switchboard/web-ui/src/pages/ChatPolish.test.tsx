@@ -115,7 +115,10 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = scrollIntoView as unknown as Element["scrollIntoView"];
   scrollIntoView.mockClear();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -124,6 +127,11 @@ function conversation(messages: ReturnType<typeof message>[]) {
 }
 
 test("the pill scrolls to the oldest pending card; a reply has a copy icon beside its name", async () => {
+  // A fixed midday clock. With the real one, from 01:00 to 01:30 the reply
+  // (90 minutes old) falls on yesterday while both cards fall on today, so
+  // yesterday is a closed day, the reply is folded under its separator, and
+  // the test depended on when it ran.
+  vi.useFakeTimers({ now: new Date(2026, 9, 19, 12, 0), toFake: ["Date"] });
   const user = userEvent.setup();
   mockApi({
     "GET /api/conversation": () =>

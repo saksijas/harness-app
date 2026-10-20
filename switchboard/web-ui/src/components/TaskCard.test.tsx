@@ -5,7 +5,7 @@
 // dot missing.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../api/types";
 import { cardMeta, stepLine, waitingLine } from "../lib/cards";
 import { mockApi, renderPage } from "../test/utils";
@@ -153,9 +153,18 @@ describe("StateDot and the lines", () => {
   });
 
   // Pair Task 11 fix round 1: a run waiting quietly for its account's reset
+  // The card reads the clock to decide whether to name the day: fix it to the
+  // morning of the reset's own local day, so the line has no weekday whatever
+  // the date or the time zone the suite runs in.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("shows a quiet limit wait instead of working", () => {
-    const until = "2026-10-19T14:30:00Z";
-    const time = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    vi.useFakeTimers({ now: new Date(2026, 9, 19, 9, 0), toFake: ["Date"] });
+    const at = new Date(2026, 9, 19, 14, 30); // the same local day, later
+    const until = at.toISOString();
+    const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     show(card({ waiting_until: until }));
     expect(screen.getByText(`Waiting for capacity until ${time}`)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Waiting for capacity" })).toBeInTheDocument();
