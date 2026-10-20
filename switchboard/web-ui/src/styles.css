@@ -3449,23 +3449,18 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
   border: 1px solid var(--border); border-radius: var(--r-sm);
 }
 /* end mockups Task 6 */
-/* config proposals: the whole diff, never a capped scroll box (nothing
-   approved unseen); long lines wrap instead of scrolling sideways */
-.config-diff {
-  margin: 0 0 var(--s2);
-  padding: 8px;
-  background: var(--bg);
-  border-radius: var(--r-sm);
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: none;
-  overflow: visible;
+
+/* config changes: a notice with several lines (a settings change's diff)
+   keeps its lines and shows all of them, left-aligned in a box */
+.notice-pill.multiline {
+  display: flex;
+  align-items: flex-start;
+  max-width: 100%;
+  border-radius: var(--r-md);
+  text-align: left;
 }
-.config-diff .diff-add { color: var(--success); }
-.config-diff .diff-del { color: var(--danger); }
-.config-diff .diff-hunk, .config-diff .diff-file { color: var(--text-2); }
-.config-security { margin: 0 0 var(--s2); color: var(--attention); font-weight: 600; }
-.config-proposals { display: grid; gap: var(--s2); }
-/* end config proposals */
+.notice-pill.multiline .notice-text {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+}
+/* end config changes */

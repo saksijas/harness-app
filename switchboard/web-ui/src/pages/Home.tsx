@@ -12,7 +12,6 @@ import { Board, useShowIdle } from "../components/Board";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
 import { ClearedList, InboxRow, NeedsYouCard, ProposalCard, useInboxRows } from "../components/InboxList";
 import { GitHubIssues, useGitHubNeedsYou } from "../components/GitHubIssues"; // P2b Task 10
-import { ConfigProposalCards } from "../components/ConfigProposalCards"; // config proposals
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { NewTaskButton } from "../components/NewTaskButton";
 import { ErrorNotice } from "../components/Notice";
@@ -75,7 +74,6 @@ export function Home() {
                     </ul>
                   </section>
                 )}
-                <ConfigProposalCards /> {/* config proposals: not on a task */}
                 <LinearIssues filter="needs_you" />
                 <GitHubIssues filter="needs_you" />
               </>
