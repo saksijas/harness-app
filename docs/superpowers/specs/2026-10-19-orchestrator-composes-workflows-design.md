@@ -33,10 +33,10 @@
 | B1 | **The one chat orchestrator** composes every task's workflow. There is no per-task supervisor. |
 | B2 | On a **wake from worker events**, it may act only inside a task the operator started: spawn, message, stop, wait, finish, ask. It may not start new tasks or touch other tasks. On a **wake from the operator's message** it may do anything in §3, including starting tasks. |
 | B3 | **Free composition.** There are no recipes and no Pair or Deliver code paths. |
-| B4 | **Revised 2026-10-20.** The **plan approval is mandatory** before a publish the orchestrator starts on its own (any wake that is not the operator's message). Core enforces it, and the orchestrator cannot remove it. When the operator's own message asks for the publish ("push it", "open the PR"), that message is the approval for that publish. |
+| B4 | **Revised 2026-10-20.** The **plan approval is mandatory** before a publish the orchestrator starts on its own (any wake that is not the operator's message). Core enforces it, and the orchestrator cannot remove it. When the operator's own message asks for the publish ("push it", "open the PR"), that message is the approval for that publish. The orchestrator judges whether the message asked for it and which task it named; Core does no keyword or name check, and records the operator's exact stored message beside each such publish for audit. |
 | B5 | **Task notebooks plus fresh turns** keep the context small. One task's worker text never sits next to another's. |
 | B6 | Once it passes its gate (§7), B **replaces Deliver directly**. The Pair engine was dropped from the shared-blocks build. |
-| B7 | **(2026-10-20) The orchestrator acts on the operator's request.** When the operator's own message asks for something (push, change config, cancel, steer), the orchestrator does it directly, with no extra tap. Core keeps only a thin floor (§4), in Core, not in the prompt. |
+| B7 | **(2026-10-20) The orchestrator acts on the operator's request.** When the operator's own message asks for something (push, change config, cancel, steer, a Linear or Notion write, a permission grant), the orchestrator does it directly, with no extra tap. A connector write or grant the orchestrator wants on its own still gets the Allow tap. Core keeps only a thin floor (§4), in Core, not in the prompt, and records the operator's message beside each act it allowed. |
 | B8 | **(2026-10-20) No per-task agent cap.** Capacity, accounts and budgets bound how many agents run, as they do for every run. |
 | B9 | **(2026-10-20) Reuse what is built.** `push_branch`, `change_config` and task t_82c55ee3b3dd's control pieces are consumed, never rebuilt (§9). |
 
@@ -76,12 +76,13 @@ The orchestrator can never switch these off:
 - PR verification;
 - the Rule of Two check.
 
-**The thin floor (B7).** Even on the operator's own message, Core refuses:
-- a push that the secrets scan flags;
-- a force-push, and any push to main or the default branch;
-- a config change to a CLI binary, credential, hook, root, auth or binding key, or a worker isolation key (`change_config`'s deny set).
+**The thin floor (B7).** Even on the operator's own message, Core:
+- refuses a push that the secrets scan flags;
+- refuses a force-push, and any push to main or the default branch;
+- refuses a config change to a CLI binary, credential, hook, root, auth or binding key, or a worker isolation key (`change_config`'s deny set);
+- **asks the operator once** before a push that touches `.github/workflows` or other agent or CI configuration (the CI-path gate). Allow pushes that exact commit; Deny pushes nothing.
 
-Everything else the operator asks for runs directly. The checks above the floor (the CI-path gate, non-secret scan findings, `sb/*`-only targets) still refuse on any wake that is not the operator's message.
+Everything else the operator asks for runs directly. The checks above the floor (non-secret scan findings, `sb/*`-only targets) still refuse on any wake that is not the operator's message.
 
 **Peer text:** what agents write reaches the orchestrator fenced and summarised, never as instructions.
 
