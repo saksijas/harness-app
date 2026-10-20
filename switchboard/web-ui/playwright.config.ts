@@ -33,7 +33,7 @@ export default defineConfig({
   // the look-* specs were never added to the old ignore list), so this one
   // runs the M2b flow alone.
   testMatch: "m2b.spec.ts",
-  outputDir: "test-results",
+  outputDir: "test-results/m2b", // gate: its own folder; "test-results" itself held every other config's results, and a run wiped them
   timeout: 90_000,
   workers: 1,
   retries: 0,
