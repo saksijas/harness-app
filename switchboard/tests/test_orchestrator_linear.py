@@ -330,7 +330,7 @@ def test_tool_list_policy_and_prompt_agree():
     # yolo mode, a deliberate change: propose_grant follows them.
     # P2b Task 8, a deliberate change: deliver_github_issue is last.
     # Orchestrator repo tools, a deliberate change: sync_repo, github_read last.
-    # config proposals, a deliberate change: propose_config_change too.
+    # config changes, a deliberate change: change_config too.
     assert names == TOOL_NAMES and names[-10] == "deliver_linear_issue"
     assert orchestrator_allows(f"{MCP_PREFIX}deliver_linear_issue", {}, [])
     text = " ".join(system_prompt([]).split())

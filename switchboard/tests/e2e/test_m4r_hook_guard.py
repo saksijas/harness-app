@@ -224,9 +224,9 @@ def test_m4r_hook_guard_restore(tmp_path, monkeypatch):
         detail = r.json().get("detail")
         writers = ("config", "hook", "repo_add", "write", "yaml")
         tools = sorted(policy.TOOL_NAMES)
-        # config proposals, a deliberate change: propose_config_change only
-        # proposes; the operator's Apply writes (tests/e2e/test_config_proposals)
-        proposals = ("propose_config_change",)
+        # config changes, a deliberate change: change_config writes through
+        # Core only for the operator's own message (tests/e2e/test_config_changes)
+        proposals = ("change_config",)
         assert not [
             t for t in tools if any(x in t for x in writers) and t not in proposals
         ]

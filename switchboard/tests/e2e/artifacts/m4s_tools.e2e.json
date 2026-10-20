@@ -189,7 +189,7 @@
                 "mcp__switchboard__create_stack_review",
                 "mcp__switchboard__rerun_stack_review",
                 "mcp__switchboard__propose_grant",
-                "mcp__switchboard__propose_config_change",
+                "mcp__switchboard__change_config",
                 "mcp__switchboard__watch_pr",
                 "mcp__switchboard__pr_watch_status",
                 "mcp__switchboard__deliver_github_issue",

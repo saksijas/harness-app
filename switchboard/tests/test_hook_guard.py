@@ -733,8 +733,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         "create_delivery", "answer_question", "escalate_question",
         "deliver_linear_issue", "create_stack_review", "rerun_stack_review",
         "propose_grant",  # yolo mode: a proposal; writes no configuration
-        # config proposals: a proposal; only the operator's Apply writes
-        "propose_config_change",
+        # config changes: Core writes switchboard.yaml only for the operator's
+        # own message, never the deny set; the orchestrator itself writes no file
+        "change_config",
         # P2 Task 5
         "watch_pr", "pr_watch_status",
         # end P2 Task 5

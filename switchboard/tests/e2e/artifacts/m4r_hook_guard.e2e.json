@@ -184,6 +184,7 @@
         },
         "orchestrator_tools": [
           "answer_question",
+          "change_config",
           "close_task",
           "create_delivery",
           "create_stack_review",
@@ -194,7 +195,6 @@
           "github_read",
           "interrupt_run",
           "pr_watch_status",
-          "propose_config_change",
           "propose_grant",
           "reorder_queue",
           "reply_to_user",
