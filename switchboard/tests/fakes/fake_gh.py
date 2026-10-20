@@ -810,6 +810,37 @@ def p3_merged_list(state: dict, argv: list[str]) -> int:
 # end P3 Task 2
 
 
+# Orchestrator push_branch
+_BRANCH_API = re.compile(r"^repos/([^/]+/[^/]+)/(rules/branches|branches)/(.+)$")
+
+
+def push_branch_api(state: dict, argv: list[str]) -> int | None:
+    """`api repos/<slug>/rules/branches/<b>` (the rulesets that apply:
+    `branch_rules["<b>"]`, default none) and `api repos/<slug>/branches/<b>`
+    (`protected`: whether `<b>` is in `protected_branches`); GET only.
+    Faults: fail = {"endpoint": "branch_rules"|"branch", "mode": ...}."""
+    if argv[:1] != ["api"] or api_method(argv) != "GET":
+        return None
+    path = next((a for a in argv[1:] if a.startswith("repos/")), "")
+    m = _BRANCH_API.match(path)
+    if m is None:
+        return None
+    branch = unquote(m[3])
+    if m[2] == "rules/branches":
+        if (code := p2_fault(state, "branch_rules", 1)) is not None:
+            return code
+        print(json.dumps((state.get("branch_rules") or {}).get(branch, [])))
+        return 0
+    if (code := p2_fault(state, "branch", 1)) is not None:
+        return code
+    protected = branch in (state.get("protected_branches") or [])
+    print(json.dumps({"name": branch, "protected": protected}))
+    return 0
+
+
+# end Orchestrator push_branch
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -869,6 +900,10 @@ def main(argv: list[str]) -> int:
         # P2 Task 1
         if cmd == ["pr", "checks"]:
             return p2_checks(state, argv)
+        # Orchestrator push_branch
+        if (code := push_branch_api(state, argv)) is not None:
+            return code
+        # end Orchestrator push_branch
         # P2b Task 2
         if (code := p2b_api(state, argv)) is not None:
             return code

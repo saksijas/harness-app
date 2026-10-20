@@ -1,0 +1,381 @@
+"""Orchestrator `push_branch`: Core publishes a task's committed work (E2E).
+
+The orchestrator started a manual task and told its worker to push to another
+task's branch (the head of PR #83). Workers have no GitHub credentials by
+design, so every push failed. Now the orchestrator asks Core: `push_branch`
+pushes the task's own branch `sb/<task>` (its committed HEAD) to an `sb/*`
+branch with the operator's GitHub login, automatically, but only when every
+check passes; otherwise it refuses with a plain reason and pushes nothing.
+
+The real daemon (P2World), the fake `gh`, the bare "GitHub" remote reached
+only through Switchboard's remote.gitconfig. For the auth failure, a `git`
+on PATH answers a push the way GitHub answers a rejected login (the remote's
+answer is the boundary).
+
+Ways it can fail, written down before the code:
+1. A target that is main, the default branch, not under `sb/*`, or not a
+   safe branch name is pushed (or reaches git at all).
+2. A non-fast-forward target is force-pushed or overwritten.
+3. A secret in the range (any commit, not only the tip) is pushed.
+4. A CI workflow or agent configuration file in the range is pushed
+   without the operator's gate (it must not push, and must tell the operator).
+5. Nothing to push (the target already has every commit) pushes again,
+   reports success, or creates an empty branch equal to main.
+6. A worker-event wake pushes for a task the operator did not start; a
+   routine-question wake pushes at all.
+7. Uncommitted or untracked files are pushed, or silently dropped without
+   saying how many.
+8. A missing task, a task with no worktree on disk, a delivery's task (its
+   publish step owns its branch), or a target owned by a live delivery
+   crashes or pushes.
+9. Pushing to another task's existing `sb/` branch that fast-forwards (the
+   PR #83 case) is refused, or the open PR is not named.
+10. A protected target (a ruleset or branch protection) is pushed.
+11. An auth failure loops (retries), echoes git's raw output, or gives no
+    fix; a later push after the login is fixed does not work.
+12. The push goes through the daemon's global git config, not Switchboard's.
+13. No audit event (task, source SHA, target, commit count), or the notice
+    interrupts instead of a quiet Feed/Unread item, or main moves.
+
+The artifact records each step's tool result (aliased), remote refs, the
+audit events, notices and attention decisions.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+from switchboard.orchestrator import policy
+from tests.e2e.m4_harness import commit_files, git, global_config_ls_remote
+from tests.e2e.p2_harness import P2World
+
+ARTIFACT = "orch_push_branch"
+PUSH_EVENTS = ("task.push_branch_op", "task.branch_pushed")
+SECRET = 'DB_PASSWORD = "S3cr3t-Pa55w0rd"\n'
+
+
+def _text(result: dict) -> str:
+    return result["content"][0]["text"]
+
+
+def _ok(result: dict) -> dict:
+    assert not result.get("is_error"), result
+    return json.loads(_text(result))
+
+
+def _err(result: dict) -> str:
+    assert result.get("is_error") is True, result
+    return _text(result)
+
+
+class World(P2World):
+    def in_wake(self, kind: str, tool: str, args: dict) -> dict:
+        assert self.brain is not None
+        return self.call(self.brain.call_in_wake, kind, tool, args)
+
+    def push(self, kind: str, **args: str) -> dict:
+        return self.in_wake(kind, "push_branch", args)
+
+    def manual_task(self, title: str) -> tuple[str, Path]:
+        """A task the operator started from the dashboard; (id, worktree)."""
+        r = self.api(
+            "POST",
+            "/api/tasks",
+            json={"title": title, "repo": "app", "body": "work", "start": True},
+        )
+        assert r.status_code == 201, r.text
+        task_id = r.json()["id"]
+        run = self.wait(
+            lambda: (
+                (got := self.api("GET", f"/api/tasks/{task_id}").json()["runs"])
+                and got[0]
+            ),
+            "the manual run",
+        )
+        return task_id, Path(run["worktree"])
+
+    def core_task(self, title: str) -> tuple[str, Path]:
+        """A task Core made and started itself (no operator origin)."""
+
+        async def go() -> tuple[str, Path]:
+            task = self.core.create_task(title, "app", body="work")
+            await self.manager.start_task(task.id)
+            got = self.core.get_task(task.id)
+            return got.id, Path(got.worktree or "")
+
+        return self.call(go)
+
+    def remote_refs(self) -> dict[str, str]:
+        out = git(
+            "--git-dir", str(self.bare), "for-each-ref", "--format=%(refname) %(objectname)",
+            cwd=self.tmp,
+        )  # fmt: skip
+        return dict(line.split(" ", 1) for line in out.splitlines())
+
+    def remote_commit(self, branch: str, files: dict[str, str], message: str) -> str:
+        """A commit on GitHub's `branch` made elsewhere (not by Switchboard),
+        on top of the branch when it exists, else of main."""
+        start = self.remote_sha(branch) or self.remote_sha("main")
+        git("fetch", "-q", str(self.bare), start or "main", cwd=self.src)
+        git("checkout", "-q", "-B", "scratch", "FETCH_HEAD", cwd=self.src)
+        sha = commit_files(self.src, files, message, self.clock)
+        git("push", "-q", str(self.bare), f"HEAD:refs/heads/{branch}", cwd=self.src)
+        git("checkout", "-q", "main", cwd=self.src)
+        return sha
+
+    def push_events(self) -> list[dict]:
+        rows = self.call(
+            lambda: self.core.conn.execute(
+                "SELECT subject_id, kind, data_json FROM events WHERE"
+                " subject_type = 'task' AND kind IN (?, ?) ORDER BY id",
+                PUSH_EVENTS,
+            ).fetchall()
+        )
+        return [
+            {"task": r["subject_id"], "kind": r["kind"], **json.loads(r["data_json"])}
+            for r in rows
+        ]
+
+    def attention(self) -> list[list]:
+        rows = self.call(
+            lambda: self.core.conn.execute(
+                "SELECT a.event_kind, a.decision, a.task_id, m.text FROM"
+                " attention_items a JOIN messages m ON m.id = a.message_id"
+                " WHERE a.event_kind IN ('branch.pushed', 'core.notice')"
+                " ORDER BY a.rowid"
+            ).fetchall()
+        )
+        return [[r[0], r[1], r[2], r[3]] for r in rows]
+
+
+def test_orchestrator_push_branch(tmp_path: Path, monkeypatch) -> None:
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        _scenario(w)
+    finally:
+        w.stop()
+    w.write_artifact(ARTIFACT)
+
+
+def _scenario(w: World) -> None:
+    seed = w.remote_sha("main")
+    assert seed
+
+    # 0. classification: acts from a worker-event wake too (its own rule)
+    assert "push_branch" in policy.UNGATED_TOOLS
+    assert "push_branch" not in policy.USER_WAKE_TOOLS
+    assert "push_branch" in policy.session_tools("run_idle")
+    assert "push_branch" not in policy.session_tools("routine_question")
+    w.record(
+        "0 classification",
+        ungated={"push_branch": policy.UNGATED_TOOLS["push_branch"]},
+        run_idle_session=list(policy.session_tools("run_idle")),
+    )
+
+    # 1. a missing task (failure mode 8)
+    msg = _err(w.push("user_message", task="t_000000000000"))
+    assert "no task" in msg
+    w.record("1 missing task refused", error=msg)
+
+    # 2. nothing committed yet: nothing to push, no branch made (mode 5)
+    a, wt_a = w.manual_task("Fix the login form")
+    refs = w.remote_refs()
+    msg = _err(w.push("user_message", task=a))
+    assert "nothing to push" in msg and w.remote_refs() == refs
+    w.record("2 nothing to push", error=msg)
+
+    # 3. a commit, plus an edit and an untracked file: the commit is pushed
+    # to sb/<task> (new), the two others ignored and counted (modes 7, 12, 13)
+    c1 = commit_files(wt_a, {"login.py": "def login():\n    return 1\n"}, "login", w.clock)
+    (wt_a / "README.md").write_text("half-done edit\n")
+    (wt_a / "notes.txt").write_text("scratch\n")
+    got = _ok(w.push("user_message", task=a))
+    assert got["sha"] == c1 == w.remote_sha(f"sb/{a}")
+    assert got["commits"] == 1 and got["created"] is True
+    assert got["target_branch"] == got["source_branch"] == f"sb/{a}"
+    assert got["uncommitted_ignored"] == 2 and got["pr"] is None
+    tree = git("--git-dir", str(w.bare), "ls-tree", "-r", "--name-only", c1, cwd=w.tmp)
+    assert "notes.txt" not in tree.split()
+    assert global_config_ls_remote() != 0  # the decoy: not the global config
+    w.record("3 pushed one commit to its own new branch", result=got)
+
+    # 4. again: the target has every commit (mode 5)
+    msg = _err(w.push("user_message", task=a))
+    assert "nothing to push" in msg
+    w.record("4 nothing new", error=msg)
+
+    # 5. bad targets: never pushed (mode 1)
+    refs = w.remote_refs()
+    refused = []
+    for target in ("main", "feature/x", "sb", "sb/", "sb/../main", "refs/heads/sb/x",
+                   "sb/-x", "SB/x"):  # fmt: skip
+        refused.append([target, _err(w.push("user_message", task=a, target_branch=target))])
+    assert all("sb/" in m for _, m in refused), refused
+    assert w.remote_refs() == refs
+    w.record("5 targets outside sb/* refused", refused=refused)
+
+    # 6. not a fast-forward: someone else moved sb/<a> (mode 2)
+    foreign = w.remote_commit(f"sb/{a}", {"other.txt": "theirs\n"}, "theirs")
+    c2 = commit_files(wt_a, {"b.txt": "two\n"}, "b", w.clock)
+    msg = _err(w.push("user_message", task=a))
+    assert "not a fast-forward" in msg and w.remote_sha(f"sb/{a}") == foreign
+    w.record("6 non-fast-forward refused", error=msg)
+    # GitHub's branch back where Switchboard left it: now a fast-forward
+    git("--git-dir", str(w.bare), "update-ref", f"refs/heads/sb/{a}", c1, cwd=w.tmp)
+    got = _ok(w.push("user_message", task=a))
+    assert got["sha"] == c2 == w.remote_sha(f"sb/{a}")
+    assert got["commits"] == 1 and got["created"] is False
+    assert got["uncommitted_ignored"] == 2
+    w.record("6b fast-forward of an existing branch", result=got)
+
+    # 7. a secret in the range: refused, nothing pushed (mode 3)
+    commit_files(wt_a, {"settings.py": SECRET}, "settings", w.clock)
+    commit_files(wt_a, {"c.txt": "three\n"}, "c", w.clock)  # the tip is clean
+    msg = _err(w.push("user_message", task=a))
+    assert "secret" in msg and "settings.py" in msg and "S3cr3t" not in msg
+    assert w.remote_sha(f"sb/{a}") == c2
+    w.record("7 secret in the range refused", error=msg)
+    git("reset", "-q", "--hard", c2, cwd=wt_a)
+
+    # 8. CI and agent configuration: the operator's gate, nothing pushed
+    # (mode 4)
+    commit_files(
+        wt_a,
+        {".github/workflows/ci.yml": "on: push\n", "CLAUDE.md": "be nice\n"},
+        "ci",
+        w.clock,
+    )
+    notices_before = len(w.notices())
+    msg = _err(w.push("user_message", task=a))
+    assert ".github/workflows/ci.yml" in msg and "operator" in msg
+    assert w.remote_sha(f"sb/{a}") == c2
+    gate = w.notices()[notices_before:]
+    assert len(gate) == 1 and ".github/workflows/ci.yml" in gate[0]
+    w.record("8 agent/CI configuration held for the operator", error=msg, notice=gate)
+    git("reset", "-q", "--hard", c2, cwd=wt_a)
+
+    # 9. wakes (mode 6): a task Core started, from a worker-event wake
+    c, wt_c = w.core_task("Core's own task")
+    commit_files(wt_c, {"core.txt": "core\n"}, "core", w.clock)
+    msg_c = _err(w.push("run_idle", task=c))
+    assert "operator" in msg_c and w.remote_sha(f"sb/{c}") is None
+    msg_q = _err(w.push("routine_question", task=a))
+    assert "routine question" in msg_q
+    # the operator's own task from an events wake passes the wake rule
+    msg_e = _err(w.push("events", task=a))
+    assert "nothing to push" in msg_e
+    # and the operator asking pushes Core's task too
+    got_c = _ok(w.push("user_message", task=c))
+    assert got_c["commits"] == 1 and w.remote_sha(f"sb/{c}") == got_c["sha"]
+    w.record(
+        "9 wake rules",
+        run_idle_core_task=msg_c,
+        routine_question=msg_q,
+        events_operator_task=msg_e,
+        user_message_core_task=got_c,
+    )
+
+    # 10. the PR #83 case: another task's existing branch with an open PR,
+    # from a worker-event wake of an operator-started task (mode 9)
+    x = w.remote_commit("sb/t_pr83head0000", {"design.md": "v1\n"}, "design")
+    pr = {
+        "number": 83,
+        "url": "https://github.com/octo/app/pull/83",
+        "repo": "octo/app",
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefOid": x,
+        "author": {"login": "sb-bot"},
+        "head": "sb/t_pr83head0000",
+        "base": "main",
+        "title": "Design",
+        "body": "",
+    }
+    w.set_gh(prs=[*w.prs(), pr])
+    d, wt_d = w.manual_task("Polish the design")
+    git("fetch", "-q", str(w.bare), "sb/t_pr83head0000", cwd=wt_d)
+    git("reset", "-q", "--hard", "FETCH_HEAD", cwd=wt_d)
+    y = commit_files(wt_d, {"design.md": "v2\n"}, "design v2", w.clock)
+    got = _ok(w.push("run_idle", task=d, target_branch="sb/t_pr83head0000"))
+    assert got["sha"] == y == w.remote_sha("sb/t_pr83head0000")
+    assert got["commits"] == 1 and got["created"] is False
+    assert got["pr"] == {"number": 83, "url": "https://github.com/octo/app/pull/83"}
+    w.record("10 PR #83 case: fast-forward of another task's branch", result=got)
+
+    # 11. deliveries: a delivery's own task, and a target a live delivery
+    # owns (mode 8)
+    e = w.admit("Deliver a thing", "please")
+    msg_own = _err(w.push("user_message", task=e))
+    msg_owned = _err(w.push("user_message", task=a, target_branch=f"sb/{e}"))
+    assert "delivery" in msg_own and "delivery" in msg_owned
+    assert w.remote_sha(f"sb/{e}") is None
+    w.record("11 deliveries refused", own=msg_own, owned=msg_owned)
+
+    # 12. a protected target (a ruleset on GitHub) (mode 10)
+    w.set_gh(branch_rules={"sb/protected": [{"type": "pull_request"}]})
+    msg = _err(w.push("user_message", task=a, target_branch="sb/protected"))
+    assert "protected" in msg and w.remote_sha("sb/protected") is None
+    w.record("12 protected target refused", error=msg)
+
+    # 13. a task whose worktree is gone (mode 8)
+    f, wt_f = w.manual_task("Gone")
+    shutil.rmtree(wt_f)
+    msg = _err(w.push("user_message", task=f))
+    assert "worktree" in msg
+    w.record("13 missing worktree refused", error=msg)
+
+    # 14. GitHub rejects the login: one attempt, a plain fix (mode 11)
+    c3 = commit_files(wt_a, {"d.txt": "four\n"}, "d", w.clock)
+    real_git = shutil.which("git")
+    assert real_git
+    log = w.tmp / "push-attempts.log"
+    fake = w.tmp / "bin" / "git"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'for a in "$@"; do\n'
+        '  if [ "$a" = "push" ]; then\n'
+        f"    echo push >> '{log}'\n"
+        "    echo 'remote: Invalid username or password.' >&2\n"
+        "    echo \"fatal: Authentication failed for "
+        "'https://github.com/octo/app.git/'\" >&2\n"
+        "    exit 128\n"
+        "  fi\n"
+        "done\n"
+        f"exec '{real_git}' \"$@\"\n"
+    )
+    fake.chmod(0o755)
+    try:
+        msg = _err(w.push("user_message", task=a))
+    finally:
+        fake.unlink()
+    assert "login" in msg and "switchboard github login" in msg
+    assert "retry" in msg and "Invalid username" not in msg
+    assert log.read_text().splitlines() == ["push"]  # exactly one attempt
+    assert w.remote_sha(f"sb/{a}") == c2
+    got = _ok(w.push("user_message", task=a))
+    assert got["sha"] == c3 == w.remote_sha(f"sb/{a}")
+    w.record("14 auth failure: one attempt, then fixed", error=msg, result=got)
+
+    # 15. the record: audit events, quiet notices, main never moved (mode 13)
+    assert w.remote_sha("main") == seed
+    events = w.push_events()
+    pushed = [ev for ev in events if ev["kind"] == "task.branch_pushed"]
+    assert [ev["target"] for ev in pushed] == [
+        f"sb/{a}", f"sb/{a}", f"sb/{c}", "sb/t_pr83head0000", f"sb/{a}"
+    ]
+    assert all({"source_sha", "target", "commits"} <= set(ev) for ev in pushed)
+    items = w.attention()
+    quiet = [i for i in items if i[0] == "branch.pushed"]
+    assert len(quiet) == 5 and all(i[1] == "unread" for i in quiet)
+    assert quiet[0][3] == f"Pushed 1 commit from {a} to sb/{a}"
+    assert "PR #83" in quiet[3][3] and "pull/83" in quiet[3][3]
+    gates = [i for i in items if i[0] == "core.notice"]
+    assert len(gates) == 1 and gates[0][1] == "interrupt"
+    w.record(
+        "15 audit events and notices",
+        events=events,
+        attention=items,
+        remote=w.remote_refs(),
+        tool_calls=[[c["tool"], c["is_error"]] for c in w.brain_calls],
+    )
