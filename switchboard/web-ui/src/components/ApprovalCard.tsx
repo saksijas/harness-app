@@ -65,9 +65,17 @@ function Note({ text }: { text: string }) {
   return text ? <p className="muted small orchestrator-note">Orchestrator: {text}</p> : null;
 }
 
-/** Core's kind label: a honey pill for a request outside the workspace, a
- * screen-reader line for the rest (the title already says what it wants). */
+/** Core's kind label: a honey pill for a request outside the workspace (or,
+ * Connectors Task 5, a write to a connected workspace), a screen-reader line
+ * for the rest (the title already says what it wants). */
 function KindPill({ kind, label }: { kind: string; label: string }) {
+  if (kind === "connector_write") {
+    return (
+      <span className="pill honey" data-testid="kind" title={label}>
+        Connected workspace
+      </span>
+    );
+  }
   return kind === "outside" ? (
     <span className="pill honey" data-testid="kind" title={label}>
       Outside workspace

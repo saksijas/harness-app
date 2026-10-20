@@ -215,6 +215,120 @@
         "mutation": "orchestrator.policy.connector_decision -> read",
         "step": "6 REGRESSION caught: connector_decision answers read"
       }
+    ],
+    "workers": [
+      {
+        "runs": {
+          "builder": {
+            "connectors": [
+              "Linear"
+            ],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "strict_mcp_config": false
+          },
+          "planner": {
+            "connectors": [
+              "Linear"
+            ],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "strict_mcp_config": false
+          }
+        },
+        "step": "1 the planner and the builder get Linear"
+      },
+      {
+        "card": {
+          "kind": "connector_write",
+          "kind_label": "writes to a connected workspace (Linear, Notion, ...)",
+          "offer": null,
+          "tool": "mcp__claude_ai_Linear__create_issue"
+        },
+        "grant": "gr1",
+        "read": "PermissionResultAllow",
+        "step": "2 yolo builder: read unasked, writes asked (Allow, Deny, a grant covers nothing)",
+        "writes": [
+          "PermissionResultAllow",
+          "PermissionResultDeny",
+          "PermissionResultDeny"
+        ]
+      },
+      {
+        "caught": [
+          "mcp__claude_ai_Linear__create_issue",
+          "PermissionResultDeny"
+        ],
+        "mutation": "runtimes.policy.connector_rule -> None",
+        "step": "3 REGRESSION caught: without the rule, yolo denies (never asks)"
+      },
+      {
+        "runs": {
+          "builder": {
+            "connectors": [
+              "Linear"
+            ],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "strict_mcp_config": false
+          },
+          "helper": {
+            "connectors": [],
+            "mcp_servers": [],
+            "runtime": "claude",
+            "strict_mcp_config": true
+          },
+          "manual reviewer": {
+            "connectors": [],
+            "mcp_servers": [],
+            "runtime": "claude",
+            "strict_mcp_config": true
+          },
+          "planner": {
+            "connectors": [
+              "Linear"
+            ],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "strict_mcp_config": false
+          },
+          "planner of docs": {
+            "connectors": [],
+            "mcp_servers": [
+              "switchboard_worker"
+            ],
+            "runtime": "claude",
+            "strict_mcp_config": true
+          },
+          "reviewer": {
+            "connectors": [],
+            "features.apps": false,
+            "runtime": "codex"
+          },
+          "stack_reviewer": {
+            "connectors": [],
+            "mcp_servers": [],
+            "runtime": "claude",
+            "strict_mcp_config": true
+          }
+        },
+        "step": "4 no connector for these runs"
+      },
+      {
+        "caught": {
+          "connectors": [
+            "Linear"
+          ],
+          "mcp_servers": [],
+          "strict_mcp_config": false
+        },
+        "mutation": "RunManager._connector_role -> True",
+        "step": "5 REGRESSION caught: the role gate removed gives a reviewer Linear"
+      }
     ]
   }
 }

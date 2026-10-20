@@ -368,10 +368,13 @@ def start_manual(w: Any, mode: str, runtime: str, repo: str = "app") -> str:
     return rid
 
 
-def codex_planner(w: Any) -> None:
-    """A Codex planner persona (the presets have none)."""
+def add_persona(w: Any, role: str, runtime: str) -> None:
+    """A persona the presets lack (a Codex planner, a Claude reviewer)."""
     spec = PersonaSpec(
-        name="Codex planner", role="plan", runtime="codex", capability="read_only"
+        name=f"{runtime} {role}",
+        role=role,  # type: ignore[arg-type]
+        runtime=runtime,  # type: ignore[arg-type]
+        capability="build" if role == "build" else "read_only",
     )
     w.call(persona_store.create_persona, w.core, spec)
 
@@ -408,6 +411,26 @@ def claude_view(s: Any) -> dict[str, Any]:
     }
 
 
+def session_view(s: Any) -> dict[str, Any]:
+    """claude_view, or what a Codex thread got."""
+    if s.runtime == "claude":
+        return {"runtime": "claude", **claude_view(s)}
+    sent = s.request("thread/start", "thread/resume").get("config") or {}
+    return {
+        "runtime": "codex",
+        "features.apps": (sent.get("features") or {}).get("apps"),
+        "connectors": list(s.spec.connectors),
+    }
+
+
+def no_connector(view: dict[str, Any]) -> bool:
+    if view["connectors"]:
+        return False
+    if view["runtime"] == "claude":
+        return view["strict_mcp_config"] is True
+    return view["features.apps"] is False
+
+
 def in_thread(w: Any, coro_fn: Any) -> Any:
     """Start `coro_fn()` on the daemon's loop; the concurrent Future."""
     return w.client.portal.start_task_soon(coro_fn)
@@ -420,7 +443,7 @@ def test_default_is_unchanged(tmp_path, monkeypatch):
     w = ConnectorWorld(tmp_path, monkeypatch)
     w.start()
     try:
-        codex_planner(w)
+        add_persona(w, "plan", "codex")
         config = w.config
         assert config.settings.connectors.claude == []
         assert config.settings.connectors.codex == []
@@ -709,6 +732,7 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
     a = Agents(w)
     w.start()
     try:
+        add_persona(w, "review", "claude")
         views: dict[str, Any] = {}
         f = admit_to_build(w, a, "Queue answers 409")
         plan_run = w.call(
@@ -778,7 +802,8 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
             caught=[CREATE, type(got).__name__],
         )
 
-        # A helper of the builder gets none.
+        # A helper of the builder (once it has a commit) gets none.
+        commit_build(a, brun)
         handle = w.call(w.manager.request_helper, brun["id"], "research", "look")
         w.call(w.manager._dispatch_helper, handle.id)
         child = w.wait(
@@ -796,25 +821,28 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
         assert views["helper"]["connectors"] == []
         assert views["helper"]["strict_mcp_config"] is True
         stop(w, child.spec.run_id)
+        running(w, brun["id"])  # the builder is told and goes on
 
         # The reviewer of the delivery gets none.
-        commit_build(a, brun)
         a.finish(brun)
         review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
         rrun = w.wait(lambda: w.run_of(review), "the review run row")
-        views["reviewer"] = claude_view(w.session_of(rrun["id"]))
-        # A stack reviewer, and the planner of a repo that did not opt in.
+        views["reviewer"] = session_view(w.session_of(rrun["id"]))
+        # A stack reviewer, a manual reviewer, and the planner of a repo that
+        # did not opt in.
         for label, mode, repo in (
             ("stack_reviewer", "review_stack", "app"),
+            ("manual reviewer", "review", "app"),
             ("planner of docs", "plan", "docs"),
         ):
             rid = start_manual(w, mode, "claude", repo)
             running(w, rid)
-            views[label] = claude_view(w.session_of(rid))
+            views[label] = session_view(w.session_of(rid))
             stop(w, rid)
-        for label in ("helper", "reviewer", "stack_reviewer", "planner of docs"):
-            assert views[label]["connectors"] == [], label
-            assert views[label]["strict_mcp_config"] is True, label
+        views["helper"] = {"runtime": "claude", **views["helper"]}
+        for label in ("helper", "reviewer", "stack_reviewer", "manual reviewer",
+                      "planner of docs"):  # fmt: skip
+            assert no_connector(views[label]), (label, views[label])
         record(w, "4 no connector for these runs", runs=views)
 
         # REGRESSION: a reviewer given the connectors (the role gate removed).
@@ -898,7 +926,7 @@ def test_codex_connectors(tmp_path, monkeypatch):
     add_docs_repo(w)
     w.start()
     try:
-        codex_planner(w)
+        add_persona(w, "plan", "codex")
         rt = w.runtimes["codex"]
         threads = {}
         for label, mode, repo in (

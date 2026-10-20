@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.runtimes import connectors as connector_rules  # Connectors T5
 from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
 from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
 
@@ -583,6 +584,10 @@ def request_kind(
     """The grant kind of one asked call, or None when no grant may cover it."""
     if tool_name in NEVER_GRANTED or not isinstance(tool_input, dict):
         return None
+    # Connectors Task 5: a connector write is the operator's, every time.
+    if connector_rules.is_connector_tool(tool_name):
+        return None
+    # end Connectors Task 5
     if tool_name in BASH_TOOLS:
         if tool_name != "Bash":
             return "bash"  # its own background shell's output / stop
@@ -675,6 +680,34 @@ def yolo_deny_reason(
 # end Pair Task 20
 
 
+# Connectors Task 5
+ASK_CONNECTOR_WRITE = (
+    "a write to a connected workspace (a subscription connector): the "
+    "operator allows or denies each one"
+)
+
+
+def connector_rule(
+    tool_name: str,
+    connectors: tuple[str, ...],
+    read_tools: tuple[str, ...],
+    runtime: str = "claude",
+) -> Decision | None:
+    """For a run given `connectors` (RunSpec.connectors): allow a read of
+    one of them, ask about any other tool of one of them; None for every
+    other tool (decide's other rules). The ask returns before the grants and
+    yolo: no grant covers it and yolo never turns it into a deny."""
+    got = connector_rules.classify(tool_name, runtime, connectors, read_tools)
+    if got is None:
+        return None
+    if got[0] == "read":
+        return Decision("allow")
+    return Decision("ask", ASK_CONNECTOR_WRITE)
+
+
+# end Connectors Task 5
+
+
 # chat approvals
 def request_kinds(
     tool_name: str,
@@ -728,6 +761,9 @@ def decide(
     scratch: tuple[Path, ...] = (),
     # end Pair Task 1
     yolo: bool = False,  # Pair Task 20: RunSpec.yolo
+    # Connectors Task 5: RunSpec.connectors / connector_read_tools
+    connectors: tuple[str, ...] = (),
+    connector_read_tools: tuple[str, ...] = (),
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -748,6 +784,9 @@ def decide(
     with `yolo_deny_reason` (nobody is asked). It never changes an allow or
     a deny; AskUserQuestion is allowed before (a decision, not a policy ask)
     and a Pair run's answer is final before it.
+    `connectors` (Connectors Task 5): the run's subscription connectors: a
+    read of one is allowed, any other of its tools is asked
+    (ASK_CONNECTOR_WRITE) before the grants and yolo are consulted.
     """
     # Pair Task 7: a Pair agent never asks the operator, and its git push
     # and gh commands pass the guard (runtimes/pair_guard) before any rule
@@ -773,6 +812,12 @@ def decide(
     if tool_name in pair_tools and tool_name in PAIR_TOOL_IDS:
         return Decision("allow")
     # end Pair Task 6
+    # Connectors Task 5: after the Pair guard, before every other rule
+    if connectors:
+        rule = connector_rule(tool_name, connectors, connector_read_tools)
+        if rule is not None:
+            return rule
+    # end Connectors Task 5
     # yolo mode
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,

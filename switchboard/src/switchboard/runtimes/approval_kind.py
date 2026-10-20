@@ -20,6 +20,8 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from switchboard.runtimes import connectors as connector_rules  # Connectors T5
+
 KINDS = ("read", "edit", "run", "command", "network", "outside")
 RANK = {k: i for i, k in enumerate(KINDS)}
 LABELS = {
@@ -30,6 +32,11 @@ LABELS = {
     "outside": "outside its workspace",
     "command": "runs a command",
 }
+# Connectors Task 5: a tool of a subscription connector (only its writes are
+# ever asked). Never a command's kind, so not ranked; no grant covers it.
+KINDS = (*KINDS, connector_rules.CONNECTOR_WRITE)
+LABELS[connector_rules.CONNECTOR_WRITE] = connector_rules.CONNECTOR_WRITE_LABEL
+# end Connectors Task 5
 
 READ_TOOLS = frozenset({"Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite"})
 EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write", "NotebookEdit"})
@@ -564,6 +571,8 @@ def classify(tool: Any, tool_input: Any, cwd: Path | None = None) -> str:
     from the tool and its input only."""
     if not isinstance(tool, str) or not tool or not isinstance(tool_input, dict):
         return "command"
+    if connector_rules.is_connector_tool(tool):  # Connectors Task 5
+        return connector_rules.CONNECTOR_WRITE
     where = _Where(cwd)
     if tool == "Bash":
         return classify_command(tool_input.get("command"), cwd)
