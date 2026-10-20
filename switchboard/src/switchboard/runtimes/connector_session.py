@@ -49,15 +49,27 @@ def _servers(status: Any) -> list[dict[str, Any]]:
     return servers
 
 
+# CLI 2.1.304 reports a connector's server as "claude.ai Linear"; 2.1.285 as
+# "claude_ai_Linear". Both compare as the second (claude_server's spelling).
+DISPLAY_PREFIX = "claude.ai "
+
+
+def server_id(name: str) -> str:
+    """`name` in claude_server's spelling (unchanged if it is not one)."""
+    if name.startswith(DISPLAY_PREFIX):
+        return claude_server(name[len(DISPLAY_PREFIX):])
+    return name
+
+
 def is_claude_ai(server: dict[str, Any]) -> bool:
-    """A claude.ai connector as the CLI reports one (its name, and its
-    scope or transport)."""
+    """A claude.ai connector as the CLI reports one (its name in either
+    spelling, and its scope or transport)."""
     name = server.get("name")
     config = server.get("config")
     kind = config.get("type") if isinstance(config, dict) else None
     return (
         isinstance(name, str)
-        and name.startswith(CLAUDE_PREFIX)
+        and server_id(name).startswith(CLAUDE_PREFIX)
         and (server.get("scope") in CLAUDE_AI_SCOPES or kind == CLAUDE_AI_TYPE)
     )
 
@@ -84,7 +96,7 @@ async def check_servers(
         elif name in own:
             continue
         elif is_claude_ai(server):
-            if name.casefold() not in allowed:
+            if server_id(name).casefold() not in allowed:
                 off.append(name)
         else:
             extra.append(name)
