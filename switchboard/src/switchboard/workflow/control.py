@@ -552,6 +552,21 @@ def hold_on_restart(core: Core) -> list[str]:
     return held
 
 
+def has_handoffs(core: Core) -> bool:
+    """Whether a hand-off or a deferred re-plan waits for `recover` (a
+    daemon with none spawns no recovery). True when the read fails, so
+    `recover` runs and logs it."""
+    try:
+        row = core.conn.execute(
+            "SELECT 1 FROM kv WHERE substr(key, 1, ?) = ?"
+            " OR substr(key, 1, ?) = ? LIMIT 1",
+            (len(STEER_KV), STEER_KV, len(REPLAN_KV), REPLAN_KV),
+        ).fetchone()
+    except Exception:
+        return True
+    return row is not None
+
+
 async def recover(engine: "DeliveryEngine") -> None:
     """Daemon start, after RunManager.recover: a hand-off whose turn ended
     with the old daemon is delivered now; a deferred re-plan is re-armed.
