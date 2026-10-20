@@ -610,14 +610,17 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "every check passes. The target must be sb/<name>, never main or the "
         "default branch, not protected, and a fast-forward (never forced); "
         "the commits must pass the pre-PR secret scan and must not touch "
-        "agent or CI configuration (those go to the operator). Uncommitted "
-        "files are never pushed. Returns the pushed SHA, the commit count and "
-        "the open PR of that branch, if any. From an event that is not the "
-        "user's message, only for a task the operator started.",
+        "agent or CI configuration unless the user answered Core's notice "
+        "about those files (then pass allow_ci=true, only in that message's "
+        "wake). Uncommitted files are never pushed. Returns the pushed SHA, "
+        "the commit count and the open PR of that branch, if any. From an "
+        "event that is not the user's message: only a task the operator "
+        "started, only to its own sb/<task>, and any scan finding refuses.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "target_branch": {"type": "string", "maxLength": BRANCH_MAX},
+                "allow_ci": {"type": "boolean"},
             },
             ["task"],
         ),
@@ -1536,10 +1539,16 @@ class OrchestratorTools:
                 f"target_branch must be a branch name of at most {BRANCH_MAX} "
                 "characters"
             )
+        allow_ci = _bool_arg(args, "allow_ci")
         try:
             task = self.core.get_task(task_id)
         except NotFound:
             return _error(f"no task {task_id[:ID_MAX]}")
+        if allow_ci and not self._user_wake():
+            return _error(
+                "allow_ci counts only in a wake caused by the user's own message "
+                f"(this wake: {self.wake.kind or 'none'}); nothing was pushed"
+            )
         # The wake rule: the user's own message, or a task the operator
         # started (a worker's text must not get Core's work pushed).
         if not self._user_wake() and not push.operator_started(self.core, task):
@@ -1555,7 +1564,9 @@ class OrchestratorTools:
                 self.manager.config,
                 task,
                 (target or "").strip() or None,
+                operator=bool(self._user_wake()),
                 runner=self.gh_runner or run_cmd,
+                allow_ci_message=self._user_wake() if allow_ci else None,
             )
         except repo_tools.Refused as exc:
             return _error(str(exc))

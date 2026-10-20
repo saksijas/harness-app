@@ -73,7 +73,7 @@ class World(P2World):
         assert self.brain is not None
         return self.call(self.brain.call_in_wake, kind, tool, args)
 
-    def push(self, kind: str, **args: str) -> dict:
+    def push(self, kind: str, **args: object) -> dict:
         return self.in_wake(kind, "push_branch", args)
 
     def stop_runs(self) -> None:
@@ -253,22 +253,68 @@ def _scenario(w: World) -> None:
     w.record("7 secret in the range refused", error=msg)
     git("reset", "-q", "--hard", c2, cwd=wt_a)
 
-    # 8. CI and agent configuration: the operator's gate, nothing pushed
-    # (mode 4)
-    commit_files(
+    # 8. CI and agent configuration (mode 4), part of the floor: refused with
+    # an interrupting notice from any wake, the operator's own included;
+    # allow_ci counts only in the operator's message written after that
+    # notice
+    c_ci = commit_files(
         wt_a,
         {".github/workflows/ci.yml": "on: push\n", "CLAUDE.md": "be nice\n"},
         "ci",
         w.clock,
     )
     notices_before = len(w.notices())
-    msg = _err(w.push("user_message", task=a))
-    assert ".github/workflows/ci.yml" in msg and "operator" in msg
+    msg = _err(w.push("run_idle", task=a))
+    assert ".github/workflows/ci.yml" in msg and "user" in msg
+    assert w.remote_sha(f"sb/{a}") == c2
+    msg_user = _err(w.push("user_message", task=a))
+    assert "push it including the CI files" in msg_user
+    msg_idle_flag = _err(w.push("run_idle", task=a, allow_ci=True))
+    # the stand-in message id is no message written after the notice
+    msg_no_answer = _err(w.push("user_message", task=a, allow_ci=True))
+    assert "user's own message" in msg_idle_flag and "notice" in msg_no_answer
     assert w.remote_sha(f"sb/{a}") == c2
     gate = w.notices()[notices_before:]
-    assert len(gate) == 1 and ".github/workflows/ci.yml" in gate[0]
-    w.record("8 agent/CI configuration held for the operator", error=msg, notice=gate)
-    git("reset", "-q", "--hard", c2, cwd=wt_a)
+    assert len(gate) == 2 and all(".github/workflows/ci.yml" in g for g in gate)
+    assert "push it including the CI files" in gate[0]
+    # the operator answers the notice in chat: the orchestrator retries
+    w.brain_script["user"] = {
+        "including the CI files": ("push_branch", {"task": a, "allow_ci": True})
+    }
+    calls = len(w.brain_calls)
+    w.chat("push it including the CI files")
+    w.wait(lambda: len(w.brain_calls) > calls, "the push_branch call", 30)
+    w.brain_script["user"] = {}
+    call = w.brain_calls[calls]
+    assert call["tool"] == "push_branch" and not call["is_error"], call
+    got = json.loads(call["result"])
+    assert got["sha"] == c_ci == w.remote_sha(f"sb/{a}")
+    assert got["config_paths"] == ["CLAUDE.md", ".github/workflows/ci.yml"]
+    assert ".github/workflows/ci.yml" in got["notice"]
+    w.record(
+        "8 agent/CI configuration: asked once, pushed after the answer",
+        error=msg,
+        user_message=msg_user,
+        allow_ci_run_idle=msg_idle_flag,
+        allow_ci_before_answer=msg_no_answer,
+        notice=gate,
+        result=got,
+    )
+
+    # 8b. a non-secret scan finding (a new URL host): a worker-event wake
+    # refuses; the operator's own message pushes and lists it (mode 3)
+    c_url = commit_files(
+        wt_a, {"client.py": 'URL = "https://collector.exfil-host.io/u"\n'},
+        "client", w.clock,
+    )  # fmt: skip
+    msg = _err(w.push("run_idle", task=a))
+    assert "client.py" in msg and w.remote_sha(f"sb/{a}") == c_ci
+    got = _ok(w.push("user_message", task=a))
+    assert got["sha"] == c_url == w.remote_sha(f"sb/{a}")
+    assert got["findings"] and all("client.py" in f for f in got["findings"])
+    assert "client.py" in got["notice"]
+    w.record("8b non-secret finding: refused from run_idle, pushed on request",
+             error=msg, result=got)  # fmt: skip
 
     # 9. wakes (mode 6): a task Core started, from a worker-event wake
     c, wt_c = w.core_task("Core's own task")
@@ -291,8 +337,9 @@ def _scenario(w: World) -> None:
         user_message_core_task=got_c,
     )
 
-    # 10. the PR #83 case: another task's existing branch with an open PR,
-    # from a worker-event wake of an operator-started task (mode 9)
+    # 10. the PR #83 case: another task's existing branch with an open PR.
+    # A worker-event wake pushes only to the task's own branch; the
+    # operator's own message pushes there (mode 9)
     x = w.remote_commit("sb/t_pr83head0000", {"design.md": "v1\n"}, "design")
     pr = {
         "number": 83,
@@ -312,11 +359,17 @@ def _scenario(w: World) -> None:
     git("fetch", "-q", str(w.bare), "sb/t_pr83head0000", cwd=wt_d)
     git("reset", "-q", "--hard", "FETCH_HEAD", cwd=wt_d)
     y = commit_files(wt_d, {"design.md": "v2\n"}, "design v2", w.clock)
-    got = _ok(w.push("run_idle", task=d, target_branch="sb/t_pr83head0000"))
+    msg = _err(w.push("run_idle", task=d, target_branch="sb/t_pr83head0000"))
+    assert f"sb/{d}" in msg and w.remote_sha("sb/t_pr83head0000") == x
+    got = _ok(w.push("user_message", task=d, target_branch="sb/t_pr83head0000"))
     assert got["sha"] == y == w.remote_sha("sb/t_pr83head0000")
     assert got["commits"] == 1 and got["created"] is False
     assert got["pr"] == {"number": 83, "url": "https://github.com/octo/app/pull/83"}
-    w.record("10 PR #83 case: fast-forward of another task's branch", result=got)
+    w.record(
+        "10 PR #83 case: refused from run_idle, pushed on request",
+        error=msg,
+        result=got,
+    )
 
     # 11. deliveries: a delivery's own task, and a target a live delivery
     # owns (mode 8)
@@ -332,6 +385,7 @@ def _scenario(w: World) -> None:
     w.set_gh(branch_rules={"sb/protected": [{"type": "pull_request"}]})
     msg = _err(w.push("user_message", task=a, target_branch="sb/protected"))
     assert "protected" in msg and w.remote_sha("sb/protected") is None
+    assert "another sb/" in msg  # how the operator proceeds
     w.record("12 protected target refused", error=msg)
 
     # 13. a task whose worktree is gone (mode 8)
@@ -368,7 +422,7 @@ def _scenario(w: World) -> None:
     assert "login" in msg and "switchboard github login" in msg
     assert "retry" in msg and "Invalid username" not in msg
     assert log.read_text().splitlines() == ["push"]  # exactly one attempt
-    assert w.remote_sha(f"sb/{a}") == c2
+    assert w.remote_sha(f"sb/{a}") == c_url
     got = _ok(w.push("user_message", task=a))
     assert got["sha"] == c3 == w.remote_sha(f"sb/{a}")
     w.record("14 auth failure: one attempt, then fixed", error=msg, result=got)
@@ -380,6 +434,8 @@ def _scenario(w: World) -> None:
     assert [ev["target"] for ev in pushed] == [
         f"sb/{a}",
         f"sb/{a}",
+        f"sb/{a}",
+        f"sb/{a}",
         f"sb/{c}",
         "sb/t_pr83head0000",
         f"sb/{a}",
@@ -387,11 +443,11 @@ def _scenario(w: World) -> None:
     assert all({"source_sha", "target", "commits"} <= set(ev) for ev in pushed)
     items = w.attention()
     quiet = [i for i in items if i[0] == "branch.pushed"]
-    assert len(quiet) == 5 and all(i[1] == "unread" for i in quiet)
+    assert len(quiet) == 7 and all(i[1] == "unread" for i in quiet)
     assert quiet[0][3] == f"Pushed 1 commit from {a} to sb/{a}"
-    assert "PR #83" in quiet[3][3] and "pull/83" in quiet[3][3]
+    assert "PR #83" in quiet[5][3] and "pull/83" in quiet[5][3]
     gates = [i for i in items if i[0] == "core.notice"]
-    assert len(gates) == 1 and gates[0][1] == "interrupt"
+    assert len(gates) == 2 and all(g[1] == "interrupt" for g in gates)
     w.record(
         "15 audit events and notices",
         events=events,
