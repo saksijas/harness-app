@@ -351,8 +351,17 @@ def build_prompt(task: Task, capability: str = "build") -> str:
             "Work in the current directory. You cannot change product source. "
             "Write your output as files under .switchboard/ in the current "
             "directory (create it if needed). Ask with AskUserQuestion when a "
-            "product decision is needed. When finished, summarize your result "
-            "and name the file."
+            "product decision is needed. "
+            # mockups Task 7: reaches the Planner in databases seeded before
+            "When a question is about UI, draw the options: write each one as "
+            "a self-contained SVG, PNG or HTML file (inline CSS, no scripts, no "
+            "external URLs, at most 2 MB) in .switchboard/mockups/ (a plain "
+            "file name, no sub-folders), and name its path, e.g. "
+            ".switchboard/mockups/option-a.svg, in that option's description "
+            "or preview, or in the question. Switchboard shows it to the "
+            "operator. "
+            # end mockups Task 7
+            "When finished, summarize your result and name the file."
         )
     else:
         parts.append(

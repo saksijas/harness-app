@@ -34,7 +34,11 @@
       "01e8fd5e3e02",
       "45908e647ea3",
       "9975b698752a"
-    ]
+    ],
+    "told": {
+      "planner_persona": true,
+      "read_only_rule": true
+    }
   },
   {
     "cross_site": 403,
@@ -387,6 +391,7 @@
         ]
       ]
     ],
+    "plan_prompt_rule": true,
     "step": "11 a plan with two mockups: gate, versions, Telegram, edit, approve",
     "tail": [
       "\ud83d\uddbc 2 mockups above"

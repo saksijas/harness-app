@@ -286,8 +286,20 @@ def _scenario(w: World, renderer: FakeRenderer) -> None:
     assert root.stat().st_mode & 0o777 == 0o700
     asked_body = w.call(w.core.get_question, q1).body
     assert asked_body == body  # the agent's body is never changed
+    # The planner was told the convention: Core's read-only rule (every
+    # database) and the Planner persona (seeded databases).
+    spec, prompt = next(
+        (sp, p) for sp, p in w.fake("claude").started if sp.run_id == run["id"]
+    )
+    told = {
+        "read_only_rule": "draw the options" in prompt
+        and ".switchboard/mockups/option-a.svg" in prompt,
+        "planner_persona": "draw each option as a mockup file" in spec.instructions,
+    }
+    assert told == {"read_only_rule": True, "planner_persona": True}
     w.record(
         "1 a decision names three mockups",
+        told=told,
         run_role=run["role"],
         question=q1,
         mockups=m1,
@@ -673,6 +685,16 @@ def _routine_and_plan(w: World) -> None:
         "2. The current page is .switchboard/mockups/settings-b.png; again"
         " .switchboard/mockups/settings-a.svg.\n"
     )
+    _, plan_prompt = next(
+        (sp, p) for sp, p in w.fake("claude").started if sp.run_id == prun["id"]
+    )
+    plan_told = (
+        "draw the options" in plan_prompt
+        and "`.switchboard/mockups/` (a plain file name" in plan_prompt
+        and "anywhere but `.switchboard/out/" in plan_prompt
+        and "and `.switchboard/mockups/`." in plan_prompt
+    )
+    assert plan_told
     a.plan(prun, criteria=["The settings page has two columns"], md=md)
     a.finish(prun)
     gate = w.wait(w.question, "the plan gate")
@@ -709,6 +731,7 @@ def _routine_and_plan(w: World) -> None:
         photos=[[p["method"], p["items"]] for p in shots],
         tail=tail_lines(msg["text"]),
         build=build["state"],
+        plan_prompt_rule=plan_told,
     )
     w.__dict__["plan_ws"] = ws
 

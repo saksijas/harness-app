@@ -221,6 +221,7 @@ def test_isolated_host_passes(host) -> None:
         "hooks config", "hook sandbox", "config ownership", "account hooks",
         # end M4R Task 14
         "telegram", "dashboard", "sandbox", "sandbox exclusions", "sdk process",
+        "mockup renderer",  # mockups Task 5: a WARN, never a FAIL, without one
         "worker user", "worker cli", "probe python", "repo permissions",
         "database", "state dir", "api socket",
         # M3b: always reported (no plugin_dir: PASS "not set")
@@ -715,6 +716,43 @@ def test_dashboard_dir_that_does_not_exist_fails(host, tmp_path) -> None:
 def test_built_dashboard_passes_and_names_its_path(host) -> None:
     check = by_name(run_checks(host, TOKEN, FakeRunner()))["dashboard"]
     assert check.ok and str(host.settings.dashboard_dir) in check.detail
+
+
+# mockups Task 5: the SVG/HTML rasteriser for Telegram. Failure modes: a
+# missing browser FAILs the doctor (it must only WARN), or passes silently
+# (the operator never learns Telegram gets links); a configured path that is
+# not a browser is reported as found.
+
+
+def test_mockup_renderer_found_passes(host, monkeypatch, tmp_path) -> None:
+    browser = tmp_path / "chromium"
+    browser.write_text("#!/bin/sh\n")
+    browser.chmod(0o755)
+    host.settings.mockups.browser = browser
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["mockup renderer"]
+    assert check.ok and not check.warn and str(browser) in check.detail
+
+
+def test_no_mockup_renderer_warns(host, monkeypatch, tmp_path) -> None:
+    from switchboard.core import mockup_render
+
+    monkeypatch.setattr(mockup_render, "MAC_APPS", ())
+    monkeypatch.setattr(mockup_render.shutil, "which", lambda name: None)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["mockup renderer"]
+    assert check.ok and check.warn
+    assert "Telegram gets links" in check.detail
+    host.settings.mockups.browser = tmp_path / "not-there"
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["mockup renderer"]
+    assert check.ok and check.warn and "not-there" in check.detail
+
+
+def test_mockup_renderer_not_needed_without_telegram_photos(host) -> None:
+    host.settings.mockups.telegram = False
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["mockup renderer"]
+    assert check.ok and not check.warn and "off" in check.detail
+
+
+# end mockups Task 5
 
 
 def test_server_mode_needs_no_sign_in_or_push(host) -> None:
