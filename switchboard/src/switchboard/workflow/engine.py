@@ -2999,7 +2999,9 @@ class DeliveryEngine:
         for task_id, status in self._unreplayed_close_failures():
             self._spawn(self._replay_close(task_id, status))
         # Orchestrator control: hand-offs and deferred re-plans left waiting
-        self._spawn(control.recover(self))
+        # (only when one is: a delivery-only daemon spawns its kicks alone)
+        if control.has_handoffs(self.core):
+            self._spawn(control.recover(self))
         # end Orchestrator control
         # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
         # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
