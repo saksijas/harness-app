@@ -107,6 +107,8 @@
   },
   {
     "allow_ci_before_answer": "not pushed: allow_ci counts only in the user's own message written after Core's notice about these files (CLAUDE.md, .github/workflows/ci.yml) for this exact push; it was not. Wait for the user to answer that notice",
+    "allow_ci_older_message": "not pushed: allow_ci counts only in the user's own message written after Core's notice about these files (CLAUDE.md, .github/workflows/ci.yml) for this exact push; it was not. Wait for the user to answer that notice",
+    "allow_ci_reused_for_new_commit": "not pushed: allow_ci counts only in the user's own message written after Core's notice about these files (.github/workflows/ci.yml) for this exact push; it was not. Wait for the user to answer that notice",
     "allow_ci_run_idle": "allow_ci counts only in a wake caused by the user's own message (this wake: run_idle); nothing was pushed",
     "error": "not pushed: the commits change agent or CI configuration (CLAUDE.md, .github/workflows/ci.yml). That always needs the user's say-so, even on their own request: they got a notice. If they reply \"push it including the CI files\", call push_branch again with allow_ci=true; otherwise they push it themselves",
     "notice": [
@@ -563,7 +565,15 @@
       ],
       [
         "push_branch",
+        true
+      ],
+      [
+        "push_branch",
         false
+      ],
+      [
+        "push_branch",
+        true
       ],
       [
         "push_branch",

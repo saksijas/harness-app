@@ -85,6 +85,17 @@ class World(P2World):
 
         self.call(go)
 
+    def push_as(self, message_id: str, **args: object) -> dict:
+        """push_branch in the wake of the operator's message `message_id`."""
+        assert self.brain is not None
+        brain = self.brain
+
+        async def go() -> dict:
+            with brain.tools.in_wake("user_message", message_id):
+                return await brain.call("push_branch", args)
+
+        return self.call(go)
+
     def manual_task(self, title: str) -> tuple[str, Path]:
         """A task the operator started from the dashboard; (id, worktree)."""
         self.stop_runs()
@@ -263,6 +274,7 @@ def _scenario(w: World) -> None:
         "ci",
         w.clock,
     )
+    early = w.chat("about those CI files")  # a message older than the notice
     notices_before = len(w.notices())
     msg = _err(w.push("run_idle", task=a))
     assert ".github/workflows/ci.yml" in msg and "user" in msg
@@ -272,6 +284,9 @@ def _scenario(w: World) -> None:
     msg_idle_flag = _err(w.push("run_idle", task=a, allow_ci=True))
     # the stand-in message id is no message written after the notice
     msg_no_answer = _err(w.push("user_message", task=a, allow_ci=True))
+    # a real message of the operator's, but written before the notice
+    msg_stale = _err(w.push_as(early, task=a, allow_ci=True))
+    assert "notice" in msg_stale
     assert "user's own message" in msg_idle_flag and "notice" in msg_no_answer
     assert w.remote_sha(f"sb/{a}") == c2
     gate = w.notices()[notices_before:]
@@ -282,7 +297,7 @@ def _scenario(w: World) -> None:
         "including the CI files": ("push_branch", {"task": a, "allow_ci": True})
     }
     calls = len(w.brain_calls)
-    w.chat("push it including the CI files")
+    answer = w.chat("push it including the CI files")
     w.wait(lambda: len(w.brain_calls) > calls, "the push_branch call", 30)
     w.brain_script["user"] = {}
     call = w.brain_calls[calls]
@@ -291,12 +306,19 @@ def _scenario(w: World) -> None:
     assert got["sha"] == c_ci == w.remote_sha(f"sb/{a}")
     assert got["config_paths"] == ["CLAUDE.md", ".github/workflows/ci.yml"]
     assert ".github/workflows/ci.yml" in got["notice"]
+    # that answer covers that push only: a new CI commit is asked about again
+    commit_files(wt_a, {".github/workflows/ci.yml": "on: [push]\n"}, "ci2", w.clock)
+    msg_reused = _err(w.push_as(answer, task=a, allow_ci=True))
+    assert "notice" in msg_reused and w.remote_sha(f"sb/{a}") == c_ci
+    git("reset", "-q", "--hard", c_ci, cwd=wt_a)
     w.record(
         "8 agent/CI configuration: asked once, pushed after the answer",
         error=msg,
         user_message=msg_user,
         allow_ci_run_idle=msg_idle_flag,
         allow_ci_before_answer=msg_no_answer,
+        allow_ci_older_message=msg_stale,
+        allow_ci_reused_for_new_commit=msg_reused,
         notice=gate,
         result=got,
     )
