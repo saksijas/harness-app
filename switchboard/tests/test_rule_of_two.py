@@ -344,6 +344,8 @@ def test_orchestrator_inputs_cover_every_informational_wake() -> None:
     inputs = set(ROLE_INPUTS["orchestrator"])
     assert set(orchestrator_agent.INFO_KINDS) | {"events"} <= inputs
     assert set(r2.ROLES) == set(ROLE_INPUTS)
+    # Orchestrator control: read_task_notes returns worker-written notes
+    assert "task_notes_untrusted" in inputs
 
 
 def test_legs_violate_only_with_all_three() -> None:

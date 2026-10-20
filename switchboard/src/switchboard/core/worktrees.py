@@ -882,8 +882,14 @@ def ensure_worktree_at(
     # P2 Task 6
     if branch is not None:
         sb, _, owner = branch.partition("/")
-        if sb != "sb" or not _TASK_ID.fullmatch(owner) or ".." in owner:
+        # Orchestrator control: a delivery targeting an existing branch
+        # (workflow/targets.py) passes that branch: any safe name but the
+        # repo's default branch.
+        if (sb != "sb" or not _TASK_ID.fullmatch(owner) or ".." in owner) and (
+            not _target_branch_ok(branch) or branch == repo.default_branch
+        ):
             raise ValueError(f"unsafe branch for a fix delivery: {branch!r}")
+        # end Orchestrator control
     else:
         branch = f"sb/{task_id}"
     # end P2 Task 6
@@ -912,6 +918,24 @@ def ensure_worktree_at(
     )
     exclude_artifacts(repo)
     return path, branch
+
+
+# Orchestrator control
+_TARGET_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+
+
+def _target_branch_ok(name: str) -> bool:
+    """gitops._branch's rules (a name git and Switchboard both take as is)."""
+    return bool(
+        _TARGET_BRANCH.fullmatch(name)
+        and ".." not in name
+        and "//" not in name
+        and not name.startswith(("-", "/", "."))
+        and not name.endswith(("/", ".", ".lock"))
+    )
+
+
+# end Orchestrator control
 
 
 # P2 Task 6

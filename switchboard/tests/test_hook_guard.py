@@ -743,6 +743,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Orchestrator repo tools: a fast-forward and a GitHub read; neither
         # writes configuration
         "sync_repo", "github_read",
+        # Orchestrator control: they hold, move or read deliveries and notes;
+        # none writes configuration
+        "pause_delivery", "resume_delivery", "amend_delivery",
+        "read_task_notes", "progress",
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

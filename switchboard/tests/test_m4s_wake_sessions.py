@@ -537,6 +537,7 @@ def test_session_tool_lists() -> None:
         "close_task",
         "reply_to_user",
         "create_delivery",
+        "progress",  # Orchestrator control: read-only numbers
     )
     for kind in ("question", "task_start_failed", "events"):
         assert policy.session_tools(kind) == other

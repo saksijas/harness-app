@@ -1,0 +1,101 @@
+[
+  {
+    "progress": {
+      "cycle_cap": 5,
+      "cycles_used": 0,
+      "eta_seconds": 900,
+      "kind": "delivery",
+      "paused": false,
+      "remaining_kinds": [
+        "freeze",
+        "validate",
+        "review",
+        "publish"
+      ],
+      "status": "active",
+      "steps": [
+        {
+          "kind": "plan",
+          "purpose": "initial",
+          "seconds": 360,
+          "seq": 1,
+          "state": "succeeded"
+        },
+        {
+          "kind": "plan_gate",
+          "purpose": "initial",
+          "seconds": 0,
+          "seq": 2,
+          "state": "succeeded"
+        },
+        {
+          "elapsed_seconds": 240,
+          "kind": "build",
+          "purpose": "initial",
+          "run": {
+            "elapsed_seconds": 240,
+            "last_activity_age_seconds": 240,
+            "run_id": "r1",
+            "status": "running",
+            "turns": 0
+          },
+          "seconds": null,
+          "seq": 3,
+          "state": "running"
+        }
+      ],
+      "task_id": "t1",
+      "title": "Queue 409 three",
+      "typical_seconds": {
+        "build": 900,
+        "freeze": 0,
+        "plan": 360,
+        "publish": 0,
+        "review": 240,
+        "validate": 0
+      },
+      "workflow_id": "wf1"
+    },
+    "step": "1 progress of a delivery mid-build"
+  },
+  {
+    "listing": {
+      "deliveries": [
+        {
+          "elapsed_seconds": 240,
+          "eta_seconds": 900,
+          "paused": false,
+          "status": "active",
+          "step": "build",
+          "step_state": "running",
+          "task_id": "t1",
+          "title": "Queue 409 three",
+          "workflow_id": "wf1"
+        }
+      ],
+      "deliveries_total": 1,
+      "runs": [],
+      "runs_total": 0
+    },
+    "step": "2 non-user wakes: the same numbers"
+  },
+  {
+    "progress": {
+      "kind": "manual",
+      "runs": [
+        {
+          "elapsed_seconds": 120,
+          "last_activity_age_seconds": 120,
+          "run_id": "r2",
+          "status": "running",
+          "turns": 0
+        }
+      ],
+      "runs_total": 1,
+      "status": "active",
+      "task_id": "t2",
+      "title": "Manual probe"
+    },
+    "step": "3 a manual task's run"
+  }
+]

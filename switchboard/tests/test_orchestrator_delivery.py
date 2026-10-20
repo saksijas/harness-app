@@ -590,29 +590,41 @@ async def test_close_task_refuses_under_the_operators_workflow_question(world, t
     assert world.core.get_question(qid).status == "pending"
 
 
-async def test_step_runs_are_not_steered_by_the_orchestrator(world, tools):
+async def test_step_runs_are_steered_only_from_a_user_wake(world, tools):
     t, _ = tools
     run = await world.start_step_run()
     assert run.step_id is not None
-    # M4S Task 2, a deliberate change: outside a user-message wake the three
-    # are refused before the step check; inside one the step check still
-    # refuses (the assertions below are unchanged).
+    # Orchestrator control, a deliberate change (was M4 Wave 3 review B
+    # (I2): every step run refused, "the delivery engine drives step runs"):
+    # the open plan step's running run takes a steer in a user-message wake,
+    # recorded on its delivery; any other wake still refuses before a read.
     m = world.core.record_message("user_to_orch", "api", "steer the step run")
     with t.in_wake("user_message", m.id):
-        results = (
-            await t.send_to_run({"run_id": run.id, "text": "do it differently"}),
-            await t.send_to_run(
-                {"run_id": run.id, "text": "stop", "mode": "interrupt"}
-            ),
-            await t.interrupt_run({"run_id": run.id}),
+        sent = payload(
+            await t.send_to_run({"run_id": run.id, "text": "do it differently"})
         )
-    # end M4S Task 2
-    for result in results:
-        text = error_text(result)
-        assert "delivery engine drives step runs" in text
-        assert "answer_question" in text and "escalate_question" in text
+    assert sent["step_id"] == run.step_id
     rt = world.agent.runtime(run)
-    assert [x for x in rt.sent if x[0] == run.id] == []
+    assert [x for x in rt.sent if x[0] == run.id] == [
+        (run.id, "do it differently", "queue")
+    ]
+    wf_id = records.get_step(world.core, run.step_id).workflow_id
+    steered = [
+        e
+        for e in world.core.events_for("workflow", wf_id)
+        if e["kind"] == "workflow.steered"
+    ]
+    assert [(e["run_id"], e["text"], e["message_id"]) for e in steered] == [
+        (run.id, "do it differently", m.id)
+    ]
+    with t.in_wake("run_idle"):
+        for result in (
+            await t.send_to_run({"run_id": run.id, "text": "again"}),
+            await t.interrupt_run({"run_id": run.id}),
+        ):
+            assert "user message" in error_text(result)
+    assert len([x for x in rt.sent if x[0] == run.id]) == 1
+    # end Orchestrator control
 
 
 async def test_a_restart_replaying_the_message_creates_no_second_delivery(world):
@@ -763,6 +775,13 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "sync_repo": {"repo": "app"},
         "github_read": {"ref": "app#1"},
         # end Orchestrator repo tools
+        # Orchestrator control, a deliberate change: refused too.
+        "pause_delivery": {"task_id": task_id},
+        "resume_delivery": {"task_id": task_id},
+        "amend_delivery": {"task_id": task_id, "note": "x", "then": "replan"},
+        "read_task_notes": {"task_id": task_id},
+        "progress": {},
+        # end Orchestrator control
     }
 
 

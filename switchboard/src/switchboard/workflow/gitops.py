@@ -1057,6 +1057,22 @@ def is_ancestor(repo: RepoConfig, a: str, b: str) -> bool:
     raise WorktreeError(err.strip() or "git merge-base --is-ancestor failed")
 
 
+# Orchestrator control
+def merge_base(repo: RepoConfig, a: str, b: str) -> str:
+    """The best common ancestor of two commits (a delivery targeting an
+    existing branch takes it as its trusted base). WorktreeError when there
+    is none."""
+    refuse_shallow(repo)
+    code, out, err = _git_raw(repo, ["merge-base", _sha(a), _sha(b)])
+    sha = out.strip()
+    if code != 0 or not HEX40.fullmatch(sha):
+        raise WorktreeError(err.strip()[:300] or "the commits have no merge-base")
+    return sha
+
+
+# end Orchestrator control
+
+
 # --- publishing --------------------------------------------------------------
 
 
