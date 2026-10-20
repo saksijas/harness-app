@@ -8,6 +8,13 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **CLI-style Chat, delivery 1: shared size tokens and a Chat test world** (nothing on screen
+  changes). Six tokens in the dashboard's token block (`--gutter` 16px, 24px from 1024px;
+  `--line-gap`, `--turn-gap`, `--glyph-col`, `--footer-h`, `--drawer-w`), pinned by
+  `src/tokens.test.ts`. The Look server's `POST /_test/cli_chat_world` seeds turns with tables,
+  hostile text and a long word, a crew per browser project, three open decisions and Deliver
+  history with fixed step times. E2E: `tests/e2e/test_look_cli_chat.py`,
+  `web-ui/e2e/look-cli-chat.spec.ts`. Design: `docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md`.
 - **Attachments in the dashboard chat.** Attach any file with the paperclip, paste an image
   (Cmd/Ctrl+V) or drop files on the composer: up to 10 a message, 20 MB each, refused in the
   browser and by the server. Core stores each file under `worktree_root/_attachments/`
