@@ -38,6 +38,7 @@ from typing import Any
 import httpx
 from fastapi.testclient import TestClient
 
+from switchboard import attention
 from switchboard.app import build
 from switchboard.channels.telegram_api import TelegramApi
 from switchboard.config import Config
@@ -275,6 +276,10 @@ def outgoing(core) -> list[list[Any]]:
 def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
     for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"):
         monkeypatch.setenv(k, _ENV[k])
+    # gate: Pair Task 3 holds a task's pushes for 30 s after its last one (a
+    # burst; its own tests: test_attention_telegram). This flow is about
+    # sends in flight across a restart, on the real clock, so no burst.
+    monkeypatch.setattr(attention, "BURST_SECONDS", 0)
     make_repo(tmp_path / "repo")
     config.settings.telegram_chat_id = CHAT
     config.settings.web_base_url = "https://box.example.ts.net"
@@ -451,11 +456,19 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         # 5. the run finishes its turn; the orchestrator tells me
         client.portal.call(manager.turn_finished, run.id, "Added a Usage section")
 
+        # gate: a reply the run's news woke is a relay, Unread on the web since
+        # Pair Task 3 (quiet relays): recorded with its item, never pushed
         def replied() -> bool:
             rows = [m for m in core.recent_messages() if m.direction == "orch_to_user"]
-            return len(rows) == 1 and rows[0].external_id is not None
+            return len(rows) == 1 and core.conn.execute(
+                "SELECT 1 FROM attention_items WHERE message_id = ?"
+                " AND event_kind = 'chat.relay' AND decision = 'unread'",
+                (rows[0].id,),
+            ).fetchone() is not None
 
         wait_until(client, replied, "the orchestrator's reply")
+        [relay] = [m for m in core.recent_messages() if m.direction == "orch_to_user"]
+        assert relay.external_id is None, "a relay was pushed to Telegram"
         tr.add(
             "5 the run goes idle; the orchestrator tells me",
             run_status=core.get_run(run.id).status,
@@ -465,6 +478,7 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             session=core.get_kv("orchestrator.session_id"),
             telegram=server.take(),
             messages=outgoing(core),
+            relay=relay.text,  # gate: Unread on the web, not on the phone
         )
 
         # 6. I ask for more; the orchestrator steers the run and the daemon
@@ -521,8 +535,11 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             return row is not None and row.external_id is not None
 
         def answered_once() -> bool:
+            # gate: the reply to my message is pushed; step 5's relay stays
+            # Unread (Pair Task 3), so only the reply has a Telegram id
             rows = [m for m in core2.recent_messages() if m.direction == "orch_to_user"]
-            return len(rows) == 2 and all(m.external_id for m in rows)
+            pushed = [m for m in rows if m.external_id]
+            return len(rows) == 2 and len(pushed) == 1
 
         wait_until(client, resent_once, "the resent question")
         wait_until(client, answered_once, "the replayed wake's reply")
@@ -624,14 +641,15 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         }
     ]
     assert steps["4"]["question_events"] == steps["3"]["question_events"]
-    # 5: the idle run wakes the orchestrator; its reply reaches the phone
+    # 5: the idle run wakes the orchestrator; its reply is a relay, Unread on
+    # the web (gate: Pair Task 3), so nothing reaches the phone
     assert [w.split("]")[0] for w in steps["5"]["brain_wakes"]] == [
         "[user_message",
         "[question",
         "[run_idle",
     ]
-    [reply] = steps["5"]["telegram"]
-    assert reply["text"].startswith("Fix the README: done")
+    assert steps["5"]["telegram"] == []
+    assert steps["5"]["relay"].startswith("Fix the README: done")
     assert steps["5"]["session"] == "orch-session-1"
     # 6: the daemon stopped mid-wake with the question send in flight
     assert steps["6"]["worker_sent"] == [["Also add a CHANGELOG.md.", "queue"]]
