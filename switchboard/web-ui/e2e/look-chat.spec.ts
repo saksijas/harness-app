@@ -13,7 +13,7 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 //    the same for a run's permission request (Allow on the row, Deny inside);
 //    Allow offered on a command the row cuts off (it must be Review);
 // 4. the long title makes a phone scroll sideways;
-// 5. a tap target under 44px;
+// 5. a tap target under 44px on touch (CLI Chat Task 5: desktop rows are 32px);
 // 6. the dock shows a full card (not one row), or its arrows leave it stale;
 // 7. fewer rows on screen than before (1 on desktop, 0 on a phone: the
 //    numbers this task started from).
@@ -128,13 +128,16 @@ test("Chat: compact question rows, one Review link, expand and collapse, a dense
     );
     expect(over, "sideways scroll").toBe(false);
 
-    // 5. tap targets
-    const small = await page.evaluate(() =>
-      [...document.querySelectorAll(".compact-action, .compact-toggle, .dock-steps button")]
-        .map((e) => e.getBoundingClientRect())
-        .filter((r) => r.height < 44 || r.width < 44).length,
-    );
-    expect(small, "tap targets under 44px").toBe(0);
+    // 5. tap targets (touch only: desktop controls are 32px, P2e Task 1 / CLI Chat Task 5)
+    if (who === "phone") {
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll(".compact-action, .compact-toggle, .dock-steps button")]
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.height < 44 || r.width < 44).length,
+      );
+      expect(small, "tap targets under 44px").toBe(0);
+    }
+    // end CLI Chat Task 5
 
     // 6. the dock is one row with a counter and arrows, not a full card
     const dock = page.getByRole("region", { name: "Needs your answer" });

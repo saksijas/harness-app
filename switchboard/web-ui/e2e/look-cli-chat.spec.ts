@@ -339,7 +339,8 @@ test("Crew drawer: a needs-you pick closes it and shows that question in Chat", 
 // 11. an avatar, a name label or a right-hand bubble survives;
 // 12. a marker is missing or wrong, or a grouped row repeats the time or the
 //     marker;
-// 13. the gutter or marker is not monospace, or prose is not --fs-chat;
+// 13. the gutter or marker is not monospace, or prose is not --fs-chat, or
+//     the time ("10:31 PM" in en-US) runs into the marker;
 // 14. a reply's paragraph runs past the measure at 2560px;
 // 15. the sr-only sender prefix is missing on a grouped row;
 // 16. "via Telegram" missing on a Telegram group's first row, or shown on a
@@ -407,6 +408,16 @@ test("Chat rows read like a CLI: time gutter, markers, no avatars", async ({ pag
     // 13. monospace gutter and marker; prose at --fs-chat
     expect(await lead.locator(".msg-gutter").evaluate((e) => getComputedStyle(e).fontFamily), `${at}: gutter font`).toBe(mono);
     expect(await lead.locator(".msg-mark").evaluate((e) => getComputedStyle(e).fontFamily), `${at}: marker font`).toBe(mono);
+    for (const li of [phone, lead]) {
+      const fit = await li.evaluate((e) => {
+        const time = e.querySelector("time.msg-gutter")!;
+        const mark = e.querySelector(".msg-mark")!.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(time);
+        return { right: Math.max(...[...text.getClientRects()].map((r) => r.right)), mark: mark.left };
+      });
+      expect(fit.right, `${at}: the time stays clear of the marker`).toBeLessThanOrEqual(fit.mark + 0.5);
+    }
     const size = await lead.locator(".msg-text").evaluate((e) => getComputedStyle(e).fontSize);
     expect(size, `${at}: prose size`).toBe(who === "desktop" ? "15px" : "16px");
 
@@ -446,5 +457,106 @@ test("Chat rows read like a CLI: time gutter, markers, no avatars", async ({ pag
     await phone.scrollIntoViewIfNeeded();
     await checkPage(page, `cli chat rows ${at}`);
     await shoot(page, "cli-chat-rows", scheme, who);
+  }
+});
+
+// CLI Chat Task 5: status lines and decisions in the thread (spec §3.3). The
+// rows world's notice is the thread's last line; the CLI world's open
+// decisions sit in the thread (the oldest one docked below).
+//
+// Ways the status lines and decisions can fail, written first:
+// 18. a notice is still a pill, not monospace, not dim, or not indented to
+//     the body column;
+// 19. a decision row in the thread keeps a box (top/right border, background
+//     or radius);
+// 20. an open decision has no attention tick, or a closed one has one;
+// 21. the dock loses its single framed row;
+// 22. desktop decision buttons are not 32px, or phone ones are under 44px;
+// 23. a decision row is not indented to the body column.
+test("Status lines are dim monospace; decisions are slim rows", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const world = await seed<CliWorld>(request, "/_test/cli_chat_world");
+  const sizes = who === "desktop" ? [{ width: 2560, height: 1200 }, { width: 1280, height: 800 }] : [null];
+  const lead = page.locator(`li[data-key="m:${world.rows.lead}"]`);
+  const bodyLeft = () => lead.locator(".msg-body").evaluate((e) => e.getBoundingClientRect().left);
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const size of sizes) {
+      if (size) await page.setViewportSize(size);
+      const at = `${scheme} ${who}${size ? ` ${size.width}` : ""}`;
+      await page.goto("/app/chat");
+      await expect(lead).toBeAttached();
+      const mono = await probe(page, "font-family:var(--mono)", "fontFamily");
+      const dim = await probe(page, "color:var(--text-3)", "color");
+      const attention = await probe(page, "color:var(--attention)", "color");
+
+      // 18. the notice is one dim monospace line in the body column
+      const notice = page.locator(".messages li.notice-row .notice-line", { hasText: "finished · 13m 23s" });
+      await notice.scrollIntoViewIfNeeded();
+      await expect(notice).toBeVisible();
+      await expect(page.locator(".messages .notice-pill")).toHaveCount(0);
+      const line = await notice.evaluate((e) => {
+        const s = getComputedStyle(e);
+        return { font: s.fontFamily, color: s.color, left: e.getBoundingClientRect().left };
+      });
+      expect(line.font, `${at}: notice font`).toBe(mono);
+      expect(line.color, `${at}: notice colour`).toBe(dim);
+      expect(Math.abs(line.left - (await bodyLeft())), `${at}: notice in the body column`).toBeLessThanOrEqual(1);
+
+      // 19. no box around a decision in the thread
+      const boxes = await page.locator(".messages li.approval-item .action-card").evaluateAll((els) =>
+        els.map((e) => {
+          const s = getComputedStyle(e);
+          return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.backgroundColor, s.borderTopLeftRadius].join(" ");
+        }),
+      );
+      expect(boxes.length, `${at}: decisions in the thread`).toBeGreaterThan(0);
+      for (const b of boxes) expect(b, `${at}: a decision row's box`).toBe("0px 0px 0px rgba(0, 0, 0, 0) 0px");
+      const notes = await page.locator(".messages li.approval-item.notice").evaluateAll((els) =>
+        els.map((e) => getComputedStyle(e).backgroundColor),
+      );
+      for (const bg of notes) expect(bg, `${at}: a card notice's background`).toBe("rgba(0, 0, 0, 0)");
+
+      // 20. the attention tick on open decisions only
+      const waiting = await page.locator('.messages li.approval-item[data-waiting="true"] .action-card.compact').evaluateAll((els) =>
+        els.map((e) => [getComputedStyle(e).borderLeftWidth, getComputedStyle(e).borderLeftColor]),
+      );
+      expect(waiting.length, `${at}: open decisions in the thread`).toBeGreaterThan(0);
+      for (const [width, colour] of waiting) {
+        expect(width, `${at}: tick width`).toBe("2px");
+        expect(colour, `${at}: tick colour`).toBe(attention);
+      }
+      const closed = await page.locator('.messages li.approval-item:not([data-waiting="true"]) .action-card').evaluateAll((els) =>
+        els.map((e) => [getComputedStyle(e).borderLeftWidth, getComputedStyle(e).borderLeftColor]),
+      );
+      for (const [width, colour] of closed) {
+        expect(width === "0px" || colour === "rgba(0, 0, 0, 0)", `${at}: no tick on a closed decision (${width} ${colour})`).toBe(true);
+      }
+
+      // 21. the dock keeps one framed row
+      const dock = page.getByRole("region", { name: "Needs your answer" });
+      await expect(dock.locator(".compact-row")).toHaveCount(1);
+      const frame = await page.locator(".decision-dock").evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));
+      expect(frame, `${at}: the dock's frame`).toBeGreaterThan(0);
+
+      // 22. 32px buttons with a mouse, 44px on touch
+      const heights = await page.locator(".messages .compact-action").evaluateAll((els) =>
+        els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.getBoundingClientRect().height),
+      );
+      expect(heights.length, `${at}: decision buttons in the thread`).toBeGreaterThan(0);
+      for (const h of heights) {
+        if (who === "desktop") expect(Math.round(h), `${at}: desktop button height`).toBe(32);
+        else expect(h, `${at}: phone button height`).toBeGreaterThanOrEqual(44);
+      }
+
+      // 23. decision rows start at the body column
+      const first = page.locator('.messages li.approval-item[data-waiting="true"] .action-card').first();
+      await first.scrollIntoViewIfNeeded();
+      const cardLeft = await first.evaluate((e) => e.getBoundingClientRect().left);
+      expect(Math.abs(cardLeft - (await bodyLeft())), `${at}: decision in the body column`).toBeLessThanOrEqual(1);
+
+      await checkPage(page, `cli chat lines ${at}`);
+      if (!size || size.width === 2560) await shoot(page, "cli-chat-lines", scheme, who);
+    }
   }
 });

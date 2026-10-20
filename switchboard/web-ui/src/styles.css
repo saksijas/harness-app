@@ -2335,32 +2335,8 @@ table.accounts .nowrap,
   justify-content: center;
   margin: 8px 0;
 }
-.notice-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 90%;
-  padding: 6px 12px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-}
-.notice-pill .notice-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.notice-pill time {
-  flex: none;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
-.notice-pill svg {
-  flex: none;
-  color: var(--text-2);
-}
+/* CLI Chat Task 5: the notice pill became NoticeLine (its rules are in the
+   CLI Chat Task 5 block) */
 /* end repolish Task 18 */
 /* repolish Task 19: the one action-card frame (spec §13.3) */
 .action-card {
@@ -3235,19 +3211,8 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
 /* end mockups Task 6 */
 
 /* config changes: a notice with several lines (a settings change's diff)
-   keeps its lines and shows all of them, left-aligned in a box */
-.notice-pill.multiline {
-  display: flex;
-  align-items: flex-start;
-  max-width: 100%;
-  border-radius: var(--r-md);
-  text-align: left;
-}
-.notice-pill.multiline .notice-text {
-  white-space: pre-wrap;
-  font-family: var(--mono);
-}
-/* end config changes */
+   keeps its lines and shows all of them. CLI Chat Task 5: the rule moved to
+   .notice-line.multiline in the CLI Chat Task 5 block. */
 
 /* CLI Chat Task 1: pages run edge to edge (spec §3.1); only prose keeps a
    readable measure. Lists, tables, code, logs and steppers use the width. */
@@ -3314,14 +3279,16 @@ main { overflow-wrap: anywhere; }
 
 /* CLI Chat Task 4: look-B rows (spec §3.3): a time gutter, a marker column and
    the body; every row left-aligned and full width, no avatar, no bubble.
-   --time-col is local to the thread (40px under 1024px), not a token. */
-.chat .messages { --time-col: 52px; }
+   --time-col is local to the thread, not a token: 64px holds an en-US
+   "10:31 PM" at --fs-xs mono; under 1024px it is 40px and "PM" wraps under
+   the time (a 24-hour time fits on one line). */
+.chat .messages { --time-col: 64px; }
 @media (max-width: 1023.98px) { .chat .messages { --time-col: 40px; } }
 .chat .messages li.msg { display: grid; grid-template-columns: var(--time-col) var(--glyph-col) minmax(0, 1fr);
   align-items: baseline; align-self: stretch; max-width: none; gap: 0; margin: var(--line-gap) 0 0; padding: 0;
   border: 0; border-radius: 0; }
 .chat .messages li.msg.first { margin-top: var(--turn-gap); }
-.chat .msg-gutter { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.chat .msg-gutter { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); line-height: 1.3; }
 .chat .msg-mark { font-family: var(--mono); color: var(--text); }
 .chat .messages li.mine .msg-mark { color: var(--accent); }
 .chat .messages li.mine .msg-text { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-2);
@@ -3337,3 +3304,35 @@ main { overflow-wrap: anywhere; }
 .chat .msg-dim { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
 .chat .messages li.day button { font-family: var(--mono); }
 /* end CLI Chat Task 4 */
+
+/* CLI Chat Task 5: dim monospace status lines and slim decision rows in the
+   thread (spec §3.3), indented to the body column (--time-col changes under
+   1024px, so no phone override); the dock keeps its frame. And the prompt's ❯. */
+.chat .messages li.notice-row,
+.chat .messages li.approval-item,
+.chat .messages li.working-row { justify-content: flex-start; padding-left: calc(var(--time-col) + var(--glyph-col)); }
+.chat .messages li.notice-row,
+.chat .messages li.approval-item { margin: var(--line-gap) 0 0; }
+.chat .notice-line { margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono);
+  font-size: var(--fs-xs); color: var(--text-3); }
+.chat .notice-line.multiline .notice-text { white-space: pre-wrap; }
+/* (the font goes on the line, not the li, so the li's 2ch indent matches the rows') */
+.chat .messages li.approval-item.notice { padding-block: 0; padding-right: 0; border-radius: 0; background: none; }
+.chat .messages li.approval-item.notice p { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .working-indicator { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .working-bubble { min-height: 0; padding: 0; border: 0; background: none; }
+.chat .working-head { min-height: 24px; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .messages li.unread-divider { font-family: var(--mono); font-size: var(--fs-xs); }
+.chat .messages li.approval-item .action-card { border: 0; border-left: 2px solid transparent; border-radius: 0;
+  background: transparent; padding: 0 0 0 var(--s2); }
+.chat .messages li.approval-item[data-waiting="true"] .action-card.compact { border-left-color: var(--attention); }
+.chat .messages .action-card.resolved { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+@media (pointer: fine) {
+  .chat .messages :is(.compact-action, .compact-toggle, .compact-row) { min-height: 32px; }
+}
+@media (pointer: coarse) {
+  .chat .working-head { min-height: var(--tap); }
+}
+.composer-prompt { flex: none; align-self: flex-start; padding-block: 10px; font-family: var(--mono);
+  font-size: var(--fs-md); line-height: 1.45; color: var(--accent); }
+/* end CLI Chat Task 5 */

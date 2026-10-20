@@ -5,10 +5,12 @@
  * 2. a line is cut (a capped box or an ellipsis);
  * 3. its text rendered as HTML;
  * 4. a one-line notice changes look.
+ * CLI Chat Task 5: the thread's notice is now NoticeLine (a dim line, not a
+ * pill); the same four apply to it.
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { NoticePill } from "./NoticePill";
+import { NoticeLine } from "./NoticePill"; // CLI Chat Task 5
 
 afterEach(cleanup);
 
@@ -22,8 +24,9 @@ const DIFF = [
   "Backup of the old file: /etc/switchboard/switchboard.yaml.bak-20261005T090000Z-change-cc_1",
 ].join("\n");
 
-test("a multi-line notice keeps every line, as text", () => {
-  render(<NoticePill text={DIFF} at="2026-10-20T10:00:00+00:00" />);
+// CLI Chat Task 5
+test("a multi-line notice line keeps every line, as text", () => {
+  render(<NoticeLine text={DIFF} at="2026-10-20T10:00:00+00:00" />);
   const note = screen.getByRole("note");
   expect(note.className).toContain("multiline");
   expect(note.querySelector("img")).toBeNull();
@@ -31,7 +34,11 @@ test("a multi-line notice keeps every line, as text", () => {
   expect(text).toBe(DIFF); // every line, newlines kept (pre-wrap shows them)
 });
 
-test("a one-line notice stays a pill", () => {
-  render(<NoticePill text="Plan ready" at="2026-10-20T10:00:00+00:00" />);
-  expect(screen.getByRole("note").className).toBe("notice-pill");
+test("a one-line notice line", () => {
+  render(<NoticeLine text="Plan ready" at={new Date(Date.now() - 2 * 60_000).toISOString()} />);
+  const note = screen.getByRole("note");
+  expect(note.className).toBe("notice-line");
+  expect(note.tagName).toBe("P");
+  expect(note).toHaveTextContent(/Plan ready · 2 ?m(in)? ago/);
 });
+// end CLI Chat Task 5
