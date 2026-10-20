@@ -344,7 +344,7 @@ test("Crew drawer: a needs-you pick closes it and shows that question in Chat", 
 // 14. a reply's paragraph runs past the measure at 2560px;
 // 15. the sr-only sender prefix is missing on a grouped row;
 // 16. "via Telegram" missing on a Telegram group's first row, or shown on a
-//     web row;
+//     web row; the day separator not monospace;
 // 17. the ❯ prompt marker is missing, is read by screen readers, or renames
 //     the textbox.
 
@@ -446,6 +446,8 @@ test("Chat rows read like a CLI: time gutter, markers, no avatars", async ({ pag
     await expect(via).toHaveText("via Telegram");
     expect(await via.evaluate((e) => getComputedStyle(e).fontFamily), `${at}: via font`).toBe(mono);
     await expect(lead.locator(".msg-dim")).toHaveCount(0);
+    const day = page.locator(".messages li.day button").first();
+    expect(await day.evaluate((e) => getComputedStyle(e).fontFamily), `${at}: day separator font`).toBe(mono);
 
     // 17. the ❯ prompt marker: hidden from screen readers, monospace; the textbox keeps its name
     const prompt = page.locator("form.composer .composer-prompt");
