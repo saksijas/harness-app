@@ -754,6 +754,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # configuration
         "note", "notebook_read",
         # end 031 Task 2
+        # 031 Task 3, a deliberate change: they raise questions, not
+        # configuration
+        "request_plan_approval", "ask_operator",
+        # end 031 Task 3
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

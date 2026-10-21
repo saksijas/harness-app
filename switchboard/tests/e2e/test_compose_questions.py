@@ -1,0 +1,566 @@
+"""031 Task 3: a composed task's two operator questions, the plan approval
+(`request_plan_approval`) and `ask_operator`, through the engine's workflow
+questions and the attention gate, answered on Telegram or the web and
+written to the notebook.
+
+Failure modes, written down before the code:
+1. an answer is refused for lacking `action`, or one without `action` (or
+   with an action the body does not offer) is accepted;
+2. a compose question is classified as `deliver.plan_approval` (or as
+   anything but `compose.plan_ready` / `compose.ask`), or is not an
+   interrupt, or makes more than one interrupt for its task;
+3. a second open question of the task is raised instead of refused with
+   "one open question per task";
+4. a plan ref of another task's agent is accepted;
+5. a plan ref of a non-build agent, an absolute path, a path with `..`, a
+   path outside `docs_pr.docs_dir` or a path not committed at the agent
+   worktree's HEAD is accepted, or a refusal changes `composed_tasks`;
+6. an approve of a stale plan question sets the approval;
+7. a refused second question wipes the first plan (`plan_ref`,
+   `plan_commit`), because the plan was recorded outside its transaction;
+8. the composed workflow is still `draft` after admission, so no question
+   can be raised at all;
+9. an answer does not reach the notebook (the ask's Core line and closed
+   open point, the plan Comment's open point), Stop does not cancel, or no
+   `compose.answered` event is recorded;
+10. the plan's mockups are not snapshotted, not returned for the question,
+   or not sent to Telegram before it;
+11. the tools are served while compose is off.
+
+`test_compose_questions` runs the scenarios in one world and writes
+`compose_questions.e2e.json`; the other tests run one scenario each, so a
+failure names its scenario.
+"""
+
+import pytest
+
+from switchboard import attention_store
+from switchboard.attention import INTERRUPT_KINDS
+from switchboard.compose import admit
+from switchboard.core import mockups, plan_keep
+from switchboard.core.models import Question
+from tests.e2e.compose_harness import ComposeWorld
+from tests.e2e.m4_harness import git
+from tests.e2e.test_mockups import SVG_A, FakeRenderer
+
+PLAN_PATH = "docs/plans/login.md"
+PLAN = (
+    "# Add login with GitHub OAuth\n\n"
+    "- Three modules change: auth, session and the login page.\n\n"
+    "## Steps\n1. Add the OAuth client.\n2. Store the session.\n"
+)
+SUMMARY = (
+    "Add login with GitHub OAuth"
+    " Three modules change: auth, session and the login page."
+)
+ONE_OPEN = "one open question per task: wait for the answer"
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    world = ComposeWorld(tmp_path, monkeypatch)
+    world.mockup_renderer = FakeRenderer()  # never a real browser
+    world.start()
+    yield world
+    world.stop()
+
+
+@pytest.fixture
+def w_off(tmp_path, monkeypatch):
+    world = ComposeWorld(tmp_path, monkeypatch, enabled=False)
+    world.start()
+    yield world
+    world.stop()
+
+
+# --- readers -------------------------------------------------------------------------
+
+
+def composed(w: ComposeWorld, t: str) -> dict:
+    return w.rows("SELECT * FROM composed_tasks WHERE task_id = ?", t)[0]
+
+
+def workflow_status(w: ComposeWorld, t: str) -> str:
+    return w.rows("SELECT status FROM workflows WHERE task_id = ?", t)[0]["status"]
+
+
+def kinds(w: ComposeWorld, t: str, *, open_only: bool = False) -> list[str]:
+    return [i["event_kind"] for i in w.interrupts(t, open_only=open_only)]
+
+
+def entries(w: ComposeWorld, t: str) -> list[dict]:
+    return w.rows(
+        "SELECT seq, kind, author, text, closed FROM notebook_entries"
+        " WHERE task_id = ? ORDER BY seq",
+        t,
+    )
+
+
+def message_for(w: ComposeWorld, qid: str) -> dict:
+    m = w.wait(lambda: w._message_of(qid), "the question's Telegram message")
+    return {
+        "first_line": m["text"].splitlines()[0],
+        "keyboard": [
+            [b["text"] + (" (link)" if "url" in b else "") for b in row]
+            for row in m["buttons"]
+        ],
+    }
+
+
+def answered(w: ComposeWorld) -> list[dict]:
+    return [
+        {k: e[k] for k in ("subject_id", "question_id", "compose", "action")}
+        for e in w.events(kind="compose.answered")
+    ]
+
+
+def plan_ask(w: ComposeWorld, t: str, agent: str, path: str = PLAN_PATH) -> dict:
+    return w.brain_call(
+        "request_plan_approval", {"task": t, "plan_ref": f"{agent}:{path}"}
+    )
+
+
+def ask(w: ComposeWorld, t: str) -> dict:
+    return w.brain_user_wake(
+        f"ask about {t}",
+        calls=[
+            (
+                "ask_operator",
+                {
+                    "task": t,
+                    "question": "OAuth or magic link?",
+                    "options": ["OAuth", "Magic link"],
+                },
+            )
+        ],
+    )
+
+
+# --- scenarios ------------------------------------------------------------------------
+
+
+def admitted_active(w: ComposeWorld) -> str:
+    t = w.open_composed("Add login", "goal")
+    assert workflow_status(w, t) == "active"  # G1: draft would refuse questions
+    admitted = w.events(kind="workflow.admitted")
+    assert [e["by"] for e in admitted] == ["operator"]
+    steps = w.rows(
+        "SELECT s.id FROM workflow_steps s JOIN workflows f ON f.id = s.workflow_id"
+        " WHERE f.task_id = ?",
+        t,
+    )
+    assert steps == []
+    w.settle()  # a kick decides Wait: nothing moves
+    assert workflow_status(w, t) == "active"
+    w.record(
+        "0 admission leaves the composed workflow active, with no step",
+        workflow=workflow_status(w, t),
+        admitted=[{k: e[k] for k in ("by", "via")} for e in admitted],
+    )
+    return t
+
+
+def ask_one_interrupt(w: ComposeWorld, t: str) -> str:
+    got = ask(w, t)
+    assert not got["is_error"], got
+    assert got["result"].startswith("asked: q_"), got
+    qid = got["result"].removeprefix("asked: ")
+    q = w.pending_question(t)
+    assert q.id == qid and q.kind == "approval"
+    assert q.body["compose"] == "ask" and q.body["actions"] == ["answer"]
+    assert q.body["options"] == ["OAuth", "Magic link"]
+    msg = message_for(w, qid)
+    assert msg["first_line"].startswith("Question: Add login — OAuth or magic link?")
+    assert msg["keyboard"] == [["OAuth"], ["Magic link"], ["Open (link)"]]
+    assert kinds(w, t) == ["compose.ask"]
+    point = [e for e in entries(w, t) if e["kind"] == "open_point"]
+    assert [(e["text"], e["closed"]) for e in point] == [("OAuth or magic link?", 0)]
+    assert workflow_status(w, t) == "waiting_operator"
+    second = w.brain_call(
+        "ask_operator", {"task": t, "question": "again?", "options": ["a"]}
+    )
+    assert second["is_error"] and ONE_OPEN in second["result"], second
+    agent = w.seed_agent(t)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    third = plan_ask(w, t, agent)
+    assert third["is_error"] and ONE_OPEN in third["result"], third
+    assert kinds(w, t) == ["compose.ask"]
+    w.record(
+        "1 ask_operator: one interrupt; a second question is refused",
+        result=got["result"],
+        body=q.body,
+        telegram=msg,
+        interrupts=kinds(w, t),
+        refused=[second["result"], third["result"]],
+    )
+    return qid
+
+
+def answer_closes(w: ComposeWorld, t: str, qid: str) -> None:
+    ack = w.tap_label(t, "OAuth")
+    assert ack == "✓ OAuth", ack
+    q = w.call(w.core.get_question, qid)
+    assert q.status == "answered" and q.answer == {
+        "action": "answer",
+        "choice": "OAuth",
+    }
+    nb = w.notebook(t)
+    assert "Core: Operator answered: OAuth" in nb
+    assert "OAuth or magic link?" not in nb.split("### Open points\n", 1)[1]
+    assert kinds(w, t, open_only=True) == []
+    assert answered(w)[-1] == {
+        "subject_id": t, "question_id": qid, "compose": "ask", "action": "answer"
+    }  # fmt: skip
+    assert workflow_status(w, t) == "active"
+    w.record(
+        "2 the tap answers: a Core line, the open point closed, the item closed",
+        ack=ack,
+        answer=q.answer,
+        entries=entries(w, t),
+        open_interrupts=kinds(w, t, open_only=True),
+        answered=answered(w),
+    )
+
+
+def text_answer(w: ComposeWorld, t: str) -> None:
+    got = w.brain_call(
+        "ask_operator",
+        {"task": t, "question": "Which provider?", "options": ["GitHub"]},
+    )
+    assert not got["is_error"], got
+    w.reply_to_question(t, "Google, please")
+    nb = w.notebook(t)
+    assert "Core: Operator answered: Google, please" in nb
+    assert kinds(w, t, open_only=True) == []
+    w.record("3 a text reply answers an ask", answered=answered(w)[-1])
+
+
+def plan_records_and_stop(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    sha = w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    got = plan_ask(w, t, agent)
+    assert not got["is_error"], got
+    assert got["result"].startswith("approval asked: q_"), got
+    qid = got["result"].removeprefix("approval asked: ")
+    c = composed(w, t)
+    blob = git("rev-parse", f"{sha}:{PLAN_PATH}", cwd=w.worktree(agent))
+    assert (c["plan_ref"], c["plan_commit"], c["plan_blob"]) == (
+        f"{agent}:{PLAN_PATH}", sha, blob,
+    )  # fmt: skip
+    assert c["plan_question_id"] == qid and c["plan_approved_at"] is None
+    q = w.pending_question(t)
+    assert q.body["compose"] == "plan"
+    assert q.body["actions"] == ["approve", "comment", "stop"]
+    assert q.body["summary_plain"] == SUMMARY
+    assert (q.body["plan_commit"], q.body["plan_blob"]) == (sha, blob)
+    msg = message_for(w, qid)
+    assert msg["first_line"] == f"Plan ready: Add login (app) — {SUMMARY}"
+    assert msg["keyboard"] == [["Approve", "Comment"], ["Stop"], ["Open (link)"]]
+    assert kinds(w, t) == ["compose.plan_ready"]
+    state_dir = w.config.settings.db_path.parent
+    kept = plan_keep.list_plans(state_dir, t)
+    assert len(kept) == 1
+    assert plan_keep.read_saved(state_dir, t, kept[0].name) == PLAN
+    ack = w.tap_label(t, "Stop")
+    assert ack == "✓ Stop", ack
+    w.wait(lambda: w.task(t)["status"] == "cancelled", "the task cancelled")
+    assert workflow_status(w, t) == "cancelled"
+    assert answered(w)[-1]["action"] == "stop"
+    w.record(
+        "4 request_plan_approval records the plan; Stop cancels",
+        result=got["result"],
+        composed={k: c[k] for k in ("plan_ref", "plan_commit", "plan_blob",
+                                    "plan_question_id", "plan_approved_at")},
+        body=q.body,
+        telegram=msg,
+        interrupts=kinds(w, t),
+        kept=[kept[0].size],
+        ack=ack,
+        task=w.task(t)["status"],
+        workflow=workflow_status(w, t),
+    )  # fmt: skip
+
+
+def plan_approve(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    first = plan_ask(w, t, agent)
+    assert not first["is_error"], first
+    ack = w.tap_label(t, "Approve")
+    assert ack == "✓ Approve", ack
+    c = composed(w, t)
+    assert c["plan_approved_at"] is not None and c["plan_approved_by"] == "operator"
+    assert workflow_status(w, t) == "active" and w.task(t)["status"] == "active"
+    assert "approved by operator" in w.notebook(t)
+    approved = {k: c[k] for k in ("plan_approved_at", "plan_approved_by")}
+    # A changed plan is a new request, which clears the approval (B-R4).
+    sha2 = w.agents.commit_plan(agent, PLAN_PATH, PLAN + "3. Log out.\n")
+    second = plan_ask(w, t, agent)
+    assert not second["is_error"], second
+    c2 = composed(w, t)
+    assert c2["plan_approved_at"] is None and c2["plan_approved_by"] is None
+    assert c2["plan_commit"] == sha2 and c2["plan_question_id"] != c["plan_question_id"]
+    state_dir = w.config.settings.db_path.parent
+    assert len(plan_keep.list_plans(state_dir, t)) == 2
+    w.record(
+        "5 Approve sets the approval; a new request clears it",
+        ack=ack,
+        approved=approved,
+        after_new_request={k: c2[k] for k in ("plan_approved_at", "plan_approved_by",
+                                              "plan_commit", "plan_question_id")},
+    )  # fmt: skip
+
+
+def plan_comment(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    assert not plan_ask(w, t, agent)["is_error"]
+    ack = w.tap_label(t, "Comment")
+    assert ack.startswith("Reply to this message"), ack
+    assert w.pending_question(t).status == "pending"  # the tap answers nothing
+    w.reply_to_question(t, "Use the existing session table")
+    assert "Operator on the plan: Use the existing session table" in w.notebook(t)
+    assert workflow_status(w, t) == "active" and w.task(t)["status"] == "active"
+    assert composed(w, t)["plan_approved_at"] is None
+    # The dashboard's answer is the same shape.
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN + "\nv2\n")
+    assert not plan_ask(w, t, agent)["is_error"]
+    q = w.pending_question(t)
+    r = w.answer(q.id, {"action": "comment", "text": "Add a logout test"})
+    assert r.status_code == 200, r.text
+    assert "Operator on the plan: Add a logout test" in w.notebook(t)
+    points = [e["text"] for e in entries(w, t) if e["kind"] == "open_point"]
+    assert points == [
+        "Operator on the plan: Use the existing session table",
+        "Operator on the plan: Add a logout test",
+    ]
+    w.record(
+        "6 Comment asks for a reply; the reply (or the dashboard's) is an open point",
+        ack=ack,
+        open_points=points,
+        task=w.task(t)["status"],
+    )
+
+
+def plan_ref_refusals(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    other_t, other_agent = w.composed_with_build_agent(w.agents, title="Other")
+    reader = w.seed_agent(t, "read")
+    w.agents.commit_plan(other_agent, PLAN_PATH, PLAN)
+    w.agents.commit_plan(reader, PLAN_PATH, PLAN)
+    w.agents.commit(agent, {"notes/login.md": PLAN})
+    draft = w.worktree(agent) / "docs/plans/draft.md"
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.write_text("not committed\n")
+    before = composed(w, t)
+    refs = {
+        "malformed": "no-colon",
+        "another task's agent": f"{other_agent}:{PLAN_PATH}",
+        "a read agent": f"{reader}:{PLAN_PATH}",
+        "an absolute path": f"{agent}:/etc/passwd",
+        "a path with ..": f"{agent}:docs/plans/../../x.md",
+        "outside docs_dir": f"{agent}:notes/login.md",
+        "not committed": f"{agent}:docs/plans/draft.md",
+    }
+    refused = {}
+    for why, ref in refs.items():
+        got = w.brain_call("request_plan_approval", {"task": t, "plan_ref": ref})
+        assert got["is_error"], (why, got)
+        assert composed(w, t) == before, why
+        refused[why] = got["result"]
+    assert "not an agent of task" in refused["another task's agent"]
+    assert "not a build agent" in refused["a read agent"]
+    assert "under docs/plans" in refused["outside docs_dir"]
+    assert "not committed" in refused["not committed"]
+    assert kinds(w, t) == [] and kinds(w, other_t) == []
+    assert w.rows(
+        "SELECT COUNT(*) AS n FROM workflow_questions q JOIN workflows f"
+        " ON f.id = q.workflow_id WHERE f.task_id = ?",
+        t,
+    ) == [{"n": 0}]
+    w.record("7 plan refs that are refused, with nothing written", refused=refused)
+
+
+def refused_keeps_plan(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    assert not plan_ask(w, t, agent)["is_error"]
+    w.tap_label(t, "Approve")
+    before = composed(w, t)
+    assert not ask(w, t)["is_error"]
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN + "\nchanged\n")
+    got = plan_ask(w, t, agent)
+    assert got["is_error"] and ONE_OPEN in got["result"], got
+    after = composed(w, t)
+    keys = ("plan_ref", "plan_commit", "plan_blob", "plan_question_id",
+            "plan_approved_at", "plan_approved_by")  # fmt: skip
+    assert {k: after[k] for k in keys} == {k: before[k] for k in keys}
+    state_dir = w.config.settings.db_path.parent
+    assert len(plan_keep.list_plans(state_dir, t)) == 1
+    w.record("8 a refused plan question keeps the earlier plan", result=got["result"])
+
+
+def no_action_refused(w: ComposeWorld) -> None:
+    t = w.open_composed("Add login", "goal")
+    assert not ask(w, t)["is_error"]
+    q = w.pending_question(t)
+    bad = {
+        "no action": {"choice": "OAuth"},
+        "not offered": {"action": "approve"},
+        "not an option": {"action": "answer", "choice": "Passkeys"},
+        "choice and text": {"action": "answer", "choice": "OAuth", "text": "x"},
+        "empty text": {"action": "answer", "text": "  "},
+    }
+    got = {}
+    for why, answer in bad.items():
+        with pytest.raises(ValueError) as e1:
+            w.call(w.engine.validate_answer, q, answer)
+        with pytest.raises(ValueError):
+            w.call(w.engine.answer, q, answer, by="user", via="api")
+        r = w.answer(q.id, answer)
+        assert r.status_code in (400, 409, 422), (why, r.status_code, r.text)
+        got[why] = str(e1.value)
+    assert w.pending_question(t).status == "pending"
+    assert "action" in got["no action"]
+    w.record("9 malformed answers are refused", refused=got)
+
+
+def mockups_on_plan(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    # Written, not committed: `.switchboard` may be excluded in the worktree;
+    # mockups.take reads the working tree either way.
+    svg = w.worktree(agent) / ".switchboard" / "mockups" / "login.svg"
+    svg.parent.mkdir(parents=True, exist_ok=True)
+    svg.write_bytes(SVG_A)
+    w.agents.commit_plan(
+        agent, PLAN_PATH, PLAN + "\nSee .switchboard/mockups/login.svg\n"
+    )
+    before = len(w.telegram.photos)
+    assert not plan_ask(w, t, agent)["is_error"]
+    q = w.pending_question(t)
+    found = w.call(mockups.for_question, w.core, q)
+    assert [m.name for m in found] == ["login.svg"]
+    message_for(w, q.id)
+    w.wait(lambda: len(w.telegram.photos) > before, "the mockup photo")
+    photo = w.telegram_photos()[-1]
+    assert photo["caption"].startswith("login.svg")
+    assert w.telegram.sent[photo["before"]]["text"].startswith("Plan ready: ")
+    w.record(
+        "10 the plan's mockups go with its question",
+        mockups=[[m.name, m.kind, m.problem] for m in found],
+        photo={k: photo[k] for k in ("method", "caption")},
+    )
+
+
+# --- tests ----------------------------------------------------------------------------
+
+
+def test_compose_questions(w):
+    t = admitted_active(w)
+    qid = ask_one_interrupt(w, t)
+    answer_closes(w, t, qid)
+    text_answer(w, t)
+    plan_records_and_stop(w)
+    plan_approve(w)
+    plan_comment(w)
+    plan_ref_refusals(w)
+    refused_keeps_plan(w)
+    no_action_refused(w)
+    mockups_on_plan(w)
+    w.write_artifact("compose_questions")
+
+
+def test_ask_operator_is_one_interrupt_and_one_open_per_task(w):
+    ask_one_interrupt(w, w.open_composed("Add login", "goal"))
+
+
+def test_answer_writes_the_notebook_and_closes_the_item(w):
+    t = w.open_composed("Add login", "goal")
+    answer_closes(w, t, ask_one_interrupt(w, t))
+    assert len(answered(w)) == 1
+
+
+def test_plan_approval_records_the_plan_and_stop_cancels(w):
+    plan_records_and_stop(w)
+
+
+def test_plan_approve_sets_the_approval(w):
+    plan_approve(w)
+
+
+def test_plan_comment_writes_an_open_point(w):
+    plan_comment(w)
+
+
+def test_plan_ref_of_another_tasks_agent_is_refused(w):
+    plan_ref_refusals(w)
+
+
+def test_a_refused_plan_question_keeps_the_earlier_plan(w):
+    refused_keeps_plan(w)
+
+
+def test_answer_without_action_is_refused(w):
+    no_action_refused(w)
+
+
+def test_plan_question_carries_the_plans_mockups(w):
+    mockups_on_plan(w)
+
+
+def _q(body: dict) -> Question:
+    return Question(
+        id="q_000000000001", run_id=None, kind="approval", body=body,
+        status="pending", answer=None, answered_by=None, answered_via=None,
+        answered_at=None, created_at="2026-10-21T00:00:00Z",
+        workflow_id="wf_000000000001",
+    )  # fmt: skip
+
+
+def test_compose_kinds_are_classified():
+    assert {"compose.plan_ready", "compose.ask"} <= INTERRUPT_KINDS
+    got = {
+        c: attention_store._question_kind(_q({"compose": c, "actions": []}))
+        for c in ("plan", "ask", "cap", "idle")
+    }
+    assert got == {
+        "plan": "compose.plan_ready", "ask": "compose.ask",
+        "cap": "compose.cap", "idle": "compose.idle",
+    }  # fmt: skip
+    # A compose body never reads as Deliver's plan gate, even with `gate`.
+    both = _q({"compose": "plan", "gate": "plan", "actions": []})
+    assert attention_store._question_kind(both) == "compose.plan_ready"
+    assert attention_store._question_kind(_q({"gate": "plan"})) == (
+        "deliver.plan_approval"
+    )
+
+
+def test_compose_off_refuses_both_tools(w_off):
+    t = "t_000000000000"
+    calls = (
+        ("request_plan_approval", {"task": t, "plan_ref": "t_000000000001:x.md"}),
+        ("ask_operator", {"task": t, "question": "x?", "options": ["a"]}),
+    )
+    for name, args in calls:
+        got = w_off.brain_call(name, args)
+        assert got["is_error"] and got["result"] == admit.OFF, got
+
+
+def test_plan_bytes_are_kept_per_saved_name(tmp_path):
+    """keep_plan_bytes (B-R31): failure modes: a name `list_plans` cannot
+    see (not SAVED_NAME), a second copy overwriting the first, a copy over
+    1 MiB kept whole."""
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 10, 21, 9, 0, tzinfo=UTC)
+    a = plan_keep.keep_plan_bytes(tmp_path, "t_000000000001", b"one", now)
+    b = plan_keep.keep_plan_bytes(tmp_path, "t_000000000001", b"two", now)
+    assert a != b and plan_keep.SAVED_NAME.fullmatch(a.name)
+    names = {p.name for p in plan_keep.list_plans(tmp_path, "t_000000000001")}
+    assert names == {a.name, b.name}
+    assert (a.read_bytes(), b.read_bytes()) == (b"one", b"two")
+    big = plan_keep.keep_plan_bytes(
+        tmp_path, "t_000000000001", b"x" * (plan_keep.MAX_PLAN_BYTES + 5), now
+    )
+    assert big.read_bytes().endswith(plan_keep.TRUNCATION_MARKER)
+    assert plan_keep.SAVED_NAME.fullmatch(big.name)

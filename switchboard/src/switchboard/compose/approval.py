@@ -1,0 +1,162 @@
+"""A composed task's plan (B-R4, B-R31): the plan file the orchestrator asks
+the operator to approve, named `<agent_id>:<repo-relative path>`, committed
+in one of the task's build agents' worktrees.
+
+`parse_ref` reads Core only (on the loop); `read_committed` runs git only
+(blocking: call it from a thread). `resolve_plan_ref` is both, for a sync
+caller. `record_plan_tx` records the plan and keeps its bytes. Task 5 adds
+the publish checks here (F30).
+"""
+
+import posixpath
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from switchboard.compose import records
+from switchboard.config import RepoConfig
+from switchboard.core import plan_keep
+from switchboard.core.service import Core, NotFound
+from switchboard.workflow import docs_pr, gitops
+
+PATH_MAX = 300
+_BAD_PATH = re.compile(r"[\x00-\x1f\x7f\\]")
+
+
+@dataclass(frozen=True)
+class PlanRef:
+    ref: str  # `<agent_id>:<path>`, as recorded
+    agent_id: str
+    path: str
+    worktree: Path
+    checkout_ref: str | None
+
+
+def _path(path: str) -> str:
+    """A plain repo-relative path, or ValueError."""
+    if not path or len(path) > PATH_MAX or _BAD_PATH.search(path):
+        raise ValueError(f"the plan path {path!r} is not a plain repo-relative path")
+    if path.startswith("/") or posixpath.isabs(path):
+        raise ValueError(f"the plan path {path!r} is absolute; name it inside the repo")
+    parts = path.split("/")
+    if ".." in parts:
+        raise ValueError(f"the plan path {path!r} leaves the repo (..)")
+    if any(p in ("", ".") for p in parts) or parts[0] == ".git":
+        raise ValueError(f"the plan path {path!r} is not a plain repo-relative path")
+    return path
+
+
+def parse_ref(core: Core, task_id: str, plan_ref: str) -> PlanRef:
+    """The ref's agent (one of this task's build agents) and path. ValueError
+    for anything else; reads Core only."""
+    agent_id, sep, path = plan_ref.partition(":")
+    if not sep or not agent_id or not path:
+        raise ValueError(
+            f"plan_ref {plan_ref!r} is not <agent_id>:<path> (a plan file committed"
+            " in one of the task's build agents' worktrees)"
+        )
+    path = _path(path)
+    records.get(core, task_id)  # NotFound: not a composed task
+    try:
+        agent = records.agent(core, agent_id)
+    except NotFound:
+        agent = None
+    if agent is None or agent.task_id != task_id:
+        raise ValueError(f"{agent_id} is not an agent of task {task_id}")
+    if agent.capability != "build":
+        raise ValueError(
+            f"{agent_id} is not a build agent ({agent.capability}): a plan is"
+            " committed by one of the task's build agents"
+        )
+    worktree = core.get_task(agent_id).worktree
+    if not worktree:
+        raise ValueError(f"agent {agent_id} has no worktree")
+    return PlanRef(
+        f"{agent_id}:{path}", agent_id, path, Path(worktree), agent.checkout_ref
+    )
+
+
+def _git(repo: RepoConfig, ref: PlanRef, *args: str) -> tuple[int, str]:
+    code, out, _ = gitops._git_raw(
+        repo,
+        list(args),
+        admin_dir=gitops.admin_dir(repo, ref.worktree),
+        work_tree=ref.worktree,
+    )
+    return code, out
+
+
+def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
+    """(plan_commit, plan_blob, bytes): the worktree's HEAD, `HEAD:<path>`
+    and the blob's bytes. ValueError when the path is not under the repo's
+    plan docs folder, not committed at HEAD, not a file or over
+    MAX_PLAN_BYTES. Blocking (git)."""
+    code, out = _git(repo, ref, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    if code != 0:
+        raise ValueError(f"agent {ref.agent_id}'s worktree has no commit yet")
+    commit = gitops._sha(out.strip())
+    folder = docs_pr.docs_dir(repo, ref.checkout_ref or commit).strip("/")
+    if not ref.path.startswith(f"{folder}/"):
+        raise ValueError(f"the plan must be under {folder}/, not at {ref.path}")
+    code, out = _git(repo, ref, "rev-parse", "--verify", "-q", f"{commit}:{ref.path}")
+    if code != 0:
+        raise ValueError(
+            f"{ref.path} is not committed at agent {ref.agent_id}'s HEAD"
+            f" ({commit[:12]}): commit it first"
+        )
+    blob = gitops._sha(out.strip())
+    code, out = _git(repo, ref, "cat-file", "-t", blob)
+    if code != 0 or out.strip() != "blob":
+        raise ValueError(f"{ref.path} is not a file at {commit[:12]}")
+    code, out = _git(repo, ref, "cat-file", "-s", blob)
+    if code != 0 or not out.strip().isdigit():
+        raise ValueError(f"{ref.path} could not be read at {commit[:12]}")
+    if int(out.strip()) > plan_keep.MAX_PLAN_BYTES:
+        raise ValueError(f"{ref.path} is over 1 MiB; a plan is read by the operator")
+    code, out = _git(repo, ref, "cat-file", "blob", blob)
+    if code != 0:
+        raise ValueError(f"{ref.path} could not be read at {commit[:12]}")
+    return commit, blob, out.encode()
+
+
+def resolve_plan_ref(
+    core: Core, task_id: str, plan_ref: str, *, repo: RepoConfig
+) -> tuple[str, str, str]:
+    """`<agent_id>:<path>` -> (path, plan_commit, plan_blob); ValueError as
+    parse_ref and read_committed. Blocking (git)."""
+    ref = parse_ref(core, task_id, plan_ref)
+    commit, blob, _ = read_committed(repo, ref)
+    return ref.path, commit, blob
+
+
+def record_plan_tx(
+    core: Core,
+    task_id: str,
+    *,
+    plan_ref: str,
+    path: str,
+    commit: str,
+    blob: str,
+    data: bytes,
+    state_dir: Path,
+) -> Path:
+    """The task's plan is `plan_ref` at `commit` (`blob` at `path`); any
+    earlier approval and plan question are cleared (B-R4). The bytes are
+    kept in the state dir (B-R31); returns the copy's path (the caller
+    removes it when its transaction rolls back)."""
+    records._need_tx(core, "record_plan_tx")
+    if plan_ref.partition(":")[2] != path:
+        raise ValueError(f"plan_ref {plan_ref!r} does not name {path!r}")
+    records.update_tx(
+        core,
+        task_id,
+        plan_ref=plan_ref,
+        plan_commit=gitops._sha(commit),
+        plan_blob=gitops._sha(blob),
+        plan_question_id=None,
+        plan_approved_at=None,
+        plan_approved_by=None,
+    )
+    kept = plan_keep.keep_plan_bytes(state_dir, task_id, data, core.clock())
+    core._event("task", task_id, "task.plan_saved", path=str(kept), bytes=len(data))
+    return kept

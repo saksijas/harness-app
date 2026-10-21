@@ -113,6 +113,18 @@ def admit_composed(
             repo_slug=slug,
             kind="composed",
         )
+        # 031 Task 3: admitted at once, `draft -> active`, as transitions.
+        # admit_tx does it but with no step (KIND_STEPS["composed"] is
+        # empty): the orchestrator's questions need an active workflow.
+        now = core.now()
+        core.conn.execute(
+            "UPDATE workflows SET status = 'active', admitted_at = ?,"
+            " admitted_by = ?, admitted_via = ?, updated_at = ?"
+            " WHERE id = ? AND status = 'draft'",
+            (now, started_by, origin, now, wf_id),
+        )
+        core._event("workflow", wf_id, "workflow.admitted", by=started_by, via=origin)
+        # end 031 Task 3
         core.conn.execute(
             "INSERT INTO composed_tasks (task_id, workflow_id, goal, branch,"
             " target_json, pr_number, turn_cap, updated_at)"

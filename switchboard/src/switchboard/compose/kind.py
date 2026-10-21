@@ -1,0 +1,95 @@
+"""The `composed` workflow kind (design B): `ComposeKind`, resolved lazily by
+`workflow.kinds`.
+
+A composed workflow has no steps: the orchestrator drives the task through
+Core-checked tools, so `decide` only waits or finishes (any other action
+would fail the workflow). What the kind does carry out is the operator's
+answer to the task's compose questions (`compose/questions.py`), inside the
+engine's answer transaction (`answer_tx`). The engine's generic `answer`
+then notifies and kicks, and the question's attention item closes by its key.
+"""
+
+from typing import Any
+
+from switchboard.compose import notebook, records
+from switchboard.core.models import Question
+from switchboard.workflow import questions as wq
+from switchboard.workflow import transitions
+from switchboard.workflow.engine import Action, Finish, InvariantBroken, Wait
+from switchboard.workflow.records import Step, WorkflowView
+from switchboard.workflow.transitions import Conflict
+
+
+class ComposeKind:
+    """`workflow.kinds.WorkflowKind` for `composed` workflows."""
+
+    name = "composed"
+    steps = None
+
+    def __init__(self, engine: Any) -> None:
+        self.e = engine
+
+    def decide(self, view: WorkflowView) -> Action:
+        """Wait or Finish only. The engine has already answered a terminal
+        workflow and a closed task."""
+        if view.workflow.status == "draft":
+            return Wait("not admitted")
+        if view.question is not None:
+            return Wait("waiting for the operator")
+        outcome = records.get(self.e.core, view.task.id).finished_outcome
+        if outcome:
+            return Finish(outcome)
+        return Wait("composed by the orchestrator")
+
+    def answer_tx(
+        self, view: WorkflowView, q: Question, answer: dict[str, Any]
+    ) -> str | None:
+        """Carry out a validated compose answer in the engine's transaction;
+        a task status to close the task with afterwards, or None. Conflict
+        (the answer rolls back) for a stale plan approval or a workflow that
+        moved on."""
+        core, task_id = self.e.core, view.task.id
+        compose, action = q.body.get("compose"), answer["action"]
+        by = wq.get(core, q.id).answered_by or "operator"
+        by = "operator" if by == "user" else by  # RunManager's default caller
+        close: str | None = None
+        if compose == "plan" and action == "approve":
+            if records.get(core, task_id).plan_question_id != q.id:
+                raise Conflict("a newer plan was asked")
+            records.update_tx(
+                core, task_id, plan_approved_at=core.now(), plan_approved_by=by
+            )
+        elif compose == "plan" and action == "comment":
+            notebook.open_point_tx(
+                core, task_id, f"Operator on the plan: {answer['text']}"
+            )
+        elif compose == "plan" and action == "stop":
+            if not transitions.set_status_tx(
+                core, view.workflow.id, "cancelled", expect=("active",),
+                question_id=q.id,
+            ):  # fmt: skip
+                raise Conflict(f"workflow {view.workflow.id} is not active")
+            close = "cancelled"
+        elif compose == "ask" and action == "answer":
+            said = answer.get("choice") or answer.get("text")
+            notebook.core_line_tx(core, task_id, f"Operator answered: {said}")
+            notebook.close_point_tx(core, task_id, str(q.body["open_point"]))
+        else:
+            raise ValueError(f"a {compose!r} compose question has no {action!r}")
+        # Task 7 routes it to the orchestrator; until then it is only an event.
+        core._event(
+            "task", task_id, "compose.answered",
+            question_id=q.id, compose=compose, action=action,
+        )  # fmt: skip
+        return close
+
+    async def raise_gate(self, view: WorkflowView, step: Step) -> None:
+        raise InvariantBroken("B has no gate step")
+
+    async def finish(self, view: WorkflowView, status: str) -> None:
+        """Task 5 fills it (the composed task's publish and close)."""
+        return None
+
+    async def recover(self) -> None:
+        """Task 9 fills it (waits and turns after a restart)."""
+        return None

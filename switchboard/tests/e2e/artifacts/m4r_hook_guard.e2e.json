@@ -185,6 +185,7 @@
         "orchestrator_tools": [
           "amend_delivery",
           "answer_question",
+          "ask_operator",
           "change_config",
           "close_task",
           "create_delivery",
@@ -205,6 +206,7 @@
           "read_task_notes",
           "reorder_queue",
           "reply_to_user",
+          "request_plan_approval",
           "rerun_stack_review",
           "resume_delivery",
           "send_to_run",

@@ -450,7 +450,9 @@ def test_tool_list_policy_and_prompt_agree():
     # config changes, a deliberate change: change_config too.
     # Orchestrator push_branch, a deliberate change: + push_branch last.
     # 031 Task 2, a deliberate change: + note, notebook_read last.
-    assert names[-17:-15] == ("create_stack_review", "rerun_stack_review")
+    # 031 Task 3, a deliberate change: + request_plan_approval, ask_operator.
+    assert names[-19:-17] == ("create_stack_review", "rerun_stack_review")
+    # end 031 Task 3
     # end 031 Task 2
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):

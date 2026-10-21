@@ -441,10 +441,26 @@ _FAILURE_KINDS["config_error"] = "config_error"
 # end Pair Task 18
 
 
+# 031 Task 3: body.compose -> event kind (Task 8 classifies cap and idle).
+_COMPOSE_KINDS = {
+    "plan": "compose.plan_ready",
+    "ask": "compose.ask",
+    "cap": "compose.cap",
+    "idle": "compose.idle",
+}
+# end 031 Task 3
+
+
 def _question_kind(q: Question) -> str:
     if q.kind == "failure":
         return _FAILURE_KINDS.get(str(q.body.get("error_kind")), "agent.escalate")
     if q.run_id is None and q.kind == "approval":
+        # 031 Task 3 (F13a): a composed task's questions are its own kinds,
+        # never Deliver's plan approval.
+        compose = q.body.get("compose")
+        if compose in _COMPOSE_KINDS:
+            return _COMPOSE_KINDS[compose]
+        # end 031 Task 3
         if q.body.get("gate") == "plan":
             return "deliver.plan_approval"
         return "decision.asked"

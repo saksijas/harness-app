@@ -448,6 +448,10 @@ def for_question(core: "Core", q: Question) -> list[Mockup]:
     """A run question's own mockups; a plan gate's are its plan's."""
     if q.run_id is not None:
         return core.mockups_for("question", q.id)
+    # 031 Task 3 (B-R34): a composed task's plan approval keeps its own.
+    if q.kind == "approval" and q.body.get("compose") == "plan":
+        return core.mockups_for("question", q.id)
+    # end 031 Task 3
     plan_id = q.body.get("plan_output_id")
     if (
         q.kind == "approval"

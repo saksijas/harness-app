@@ -1111,6 +1111,10 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "note": [{"task": task, "text": "probe"}],
         "notebook_read": [{"task": task}],
         # end 031 Task 2
+        # 031 Task 3: not composed either, so both refuse too.
+        "request_plan_approval": [{"task": task, "plan_ref": f"{task}:docs/plan.md"}],
+        "ask_operator": [{"task": task, "question": "probe?", "options": ["yes"]}],
+        # end 031 Task 3
     }
     return table.get(name, [{}])
 

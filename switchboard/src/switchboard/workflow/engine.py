@@ -1670,6 +1670,14 @@ class DeliveryEngine:
 
     def _check_answerable(self, q: Question, answer: dict[str, Any]) -> None:
         action = answer["action"]
+        # 031 Task 3 (F13b): a composed task's question is answerable with
+        # one of its own actions, before any Deliver rule reads it.
+        if q.body.get("compose"):
+            offered = q.body.get("actions")
+            if not isinstance(offered, list) or action not in offered:
+                raise ValueError(f"action must be one of {offered}")
+            return
+        # end 031 Task 3
         if action in ("manual", "cancel"):
             if q.workflow_id and self._publishing(q.workflow_id):
                 raise ValueError("publication in progress; try again in a minute")
@@ -1765,6 +1773,15 @@ class DeliveryEngine:
         """Carry out a validated answer in the caller's transaction. Returns
         a task status to close the task with afterwards, or None."""
         core, wf_id, action = self.core, view.workflow.id, answer["action"]
+        # 031 Task 3: a composed task's question is its kind's to carry out.
+        if q.body.get("compose"):
+            kind = kinds.kind_for(self, view.workflow.kind)
+            if kind is None or not hasattr(kind, "answer_tx"):
+                raise ValueError(
+                    f"a compose question on a {view.workflow.kind} workflow"
+                )
+            return kind.answer_tx(view, q, answer)
+        # end 031 Task 3
         if questions.is_plan_gate(q) and action in ("approve", "request_changes"):
             gate = records.open_step(core, wf_id)
             if gate is None or gate.kind != "plan_gate":

@@ -170,6 +170,21 @@ def keep_plan_for_task(
     )
 
 
+# 031 Task 3 (B-R31): a composed task's plan, copied from the commit its
+# approval names, so `read_task_notes` lists it after a cancel.
+def keep_plan_bytes(state_dir: Path, task_id: str, data: bytes, now: datetime) -> Path:
+    """Copy `data` into the task's plans dir, named per SAVED_NAME (cut at
+    MAX_PLAN_BYTES, then the marker, as read_plan). Raises on failure: the
+    caller's transaction rolls back."""
+    if len(data) > MAX_PLAN_BYTES:
+        data = data[:MAX_PLAN_BYTES] + TRUNCATION_MARKER
+    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return _write_copy(task_plans_dir(state_dir, task_id), stamp, data)
+
+
+# end 031 Task 3
+
+
 def list_plans(state_dir: Path, task_id: str) -> list[SavedPlan]:
     try:
         directory = task_plans_dir(state_dir, task_id)

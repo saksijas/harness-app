@@ -41,9 +41,11 @@ from typing import Any, NamedTuple
 
 from switchboard.compose import admit, records
 from switchboard.core import worktrees
+from switchboard.core.models import Question  # 031 Task 3
 from switchboard.core.store import new_id
 from switchboard.orchestrator.agent import RETRY_NOTE, BrainReply
 from switchboard.orchestrator.tools import OrchestratorTools
+from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
 from tests.e2e.m4r_harness import M4RAgents, M4RWorld
@@ -307,6 +309,67 @@ class ComposeWorld(M4RWorld):
         return self.brain_calls[-1]
 
     # end 031 Task 2
+
+    # 031 Task 3: one call per wake, the task's pending question, and the
+    # Telegram side of it (M4RWorld.tap keeps its own signature).
+    def brain_call(self, tool: str, args: dict) -> dict:
+        """One user wake whose only call is `tool(args)`; its record."""
+        self._brain_call_n = getattr(self, "_brain_call_n", 0) + 1
+        text = f"brain call {self._brain_call_n}: {tool}"
+        return self.brain_user_wake(text, calls=[(tool, args)])
+
+    def pending_question(self, task_id: str) -> Question:
+        """The composed task's pending workflow question (asserts one)."""
+
+        def read() -> Question | None:
+            wf_id = records.get(self.core, task_id).workflow_id
+            return wrecords.pending_question(self.core, str(wf_id))
+
+        q = self.call(read)
+        assert q is not None, f"task {task_id} has no pending question"
+        return q
+
+    def tap_label(self, task_id: str, label: str, seconds: float = 10) -> str:
+        """Press the button labelled `label` on the Telegram message of the
+        task's pending question; the channel's answer to the tap."""
+        q = self.pending_question(task_id)
+        message = self.wait(
+            lambda: self._message_of(q.id), "the question's Telegram message", seconds
+        )
+        for row in message["buttons"]:
+            for b in row:
+                if b.get("text") == label and "callback_data" in b:
+                    ack = self.tap(q.id, b["callback_data"].rsplit(":", 1)[1], seconds)
+                    self.settle()
+                    return ack
+        labels = [[b.get("text") for b in row] for row in message["buttons"]]
+        raise AssertionError(f"no button {label!r} on {q.id}: {labels}")
+
+    def reply_to_question(self, task_id: str, text: str, seconds: float = 10) -> None:
+        """The operator replies `text` to the Telegram message of the task's
+        pending question; waits until the question is no longer pending."""
+        q = self.pending_question(task_id)
+        message = self.wait(
+            lambda: self._message_of(q.id), "the question's Telegram message", seconds
+        )
+        m4_harness.operator_reply(self, message["message_id"], text)
+        self.wait(
+            lambda: self.call(self.core.get_question, q.id).status != "pending",
+            "the reply's answer",
+            seconds,
+        )
+        self.settle()
+
+    def telegram_photos(self) -> list[dict]:
+        """Every mockup photo sent, oldest first: {method, sha, caption,
+        before} (`before`: how many texts were sent before it)."""
+        return [
+            {"method": p["method"], "sha": sha, "caption": cap, "before": p["before"]}
+            for p in self.telegram.photos
+            for sha, cap in p["items"]
+        ]
+
+    # end 031 Task 3
 
     def composed_with_build_agent(
         self, a: "ComposeAgents", *, title: str = "Add login"
