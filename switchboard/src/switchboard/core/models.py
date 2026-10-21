@@ -18,6 +18,10 @@ WORKFLOW_KINDS = (*WORKFLOW_KINDS, "review_stack")
 # Pair Task 1: two agents write and review one change.
 WORKFLOW_KINDS = (*WORKFLOW_KINDS, "pair")
 # end Pair Task 1
+# 031 Task 1: the orchestrator composes the workflow (design B). Not dormant:
+# admit_composed creates one, behind `compose.enabled`.
+WORKFLOW_KINDS = (*WORKFLOW_KINDS, "composed")
+# end 031 Task 1
 # final review M3: kinds whose blocks exist but no engine drives them yet. A
 # task of one is refused at creation (`Core._insert_task`) until design B
 # ships Pair (roadmap 031); the name stays above for the schema and records.
@@ -54,6 +58,10 @@ class Task:
     # Pair Task 1 (migration 20): when the operator acknowledged the task.
     acknowledged_at: str | None = None
     # end Pair Task 1
+    # 031 Task 1 (migration 25): "operator" or "core" for a composed task and
+    # its children only (B-R3); None for every other task.
+    started_by: str | None = None
+    # end 031 Task 1
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:

@@ -97,7 +97,11 @@ def test_kind_constants():
     # stay first and unchanged.
     assert WORKFLOW_KINDS[:2] == ("manual", "deliver")
     # Pair Task 1
-    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack", "pair")
+    # 031 Task 1: design B appends `composed`
+    assert WORKFLOW_KINDS == (
+        "manual", "deliver", "review_stack", "pair", "composed"
+    )  # fmt: skip
+    # end 031 Task 1
     # end M4b Task 1
 
 

@@ -200,7 +200,17 @@ def test_every_orchestrator_tool_is_classified() -> None:
     """Failure mode 6."""
     user, ungated = policy.USER_WAKE_TOOLS, policy.UNGATED_TOOLS
     assert isinstance(user, frozenset) and isinstance(ungated, dict)
-    assert user | set(ungated) == set(policy.TOOL_NAMES)
+    # 031 Task 1: a third class, TASK_WAKE_TOOLS (design B); every tool is in
+    # exactly one of the three.
+    task = policy.TASK_WAKE_TOOLS
+    assert isinstance(task, frozenset)
+    assert user | task | set(ungated) == set(policy.TOOL_NAMES)
+    assert not user & task and not task & set(ungated)
+    # The consumed tools keep their classes.
+    assert {"push_branch", "progress"} <= set(ungated)
+    assert {"change_config", "pause_delivery", "resume_delivery"} <= user
+    assert {"amend_delivery", "read_task_notes"} <= user
+    # end 031 Task 1
     assert not user & set(ungated)
     assert set(STEERING) <= user
     for name, reason in ungated.items():

@@ -161,6 +161,10 @@ SENSITIVE = (
     "auto_move_on_limit",
     "usage_skip_percent",
 )
+# 031 Task 1: design B: the composed workflow switch and its intake (B-R32).
+# Flagged, never denied (F19).
+SENSITIVE = (*SENSITIVE, "compose")
+# end 031 Task 1
 
 
 class ChangeError(ValueError):

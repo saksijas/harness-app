@@ -1,0 +1,43 @@
+[
+  {
+    "composed": {
+      "branch": "sb/t1",
+      "finished_outcome": null,
+      "goal": "Users can log in with GitHub",
+      "history": "",
+      "target_json": null,
+      "turn_cap": 40,
+      "turns": 0
+    },
+    "created": [
+      {
+        "mode": "deliver",
+        "origin": "dashboard",
+        "subject_id": "t1",
+        "workflow": "composed"
+      }
+    ],
+    "step": "1 an operator's composed task",
+    "task": {
+      "id": "t1",
+      "mode": "deliver",
+      "started_by": "operator",
+      "status": "active",
+      "workflow": "composed"
+    },
+    "workflow": {
+      "base_ref": "main",
+      "branch": "sb/t1",
+      "cycle_cap": 5,
+      "id": "wf1",
+      "kind": "composed",
+      "repo_slug": "octo/app",
+      "status": "draft"
+    }
+  },
+  {
+    "started_by": "core",
+    "step": "2 a Core-started one",
+    "task": "t2"
+  }
+]

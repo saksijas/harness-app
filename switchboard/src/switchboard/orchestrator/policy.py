@@ -106,6 +106,11 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # end Orchestrator control
     }
 )
+# 031 Task 1: design B's third class. Allowed on the operator's message; on
+# any other wake only for the wake's own composed tasks, and only when the
+# task's `started_by` is "operator". Empty until Tasks 3-7 add their tools.
+TASK_WAKE_TOOLS: frozenset[str] = frozenset()
+# end 031 Task 1
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

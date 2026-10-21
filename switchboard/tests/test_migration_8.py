@@ -120,6 +120,11 @@ def test_version_7_database_with_m4b_rows_migrates_to_8_intact(tmp_path):
     assert all(r[-1] is None for r in got["tasks"])
     got["tasks"] = [r[:-1] for r in got["tasks"]]
     # end Pair Task 1
+    # 031 Task 1 (deliberate): migration 25 appends tasks.started_by (NULL on
+    # an older row).
+    assert all(r[-1] is None for r in got["tasks"])
+    got["tasks"] = [r[:-1] for r in got["tasks"]]
+    # end 031 Task 1
     assert got == before
     # end M5 Task 2
 
