@@ -289,14 +289,18 @@ export function deliveryCards(delivered: Delivered[], closedTaskIds: Set<string>
     if (seen.has(d.task_id) || !d.delivered_at) continue;
     seen.add(d.task_id);
     const shortTitle = d.short_title || d.title;
+    const closed = closedTaskIds.has(d.task_id);
     out.push({
       key: `d:${d.task_id}`,
       taskId: d.task_id,
       at: d.delivered_at,
       shortTitle,
-      title: `PR ready: ${shortTitle}`,
+      // CLI Chat Task 6: an open card shows the full task title; the thread's
+      // row cuts it with an ellipsis and the heading's title attribute shows
+      // all of it on hover. A Closed card keeps the short title.
+      title: `PR ready: ${closed ? shortTitle : d.title || shortTitle}`,
       url: d.pr.url,
-      resolved: closedTaskIds.has(d.task_id) ? { text: "Closed", at: d.delivered_at } : undefined,
+      resolved: closed ? { text: "Closed", at: d.delivered_at } : undefined,
     });
   }
   return out;

@@ -61,9 +61,10 @@ CLI Chat Task 4: the same route then seeds `seed_cli_rows` (ids under
 `rows: {phone, lead, prose, notice}`): a user line sent from Telegram, two
 orchestrator replies in a row (the second one long paragraph) and a notice,
 so the look-B rows have a Telegram group, a grouped reply and a notice line.
-CLI Chat Task 6: then `seed_cli_ready` (ids under `ready: {long, short}`): two
-live deliveries (PRs #81 and #82, still watched), one with a title long enough
-to be cut and one short ("Notebooks"), so Chat shows two PR-ready cards.
+CLI Chat Task 6: then `seed_cli_ready` (ids under `ready: {long, short}`, their
+task titles under `ready_titles`): two live deliveries (PRs #81 and #82, still
+watched), one with a title long enough to be cut even at 2560px and one short
+("Notebooks"), so Chat shows two PR-ready cards.
 """
 
 import argparse
@@ -846,8 +847,10 @@ def seed_cli_rows(core: Core) -> dict[str, str]:
 
 # CLI Chat Task 6
 CLI_READY_LONG = (
-    "Look-B message rows and borderless decisions in the CLI chat thread,"
-    " with a title long enough to be cut"
+    "Look-B message rows and borderless decisions in the CLI chat thread, with a"
+    " title long enough to be cut at every width: the time gutter, the markers,"
+    " the slim decision rows, the dim monospace status lines, the prompt marker"
+    " and the PR-ready cards, which keep their buttons on the title's line"
 )
 CLI_READY_SHORT = "Notebooks"
 
@@ -1017,6 +1020,7 @@ def make_app(port: int, state: Path) -> FastAPI:
             cli_ids.update(seed_cli_chat(core, fake))
             cli_ids["rows"] = seed_cli_rows(core)  # CLI Chat Task 4
             cli_ids["ready"] = seed_cli_ready(core)  # CLI Chat Task 6
+            cli_ids["ready_titles"] = {"long": CLI_READY_LONG, "short": CLI_READY_SHORT}
         return cli_ids
 
     # end CLI Chat Task 2

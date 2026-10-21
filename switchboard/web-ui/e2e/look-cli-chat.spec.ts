@@ -30,6 +30,7 @@ type CliWorld = {
   eta: { done: string[]; live: string };
   rows: Record<"phone" | "lead" | "prose" | "notice", string>; // CLI Chat Task 4
   ready: Record<"long" | "short", string>; // CLI Chat Task 6
+  ready_titles: Record<"long" | "short", string>; // CLI Chat Task 6
 };
 
 test("CLI Chat: the test world reaches Chat, and the size tokens compute", async ({ page, request }, info) => {
@@ -574,10 +575,10 @@ test("Status lines are dim monospace; decisions are slim rows", async ({ page, r
 // CLI Chat Task 6: a PR-ready card's buttons share its title's line
 // (docs/superpowers/plans/2026-10-21-cli-chat-pr-ready-row.md). The ready
 // world (seed_cli_ready) adds two live deliveries: one whose title is long
-// enough to be cut, and "Notebooks". The card shows the server's short title
-// (at most 28 characters), which fits whole at 1280 and 2560; it is cut on a
-// phone and in an 800px window, where the buttons still keep its line (the
-// title shrinks before they wrap).
+// enough to be cut at every width (2560 too), and "Notebooks". The card's
+// heading is "PR ready: " and the task's full title, cut by CSS; its title
+// attribute holds all of it. At 800px the buttons still keep the cut title's
+// line (the title shrinks before they wrap).
 //
 // Ways the PR-ready row can fail, written first:
 // 24. at desktop width the buttons sit on a second line under the title;
@@ -665,9 +666,11 @@ test("PR-ready rows keep their buttons on the title's line", async ({ page, requ
         expect.soft(r.title.whiteSpace, `${where}: title white-space`).toBe("nowrap");
         expect.soft(r.title.textOverflow, `${where}: title text-overflow`).toBe("ellipsis");
         expect.soft(r.title.height, `${where}: title is one line`).toBeLessThanOrEqual(1.6 * r.title.lineHeight);
-        expect.soft(r.title.tip, `${where}: title attribute`).toBe(r.title.text);
+        const full = `PR ready: ${world.ready_titles[name]}`;
+        expect.soft(r.title.tip, `${where}: the full title on hover`).toBe(full);
+        expect.soft(r.title.text, `${where}: the heading's text is the full title`).toBe(full);
         if (name === "short") expect.soft(r.title.scrollWidth, `${where}: a short title is not cut`).toBeLessThanOrEqual(r.title.clientWidth);
-        else if (!size || size.width === 800) expect.soft(r.title.scrollWidth, `${where}: the long title is cut`).toBeGreaterThan(r.title.clientWidth);
+        else expect.soft(r.title.scrollWidth, `${where}: the long title is cut`).toBeGreaterThan(r.title.clientWidth);
         // 26. every button inside the card
         for (const b of r.buttons) {
           expect.soft(b.left, `${where}: button inside the card (left)`).toBeGreaterThanOrEqual(r.card.left - 0.5);
