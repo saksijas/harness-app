@@ -20,9 +20,14 @@ out: the workflow's end, the agents stopped (their child tasks closed, rows
 `stopped`), the task closed, the watch. `complete` is idempotent: it is also
 `ComposeKind.finish`, which the engine reaches through `decide`'s
 `Finish(outcome)` when a crash came between the write and the close.
+Correction 1 (vd_2751d66eeae0/p1): once `complete` has made the workflow
+terminal, `decide` never runs again, so `ComposeKind.recover` replays it at
+startup for every task `unfinished` lists (a close that failed, a daemon
+that stopped): the task closed, its agents stopped, its PR watched.
 """
 
 import asyncio
+import logging  # 031 Task 5 correction 1
 import weakref
 from typing import Any
 
@@ -45,6 +50,7 @@ STOP_FIRST = (
     "task {id} still has live agents ({ids}): stop them first, then finish(answered)"
 )
 _ENDS = {"pr": "delivered", "answered": "completed"}  # cancelled: the close's
+log = logging.getLogger(__name__)  # 031 Task 5 correction 1
 _LOCKS: "weakref.WeakKeyDictionary[Core, dict[str, asyncio.Lock]]" = (
     weakref.WeakKeyDictionary()
 )
@@ -183,6 +189,41 @@ async def complete(engine: Any, task_id: str, *, wait: bool = True) -> None:
             task = await engine.manager.close_task(task_id, status)
         if outcome == "pr" and c.pr_url:
             engine.watch_pr_of(task, c.pr_url)
+
+
+# 031 Task 5 correction 1 (vd_2751d66eeae0/p1)
+def unfinished(core: Core) -> list[str]:
+    """Composed tasks whose outcome is recorded but not carried out: the
+    task still open, an agent still live or its child task open, or a PR
+    outcome whose task has no watch. By task id."""
+    marks = ", ".join("?" * len(OUTCOMES))
+    live = ", ".join("?" * len(records.LIVE_STATES))
+    rows = core.conn.execute(
+        "SELECT c.task_id FROM composed_tasks c JOIN tasks t ON t.id = c.task_id"
+        f" WHERE c.finished_outcome IN ({marks}) AND ("
+        "   t.status NOT IN ('done', 'cancelled')"
+        "   OR EXISTS (SELECT 1 FROM compose_agents a JOIN tasks k"
+        "     ON k.id = a.agent_id WHERE a.task_id = c.task_id"
+        f"     AND (a.state IN ({live}) OR k.status NOT IN ('done', 'cancelled')))"
+        "   OR (c.finished_outcome = 'pr' AND c.pr_url IS NOT NULL"
+        "     AND NOT EXISTS (SELECT 1 FROM pr_watches w WHERE w.task_id = c.task_id))"
+        ") ORDER BY c.task_id",
+        (*OUTCOMES, *records.LIVE_STATES),
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+async def recover(engine: Any) -> None:
+    """Startup: `complete` for every `unfinished` task; one that fails is
+    logged and replayed at the next start."""
+    for task_id in unfinished(engine.core):
+        try:
+            await complete(engine, task_id)
+        except Exception:
+            log.exception("completing the finish of composed task %s failed", task_id)
+
+
+# end 031 Task 5 correction 1
 
 
 async def stop_agents(engine: Any, task_id: str) -> None:

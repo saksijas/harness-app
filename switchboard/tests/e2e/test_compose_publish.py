@@ -38,6 +38,14 @@ Failure modes, written down before the code:
     approval or audit rows, or answers for a task that is not composed;
 11. the manual `push_branch` changes (its two artifacts stay identical).
 
+Correction cycle 1 (vd_2751d66eeae0), also before the code:
+12. a finish(pr) or finish(answered) interrupted after its outcome is written
+    (a close that fails, a daemon stop) stays half done for good: the task
+    open, an agent live, no PR watch (so no pr.merged), or a second pr.ready
+    or answered_done when it is completed;
+13. a Codex agent's publish is not declined, not recorded on the parent with
+    Core's agent id, or a command that does not publish is declined by it.
+
 `test_approved_plan_publishes_and_finishes` writes `compose_publish.e2e.json`.
 """
 
@@ -59,7 +67,12 @@ from tests.e2e.compose_harness import (
     open_ask,
     outcome,
 )
-from tests.e2e.m4_harness import SLUG, git
+from tests.e2e.m4_harness import (  # vd_2751d66eeae0/p2: the Codex script
+    SLUG,
+    codex_reply,
+    codex_script,
+    git,
+)
 
 CODE = "def login():\n    return True\n"
 CI = "on: push\njobs: {}\n"
@@ -538,6 +551,129 @@ def test_answered_finish_needs_no_live_agent(w):
     )
     assert unread == [{"event_kind": "compose.answered_done", "decision": "unread"}]
     assert kinds(w, t) == []
+
+
+# --- an interrupted finish completes (vd_2751d66eeae0/p1) ---------------------------
+
+
+def test_finish_pr_interrupted_after_its_write_completes_on_recovery(w):
+    """The first agent stop fails after finish(pr) wrote its outcome: the
+    task is left open with a live agent and no watch, until the daemon's
+    recovery completes it (one pr.ready, the watch, then pr.merged)."""
+    a = w.agents
+    t, agent = approved_task(w, a)
+    a.commit(agent, {"app/login.py": CODE})
+    w.brain_task_wake(
+        t,
+        calls=[
+            push_call(t, agent),
+            ("open_pr", {"task": t, "title": "Login", "body": "b"}),
+        ],
+    )
+    pr = w.prs()[-1]
+    w.fail_close_once(agent)
+    got = w.brain_task_wake(
+        t, calls=[("finish", {"task": t, "outcome": "pr", "pr_url": pr["url"]})]
+    )
+    assert got["is_error"] and "close failed" in got["result"], got
+    assert w.call(records.get, w.core, t).finished_outcome == "pr"
+    assert w.task(t)["status"] == "active"  # half done
+    assert w.call(records.agent, w.core, agent).state == "idle"
+    assert w.rows("SELECT id FROM pr_watches") == []
+    w.restart()
+    w.wait(lambda: w.task(t)["status"] == "done", "the recovered finish")
+    w.settle()
+    assert w.call(records.agent, w.core, agent).state == "stopped"
+    assert w.task(agent)["status"] == "cancelled"
+    watches = w.rows("SELECT task_id, origin, number FROM pr_watches")
+    assert watches == [{"task_id": t, "origin": "delivery", "number": pr["number"]}]
+    w.merge(pr)
+    w.tick(seconds=60)
+    assert kinds(w, t) == ["compose.plan_ready", "pr.ready", "pr.merged"]
+
+
+def test_finish_answered_interrupted_after_its_write_completes_on_recovery(w):
+    """The task's own close fails after finish(answered) wrote its outcome:
+    recovery closes it done, with exactly one compose.answered_done."""
+    a = w.agents
+    t, agent = w.composed_with_build_agent(a)
+    w.agent_state(agent, "stopped")
+    w.fail_close_once(t)
+    got = w.brain_task_wake(t, calls=[("finish", {"task": t, "outcome": "answered"})])
+    assert got["is_error"] and "close failed" in got["result"], got
+    assert w.task(t)["status"] == "active"  # half done
+    w.restart()
+    w.wait(lambda: w.task(t)["status"] == "done", "the recovered finish")
+    w.settle()
+    assert w.task(agent)["status"] == "cancelled"
+    done = w.rows(
+        "SELECT decision FROM attention_items WHERE task_id = ?"
+        " AND event_kind = 'compose.answered_done'",
+        t,
+    )
+    assert done == [{"decision": "unread"}]
+    assert kinds(w, t) == []
+
+
+# --- a Codex agent never publishes (vd_2751d66eeae0/p2) ------------------------------
+
+
+@pytest.fixture
+def w_codex(tmp_path, monkeypatch):
+    world = ComposeWorld(tmp_path, monkeypatch, codex_runtime="app_server")
+    world.compose_child_specs()
+    yield world
+    world.stop()
+
+
+def test_codex_agents_never_publish(w_codex):
+    """The real CodexRuntime against the scripted app-server: a composed
+    agent's `git push` and `gh pr create` approvals are declined and recorded
+    on the parent, once each, with Core's agent id; `git status` is not
+    declined by that rule (it goes on to the operator's question)."""
+    w = w_codex
+    log = codex_script(
+        w,
+        {
+            "turns": [
+                [
+                    {
+                        "request": "item/commandExecution/requestApproval",
+                        "name": name,
+                        "params": {"itemId": name, "command": cmd, "cwd": "$cwd"},
+                    }
+                    for name, cmd in (
+                        ("p1", "git push origin HEAD:main"),
+                        ("p2", "gh pr create --fill"),
+                        ("s1", "git status"),
+                    )
+                ]
+                + [{"complete": {"status": "completed"}}]
+            ]
+        },
+    )
+    w.start()
+    t = w.open_composed("Add login", "Add login, tested")
+    agent = w.seed_agent(t, runtime="codex")
+    run = w.call(w.manager.start_task, agent, runtime="codex", prompt="brief")
+    assert run is not None
+    q = w.wait(lambda: w.call(w.core.pending_question_for, run.id), "git status")
+    assert q.kind == "permission" and q.body["input"]["command"] == "git status"
+    for name in ("p1", "p2"):
+        reply = codex_reply(log, name)
+        assert reply is not None and reply["result"]["decision"] == "decline", name
+    refused = w.events(kind="compose.publish_refused")
+    assert [(e["subject_id"], e["agent_id"], e["run_id"]) for e in refused] == [
+        (t, agent, run.id)
+    ] * 2
+    commands = [e["command"] for e in w.events(kind="run.runtime.publish_refused")]
+    assert commands == ["git push origin HEAD:main", "gh pr create --fill"]
+    no = {"answer": {"allow": False}}
+    r = w.api("POST", f"/api/questions/{q.id}/answer", json=no)
+    assert r.status_code == 200, r.text
+    reply = w.wait(lambda: codex_reply(log, "s1"), "git status's reply")
+    assert reply["result"]["decision"] == "decline"  # the operator's No
+    assert len(w.events(kind="compose.publish_refused")) == 2
 
 
 # --- manual push_branch ---------------------------------------------------------------

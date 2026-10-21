@@ -113,4 +113,10 @@ class ComposeKind:
             }
             await asyncio.to_thread(mockups.replay_held, store, named)
         # end 031 Task 3 correction 2
+        # 031 Task 5 correction 1 (vd_2751d66eeae0/p1): a finish whose
+        # completion a failure or a stop cut short is carried out now.
+        from switchboard.compose import finish as compose_finish
+
+        await compose_finish.recover(self.e)
+        # end 031 Task 5 correction 1
         return None

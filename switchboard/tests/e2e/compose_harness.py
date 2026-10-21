@@ -601,6 +601,43 @@ class ComposeWorld(M4RWorld):
 
     # end 031 Task 5
 
+    # 031 Task 5 correction 1 (vd_2751d66eeae0): a close that fails once,
+    # and composed agents' runs as Task 6's _spec will make them.
+    def fail_close_once(self, task_id: str) -> None:
+        """The next `RunManager.close_task(task_id, ...)` of this daemon
+        raises (a step failing after finish wrote its outcome); later ones
+        run. A restart builds a new manager without it."""
+        manager = self.manager
+        real = manager.close_task
+        armed = [True]
+
+        async def close_task(tid: str, status: Any) -> Any:
+            if tid == task_id and armed[0]:
+                armed[0] = False
+                raise RuntimeError(f"close failed for {tid}")
+            return await real(tid, status)
+
+        manager.close_task = close_task
+
+    def compose_child_specs(self) -> None:
+        """Before start: a composed agent's run (a child task with a
+        compose_agents row) gets `compose_child=True`, as Task 6's real
+        `_spec` will set it; nothing else of the spec changes."""
+        from switchboard.core.runs import RunManager
+
+        real = RunManager._spec
+
+        def _spec(mgr: RunManager, run: Any, *, resuming: bool = False) -> Any:
+            spec = real(mgr, run, resuming=resuming)
+            row = mgr.core.conn.execute(
+                "SELECT 1 FROM compose_agents WHERE agent_id = ?", (run.task_id,)
+            ).fetchone()
+            return dataclasses.replace(spec, compose_child=True) if row else spec
+
+        self._m5_mp.setattr(RunManager, "_spec", _spec)
+
+    # end 031 Task 5 correction 1
+
     def composed_with_build_agent(
         self, a: "ComposeAgents", *, title: str = "Add login"
     ) -> tuple[str, str]:
