@@ -26,6 +26,11 @@ Scenarios:
    Allow passes, Deny and a timeout deny; an unlisted connector is denied;
    non-user sessions load none; an unexpected server closes the session; a
    restart expires a pending approval; records hold the input as a sha256.
+   031 Task 4 (B-R33, F7): a write on the operator's own message runs with
+   no card and an `operator_ask.acted` row holding their message; the cards
+   (Allow, Deny, timeout, the restart, the REGRESSION) are an agent wake's
+   (`task_event`), whose session loads Linear too; `run_idle` and routine
+   sessions still load none.
 3. `test_worker_connectors_roles`: on an opted-in yolo repo the Claude
    planner and builder get Linear, the reviewer, a stack reviewer and a
    helper do not, a non-opted repo's runs get none; a write is a
@@ -171,6 +176,10 @@ class FakeCli:
 
     async def receive_response(self) -> Any:
         script = self.w.script.pop(0) if self.kind is None and self.w.script else []
+        # 031 Task 4: an agent (task-event) wake's session plays `task_script`
+        if self.kind == "task_event" and self.w.task_script:
+            script = self.w.task_script.pop(0)
+        # end 031 Task 4
         for tool, tool_input in script:
             got = await self.options.can_use_tool(tool, tool_input, CTX)
             self.w.results.append([tool, type(got).__name__])
@@ -256,6 +265,7 @@ class ConnectorWorld(SecurityMixin, World):
         self.clis: list[FakeCli] = []
         self.worker_clis: dict[str, WorkerCli] = {}
         self.script: list[list[tuple[str, dict[str, Any]]]] = []
+        self.task_script: list[list[tuple[str, dict[str, Any]]]] = []  # 031 T4
         self.app_tools: list[dict[str, Any]] | None = APP_TOOLS  # app/read
         self.results: list[list[str]] = []
         self.brain_obj: Any = None
@@ -485,6 +495,35 @@ def no_connector(view: dict[str, Any]) -> bool:
     return view["features.apps"] is False
 
 
+# 031 Task 4
+def agent_wake(w: ConnectorWorld) -> None:
+    """An agent (task-event) wake, as Task 7's routing will submit one."""
+    from switchboard.orchestrator.agent import WakeEvent
+
+    event = WakeEvent("task_event", "task t_000000000000: agent wake")
+    w.call(w.app.state.orchestrator.submit, event)
+
+
+def operator_acted(w: ConnectorWorld) -> list[dict[str, Any]]:
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT data_json FROM events WHERE kind = 'operator_ask.acted' ORDER BY id"
+        ).fetchall()
+    )
+    return [json.loads(r["data_json"]) for r in rows]
+
+
+def tool_calls(w: ConnectorWorld) -> list[list[Any]]:
+    return [
+        [e["tool"], e["ok"]]
+        for e in w.call(w.core.events_for, "orchestrator", "orchestrator")
+        if e["kind"] == "orchestrator.tool"
+    ]
+
+
+# end 031 Task 4
+
+
 def in_thread(w: Any, coro_fn: Any) -> Any:
     """Start `coro_fn()` on the daemon's loop; the concurrent Future."""
     return w.client.portal.start_task_soon(coro_fn)
@@ -562,17 +601,10 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         approvals = w.app.state.connector_approvals
         seen: set[str] = set()
         # 1. the user's own session: Linear loads, Gmail is switched off.
-        w.script.append(
-            [
-                (LIST, {"team": "ENG", "query": CANARY}),
-                (CREATE, {"title": f"{CANARY}-1"}),
-                (CREATE, {"title": f"{CANARY}-2"}),
-                (CREATE, {"title": f"{CANARY}-3"}),
-                (SEND, {"to": "x@example.com", "body": CANARY}),
-            ]
-        )
+        # 031 Task 4: its write runs at once, audited with the message.
+        w.script.append([(CREATE, {"title": f"{CANARY}-0"})])
         chat(w, "File the login bug in Linear.")
-        first = next_pending(w, seen)
+        w.wait(lambda: len(w.results) == 1, "the operator's write")
         cli = w.clis[0]
         assert cli.kind is None
         o = cli.options
@@ -581,8 +613,6 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         assert o.setting_sources == []
         assert cli.status_reads >= 1 and cli.toggled == [[GMAIL, False]]
         assert "connector" in o.system_prompt.lower()
-        assert first["tool"] == CREATE and first["connector"] == "Linear"
-        assert CANARY in json.dumps(first)  # the operator sees what is written
         record(
             w,
             "1 the user's session: Linear loaded, Gmail switched off",
@@ -590,6 +620,48 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
             mcp_servers=sorted(o.mcp_servers),
             toggled=cli.toggled,
         )
+        # 031 Task 4
+        assert w.results == [[CREATE, "PermissionResultAllow"]]
+        assert pending(w) == [] and approval_rows(w) == []
+        [asked] = operator_acted(w)
+        assert asked["action"] == "connector_write"
+        assert asked["message_text"] == "File the login bug in Linear."
+        assert asked["detail"]["tool"] == CREATE
+        record(
+            w,
+            "1b 031 Task 4: the operator's own write runs, no card, audited",
+            calls=w.results,
+            approvals=len(approval_rows(w)),
+            acted=[asked["action"], asked["message_text"]],
+        )
+        mark = len(w.results)
+        tools_mark = len(tool_calls(w))
+        # 2. an agent wake (task_event): its session loads Linear too, and
+        # its own writes ask the operator.
+        w.task_script.append(
+            [
+                (LIST, {"team": "ENG", "query": CANARY}),
+                (CREATE, {"title": f"{CANARY}-1"}),
+                (CREATE, {"title": f"{CANARY}-2"}),
+                (CREATE, {"title": f"{CANARY}-3"}),
+                (SEND, {"to": "x@example.com", "body": CANARY}),
+            ]
+        )
+        agent_wake(w)
+        first = next_pending(w, seen)
+        task_cli = next(c for c in w.clis if c.kind == "task_event")
+        assert task_cli.options.strict_mcp_config is False
+        assert task_cli.toggled == [[GMAIL, False]]
+        assert "connector" in task_cli.options.system_prompt.lower()
+        assert first["tool"] == CREATE and first["connector"] == "Linear"
+        assert CANARY in json.dumps(first)  # the operator sees what is written
+        record(
+            w,
+            "1c 031 Task 4: an agent wake's session loads Linear",
+            strict_mcp_config=task_cli.options.strict_mcp_config,
+            toggled=task_cli.toggled,
+        )
+        # end 031 Task 4
 
         # 2. the first write: Allow from Telegram.
         message = card_message(w, first["id"])
@@ -602,8 +674,8 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         r = w.api("POST", f"/api/connector-approvals/{second['id']}/deny")
         assert r.status_code == 200, r.text
         third = next_pending(w, seen)
-        w.wait(lambda: len(w.results) == 5, "the five tool calls")
-        assert w.results == [
+        w.wait(lambda: len(w.results) == mark + 5, "the five tool calls")
+        assert w.results[mark:] == [  # 031 Task 4: the agent wake's
             [LIST, "PermissionResultAllow"],
             [CREATE, "PermissionResultAllow"],
             [CREATE, "PermissionResultDeny"],
@@ -613,11 +685,7 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         again = w.api("POST", f"/api/connector-approvals/{second['id']}/allow")
         assert again.status_code == 409, again.text
         assert pending(w) == []
-        tools = [
-            [e["tool"], e["ok"]]
-            for e in w.call(w.core.events_for, "orchestrator", "orchestrator")
-            if e["kind"] == "orchestrator.tool"
-        ]
+        tools = tool_calls(w)[tools_mark:]  # 031 Task 4: the agent wake's
         assert tools == [
             [LIST, True],
             [CREATE, True],
@@ -629,7 +697,7 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
             w,
             "2 a read unasked; writes: Allow (Telegram), Deny (web), timeout;"
             " Gmail denied",
-            calls=w.results,
+            calls=w.results[mark:],  # 031 Task 4
             telegram_ack=ack,
             card_buttons=labels,
             ids=[first["id"], second["id"], third["id"]],
@@ -691,8 +759,8 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         # 6. a stop ends a waiting approval; a start expires what a killed
         # daemon left pending.
         w.call(w.app.state.orchestrator.reset, "test", notify=False)
-        w.script.append([(CREATE, {"title": f"{CANARY}-4"})])
-        chat(w, "File one more.")
+        w.task_script.append([(CREATE, {"title": f"{CANARY}-4"})])  # 031 T4
+        agent_wake(w)  # 031 Task 4
         fourth = next_pending(w, seen)
         w.stop()
         killed = "ca_0123456789ab"
@@ -736,12 +804,15 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         with monkeypatch.context() as m:
             m.setattr(orch_policy, "connector_decision", lambda tool, c: "read")
             mark = len(w.results)
-            w.script.append([(CREATE, {"title": "unasked"})])
-            chat(w, "File it without asking.")
+            # 031 Task 4: an agent wake's write (the operator's own runs)
+            w.task_script.append([(CREATE, {"title": "unasked"})])
+            agent_wake(w)
+            # end 031 Task 4
             w.wait(lambda: len(w.results) > mark, "the ungated call")
         caught = [r for r in w.results[mark:] if r[1] == "PermissionResultAllow"]
         assert caught == [[CREATE, "PermissionResultAllow"]]
         assert pending(w) == [] and len(approval_rows(w)) == 5  # nobody asked
+        assert len(operator_acted(w)) == 1  # 031 Task 4: only step 1b's
         record(
             w,
             "6 REGRESSION caught: connector_decision answers read",

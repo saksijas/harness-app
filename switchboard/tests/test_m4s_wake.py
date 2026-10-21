@@ -225,10 +225,14 @@ def test_every_orchestrator_tool_is_classified() -> None:
     assert "progress" in ungated and "progress" not in user
     # 031 Task 2, a deliberate change: the notebook tools after push_branch.
     # 031 Task 3, a deliberate change: the two question tools after them.
-    assert policy.TOOL_NAMES[-2:] == ("request_plan_approval", "ask_operator")
-    assert policy.TOOL_NAMES[-4:-2] == ("note", "notebook_read")
-    assert policy.TOOL_NAMES[-5] == "push_branch"
-    assert policy.TOOL_NAMES[-10:-5] == (
+    # 031 Task 4, a deliberate change: open_task and linear_read after them.
+    assert policy.TOOL_NAMES[-2:] == ("open_task", "linear_read")
+    tail = policy.TOOL_NAMES[:-2]
+    # end 031 Task 4
+    assert tail[-2:] == ("request_plan_approval", "ask_operator")
+    assert tail[-4:-2] == ("note", "notebook_read")
+    assert tail[-5] == "push_branch"
+    assert tail[-10:-5] == (
         "pause_delivery",
         "resume_delivery",
         "amend_delivery",

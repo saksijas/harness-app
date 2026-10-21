@@ -12,6 +12,9 @@ World `grant`, the operator's story behind this feature:
    `propose_grant`: nothing is granted, the question still waits, and
    Telegram shows "Allow Bash for Planner runs on app without asking?" with
    Grant, Grant for 1 hour and No.
+   031 Task 4: that proposal is the path of a message that is not stored;
+   on the operator's own stored message a grant applies at once, audited
+   (here one for reviewers, so the Planner's question still waits).
 3. The operator taps Grant: the grant exists, the waiting question is
    answered by it at once, and the run goes on.
 4. The Planner's next chained command runs with no question at all; each
@@ -28,6 +31,7 @@ calls answered; the yolo builder asked.
 """
 
 import asyncio
+import json  # 031 Task 4
 
 from claude_agent_sdk import (
     PermissionResultAllow,
@@ -100,7 +104,33 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
         tools = w.brain.tools
         sent_before = len(w.telegram.sent)
 
+        # 031 Task 4: the operator's own stored message grants at once
+        asked = w.call(
+            w.core.record_message, "user_to_orch", "web",
+            "let the reviewers run Bash for an hour",
+        )  # fmt: skip
+
+        async def direct() -> dict:
+            with tools.in_wake("user_message", asked.id):
+                return await tools.propose_grant(
+                    {
+                        "scope": {"repo": "app", "roles": ["reviewer"],
+                                  "kinds": ["bash"]},
+                        "reason": "the operator asked",
+                    }
+                )  # fmt: skip
+
+        made = json.loads(w.call(direct)["content"][0]["text"])
+        assert made["status"] == "active" and made["choice"] == "hour"
+        acted = [
+            e for e in w.call(w.core.events_for, "orchestrator", "orchestrator")
+            if e["kind"] == "operator_ask.acted"
+        ]  # fmt: skip
+        assert [e["message_text"] for e in acted] == [asked.text]
+        # end 031 Task 4
+
         async def propose() -> dict:
+            # 031 Task 4: a message id that is not stored: the proposal only
             with tools.in_wake("user_message", "m_e2e"):
                 return await tools.propose_grant(
                     {
@@ -112,9 +142,14 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
 
         out = w.call(propose)
         assert not out.get("is_error"), out
-        [proposal] = w.call(grants.stored, w.core)
-        assert proposal.status == "proposed"
-        assert w.call(grants.active, w.core, w.config) == []
+        # 031 Task 4: the reviewers' grant is in force; the proposal is not
+        [proposal] = [
+            g for g in w.call(grants.stored, w.core) if g.status == "proposed"
+        ]
+        in_force = w.call(grants.active, w.core, w.config)
+        assert [g.describe() for g in in_force] == ["Bash for Reviewer runs on app"]
+        assert not any(g.covers("app", "planner", "bash") for g in in_force)
+        # end 031 Task 4
         assert w.call(w.core.get_question, q.id).status == "pending"
         msg = w.wait(
             lambda: next(
@@ -129,7 +164,10 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
             "2 propose_grant: a proposal only; the question still waits",
             telegram=msg["text"].splitlines()[:2],
             buttons=labels,
-            grants_in_force=[],
+            # 031 Task 4: the stored message's grant, applied at once
+            grants_in_force=[g.describe() for g in in_force],
+            direct=[made["status"], made["granted"], len(acted)],
+            # end 031 Task 4
             question_status="pending",
         )
 

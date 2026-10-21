@@ -230,6 +230,30 @@
         ]
       },
       {
+        "acted": [
+          "connector_write",
+          "File the login bug in Linear."
+        ],
+        "approvals": 0,
+        "calls": [
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultAllow"
+          ]
+        ],
+        "step": "1b 031 Task 4: the operator's own write runs, no card, audited"
+      },
+      {
+        "step": "1c 031 Task 4: an agent wake's session loads Linear",
+        "strict_mcp_config": false,
+        "toggled": [
+          [
+            "claude_ai_Gmail",
+            false
+          ]
+        ]
+      },
+      {
         "calls": [
           [
             "mcp__claude_ai_Linear__list_issues",

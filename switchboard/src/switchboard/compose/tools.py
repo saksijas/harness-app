@@ -37,6 +37,7 @@ class ComposeTools:
     manager: Any
     engine: Any  # 031 Task 3
     wake: Any
+    _needs_user_message: Any  # 031 Task 4: OrchestratorTools'
 
     # 031 Task 2: the notebook group. Task 4 scopes both to the wake's tasks.
     def _compose_off(self) -> bool:
@@ -191,3 +192,76 @@ class ComposeTools:
             await self.engine.notify_workflow_question(wf_id)
 
     # end 031 Task 3
+
+    # 031 Task 4: a composed task from the operator's message, and Core's
+    # fenced read of a Linear issue.
+    async def open_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{repo, title, goal, target?}: admit a composed task the operator
+        started (B-R3); with `target` ({pr} or {branch}) on that existing PR
+        or branch (B-R28). Its id joins this wake's tasks."""
+        from switchboard.orchestrator.tools import (
+            NO_ENGINE,
+            REPO_MAX,
+            TITLE_MAX,
+            _error,
+            _ok,
+            _str_arg,
+        )
+        from switchboard.workflow import targets
+        from switchboard.workflow.intake import AdmissionRefused
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        if refused := self._needs_user_message("open_task runs"):
+            return refused
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        repo = _str_arg(args, "repo", max_length=REPO_MAX).strip()
+        title = _str_arg(args, "title", max_length=TITLE_MAX)
+        goal = _str_arg(args, "goal", max_length=admit.GOAL_MAX_CHARS)
+        target = None
+        if args.get("target") is not None:
+            # Checked against GitHub now; nothing is written on a refusal.
+            try:
+                parsed = targets.parse(args["target"], self.manager.config, repo)
+                target = await targets.resolve(self.engine, repo, parsed)
+            except AdmissionRefused as exc:
+                return _error(f"task not opened: {exc.reason}. Fix: {exc.fix}")
+        got = admit.admit_composed(
+            self.core, self.manager.config, title=title, repo=repo, goal=goal,
+            started_by="operator", origin="orchestrator", target=target,
+        )  # fmt: skip
+        if got.error is not None or got.task is None:
+            return _error(f"task not opened: {got.error}")
+        task_id = got.task.id
+        self.wake.task_ids = (*self.wake.task_ids, task_id)
+        c = records.get(self.core, task_id)
+        return _ok({"task_id": task_id, "branch": c.branch, "pr_number": c.pr_number})
+
+    async def linear_read(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{ref}: one Linear issue, read with Core's key, fenced as
+        `linear_issue_untrusted` (the Pair author's read path, B-R20)."""
+        from switchboard.orchestrator.tools import (
+            ISSUE_REF_MAX,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+        from switchboard.workflow.pair import linear_tools
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        ref = _str_arg(args, "ref", max_length=ISSUE_REF_MAX).strip()
+        if not ref:
+            raise ToolInputError("ref is empty")
+        # `run` is used only by linear_comment, which is not an orchestrator
+        # tool (policy.TOOL_NAMES): the read path never reads it.
+        text = await linear_tools.handle(
+            self.core, self.manager.config, None,  # type: ignore[arg-type]
+            "linear_read", {"ref": ref},
+            transport=getattr(self.manager, "linear_transport", None),
+        )  # fmt: skip
+        return _ok({"ref": ref, "text": text})
+
+    # end 031 Task 4

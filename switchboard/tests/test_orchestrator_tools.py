@@ -76,6 +76,9 @@ TOOL_NAMES = [
     # 031 Task 3, a deliberate change: a composed task's operator questions.
     "request_plan_approval", "ask_operator",
     # end 031 Task 3
+    # 031 Task 4, a deliberate change: a composed task from chat, a Linear read.
+    "open_task", "linear_read",
+    # end 031 Task 4
 ]  # fmt: skip
 
 

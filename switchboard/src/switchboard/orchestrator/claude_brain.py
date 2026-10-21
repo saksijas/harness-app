@@ -23,8 +23,12 @@ from claude_agent_sdk import (
 from switchboard.activity import summarize_tool
 from switchboard.config import ConnectorsSettings, RepoConfig, SandboxConfig
 from switchboard.core import connector_approvals  # Connectors Task 4
+from switchboard.orchestrator import operator_ask  # 031 Task 4
 from switchboard.orchestrator import policy as orch_policy  # Connectors Task 4
-from switchboard.orchestrator.agent import BrainReply
+from switchboard.orchestrator.agent import (
+    BrainReply,
+    WakeContext,  # 031 Task 4
+)
 from switchboard.orchestrator.policy import (
     MCP_PREFIX,
     READ_ONLY_TOOLS,
@@ -201,6 +205,11 @@ class ClaudeBrain:
         # M4S final fix C: None for the user's own session; else the kind of
         # the one non-user wake this brain's session serves (`ephemeral`).
         self.session_kind: str | None = None
+        # 031 Task 4: the Orchestrator's shared wake (agent.Orchestrator sets
+        # it; `ephemeral` copies share it): a connector write on the
+        # operator's own message runs and is audited (operator_ask, F7).
+        self.wake: WakeContext = WakeContext()
+        # end 031 Task 4
 
     def use_account(self, config_dir: Path, keep_env: Sequence[str] = ()) -> None:
         """Orchestrator failover: the account the next session opens on (an
@@ -220,17 +229,21 @@ class ClaudeBrain:
         twin._client = None
         twin.session_kind = kind
         # Connectors Task 4: no connector, and the read-only egress
-        if self.egress_ro is not None:
+        # 031 Task 4: but an agent (task-event) wake loads them, so it keeps
+        # the user egress (sb-mcp on a server reaches the connector hosts).
+        keeps = kind == orch_policy.TASK_WAKE and twin.connectors_on()
+        if self.egress_ro is not None and not keeps:
             twin.egress = self.egress_ro
         # end Connectors Task 4
         return twin
 
     # Connectors Task 4
     def connectors_on(self) -> bool:
-        """This session loads connectors: the user's own, with a connector
-        listed and a way to ask the operator about writes."""
+        """This session loads connectors: the user's own (031 Task 4: or an
+        agent wake's, F7), with a connector listed and a way to ask the
+        operator about writes."""
         return (
-            self.session_kind is None
+            self.session_kind in (None, orch_policy.TASK_WAKE)  # 031 Task 4
             and self.connectors is not None
             and self.connectors.on("claude")
             and self.approvals is not None
@@ -364,6 +377,36 @@ class ClaudeBrain:
 
     # end Connectors Task 4
 
+    # 031 Task 4
+    def _operator_asked(self, tool_name: str, tool_input: dict[str, Any]) -> bool:
+        """On the operator's own message (B-R33): the write's audit row, with
+        their stored message; True when it is written (the write runs with
+        no tap). False on any other wake, or when the row cannot be written
+        (a message that is not stored): the tap decides then."""
+        if not operator_ask.asked(self.wake):
+            return False
+        try:
+            assert self.connectors is not None
+            core = self.approvals.core
+            name = connector_rules.connector_of(
+                tool_name, "claude", self.connectors.claude
+            )
+            detail = {
+                "tool": tool_name[:200],
+                "connector": name or "?",
+                "input_sha256": connector_approvals.input_sha256(tool_input),
+            }
+            operator_ask.record(
+                core, self.wake, action="connector_write", task_id=None,
+                detail=detail,
+            )  # fmt: skip
+        except Exception:
+            log.exception("no operator_ask row for %s; asking the tap", tool_name)
+            return False
+        return True
+
+    # end 031 Task 4
+
     async def ask(self, prompt: str) -> BrainReply:
         if self._client is None:
             raise RuntimeError("orchestrator session is not open")
@@ -431,7 +474,11 @@ class ClaudeBrain:
         if kind == "read":
             allowed = True
         elif kind == "write":
-            allowed = await self._approve(tool_name, tool_input)
+            # 031 Task 4: the operator's own message runs it (audited); any
+            # other wake (the orchestrator's own write) asks Allow, as before
+            allowed = self._operator_asked(tool_name, tool_input) or (
+                await self._approve(tool_name, tool_input)
+            )
         # end Connectors Task 4
         if self.on_tool is not None:
             try:
