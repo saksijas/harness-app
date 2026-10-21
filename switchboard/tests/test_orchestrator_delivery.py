@@ -784,6 +784,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # end Orchestrator control
         # Orchestrator push_branch, a deliberate change: refused too.
         "push_branch": {"task": task_id},
+        # 031 Task 2, a deliberate change: the notebook tools are refused too.
+        "note": {"task": task_id, "text": "x"},
+        "notebook_read": {"task": task_id},
+        # end 031 Task 2
     }
 
 

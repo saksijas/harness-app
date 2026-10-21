@@ -287,6 +287,27 @@ class ComposeWorld(M4RWorld):
         self.add_ref("agents", child)
         return child
 
+    # 031 Task 2
+    def brain_user_wake(self, text: str, calls: list[tuple[str, dict]]) -> dict:
+        """The operator says `text` in chat; for that one wake the brain makes
+        `calls` (through the real tools). Returns the last call's record
+        (`tool`, `args`, `result`, `is_error`)."""
+        assert calls, "brain_user_wake needs at least one call"
+        rule = Rule(lambda v: v.kind == "user_message" and text in v.text, calls)
+        before = len(self.brain_calls)
+        self.compose_script.append(rule)
+        try:
+            self.chat(text)
+            self.wait(
+                lambda: len(self.brain_calls) >= before + len(calls),
+                f"the {len(calls)} calls of the wake on {text!r}",
+            )
+        finally:
+            self.compose_script.remove(rule)
+        return self.brain_calls[-1]
+
+    # end 031 Task 2
+
     def composed_with_build_agent(
         self, a: "ComposeAgents", *, title: str = "Add login"
     ) -> tuple[str, str]:

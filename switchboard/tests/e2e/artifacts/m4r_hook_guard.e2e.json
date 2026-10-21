@@ -195,6 +195,8 @@
           "escalate_question",
           "github_read",
           "interrupt_run",
+          "note",
+          "notebook_read",
           "pause_delivery",
           "pr_watch_status",
           "progress",

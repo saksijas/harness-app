@@ -65,6 +65,10 @@ TOOL_NAMES = (
     # Orchestrator push_branch: Core pushes a manual task's commits.
     "push_branch",
     # end Orchestrator push_branch
+    # 031 Task 2: a composed task's notebook (compose/notebook.py).
+    "note",
+    "notebook_read",
+    # end 031 Task 2
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -109,7 +113,13 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
 # 031 Task 1: design B's third class. Allowed on the operator's message; on
 # any other wake only for the wake's own composed tasks, and only when the
 # task's `started_by` is "operator". Empty until Tasks 3-7 add their tools.
-TASK_WAKE_TOOLS: frozenset[str] = frozenset()
+TASK_WAKE_TOOLS: frozenset[str] = frozenset(
+    {
+        # 031 Task 2
+        "note",
+        # end 031 Task 2
+    }
+)
 # end 031 Task 1
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
@@ -152,6 +162,10 @@ UNGATED_TOOLS: dict[str, str] = {
     "never a secret, and agent or CI configuration only after the operator "
     "answers Core's notice; it starts, steers or stops no run",
     # end Orchestrator push_branch
+    # 031 Task 2
+    "notebook_read": "read-only: Core's render of a composed task's notebook; "
+    "agents' summaries are fenced; Task 4 scopes it to the wake's tasks",
+    # end 031 Task 2
 }
 # end M4S Task 2
 

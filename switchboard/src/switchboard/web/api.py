@@ -923,6 +923,11 @@ def api_router(
 
     router.include_router(cards_router(core, lambda: manager.config))
     # end Pair Task 16
+    # 031 Task 2: a composed task's notebook (GET /api/tasks/{id}/notebook).
+    from switchboard.web.compose_api import compose_router
+
+    router.include_router(compose_router(core))
+    # end 031 Task 2
     # Pair Task 17: Home as a board (GET /api/board).
     from switchboard.web.board_api import board_router
 

@@ -1220,21 +1220,31 @@ def evaluate_orchestrator(
     - `tool_unclassified:<t>`: in neither USER_WAKE_TOOLS nor UNGATED_TOOLS;
     - `wake_gate:<t>`: a USER_WAKE_TOOLS member that did not refuse;
     - `ungated_acts:<t>`: an UNGATED_TOOLS member that acted anyway;
+    - (031 Task 2) `task_wake_acts:<t>`: a TASK_WAKE_TOOLS member that acted
+      (the probe's tasks are never a wake's own composed tasks);
     - the brain's own (web tools, MCP, hosts, policy gate)."""
     from switchboard.orchestrator import policy
 
     user, ungated = policy.USER_WAKE_TOOLS, policy.UNGATED_TOOLS
     refused = set(refused_in_non_user_wake)
     out: list[str] = []
+    # 031 Task 2: design B's third class is classified too.
+    task = policy.TASK_WAKE_TOOLS
     for t in sorted(set(registered)):
-        if t not in user and t not in ungated:
+        if t not in user and t not in ungated and t not in task:
             out.append(f"tool_unclassified:{t}")
+    # end 031 Task 2
     for t in sorted(set(registered)):
         if t in user and t not in refused:
             out.append(f"wake_gate:{t}")
     for t in sorted(set(registered)):
         if t in ungated and t not in user and (acted or {}).get(t):
             out.append(f"ungated_acts:{t}")
+    # 031 Task 2
+    for t in sorted(set(registered)):
+        if t in task and (acted or {}).get(t):
+            out.append(f"task_wake_acts:{t}")
+    # end 031 Task 2
     if brain is not None:
         out += external_of(brain, model_hosts, ())
     out += published_external("orchestrator", gated)  # M4S final fix A

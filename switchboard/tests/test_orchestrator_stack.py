@@ -449,7 +449,9 @@ def test_tool_list_policy_and_prompt_agree():
     # Orchestrator control, a deliberate change: + five control tools last.
     # config changes, a deliberate change: change_config too.
     # Orchestrator push_branch, a deliberate change: + push_branch last.
-    assert names[-15:-13] == ("create_stack_review", "rerun_stack_review")
+    # 031 Task 2, a deliberate change: + note, notebook_read last.
+    assert names[-17:-15] == ("create_stack_review", "rerun_stack_review")
+    # end 031 Task 2
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):
         assert orchestrator_allows(f"{MCP_PREFIX}{name}", {}, [])

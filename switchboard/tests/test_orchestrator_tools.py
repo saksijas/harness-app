@@ -70,6 +70,9 @@ TOOL_NAMES = [
     # Orchestrator push_branch, a deliberate change: Core pushes a task's
     # committed sb/ branch.
     "push_branch",
+    # 031 Task 2, a deliberate change: a composed task's notebook.
+    "note", "notebook_read",
+    # end 031 Task 2
 ]  # fmt: skip
 
 

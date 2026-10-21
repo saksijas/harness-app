@@ -333,7 +333,9 @@ def test_tool_list_policy_and_prompt_agree():
     # Orchestrator control, a deliberate change: five control tools after them.
     # config changes, a deliberate change: change_config too.
     # Orchestrator push_branch, a deliberate change: push_branch last.
-    assert names == TOOL_NAMES and names[-16] == "deliver_linear_issue"
+    # 031 Task 2, a deliberate change: note and notebook_read after them.
+    assert names == TOOL_NAMES and names[-18] == "deliver_linear_issue"
+    # end 031 Task 2
     assert orchestrator_allows(f"{MCP_PREFIX}deliver_linear_issue", {}, [])
     text = " ".join(system_prompt([]).split())
     assert "deliver_linear_issue" in text

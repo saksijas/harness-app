@@ -5932,6 +5932,24 @@
         "title": "NextActionOut",
         "type": "object"
       },
+      "NotebookOut": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "bytes"
+        ],
+        "title": "NotebookOut",
+        "type": "object"
+      },
       "NoticeOut": {
         "properties": {
           "at": {
@@ -17641,6 +17659,64 @@
           }
         },
         "summary": "Task Helpers"
+      }
+    },
+    "/api/tasks/{task_id}/notebook": {
+      "get": {
+        "operationId": "task_notebook_api_tasks__task_id__notebook_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "not a composed task"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Notebook"
       }
     },
     "/api/tasks/{task_id}/plan/docs-pr": {
