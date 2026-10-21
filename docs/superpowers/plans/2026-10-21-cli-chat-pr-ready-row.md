@@ -156,3 +156,8 @@ Stay inside the web UI files and the Look world; nothing in the 031 tasks' files
   right-aligned on its own line (`justify-content` alone does nothing for a group as wide as its buttons).
 - **32px with a mouse needs `padding-block: 0`** as the compact buttons have: the base button's 6px
   padding makes it 38px.
+- **One existing Look test changed its setup.** "Crew drawer: a needs-you pick…" scrolls the thread
+  to the top so the picked card starts off screen. The open PR-ready cards above that card are now one
+  row each, so at 2560×1200 it showed from the top (row 21 of 50, 822px down) and the precondition
+  failed. The test now scrolls the card just past the top edge when it still shows; what it checks
+  after the pick is unchanged. No count assertion needed updating.
