@@ -158,7 +158,9 @@ describe("delivery cards in the chat (repolish Task 19)", () => {
     let inbox = { questions: [], runs: [], delivered: [shipped()], stack_reviews: [] };
     const { client } = renderWith(() => inbox);
     const card = await screen.findByRole("article", { name: "PR ready" });
-    expect(within(card).getByText("PR ready: Fix docs drift against the code")).toBeInTheDocument();
+    // CLI Chat Task 6: the full task title (CSS cuts it to the row), all of it on hover
+    const heading = within(card).getByRole("heading", { name: "PR ready: Docs PR: fix docs drift against the code (schema 11)" });
+    expect(heading).toHaveAttribute("title", "PR ready: Docs PR: fix docs drift against the code (schema 11)");
     inbox = { ...inbox, delivered: [shipped(), shipped({ workflow_id: "w_old" })] };
     await client.refetchQueries();
     expect(screen.getAllByRole("article", { name: "PR ready" })).toHaveLength(1);
