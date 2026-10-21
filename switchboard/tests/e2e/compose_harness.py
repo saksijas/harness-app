@@ -1,0 +1,383 @@
+"""The composed-task (design B, roadmap 031) end-to-end harness: the
+vocabulary every 031 task's scenarios use (F14). Task 1 builds it; later
+tasks add their helpers in fenced blocks (`# 031 Task <n>` ...
+`# end 031 Task <n>`).
+
+`ComposeWorld` is `M4RWorld` (the test drives the tick; fake claude and codex
+runtimes, the gh fake, the Telegram fake) with `compose.enabled` on and the
+repo `app`. Its orchestrator model is `ComposeBrain`: a script of `Rule`s,
+each a match on the wake (`WakeView`) and the calls it makes, in order,
+through the REAL `OrchestratorTools`. `$task` and `$agent:<n>` in a call's
+arguments resolve from earlier results (see `ComposeBrain.resolve`). Every
+call is recorded in `brain_calls`, every wake in `brain_wakes()`.
+
+`seed_agent` writes Core rows only (no run): the child task, its
+`compose_agents` row and a real git worktree, so Tasks 2 to 5 test before
+Task 6's `spawn_agent` exists. `ComposeAgents` commits for real in that
+worktree; the helpers that need later tasks raise NotImplementedError naming
+the task that fills them in.
+
+Ways this harness could make a scenario lie, written down before the code:
+1. compose is off in the world, so a refusal reads as the behaviour under
+   test (`ComposeWorld(enabled=False)` is the only way to turn it off);
+2. `seed_agent` writes a row a real spawn never would (a run, a parent's
+   started_by not copied) or a worktree that is not a git worktree on
+   `sb/<child-id>`;
+3. a placeholder resolves to the wrong task or agent, or silently to
+   nothing (an unresolved one is recorded as an error call, never sent);
+4. a scripted call bypasses the real tools (every call goes through
+   `ScriptedBrain.call`, so through OrchestratorTools);
+5. an artifact carries an unaliased id, a SHA, a temp path or a wall-clock
+   time (`World.record` aliases; times come from the world clock only).
+"""
+
+import hashlib
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from switchboard.compose import admit, records
+from switchboard.core import worktrees
+from switchboard.core.store import new_id
+from switchboard.orchestrator.agent import RETRY_NOTE, BrainReply
+from switchboard.orchestrator.tools import OrchestratorTools
+from tests.e2e import m4_harness
+from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
+from tests.e2e.m4r_harness import M4RAgents, M4RWorld
+
+REPO = "app"
+_TASK_ID = re.compile(r"\bt_[0-9a-f]{12}\b")
+_PLACEHOLDER = re.compile(r"\$agent:(\d+)|\$task\b")
+# Tools whose result names a new task or agent, for `$task` / `$agent:<n>`:
+# tool -> (refs list, payload key). Tasks 4 and 6 build these tools.
+CREATES: dict[str, tuple[str, str]] = {
+    "open_task": ("tasks", "task_id"),
+    "spawn_agent": ("agents", "agent_id"),
+}
+# A seeded agent's child task mode per capability (core/personas.MODES).
+CAPABILITY_MODES = {
+    "build": "code", "review": "review", "read": "plan", "research": "plan"
+}  # fmt: skip
+
+
+# --- the orchestrator's model ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WakeView:
+    """What a rule matches on: the wake's kind (the WakeContext's), its event
+    text (the prompt before the status snapshot), the task ids that text
+    names, and the whole prompt."""
+
+    kind: str | None
+    text: str
+    task_ids: tuple[str, ...]
+    prompt: str
+
+
+class Rule(NamedTuple):
+    match: Callable[[WakeView], bool]
+    calls: list[tuple[str, dict]]
+
+
+class Unresolved(Exception):
+    pass
+
+
+class ComposeBrain(ScriptedBrain):
+    """The orchestrator's model in a ComposeWorld: on every wake, each rule
+    of `world.compose_script` whose `match` is true makes its calls, in
+    script order. Nothing else happens (M4's `deliver:` and routine
+    behaviours are not ScriptedBrain's here). Created per daemon."""
+
+    w: "ComposeWorld"
+
+    def __init__(self, tools: OrchestratorTools, world: "ComposeWorld") -> None:
+        super().__init__(tools, world)
+        self._fresh = False  # the next ask runs in a session opened with no id
+        self._made: list[str] = []  # tasks this wake's calls created
+
+    async def open(self, session_id: str | None) -> None:
+        self._fresh = session_id is None
+
+    def view(self, prompt: str) -> WakeView:
+        event = prompt.removeprefix(RETRY_NOTE)
+        head = event.split("\n\nStatus snapshot:\n", 1)[0]
+        ids = tuple(dict.fromkeys(_TASK_ID.findall(head)))
+        return WakeView(self.tools.wake.kind, head, ids, prompt)
+
+    async def ask(self, prompt: str) -> BrainReply:
+        self.w.brain_prompts.append(prompt)
+        self.w.brain_accounts.append(self.account)
+        view = self.view(prompt)
+        fresh, self._fresh = self._fresh, False
+        self.w.compose_wakes.append(
+            {
+                "kind": view.kind,
+                "task_ids": list(view.task_ids),
+                "prompt": prompt,
+                "fresh_session": fresh,
+            }
+        )
+        self._made = []
+        for rule in list(self.w.compose_script):
+            if not rule.match(view):
+                continue
+            for name, args in rule.calls:
+                await self.scripted_call(name, args, view)
+        return BrainReply(self.session_id, False, "")
+
+    async def scripted_call(self, name: str, args: dict, view: WakeView) -> None:
+        try:
+            resolved = self.resolve(args, view)
+        except Unresolved as exc:
+            self.w.brain_calls.append(
+                {"tool": name, "args": args, "result": str(exc), "is_error": True}
+            )
+            return
+        result = await self.call(name, resolved)
+        if result.get("is_error") or name not in CREATES:
+            return
+        refs, key = CREATES[name]
+        try:
+            made = json.loads(result["content"][0]["text"]).get(key)
+        except (ValueError, AttributeError):
+            return
+        if isinstance(made, str):
+            self.w.add_ref(refs, made)
+            if refs == "tasks":
+                self._made.append(made)
+
+    def resolve(self, value: Any, view: WakeView) -> Any:
+        """`$agent:<n>`: the n-th agent (1-based) the world knows, seeded or
+        spawned, in order. `$task`: the last task this wake's calls created,
+        else the first task the wake names, else the last task the world
+        knows. Unresolvable: Unresolved."""
+        if isinstance(value, dict):
+            return {k: self.resolve(v, view) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.resolve(v, view) for v in value]
+        if not isinstance(value, str):
+            return value
+        return _PLACEHOLDER.sub(lambda m: self._one(m, view), value)
+
+    def _one(self, m: re.Match[str], view: WakeView) -> str:
+        refs = self.w.compose_refs
+        if m[1] is not None:
+            n = int(m[1])
+            if not 1 <= n <= len(refs["agents"]):
+                known = len(refs["agents"])
+                raise Unresolved(f"{m[0]}: the world knows {known} agents")
+            return refs["agents"][n - 1]
+        task = (
+            self._made[-1]
+            if self._made
+            else view.task_ids[0]
+            if view.task_ids
+            else refs["tasks"][-1]
+            if refs["tasks"]
+            else None
+        )
+        if task is None:
+            raise Unresolved("$task: no task is known yet")
+        return task
+
+
+# --- the world -------------------------------------------------------------------
+
+
+class ComposeWorld(M4RWorld):
+    """M4RWorld with compose on (see the module docstring)."""
+
+    def __init__(
+        self, tmp_path: Path, monkeypatch: Any, *, enabled: bool = True, **kw: Any
+    ) -> None:
+        super().__init__(tmp_path, monkeypatch, **kw)
+        self.edit_settings(compose={"enabled": enabled})
+        # World.start builds its brain from this module name.
+        monkeypatch.setattr(m4_harness, "ScriptedBrain", ComposeBrain)
+        self.agents = ComposeAgents(self)
+        self.compose_script: list[Rule] = []
+        self.compose_wakes: list[dict[str, Any]] = []
+        self.compose_refs: dict[str, list[str]] = {"tasks": [], "agents": []}
+
+    def add_ref(self, refs: str, ident: str) -> None:
+        if ident not in self.compose_refs[refs]:
+            self.compose_refs[refs].append(ident)
+
+    # --- acting -----------------------------------------------------------------
+
+    def open_composed(
+        self,
+        title: str,
+        goal: str,
+        *,
+        started_by: str = "operator",
+        budget_usd: float | None = None,
+    ) -> str:
+        """A composed task on `app`, as the dashboard (an operator) or Core
+        admits one. `budget_usd` sets the world's per-task cost cap (every
+        task's: caps are settings)."""
+        if budget_usd is not None:
+            self.config.settings.budget.max_task_cost_usd = budget_usd
+        got = self.call(
+            admit.admit_composed,
+            self.core,
+            self.config,
+            title=title,
+            repo=REPO,
+            goal=goal,
+            started_by=started_by,  # type: ignore[arg-type]
+            origin="dashboard" if started_by == "operator" else "workflow",
+        )
+        assert got.error is None and got.task is not None, got.error
+        self.add_ref("tasks", got.task.id)
+        return got.task.id
+
+    def seed_agent(
+        self, task_id: str, capability: str = "build", runtime: str = "claude"
+    ) -> str:
+        """An idle agent with no run (see the module docstring); returns the
+        agent id (the child task's id)."""
+        parent = self.task(task_id)
+        branch = self.call(records.get, self.core, task_id).branch
+        assert branch, f"composed task {task_id} has no branch"
+        repo = self.config.repo(parent["repo"])
+        tip = worktrees.branch_head(repo, branch)
+        if tip is None:  # the task branch, from the default head
+            git("branch", "--no-track", branch, repo.default_branch, cwd=repo.path)
+            tip = worktrees.branch_head(repo, branch)
+        assert tip is not None, f"no tip for {branch}"
+        child = new_id("t")
+        path, child_branch = worktrees.ensure_worktree_at(
+            repo, Path(self.config.settings.worktree_root), child, start_sha=tip
+        )
+        title = f"{capability}: {parent['title']}"
+
+        def write() -> None:
+            core = self.core
+            with core.tx():
+                core._insert_task(
+                    child, title, parent["repo"], body="", linear_id=None,
+                    runtime=runtime, queued=False,
+                    mode=CAPABILITY_MODES[capability], persona_id=None,
+                    workflow="manual",
+                )  # fmt: skip
+                core.conn.execute(
+                    "UPDATE tasks SET parent_id = ?, started_by = ?,"
+                    " status = 'active', worktree = ?, branch = ? WHERE id = ?",
+                    (task_id, parent["started_by"], str(path), child_branch, child),
+                )
+                records.insert_agent_tx(
+                    core,
+                    agent_id=child,
+                    task_id=task_id,
+                    capability=capability,
+                    runtime=runtime,
+                    branch=child_branch,
+                    checkout_ref=tip,
+                    state="idle",
+                    brief_digest=hashlib.sha256(title.encode()).hexdigest(),
+                )
+
+        self.call(write)
+        self.add_ref("agents", child)
+        return child
+
+    def composed_with_build_agent(
+        self, a: "ComposeAgents", *, title: str = "Add login"
+    ) -> tuple[str, str]:
+        """open_composed + seed_agent(build): (task id, agent id). Task 6
+        switches it to a real spawn_agent, with the same return shape."""
+        t = self.open_composed(title, f"{title}, tested")
+        return t, self.seed_agent(t, "build")
+
+    # --- reading ----------------------------------------------------------------
+
+    def task(self, task_id: str) -> dict:
+        rows = self.rows("SELECT * FROM tasks WHERE id = ?", task_id)
+        assert rows, f"no task {task_id}"
+        return rows[0]
+
+    def worktree(self, task_id: str) -> Path:
+        return self.worktree_of(task_id)
+
+    def notebook(self, task_id: str) -> str:
+        """compose.notebook.render (Task 2 builds it)."""
+        try:
+            from switchboard.compose import notebook  # type: ignore[attr-defined]
+        except ImportError:
+            raise NotImplementedError("Task 2: compose/notebook.py") from None
+        return self.call(notebook.render, self.core, task_id)
+
+    def interrupts(
+        self, task_id: str | None = None, *, open_only: bool = False
+    ) -> list[dict]:
+        """The attention gate's interrupts, oldest first (`open_only`: not
+        closed yet)."""
+        sql = "SELECT * FROM attention_items WHERE decision = 'interrupt'"
+        args: list[Any] = []
+        if task_id is not None:
+            sql += " AND task_id = ?"
+            args.append(task_id)
+        if open_only:
+            sql += " AND closed_at IS NULL"
+        return self.rows(sql + " ORDER BY created_at, rowid", *args)
+
+    def brain_wakes(self) -> list[dict]:
+        """Per orchestrator wake: kind, task_ids, prompt, fresh_session."""
+        return list(self.compose_wakes)
+
+    def events(self, *, kind: str) -> list[dict]:
+        """Every event of `kind`, oldest first: its subject and its data."""
+        rows = self.rows(
+            "SELECT subject_type, subject_id, kind, data_json FROM events"
+            " WHERE kind = ? ORDER BY id",
+            kind,
+        )
+        return [
+            {
+                "subject_type": r["subject_type"],
+                "subject_id": r["subject_id"],
+                "kind": r["kind"],
+                **json.loads(r["data_json"]),
+            }
+            for r in rows
+        ]
+
+
+# --- scripted agents ---------------------------------------------------------------
+
+
+class ComposeAgents(M4RAgents):
+    """M4R's agents plus a composed task's agents, by agent id."""
+
+    w: ComposeWorld
+
+    def _worktree(self, agent_id: str) -> Path:
+        return self.w.worktree(agent_id)
+
+    def idle(self, agent_id: str, summary: str) -> None:
+        raise NotImplementedError("ComposeAgents.idle: Task 7 (wake routing) fills it")
+
+    def report(self, agent_id: str, text: str) -> str:
+        raise NotImplementedError("ComposeAgents.report: Task 6 (agent runs) fills it")
+
+    def commit_plan(self, agent_id: str, path: str, text: str) -> str:
+        """Commit the plan file in the agent's worktree; returns the SHA."""
+        return commit_files(
+            self._worktree(agent_id), {path: text}, f"plan: {path}", self.w.clock
+        )
+
+    def commit(self, agent_id: str, files: dict[str, str]) -> str:
+        """Commit `files` in the agent's worktree; returns the SHA."""
+        return commit_files(self._worktree(agent_id), files, "change", self.w.clock)
+
+    def head(self, agent_id: str) -> str:
+        return git("rev-parse", "HEAD", cwd=self._worktree(agent_id))
+
+    def try_push(self, agent_id: str, command: str) -> str:
+        raise NotImplementedError("ComposeAgents.try_push: Task 5 (no agent push)")

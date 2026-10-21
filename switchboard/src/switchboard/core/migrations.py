@@ -731,6 +731,57 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end config changes
+    # 031 Task 1: composed tasks (design B, compose/records.py): who started
+    # one, its goal and plan, its agents (each a child task), notebook, waits.
+    (
+        25,
+        (
+            "ALTER TABLE tasks ADD COLUMN started_by TEXT"
+            " CHECK(started_by IN ('operator', 'core'))",
+            "CREATE TABLE composed_tasks("
+            " task_id TEXT PRIMARY KEY REFERENCES tasks(id),"
+            " workflow_id TEXT REFERENCES workflows(id),"
+            " goal TEXT NOT NULL, branch TEXT, target_json TEXT,"
+            " plan_ref TEXT, plan_commit TEXT, plan_blob TEXT,"
+            " plan_question_id TEXT, plan_approved_at TEXT, plan_approved_by TEXT,"
+            " turns INTEGER NOT NULL DEFAULT 0,"
+            " turn_cap INTEGER NOT NULL DEFAULT 40,"
+            " finished_outcome TEXT"
+            " CHECK(finished_outcome IN ('pr', 'answered', 'cancelled')),"
+            " pr_url TEXT, pr_number INTEGER,"
+            " history TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)",
+            "CREATE TABLE compose_agents("
+            " agent_id TEXT PRIMARY KEY REFERENCES tasks(id),"
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " run_id TEXT REFERENCES runs(id), ordinal INTEGER NOT NULL,"
+            " capability TEXT NOT NULL"
+            " CHECK(capability IN ('read', 'review', 'build', 'research')),"
+            " runtime TEXT NOT NULL, account TEXT, branch TEXT, checkout_ref TEXT,"
+            " state TEXT NOT NULL CHECK(state IN"
+            " ('queued', 'running', 'idle', 'waiting', 'stopped', 'done')),"
+            " brief_digest TEXT NOT NULL, created_at TEXT NOT NULL, ended_at TEXT,"
+            " UNIQUE(task_id, ordinal))",
+            "CREATE UNIQUE INDEX compose_agents_run ON compose_agents(run_id)"
+            " WHERE run_id IS NOT NULL",
+            "CREATE TABLE notebook_entries(id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(id), seq INTEGER NOT NULL,"
+            " kind TEXT NOT NULL"
+            " CHECK(kind IN ('decision', 'core', 'open_point', 'summary')),"
+            " author TEXT NOT NULL CHECK(author IN ('core', 'orchestrator')),"
+            " agent_id TEXT, text TEXT NOT NULL,"
+            " folded INTEGER NOT NULL DEFAULT 0, closed INTEGER NOT NULL DEFAULT 0,"
+            " created_at TEXT NOT NULL, UNIQUE(task_id, seq))",
+            "CREATE TABLE compose_waits(id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " until TEXT NOT NULL, deadline TEXT NOT NULL,"
+            " armed_by TEXT NOT NULL CHECK(armed_by IN ('orchestrator', 'core')),"
+            " fired_at TEXT,"
+            " fired_why TEXT CHECK(fired_why IN ('met', 'timeout', 'cancelled')))",
+            "CREATE UNIQUE INDEX one_armed_wait_per_task ON compose_waits(task_id)"
+            " WHERE fired_at IS NULL",
+        ),
+    ),
+    # end 031 Task 1
 ]
 
 

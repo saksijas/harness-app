@@ -1147,6 +1147,19 @@ class PairSettings(BaseModel):
 # end Pair Task 1
 
 
+# 031 Task 1: composed tasks (design B), beside Deliver, off by default.
+class ComposeSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    # Linear, GitHub issues and Improve admit composed tasks (Task 13 reads
+    # it, B-R22); until then they start Deliver.
+    intake: bool = False
+
+
+# end 031 Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1163,6 +1176,9 @@ class Settings(BaseModel):
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
     pair: PairSettings = Field(default_factory=PairSettings)  # Pair Task 1
+    # 031 Task 1
+    compose: ComposeSettings = Field(default_factory=ComposeSettings)
+    # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
@@ -1570,6 +1586,19 @@ class Config(BaseModel):
         return self
 
     # end Pair Task 1
+
+    # 031 Task 1: the same rule as pair (a server worker would hold the
+    # daemon's tokens).
+    @model_validator(mode="after")
+    def _compose_not_on_server(self) -> Self:
+        if self.settings.worker_user and self.settings.compose.enabled:
+            raise ValueError(
+                "compose.enabled: true is refused in server mode until per-task "
+                "scoped tokens exist (roadmap 036)"
+            )
+        return self
+
+    # end 031 Task 1
 
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings

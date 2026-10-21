@@ -1192,6 +1192,23 @@ pair:                      # no effect yet: read by design B (roadmap 031)
   max_rounds: 5            # 1 to 20 author/reviewer rounds per phase
 ```
 
+<!-- 031 Task 1 -->
+## Composed tasks (design B)
+
+Design B (roadmap 031) lets the chat orchestrator compose a task's workflow itself,
+beside Deliver. It is being built: in this build a composed task can be admitted
+and stored, but nothing drives it yet. It is off by default, and
+`compose.enabled: true` is refused in server mode (when `worker_user` is set) until
+per-task scoped tokens exist (roadmap 036). Both keys are sensitive for
+`change_config`: the orchestrator's change notice flags them first.
+
+```yaml
+compose:
+  enabled: false   # admit composed tasks (design B); refused when worker_user is set
+  intake: false    # with enabled: Linear, GitHub issues and Improve start composed tasks
+```
+<!-- end 031 Task 1 -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a

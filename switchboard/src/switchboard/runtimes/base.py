@@ -128,6 +128,11 @@ class RunSpec:
     connectors: tuple[str, ...] = ()
     connector_read_tools: tuple[str, ...] = ()
     # end Connectors Task 5
+    # 031 Task 1: the run is a composed task's agent (a child of a composed
+    # task). Task 6's RunManager._spec sets it; Task 5's publish denial and
+    # Task 6's never-ask rule read it. False everywhere until then.
+    compose_child: bool = False
+    # end 031 Task 1
 
     def __post_init__(self) -> None:
         if self.yolo and self.pair_role is not None:

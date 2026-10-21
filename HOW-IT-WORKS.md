@@ -8,6 +8,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 2. [The pieces](#2-the-pieces)
 3. [A delivery, step by step](#3-a-delivery-step-by-step)
    - [3a. Pair mode](#3a-pair-mode)
+   - <!-- 031 Task 1 -->[3b. Composed tasks (design B)](#3b-composed-tasks-design-b)<!-- end 031 Task 1 -->
 4. [Stack review](#4-stack-review)
    - [4a. The PR watcher](#4a-the-pr-watcher)
    - [4b. GitHub issues](#4b-github-issues)
@@ -275,6 +276,36 @@ Core's own lexer (`approval_kind.split_commands`), wrappers and chains included:
 run's edits, are allowed without a permission card. A symlink out, a hard link, a
 protected dir or a symlinked root is refused.
 <!-- end Pair Task 7 -->
+
+---
+
+## 3b. Composed tasks (design B)
+
+<!-- 031 Task 1: stub; each 031 task adds its own fenced paragraph. -->
+A composed task is design B's (roadmap 031): the chat orchestrator composes the task's
+workflow itself, spawning, messaging and stopping agents, while Core keeps every
+invariant. It is a task with `workflow = "composed"` and a `workflows` row of kind
+`composed`, so the engine still gives it questions, budgets, the close and the PR
+watch; its kind (`compose/kind.py`, not built yet) never starts a step. **It is being
+built:** `compose.enabled` is off by default, nothing but `admit_composed`
+(`compose/admit.py`) creates one, and nothing drives it yet. `compose.enabled: true`
+is refused in server mode until per-task scoped tokens exist (roadmap 036), and both
+`compose` keys are sensitive for `change_config`, never denied.
+
+Migration 25 (schema version 25) adds, additively:
+
+- `tasks.started_by`: `operator` or `core`, written only for a composed task and its
+  children (an agent takes its parent's); NULL for every other task.
+- `composed_tasks`: one row per composed task: its goal (cleaned, at most 2000
+  characters), its branch (`sb/<task id>` or an adopted branch and PR), its plan
+  approval, its turn count against the cap of 40, its finished outcome and history.
+- `compose_agents`: one row per agent. The agent is a child task (so one task never
+  has two live runs); its current run is NULL while it is queued, and two agents
+  never share a run or, within one task, an ordinal.
+- `notebook_entries`: the task's notebook: Core's events, the orchestrator's
+  decisions, open points and agents' summaries, in order.
+- `compose_waits`: the orchestrator's `wait_for`; at most one unfired wait per task.
+<!-- end 031 Task 1 -->
 
 ---
 
@@ -932,7 +963,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, the event log | the Core SQLite database (one writer; additive migrations, now version 24) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 -->now version 25<!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

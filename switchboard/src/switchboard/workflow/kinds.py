@@ -49,6 +49,13 @@ FAILURE_ACTIONS: dict[str, tuple[str, ...]] = {
 FAILURE_ACTIONS["review_stack"] += ("extend_budget",)
 # end M4R Task 12
 FAILURE_ACTIONS["pair"] = ("retry_step", "cancel", "extend_budget")  # Pair Task 1
+# 031 Task 1: a composed task (design B). Its kind never starts a step: the
+# orchestrator drives it through Core-checked tools. `compose/kind.py` arrives
+# in Task 3; until then a composed workflow waits with KindNotBuilt.
+KINDS["composed"] = "switchboard.compose.kind:ComposeKind"
+KIND_STEPS["composed"] = ()
+FAILURE_ACTIONS["composed"] = ("cancel", "extend_budget")
+# end 031 Task 1
 # The `workflows.personas` slot of each agent step kind of a kind (M4's own
 # kinds are `engine.PERSONA_SLOT`).
 PERSONA_SLOTS: dict[str, str] = {"review_pr": "pr", "review_combined": "stack"}
