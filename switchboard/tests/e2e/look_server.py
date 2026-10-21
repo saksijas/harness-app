@@ -61,6 +61,9 @@ CLI Chat Task 4: the same route then seeds `seed_cli_rows` (ids under
 `rows: {phone, lead, prose, notice}`): a user line sent from Telegram, two
 orchestrator replies in a row (the second one long paragraph) and a notice,
 so the look-B rows have a Telegram group, a grouped reply and a notice line.
+CLI Chat Task 6: then `seed_cli_ready` (ids under `ready: {long, short}`): two
+live deliveries (PRs #81 and #82, still watched), one with a title long enough
+to be cut and one short ("Notebooks"), so Chat shows two PR-ready cards.
 """
 
 import argparse
@@ -841,6 +844,40 @@ def seed_cli_rows(core: Core) -> dict[str, str]:
 # end CLI Chat Task 4
 
 
+# CLI Chat Task 6
+CLI_READY_LONG = (
+    "Look-B message rows and borderless decisions in the CLI chat thread,"
+    " with a title long enough to be cut"
+)
+CLI_READY_SHORT = "Notebooks"
+
+
+def seed_cli_ready(core: Core) -> dict[str, str]:
+    """Two live deliveries (p2e_home_world.seed's shape: the PR watch still
+    watching, so `delivered(live_only=True)` keeps them), each a PR-ready card
+    in Chat: {long, short}. Delivered now (the card's time is the workflow's
+    updated_at), so the cards sit in today's open day, at the thread's end."""
+    out: dict[str, str] = {}
+    for name, title, number in (
+        ("long", CLI_READY_LONG, 81), ("short", CLI_READY_SHORT, 82),
+    ):  # fmt: skip
+        tid = core.create_task(title, "app", body=BRIEF, workflow="deliver").id
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
+            s = _Seed(core, f"cli_ready_{name}")
+            wf = s.workflow(tid, "delivered", cycles=0)
+            url = s.delivered(tid, wf, number)
+            s.watch(tid, url, number)
+            core.conn.execute(
+                "UPDATE workflows SET updated_at = ? WHERE id = ?", (core.now(), wf)
+            )
+        out[name] = tid
+    return out
+
+
+# end CLI Chat Task 6
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -979,6 +1016,7 @@ def make_app(port: int, state: Path) -> FastAPI:
             fake = app.state.manager.runtimes["claude"]
             cli_ids.update(seed_cli_chat(core, fake))
             cli_ids["rows"] = seed_cli_rows(core)  # CLI Chat Task 4
+            cli_ids["ready"] = seed_cli_ready(core)  # CLI Chat Task 6
         return cli_ids
 
     # end CLI Chat Task 2

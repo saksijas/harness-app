@@ -3336,3 +3336,21 @@ main { overflow-wrap: anywhere; }
 .composer-prompt { flex: none; align-self: flex-start; padding-block: 10px; font-family: var(--mono);
   font-size: var(--fs-md); line-height: 1.45; color: var(--accent); }
 /* end CLI Chat Task 5 */
+
+/* CLI Chat Task 6: a PR-ready card in the thread is one row: the title on the
+   left, its buttons at the right end. The head shrinks first (a 12rem basis
+   and min-width 0, so the title ends in "…"); the buttons wrap under it only
+   when 12rem of title and the buttons no longer fit (a phone), pushed right by
+   margin-left:auto, and wrap among themselves if the card is narrower still.
+   Resolved ("Closed") cards and every other card kind keep their layout. */
+.chat .messages li.approval-item .action-card.action-delivery:not(.resolved) {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); row-gap: var(--s1); }
+.chat .messages li.approval-item .action-delivery:not(.resolved) .action-head { flex: 1 1 12rem; min-width: 0; }
+.chat .messages li.approval-item .action-delivery:not(.resolved) .action-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.chat .messages li.approval-item .action-delivery:not(.resolved) .action-choices {
+  flex: 0 1 auto; min-width: 0; margin-top: 0; margin-left: auto; justify-content: flex-end; }
+@media (pointer: fine) {
+  .chat .messages li.approval-item .action-delivery:not(.resolved) .action-choices button { min-height: 32px; padding-block: 0; }
+}
+/* end CLI Chat Task 6 */

@@ -202,7 +202,7 @@ export function DecisionCard({ kind, avatar, title, body, choices, more, resolve
         {/* The initial is CSS content, so it is no part of the card's text. */}
         <span className="action-avatar" aria-hidden="true" data-initial={role.charAt(0)} />
         <StatusRing status={avatar.status} showLabel={false} />
-        <h3 className="action-title">{title}</h3>
+        <h3 className="action-title" title={title}>{title}</h3>
       </header>}
       {compact && resolved ? null : resolved ? (
         <p className="action-resolved muted small">

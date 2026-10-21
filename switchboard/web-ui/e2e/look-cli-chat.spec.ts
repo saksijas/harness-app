@@ -29,6 +29,7 @@ type CliWorld = {
   decisions: Record<"plan" | "permission" | "text", string>;
   eta: { done: string[]; live: string };
   rows: Record<"phone" | "lead" | "prose" | "notice", string>; // CLI Chat Task 4
+  ready: Record<"long" | "short", string>; // CLI Chat Task 6
 };
 
 test("CLI Chat: the test world reaches Chat, and the size tokens compute", async ({ page, request }, info) => {
@@ -559,6 +560,124 @@ test("Status lines are dim monospace; decisions are slim rows", async ({ page, r
 
       await checkPage(page, `cli chat lines ${at}`);
       if (!size || size.width === 2560) await shoot(page, "cli-chat-lines", scheme, who);
+    }
+  }
+});
+
+// CLI Chat Task 6: a PR-ready card's buttons share its title's line
+// (docs/superpowers/plans/2026-10-21-cli-chat-pr-ready-row.md). The ready
+// world (seed_cli_ready) adds two live deliveries: one whose title is long
+// enough to be cut, and "Notebooks". The card shows the server's short title
+// (at most 28 characters), which fits whole at 1280 and 2560; it is cut on a
+// phone and in an 800px window, where the buttons still keep its line (the
+// title shrinks before they wrap).
+//
+// Ways the PR-ready row can fail, written first:
+// 24. at desktop width the buttons sit on a second line under the title;
+// 25. a long title wraps to more lines, or pushes the buttons off the row,
+//     instead of ending in "…";
+// 26. on a phone the title loses its single line, or a button is outside the
+//     card, or the page scrolls sideways;
+// 27. the card loses its name ("PR ready"), its `PR ready:` heading or one of
+//     its three buttons;
+// 28. desktop buttons are not 32px, or phone ones are under 44px.
+type Box = { top: number; bottom: number; left: number; right: number; height: number };
+type ReadyRow = {
+  card: Box;
+  title: Box & {
+    whiteSpace: string;
+    textOverflow: string;
+    lineHeight: number;
+    scrollWidth: number;
+    clientWidth: number;
+    text: string;
+    tip: string | null;
+  };
+  buttons: Box[];
+};
+
+test("PR-ready rows keep their buttons on the title's line", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const world = await seed<CliWorld>(request, "/_test/cli_chat_world");
+  const sizes =
+    who === "desktop" ? [{ width: 2560, height: 1200 }, { width: 1280, height: 800 }, { width: 800, height: 800 }] : [null];
+  const card = (id: string) => page.locator(`li[data-key="d:${id}"] article[aria-label="PR ready"]`);
+  const row = (id: string): Promise<ReadyRow> =>
+    card(id).evaluate((e) => {
+      const box = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
+      };
+      const h3 = e.querySelector("h3.action-title")!;
+      const s = getComputedStyle(h3);
+      return {
+        card: box(e),
+        title: {
+          ...box(h3),
+          whiteSpace: s.whiteSpace,
+          textOverflow: s.textOverflow,
+          lineHeight: parseFloat(s.lineHeight),
+          scrollWidth: h3.scrollWidth,
+          clientWidth: h3.clientWidth,
+          text: h3.textContent ?? "",
+          tip: h3.getAttribute("title"),
+        },
+        buttons: [...e.querySelectorAll(".action-choices button")].map(box),
+      };
+    });
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const size of sizes) {
+      if (size) await page.setViewportSize(size);
+      const at = `${scheme} ${who}${size ? ` ${size.width}` : ""}`;
+      await page.goto("/app/chat");
+      await expect(card(world.ready.short)).toBeAttached();
+
+      for (const [name, id] of [["long", world.ready.long], ["short", world.ready.short]] as const) {
+        const it = card(id);
+        await it.scrollIntoViewIfNeeded();
+        await expect(it).toBeVisible();
+        // 27. the card's name, its heading and its three buttons
+        await expect(it.getByRole("heading", { name: /^PR ready:/ })).toHaveCount(1);
+        for (const label of ["Review", "Open PR", "Ask for changes"]) {
+          await expect(it.getByRole("button", { name: label, exact: true }), `${at} ${name}: ${label}`).toHaveCount(1);
+        }
+        // (soft: one run lists every way the row is off)
+        const r = await row(id);
+        const where = `${at} ${name}`;
+        expect(r.buttons, `${where}: three buttons`).toHaveLength(3);
+        // 24. desktop: the buttons on the title's line, to its right, the last at the card's right edge
+        if (size) {
+          for (const b of r.buttons) {
+            expect.soft(b.top < r.title.bottom && b.bottom > r.title.top, `${where}: button on the title's line`).toBe(true);
+            expect.soft(b.left, `${where}: button right of the title`).toBeGreaterThanOrEqual(r.title.right - 0.5);
+          }
+          expect.soft(Math.abs(r.card.right - r.buttons[2]!.right), `${where}: last button at the card's right edge`).toBeLessThanOrEqual(1);
+        }
+        // 25, 26. one line that ends in an ellipsis; the full title on hover
+        expect.soft(r.title.whiteSpace, `${where}: title white-space`).toBe("nowrap");
+        expect.soft(r.title.textOverflow, `${where}: title text-overflow`).toBe("ellipsis");
+        expect.soft(r.title.height, `${where}: title is one line`).toBeLessThanOrEqual(1.6 * r.title.lineHeight);
+        expect.soft(r.title.tip, `${where}: title attribute`).toBe(r.title.text);
+        if (name === "short") expect.soft(r.title.scrollWidth, `${where}: a short title is not cut`).toBeLessThanOrEqual(r.title.clientWidth);
+        else if (!size || size.width === 800) expect.soft(r.title.scrollWidth, `${where}: the long title is cut`).toBeGreaterThan(r.title.clientWidth);
+        // 26. every button inside the card
+        for (const b of r.buttons) {
+          expect.soft(b.left, `${where}: button inside the card (left)`).toBeGreaterThanOrEqual(r.card.left - 0.5);
+          expect.soft(b.right, `${where}: button inside the card (right)`).toBeLessThanOrEqual(r.card.right + 0.5);
+          expect.soft(b.top, `${where}: button inside the card (top)`).toBeGreaterThanOrEqual(r.card.top - 0.5);
+          expect.soft(b.bottom, `${where}: button inside the card (bottom)`).toBeLessThanOrEqual(r.card.bottom + 0.5);
+        }
+        // 28. 32px with a mouse, 44px on touch
+        for (const b of r.buttons) {
+          if (who === "desktop") expect.soft(Math.round(b.height), `${where}: desktop button height`).toBe(32);
+          else expect.soft(b.height, `${where}: phone button height`).toBeGreaterThanOrEqual(44);
+        }
+      }
+
+      await card(world.ready.long).scrollIntoViewIfNeeded();
+      await checkPage(page, `cli chat ready ${at}`);
+      if (!size || size.width === 2560) await shoot(page, "cli-chat-ready", scheme, who);
     }
   }
 });
