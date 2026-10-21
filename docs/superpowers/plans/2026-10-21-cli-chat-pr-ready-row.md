@@ -140,13 +140,17 @@ Stay inside the web UI files and the Look world; nothing in the 031 tasks' files
 
 ## Build notes (where the build differs from the plan above)
 
-- **The card shows the short title.** Chat titles a delivery card `PR ready: <short_title>`, and the
-  server's `short_title` is at most 28 characters (`core/models.py`, `SHORT_MAX`), so the long seed
-  reads "PR ready: Look-B message rows and…" (as in the operator's screenshot). That fits whole at 1280
-  and 2560, so `scrollWidth > clientWidth` cannot hold there. The test asserts the cut on the phone and
-  in a third, narrow mouse window (800×800), where the buttons still keep the title's line: that also
-  proves the title shrinks before the buttons wrap. At 1280 and 2560 it asserts nowrap, ellipsis, one
-  line and the `title` attribute.
+- **An open card shows the full title (review correction, operator's choice).** Chat used to title a
+  delivery card `PR ready: <short_title>`, and the server's `short_title` is at most 28 characters
+  (`core/models.py`, `SHORT_MAX`), so it never needed cutting on desktop and hovering only repeated it.
+  `deliveryCards` now titles an open card `PR ready: <full task title>`: the row cuts it with "…" and
+  the h3's `title` attribute holds all of it. A Closed card keeps the short title (its layout is
+  unchanged), and "Ask for changes" still uses the short title. One `DecisionCard.test.tsx`
+  expectation changed with it (the heading is the full title and carries it on hover). The seeded
+  long title is 292 characters, so the Look test asserts the cut at 2560, 1280 and 800 with a mouse
+  and on the phone, and compares the heading and its tooltip with the known full titles
+  (`ready_titles` from `/_test/cli_chat_world`). At 800px the buttons still keep the cut title's
+  line, which proves the title shrinks before the buttons wrap.
 - **Delivered now.** `_Seed` stamps workflows at the fixed `AT` (2026-10-04), whose day the thread
   folds, so `seed_cli_ready` sets the two workflows' `updated_at` (the card's time) to now: the cards
   are today's last rows, as in the screenshot.
