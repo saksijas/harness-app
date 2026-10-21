@@ -151,6 +151,9 @@ class ComposeBrain(ScriptedBrain):
             )
             return
         result = await self.call(name, resolved)
+        # 031 Task 4: the shared WakeContext's task_ids right after the call
+        self.w.wake_task_ids.append(tuple(self.tools.wake.task_ids))
+        # end 031 Task 4
         if result.get("is_error") or name not in CREATES:
             return
         refs, key = CREATES[name]
@@ -222,6 +225,8 @@ class ComposeWorld(M4RWorld):
         # 031 Task 4: named refs (`setup_three_tasks`) and the last wake's mark
         self.compose_named: dict[str, str] = {}
         self._wake_mark = 0
+        # per scripted call (sent to the tools): wake.task_ids after it
+        self.wake_task_ids: list[tuple[str, ...]] = []
         # end 031 Task 4
 
     def add_ref(self, refs: str, ident: str) -> None:

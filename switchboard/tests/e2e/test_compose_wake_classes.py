@@ -4,14 +4,17 @@ composed tasks, `open_task` on an existing PR, `linear_read`, and the manual
 
 Failure modes, written down before the code:
 1. a task-event wake about one task notes, asks, requests a plan approval on,
-   or reads the notebook of another task (F5), or opens a task;
-2. a task-event wake acts on a composed task Core started (B-R3);
+   or reads the notebook of another task (F5), or opens a task; a refusal
+   for another reason than the row's own (each row pins its exact text);
+2. a task-event wake about a composed task Core started, or whose
+   started_by is NULL, acts on that very task (B-R3), or cannot read it;
 3. a refused call still raises a question or writes a notebook line;
 4. the operator's own message is refused on a task outside a wake's list
    (the positive control), or a task-event wake is refused inside its own
    operator-started task (the other positive control);
 5. `open_task` on a PR does not adopt its head branch and number, records
-   the wrong `started_by` or `origin`, or runs while compose is off;
+   the wrong `started_by` or `origin`, or runs while compose is off; its
+   task does not join the wake's own tasks, or a refused one does;
 6. `push_branch` on a manual task from a non-user wake changes (it is Task
    5's to change, for composed tasks only);
 7. `linear_read` returns Linear's text unfenced, is not served in a
@@ -29,27 +32,41 @@ import pytest
 
 from switchboard.compose import admit, records
 from switchboard.linear import auth as linear_auth
+from switchboard.orchestrator.policy import NOT_OPERATOR_STARTED, NOT_YOUR_TASK
 from tests.e2e.compose_harness import REPO, ComposeWorld
 from tests.fakes.fake_linear import ME, FakeLinear
 
-# Tasks 5, 6 and 7 each add their own rows here, fenced (F14).
-WORKER_WAKE_ROWS: list[tuple[str, dict]] = [
-    ("note", {"task": "$other", "text": "x"}),
-    ("ask_operator", {"task": "$other", "question": "q", "options": ["a"]}),
+# Tasks 5, 6 and 7 each add their own rows here, fenced (F14). Each row is
+# (tool, args, its exact refusal); `{mine}` is the wake's own task.
+NOT_YOURS = NOT_YOUR_TASK.format(ids="{mine}")
+OPEN_REFUSED = (
+    "open_task runs only during a wake caused by a user message (this wake: "
+    "task_event); leave it as it is and tell the user, who can start it from "
+    "chat or the dashboard"
+)
+WORKER_WAKE_ROWS: list[tuple[str, dict, str]] = [
+    ("note", {"task": "$other", "text": "x"}, NOT_YOURS),
+    (
+        "ask_operator",
+        {"task": "$other", "question": "q", "options": ["a"]},
+        NOT_YOURS,
+    ),
     (
         "request_plan_approval",
         {"task": "$other", "plan_ref": "$other_agent:docs/p.md"},
+        NOT_YOURS,
     ),
-    ("notebook_read", {"task": "$other"}),
-    ("open_task", {"repo": "app", "title": "t", "goal": "g"}),
-    ("note", {"task": "$core_started", "text": "x"}),
+    ("notebook_read", {"task": "$other"}, NOT_YOURS),
+    ("open_task", {"repo": "app", "title": "t", "goal": "g"}, OPEN_REFUSED),
+    ("note", {"task": "$core_started", "text": "x"}, NOT_YOURS),
 ]
-REFUSED = (
-    "this wake is about",
-    "not started by the operator",
-    "operator's message",
-    "wake caused by a user message",
-)
+# A wake about a task the operator did not start (B-R3): every acting tool
+# on that very task is refused with NOT_OPERATOR_STARTED.
+ACTING_ROWS: list[tuple[str, dict]] = [
+    ("note", {"task": "$t", "text": "x"}),
+    ("ask_operator", {"task": "$t", "question": "q", "options": ["a"]}),
+    ("request_plan_approval", {"task": "$t", "plan_ref": "$t_agent:docs/p.md"}),
+]
 LINEAR_KEY = "lin_api_" + "E" * 40
 
 
@@ -84,21 +101,57 @@ def task_count(w: ComposeWorld) -> int:
 # --- scenarios ------------------------------------------------------------------------
 
 
-def worker_wake_refused(w: ComposeWorld, call: tuple[str, dict]) -> dict:
+def worker_wake_refused(w: ComposeWorld, row: tuple[str, dict, str]) -> dict:
+    name, args, expected = row
     mine, other, core_started = w.setup_three_tasks()
     notebooks = {t: entries(w, t) for t in (mine, other, core_started)}
     tasks = task_count(w)
-    res = w.brain_task_wake(mine, calls=[call])
+    res = w.brain_task_wake(mine, calls=[(name, args)])
     assert res["is_error"], res
-    assert any(p in res["result"] for p in REFUSED), res
+    assert res["result"] == expected.format(mine=mine), res
     assert w.events_since_wake(kinds={"question.raised"}) == []
     assert {t: entries(w, t) for t in notebooks} == notebooks
     assert task_count(w) == tasks  # open_task opened nothing
-    return {"tool": call[0], "args": call[1], "result": res["result"]}
+    return {"tool": name, "args": args, "result": res["result"]}
+
+
+def not_operator_started(w: ComposeWorld, started_by: str | None) -> dict:
+    """A task-event wake about a composed task Core started (or whose
+    started_by is NULL): every acting tool on it is refused; it may still
+    read the task's notebook."""
+    t = w.open_composed(f"Not the operator's ({started_by})", "x, tested",
+                        started_by=started_by or "core")  # fmt: skip
+    agent = w.seed_agent(t)
+    if started_by is None:
+        w.call(
+            lambda: w.core.conn.execute(
+                "UPDATE tasks SET started_by = NULL WHERE id = ?", (t,)
+            )
+        )
+        assert w.task(t)["started_by"] is None
+    w.compose_named.update({"$t": t, "$t_agent": agent})
+    before = entries(w, t)
+    refused = []
+    for name, args in ACTING_ROWS:
+        res = w.brain_task_wake(t, calls=[(name, args)])
+        assert res["is_error"], res
+        assert res["result"] == NOT_OPERATOR_STARTED.format(id=t), res
+        assert w.events_since_wake(kinds={"question.raised"}) == []
+        assert entries(w, t) == before
+        refused.append({"tool": name, "result": res["result"]})
+    read = w.brain_task_wake(t, calls=[("notebook_read", {"task": "$t"})])
+    assert not read["is_error"], read
+    assert json.loads(read["result"])["task"] == t
+    return {"started_by": started_by, "refused": refused, "read": "ok"}
+
+
+def worker_wake_not_operator_started(w: ComposeWorld) -> None:
+    got = [not_operator_started(w, s) for s in ("core", None)]
+    w.record("1b a worker wake on a task the operator did not start", rows=got)
 
 
 def worker_wake_rows(w: ComposeWorld) -> None:
-    got = [worker_wake_refused(w, call) for call in WORKER_WAKE_ROWS]
+    got = [worker_wake_refused(w, row) for row in WORKER_WAKE_ROWS]
     w.record("1 a worker wake cannot touch other tasks", refused=got)
 
 
@@ -148,7 +201,10 @@ def worker_wake_own_task(w: ComposeWorld) -> None:
 
 def open_task_on_a_pr(w: ComposeWorld) -> None:
     pr = w.gh_open_pr(head="feature/login")
-    got = w.brain_user_wake(
+    tasks_before = task_count(w)
+    calls_before = len(w.wake_task_ids)
+    # one wake: open_task on the PR, then one whose target is refused
+    bad = w.brain_user_wake(
         "compose on it",
         calls=[
             (
@@ -159,9 +215,15 @@ def open_task_on_a_pr(w: ComposeWorld) -> None:
                     "goal": "Finish the login PR, tested",
                     "target": {"pr": f"app#{pr.number}"},
                 },
-            )
+            ),
+            (
+                "open_task",
+                {"repo": REPO, "title": "x", "goal": "g",
+                 "target": {"branch": "main"}},
+            ),
         ],
-    )
+    )  # fmt: skip
+    got = w.brain_calls[-2]
     assert not got["is_error"], got
     out = json.loads(got["result"])
     t = w.compose_refs["tasks"][-1]
@@ -173,20 +235,18 @@ def open_task_on_a_pr(w: ComposeWorld) -> None:
     task = w.call(w.core.get_task, t)
     assert task.origin == "orchestrator"
     # a target resolve refuses comes back as an error, nothing opened
-    tasks = task_count(w)
-    bad = w.brain_user_wake(
-        "compose on main",
-        calls=[("open_task", {"repo": REPO, "title": "x", "goal": "g",
-                              "target": {"branch": "main"}})],
-    )  # fmt: skip
     assert bad["is_error"] and "default branch" in bad["result"], bad
-    assert task_count(w) == tasks
+    assert task_count(w) == tasks_before + 1
+    # the opened task joins the wake's own tasks; the refused one adds none
+    during = w.wake_task_ids[calls_before:]
+    assert during == [(t,), (t,)], during
     w.record(
         "4 open_task on an existing PR adopts its branch",
         result=out,
         started_by=row["started_by"],
         origin=task.origin,
         refused=bad["result"],
+        wake_task_ids=[list(ids) for ids in during],
     )
 
 
@@ -242,6 +302,7 @@ def linear_read_fenced(w: ComposeWorld, monkeypatch: Any) -> None:
 
 def test_compose_wake_classes(w, monkeypatch):
     worker_wake_rows(w)
+    worker_wake_not_operator_started(w)
     user_wake_any_task(w)
     worker_wake_own_task(w)
     open_task_on_a_pr(w)
@@ -250,9 +311,14 @@ def test_compose_wake_classes(w, monkeypatch):
     w.write_artifact("compose_wake_classes")
 
 
-@pytest.mark.parametrize("call", WORKER_WAKE_ROWS, ids=lambda c: c[0])
-def test_worker_wake_cannot_touch_other_tasks(w, call):
-    worker_wake_refused(w, call)
+@pytest.mark.parametrize("row", WORKER_WAKE_ROWS, ids=lambda c: c[0])
+def test_worker_wake_cannot_touch_other_tasks(w, row):
+    worker_wake_refused(w, row)
+
+
+@pytest.mark.parametrize("started_by", ["core", None], ids=["core", "null"])
+def test_worker_wake_cannot_act_on_a_task_the_operator_did_not_start(w, started_by):
+    not_operator_started(w, started_by)
 
 
 def test_user_wake_may_act_on_any_task(w):
