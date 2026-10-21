@@ -792,6 +792,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "request_plan_approval": {"task": task_id, "plan_ref": "x:docs/p.md"},
         "ask_operator": {"task": task_id, "question": "x?", "options": ["a"]},
         # end 031 Task 3
+        # 031 Task 4, a deliberate change: open_task and linear_read too.
+        "open_task": {"repo": "app", "title": "x", "goal": "x"},
+        "linear_read": {"ref": "ENG-1"},
+        # end 031 Task 4
     }
 
 

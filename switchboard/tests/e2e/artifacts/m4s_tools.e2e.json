@@ -204,7 +204,9 @@
                 "mcp__switchboard__note",
                 "mcp__switchboard__notebook_read",
                 "mcp__switchboard__request_plan_approval",
-                "mcp__switchboard__ask_operator"
+                "mcp__switchboard__ask_operator",
+                "mcp__switchboard__open_task",
+                "mcp__switchboard__linear_read"
               ],
               "mcp_servers": [
                 "switchboard"
