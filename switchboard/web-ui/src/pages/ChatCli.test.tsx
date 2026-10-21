@@ -21,6 +21,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { Chat } from "./Chat"; // CLI Chat Task 4
 import { approvalCard } from "../components/ApprovalCard.test";
 import { listHotkeys } from "../lib/hotkeys";
 import { activeRun, message, overview, task } from "../test/fixtures";
@@ -259,3 +260,41 @@ describe("CLI Chat footer fields", () => {
     expect(within(foot).queryByRole("link")).toBeNull();
   });
 });
+
+// CLI Chat Task 4: look-B rows keep what the bubbles did: a failed send keeps
+// its marker, reason, Retry and Discard; an older long reply still folds.
+describe("CLI Chat Task 4: rows", () => {
+  it("a failed send row keeps its › marker and Retry and Discard", async () => {
+    routes({ "POST /api/chat": () => json({ detail: "the orchestrator is busy" }, 503) });
+    renderPage(<Chat />);
+    await userEvent.type(await screen.findByLabelText("Message to the orchestrator"), "keep this{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not sent");
+    const row = screen.getByText("keep this").closest("li")!;
+    expect(row).toHaveClass("msg", "mine", "failed");
+    expect(row.querySelector(".msg-mark")).toHaveTextContent("›");
+    expect(within(row).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Discard" })).toBeInTheDocument();
+  });
+
+  it("an older long reply still folds behind Show more", async () => {
+    const long = Array.from({ length: 30 }, (_, i) => `row ${i}`).join("\n");
+    routes({
+      "GET /api/conversation": () =>
+        json({
+          messages: [
+            message({ id: "m_1", direction: "orch_to_user", text: `old\n${long}`, created_at: ago(2) }),
+            message({ id: "m_2", direction: "orch_to_user", text: "newest", created_at: ago(1) }),
+          ],
+          orchestrator_on: true,
+          next_before: null,
+        }),
+    });
+    renderPage(<Chat />);
+    await screen.findByText("newest");
+    const more = screen.getByRole("button", { name: "Show more" });
+    const row = more.closest("li")!;
+    expect(row.querySelector(".msg-mark")).toHaveTextContent("●");
+    expect(row.querySelector(".msg-text")).toHaveClass("folded");
+  });
+});
+// end CLI Chat Task 4

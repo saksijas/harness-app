@@ -205,6 +205,7 @@ export function Composer({
         }}
       />
       {/* end attachments Task 5 */}
+      {/* CLI Chat Task 5 */}<span className="composer-prompt" aria-hidden="true">❯</span>{/* end CLI Chat Task 5 */}
       <textarea
         ref={box}
         aria-label="Message to the orchestrator"

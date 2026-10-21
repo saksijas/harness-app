@@ -34,13 +34,6 @@ export const ArrowDownIcon = () => (
   </Icon>
 );
 
-export const SparkleIcon = ({ size }: { size?: number }) => (
-  <Icon size={size}>
-    <path d="M10 3l1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8z" />
-    <path d="M18 14l.8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8z" />
-  </Icon>
-);
-
 export const ShieldIcon = ({ size }: { size?: number }) => (
   <Icon size={size}>
     <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" />

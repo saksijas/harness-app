@@ -26,7 +26,7 @@ import { ChatSearch } from "../components/chat/ChatSearch";
 import { ChatFooter } from "../components/chat/ChatFooter"; // CLI Chat Task 3
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
-import { NoticePill } from "../components/NoticePill"; // repolish Task 18
+import { NoticeLine } from "../components/NoticePill"; // repolish Task 18; CLI Chat Task 5: a line, not a pill
 import { WorkingIndicator } from "../components/WorkingIndicator"; // repolish Task 20
 import { toolLine } from "../components/orchestratorTools"; // repolish Task 20
 import { useThreadScroll } from "../components/chat/useThreadScroll";
@@ -488,7 +488,9 @@ export function Chat({
     if (notice) {
       return (
         <li key={row.key} className="notice-row" data-key={row.key}>
-          <NoticePill text={notice.text} at={notice.at} />
+          {/* CLI Chat Task 5 */}
+          <NoticeLine text={notice.text} at={notice.at} />
+          {/* end CLI Chat Task 5 */}
         </li>
       );
     }

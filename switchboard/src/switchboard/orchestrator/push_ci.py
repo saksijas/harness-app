@@ -17,7 +17,9 @@ interrupting notice) or on the dashboard (the Inbox card,
   push lock, the answer is written only when the tip is the asked SHA;
   otherwise nothing is pushed and the question closes as superseded. Every
   other check runs again (the floor holds: a secret, a force-push or the
-  default branch still refuse);
+  default branch still refuse), and the answer is written only once they
+  all pass: a refused push (a failed GitHub read, say) leaves the question
+  open, so the operator can Allow it again;
 - Deny pushes nothing and posts one quiet Feed line.
 Answering twice, or answering an ask that no longer exists, writes nothing.
 
@@ -263,7 +265,8 @@ async def supersede_for(core: Core, task_id: str, target: str, sha: str) -> None
 @dataclass(frozen=True)
 class Allowing:
     """An Allow on its way to the push: written only at push time, inside
-    the push lock, once the branch's tip is still `sha`."""
+    the push lock, once the branch's tip is still `sha` and every other
+    check passed (a refused push leaves the question open)."""
 
     ask_id: str
     sha: str
@@ -271,10 +274,19 @@ class Allowing:
     via: str
 
 
+async def check_open(core: Core, allowing: Allowing) -> None:
+    """AnswerRefused when the question was answered or closed meanwhile;
+    writes nothing (the Allow itself is written by `record_allow`)."""
+    async with _lock(core, allowing.ask_id):
+        a = get(core, allowing.ask_id)
+        if a is None or a.status != "pending":
+            raise _refusal(core, allowing.ask_id)
+
+
 async def record_allow(core: Core, allowing: Allowing) -> None:
-    """Write the Allow (the branch's tip is its SHA, the caller holds the
-    push lock). AnswerRefused when the question was answered or closed
-    meanwhile: nothing is pushed then."""
+    """Write the Allow (the branch's tip is its SHA, every pre-push check
+    passed, the caller holds the push lock). AnswerRefused when the question
+    was answered or closed meanwhile: nothing is pushed then."""
     async with _lock(core, allowing.ask_id):
         with core.tx():
             ok = _answer_tx(
@@ -380,7 +392,8 @@ async def answer(
             notices.post(core, mid)
             return {"denied": True, "notice": text}
     # Allow: the answer is written at push time, inside the push lock, once
-    # the branch's tip is still the asked SHA (push_branch._push). This lock
+    # the branch's tip is still the asked SHA and every pre-push check
+    # passed (push_branch._push). This lock
     # is released first: a push holding its lock may need it (lock order).
     task = core.get_task(a.task_id)
     try:

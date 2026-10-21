@@ -214,6 +214,43 @@
         }
       }
     ],
+    "rows": [
+      {
+        "ids": {
+          "lead": "m2",
+          "notice": "m4",
+          "phone": "m1",
+          "prose": "m3"
+        },
+        "rows": [
+          [
+            "user_to_orch",
+            "telegram",
+            null,
+            "CLI rows: sent from my phone"
+          ],
+          [
+            "orch_to_user",
+            "web",
+            null,
+            "CLI rows: the lead reply of a group."
+          ],
+          [
+            "orch_to_user",
+            "web",
+            null,
+            "This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure. This reply is one long paragraph that must wrap at the measure."
+          ],
+          [
+            "orch_to_user",
+            "web",
+            "notice",
+            "CLI rows: agent \"Export build\" finished \u00b7 13m 23s"
+          ]
+        ],
+        "step": "rows"
+      }
+    ],
     "turns": [
       {
         "marker_first": true,

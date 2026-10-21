@@ -20,19 +20,33 @@ Ways it could fail, written down before the code:
 5. step times that are not the fixed ones (plan 6, build 18, review 9 min
    from AT), a finished workflow with an open step, or the live build closed;
 6. the world colliding with the chatter or the board (a title used twice).
+
+CLI Chat Task 4: the rows world (`seed_cli_rows`, called by the same route
+right after `seed_cli_chat`): a Telegram user line, two orchestrator replies
+in a row (the second one long prose) and a notice. Ways it could fail:
+7. the rows world not after the CLI turns, or a direction, channel or kind
+   swapped;
+8. the lead reply and the long prose not within one grouping window (5 min),
+   so they would not group;
+9. the notice stored as a reply (no `kind: "notice"`).
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta  # CLI Chat Task 4: timedelta
 
 from tests.e2e import look_server
 from tests.e2e.look_server import (
     CLI_HOSTILE_TITLE,
     CLI_MARKER,
+    CLI_ROWS_LEAD,  # CLI Chat Task 4
+    CLI_ROWS_NOTICE,  # CLI Chat Task 4
+    CLI_ROWS_PHONE,  # CLI Chat Task 4
+    CLI_ROWS_PROSE,  # CLI Chat Task 4
     CLI_TURNS,
     WHOS,
     seed_board,
     seed_chat,
     seed_cli_chat,
+    seed_cli_rows,  # CLI Chat Task 4
 )
 from tests.e2e.m2b_deliveries import AT
 from tests.e2e.m4_harness import World, write_world_artifact
@@ -191,3 +205,41 @@ def test_timed_history(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "history")
     finally:
         w.stop()
+
+
+# CLI Chat Task 4
+def test_rows(tmp_path, monkeypatch):
+    w, s = world(tmp_path, monkeypatch)
+    try:
+        r = w.call(seed_cli_rows, w.core)
+        messages = get(w, "/api/conversation?limit=200")["messages"]
+        ids = [m["id"] for m in messages]
+        # 7. the rows come last, right after the CLI turns, in order
+        assert ids[-4:] == [r[k] for k in ("phone", "lead", "prose", "notice")]
+        assert ids[-5] == s["turns"][-1]
+        rows = messages[-4:]
+        assert [(m["direction"], m["channel"], m["text"]) for m in rows] == [
+            ("user_to_orch", "telegram", CLI_ROWS_PHONE),
+            ("orch_to_user", "web", CLI_ROWS_LEAD),
+            ("orch_to_user", "web", CLI_ROWS_PROSE),
+            ("orch_to_user", "web", CLI_ROWS_NOTICE),
+        ]
+        # 9. the notice is a notice; the others are plain messages
+        assert [m.get("kind") for m in rows] == [None, None, None, "notice"]
+        # 8. the lead and the prose group (buildRows' 5-minute window)
+        lead, prose = (datetime.fromisoformat(m["created_at"]) for m in rows[1:3])
+        assert timedelta(0) <= prose - lead <= timedelta(minutes=5)
+        assert len(CLI_ROWS_PROSE) > 600 and "\n" not in CLI_ROWS_PROSE
+        w.record(
+            "rows",
+            ids=dict(r),
+            rows=[
+                [m["direction"], m["channel"], m.get("kind"), m["text"]] for m in rows
+            ],
+        )
+        write_world_artifact(w, ARTIFACT, "rows")
+    finally:
+        w.stop()
+
+
+# end CLI Chat Task 4

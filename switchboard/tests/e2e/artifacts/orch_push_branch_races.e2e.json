@@ -86,5 +86,21 @@
     ],
     "second": "refused: That push was already allowed.",
     "step": "3 two Allows at once: one answer, one push"
+  },
+  {
+    "answers": [
+      "allow"
+    ],
+    "refused": {
+      "detail": "not pushed: Switchboard could not read whether sb/t1 is protected on GitHub (gh api repos/octo/app/rules/branches/sb/t1 failed (exit 1)), and it does not push without knowing. To go on: check `switchboard github login` and that the login can read the repo's branches and rules, then ask again (or push it yourself)",
+      "id": "pc5",
+      "status": "refused"
+    },
+    "retried": {
+      "detail": "Pushed 1 commit from t1 to sb/t1. It changes agent or CI configuration (you allowed it): '.github/workflows/r.yml'",
+      "id": "pc5",
+      "status": "pushed"
+    },
+    "step": "4 a pre-push check fails on Allow: the question stays, a retry pushes"
   }
 ]

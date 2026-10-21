@@ -697,7 +697,11 @@ def test_allow_races(tmp_path: Path, monkeypatch) -> None:
     5. A supersede does not wait for an answer in progress: it closes the
        question under a Deny the operator gave while it was open.
     6. Two Allows at once both write an answer (the second is not refused
-       in the transaction that writes it)."""
+       in the transaction that writes it).
+    7. A pre-push check that refuses after Allow (GitHub's protection read
+       fails for a moment) still writes the Allow and closes its gate: the
+       question leaves the Inbox, nothing was pushed, and the operator's next
+       Allow is refused as "already allowed" (no way to retry)."""
     w = World(tmp_path, monkeypatch)
     w.start()
     try:
@@ -893,4 +897,41 @@ def _races(w: World, monkeypatch) -> None:
         answer=r3.json(),
         second=second,
         answers=_answers(w, q4.id),
+    )
+
+    # 4. Allow while GitHub's protection read fails: refused, the question
+    # stays open (no answer, its gate open, still in the Inbox), and the
+    # same question's Allow pushes once the read works again (mode 7)
+    c5 = commit_files(wt, {".github/workflows/r.yml": "on: [push]\n"}, "r 5", w.clock)
+    _err(w.push("user_message", task=a))
+    [q5] = w.push_ci_pending()
+    assert q5.source_sha == c5
+    w.set_gh(fail={"endpoint": "branch_rules", "mode": "http_503"})
+    r5 = w.api("POST", f"/api/ci-gate/{q5.id}/allow")
+    w.set_gh(fail={})
+    assert r5.status_code == 200 and r5.json()["status"] == "refused", r5.text
+    assert "could not read whether" in r5.json()["detail"]
+    assert w.remote_sha(branch) == c4  # nothing pushed
+    assert _answers(w, q5.id) == []
+    assert [x.id for x in w.push_ci_pending()] == [q5.id]
+    gate_open = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT closed_at IS NULL FROM attention_items WHERE key = ?",
+            (f"push_ci:{q5.id}",),
+        ).fetchall()
+    )
+    assert [bool(r[0]) for r in gate_open] == [True]
+    assert ["push_ci", f"/tasks/{a}"] in w.inbox_kinds()
+    refused = r5.json()
+    r6 = w.api("POST", f"/api/ci-gate/{q5.id}/allow")
+    assert r6.status_code == 200 and r6.json()["status"] == "pushed", r6.text
+    assert w.remote_sha(branch) == c5
+    assert _answers(w, q5.id) == ["allow"]
+    assert w.push_ci_pending() == []
+    assert ["push_ci", f"/tasks/{a}"] not in w.inbox_kinds()
+    w.record(
+        "4 a pre-push check fails on Allow: the question stays, a retry pushes",
+        refused=refused,
+        retried=r6.json(),
+        answers=_answers(w, q5.id),
     )

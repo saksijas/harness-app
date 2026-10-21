@@ -452,11 +452,20 @@ async def push_task_branch(
 
 
 def _ci_gate(
-    core: Core, task: Task, target: str, sha: str, chk: Checked, allow_ci: bool
+    core: Core,
+    task: Task,
+    target: str,
+    sha: str,
+    chk: Checked,
+    allow_ci: bool,
+    allow: push_ci.Allowing | None = None,
 ) -> None:
     """Agent/CI configuration in the range: pass only with the operator's
-    Allow for exactly this push; otherwise ask once (or say it waits, or
-    that they denied it) and refuse."""
+    Allow for exactly this push (written, or `allow`, the one in progress,
+    which _push writes right after); otherwise ask once (or say it waits,
+    or that they denied it) and refuse."""
+    if allow is not None and allow.sha == sha:
+        return
     a = push_ci.latest_for(core, task.id, target, sha)
     if a is not None and a.status == "allowed":
         return
@@ -514,7 +523,9 @@ async def _push(
                 f"commit {allow.sha[:12]} was asked about, so that question "
                 f"closed ({reason}). A push of the new commit asks again"
             )
-        await push_ci.record_allow(core, allow)
+        # still open? The Allow is written below, once every check passed:
+        # a refusal before the push leaves the question for another Allow.
+        await push_ci.check_open(core, allow)
     m = await asyncio.to_thread(measure, remote, repo, task, target, source)
     if allow is None:  # the branch is at m.source: older questions are stale
         await push_ci.supersede_for(core, task.id, target, m.source)
@@ -539,7 +550,9 @@ async def _push(
             "message can push it (the findings are then listed in its notice)"
         )
     if chk.agent or chk.ci:
-        _ci_gate(core, task, target, m.source, chk, allow_ci)
+        _ci_gate(core, task, target, m.source, chk, allow_ci, allow)
+    if allow is not None:  # every check passed: the Allow, then the push
+        await push_ci.record_allow(core, allow)
     config_paths = [*chk.agent, *chk.ci]
     findings = [exfil_scan.display(f) for f in chk.findings]
     facts = {
