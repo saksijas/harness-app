@@ -234,7 +234,11 @@ def _plan_line(ct: ComposedTask) -> str:
 
 
 def _agent_line(a: Agent) -> str:
-    return f"{a.agent_id} {a.capability} {a.runtime} {a.account or '-'} {a.state}"
+    """One unfenced line, neutralised whole (its runtime and account are
+    free text in compose_agents)."""
+    return _one_line(
+        f"{a.agent_id} {a.capability} {a.runtime} {a.account or '-'} {a.state}"
+    )
 
 
 def _text(
