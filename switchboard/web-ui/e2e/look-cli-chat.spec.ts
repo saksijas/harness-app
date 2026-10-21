@@ -311,7 +311,14 @@ test("Crew drawer: a needs-you pick closes it and shows that question in Chat", 
   const card = page.locator(`li[data-key="c:${question}"], li[data-key="q:${question}"]`);
 
   // Start at the top of the thread, so the card is off screen until the pick reveals it.
-  await page.locator(".chat-scroll").evaluate((el) => el.scrollTo({ top: 0 }));
+  // CLI Chat Task 6: one-row PR-ready cards make the thread denser, so when the card
+  // still shows from the top, scroll it just past the top edge instead.
+  await page.locator(".chat-scroll").evaluate((el, id) => {
+    el.scrollTo({ top: 0 });
+    const li = el.querySelector(`li[data-key="c:${id}"], li[data-key="q:${id}"]`)!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    if (li.top < box.bottom) el.scrollTo({ top: li.bottom - box.top + 1 });
+  }, question);
   await expect(card).not.toBeInViewport();
 
   await footer.getByRole("button", { name: "crew ▸" }).click();
