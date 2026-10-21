@@ -1227,7 +1227,12 @@ class TelegramChannel:
         try:
             answer, choice = callback_to_answer(q, token, workflow)
         # M4 Task 9: plan-gate buttons that answer nothing.
-        except NeedsText:
+        except NeedsText as exc:
+            # 031 Task 3: a composed task's Comment says what to reply.
+            if q.body.get("compose"):
+                hint = str(exc)
+                return f"{hint[:1].upper()}{hint[1:]}."
+            # end 031 Task 3
             return "Reply to this message with what to change."
         # M4R final fix P (security review 4): Allow of a hook_config question.
         except HooksDashboardOnly:

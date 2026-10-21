@@ -316,7 +316,7 @@ def plan_comment(w: ComposeWorld) -> None:
     w.agents.commit_plan(agent, PLAN_PATH, PLAN)
     assert not plan_ask(w, t, agent)["is_error"]
     ack = w.tap_label(t, "Comment")
-    assert ack.startswith("Reply to this message"), ack
+    assert ack == "Reply to this message with your comment.", ack
     assert w.pending_question(t).status == "pending"  # the tap answers nothing
     w.reply_to_question(t, "Use the existing session table")
     assert "Operator on the plan: Use the existing session table" in w.notebook(t)
@@ -515,6 +515,40 @@ def _q(body: dict) -> Question:
         answered_at=None, created_at="2026-10-21T00:00:00Z",
         workflow_id="wf_000000000001",
     )  # fmt: skip
+
+
+# 031 Task 3 review: the kept copy is the approved blob byte for byte (CRLF
+# and bytes that are not UTF-8 included), and an agent whose checkout_ref is
+# a branch name (not a SHA) still has its plan folder judged.
+def test_the_kept_copy_is_the_approved_blob_byte_for_byte(w):
+    t, agent = w.composed_with_build_agent(w.agents)
+    wt = w.worktree(agent)
+    data = b"# Add login\r\nline two \xff\xfe\r\n\rend\n"
+    (wt / "docs/plans").mkdir(parents=True, exist_ok=True)
+    (wt / PLAN_PATH).write_bytes(data)
+    git("add", "--", PLAN_PATH, cwd=wt)
+    git("commit", "-q", "-m", "plan", cwd=wt, clock=w.clock)
+
+    def branch_ref() -> None:
+        with w.core.tx():
+            w.core.conn.execute(
+                "UPDATE compose_agents SET checkout_ref = 'main' WHERE agent_id = ?",
+                (agent,),
+            )
+
+    w.call(branch_ref)
+    got = plan_ask(w, t, agent)
+    assert not got["is_error"], got
+    state_dir = w.config.settings.db_path.parent
+    kept = plan_keep.list_plans(state_dir, t)
+    path = plan_keep.task_plans_dir(state_dir, t) / kept[0].name
+    assert path.read_bytes() == data
+    blob = git("hash-object", str(path), cwd=wt)
+    assert blob == composed(w, t)["plan_blob"]
+    assert w.pending_question(t).body["summary_plain"].startswith("Add login line two")
+
+
+# end 031 Task 3 review
 
 
 def test_compose_kinds_are_classified():

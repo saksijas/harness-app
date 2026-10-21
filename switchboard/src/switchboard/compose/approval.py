@@ -95,7 +95,10 @@ def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
     if code != 0:
         raise ValueError(f"agent {ref.agent_id}'s worktree has no commit yet")
     commit = gitops._sha(out.strip())
-    folder = docs_pr.docs_dir(repo, ref.checkout_ref or commit).strip("/")
+    # The agent's checkout when it is a SHA, else the commit being checked
+    # (docs_dir reads a tree at a SHA; a spawn may name a branch).
+    base = ref.checkout_ref if gitops.HEX40.fullmatch(ref.checkout_ref or "") else None
+    folder = docs_pr.docs_dir(repo, base or commit).strip("/")
     if not ref.path.startswith(f"{folder}/"):
         raise ValueError(f"the plan must be under {folder}/, not at {ref.path}")
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", f"{commit}:{ref.path}")
@@ -105,18 +108,23 @@ def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
             f" ({commit[:12]}): commit it first"
         )
     blob = gitops._sha(out.strip())
-    code, out = _git(repo, ref, "cat-file", "-t", blob)
-    if code != 0 or out.strip() != "blob":
-        raise ValueError(f"{ref.path} is not a file at {commit[:12]}")
-    code, out = _git(repo, ref, "cat-file", "-s", blob)
-    if code != 0 or not out.strip().isdigit():
+    return commit, blob, _blob_bytes(repo, ref, commit, blob)
+
+
+def _blob_bytes(repo: RepoConfig, ref: PlanRef, commit: str, blob: str) -> bytes:
+    """The blob byte for byte (no text decoding: the kept copy is what the
+    approval names), at most MAX_PLAN_BYTES."""
+    with gitops.cat_file_batch(repo, [blob], gitops.T) as out:
+        header = out.readline().split()
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            raise ValueError(f"{ref.path} is not a file at {commit[:12]}")
+        size = int(header[2])
+        if size > plan_keep.MAX_PLAN_BYTES:
+            raise ValueError(f"{ref.path} is over 1 MiB; the operator reads a plan")
+        data = out.read(size)
+    if len(data) != size:
         raise ValueError(f"{ref.path} could not be read at {commit[:12]}")
-    if int(out.strip()) > plan_keep.MAX_PLAN_BYTES:
-        raise ValueError(f"{ref.path} is over 1 MiB; a plan is read by the operator")
-    code, out = _git(repo, ref, "cat-file", "blob", blob)
-    if code != 0:
-        raise ValueError(f"{ref.path} could not be read at {commit[:12]}")
-    return commit, blob, out.encode()
+    return data
 
 
 def resolve_plan_ref(
@@ -158,5 +166,9 @@ def record_plan_tx(
         plan_approved_by=None,
     )
     kept = plan_keep.keep_plan_bytes(state_dir, task_id, data, core.clock())
-    core._event("task", task_id, "task.plan_saved", path=str(kept), bytes=len(data))
+    try:
+        core._event("task", task_id, "task.plan_saved", path=str(kept), bytes=len(data))
+    except BaseException:
+        kept.unlink(missing_ok=True)  # the transaction rolls back: no copy
+        raise
     return kept

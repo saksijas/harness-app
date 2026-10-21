@@ -150,7 +150,7 @@
     "step": "5 Approve sets the approval; a new request clears it"
   },
   {
-    "ack": "Reply to this message with what to change.",
+    "ack": "Reply to this message with your comment.",
     "open_points": [
       "Operator on the plan: Use the existing session table",
       "Operator on the plan: Add a logout test"
