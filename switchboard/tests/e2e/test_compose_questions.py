@@ -38,10 +38,20 @@ Correction cycle 1 (vd_1090b5964470), also before the code:
 15. Stop cancels the workflow but a crash before the task closes leaves the
     task open after a restart.
 
+Helper review 2, also before the code:
+16. a plan in a folder that exists only at the agent's commit (not at its
+    `checkout_ref`) is refused, or a plan outside the folder that exists at
+    that commit is accepted;
+17. the bytes read for the plan are not the blob the approval names (a wrong
+    oid or altered content) and are still recorded and kept.
+
 `test_compose_questions` runs the scenarios in one world and writes
 `compose_questions.e2e.json`; the other tests run one scenario each, so a
 failure names its scenario.
 """
+
+import contextlib
+import io
 
 import pytest
 
@@ -50,11 +60,13 @@ from switchboard.attention import INTERRUPT_KINDS
 from switchboard.compose import admit
 from switchboard.core import mockups, plan_keep
 from switchboard.core.models import Question
+from switchboard.workflow import docs_pr, gitops
 from tests.e2e.compose_harness import ComposeWorld
 from tests.e2e.m4_harness import git
 from tests.e2e.test_mockups import SVG_A, FakeRenderer
 
 PLAN_PATH = "docs/plans/login.md"
+SPEC_PATH = "docs/superpowers/specs/login.md"
 PLAN = (
     "# Add login with GitHub OAuth\n\n"
     "- Three modules change: auth, session and the login page.\n\n"
@@ -478,6 +490,7 @@ def test_compose_questions(w):
     refused_keeps_plan(w)
     no_action_refused(w)
     mockups_on_plan(w)
+    plan_folder_at_the_checked_commit(w)
     w.write_artifact("compose_questions")
 
 
@@ -557,6 +570,82 @@ def test_the_kept_copy_is_the_approved_blob_byte_for_byte(w):
     blob = git("hash-object", str(path), cwd=wt)
     assert blob == composed(w, t)["plan_blob"]
     assert w.pending_question(t).body["summary_plain"].startswith("Add login line two")
+
+
+# Helper review 2: the plan folder is judged at the commit being checked
+# (never the agent's checkout_ref), and the bytes read are the blob the
+# approval names.
+def plan_folder_at_the_checked_commit(w: ComposeWorld) -> None:
+    t, agent = w.composed_with_build_agent(w.agents)
+    repo = w.config.repo(w.task(t)["repo"])
+    base = w.rows("SELECT checkout_ref FROM compose_agents WHERE agent_id = ?", agent)[
+        0
+    ]["checkout_ref"]
+    assert docs_pr.docs_dir(repo, base) == "docs/plans"  # no specs folder there
+    head = w.agents.commit_plan(agent, SPEC_PATH, PLAN)  # its commit adds it
+    got = plan_ask(w, t, agent, SPEC_PATH)
+    assert not got["is_error"], got
+    row = composed(w, t)
+    assert row["plan_ref"] == f"{agent}:{SPEC_PATH}" and row["plan_commit"] == head
+    # The converse: the specs folder exists at the checked commit, so
+    # docs/plans is outside it.
+    t2, agent2 = w.composed_with_build_agent(w.agents, title="Specs")
+    w.agents.commit(
+        agent2, {"docs/superpowers/specs/README.md": "specs\n", PLAN_PATH: PLAN}
+    )
+    before = composed(w, t2)
+    refused = plan_ask(w, t2, agent2)
+    assert refused["is_error"], refused
+    assert "under docs/superpowers/specs/" in refused["result"], refused
+    assert composed(w, t2) == before
+    w.record(
+        "11 the plan folder is judged at the checked commit",
+        accepted=SPEC_PATH,
+        refused=refused["result"],
+    )
+
+
+def test_the_plan_folder_is_judged_at_the_checked_commit(w):
+    plan_folder_at_the_checked_commit(w)
+
+
+def tampered_reads(monkeypatch, blob: str, tamper) -> None:
+    """`gitops.cat_file_batch` for `[blob]` yields `tamper(header, content)`
+    (the real stream read whole); every other read passes through."""
+    real = gitops.cat_file_batch
+
+    @contextlib.contextmanager
+    def fake(repo, names, timeout):
+        with real(repo, names, timeout) as out:
+            if names != [blob]:
+                yield out
+                return
+            header = out.readline()
+            content = out.read(int(header.split()[2]))
+            yield io.BytesIO(tamper(header, content) + b"\n")
+
+    monkeypatch.setattr(gitops, "cat_file_batch", fake)
+
+
+def test_a_plan_read_that_is_not_the_approved_blob_is_refused(w, monkeypatch):
+    t, agent = w.composed_with_build_agent(w.agents)
+    wt = w.worktree(agent)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    blob = git("rev-parse", f"HEAD:{PLAN_PATH}", cwd=wt)
+
+    def flipped(header: bytes, content: bytes) -> bytes:
+        return header + content[:-1] + bytes([content[-1] ^ 1])  # same size
+
+    def other_oid(header: bytes, content: bytes) -> bytes:
+        return header.replace(blob.encode(), b"0" * 40) + content
+
+    for tamper, why in ((flipped, "could not be read"), (other_oid, "is not a file")):
+        with monkeypatch.context() as m:
+            tampered_reads(m, blob, tamper)
+            before = storage(w, t)
+            got = plan_ask(w, t, agent)
+            assert got["is_error"] and why in got["result"], (why, got)
+            assert storage(w, t) == before, why
 
 
 # end 031 Task 3 review

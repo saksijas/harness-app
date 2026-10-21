@@ -8,6 +8,7 @@ caller. `record_plan_tx` records the plan and keeps its bytes. Task 5 adds
 the publish checks here (F30).
 """
 
+import hashlib
 import posixpath
 import re
 from dataclasses import dataclass
@@ -29,7 +30,6 @@ class PlanRef:
     agent_id: str
     path: str
     worktree: Path
-    checkout_ref: str | None
 
 
 def _path(path: str) -> str:
@@ -71,9 +71,7 @@ def parse_ref(core: Core, task_id: str, plan_ref: str) -> PlanRef:
     worktree = core.get_task(agent_id).worktree
     if not worktree:
         raise ValueError(f"agent {agent_id} has no worktree")
-    return PlanRef(
-        f"{agent_id}:{path}", agent_id, path, Path(worktree), agent.checkout_ref
-    )
+    return PlanRef(f"{agent_id}:{path}", agent_id, path, Path(worktree))
 
 
 def _git(repo: RepoConfig, ref: PlanRef, *args: str) -> tuple[int, str]:
@@ -89,16 +87,15 @@ def _git(repo: RepoConfig, ref: PlanRef, *args: str) -> tuple[int, str]:
 def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
     """(plan_commit, plan_blob, bytes): the worktree's HEAD, `HEAD:<path>`
     and the blob's bytes. ValueError when the path is not under the repo's
-    plan docs folder, not committed at HEAD, not a file or over
-    MAX_PLAN_BYTES. Blocking (git)."""
+    plan docs folder at that commit, not committed at HEAD, not a file or
+    over MAX_PLAN_BYTES. Blocking (git)."""
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", "HEAD^{commit}")
     if code != 0:
         raise ValueError(f"agent {ref.agent_id}'s worktree has no commit yet")
     commit = gitops._sha(out.strip())
-    # The agent's checkout when it is a SHA, else the commit being checked
-    # (docs_dir reads a tree at a SHA; a spawn may name a branch).
-    base = ref.checkout_ref if gitops.HEX40.fullmatch(ref.checkout_ref or "") else None
-    folder = docs_pr.docs_dir(repo, base or commit).strip("/")
+    # Judged at the commit that holds the plan, as the docs PR judges it at
+    # its target.
+    folder = docs_pr.docs_dir(repo, commit).strip("/")
     if not ref.path.startswith(f"{folder}/"):
         raise ValueError(f"the plan must be under {folder}/, not at {ref.path}")
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", f"{commit}:{ref.path}")
@@ -113,16 +110,26 @@ def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
 
 def _blob_bytes(repo: RepoConfig, ref: PlanRef, commit: str, blob: str) -> bytes:
     """The blob byte for byte (no text decoding: the kept copy is what the
-    approval names), at most MAX_PLAN_BYTES."""
+    approval names), at most MAX_PLAN_BYTES. The header must name `blob` and
+    the bytes must hash to it, or nothing is recorded."""
     with gitops.cat_file_batch(repo, [blob], gitops.T) as out:
         header = out.readline().split()
-        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+        if (
+            len(header) != 3
+            or header[0] != blob.encode()
+            or header[1] != b"blob"
+            or not header[2].isdigit()
+        ):
             raise ValueError(f"{ref.path} is not a file at {commit[:12]}")
         size = int(header[2])
         if size > plan_keep.MAX_PLAN_BYTES:
             raise ValueError(f"{ref.path} is over 1 MiB; the operator reads a plan")
         data = out.read(size)
-    if len(data) != size:
+    # SHA-1: gitops._sha only admits 40-hex object ids.
+    if (
+        len(data) != size
+        or hashlib.sha1(b"blob %d\0" % size + data).hexdigest() != blob
+    ):
         raise ValueError(f"{ref.path} could not be read at {commit[:12]}")
     return data
 

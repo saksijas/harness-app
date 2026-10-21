@@ -341,11 +341,12 @@ anything else is refused before it is stored.
 
 - `request_plan_approval {task, plan_ref}`: `plan_ref` is `<agent_id>:<path>`, a plan
   file committed in one of the task's build agents' worktrees, under the repo's plan
-  docs folder (`docs_pr.docs_dir`). Another task's agent, a non-build agent, an
-  absolute path or one with `..`, an uncommitted path or one outside that folder is
-  refused, with nothing written. Core records `plan_commit` (the worktree's HEAD) and
-  `plan_blob` (`HEAD:<path>`), clears any earlier approval, keeps a copy of the plan's
-  bytes under `<state>/plans/<task>/` (so `read_task_notes` lists it after a cancel),
+  docs folder (`docs_pr.docs_dir`) judged at that commit. Another task's agent, a
+  non-build agent, an absolute path or one with `..`, an uncommitted path or one
+  outside that folder is refused, with nothing written. Core records `plan_commit` (the
+  worktree's HEAD) and `plan_blob` (`HEAD:<path>`), clears any earlier approval, keeps
+  a copy of the plan's bytes (the blob byte for byte, checked against `plan_blob`)
+  under `<state>/plans/<task>/` (so `read_task_notes` lists it after a cancel),
   snapshots the mockups the plan names (`.switchboard/mockups/<name>`, sent to Telegram
   before the question) and asks, in one transaction: a refused question keeps the
   earlier plan. Telegram shows `Plan ready: <title> (<repo>) — <the plan's first two

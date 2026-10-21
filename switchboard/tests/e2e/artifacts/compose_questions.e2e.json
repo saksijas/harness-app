@@ -197,5 +197,10 @@
       "method": "sendPhoto"
     },
     "step": "10 the plan's mockups go with its question"
+  },
+  {
+    "accepted": "docs/superpowers/specs/login.md",
+    "refused": "the plan must be under docs/superpowers/specs/, not at docs/plans/login.md",
+    "step": "11 the plan folder is judged at the checked commit"
   }
 ]
