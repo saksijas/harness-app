@@ -307,6 +307,27 @@ Migration 25 (schema version 25) adds, additively:
 - `compose_waits`: the orchestrator's `wait_for`; at most one unfired wait per task.
 <!-- end 031 Task 1 -->
 
+<!-- 031 Task 2 -->
+**The notebook** (`compose/notebook.py`) is what a fresh orchestrator turn reads about
+a composed task instead of a transcript. Core writes its own lines (cut to 300
+characters) and each agent's summary (cut to 1000; only the newest 3 are shown, each
+inside an `agent_summary` data fence). The orchestrator writes decisions with `note`
+(at most 300 characters, the decision and one reason; a longer note is refused, never
+cut) and open points. Every line outside a fence is neutralised, so no note can open or
+close a fence. The render has fixed sections: Goal, Plan, Agents, Decisions, Open
+points, Recent agent summaries, History. It stays within 8 KB by folding: while it is
+over, the oldest decision or Core line folds into one history line, `Earlier: <n>
+decisions, <m> events. First decisions: <the first 120 characters of the oldest 3>.`
+(at most 1000 characters); then ended agents collapse to `ended: <n>`. The goal, the
+plan line, live agents, open points and the last 3 summaries never fold. If those alone
+are over 8 KB, the render comes back whole, over the limit, and Core logs a warning.
+Folding orders only by sequence numbers, so the same writes always fold the same way.
+The orchestrator reads a notebook with `notebook_read` (ungated; Task 4 limits it to
+the wake's tasks) and writes with `note` (a task-wake tool); with compose off both
+refuse. The web reads it at `GET /api/tasks/{id}/notebook` (`{text, bytes}`; 404 for a
+task that is not composed).
+<!-- end 031 Task 2 -->
+
 ---
 
 ## 4. Stack review

@@ -750,6 +750,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Orchestrator push_branch: a push of committed sb/ work; writes no
         # configuration (it refuses agent and CI configuration)
         "push_branch",
+        # 031 Task 2, a deliberate change: they write notebook rows, not
+        # configuration
+        "note", "notebook_read",
+        # end 031 Task 2
     }  # fmt: skip
     from switchboard.orchestrator import tools
 
