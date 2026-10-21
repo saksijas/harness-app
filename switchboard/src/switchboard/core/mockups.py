@@ -359,9 +359,17 @@ def _read_one(worktree: Path, name: str) -> tuple[bytes | None, str | None]:
     return data, None
 
 
-def snapshot(worktree: Path, refs: list[Ref], store: Path) -> list[Snap]:
+def snapshot(
+    worktree: Path,
+    refs: list[Ref],
+    store: Path | None,
+    *,
+    staged: dict[str, bytes] | None = None,  # 031 Task 3 correction
+) -> list[Snap]:
     """Read and keep each referenced file once (blocking; never raises for
-    anything the worker controls: a bad file is a Snap with a problem)."""
+    anything the worker controls: a bad file is a Snap with a problem).
+    031 Task 3 correction: with `staged`, nothing is written; each file's
+    bytes go there by sha256 for `publish` (`store` is then unused)."""
     files: dict[str, tuple[str | None, int, str | None, str | None]] = {}
     total = 0
     out: list[Snap] = []
@@ -383,7 +391,13 @@ def snapshot(worktree: Path, refs: list[Ref], store: Path) -> list[Snap]:
                 else:
                     total += len(data)
                     sha = _sha(data)
-                    keep(store, data, sha)
+                    # 031 Task 3 correction: staged, or kept at once
+                    if staged is not None:
+                        staged[sha] = data
+                    else:
+                        assert store is not None
+                        keep(store, data, sha)
+                    # end 031 Task 3 correction
                     kind = ref.name.rsplit(".", 1)[1]
                     files[ref.name] = (kind, len(data), sha, None)
         kind, size, sha, problem = files[ref.name]
@@ -416,6 +430,40 @@ def take(worktree: str | Path | None, kind: str, body: Any, store: Path) -> list
         log.exception("the mockups of a %s in %s could not be copied", kind, worktree)
         return []
 
+
+# 031 Task 3 correction (vd_1090b5964470/p1): a snapshot staged in memory and
+# published only once the row that names it is committed, so a request that
+# is refused (or loses a race) writes nothing to the store.
+@dataclass(frozen=True)
+class Staged:
+    snaps: list[Snap]
+    files: dict[str, bytes]  # sha256 -> bytes, not kept yet
+
+
+def stage(worktree: str | Path | None, kind: str, body: Any) -> Staged:
+    """`take` without writing: the Snaps and the checked bytes. Blocking;
+    never raises (a failure is logged and stages nothing)."""
+    if not worktree:
+        return Staged([], {})
+    try:
+        refs = extract_refs(kind, body)
+        if not refs:
+            return Staged([], {})
+        files: dict[str, bytes] = {}
+        return Staged(snapshot(Path(worktree), refs, None, staged=files), files)
+    except Exception:
+        log.exception("the mockups of a %s in %s could not be read", kind, worktree)
+        return Staged([], {})
+
+
+def publish(store: Path, staged: Staged) -> None:
+    """Keep each staged file (content-addressed: a copy another row holds is
+    left as it is; nothing is ever removed). Blocking."""
+    for sha, data in staged.files.items():
+        keep(store, data, sha)
+
+
+# end 031 Task 3 correction
 
 # --- the read side -------------------------------------------------------------
 

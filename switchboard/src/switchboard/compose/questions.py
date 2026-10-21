@@ -8,7 +8,6 @@ Every answer carries `action` (F13b), one of `body.actions`; `validate`
 normalises it and `ComposeKind.answer_tx` carries it out.
 """
 
-from pathlib import Path
 from typing import Any
 
 from switchboard.compose import notebook, records
@@ -56,11 +55,13 @@ def _raise_tx(core: Core, task_id: str, body: dict[str, Any]) -> str:
     wf_id = records.get(core, task_id).workflow_id
     if wf_id is None:
         raise ValueError(f"task {task_id} has no workflow")
+    # Checked first: raise_tx's own Conflict for a workflow that is not
+    # active comes after it inserted its row (pending, until the rollback).
+    if wrecords.pending_question(core, wf_id) is not None:
+        raise ValueError(ONE_OPEN)
     try:
         return wq.raise_tx(core, wf_id=wf_id, step_id=None, kind="approval", body=body)
     except Conflict:
-        if wrecords.pending_question(core, wf_id) is not None:
-            raise ValueError(ONE_OPEN) from None
         status = wrecords.get_workflow(core, wf_id).status
         raise ValueError(
             f"task {task_id} is {status}: nothing can be asked about it"
@@ -75,14 +76,13 @@ def raise_plan_tx(
     plan_commit: str,
     plan_blob: str,
     summary: tuple[str, str],
-    worktree: Path,
-    plan_text: str,
-    mockups_dir: Path,
-    snaps: list[mockups.Snap] | None = None,
+    staged: mockups.Staged,
 ) -> str:
     """The plan approval; its id is the task's `plan_question_id`. The
-    mockups the plan text names are stored for the question (B-R34): `snaps`
-    when the caller took them off the loop, else taken here."""
+    mockups the plan text names (`mockups.stage`, off the loop) get their
+    rows for the question (B-R34); the caller publishes their files with
+    `mockups.publish` only after this transaction commits, so a refused or
+    rolled-back request writes nothing to the store."""
     body = {
         "compose": "plan",
         "plan_ref": plan_ref,
@@ -93,9 +93,7 @@ def raise_plan_tx(
     }
     qid = _raise_tx(core, task_id, body)
     records.update_tx(core, task_id, plan_question_id=qid)
-    if snaps is None:
-        snaps = mockups.take(worktree, "plan", plan_text, mockups_dir)
-    core._insert_mockups_tx("question", qid, snaps)
+    core._insert_mockups_tx("question", qid, staged.snaps)
     return qid
 
 

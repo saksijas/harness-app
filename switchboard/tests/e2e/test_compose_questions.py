@@ -27,6 +27,17 @@ Failure modes, written down before the code:
    or not sent to Telegram before it;
 11. the tools are served while compose is off.
 
+Correction cycle 1 (vd_1090b5964470), also before the code:
+12. a refused plan request (a question pending, or a competing request or
+    close landing while the plan is read) leaves a mockup file, a plan copy
+    or a row behind;
+13. an answer to an old plan question after a replacement request, or a
+    replayed answer, changes the approval or writes its effect twice;
+14. a question committed before its notification was sent (a crash) is lost
+    after a restart, or is not answerable once, exactly;
+15. Stop cancels the workflow but a crash before the task closes leaves the
+    task open after a restart.
+
 `test_compose_questions` runs the scenarios in one world and writes
 `compose_questions.e2e.json`; the other tests run one scenario each, so a
 failure names its scenario.
@@ -598,3 +609,235 @@ def test_plan_bytes_are_kept_per_saved_name(tmp_path):
     )
     assert big.read_bytes().endswith(plan_keep.TRUNCATION_MARKER)
     assert plan_keep.SAVED_NAME.fullmatch(big.name)
+
+
+# 031 Task 3 correction (vd_1090b5964470): refusals change nothing durable,
+# answers take effect once, and a crash at each boundary recovers.
+
+
+def storage(w: ComposeWorld, t: str) -> dict:
+    """What a refused request must leave as it was: the task's rows and the
+    state dir's plan copies and mockup files."""
+    state_dir = w.config.settings.db_path.parent
+    store = w.config.settings.mockups_dir
+    return {
+        "composed": composed(w, t),
+        "questions": w.rows(
+            "SELECT q.id, q.status FROM workflow_questions q JOIN workflows f"
+            " ON f.id = q.workflow_id WHERE f.task_id = ? ORDER BY q.id",
+            t,
+        ),
+        "mockup_rows": w.rows("SELECT owner_id, name, sha256 FROM mockups ORDER BY id"),
+        "interrupts": kinds(w, t),
+        "plans": sorted(p.name for p in plan_keep.list_plans(state_dir, t)),
+        "store": sorted(p.name for p in store.iterdir()) if store.exists() else [],
+    }
+
+
+def plan_with_mockup(w: ComposeWorld, agent: str, name: str, colour: str) -> str:
+    """A committed plan naming a new, valid mockup (unique bytes)."""
+    svg = w.worktree(agent) / ".switchboard" / "mockups" / name
+    svg.parent.mkdir(parents=True, exist_ok=True)
+    svg.write_bytes(SVG_A.replace(b"#e8eefc", colour.encode()))
+    return w.agents.commit_plan(
+        agent, PLAN_PATH, PLAN + f"\nSee .switchboard/mockups/{name}\n"
+    )
+
+
+def test_a_refused_plan_request_writes_no_mockup_or_plan_copy(w):
+    t, agent = w.composed_with_build_agent(w.agents)
+    assert not ask(w, t)["is_error"]
+    plan_with_mockup(w, agent, "refused.svg", "#123456")
+    before = storage(w, t)
+    got = plan_ask(w, t, agent)
+    assert got["is_error"] and ONE_OPEN in got["result"], got
+    assert storage(w, t) == before
+
+
+def during_the_plan_read(w: ComposeWorld, monkeypatch, competitor) -> None:
+    """The first `read_committed` runs `competitor` (a coroutine function) on
+    the daemon's loop before it returns: a mutation landing while the plan
+    is read off the loop."""
+    from switchboard.compose import approval
+
+    real, first = approval.read_committed, [True]
+
+    def read(*args, **kwargs):
+        got = real(*args, **kwargs)
+        if first[0]:
+            first[0] = False
+            w.client.portal.call(competitor)
+        return got
+
+    monkeypatch.setattr(approval, "read_committed", read)
+
+
+def test_a_request_that_loses_a_race_leaves_nothing(w, monkeypatch):
+    # Two requests: the second lands while the first reads its plan. The
+    # winner's question is the one question and interrupt; the loser's plan
+    # copy and mockup are nowhere.
+    t, loser = w.composed_with_build_agent(w.agents)
+    winner = w.seed_agent(t)
+    plan_with_mockup(w, loser, "loser.svg", "#654321")
+    w.agents.commit_plan(winner, PLAN_PATH, PLAN)
+    before = storage(w, t)
+    won: list[dict] = []
+
+    async def competing_request() -> None:
+        won.append(
+            await w.brain.tools.request_plan_approval(
+                {"task": t, "plan_ref": f"{winner}:{PLAN_PATH}"}
+            )
+        )
+
+    during_the_plan_read(w, monkeypatch, competing_request)
+    got = plan_ask(w, t, loser)
+    assert got["is_error"] and ONE_OPEN in got["result"], got
+    assert not won[0].get("is_error"), won
+    qid = won[0]["content"][0]["text"].removeprefix("approval asked: ")
+    after = storage(w, t)
+    assert [q["id"] for q in after["questions"]] == [qid]
+    assert after["interrupts"] == ["compose.plan_ready"]
+    assert after["composed"]["plan_ref"] == f"{winner}:{PLAN_PATH}"
+    assert len(after["plans"]) == 1 and after["mockup_rows"] == []
+    assert after["store"] == before["store"]  # the loser's mockup: not kept
+
+
+def test_a_close_while_the_plan_is_read_leaves_nothing(w, monkeypatch):
+    t, agent = w.composed_with_build_agent(w.agents)
+    plan_with_mockup(w, agent, "closed.svg", "#0a0b0c")
+    before = storage(w, t)
+
+    async def cancel() -> None:
+        await w.manager.close_task(t, "cancelled")
+
+    during_the_plan_read(w, monkeypatch, cancel)
+    got = plan_ask(w, t, agent)
+    assert got["is_error"] and "nothing can be asked" in got["result"], got
+    assert w.task(t)["status"] == "cancelled"
+    assert storage(w, t) == {**before, "interrupts": kinds(w, t)}
+    assert kinds(w, t) == []
+
+
+def test_stale_and_replayed_answers_take_effect_once(w):
+    t, agent = w.composed_with_build_agent(w.agents)
+    # An old plan question, answered, then replaced: answering it again
+    # changes nothing; the replacement stays pending.
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    q1 = plan_ask(w, t, agent)["result"].removeprefix("approval asked: ")
+    r = w.answer(q1, {"action": "comment", "text": "Split the session work"})
+    assert r.status_code == 200, r.text
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN + "\n4. Session work split.\n")
+    q2 = plan_ask(w, t, agent)["result"].removeprefix("approval asked: ")
+    r = w.answer(q1, {"action": "approve"})
+    assert r.status_code == 409, r.text
+    c = composed(w, t)
+    assert c["plan_question_id"] == q2 and c["plan_approved_at"] is None
+    assert w.pending_question(t).id == q2
+
+    # A pending plan question that is not the task's latest (the guard
+    # behind B-R4) is refused, with nothing stored.
+    def retarget(qid: str) -> None:
+        with w.core.tx():
+            w.core.conn.execute(
+                "UPDATE composed_tasks SET plan_question_id = ? WHERE task_id = ?",
+                (qid, t),
+            )
+
+    w.call(retarget, "q_000000000000")
+    r = w.answer(q2, {"action": "approve"})
+    assert r.status_code == 422 and "a newer plan was asked" in r.text, r.text
+    assert w.pending_question(t).id == q2
+    assert composed(w, t)["plan_approved_at"] is None
+    w.call(retarget, q2)
+    # The real approval, then replays from Telegram and the web: one effect.
+    assert w.tap_label(t, "Approve") == "✓ Approve"
+    approved = composed(w, t)
+    assert approved["plan_approved_at"] is not None
+    replay = w.tap(q2, "0")
+    assert "already" in replay.lower(), replay
+    assert w.answer(q2, {"action": "approve"}).status_code == 409
+    assert w.answer(q2, {"action": "stop"}).status_code == 409
+    assert composed(w, t) == approved and w.task(t)["status"] == "active"
+    # An ask answered, then replayed: one Core line, one event.
+    assert not ask(w, t)["is_error"]
+    q3 = w.pending_question(t).id
+    assert w.tap_label(t, "OAuth") == "✓ OAuth"
+    assert "already" in w.tap(q3, "1").lower()
+    r = w.answer(q3, {"action": "answer", "text": "Magic link after all"})
+    assert r.status_code == 409, r.text
+    lines = [
+        e["text"] for e in entries(w, t) if e["text"].startswith("Operator answered")
+    ]
+    assert lines == ["Operator answered: OAuth"]
+    by_q = [e["question_id"] for e in answered(w)]
+    assert by_q == [q1, q2, q3]
+
+
+def test_a_question_committed_before_its_notice_survives_a_restart(w):
+    t, agent = w.composed_with_build_agent(w.agents)
+
+    def crash_before_notify() -> None:
+        # The process dies after the question's transaction, before the
+        # engine notifies the channels: nothing is sent, no item is made.
+        async def nothing(wf_id: str) -> None:
+            return None
+
+        w.engine.notify_workflow_question = nothing
+
+    for raise_it, answer, check in (
+        (
+            lambda: ask(w, t),
+            {"action": "answer", "choice": "OAuth"},
+            lambda: (
+                [e["text"] for e in entries(w, t) if e["kind"] == "core"]
+                == ["Operator answered: OAuth"]
+            ),
+        ),
+        (
+            lambda: (
+                w.agents.commit_plan(agent, PLAN_PATH, PLAN),
+                plan_ask(w, t, agent),
+            )[1],
+            {"action": "approve"},
+            lambda: composed(w, t)["plan_approved_by"] == "operator",
+        ),
+    ):
+        crash_before_notify()
+        sent = len(w.telegram.sent)
+        got = raise_it()
+        assert not got["is_error"], got
+        qid = w.pending_question(t).id
+        assert kinds(w, t, open_only=True) == [] and len(w.telegram.sent) == sent
+        w.restart()
+        # Startup restores it: still pending, one item (seeded: shown, not
+        # pushed), answerable once.
+        assert w.pending_question(t).id == qid
+        assert len(kinds(w, t, open_only=True)) == 1
+        assert w.answer(qid, answer).status_code == 200
+        assert w.answer(qid, answer).status_code == 409
+        assert check()
+        assert kinds(w, t, open_only=True) == []
+    assert [e["question_id"] for e in answered(w)].count(qid) == 1
+    assert len(answered(w)) == 2
+
+
+def test_stop_recovers_when_the_task_close_crashed(w):
+    t, agent = w.composed_with_build_agent(w.agents)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    assert not plan_ask(w, t, agent)["is_error"]
+
+    async def crash(task_id: str, status: str) -> None:
+        raise RuntimeError("the daemon died before the task closed")
+
+    w.manager.close_task = crash  # the answer's transaction commits first
+    assert w.tap_label(t, "Stop") == "✓ Stop"
+    assert workflow_status(w, t) == "cancelled" and w.task(t)["status"] == "active"
+    w.restart()  # recovery closes the task of a cancelled workflow
+    w.wait(lambda: w.task(t)["status"] == "cancelled", "the task cancelled")
+    assert workflow_status(w, t) == "cancelled"
+    assert [e["action"] for e in answered(w)] == ["stop"]
+    assert kinds(w, t, open_only=True) == []
+
+
+# end 031 Task 3 correction

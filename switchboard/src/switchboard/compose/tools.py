@@ -9,6 +9,7 @@ group in a fence (`# 031 Task <n>` ... `# end 031 Task <n>`).
 """
 
 import asyncio  # 031 Task 3
+import logging  # 031 Task 3 correction
 from pathlib import Path  # 031 Task 3
 from typing import Any
 
@@ -20,6 +21,8 @@ from switchboard.compose import (
 )
 from switchboard.compose import questions as compose_questions  # 031 Task 3
 from switchboard.core import mockups  # 031 Task 3
+
+log = logging.getLogger(__name__)  # 031 Task 3 correction
 
 # 031 Task 3: an agent id, ":" and a path of at most approval.PATH_MAX.
 PLAN_REF_MAX = 400
@@ -107,9 +110,8 @@ class ComposeTools:
                 approval.read_committed, repo, ref
             )
             text = data.decode("utf-8", errors="replace")
-            snaps = await asyncio.to_thread(
-                mockups.take, ref.worktree, "plan", text, settings.mockups_dir
-            )
+            # correction p1: read and checked here, written only after commit
+            staged = await asyncio.to_thread(mockups.stage, ref.worktree, "plan", text)
             # One transaction: a refused question keeps the earlier plan.
             with self.core.tx():
                 kept.append(
@@ -122,8 +124,7 @@ class ComposeTools:
                 qid = compose_questions.raise_plan_tx(
                     self.core, task_id, plan_ref=ref.ref, plan_commit=commit,
                     plan_blob=blob, summary=compose_questions.summary_lines(text),
-                    worktree=ref.worktree, plan_text=text,
-                    mockups_dir=settings.mockups_dir, snaps=snaps,
+                    staged=staged,
                 )  # fmt: skip
         except BaseException as exc:
             for path in kept:  # the copy of a plan whose transaction rolled back
@@ -131,6 +132,13 @@ class ComposeTools:
             if isinstance(exc, ValueError):
                 raise ToolInputError(str(exc)) from None
             raise
+        # correction p1: the question is committed; its mockups' files now,
+        # before the channels read them. A failed write leaves the rows
+        # unverified (shown as missing), never a file without a row.
+        try:
+            await asyncio.to_thread(mockups.publish, settings.mockups_dir, staged)
+        except Exception:
+            log.exception("the mockups of plan question %s could not be kept", qid)
         await self._notify_question(task_id)
         return _ok(f"approval asked: {qid}")
 
