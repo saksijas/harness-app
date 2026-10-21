@@ -15,6 +15,10 @@ Failure modes written down before the code:
 5. propose_grant creates a grant (or a proposal that matches) before the
    operator taps; it runs outside a user-message wake; the orchestrator can
    answer its own proposal or create a grant directly;
+   031 Task 4 (B-R33, F27): on the operator's own stored message it grants
+   at once; it does so without an operator_ask row, for `choice: "no"`, or
+   when the message is not stored (the proposal-only path), or leaves the
+   questions it covers waiting;
 6. pending questions: a grant made while permission questions wait leaves
    them waiting, answers ones it does not cover (another role, a Codex run,
    a Skill question), or answers without an audit event;
@@ -25,6 +29,7 @@ Failure modes written down before the code:
 """
 
 import asyncio
+import json  # 031 Task 4
 from datetime import timedelta
 
 import pytest
@@ -190,6 +195,52 @@ async def test_propose_grant_creates_nothing_without_the_operators_tap(env) -> N
     with pytest.raises(grants.GrantError):
         grants.create(env.core, repo="app", roles="*", kinds="*", by="orchestrator")
     assert find(env) is None
+
+
+# 031 Task 4
+async def test_propose_grant_on_the_operators_message_grants_at_once(env) -> None:
+    from switchboard.orchestrator import operator_ask
+
+    tools, _ = make_tools(env)
+    _, q, pending = await _permission(env, "a", "Bash", {"command": "ls && pwd"})
+    text = "stop asking me about Bash on app"
+    msg = env.core.record_message("user_to_orch", "telegram", text)
+    args = {
+        "scope": {"repo": "app", "roles": ["manual"], "kinds": ["bash"]},
+        "reason": "the user asked",
+    }
+    for bad in ("no", "forever", 1):
+        with tools.in_wake("user_message", msg.id):
+            out = await tools.propose_grant({**args, "choice": bad})
+        assert out.get("is_error"), bad
+    assert grants.stored(env.core) == []
+    with tools.in_wake("user_message", msg.id):
+        out = await tools.propose_grant(args)  # choice: hour by default
+    assert not out.get("is_error"), out
+    [g] = grants.stored(env.core)
+    assert (g.status, g.created_by) == ("active", "operator_ask")
+    assert g.expires_at == grants.iso(env.clock_.now + timedelta(hours=1))
+    # the waiting question it covers is answered, as the operator's tap does
+    assert await asyncio.wait_for(pending, 1) == {"allow": True}
+    assert env.core.get_question(q.id).answered_by == "grant"
+    [row] = [
+        e for e in env.core.events_for("orchestrator", "orchestrator")
+        if e["kind"] == operator_ask.ACTED
+    ]  # fmt: skip
+    assert row["action"] == "grant" and row["message_text"] == text
+    assert row["detail"]["grant_id"] == g.id and row["detail"]["choice"] == "hour"
+    # no proposal notice: nothing waits for a tap
+    await env.channel.flush()
+    assert not any("proposed" in m["text"] for m in env.api.sent)
+    # choice grant: no expiry
+    with tools.in_wake("user_message", msg.id):
+        out = await tools.propose_grant({**args, "choice": "grant"})
+    made = json.loads(out["content"][0]["text"])
+    assert made["status"] == "active" and made["expires_at"] is None
+    assert grants.get(env.core, made["proposal_id"]).expires_at is None
+
+
+# end 031 Task 4
 
 
 class _no_wake:

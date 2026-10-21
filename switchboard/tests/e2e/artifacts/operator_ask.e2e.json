@@ -1,0 +1,125 @@
+{
+  "worlds": {
+    "agent_wake": [
+      {
+        "acted": [],
+        "approvals": [
+          [
+            "denied",
+            "telegram"
+          ],
+          [
+            "allowed",
+            "telegram"
+          ]
+        ],
+        "calls": [
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultDeny"
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultAllow"
+          ]
+        ],
+        "step": "1 an agent wake: connectors load, each write waits for the tap",
+        "strict_mcp_config": false
+      }
+    ],
+    "grant": [
+      {
+        "acted": {
+          "action": "grant",
+          "detail": {
+            "choice": "hour",
+            "grant_id": "gr1",
+            "scope": {
+              "kinds": [
+                "bash"
+              ],
+              "repo": "app",
+              "roles": [
+                "builder"
+              ]
+            }
+          },
+          "message_id": "m1",
+          "message_text": "let the builder run pnpm for an hour",
+          "subject": [
+            "orchestrator",
+            "orchestrator"
+          ],
+          "task_id": null
+        },
+        "grant": [
+          "active",
+          "Bash for Builder runs on app",
+          "operator_ask"
+        ],
+        "result": {
+          "answered": [],
+          "choice": "hour",
+          "expires_at": "2026-10-05T10:00:00+00:00",
+          "granted": "Bash for Builder runs on app",
+          "proposal_id": "gr1",
+          "status": "active"
+        },
+        "step": "1 the operator's message: the grant applies at once, audited"
+      },
+      {
+        "choices": [
+          [
+            "grant",
+            true
+          ],
+          [
+            "hour",
+            false
+          ]
+        ],
+        "refused": [
+          "choice must be grant or hour",
+          "propose_grant runs only during a wake caused by a user message (this wake: task_event); leave it as it is and tell the user, who can start it from chat or the dashboard"
+        ],
+        "step": "2 grant and the default hour; no and an agent wake refused"
+      },
+      {
+        "result": {
+          "asked": "Allow Bash for Builder runs on app without asking?",
+          "note": "nothing is granted until the user taps Grant",
+          "proposal_id": "gr2",
+          "status": "proposed"
+        },
+        "step": "3 an unstored message: a proposal only"
+      }
+    ],
+    "write": [
+      {
+        "acted": {
+          "action": "connector_write",
+          "detail": {
+            "connector": "Linear",
+            "input_sha256": "h1",
+            "tool": "mcp__claude_ai_Linear__create_issue"
+          },
+          "message_id": "m1",
+          "message_text": "file a Linear issue for the flaky test",
+          "subject": [
+            "orchestrator",
+            "orchestrator"
+          ],
+          "task_id": null
+        },
+        "approvals": [],
+        "calls": [
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultAllow"
+          ]
+        ],
+        "step": "1 the operator's message: the write runs, no card, audited"
+      }
+    ]
+  }
+}

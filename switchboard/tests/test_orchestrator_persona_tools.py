@@ -112,7 +112,9 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # Orchestrator push_branch, a deliberate change: + push_branch.
     # 031 Task 2, a deliberate change: + note, notebook_read.
     # 031 Task 3, a deliberate change: + request_plan_approval, ask_operator.
-    assert len(TOOL_SPECS) == 32  # M4 Task 16: + the three delivery tools
+    # 031 Task 4, a deliberate change: + open_task, linear_read.
+    assert len(TOOL_SPECS) == 34  # M4 Task 16: + the three delivery tools
+    # end 031 Task 4
     # end 031 Task 3
     # end 031 Task 2
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)

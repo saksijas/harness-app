@@ -758,6 +758,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # configuration
         "request_plan_approval", "ask_operator",
         # end 031 Task 3
+        # 031 Task 4, a deliberate change: a composed task's rows and a
+        # Linear read; neither writes configuration
+        "open_task", "linear_read",
+        # end 031 Task 4
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

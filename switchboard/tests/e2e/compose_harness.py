@@ -37,13 +37,19 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace  # 031 Task 4
 from typing import Any, NamedTuple
 
 from switchboard.compose import admit, records
 from switchboard.core import worktrees
 from switchboard.core.models import Question  # 031 Task 3
 from switchboard.core.store import new_id
-from switchboard.orchestrator.agent import RETRY_NOTE, BrainReply
+from switchboard.orchestrator.agent import (
+    RETRY_NOTE,
+    BrainReply,
+    WakeEvent,  # 031 Task 4
+)
+from switchboard.orchestrator.policy import TASK_WAKE  # 031 Task 4
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
@@ -53,6 +59,10 @@ from tests.e2e.m4r_harness import M4RAgents, M4RWorld
 REPO = "app"
 _TASK_ID = re.compile(r"\bt_[0-9a-f]{12}\b")
 _PLACEHOLDER = re.compile(r"\$agent:(\d+)|\$task\b")
+# 031 Task 4: a named ref (`$other`, `$other_agent`), from `compose_named`;
+# a name the world does not hold is left for _PLACEHOLDER (`$task`, `$agent`).
+_NAMED = re.compile(r"\$[a-z][a-z_]*")
+# end 031 Task 4
 # Tools whose result names a new task or agent, for `$task` / `$agent:<n>`:
 # tool -> (refs list, payload key). Tasks 4 and 6 build these tools.
 CREATES: dict[str, tuple[str, str]] = {
@@ -141,6 +151,9 @@ class ComposeBrain(ScriptedBrain):
             )
             return
         result = await self.call(name, resolved)
+        # 031 Task 4: the shared WakeContext's task_ids right after the call
+        self.w.wake_task_ids.append(tuple(self.tools.wake.task_ids))
+        # end 031 Task 4
         if result.get("is_error") or name not in CREATES:
             return
         refs, key = CREATES[name]
@@ -164,6 +177,10 @@ class ComposeBrain(ScriptedBrain):
             return [self.resolve(v, view) for v in value]
         if not isinstance(value, str):
             return value
+        # 031 Task 4
+        named = self.w.compose_named
+        value = _NAMED.sub(lambda m: named.get(m[0], m[0]), value)
+        # end 031 Task 4
         return _PLACEHOLDER.sub(lambda m: self._one(m, view), value)
 
     def _one(self, m: re.Match[str], view: WakeView) -> str:
@@ -205,6 +222,12 @@ class ComposeWorld(M4RWorld):
         self.compose_script: list[Rule] = []
         self.compose_wakes: list[dict[str, Any]] = []
         self.compose_refs: dict[str, list[str]] = {"tasks": [], "agents": []}
+        # 031 Task 4: named refs (`setup_three_tasks`) and the last wake's mark
+        self.compose_named: dict[str, str] = {}
+        self._wake_mark = 0
+        # per scripted call (sent to the tools): wake.task_ids after it
+        self.wake_task_ids: list[tuple[str, ...]] = []
+        # end 031 Task 4
 
     def add_ref(self, refs: str, ident: str) -> None:
         if ident not in self.compose_refs[refs]:
@@ -370,6 +393,98 @@ class ComposeWorld(M4RWorld):
         ]
 
     # end 031 Task 3
+
+    # 031 Task 4: an agent (task-event) wake, the three tasks of the scope
+    # scenarios, the events since a wake began and a PR someone opened.
+    def brain_task_wake(self, task_id: str, calls: list[tuple[str, dict]]) -> dict:
+        """A `task_event` wake about `task_id` (as Task 7's routing will
+        submit it); for that wake the brain makes `calls`. Returns the last
+        call's record. The wake's mark is taken first (`events_since_wake`)."""
+        assert calls, "brain_task_wake needs at least one call"
+        rule = Rule(lambda v: v.kind == TASK_WAKE and task_id in v.task_ids, calls)
+        before = len(self.brain_calls)
+        self.compose_script.append(rule)
+        self._wake_mark = self._last_event_id()
+        event = WakeEvent(TASK_WAKE, f"task {task_id}: agent wake", task_ids=(task_id,))
+        try:
+            self.call(self.app.state.orchestrator.submit, event)
+            self.wait(
+                lambda: len(self.brain_calls) >= before + len(calls),
+                f"the {len(calls)} calls of the task wake on {task_id}",
+            )
+        finally:
+            self.compose_script.remove(rule)
+        self.settle()
+        return self.brain_calls[-1]
+
+    def setup_three_tasks(self) -> tuple[str, str, str]:
+        """`mine` and `other` (started by the operator) and `core_started`,
+        each with a seeded build agent; `$mine`, `$other`, `$other_agent` and
+        `$core_started` resolve to them in scripted calls."""
+        mine = self.open_composed("Mine", "Mine, tested")
+        other = self.open_composed("Other", "Other, tested")
+        core_started = self.open_composed("Core's", "Core's, tested", started_by="core")
+        self.seed_agent(mine)
+        other_agent = self.seed_agent(other)
+        self.seed_agent(core_started)
+        self.compose_named.update(
+            {
+                "$mine": mine,
+                "$other": other,
+                "$other_agent": other_agent,
+                "$core_started": core_started,
+            }
+        )
+        return mine, other, core_started
+
+    def _last_event_id(self) -> int:
+        return int(self.rows("SELECT COALESCE(MAX(id), 0) AS n FROM events")[0]["n"])
+
+    def events_since_wake(self, kinds: set[str]) -> list[dict]:
+        """Events of `kinds` after the mark the last `brain_task_wake` took."""
+        rows = self.rows(
+            "SELECT subject_type, subject_id, kind FROM events WHERE id > ?"
+            " ORDER BY id",
+            self._wake_mark,
+        )
+        return [r for r in rows if r["kind"] in kinds]
+
+    def gh_open_pr(self, head: str, files: dict[str, str] | None = None) -> Any:
+        """Someone else's commit on `head` (from main) on the remote, and an
+        open PR of it in the gh fake (test_orch_control's `push_branch` and
+        `add_pr`). Returns its number, head and SHA."""
+        git(
+            "fetch", "-q", str(self.bare), "+refs/heads/*:refs/remotes/bare/*",
+            cwd=self.src,
+        )  # fmt: skip
+        git("checkout", "-q", "-B", head, "bare/main", cwd=self.src)
+        sha = commit_files(
+            self.src, files or {"docs/login.md": "login by a person\n"},
+            f"work on {head}", self.clock,
+        )  # fmt: skip
+        git("push", "-q", str(self.bare), f"HEAD:refs/heads/{head}", cwd=self.src)
+        state = self.gh_state()
+        number = max(state.get("next", 1), 1)
+        state["prs"].append(
+            {
+                "number": number,
+                "url": f"https://github.com/{m4_harness.SLUG}/pull/{number}",
+                "repo": m4_harness.SLUG,
+                "state": "OPEN",
+                "isDraft": False,
+                "headRefOid": sha,
+                "author": {"login": "someone-else"},
+                "head": head,
+                "base": "main",
+                "title": "Feature from a person",
+                "body": "",
+            }
+        )
+        state["next"] = number + 1
+        self.set_gh(**{k: v for k, v in state.items() if k != "calls"})
+        return SimpleNamespace(number=number, head=head, sha=sha)
+
+    # end 031 Task 4
 
     def composed_with_build_agent(
         self, a: "ComposeAgents", *, title: str = "Add login"

@@ -85,6 +85,10 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"gate.push_ci"}
 # 031 Task 3: a composed task's plan approval and ask_operator question
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.plan_ready", "compose.ask"}
 # end 031 Task 3
+# 031 Task 4: what the operator's own message allowed (orchestrator/
+# operator_ask.py), a quiet line on the task's Feed
+UNREAD_KINDS = UNREAD_KINDS | {"operator_ask.acted"}
+# end 031 Task 4
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed

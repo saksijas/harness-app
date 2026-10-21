@@ -112,6 +112,11 @@ class WakeEvent:
     # reply_to_user line is shown above that question's card). Words only:
     # it grants the tools nothing.
     about_question: str | None = None
+    # 031 Task 4: the composed tasks a task_event (agent) wake is about; a
+    # worker wake acts only on these (OrchestratorTools._task_scope_refusal).
+    # A merged wake never carries any (`_merge`).
+    task_ids: tuple[str, ...] = ()
+    # end 031 Task 4
 
 
 # M4 Task 16: routine questions are informational wakes (they may share a
@@ -136,6 +141,8 @@ class WakeContext:
     # M4 final security review (I2): see WakeEvent.question_ids.
     question_ids: tuple[str, ...] = ()
     about_question: str | None = None  # chat approvals: see WakeEvent
+    # 031 Task 4: see WakeEvent.task_ids; open_task adds the task it opens.
+    task_ids: tuple[str, ...] = ()
 
 
 # end M4 Task 16
@@ -196,6 +203,8 @@ def _merge(events: list[WakeEvent]) -> WakeEvent:
     # M4 final security review (I2): the merged wake keeps every routine
     # question id, so the tools stay restricted for all of them.
     ids = tuple(dict.fromkeys(i for e in events for i in e.question_ids))
+    # 031 Task 4: no task_ids (a merged wake never widens a worker wake's
+    # scope); task_event is not in INFO_KINDS, so it is never merged.
     return WakeEvent(
         "events", f"{len(events)} events since your last wake:\n{lines}",
         question_ids=ids,
@@ -245,6 +254,11 @@ class Orchestrator:
         self._deferred = False  # this event was re-queued behind kept ones
         self._timer: asyncio.TimerHandle | None = None
         self.wake = wake if wake is not None else WakeContext()  # M4 Task 16
+        # 031 Task 4: the brain reads the same object (F7: a connector write
+        # on the operator's message runs; on any other wake it asks Allow).
+        if hasattr(brain, "wake"):
+            brain.wake = self.wake  # type: ignore[attr-defined]
+        # end 031 Task 4
         self.repos = repos  # M3c Task 10
         self.core = core
         self.brain = brain
@@ -739,11 +753,13 @@ class Orchestrator:
                     event.message_id if event.kind == "user_message" else None
                 )
                 self.wake.question_ids = event.question_ids  # final review (I2)
+                self.wake.task_ids = event.task_ids  # 031 Task 4
                 try:
                     reply = await self.brain.ask(prompt)
                 finally:
                     self.wake.kind = self.wake.message_id = None
                     self.wake.question_ids = ()
+                    self.wake.task_ids = ()  # 031 Task 4
                 # end M4 Task 16
             self._note = ""
             if reply.session_id:
@@ -790,12 +806,14 @@ class Orchestrator:
                 self.wake.message_id = None
                 self.wake.question_ids = event.question_ids
                 self.wake.about_question = event.about_question  # chat approvals
+                self.wake.task_ids = event.task_ids  # 031 Task 4
                 try:
                     reply = await brain.ask(prompt)
                 finally:
                     self.wake.kind = self.wake.message_id = None
                     self.wake.question_ids = ()
                     self.wake.about_question = None  # chat approvals
+                    self.wake.task_ids = ()  # 031 Task 4
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
             return False

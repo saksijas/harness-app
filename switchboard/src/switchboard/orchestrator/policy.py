@@ -73,6 +73,11 @@ TOOL_NAMES = (
     "request_plan_approval",
     "ask_operator",
     # end 031 Task 3
+    # 031 Task 4: a composed task from the operator's message (on an
+    # existing PR or branch too), and Core's fenced read of a Linear issue.
+    "open_task",
+    "linear_read",
+    # end 031 Task 4
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -129,6 +134,10 @@ TASK_WAKE_TOOLS: frozenset[str] = frozenset(
     }
 )
 # end 031 Task 1
+# 031 Task 4: it admits a task the operator started (B-R3), so only on the
+# operator's own message.
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"open_task"}
+# end 031 Task 4
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -174,6 +183,9 @@ UNGATED_TOOLS: dict[str, str] = {
     "notebook_read": "read-only: Core's render of a composed task's notebook; "
     "agents' summaries are fenced; Task 4 scopes it to the wake's tasks",
     # end 031 Task 2
+    # 031 Task 4
+    "linear_read": "read-only: Core reads one Linear issue, fenced",
+    # end 031 Task 4
 }
 # end M4S Task 2
 
@@ -200,12 +212,45 @@ NON_USER_SESSION_TOOLS = (
 )
 
 
+# 031 Task 4: an agent (task-event) wake about the composed tasks in
+# `WakeContext.task_ids`. Its session is shown TASK_WAKE_TOOLS and these
+# (F4); OrchestratorTools._task_scope_refusal holds every scoped call to the
+# wake's own tasks the operator started.
+TASK_WAKE = "task_event"
+TASK_SESSION_TOOLS = (
+    "status",
+    "notebook_read",
+    "github_read",
+    "linear_read",
+    "progress",
+    "push_branch",
+    "reply_to_user",
+)
+# Ungated as built; on a composed task (notebook_read: on any task, F5) the
+# scope rule applies too.
+COMPOSED_SCOPED = frozenset({"push_branch", "notebook_read"})
+NOT_YOUR_TASK = (
+    "this wake is about task(s) {ids}; act on another task only from the "
+    "operator's message"
+)
+NOT_OPERATOR_STARTED = (
+    "task {id} was not started by the operator; only the operator's message "
+    "can act on it"
+)
+# end 031 Task 4
+
+
 def session_tools(kind: str | None) -> tuple[str, ...]:
     """The switchboard tools a session for a wake of `kind` is shown."""
     if kind == "user_message":
         return TOOL_NAMES
     if kind == ROUTINE_WAKE:
         return QUESTION_SESSION_TOOLS
+    # 031 Task 4
+    if kind == TASK_WAKE:
+        shown = TASK_WAKE_TOOLS | set(TASK_SESSION_TOOLS)
+        return tuple(name for name in TOOL_NAMES if name in shown)
+    # end 031 Task 4
     return NON_USER_SESSION_TOOLS
 
 

@@ -210,7 +210,9 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # Orchestrator push_branch, a deliberate change: + push_branch.
     # 031 Task 2, a deliberate change: + note, notebook_read.
     # 031 Task 3, a deliberate change: + request_plan_approval, ask_operator.
-    assert len(options.allowed_tools) == 32  # M4 Task 16: + 3 delivery tools
+    # 031 Task 4, a deliberate change: + open_task, linear_read.
+    assert len(options.allowed_tools) == 34  # M4 Task 16: + 3 delivery tools
+    # end 031 Task 4
     # end 031 Task 3
     # end 031 Task 2
     assert all(t.startswith("mcp__switchboard__") for t in options.allowed_tools)
