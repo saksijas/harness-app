@@ -6756,6 +6756,43 @@
         "title": "PlanItemOut",
         "type": "object"
       },
+      "PlanOut": {
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "asks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "commit",
+          "text",
+          "approved",
+          "asks"
+        ],
+        "title": "PlanOut",
+        "type": "object"
+      },
       "PlanVersionOut": {
         "description": "One accepted plan version (agent or operator); the text is at\nGET /workflows/{wf}/outputs/{id}.",
         "properties": {
@@ -17717,6 +17754,64 @@
           }
         },
         "summary": "Task Notebook"
+      }
+    },
+    "/api/tasks/{task_id}/plan": {
+      "get": {
+        "operationId": "task_plan_api_tasks__task_id__plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "not a composed task, or no plan"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Plan"
       }
     },
     "/api/tasks/{task_id}/plan/docs-pr": {

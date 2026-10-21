@@ -1805,6 +1805,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Plan */
+        get: operations["task_plan_api_tasks__task_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/plan/docs-pr": {
         parameters: {
             query?: never;
@@ -4188,6 +4205,21 @@ export interface components {
              * @enum {string}
              */
             state: "pending" | "active" | "done";
+            /** Text */
+            text: string;
+        };
+        /** PlanOut */
+        PlanOut: {
+            /** Approved */
+            approved: boolean;
+            /** Asks */
+            asks: {
+                [key: string]: unknown;
+            }[];
+            /** Commit */
+            commit: string;
+            /** Path */
+            path: string;
             /** Text */
             text: string;
         };
@@ -9652,6 +9684,46 @@ export interface operations {
                 };
             };
             /** @description not a composed task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_plan_api_tasks__task_id__plan_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description not a composed task, or no plan */
             404: {
                 headers: {
                     [name: string]: unknown;
