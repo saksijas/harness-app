@@ -304,3 +304,29 @@ If Chromium can't start in the Builder's sandbox, use delivery 2's §7 approach 
 - **`--fs-chat` at 15px** breaks Pair Task 26's "no body font shrinks" for desktop chat prose only. The spec accepts this, and phones stay 16px.
 - **Test churn.** The `ChatUi` group test changes meaning (time on the first row, not the last). Update it rather than delete it, and keep the other behaviour tests (fold, copy, retry, search hit) as they are.
 - **Merge.** Every edit is fenced. Delivery 4 (`lib/markdown.tsx`, tables) will touch `.msg-text .markdown` CSS next, so keep table and `pre` rules minimal here.
+
+## 6. Builder validation report (correction cycle 1)
+
+Candidate: code commit `f4d94ce2de9406c7f7ab9356b67b227e42eee2a0` (the commit after it adds only this section). Run on 2026-10-21 in the Builder's macOS sandbox. Base: `bbaf04a` (an exported copy, built and run the same way).
+
+**How the browser suites were run.** As in [delivery 2 §7](2026-10-20-cli-chat-delivery-2.md#7-builder-validation-report-correction-cycle-1): Chromium starts in this sandbox only with `--single-process --no-zygote`, and then a second browser context in one worker crashes. So each suite ran through an uncommitted wrapper config that adds those two flags to the suite's own config, with **each test in its own Playwright process**: `npx playwright test -c <wrapper> --project=<project> e2e/<file>:<line>`, after one `pnpm build`. `SWITCHBOARD_UPDATE_ARTIFACTS` was unset for every run. m2b has no `e2e:m2b` script: it is `pnpm e2e` (`playwright.config.ts`, `testMatch: "m2b.spec.ts"`).
+
+**Production build:** `pnpm build`: passed. **Unit:** `pnpm check`: 1192 passed (107 files).
+
+| Suite | Tests at base | Tests at candidate | Passed | Skipped | Failed | Base result |
+|---|---|---|---|---|---|---|
+| `pnpm e2e:look` | 34 | 38 (+2 rows, +2 lines) | 34 | 0 | 4 (environment, see below) | 31 passed, 3 failed (same tests) |
+| `pnpm e2e` (m2b) | 1 | 1 | 1 | 0 | 0 | 1 passed |
+| `pnpm e2e:m4` | 2 | 2 | 2 | 0 | 0 | 2 passed |
+| `pnpm e2e:m5` | 1 | 1 | 1 | 0 | 0 | 1 passed |
+| `pnpm e2e:rp` (no update flag) | 4 | 4 | 4 | 0 | 0 | 4 passed |
+| `pnpm e2e:p2e` | 48 | 48 | 47 | 1 (by design) | 0 | 47 passed, 1 skipped |
+| `pnpm e2e:mockups` | 2 | 2 | 2 | 0 | 0 | 2 passed |
+| `pnpm e2e:attachments` | 2 | 2 | 2 | 0 | 0 | 2 passed |
+
+No test was removed. Both new tests pass on both projects, and each one runs dark and light in the same test: "Chat rows read like a CLI" (`look-cli-chat.spec.ts:366`) and "Status lines are dim monospace; decisions are slim rows" (`:478`, at 2560 and 1280 on desktop). The other `look-cli-chat` and `look-chat` tests pass on both projects. The rp run leaves `tests/e2e/artifacts/rp_browser.e2e.json` unchanged. The runs rewrite the screens; only the eight new `look-cli-chat-rows-*`/`look-cli-chat-lines-*` files are committed from this delivery.
+
+**Failures and skips, each checked against the base:**
+- `look-worktrees.spec.ts:100` "New task here…" (phone and desktop) fails on both commits. It seeds nothing itself and relies on an earlier test in the file having called `/_test/worktrees_world`, which one test per process cannot give it. With a temporary, uncommitted `await seed(request, "/_test/worktrees_world")` at its top it passes on both projects on the candidate.
+- `look-card.spec.ts:19` (the task page's unread dot after the ack) is flaky in this sandbox on both commits, with the same assertion as in delivery 2. Rerun 6 times on the phone, it failed 5 times on the candidate and 4 on the base. In the suite runs it failed on both projects on the candidate, and on desktop only on the base. It does not touch Chat.
+- `p2e.spec.ts:928` "1024px is the desktop layout…" skips itself on the phone project, on both commits; it passes on desktop.
