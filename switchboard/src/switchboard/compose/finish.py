@@ -1,0 +1,194 @@
+"""`finish(task, outcome, pr_url)` ends a composed task (031 Task 5; B-R5,
+B-R30). Three outcomes:
+
+- `pr`: the plan check (`publish.checked_tip`, B-R25) at the task branch's
+  GitHub tip, then `verify_pr` (that branch, that head, not a draft, not a
+  fork, no second PR; the task's own PR when it has one). One `pr.ready`
+  interrupt with Core's notice; the task closes `done` and the PR watch
+  starts, which later raises `pr.merged`;
+- `answered`: a task that needed no PR. Refused while an agent is live (stop
+  them first); one Unread `compose.answered_done`; the task closes `done`;
+- `cancelled`: the task closes `cancelled`. A pending question of the task
+  is dismissed on the operator's message (`question.dismissed`), and refuses
+  every other wake (QUESTION_OPEN).
+
+`pr` and `answered` are refused with QUESTION_OPEN on every wake while a
+question of the task is pending.
+
+The tool writes the outcome in one transaction, then `complete` carries it
+out: the workflow's end, the agents stopped (their child tasks closed, rows
+`stopped`), the task closed, the watch. `complete` is idempotent: it is also
+`ComposeKind.finish`, which the engine reaches through `decide`'s
+`Finish(outcome)` when a crash came between the write and the close.
+"""
+
+import asyncio
+import weakref
+from typing import Any
+
+from switchboard import attention_store
+from switchboard.attention import Event
+from switchboard.compose import publish, records
+from switchboard.config import Config
+from switchboard.core.github import Runner
+from switchboard.core.service import Core
+from switchboard.orchestrator import operator_ask
+from switchboard.orchestrator.repo_tools import Refused
+from switchboard.prwatch import gh_reads, notices
+from switchboard.workflow import control, pr_verify, transitions
+from switchboard.workflow import records as wrecords
+
+OUTCOMES = ("pr", "answered", "cancelled")
+QUESTION_OPEN = "the operator's question is open: wait for the answer"
+ANSWERED_KIND = "compose.answered_done"  # attention.UNREAD_KINDS
+STOP_FIRST = (
+    "task {id} still has live agents ({ids}): stop them first, then finish(answered)"
+)
+_ENDS = {"pr": "delivered", "answered": "completed"}  # cancelled: the close's
+_LOCKS: "weakref.WeakKeyDictionary[Core, dict[str, asyncio.Lock]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+async def finish(
+    engine: Any,
+    core: Core,
+    config: Config,
+    runner: Runner,
+    wake: Any,
+    task_id: str,
+    outcome: str,
+    pr_url: str | None,
+) -> str:
+    """End the task with `outcome` (see the module docstring); the plain
+    result. Refused; ValueError for a bad outcome or a missing pr_url."""
+    if outcome not in OUTCOMES:
+        raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
+    c = publish.open_task(core, task_id)
+    pending = wrecords.pending_question(core, c.workflow_id) if c.workflow_id else None
+    dismiss = outcome == "cancelled" and operator_ask.asked(wake)
+    if pending is not None and not dismiss:
+        raise Refused(QUESTION_OPEN)
+    if outcome == "answered":
+        live = records.agents(core, task_id, live_only=True)
+        if live:
+            ids = ", ".join(a.agent_id for a in live)
+            raise Refused(STOP_FIRST.format(id=task_id, ids=ids))
+        with core.tx():
+            records.update_tx(core, task_id, finished_outcome="answered")
+            core._event("task", task_id, "compose.finished", outcome="answered")
+            attention_store.record_tx(
+                core,
+                Event(ANSWERED_KIND, f"answered_done:{task_id}", task_id, core.clock()),
+            )
+        await complete(engine, task_id)
+        return "finished: answered"
+    if outcome == "cancelled":
+        with core.tx():
+            if pending is not None:  # the operator's message (dismiss)
+                control.record_dismissed_tx(
+                    core, pending.id, by="orchestrator", via="orchestrator",
+                    message_id=wake.message_id,
+                )  # fmt: skip
+            records.update_tx(core, task_id, finished_outcome="cancelled")
+            core._event("task", task_id, "compose.finished", outcome="cancelled")
+        await complete(engine, task_id)
+        return "finished: cancelled"
+    return await _finish_pr(engine, core, config, runner, wake, c, pr_url)
+
+
+async def _finish_pr(
+    engine: Any,
+    core: Core,
+    config: Config,
+    runner: Runner,
+    wake: Any,
+    c: records.ComposedTask,
+    pr_url: str | None,
+) -> str:
+    task_id = c.task_id
+    if not pr_url:
+        raise ValueError("pr_url is required with outcome pr")
+    try:
+        _, number = gh_reads.parse_pr_url(pr_url)
+    except ValueError:
+        raise Refused(f"{pr_url[:200]!r} is not a pull request link") from None
+    if c.pr_number is not None and number != c.pr_number:
+        raise Refused(
+            f"not finished: task {task_id}'s PR is #{c.pr_number}; finish with it"
+        )
+    repo = publish._repo(config, core, task_id)
+    branch = str(c.branch)
+    auth, tip = await publish.checked_tip(
+        core, config, wake, task_id, repo, branch, action="finish"
+    )
+    check = await pr_verify.verify_pr(
+        gh_reads.GhReads(auth, runner), repo_slug=str(repo.github), branch=branch,
+        head_sha=tip, pr_url=pr_url, draft=False,
+    )  # fmt: skip
+    if not check.ok:
+        raise Refused(f"not finished: {check.problem}")
+    task = core.get_task(task_id)
+    text = f"PR ready for review: {task.title}\n{pr_url}"
+    with core.tx():
+        # one PR per task: finish's own write wins against a parallel one
+        if records.get(core, task_id).finished_outcome:
+            raise Refused(f"task {task_id} is finished already")
+        records.update_tx(
+            core, task_id, finished_outcome="pr", pr_url=pr_url, pr_number=check.number
+        )
+        channel = "telegram" if notices.bound(core) else "web"
+        mid = core._record_message_tx("core_to_user", channel, text, kind="notice")
+        attention_store.record_tx(
+            core,
+            Event("pr.ready", f"pr_ready:{c.workflow_id}", task_id, core.clock()),
+            message_id=mid,
+        )
+        core._event(
+            "task", task_id, "compose.finished", outcome="pr", url=pr_url,
+            number=check.number, head_sha=tip, notice_message_id=mid,
+        )  # fmt: skip
+    notices.post(core, mid)
+    await complete(engine, task_id)
+    return "finished: PR verified"
+
+
+async def complete(engine: Any, task_id: str) -> None:
+    """Carry out the recorded outcome: the workflow's end (`delivered` for a
+    PR, `completed` for an answer; a cancel's comes with the close), every
+    agent stopped, the task closed, the PR watched. Idempotent, one at a
+    time per task; nothing without a recorded outcome."""
+    core = engine.core
+    lock = _LOCKS.setdefault(core, {}).setdefault(task_id, asyncio.Lock())
+    async with lock:
+        c = records.get(core, task_id)
+        outcome = c.finished_outcome
+        if outcome not in OUTCOMES:
+            return
+        if c.workflow_id is not None and outcome in _ENDS:
+            with core.tx():
+                transitions.set_status_tx(
+                    core, c.workflow_id, _ENDS[outcome],
+                    expect=("active", "waiting_operator"),
+                    reason=f"composed task finished: {outcome}",
+                )  # fmt: skip
+        await stop_agents(engine, task_id)
+        task = core.get_task(task_id)
+        if task.status not in publish.CLOSED:
+            status = "cancelled" if outcome == "cancelled" else "done"
+            task = await engine.manager.close_task(task_id, status)
+        if outcome == "pr" and c.pr_url:
+            engine.watch_pr_of(task, c.pr_url)
+
+
+async def stop_agents(engine: Any, task_id: str) -> None:
+    """Every agent of the task ends: its child task closed (its run stopped,
+    its worktree released) and a live row set `stopped`."""
+    core = engine.core
+    for agent in records.agents(core, task_id):
+        child = core.get_task(agent.agent_id)
+        if child.status not in publish.CLOSED:
+            await engine.manager.close_task(agent.agent_id, "cancelled")
+        if agent.state in records.LIVE_STATES:
+            with core.tx():
+                records.set_agent_state_tx(core, agent.agent_id, "stopped")

@@ -1628,6 +1628,13 @@ class DeliveryEngine:
 
     # end P2 Task 3
 
+    # 031 Task 5: a composed task's finish(pr) watches its PR as a delivery
+    # does (origin "delivery", the same settings gates, once per task).
+    def watch_pr_of(self, task: Task, url: str) -> None:
+        self._watch_delivery(task, {"url": url})
+
+    # end 031 Task 5
+
     async def _on_delivered(
         self, wf_id: str, task: Task, delivered: dict[str, Any]
     ) -> None:

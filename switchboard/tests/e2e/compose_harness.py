@@ -31,6 +31,7 @@ Ways this harness could make a scenario lie, written down before the code:
    time (`World.record` aliases; times come from the world clock only).
 """
 
+import dataclasses  # 031 Task 5
 import hashlib
 import json
 import re
@@ -51,6 +52,8 @@ from switchboard.orchestrator.agent import (
 )
 from switchboard.orchestrator.policy import TASK_WAKE  # 031 Task 4
 from switchboard.orchestrator.tools import OrchestratorTools
+from switchboard.runtimes.base import RunSpec  # 031 Task 5
+from switchboard.runtimes.pair_context import PairContext  # 031 Task 5
 from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
@@ -486,6 +489,118 @@ class ComposeWorld(M4RWorld):
 
     # end 031 Task 4
 
+    # 031 Task 5: the remote, the PR's merge, the push race seam, two calls
+    # at once, an agent's summary, the config file and the CI question.
+    def merge(self, pr: dict) -> None:
+        """GitHub merges `pr`: its row (and the watcher's read of it) is
+        MERGED from now on."""
+        state = self.gh_state()
+        for row in state["prs"]:
+            if row["number"] == pr["number"]:
+                row["state"] = "MERGED"
+        reads = state.setdefault("pr_reads", {})
+        reads[f"{m4_harness.SLUG}#{pr['number']}"] = {
+            "number": pr["number"], "url": pr["url"], "state": "MERGED",
+            "headRefOid": self.remote_sha(pr["head"]) or pr["headRefOid"],
+            "baseRefName": pr["base"], "headRefName": pr["head"],
+            "author": pr["author"], "isDraft": False, "isCrossRepository": False,
+            "mergedAt": self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "issue_comments": [], "review_comments": [], "reviews": [],
+            "checks": "none",
+        }  # fmt: skip
+        self.set_gh(**{k: v for k, v in state.items() if k != "calls"})
+
+    def on_before_push(self, fn: Callable[[], Any]) -> None:
+        """`fn` runs once (in a thread) inside the next composed push's
+        before_push: after measure and the scan, inside the push lock."""
+        import asyncio
+
+        from switchboard.compose import publish
+
+        real = publish.check_push
+
+        async def once(*args: Any, **kwargs: Any) -> Any:
+            publish.check_push = real
+            await asyncio.to_thread(fn)
+            return await real(*args, **kwargs)
+
+        self._m5_mp.setattr(publish, "check_push", once)
+
+    def concurrently(self, *calls: tuple[str, dict]) -> list["Outcome"]:
+        """The calls at once on the daemon's loop, through the real tools,
+        in one task-event wake about their tasks; their outcomes in order."""
+        import asyncio
+
+        assert self.brain is not None
+        brain, wake = self.brain, self.brain.tools.wake
+
+        async def go() -> list[dict]:
+            before = (wake.kind, wake.message_id, wake.question_ids, wake.task_ids)
+            wake.kind, wake.message_id, wake.question_ids = TASK_WAKE, None, ()
+            wake.task_ids = tuple(dict.fromkeys(a["task"] for _, a in calls))
+            try:
+                return await asyncio.gather(*(brain.call(n, a) for n, a in calls))
+            finally:
+                wake.kind, wake.message_id, wake.question_ids, wake.task_ids = before
+
+        return [
+            outcome({"result": r["content"][0]["text"], "is_error": r.get("is_error")})
+            for r in self.call(go)
+        ]
+
+    def notebook_summary(self, task_id: str, agent_id: str, text: str) -> None:
+        """An agent's (fenced) summary in the task's notebook."""
+        from switchboard.compose import notebook
+
+        def write() -> None:
+            with self.core.tx():
+                notebook.summary_tx(self.core, task_id, agent_id, text)
+
+        self.call(write)
+
+    def config_file(self) -> str:
+        return (self.cfg / "switchboard.yaml").read_text()
+
+    def agent_state(self, agent_id: str, state: str) -> None:
+        """An agent row's state, written as Core would (Task 6's stop)."""
+
+        def write() -> None:
+            with self.core.tx():
+                records.set_agent_state_tx(self.core, agent_id, state)
+
+        self.call(write)
+
+    def tap_ci(self, task_id: str, choice: str) -> str:
+        """The operator taps Allow push / Deny on the task's pending CI
+        question (Telegram); the answer shown."""
+        from switchboard.orchestrator import push_ci
+
+        asks = self.call(push_ci.pending, self.core)
+        asks = [a for a in asks if a.task_id == task_id]
+        assert len(asks) == 1, asks
+        before = len(self.telegram.acks)
+        self.telegram.updates.append(
+            [
+                {
+                    "update_id": 9800 + before,
+                    "callback_query": {
+                        "id": f"cb-ci-{before}",
+                        "from": {"id": m4_harness.CHAT},
+                        "data": push_ci.callback(choice, asks[0].id),
+                        "message": {
+                            "message_id": 1,
+                            "chat": {"id": m4_harness.CHAT, "type": "private"},
+                        },
+                    },
+                }
+            ]
+        )
+        self.wait(lambda: len(self.telegram.acks) > before, f"the {choice} tap")
+        self.settle()
+        return str(self.telegram.acks[before][1])
+
+    # end 031 Task 5
+
     def composed_with_build_agent(
         self, a: "ComposeAgents", *, title: str = "Add login"
     ) -> tuple[str, str]:
@@ -578,5 +693,168 @@ class ComposeAgents(M4RAgents):
     def head(self, agent_id: str) -> str:
         return git("rev-parse", "HEAD", cwd=self._worktree(agent_id))
 
+    # 031 Task 5: an agent's own Bash, through the REAL ClaudeRuntime's
+    # PreToolUse hook and can_use_tool (the PairGuardWorld pattern), with the
+    # world's RunManager as its callbacks.
+    def _run_of(self, agent_id: str) -> str:
+        """The agent's run: started now (on the fake runtime) when it has none,
+        so Core's rows know which task the run is."""
+        w = self.w
+        ag = w.call(records.agent, w.core, agent_id)
+        if ag.run_id:
+            return ag.run_id
+
+        async def start() -> str:
+            run = await w.manager.start_task(agent_id, prompt="brief")
+            assert run is not None, f"agent {agent_id} did not start"
+            with w.core.tx():
+                records.set_agent_run_tx(w.core, agent_id, run.id)
+            return run.id
+
+        return str(w.call(start))
+
+    def agent_spec(self, agent_id: str) -> RunSpec:
+        """`compose_child=True` with the Pair author context whose task is
+        the parent (until Task 6's real `_spec`)."""
+        run_id = self._run_of(agent_id)
+        spec = next(
+            s for s, _ in reversed(self.w.fake("claude").started) if s.run_id == run_id
+        )
+        parent = self.w.call(records.agent, self.w.core, agent_id).task_id
+        ctx = PairContext(
+            task_id=parent, repo_slug=m4_harness.SLUG, default_branch="main",
+            pr_number=None, cwd=spec.cwd, scratch=(),
+        )  # fmt: skip
+        return dataclasses.replace(
+            spec, compose_child=True, pair_role="author", pair=ctx
+        )
+
+    def _options(self, agent_id: str) -> Any:
+        """The real ClaudeRuntime's options for the agent's spec (a capturing
+        client: no CLI ever starts)."""
+        cache = self.__dict__.setdefault("_claude_options", {})
+        if agent_id in cache:
+            return cache[agent_id]
+        from switchboard.runtimes.claude import ClaudeRuntime
+        from tests.e2e.m4s_harness import CapturingClient
+
+        clients: list[CapturingClient] = []
+
+        def capture(options: Any) -> CapturingClient:
+            clients.append(CapturingClient(options))
+            return clients[-1]
+
+        spec = self.agent_spec(agent_id)
+        rt = ClaudeRuntime.for_config(self.w.config, client_factory=capture)
+        rt.callbacks = self.w.manager
+        self.w.call(rt.start, spec, "brief")
+        cache[agent_id] = clients[-1].options
+        return cache[agent_id]
+
     def try_push(self, agent_id: str, command: str) -> str:
-        raise NotImplementedError("ComposeAgents.try_push: Task 5 (no agent push)")
+        """The agent runs `command` in Bash (`$task`: its parent task): the
+        hook's answer, then (unless it denied) can_use_tool's, as the CLI
+        asks them. "deny" or "allow" ("ask" never for a publish)."""
+        from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
+
+        parent = self.w.call(records.agent, self.w.core, agent_id).task_id
+        command = command.replace("$task", parent)
+        options = self._options(agent_id)
+        tool_input = {"command": command}
+        denials = self.__dict__.setdefault("_denials", {})
+        for matcher in (options.hooks or {}).get("PreToolUse") or []:
+            for hook in matcher.hooks:
+                out = self.w.call(
+                    hook,
+                    {"tool_name": "Bash", "tool_input": tool_input,
+                     "hook_event_name": "PreToolUse"},
+                    "tu_compose", {"signal": None},
+                )  # fmt: skip
+                decided = (out or {}).get("hookSpecificOutput") or {}
+                if decided.get("permissionDecision") == "deny":
+                    denials[agent_id] = decided.get("permissionDecisionReason", "")
+                    return "deny"
+        ctx = ToolPermissionContext(tool_use_id="tu_compose")
+        got = self.w.call(options.can_use_tool, "Bash", tool_input, ctx)
+        if isinstance(got, PermissionResultDeny):
+            denials[agent_id] = got.message
+            return "deny"
+        return "allow"
+
+    def last_denial(self, agent_id: str) -> str:
+        return str(self.__dict__.get("_denials", {}).get(agent_id, ""))
+
+    # end 031 Task 5
+
+
+# 031 Task 5: a scripted call's outcome, and the composed tasks the publish
+# scenarios start from.
+PLAN_PATH = "docs/plans/login.md"
+PLAN = "# Add login\n\nThe login page and its session, tested.\n"
+
+
+@dataclass(frozen=True)
+class Outcome:
+    refused: bool
+    reason: str  # the refusal ("" when it went through)
+    status: str  # "pushed", "asked", "nothing to push", "refused", "ok"
+    result: Any  # the JSON result, or the text
+
+
+def outcome(record: dict) -> Outcome:
+    """A brain call record (`result`, `is_error`) as an Outcome."""
+    text = str(record["result"])
+    try:
+        parsed: Any = json.loads(text)
+    except ValueError:
+        parsed = text
+    if record.get("is_error"):
+        status = "nothing to push" if text.startswith("nothing to push") else "refused"
+        return Outcome(True, text, status, parsed)
+    status = parsed.get("status", "ok") if isinstance(parsed, dict) else "ok"
+    return Outcome(False, "", str(status), parsed)
+
+
+def approved_task(
+    w: ComposeWorld, a: ComposeAgents, *, title: str = "Add login"
+) -> tuple[str, str]:
+    """A composed task whose build agent committed PLAN at PLAN_PATH, asked
+    on the operator's message and approved on Telegram: (task, agent)."""
+    t, agent = w.composed_with_build_agent(a, title=title)
+    a.commit_plan(agent, PLAN_PATH, PLAN)
+    got = w.brain_user_wake(
+        f"plan of {t}",
+        calls=[
+            (
+                "request_plan_approval",
+                {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"},
+            )
+        ],
+    )
+    assert not got["is_error"], got
+    assert w.tap_label(t, "Approve") == "✓ Approve"
+    return t, agent
+
+
+def open_ask(w: ComposeWorld, t: str) -> str:
+    """An open ask_operator question on the task; its id."""
+    got = w.brain_user_wake(
+        f"ask about {t}",
+        calls=[("ask_operator", {"task": t, "question": "OAuth or magic link?",
+                                 "options": ["OAuth", "Magic link"]})],
+    )  # fmt: skip
+    assert not got["is_error"], got
+    return got["result"].removeprefix("asked: ")
+
+
+def approved_then_cancelled(w: ComposeWorld, a: ComposeAgents) -> str:
+    """approved_task, then the operator's message cancels it (finish)."""
+    t, _ = approved_task(w, a)
+    got = w.brain_user_wake(
+        f"cancel {t}", calls=[("finish", {"task": t, "outcome": "cancelled"})]
+    )
+    assert not got["is_error"], got
+    return t
+
+
+# end 031 Task 5

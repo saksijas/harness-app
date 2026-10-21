@@ -805,12 +805,19 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "files are never pushed. Returns the pushed SHA, "
         "the commit count and the open PR of that branch, if any. From an "
         "event that is not the user's message: only a task the operator "
-        "started, only to its own sb/<task>, and any scan finding refuses.",
+        "started, only to its own sb/<task>, and any scan finding refuses. "
+        # 031 Task 5
+        "On a composed task: agent_id (required) names the build agent whose "
+        "committed branch goes to the task's branch (default) or "
+        "sb/<task>-<name>; outside the user's message only with the "
+        "operator's approved plan unchanged at that commit.",
+        # end 031 Task 5
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "target_branch": {"type": "string", "maxLength": BRANCH_MAX},
                 "allow_ci": {"type": "boolean"},
+                "agent_id": {"type": "string", "maxLength": ID_MAX},  # 031 Task 5
             },
             ["task"],
         ),
@@ -917,6 +924,42 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"ref": {"type": "string", "maxLength": ISSUE_REF_MAX}}, ["ref"]),
     ),
     # end 031 Task 4
+    # 031 Task 5: Core publishes a composed task (agents never do).
+    (
+        "open_pr",
+        "Open a composed task's one pull request: its branch (pushed with "
+        "push_branch first) into the default branch, with title and body; "
+        "draft optional. Outside the user's message only with the operator's "
+        "approved plan unchanged at the branch's tip. Refused when the task "
+        "continues an existing PR. Returns number and url.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "title": _TITLE,
+                "body": _TEXT,
+                "draft": {"type": "boolean"},
+            },
+            ["task", "title", "body"],
+        ),
+    ),
+    (
+        "finish",
+        "End a composed task. outcome pr (with pr_url: Core verifies the PR is "
+        "the task's branch at its pushed tip, not a draft or a fork, then the "
+        "task is done and its PR watched), answered (no PR needed; stop every "
+        "agent first) or cancelled (on the user's message it also dismisses an "
+        "open question). pr and answered wait while the operator's question "
+        "is open.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "outcome": {"type": "string", "enum": ["pr", "answered", "cancelled"]},
+                "pr_url": {"type": "string", "maxLength": 300},
+            },
+            ["task", "outcome"],
+        ),
+    ),
+    # end 031 Task 5
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -935,6 +978,10 @@ class OrchestratorTools(ComposeTools):
     open_task = _guarded(ComposeTools.open_task)
     linear_read = _guarded(ComposeTools.linear_read)
     # end 031 Task 4
+    # 031 Task 5
+    open_pr = _guarded(ComposeTools.open_pr)
+    finish = _guarded(ComposeTools.finish)
+    # end 031 Task 5
 
     def __init__(
         self,
@@ -2230,6 +2277,12 @@ class OrchestratorTools(ComposeTools):
             task = self.core.get_task(task_id)
         except NotFound:
             return _error(f"no task {task_id[:ID_MAX]}")
+        # 031 Task 5: a composed task publishes through compose.publish,
+        # before the manual wake rule (F3)
+        if compose_records.is_composed(self.core, task.id):
+            stripped = (target or "").strip() or None
+            return await self.push_composed_branch(task.id, args, stripped)
+        # end 031 Task 5
         # The wake rule: the user's own message, or a task the operator
         # started (a worker's text must not get Core's work pushed).
         if not self._user_wake() and not push.operator_started(self.core, task):

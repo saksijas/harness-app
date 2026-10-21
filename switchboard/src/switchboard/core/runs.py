@@ -1902,6 +1902,14 @@ class RunManager:
         except Exception:
             log.exception("could not record %s for %s", event_kind, run_id)
             return
+        # 031 Task 5: an agent's own publish, denied (F29): on its composed
+        # parent, by Core's own rows (never the runtime's data)
+        if event_kind == "run.runtime.publish_refused":
+            try:
+                self._publish_refused(run_id)
+            except Exception:
+                log.exception("could not record the publish refusal of %s", run_id)
+        # end 031 Task 5
         # P1 Task 5: a Claude rate-limit event is also a usage reading.
         if event_kind == "run.runtime.rate_limit":
             try:
@@ -1909,6 +1917,33 @@ class RunManager:
             except Exception:
                 log.exception("could not record usage from %s", run_id)
         # end P1 Task 5
+
+    # 031 Task 5
+    def _publish_refused(self, run_id: str) -> None:
+        """`compose.publish_refused` (Unread) on the run's composed parent,
+        `agent_id` the run's own task; nothing for any other run."""
+        from switchboard import attention_store
+        from switchboard.attention import Event
+        from switchboard.compose import records as compose_records
+
+        agent_id = self.core.get_run(run_id).task_id
+        parent = self.core.get_task(agent_id).parent_id
+        if parent is None or not compose_records.is_composed(self.core, parent):
+            return
+        with self.core.tx():
+            self.core._event(
+                "task", parent, "compose.publish_refused",
+                agent_id=agent_id, run_id=run_id,
+            )  # fmt: skip
+            row = self.core.conn.execute("SELECT last_insert_rowid()").fetchone()
+            event_id = row[0]
+            attention_store.record_tx(
+                self.core,
+                Event("compose.publish_refused", f"publish_refused:{event_id}",
+                      parent, self.core.clock()),
+            )  # fmt: skip
+
+    # end 031 Task 5
 
     # P1 Task 5
     def _record_claude_usage(self, run_id: str, data: dict[str, Any]) -> None:

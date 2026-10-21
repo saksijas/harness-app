@@ -762,6 +762,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Linear read; neither writes configuration
         "open_task", "linear_read",
         # end 031 Task 4
+        # 031 Task 5, a deliberate change: Core opens the PR and ends the
+        # task; neither writes configuration
+        "open_pr", "finish",
+        # end 031 Task 5
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

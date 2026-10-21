@@ -1,0 +1,33 @@
+[
+  {
+    "composed": {
+      "finished_outcome": "pr",
+      "pr_number": 1
+    },
+    "finished": "finished: PR verified",
+    "interrupts": [
+      "compose.plan_ready",
+      "pr.ready",
+      "pr.merged"
+    ],
+    "open_pr_again": "this task continues PR #1 (https://github.com/octo/app/pull/1): no second PR; finish with that PR",
+    "opened": {
+      "number": 1,
+      "url": "https://github.com/octo/app/pull/1"
+    },
+    "plan": {
+      "approved": true,
+      "asks": [],
+      "path": "docs/plans/login.md"
+    },
+    "pushed": {
+      "commits": 2,
+      "source_branch": "sb/t1",
+      "status": "pushed",
+      "target_branch": "sb/t2",
+      "warnings": []
+    },
+    "step": "1 a worker wake publishes an approved plan and finishes",
+    "task": "done"
+  }
+]

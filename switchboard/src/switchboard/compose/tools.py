@@ -17,8 +17,10 @@ from switchboard.compose import (
     admit,
     approval,  # 031 Task 3
     notebook,
+    publish,  # 031 Task 5
     records,
 )
+from switchboard.compose import finish as compose_finish  # 031 Task 5
 from switchboard.compose import questions as compose_questions  # 031 Task 3
 from switchboard.core import mockups  # 031 Task 3
 
@@ -265,3 +267,103 @@ class ComposeTools:
         return _ok({"ref": ref, "text": text})
 
     # end 031 Task 4
+
+    # 031 Task 5: Core publishes a composed task (compose/publish.py,
+    # compose/finish.py); `push_branch` reaches push_composed_branch from
+    # OrchestratorTools.push_branch.
+    def _gh_runner(self) -> Any:
+        from switchboard.core.github import run_cmd
+
+        return getattr(self, "gh_runner", None) or run_cmd
+
+    async def push_composed_branch(
+        self, task_id: str, args: dict[str, Any], target: str | None
+    ) -> dict[str, Any]:
+        """`push_branch` on a composed task: one agent's branch (F3)."""
+        from switchboard.orchestrator.repo_tools import Refused
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        if args.get("agent_id") is None:
+            raise ToolInputError("agent_id is required on a composed task")
+        agent_id = _str_arg(args, "agent_id", max_length=ID_MAX).strip()
+        try:
+            got = await publish.push_composed(
+                self.core, self.manager.config, self._gh_runner(), self.wake,
+                task_id, agent_id=agent_id, target_branch=target,
+            )  # fmt: skip
+        except Refused as exc:
+            return _error(str(exc))
+        return _ok(got)
+
+    async def open_pr(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{task, title, body, draft?}: the task's one PR, from its branch."""
+        from switchboard.orchestrator.repo_tools import Refused
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            NO_ENGINE,
+            TEXT_MAX,
+            TITLE_MAX,
+            _bool_arg,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+        title = _str_arg(args, "title", max_length=TITLE_MAX).strip()
+        body = _str_arg(args, "body", max_length=TEXT_MAX)
+        draft = _bool_arg(args, "draft")
+        try:
+            got = await publish.open_pr(
+                self.core, self.manager.config, self._gh_runner(), self.wake,
+                task_id, title=title or task_id, body=body, draft=draft,
+            )  # fmt: skip
+        except Refused as exc:
+            return _error(str(exc))
+        return _ok(got)
+
+    async def finish(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{task, outcome, pr_url?}: end the composed task."""
+        from switchboard.orchestrator.repo_tools import Refused
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            NO_ENGINE,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+        outcome = _str_arg(args, "outcome", max_length=16).strip()
+        pr_url = args.get("pr_url")
+        if pr_url is not None and (not isinstance(pr_url, str) or len(pr_url) > 300):
+            raise ToolInputError("pr_url must be a pull request link")
+        try:
+            text = await compose_finish.finish(
+                self.engine, self.core, self.manager.config, self._gh_runner(),
+                self.wake, task_id, outcome, pr_url,
+            )  # fmt: skip
+        except Refused as exc:
+            return _error(str(exc))
+        except ValueError as exc:
+            raise ToolInputError(str(exc)) from None
+        return _ok(text)
+
+    # end 031 Task 5

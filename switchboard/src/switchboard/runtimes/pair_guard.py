@@ -11,6 +11,10 @@ lexer (`approval_kind.split_commands`) and answers:
   (`push=True` when it pushes: the runtime runs the scan before it allows);
 - `not_mine` when the line runs neither: the policy decides as usual.
 
+031 Task 5: `publishes` marks every answer about a `git push` (allowed or
+denied) and about `gh pr create|ready|merge`: a composed agent's policy
+denies those with "agents never publish" whatever the verdict (F10).
+
 The rules are allowlists (push options, git global options, gh commands and
 their flags): anything not listed is denied, never guessed. What a line
 does NOT show (a script file, an interpreter's own code, a shell alias from
@@ -18,6 +22,7 @@ the operator's rc files) is out of reach here; spec §4.4 lists that risk
 and the branch protection behind it.
 """
 
+import dataclasses  # 031 Task 5
 import os
 import re
 from dataclasses import dataclass
@@ -40,6 +45,7 @@ class GuardResult:
     verdict: Literal["allow", "deny", "not_mine"]
     reason: str
     push: bool = False
+    publishes: bool = False  # 031 Task 5: a push, gh pr create|ready|merge
 
 
 NOT_MINE = GuardResult("not_mine", "")
@@ -58,6 +64,17 @@ _PATHLIKE = re.compile(r"[\w./-]+")  # a script path: only its tokens count
 
 def _deny(reason: str) -> GuardResult:
     return GuardResult("deny", f"Pair guard: {reason}")
+
+
+# 031 Task 5
+GH_PUBLISH = frozenset({("pr", "create"), ("pr", "ready"), ("pr", "merge")})
+
+
+def _publishing(result: GuardResult) -> GuardResult:
+    return dataclasses.replace(result, publishes=True)
+
+
+# end 031 Task 5
 
 
 def _program(word: str) -> str:
@@ -320,7 +337,12 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
             if got.verdict == "deny":
                 return got
             if got.verdict == "allow":
-                result = GuardResult("allow", got.reason, push=result.push or got.push)
+                # 031 Task 5: the mark survives the chain's merge
+                result = GuardResult(
+                    "allow", got.reason, push=result.push or got.push,
+                    publishes=result.publishes or got.publishes,
+                )  # fmt: skip
+                # end 031 Task 5
             continue
         if name in _INTERPRETERS and (
             any(
@@ -447,20 +469,26 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
         )
     if sub == "push":
         # Fix round 1 (finding 3): a push runs in the task's worktree only.
-        if path_opts:
-            return _deny("git -C / --git-dir / --work-tree before push is denied")
+        if path_opts:  # 031 Task 5: every answer about a push publishes
+            return _publishing(
+                _deny("git -C / --git-dir / --work-tree before push is denied")
+            )
         # fix round 3: exactly the worktree root, where git finds the
         # worktree's own .git first (a subdirectory can hold a bare repo)
         if cur is None or os.path.realpath(cur) != os.path.realpath(ctx.cwd):
-            return _deny(
-                "git push runs only at the root of the task's worktree (a cd"
-                " before it leaves the root, or leads where the guard cannot"
-                " follow)"
+            return _publishing(  # 031 Task 5
+                _deny(
+                    "git push runs only at the root of the task's worktree (a cd"
+                    " before it leaves the root, or leads where the guard cannot"
+                    " follow)"
+                )
             )
         if configs:
-            return _deny(
-                "git -c / --config-env before push is denied: it can reroute"
-                " the remote or run a program"
+            return _publishing(  # 031 Task 5
+                _deny(
+                    "git -c / --config-env before push is denied: it can reroute"
+                    " the remote or run a program"
+                )
             )
         return check_git_push(rest, ctx)
     for opt, c in configs:
@@ -540,7 +568,16 @@ _FORBIDDEN = {
 _SAFE_REF = re.compile(r"^[A-Za-z0-9._/-]+$")
 
 
+# 031 Task 5: every answer of the push guard publishes (allow or deny)
 def check_git_push(args: list[str], ctx: PairContext) -> GuardResult:
+    """`_check_git_push`'s answer, marked `publishes`."""
+    return _publishing(_check_git_push(args, ctx))
+
+
+# end 031 Task 5
+
+
+def _check_git_push(args: list[str], ctx: PairContext) -> GuardResult:
     """`git push` (args after `push`): remote `origin` only, every
     destination `refs/heads/sb/<task-id>-*`, no force, delete, tags, mirror
     or option outside the allowlist."""
@@ -801,7 +838,20 @@ def _options(
     return pos, opts
 
 
+# 031 Task 5: `gh pr create|ready|merge` publishes (allowed or denied)
 def check_gh(args: list[str], ctx: PairContext) -> GuardResult:
+    """`_check_gh`'s answer, marked `publishes` for GH_PUBLISH."""
+    got = _check_gh(args, ctx)
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in ("-R", "--repo") else 1
+    return _publishing(got) if tuple(args[i : i + 2]) in GH_PUBLISH else got
+
+
+# end 031 Task 5
+
+
+def _check_gh(args: list[str], ctx: PairContext) -> GuardResult:
     """`gh ...` (args after `gh`): the allowlist of spec §4.3."""
     # Fix round 1 (minor): `gh -R <slug> pr view` is gh's own order too.
     while args and (

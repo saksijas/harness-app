@@ -726,3 +726,78 @@ def test_a_settings_env_shell_override_is_refused(tmp_path):
         assert "FOO" not in problem
     settings.write_text(json.dumps({"env": {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "9"}}))
     assert claude_env_problem(tmp_path) is None
+
+
+# 031 Task 5: `GuardResult.publishes`, read by runtimes/policy for a composed
+# agent (agents never publish, F10). Pure: the guard functions alone.
+#
+# Ways it could fail, written before the code:
+# 1. a denied push (another branch, a force, no refspec) carries no publish
+#    mark, so a composed agent sees the guard's text, not "agents never
+#    publish" (or an allowed one carries none and runs);
+# 2. `gh pr create|ready|merge` (behind -R too, allowed or denied) is not
+#    marked;
+# 3. the mark is lost in check_command's merge of an allowed chain, or on
+#    one of its deny returns;
+# 4. a command that does not publish (git status, gh pr view, gh pr edit, a
+#    commit message that names git push) is marked.
+def _ctx(tmp_path):
+    from switchboard.runtimes.pair_context import PairContext
+
+    return PairContext("t_p", "o/r", "main", 5, tmp_path, ())
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "git push origin HEAD:refs/heads/sb/t_p-a",  # allowed for Pair
+        "git push origin HEAD:main",
+        "git push origin HEAD:refs/heads/sb/t_p",
+        "git push -f origin HEAD:refs/heads/sb/t_p-a",
+        "git push",
+        "git -c x.y=z push origin HEAD:refs/heads/sb/t_p-a",
+        "gh pr create --fill",
+        "gh pr ready 5",
+        "gh pr merge 5",
+        "gh -R o/r pr create --fill",
+        "git status && git push origin HEAD:refs/heads/sb/t_p-a",
+    ],
+)
+def test_publishing_commands_are_marked(tmp_path, cmd):
+    from switchboard.runtimes import pair_guard
+
+    assert pair_guard.check_command(cmd, _ctx(tmp_path)).publishes, cmd
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "git status",
+        "git log --oneline",
+        "gh pr view 5",
+        "gh pr edit 5 --title x",
+        f"git commit -m {MSG}",
+        "echo git push",
+    ],
+)
+def test_other_commands_are_not_marked(tmp_path, cmd):
+    from switchboard.runtimes import pair_guard
+
+    assert not pair_guard.check_command(cmd, _ctx(tmp_path)).publishes, cmd
+
+
+def test_the_guard_functions_mark_every_answer(tmp_path):
+    from switchboard.runtimes import pair_guard
+
+    ctx = _ctx(tmp_path)
+    for args in (["origin", "HEAD:refs/heads/sb/t_p-a"], ["origin", "HEAD:main"], []):
+        assert pair_guard.check_git_push(args, ctx).publishes, args
+    gh_publishing = (
+        ["pr", "create", "--fill"], ["pr", "ready", "5"], ["pr", "merge", "5"]
+    )  # fmt: skip
+    for args in gh_publishing:
+        assert pair_guard.check_gh(args, ctx).publishes, args
+    assert not pair_guard.check_gh(["pr", "view", "5"], ctx).publishes
+
+
+# end 031 Task 5

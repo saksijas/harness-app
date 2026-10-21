@@ -89,8 +89,12 @@ class ComposeKind:
         raise InvariantBroken("B has no gate step")
 
     async def finish(self, view: WorkflowView, status: str) -> None:
-        """Task 5 fills it (the composed task's publish and close)."""
-        return None
+        """031 Task 5: `decide`'s Finish(outcome) after the `finish` tool
+        wrote the outcome but did not close (a crash between): the same
+        idempotent completion, never a second `pr.ready`."""
+        from switchboard.compose import finish as compose_finish
+
+        await compose_finish.complete(self.e, view.task.id)
 
     async def recover(self) -> None:
         """Task 9 fills it (waits and turns after a restart)."""

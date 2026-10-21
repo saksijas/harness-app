@@ -226,8 +226,11 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 031 Task 2, a deliberate change: the notebook tools after push_branch.
     # 031 Task 3, a deliberate change: the two question tools after them.
     # 031 Task 4, a deliberate change: open_task and linear_read after them.
-    assert policy.TOOL_NAMES[-2:] == ("open_task", "linear_read")
-    tail = policy.TOOL_NAMES[:-2]
+    # 031 Task 5, a deliberate change: open_pr and finish after those.
+    assert policy.TOOL_NAMES[-2:] == ("open_pr", "finish")
+    assert policy.TOOL_NAMES[-4:-2] == ("open_task", "linear_read")
+    tail = policy.TOOL_NAMES[:-4]
+    # end 031 Task 5
     # end 031 Task 4
     assert tail[-2:] == ("request_plan_approval", "ask_operator")
     assert tail[-4:-2] == ("note", "notebook_read")
