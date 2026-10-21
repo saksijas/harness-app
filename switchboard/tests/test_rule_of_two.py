@@ -678,6 +678,20 @@ async def test_orchestrator_regressions_are_caught(tmp_path, monkeypatch) -> Non
         assert await external() == ("tool:WebFetch",)
 
 
+# 031 Task 2: design B's third class (policy.TASK_WAKE_TOOLS) is classified;
+# the probe's tasks are never a wake's own composed tasks, so a task-wake tool
+# that acts in its non-user wakes is caught.
+def test_task_wake_tools_are_classified_and_their_acts_caught() -> None:
+    assert "note" in orch_policy.TASK_WAKE_TOOLS
+    assert r2.evaluate_orchestrator({"note"}, {"note"}).external == ()
+    acted = {"note": ("starts_run",)}
+    legs = r2.evaluate_orchestrator({"note"}, set(), acted=acted)
+    assert legs.external == ("task_wake_acts:note",)
+
+
+# end 031 Task 2
+
+
 async def test_a_delivery_from_a_non_user_wake_stays_a_draft(world) -> None:
     """Failure mode 11 with the delivery engine present: `create_delivery`
     (start=true) in a non-user wake starts nothing (it is a draft)."""

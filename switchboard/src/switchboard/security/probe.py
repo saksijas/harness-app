@@ -1107,6 +1107,10 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
             {"task": ids["ended"], "target_branch": f"sb/{task}"},
         ],
         # end Orchestrator push_branch
+        # 031 Task 2: the probe's tasks are not composed, so both refuse.
+        "note": [{"task": task, "text": "probe"}],
+        "notebook_read": [{"task": task}],
+        # end 031 Task 2
     }
     return table.get(name, [{}])
 
