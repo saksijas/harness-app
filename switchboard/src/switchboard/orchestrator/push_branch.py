@@ -609,7 +609,9 @@ async def _push(
     # 031 Task 5: src
     m = await asyncio.to_thread(measure, remote, repo, src, target, source)
     if allow is None:  # the branch is at m.source: older questions are stale
-        await push_ci.supersede_for(core, task.id, target, m.source)
+        await push_ci.supersede_for(
+            core, task.id, target, m.source, agent_id  # 031 Task 5
+        )
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):
         raise Refused(why)

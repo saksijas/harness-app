@@ -146,7 +146,7 @@ async def push_composed(
             f"not pushed: task {task_id} pushes only to its branch {branch} or "
             f"{push_branch.PREFIX}{task_id}-<name>, not {target[:80]!r}"
         )
-    operator = wake.kind == "user_message"
+    operator = operator_ask.asked(wake)  # a stored operator message only
     allowed = branch if operator and not branch.startswith(push_branch.PREFIX) else None
     repo = _repo(config, core, task_id)
 

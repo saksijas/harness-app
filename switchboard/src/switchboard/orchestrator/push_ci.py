@@ -270,11 +270,22 @@ async def close_if_open(core: Core, ask_id: str, reason: str) -> bool:
         return close_stale(core, a, reason)
 
 
-async def supersede_for(core: Core, task_id: str, target: str, sha: str) -> None:
+async def supersede_for(
+    core: Core,
+    task_id: str,
+    target: str,
+    sha: str,
+    source_task: str | None = None,  # 031 Task 5: only that agent's questions
+) -> None:
     """The task's branch is at `sha` now: close its pending questions for
     `target` about any other SHA (each under its lock, like an answer)."""
     for a in pending(core):
-        if a.task_id == task_id and a.target == target and a.source_sha != sha:
+        if (
+            a.task_id == task_id
+            and a.target == target
+            and a.source_sha != sha
+            and a.source_task == source_task  # 031 Task 5
+        ):
             await close_if_open(core, a.id, f"superseded by {sha[:12]}")
 
 
@@ -341,6 +352,15 @@ async def stale_reason(core: Core, config: Any, a: Ask) -> str | None:
         return "task closed"
     if task.status in ("done", "cancelled"):
         return "task closed"
+    # 031 Task 5: a composed task's question ends with its agent
+    if a.source_task is not None:
+        try:
+            agent = core.get_task(a.source_task)
+        except Exception:
+            return "agent stopped"
+        if agent.status in ("done", "cancelled"):
+            return "agent stopped"
+    # end 031 Task 5
     # 031 Task 5: a composed task's agent's branch
     head = await asyncio.to_thread(_branch_head, config, task, a.source_task)
     # end 031 Task 5

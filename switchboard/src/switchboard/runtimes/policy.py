@@ -905,12 +905,26 @@ def publishes(
     scratch: tuple[Path, ...] = (),
 ) -> bool:
     """`command` pushes with git or runs gh pr create|ready|merge (pair_guard's
-    `publishes`), read with the run's pair context or one of its cwd."""
+    `publishes`), read with the run's pair context or one of its cwd. A line
+    the guard denies for another reason (a GIT_* variable, a shell string,
+    another program running git, an option it cannot read) counts too when
+    it names git or gh and a publishing word: hidden, it is still a publish."""
     from switchboard.runtimes import pair_guard
 
     ctx = pair or PairContext("", "", "", None, cwd, ())
     ctx = dataclasses.replace(ctx, scratch=(*scratch, *ctx.scratch))
-    return pair_guard.check_command(command, ctx).publishes
+    got = pair_guard.check_command(command, ctx)
+    if got.publishes:
+        return True
+    return (
+        got.verdict == "deny"
+        and isinstance(command, str)
+        and bool(_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
+    )
+
+
+_GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
+_PUBLISH_WORD = re.compile(r"(?<![\w.-])(?:push|send-pack|create|ready|merge)(?![\w-])")
 
 
 # end 031 Task 5

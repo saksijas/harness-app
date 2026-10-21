@@ -233,12 +233,24 @@ def test_agents_never_publish(w):
         "gh pr create --fill",
         "gh pr ready 12",
     )
-    got = [a.try_push(agent, cmd) for cmd in commands]
-    assert got == ["deny"] * 4, got
-    assert "agents never publish" in a.last_denial(agent)
-    assert a.last_denial(agent) == AGENTS_NEVER_PUBLISH
+    for cmd in commands:
+        assert a.try_push(agent, cmd) == "deny", cmd
+        assert a.last_denial(agent) == AGENTS_NEVER_PUBLISH, cmd
+    # hidden behind a variable, a shell string, another program, an option
+    # (the Pair guard denies these for its own reasons; still a publish)
+    wrapped = (
+        "GIT_TRACE=1 git push origin HEAD:main",
+        "bash -c 'git push origin HEAD:main'",
+        "xargs git push origin",
+        "gh pr -R octo/app create --fill",
+        "git status; git push origin HEAD:main",
+    )
+    for cmd in wrapped:
+        assert a.try_push(agent, cmd) == "deny", cmd
+        assert a.last_denial(agent) == AGENTS_NEVER_PUBLISH, cmd
+    n = len(commands) + len(wrapped)
     refused = w.events(kind="compose.publish_refused")
-    assert [(e["subject_id"], e["agent_id"]) for e in refused] == [(t, agent)] * 4
+    assert [(e["subject_id"], e["agent_id"]) for e in refused] == [(t, agent)] * n
     assert "compose.publish_refused" in [
         r["event_kind"]
         for r in w.rows("SELECT * FROM attention_items WHERE task_id = ?", t)
@@ -382,6 +394,29 @@ def test_ci_change_asks_once_even_on_the_operators_ask(w):
     assert w.tap_ci(t, "deny").startswith("Denied")
     assert w.remote_sha(f"sb/{t}") == sha
     assert len(w.events(kind="operator_ask.acted")) == 1
+
+
+def test_one_agents_push_leaves_another_agents_ci_question(w):
+    """Agent B's push (refused: B's history has no approved plan) never
+    closes agent A's open CI question for the same target; A's question
+    closes once A's agent is stopped (the daemon's sweep)."""
+    a = w.agents
+    t, agent_a = approved_task(w, a)
+    a.commit(agent_a, {".github/workflows/ci.yml": CI})
+    asked = outcome(w.brain_task_wake(t, calls=[push_call(t, agent_a)]))
+    assert asked.status == "asked", asked
+    agent_b = w.seed_agent(t)
+    a.commit(agent_b, {"b.py": "b = 1\n"})
+    out = outcome(w.brain_task_wake(t, calls=[push_call(t, agent_b)]))
+    assert out.refused and approval.PLAN_NOT_IN_HISTORY in out.reason, out
+    pending = w.call(push_ci.pending, w.core)
+    question = asked.result["question"]
+    assert [(q.id, q.source_task) for q in pending] == [(question, agent_a)]
+    w.call(w.manager.close_task, agent_a, "cancelled")  # Task 6's stop_agent
+    w.call(push_ci.sweep, w.core, w.config)
+    assert w.call(push_ci.pending, w.core) == []
+    closed = w.call(push_ci.get, w.core, question)
+    assert closed.status == "superseded" and closed.reason == "agent stopped", closed
 
 
 def test_no_ci_question_for_a_push_the_plan_refuses(w):  # F18

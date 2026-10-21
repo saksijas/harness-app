@@ -153,13 +153,17 @@ async def _finish_pr(
     return "finished: PR verified"
 
 
-async def complete(engine: Any, task_id: str) -> None:
+async def complete(engine: Any, task_id: str, *, wait: bool = True) -> None:
     """Carry out the recorded outcome: the workflow's end (`delivered` for a
     PR, `completed` for an answer; a cancel's comes with the close), every
     agent stopped, the task closed, the PR watched. Idempotent, one at a
-    time per task; nothing without a recorded outcome."""
+    time per task; nothing without a recorded outcome. `wait=False` (the
+    engine, which holds the workflow's lock): nothing when a completion is
+    already running, since that one's close needs the workflow's lock."""
     core = engine.core
     lock = _LOCKS.setdefault(core, {}).setdefault(task_id, asyncio.Lock())
+    if not wait and lock.locked():
+        return
     async with lock:
         c = records.get(core, task_id)
         outcome = c.finished_outcome

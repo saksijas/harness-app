@@ -94,7 +94,7 @@ class ComposeKind:
         idempotent completion, never a second `pr.ready`."""
         from switchboard.compose import finish as compose_finish
 
-        await compose_finish.complete(self.e, view.task.id)
+        await compose_finish.complete(self.e, view.task.id, wait=False)
 
     async def recover(self) -> None:
         """Task 9 fills it (waits and turns after a restart)."""
