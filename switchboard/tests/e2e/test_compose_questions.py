@@ -45,6 +45,14 @@ Helper review 2, also before the code:
 17. the bytes read for the plan are not the blob the approval names (a wrong
     oid or altered content) and are still recorded and kept.
 
+Correction cycle 2 (vd_8f8cf6b8d60c), also before the code:
+18. a crash after the plan question commits, before its mockups are kept,
+    loses them for good, or a restart takes them from the (changed)
+    worktree instead of the snapshot;
+19. a failed mockup write has no recovery, or its recovery raises a second
+    question or interrupt;
+20. a plan copy that fails partway leaves a file in the task's plans.
+
 `test_compose_questions` runs the scenarios in one world and writes
 `compose_questions.e2e.json`; the other tests run one scenario each, so a
 failure names its scenario.
@@ -52,6 +60,7 @@ failure names its scenario.
 
 import contextlib
 import io
+from pathlib import Path
 
 import pytest
 
@@ -709,6 +718,7 @@ def storage(w: ComposeWorld, t: str) -> dict:
     state dir's plan copies and mockup files."""
     state_dir = w.config.settings.db_path.parent
     store = w.config.settings.mockups_dir
+    plans_dir = plan_keep.task_plans_dir(state_dir, t)
     return {
         "composed": composed(w, t),
         "questions": w.rows(
@@ -720,7 +730,21 @@ def storage(w: ComposeWorld, t: str) -> dict:
         "interrupts": kinds(w, t),
         "plans": sorted(p.name for p in plan_keep.list_plans(state_dir, t)),
         "store": sorted(p.name for p in store.iterdir()) if store.exists() else [],
+        # 031 Task 3 correction 2: every file, a partial or hidden one too
+        "plan_files": files_under(plans_dir),
+        "held": held_files(w),
     }
+
+
+def files_under(root: Path) -> list[str]:
+    if not root.exists():
+        return []
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+
+
+def held_files(w: ComposeWorld) -> list[str]:
+    """The mockup copies held until their question's publish."""
+    return files_under(w.config.settings.mockups_dir.parent / "mockups-held")
 
 
 def plan_with_mockup(w: ComposeWorld, agent: str, name: str, colour: str) -> str:
@@ -930,3 +954,118 @@ def test_stop_recovers_when_the_task_close_crashed(w):
 
 
 # end 031 Task 3 correction
+
+
+# 031 Task 3 correction 2 (vd_8f8cf6b8d60c): a plan question's mockups
+# survive a crash or a failed write between its commit and their publish,
+# and a plan copy that fails partway leaves nothing.
+
+
+def readable(store: Path, row) -> bool:
+    try:
+        mockups.read_verified(store, row)
+    except mockups.Unverified:
+        return False
+    return True
+
+
+def mockup_of(w: ComposeWorld, t: str):
+    """The pending plan question and its one mockup row."""
+    q = w.pending_question(t)
+    rows = w.call(mockups.for_question, w.core, q)
+    assert len(rows) == 1, rows
+    return q, rows[0]
+
+
+def restored_once(w: ComposeWorld, t: str, qid: str, row, original: bytes) -> None:
+    """After the restart: the snapshot's bytes are in the store, nothing is
+    held, the question is the same one with one interrupt, answered once."""
+    store = w.config.settings.mockups_dir
+    w.wait(lambda: readable(store, row), "the held mockup published")
+    assert mockups.read_verified(store, row) == original
+    w.wait(lambda: held_files(w) == [], "the held copy released")
+    assert w.pending_question(t).id == qid
+    assert [q["id"] for q in storage(w, t)["questions"]] == [qid]
+    assert kinds(w, t) == ["compose.plan_ready"]
+    assert w.answer(qid, {"action": "approve"}).status_code == 200
+    assert w.answer(qid, {"action": "approve"}).status_code == 409
+    assert composed(w, t)["plan_approved_by"] == "operator"
+    assert kinds(w, t, open_only=True) == []
+
+
+def test_mockups_lost_in_a_crash_after_the_question_are_restored(w, monkeypatch):
+    t, agent = w.composed_with_build_agent(w.agents)
+    plan_with_mockup(w, agent, "crash.svg", "#112233")
+    svg = w.worktree(agent) / ".switchboard" / "mockups" / "crash.svg"
+    original = svg.read_bytes()
+
+    async def nothing(wf_id: str) -> None:
+        return None
+
+    with monkeypatch.context() as m:
+        # The process dies after the question's transaction: its mockups are
+        # not published and the channels never hear of it.
+        m.setattr(mockups, "publish_held", lambda store, staged, held: None)
+        m.setattr(w.engine, "notify_workflow_question", nothing)
+        got = plan_ask(w, t, agent)
+    assert not got["is_error"], got
+    q, row = mockup_of(w, t)
+    store = w.config.settings.mockups_dir
+    assert not readable(store, row) and held_files(w) != []
+    svg.write_bytes(SVG_A.replace(b"#e8eefc", b"#ffffff"))  # the worktree moves on
+    w.restart()
+    restored_once(w, t, q.id, row, original)
+
+
+def test_a_failed_mockup_publish_is_replayed_on_restart(w, monkeypatch):
+    t, agent = w.composed_with_build_agent(w.agents)
+    plan_with_mockup(w, agent, "flaky.svg", "#445566")
+    original = (w.worktree(agent) / ".switchboard/mockups/flaky.svg").read_bytes()
+    store = w.config.settings.mockups_dir
+    real, failed = mockups.keep, []
+
+    def flaky(where: Path, data: bytes, sha256: str, suffix: str = "") -> None:
+        if Path(where) == store and not failed:  # the store, once
+            failed.append(sha256)
+            raise OSError(28, "No space left on device")
+        real(where, data, sha256, suffix)
+
+    monkeypatch.setattr(mockups, "keep", flaky)
+    got = plan_ask(w, t, agent)
+    assert not got["is_error"], got
+    assert failed
+    q, row = mockup_of(w, t)
+    message_for(w, q.id)
+    assert not readable(store, row) and held_files(w) != []
+    assert kinds(w, t) == ["compose.plan_ready"]
+    w.restart()
+    restored_once(w, t, q.id, row, original)
+
+
+def test_a_plan_copy_that_fails_partway_leaves_nothing(w, monkeypatch):
+    t, agent = w.composed_with_build_agent(w.agents)
+    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    before = storage(w, t)
+    real, cut = plan_keep._write_all, []
+
+    def half_then_full_disk(fd: int, data: bytes) -> None:
+        real(fd, data[: len(data) // 2])  # the file exists and is half written
+        cut.append(len(data) // 2)
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(plan_keep, "_write_all", half_then_full_disk)
+        got = plan_ask(w, t, agent)
+    assert got["is_error"], got
+    assert cut
+    assert storage(w, t) == before
+    retry = plan_ask(w, t, agent)
+    assert not retry["is_error"], retry
+    state_dir = w.config.settings.db_path.parent
+    kept = plan_keep.list_plans(state_dir, t)
+    assert len(kept) == 1 and storage(w, t)["plan_files"] == [kept[0].name]
+    path = plan_keep.task_plans_dir(state_dir, t) / kept[0].name
+    assert path.read_bytes() == PLAN.encode()
+
+
+# end 031 Task 3 correction 2

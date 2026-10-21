@@ -9,9 +9,11 @@ engine's answer transaction (`answer_tx`). The engine's generic `answer`
 then notifies and kicks, and the question's attention item closes by its key.
 """
 
+import asyncio  # 031 Task 3 correction 2
 from typing import Any
 
 from switchboard.compose import notebook, records
+from switchboard.core import mockups  # 031 Task 3 correction 2
 from switchboard.core.models import Question
 from switchboard.workflow import questions as wq
 from switchboard.workflow import transitions
@@ -92,4 +94,19 @@ class ComposeKind:
 
     async def recover(self) -> None:
         """Task 9 fills it (waits and turns after a restart)."""
+        # 031 Task 3 correction 2 (vd_8f8cf6b8d60c/p1): plan questions'
+        # mockups held but not published (a crash or a failed write) are
+        # kept from the held copy, never re-read from a worktree.
+        store = self.e.config.settings.mockups_dir
+        held = await asyncio.to_thread(mockups.held_shas, store)
+        if held:
+            named = {
+                row[0]
+                for sha in sorted(held)
+                for row in self.e.core.conn.execute(
+                    "SELECT sha256 FROM mockups WHERE sha256 = ? LIMIT 1", (sha,)
+                )
+            }
+            await asyncio.to_thread(mockups.replay_held, store, named)
+        # end 031 Task 3 correction 2
         return None

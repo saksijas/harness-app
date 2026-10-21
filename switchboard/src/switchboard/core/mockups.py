@@ -38,6 +38,7 @@ import hashlib
 import logging
 import os
 import re
+import shutil  # 031 Task 3 correction 2
 import stat
 import unicodedata
 import uuid
@@ -461,6 +462,77 @@ def publish(store: Path, staged: Staged) -> None:
     left as it is; nothing is ever removed). Blocking."""
     for sha, data in staged.files.items():
         keep(store, data, sha)
+
+
+# 031 Task 3 correction 2 (vd_8f8cf6b8d60c/p1): the staged bytes are held on
+# disk beside the store before the question commits, so a crash or a failed
+# write before `publish` loses nothing: startup replays what a row names.
+HELD = "mockups-held"
+
+
+def hold(store: Path, staged: Staged) -> Path | None:
+    """A durable copy of each staged file, in its own dir under
+    `<store>/../mockups-held`; None when nothing is staged. Blocking."""
+    if not staged.files:
+        return None
+    held = store.parent / HELD / uuid.uuid4().hex
+    os.close(_open_store(held.parent))
+    try:
+        for sha, data in staged.files.items():
+            keep(held, data, sha)
+    except BaseException:
+        release(held)
+        raise
+    return held
+
+
+def release(held: Path | None) -> None:
+    if held is not None:
+        shutil.rmtree(held, ignore_errors=True)
+
+
+def publish_held(store: Path, staged: Staged, held: Path | None) -> None:
+    """`publish`, then drop the held copy. A failed write keeps it for
+    `replay_held`. Blocking."""
+    publish(store, staged)
+    release(held)
+
+
+def held_shas(store: Path) -> set[str]:
+    """Every sha256 a held dir holds. Blocking."""
+    root = store.parent / HELD
+    if not root.is_dir():
+        return set()
+    return {
+        p.name for d in root.iterdir() if d.is_dir() for p in d.iterdir()
+        if SHA_RE.fullmatch(p.name)
+    }  # fmt: skip
+
+
+def replay_held(store: Path, wanted: set[str]) -> None:
+    """Startup: keep each held file a committed row names (`wanted`) whose
+    bytes still hash to its name, then drop its dir; a dir no row names is
+    a rolled-back request's and goes. A failed write keeps the dir for the
+    next start. Blocking; never raises."""
+    root = store.parent / HELD
+    if not root.is_dir():
+        return
+    for held in [d for d in root.iterdir() if d.is_dir()]:
+        done = True
+        for name in sorted(n.name for n in held.iterdir()):
+            if name not in wanted or not SHA_RE.fullmatch(name):
+                continue
+            data = read_stored(held, name, MAX_BYTES)
+            if data is None or _sha(data) != name:
+                log.warning("held mockup %s in %s changed; not kept", name, held)
+                continue
+            try:
+                keep(store, data, name)
+            except Exception:
+                log.exception("held mockup %s could not be kept", name)
+                done = False
+        if done:
+            release(held)
 
 
 # end 031 Task 3 correction

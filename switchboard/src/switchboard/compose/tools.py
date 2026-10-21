@@ -100,6 +100,7 @@ class ComposeTools:
         plan_ref = _str_arg(args, "plan_ref", max_length=PLAN_REF_MAX).strip()
         settings = self.manager.config.settings
         kept: list[Path] = []
+        held: Path | None = None
         try:
             ref = approval.parse_ref(self.core, task_id, plan_ref)
             try:
@@ -112,6 +113,9 @@ class ComposeTools:
             text = data.decode("utf-8", errors="replace")
             # correction p1: read and checked here, written only after commit
             staged = await asyncio.to_thread(mockups.stage, ref.worktree, "plan", text)
+            # correction 2 p1: held on disk until published, so a crash or a
+            # failed write after the commit is replayed at startup
+            held = await asyncio.to_thread(mockups.hold, settings.mockups_dir, staged)
             # One transaction: a refused question keeps the earlier plan.
             with self.core.tx():
                 kept.append(
@@ -129,14 +133,18 @@ class ComposeTools:
         except BaseException as exc:
             for path in kept:  # the copy of a plan whose transaction rolled back
                 path.unlink(missing_ok=True)
+            mockups.release(held)
             if isinstance(exc, ValueError):
                 raise ToolInputError(str(exc)) from None
             raise
         # correction p1: the question is committed; its mockups' files now,
         # before the channels read them. A failed write leaves the rows
-        # unverified (shown as missing), never a file without a row.
+        # unverified (shown as missing) until the next start replays the
+        # held copy (ComposeKind.recover), never a file without a row.
         try:
-            await asyncio.to_thread(mockups.publish, settings.mockups_dir, staged)
+            await asyncio.to_thread(
+                mockups.publish_held, settings.mockups_dir, staged, held
+            )
         except Exception:
             log.exception("the mockups of plan question %s could not be kept", qid)
         await self._notify_question(task_id)
