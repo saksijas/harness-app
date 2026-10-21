@@ -202,7 +202,9 @@
                 "mcp__switchboard__progress",
                 "mcp__switchboard__push_branch",
                 "mcp__switchboard__note",
-                "mcp__switchboard__notebook_read"
+                "mcp__switchboard__notebook_read",
+                "mcp__switchboard__request_plan_approval",
+                "mcp__switchboard__ask_operator"
               ],
               "mcp_servers": [
                 "switchboard"

@@ -1,0 +1,206 @@
+[
+  {
+    "admitted": [
+      {
+        "by": "operator",
+        "via": "dashboard"
+      }
+    ],
+    "step": "0 admission leaves the composed workflow active, with no step",
+    "workflow": "active"
+  },
+  {
+    "body": {
+      "actions": [
+        "answer"
+      ],
+      "compose": "ask",
+      "open_point": "n1",
+      "options": [
+        "OAuth",
+        "Magic link"
+      ],
+      "question": "OAuth or magic link?"
+    },
+    "interrupts": [
+      "compose.ask"
+    ],
+    "refused": [
+      "one open question per task: wait for the answer",
+      "one open question per task: wait for the answer"
+    ],
+    "result": "asked: q1",
+    "step": "1 ask_operator: one interrupt; a second question is refused",
+    "telegram": {
+      "first_line": "Question: Add login \u2014 OAuth or magic link?",
+      "keyboard": [
+        [
+          "OAuth"
+        ],
+        [
+          "Magic link"
+        ],
+        [
+          "Open (link)"
+        ]
+      ]
+    }
+  },
+  {
+    "ack": "\u2713 OAuth",
+    "answer": {
+      "action": "answer",
+      "choice": "OAuth"
+    },
+    "answered": [
+      {
+        "action": "answer",
+        "compose": "ask",
+        "question_id": "q1",
+        "subject_id": "t1"
+      }
+    ],
+    "entries": [
+      {
+        "author": "orchestrator",
+        "closed": 1,
+        "kind": "open_point",
+        "seq": 1,
+        "text": "OAuth or magic link?"
+      },
+      {
+        "author": "core",
+        "closed": 0,
+        "kind": "core",
+        "seq": 2,
+        "text": "Operator answered: OAuth"
+      }
+    ],
+    "open_interrupts": [],
+    "step": "2 the tap answers: a Core line, the open point closed, the item closed"
+  },
+  {
+    "answered": {
+      "action": "answer",
+      "compose": "ask",
+      "question_id": "q2",
+      "subject_id": "t1"
+    },
+    "step": "3 a text reply answers an ask"
+  },
+  {
+    "ack": "\u2713 Stop",
+    "body": {
+      "actions": [
+        "approve",
+        "comment",
+        "stop"
+      ],
+      "compose": "plan",
+      "plan_blob": "sha2",
+      "plan_commit": "sha1",
+      "plan_ref": "t2:docs/plans/login.md",
+      "summary_plain": "Add login with GitHub OAuth Three modules change: auth, session and the login page."
+    },
+    "composed": {
+      "plan_approved_at": null,
+      "plan_blob": "sha2",
+      "plan_commit": "sha1",
+      "plan_question_id": "q3",
+      "plan_ref": "t2:docs/plans/login.md"
+    },
+    "interrupts": [
+      "compose.plan_ready"
+    ],
+    "kept": [
+      146
+    ],
+    "result": "approval asked: q3",
+    "step": "4 request_plan_approval records the plan; Stop cancels",
+    "task": "cancelled",
+    "telegram": {
+      "first_line": "Plan ready: Add login (app) \u2014 Add login with GitHub OAuth Three modules change: auth, session and the login page.",
+      "keyboard": [
+        [
+          "Approve",
+          "Comment"
+        ],
+        [
+          "Stop"
+        ],
+        [
+          "Open (link)"
+        ]
+      ]
+    },
+    "workflow": "cancelled"
+  },
+  {
+    "ack": "\u2713 Approve",
+    "after_new_request": {
+      "plan_approved_at": null,
+      "plan_approved_by": null,
+      "plan_commit": "sha3",
+      "plan_question_id": "q4"
+    },
+    "approved": {
+      "plan_approved_at": "2026-10-05T09:00:00+00:00",
+      "plan_approved_by": "operator"
+    },
+    "step": "5 Approve sets the approval; a new request clears it"
+  },
+  {
+    "ack": "Reply to this message with your comment.",
+    "open_points": [
+      "Operator on the plan: Use the existing session table",
+      "Operator on the plan: Add a logout test"
+    ],
+    "step": "6 Comment asks for a reply; the reply (or the dashboard's) is an open point",
+    "task": "active"
+  },
+  {
+    "refused": {
+      "a path with ..": "the plan path 'docs/plans/../../x.md' leaves the repo (..)",
+      "a read agent": "t5 is not a build agent (read): a plan is committed by one of the task's build agents",
+      "an absolute path": "the plan path '/etc/passwd' is absolute; name it inside the repo",
+      "another task's agent": "t3 is not an agent of task t4",
+      "malformed": "plan_ref 'no-colon' is not <agent_id>:<path> (a plan file committed in one of the task's build agents' worktrees)",
+      "not committed": "docs/plans/draft.md is not committed at agent t6's HEAD (1c47069d4087): commit it first",
+      "outside docs_dir": "the plan must be under docs/plans/, not at notes/login.md"
+    },
+    "step": "7 plan refs that are refused, with nothing written"
+  },
+  {
+    "result": "one open question per task: wait for the answer",
+    "step": "8 a refused plan question keeps the earlier plan"
+  },
+  {
+    "refused": {
+      "choice and text": "an answer is a \"choice\" or a \"text\", not both",
+      "empty text": "text must be a non-empty string",
+      "no action": "answer needs an \"action\"",
+      "not an option": "choice must be one of ['OAuth', 'Magic link']",
+      "not offered": "action must be one of ['answer']"
+    },
+    "step": "9 malformed answers are refused"
+  },
+  {
+    "mockups": [
+      [
+        "login.svg",
+        "svg",
+        null
+      ]
+    ],
+    "photo": {
+      "caption": "login.svg",
+      "method": "sendPhoto"
+    },
+    "step": "10 the plan's mockups go with its question"
+  },
+  {
+    "accepted": "docs/superpowers/specs/login.md",
+    "refused": "the plan must be under docs/superpowers/specs/, not at docs/plans/login.md",
+    "step": "11 the plan folder is judged at the checked commit"
+  }
+]

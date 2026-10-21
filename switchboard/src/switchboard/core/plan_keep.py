@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import stat
+import uuid  # 031 Task 3 correction 2
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -168,6 +169,48 @@ def keep_plan_for_task(
             task_id, "task.notes_saved", count=count, bytes=size
         ),
     )
+
+
+# 031 Task 3 (B-R31): a composed task's plan, copied from the commit its
+# approval names, so `read_task_notes` lists it after a cancel.
+def keep_plan_bytes(state_dir: Path, task_id: str, data: bytes, now: datetime) -> Path:
+    """Copy `data` into the task's plans dir, named per SAVED_NAME (cut at
+    MAX_PLAN_BYTES, then the marker, as read_plan). Raises on failure: the
+    caller's transaction rolls back. Correction 2 (vd_8f8cf6b8d60c/p2): the
+    bytes go to a hidden file first, linked to its name only once whole, so
+    a failed write leaves nothing in the dir."""
+    if len(data) > MAX_PLAN_BYTES:
+        data = data[:MAX_PLAN_BYTES] + TRUNCATION_MARKER
+    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    directory = task_plans_dir(state_dir, task_id)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    part = directory / f".plan-{stamp}.{uuid.uuid4().hex[:8]}.part"
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            _write_all(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        for n in range(1, 1000):
+            path = directory / f"plan-{stamp}{'' if n == 1 else f'-{n}'}.md"
+            try:
+                os.link(part, path)
+            except FileExistsError:
+                continue
+            return path
+        raise OSError(f"no free plan name in {directory}")
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
+# end 031 Task 3
 
 
 def list_plans(state_dir: Path, task_id: str) -> list[SavedPlan]:

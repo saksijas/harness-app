@@ -286,7 +286,8 @@ A composed task is design B's (roadmap 031): the chat orchestrator composes the 
 workflow itself, spawning, messaging and stopping agents, while Core keeps every
 invariant. It is a task with `workflow = "composed"` and a `workflows` row of kind
 `composed`, so the engine still gives it questions, budgets, the close and the PR
-watch; its kind (`compose/kind.py`, not built yet) never starts a step. **It is being
+watch; its kind (`compose/kind.py`<!-- 031 Task 3 -->, which only waits or
+finishes<!-- end 031 Task 3 -->) never starts a step. **It is being
 built:** `compose.enabled` is off by default, nothing but `admit_composed`
 (`compose/admit.py`) creates one, and nothing drives it yet. `compose.enabled: true`
 is refused in server mode until per-task scoped tokens exist (roadmap 036), and both
@@ -327,6 +328,40 @@ the wake's tasks) and writes with `note` (a task-wake tool); with compose off bo
 refuse. The web reads it at `GET /api/tasks/{id}/notebook` (`{text, bytes}`; 404 for a
 task that is not composed).
 <!-- end 031 Task 2 -->
+
+<!-- 031 Task 3 -->
+**The operator's questions.** A composed task's workflow is active from admission (with
+no step), and the orchestrator asks the operator two kinds of question, each a workflow
+question of kind `approval` with `body.compose` set, so the engine's rule of one pending
+question per workflow holds: a second one while one is pending is refused with "one open
+question per task: wait for the answer". The attention gate classifies them as
+`compose.plan_ready` and `compose.ask` (never Deliver's `deliver.plan_approval`); each
+is one interrupt. Every answer carries `action`, one of the question's own `actions`;
+anything else is refused before it is stored.
+
+- `request_plan_approval {task, plan_ref}`: `plan_ref` is `<agent_id>:<path>`, a plan
+  file committed in one of the task's build agents' worktrees, under the repo's plan
+  docs folder (`docs_pr.docs_dir`) judged at that commit. Another task's agent, a
+  non-build agent, an absolute path or one with `..`, an uncommitted path or one
+  outside that folder is refused, with nothing written. Core records `plan_commit` (the
+  worktree's HEAD) and `plan_blob` (`HEAD:<path>`), clears any earlier approval, keeps
+  a copy of the plan's bytes (the blob byte for byte, checked against `plan_blob`)
+  under `<state>/plans/<task>/` (so `read_task_notes` lists it after a cancel),
+  snapshots the mockups the plan names (`.switchboard/mockups/<name>`, sent to Telegram
+  before the question) and asks, in one transaction: a refused question keeps the
+  earlier plan. Telegram shows `Plan ready: <title> (<repo>) — <the plan's first two
+  lines>` with Approve, Comment, Stop and Open. Approve sets `plan_approved_at` and
+  `plan_approved_by` (only for the latest plan question); Comment asks for a reply,
+  which becomes an open point "Operator on the plan: …"; Stop cancels the task.
+- `ask_operator {task, question, options}`: a question of at most 500 characters with 1
+  to 4 options of at most 80 characters. It writes the question as an open point.
+  Telegram shows `Question: <title> — <question>` with one button per option, then
+  Open; a tap or a reply in words answers it, Core writes "Operator answered: …" in the
+  notebook and closes the open point.
+
+Every answer records a `compose.answered` event (Task 7 routes it to the orchestrator).
+Both tools are task-wake tools and refuse while compose is off.
+<!-- end 031 Task 3 -->
 
 ---
 

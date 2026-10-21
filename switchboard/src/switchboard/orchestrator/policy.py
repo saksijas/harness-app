@@ -69,6 +69,10 @@ TOOL_NAMES = (
     "note",
     "notebook_read",
     # end 031 Task 2
+    # 031 Task 3: a composed task's plan approval and operator questions.
+    "request_plan_approval",
+    "ask_operator",
+    # end 031 Task 3
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -118,6 +122,10 @@ TASK_WAKE_TOOLS: frozenset[str] = frozenset(
         # 031 Task 2
         "note",
         # end 031 Task 2
+        # 031 Task 3
+        "request_plan_approval",
+        "ask_operator",
+        # end 031 Task 3
     }
 )
 # end 031 Task 1

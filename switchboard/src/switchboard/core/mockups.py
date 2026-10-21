@@ -38,6 +38,7 @@ import hashlib
 import logging
 import os
 import re
+import shutil  # 031 Task 3 correction 2
 import stat
 import unicodedata
 import uuid
@@ -359,9 +360,17 @@ def _read_one(worktree: Path, name: str) -> tuple[bytes | None, str | None]:
     return data, None
 
 
-def snapshot(worktree: Path, refs: list[Ref], store: Path) -> list[Snap]:
+def snapshot(
+    worktree: Path,
+    refs: list[Ref],
+    store: Path | None,
+    *,
+    staged: dict[str, bytes] | None = None,  # 031 Task 3 correction
+) -> list[Snap]:
     """Read and keep each referenced file once (blocking; never raises for
-    anything the worker controls: a bad file is a Snap with a problem)."""
+    anything the worker controls: a bad file is a Snap with a problem).
+    031 Task 3 correction: with `staged`, nothing is written; each file's
+    bytes go there by sha256 for `publish` (`store` is then unused)."""
     files: dict[str, tuple[str | None, int, str | None, str | None]] = {}
     total = 0
     out: list[Snap] = []
@@ -383,7 +392,13 @@ def snapshot(worktree: Path, refs: list[Ref], store: Path) -> list[Snap]:
                 else:
                     total += len(data)
                     sha = _sha(data)
-                    keep(store, data, sha)
+                    # 031 Task 3 correction: staged, or kept at once
+                    if staged is not None:
+                        staged[sha] = data
+                    else:
+                        assert store is not None
+                        keep(store, data, sha)
+                    # end 031 Task 3 correction
                     kind = ref.name.rsplit(".", 1)[1]
                     files[ref.name] = (kind, len(data), sha, None)
         kind, size, sha, problem = files[ref.name]
@@ -417,6 +432,111 @@ def take(worktree: str | Path | None, kind: str, body: Any, store: Path) -> list
         return []
 
 
+# 031 Task 3 correction (vd_1090b5964470/p1): a snapshot staged in memory and
+# published only once the row that names it is committed, so a request that
+# is refused (or loses a race) writes nothing to the store.
+@dataclass(frozen=True)
+class Staged:
+    snaps: list[Snap]
+    files: dict[str, bytes]  # sha256 -> bytes, not kept yet
+
+
+def stage(worktree: str | Path | None, kind: str, body: Any) -> Staged:
+    """`take` without writing: the Snaps and the checked bytes. Blocking;
+    never raises (a failure is logged and stages nothing)."""
+    if not worktree:
+        return Staged([], {})
+    try:
+        refs = extract_refs(kind, body)
+        if not refs:
+            return Staged([], {})
+        files: dict[str, bytes] = {}
+        return Staged(snapshot(Path(worktree), refs, None, staged=files), files)
+    except Exception:
+        log.exception("the mockups of a %s in %s could not be read", kind, worktree)
+        return Staged([], {})
+
+
+def publish(store: Path, staged: Staged) -> None:
+    """Keep each staged file (content-addressed: a copy another row holds is
+    left as it is; nothing is ever removed). Blocking."""
+    for sha, data in staged.files.items():
+        keep(store, data, sha)
+
+
+# 031 Task 3 correction 2 (vd_8f8cf6b8d60c/p1): the staged bytes are held on
+# disk beside the store before the question commits, so a crash or a failed
+# write before `publish` loses nothing: startup replays what a row names.
+HELD = "mockups-held"
+
+
+def hold(store: Path, staged: Staged) -> Path | None:
+    """A durable copy of each staged file, in its own dir under
+    `<store>/../mockups-held`; None when nothing is staged. Blocking."""
+    if not staged.files:
+        return None
+    held = store.parent / HELD / uuid.uuid4().hex
+    os.close(_open_store(held.parent))
+    try:
+        for sha, data in staged.files.items():
+            keep(held, data, sha)
+    except BaseException:
+        release(held)
+        raise
+    return held
+
+
+def release(held: Path | None) -> None:
+    if held is not None:
+        shutil.rmtree(held, ignore_errors=True)
+
+
+def publish_held(store: Path, staged: Staged, held: Path | None) -> None:
+    """`publish`, then drop the held copy. A failed write keeps it for
+    `replay_held`. Blocking."""
+    publish(store, staged)
+    release(held)
+
+
+def held_shas(store: Path) -> set[str]:
+    """Every sha256 a held dir holds. Blocking."""
+    root = store.parent / HELD
+    if not root.is_dir():
+        return set()
+    return {
+        p.name for d in root.iterdir() if d.is_dir() for p in d.iterdir()
+        if SHA_RE.fullmatch(p.name)
+    }  # fmt: skip
+
+
+def replay_held(store: Path, wanted: set[str]) -> None:
+    """Startup: keep each held file a committed row names (`wanted`) whose
+    bytes still hash to its name, then drop its dir; a dir no row names is
+    a rolled-back request's and goes. A failed write keeps the dir for the
+    next start. Blocking; never raises."""
+    root = store.parent / HELD
+    if not root.is_dir():
+        return
+    for held in [d for d in root.iterdir() if d.is_dir()]:
+        done = True
+        for name in sorted(n.name for n in held.iterdir()):
+            if name not in wanted or not SHA_RE.fullmatch(name):
+                continue
+            data = read_stored(held, name, MAX_BYTES)
+            if data is None or _sha(data) != name:
+                log.warning("held mockup %s in %s changed; not kept", name, held)
+                continue
+            try:
+                keep(store, data, name)
+            except Exception:
+                log.exception("held mockup %s could not be kept", name)
+                done = False
+        if done:
+            release(held)
+
+
+# end 031 Task 3 correction
+
 # --- the read side -------------------------------------------------------------
 
 
@@ -448,6 +568,10 @@ def for_question(core: "Core", q: Question) -> list[Mockup]:
     """A run question's own mockups; a plan gate's are its plan's."""
     if q.run_id is not None:
         return core.mockups_for("question", q.id)
+    # 031 Task 3 (B-R34): a composed task's plan approval keeps its own.
+    if q.kind == "approval" and q.body.get("compose") == "plan":
+        return core.mockups_for("question", q.id)
+    # end 031 Task 3
     plan_id = q.body.get("plan_output_id")
     if (
         q.kind == "approval"

@@ -809,6 +809,44 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"task": {"type": "string", "maxLength": ID_MAX}}, ["task"]),
     ),
     # end 031 Task 2
+    # 031 Task 3: the operator's two questions on a composed task. The text
+    # bounds are loose, so Core's own refusal comes back, not a schema error.
+    (
+        "request_plan_approval",
+        "Ask the operator to approve a composed task's plan. plan_ref is "
+        "`<agent_id>:<path>`: a plan file committed in one of the task's build "
+        "agents' worktrees, under the repo's plan docs folder. Core records the "
+        "commit and blob; a changed plan needs a new approval. One open "
+        "question per task.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "plan_ref": {"type": "string", "maxLength": 400},
+            },
+            ["task", "plan_ref"],
+        ),
+    ),
+    (
+        "ask_operator",
+        "Ask the operator one question about a composed task, with 1 to 4 "
+        "short options (at most 80 characters each); the operator taps one or "
+        "replies in words. The question is at most 500 characters. One open "
+        "question per task.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "question": {"type": "string", "maxLength": 2000},
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 400},
+                    "minItems": 1,
+                    "maxItems": 4,
+                },
+            },
+            ["task", "question", "options"],
+        ),
+    ),
+    # end 031 Task 3
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -819,6 +857,10 @@ class OrchestratorTools(ComposeTools):
     note = _guarded(ComposeTools.note)
     notebook_read = _guarded(ComposeTools.notebook_read)
     # end 031 Task 2
+    # 031 Task 3
+    request_plan_approval = _guarded(ComposeTools.request_plan_approval)
+    ask_operator = _guarded(ComposeTools.ask_operator)
+    # end 031 Task 3
 
     def __init__(
         self,

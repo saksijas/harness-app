@@ -243,6 +243,10 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
     if task.workflow == "review_stack":
         return _render_stack_question(q, task, link)
     # end M4b Task 10
+    # 031 Task 3: a composed task's plan approval and ask_operator question.
+    if q.body.get("compose") in COMPOSE_LABELS:
+        return _render_compose_question(q, task, link)
+    # end 031 Task 3
     # M4L Task 6 (ruling D3): M4's head; a Linear task shows `Linear issue ENG-1`.
     head = f"🧭 {agent_title(task)} · delivery"
     buttons: Buttons | None
@@ -437,9 +441,72 @@ def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
 # end M4b Task 10
 
 
+# 031 Task 3: a composed task's questions (compose/questions.py). The words
+# are Switchboard's: the task title and repo, the plan file's first two lines
+# (Core cleaned and cut them) or the orchestrator's cleaned question and
+# options. The callback token is the index in `actions` (plan) or `options`
+# (ask); Comment asks for a reply, which is the comment.
+COMPOSE_LABELS = {
+    "plan": {"approve": "Approve", "comment": "Comment", "stop": "Stop"},
+    "ask": {},
+}
+
+
+def _flat(value: Any, cap: int) -> str:
+    return " ".join(_CONTROL.sub("", str(value)).split())[:cap]
+
+
+def _render_compose_question(q: Question, task: Task, link: str) -> Rendered:
+    title = _flat(task.title, 200)
+    open_row = [{"text": "Open", "url": link}]
+    rows: Buttons = []
+    if q.body.get("compose") == "plan":
+        summary = _flat(q.body.get("summary_plain", ""), MAX_SUMMARY)
+        first = f"Plan ready: {title} ({_flat(task.repo, 100)}) — {summary}".rstrip()
+        hint = "Tap Comment, or reply to this message, to comment on the plan."
+        shared: list[dict[str, str]] = []
+        for i, a in enumerate(q.body.get("actions", [])):
+            label = COMPOSE_LABELS["plan"].get(str(a), str(a).capitalize())
+            b = _button(label, q.id, str(i))
+            if str(a) in _DESTRUCTIVE:
+                rows.append([b])  # never beside another action (fix P)
+            else:
+                if not shared:
+                    rows.append(shared)
+                shared.append(b)
+    else:
+        question = str(q.body.get("question", ""))
+        first = f"Question: {title} — {_CONTROL.sub('', question)}"
+        hint = "Tap an option, or reply to this message with your answer."
+        options = q.body.get("options", [])
+        rows = [[_button(_flat(o, 80), q.id, str(i))] for i, o in enumerate(options)]
+    parts = (first, hint, f"Details: {link}")
+    text = truncate("\n\n".join(parts), link)
+    return Rendered(text, [*rows, open_row])
+
+
+def _compose_callback(q: Question, token: str) -> tuple[dict[str, Any], str]:
+    if q.body.get("compose") == "plan":
+        actions = q.body.get("actions", [])
+        action = str(actions[_index(token, len(actions))])
+        if action == "comment":
+            raise NeedsText("reply to this message with your comment")
+        return {"action": action}, COMPOSE_LABELS["plan"].get(action, action)
+    options = q.body.get("options", [])
+    choice = options[_index(token, len(options))]
+    return {"action": "answer", "choice": choice}, str(choice)
+
+
+# end 031 Task 3
+
+
 def _workflow_callback(
     q: Question, token: str, workflow: str | None = None
 ) -> tuple[dict[str, Any], str]:
+    # 031 Task 3
+    if q.body.get("compose") in COMPOSE_LABELS:
+        return _compose_callback(q, token)
+    # end 031 Task 3
     if q.kind == "approval" and q.body.get("gate") == "plan":
         action = GATE_TOKENS.get(token)
         if action == "approve":  # the latest version at answer time
@@ -691,6 +758,14 @@ def text_reply_to_answer(q: Question, text: str) -> dict[str, Any] | None:
     # M4 Task 9: a reply to the plan gate is "request changes"; other
     # workflow questions are answered with their buttons.
     if q.run_id is None:
+        # 031 Task 3: a reply to a composed task's plan approval is a
+        # Comment; to its ask_operator question, the answer in words.
+        compose = q.body.get("compose")
+        if compose == "plan" and text.strip():
+            return {"action": "comment", "text": text.strip()}
+        if compose == "ask" and text.strip():
+            return {"action": "answer", "text": text.strip()}
+        # end 031 Task 3
         if q.kind == "approval" and q.body.get("gate") == "plan" and text.strip():
             return {"action": "request_changes", "feedback": text.strip()}
         return None

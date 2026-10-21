@@ -293,6 +293,13 @@ def validate(
     if not isinstance(answer.get("action"), str):
         raise ValueError('answer needs an "action"')
     if q.kind == "approval":
+        # 031 Task 3: a composed task's question (body.compose) has its own
+        # actions; imported here (compose imports this module).
+        if q.body.get("compose"):
+            from switchboard.compose import questions as compose_questions
+
+            return compose_questions.validate(q, answer)
+        # end 031 Task 3
         gate = q.body.get("gate")
         if gate == "plan":
             return _validate_gate(core, q, answer)

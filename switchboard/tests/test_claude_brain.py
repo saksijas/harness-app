@@ -209,7 +209,9 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # config changes, a deliberate change: + change_config.
     # Orchestrator push_branch, a deliberate change: + push_branch.
     # 031 Task 2, a deliberate change: + note, notebook_read.
-    assert len(options.allowed_tools) == 30  # M4 Task 16: + 3 delivery tools
+    # 031 Task 3, a deliberate change: + request_plan_approval, ask_operator.
+    assert len(options.allowed_tools) == 32  # M4 Task 16: + 3 delivery tools
+    # end 031 Task 3
     # end 031 Task 2
     assert all(t.startswith("mcp__switchboard__") for t in options.allowed_tools)
     assert not {"Read", "Glob", "Grep"} & set(options.allowed_tools)

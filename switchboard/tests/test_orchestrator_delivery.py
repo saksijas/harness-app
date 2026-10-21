@@ -788,6 +788,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "note": {"task": task_id, "text": "x"},
         "notebook_read": {"task": task_id},
         # end 031 Task 2
+        # 031 Task 3, a deliberate change: the question tools are refused too.
+        "request_plan_approval": {"task": task_id, "plan_ref": "x:docs/p.md"},
+        "ask_operator": {"task": task_id, "question": "x?", "options": ["a"]},
+        # end 031 Task 3
     }
 
 
