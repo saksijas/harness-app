@@ -41,6 +41,7 @@ from switchboard.config import load_config, repo_yolo
 from switchboard.core import grants
 from switchboard.orchestrator import policy as orchestrator_policy
 from switchboard.orchestrator.policy import (
+    TASK_WAKE_TOOLS,  # 031 Task 2
     TOOL_NAMES,
     UNGATED_TOOLS,
     USER_WAKE_TOOLS,
@@ -264,7 +265,11 @@ def test_yolo_everywhere(tmp_path, monkeypatch) -> None:
         push = w.can_use_tool(author["id"], "Bash", {"command": "git push origin main"})
         assert push.behavior == "deny"
         assert run_spec(w, author["id"]).yolo is False  # Pair runs ignore yolo
-        assert set(TOOL_NAMES) == USER_WAKE_TOOLS | set(UNGATED_TOOLS)
+        # 031 Task 2, a deliberate change: design B's third class too.
+        assert set(TOOL_NAMES) == (
+            USER_WAKE_TOOLS | TASK_WAKE_TOOLS | set(UNGATED_TOOLS)
+        )
+        # end 031 Task 2
         assert not orchestrator_allows("Bash", {"command": "ls"}, [wt])
         assert "repo_yolo" not in inspect.getsource(orchestrator_policy)
         w.record(
