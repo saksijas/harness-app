@@ -16,11 +16,18 @@
         "kind": "decision",
         "seq": 1,
         "text": "Plan first: auth touches 3 modules"
+      },
+      {
+        "author": "core",
+        "folded": 0,
+        "kind": "core",
+        "seq": 2,
+        "text": "Nothing is running, armed or asked: Core asked the operator to Resume or Stop."
       }
     ],
     "notebook": {
-      "bytes": 176,
-      "text": "### Goal\ngoal\n### Plan\nnone yet\n### Agents\n(none)\n### Decisions\n- Plan first: auth touches 3 modules\n### Open points\n(none)\n### Recent agent summaries\n(none)\n### History\n(none)"
+      "bytes": 263,
+      "text": "### Goal\ngoal\n### Plan\nnone yet\n### Agents\n(none)\n### Decisions\n- Plan first: auth touches 3 modules\n- Core: Nothing is running, armed or asked: Core asked the operator to Resume or Stop.\n### Open points\n(none)\n### Recent agent summaries\n(none)\n### History\n(none)"
     },
     "step": "1 note in a user wake, read through the endpoint"
   },
@@ -30,9 +37,9 @@
   },
   {
     "payload": {
-      "bytes": 176,
+      "bytes": 263,
       "task": "t1",
-      "text": "### Goal\ngoal\n### Plan\nnone yet\n### Agents\n(none)\n### Decisions\n- Plan first: auth touches 3 modules\n### Open points\n(none)\n### Recent agent summaries\n(none)\n### History\n(none)"
+      "text": "### Goal\ngoal\n### Plan\nnone yet\n### Agents\n(none)\n### Decisions\n- Plan first: auth touches 3 modules\n- Core: Nothing is running, armed or asked: Core asked the operator to Resume or Stop.\n### Open points\n(none)\n### Recent agent summaries\n(none)\n### History\n(none)"
     },
     "step": "3 notebook_read is the endpoint's text"
   },

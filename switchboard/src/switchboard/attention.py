@@ -85,6 +85,10 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"gate.push_ci"}
 # 031 Task 3: a composed task's plan approval and ask_operator question
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.plan_ready", "compose.ask"}
 # end 031 Task 3
+# 031 Task 8: a composed task's turn cap and a task with nothing to move it
+# (its budget question is `budget.cap`, already an interrupt)
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.cap", "compose.idle"}
+# end 031 Task 8
 # 031 Task 4: what the operator's own message allowed (orchestrator/
 # operator_ask.py), a quiet line on the task's Feed
 UNREAD_KINDS = UNREAD_KINDS | {"operator_ask.acted"}

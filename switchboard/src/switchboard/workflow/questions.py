@@ -310,5 +310,11 @@ def validate(
         # end M4b Task 2
         raise ValueError(f"unknown gate {gate!r}")
     if q.kind == "failure":
+        # 031 Task 8: a composed task's budget question has its own actions
+        if q.body.get("compose"):
+            from switchboard.compose import questions as compose_questions
+
+            return compose_questions.validate(q, answer)
+        # end 031 Task 8
         return _validate_actions(q, answer)
     raise ValueError(f"{q.kind} is not a workflow question kind")

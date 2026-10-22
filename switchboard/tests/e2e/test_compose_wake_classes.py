@@ -120,11 +120,15 @@ def w_off(tmp_path, monkeypatch):
 
 
 def entries(w: ComposeWorld, t: str) -> list[dict]:
-    return w.rows(
+    rows = w.rows(
         "SELECT seq, kind, author, text FROM notebook_entries WHERE task_id = ?"
         " ORDER BY seq",
         t,
     )
+    # 031 Task 8: the wake's own end of turn (Core's wait for its live
+    # agents) is not the refused call's line
+    return [r for r in rows if not r["text"].startswith("The turn ended")]
+    # end 031 Task 8
 
 
 def task_count(w: ComposeWorld) -> int:

@@ -134,6 +134,11 @@ class WakeEvent:
     reason: str | None = None
     named: tuple[str, ...] = ()
     # end 031 Task 7
+    # 031 Task 8: the wake's identity, set once (ComposeWaker.wake, else
+    # _handle_one): a retry, a kept copy or a replay keeps it, so its turn
+    # is counted once (compose.caps.count_turn_tx).
+    wake_id: str | None = None
+    # end 031 Task 8
 
 
 # M4 Task 16: routine questions are informational wakes (they may share a
@@ -160,6 +165,12 @@ class WakeContext:
     about_question: str | None = None  # chat approvals: see WakeEvent
     # 031 Task 4: see WakeEvent.task_ids; open_task adds the task it opens.
     task_ids: tuple[str, ...] = ()
+    # 031 Task 8: for the whole wake (every attempt), set by the
+    # Orchestrator in _handle_one: the wake's id, and per composed task the
+    # tools that succeeded on it (OrchestratorTools; the end of the turn).
+    wake_id: str | None = None
+    touched: dict[str, set[str]] = dataclasses.field(default_factory=dict)
+    # end 031 Task 8
 
 
 # end M4 Task 16
@@ -584,6 +595,10 @@ class Orchestrator:
             except Exception:
                 log.exception("the composed tasks of %s were not read", event.kind)
         # end 031 Task 7
+        # 031 Task 8: the wake's id and its turns (B-R13, B-R14)
+        if self.compose is not None:
+            event = self._turn_starts(event)
+        # end 031 Task 8
         try:
             handled = await self._handle(event)
         except Exception:
@@ -594,6 +609,11 @@ class Orchestrator:
                     f"The orchestrator could not handle a {event.kind} event; it "
                     "was dropped. Questions still reach you directly."
                 )
+        # 031 Task 8: the end of the turn (B-R14, B-R15) of a wake that ran
+        if self.compose is not None:
+            ran = handled and not self._deferred
+            await self._turn_ends(event, ran=ran)
+        # end 031 Task 8
         if self._deferred:  # orchestrator failover: re-queued in order
             self._deferred = False
             return
@@ -807,6 +827,54 @@ class Orchestrator:
         return compose_wakes.named_tasks(self.core, text)
 
     # end 031 Task 7
+
+    # 031 Task 8
+    def _turn_starts(self, event: WakeEvent) -> WakeEvent:
+        """The wake gets its id (once: a kept or replayed copy keeps it).
+        A task wake costs each of its tasks one turn; the operator's message
+        renews each task it names that is at its cap. Never raises."""
+        from switchboard.compose import caps as compose_caps
+        from switchboard.core.store import new_id
+
+        if event.wake_id is None:
+            event = dataclasses.replace(event, wake_id=new_id("wk"))
+        self.wake.wake_id = event.wake_id
+        self.wake.touched = {}
+        if event.kind == USER_WAKE:
+            pairs = [(compose_caps.renew_named_tx, (event.named, event.message_id))]
+        else:
+            pairs = [(compose_caps.count_turn_tx, (t, event)) for t in event.task_ids]
+        for fn, args in pairs:
+            try:
+                with self.core.tx():
+                    fn(self.core, *args)
+            except Exception:
+                log.exception("the turns of a %s wake were not counted", event.kind)
+        return event
+
+    async def _turn_ends(self, event: WakeEvent, *, ran: bool) -> None:
+        """The wake is over (`ran`: it ran, not kept or deferred): for each
+        task it was about or a tool touched, the cap, Core's wait or the
+        idle question (compose.caps.end_of_turn), then the questions it
+        raised reach the channels. Never raises."""
+        from switchboard.compose import caps as compose_caps
+
+        touched, self.wake.touched = self.wake.touched, {}
+        self.wake.wake_id = None
+        tasks = [*event.task_ids, *touched]
+        if not ran or not tasks:
+            return
+        raised = compose_caps.end_of_turn(
+            self.core, self.compose, tasks, touched, operator=event.kind == USER_WAKE
+        )
+        engine = getattr(self.compose, "engine", None)
+        for wf_id in raised if engine is not None else ():
+            try:
+                await engine.notify_workflow_question(wf_id)
+            except Exception:
+                log.exception("the question of workflow %s was not notified", wf_id)
+
+    # end 031 Task 8
 
     async def _attempt(
         self,

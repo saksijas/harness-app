@@ -41,6 +41,7 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from switchboard.activity import summarize_args
+from switchboard.compose import caps as compose_caps  # 031 Task 8
 from switchboard.compose import records as compose_records  # 031 Task 4
 
 # 031 Task 2
@@ -319,6 +320,10 @@ def _guarded(method: Handler) -> Handler:
         refused = refused or self._task_scope_refusal(method.__name__, args)
         result = refused or await _run(method, self, args)
         self.record_tool(method.__name__, args, not result.get("is_error", False))
+        # 031 Task 8: the composed task the call acted on (the end of turn)
+        if not result.get("is_error"):
+            self._touched(method.__name__, args, result)
+        # end 031 Task 8
         return result
 
     return wrapper
@@ -1348,12 +1353,45 @@ class OrchestratorTools(ComposeTools):
             if acting and name in TASK_WAKE_TOOLS and task_id and not composed:
                 # the tools' own words (records.get's NotFound, via _run)
                 return _error(f"not found: task {task_id} is not a composed task")
+            # 031 Task 8: a worker wake's acting call on a composed task over
+            # its turn cap (B-R14); the operator's message never is
+            if acting and composed and task_id is not None:
+                why = compose_caps.refusal(self.core, task_id, name, self.wake)
+                if why is not None:
+                    return _error(why)
+            # end 031 Task 8
         except Exception:
             log.exception("the scope check of %s failed; refused", name)
             return _error(f"{name} could not be checked against this wake's tasks")
         return None
 
     # end 031 Task 4
+
+    # 031 Task 8
+    def _touched(self, name: str, args: Any, result: ToolResult) -> None:
+        """A call that succeeded acted on a composed task: the task and the
+        tool join this wake's `touched` (`open_task`: the task it opened),
+        and a worker wake's first touch of a task it did not count yet
+        counts it (B-R13). Never raises."""
+        touched = getattr(self.wake, "touched", None)
+        acting = TASK_WAKE_TOOLS | COMPOSED_SCOPED | {"open_task"}
+        if touched is None or name == "notebook_read" or name not in acting:
+            return
+        try:
+            if name == "open_task":
+                task_id = json.loads(result["content"][0]["text"]).get("task_id")
+            else:
+                task_id = self._scope_task(name, args)
+            if not isinstance(task_id, str):
+                return
+            if not compose_records.is_composed(self.core, task_id):
+                return
+            touched.setdefault(task_id, set()).add(name)
+            compose_caps.count_turn(self.core, task_id, self.wake)
+        except Exception:
+            log.exception("the task %s touched was not recorded", name)
+
+    # end 031 Task 8
 
     @_guarded
     async def status(self, args: dict[str, Any]) -> ToolResult:

@@ -160,6 +160,12 @@ class ComposeBrain(ScriptedBrain):
         return WakeView(self.tools.wake.kind, head, ids, prompt)
 
     async def ask(self, prompt: str) -> BrainReply:
+        # 031 Task 8: an attempt that ends in error (`fail_next_asks`),
+        # before anything is recorded or called
+        if self.w.__dict__.get("_fail_asks", 0) > 0:
+            self.w.__dict__["_fail_asks"] -= 1
+            return BrainReply(self.session_id, True, "scripted failure")
+        # end 031 Task 8
         self.w.brain_prompts.append(prompt)
         self.w.brain_accounts.append(self.account)
         view = self.view(prompt)
@@ -1104,6 +1110,23 @@ class ComposeAgents(M4RAgents):
 
     # end 031 Task 5
 
+    # 031 Task 8
+    def spend(self, agent_id: str, *, usd: float) -> None:
+        """The agent's runtime reports `usd` more spent on its current run,
+        as a running total of its own segment (the real usage callback, so
+        `usage.record` writes the child's own rows)."""
+        from switchboard.runtimes.base import UsageSample
+
+        totals = self.__dict__.setdefault("_spent", {})
+        seq, total = totals.get(agent_id, (0, 0.0))
+        seq, total = seq + 1, round(total + usd, 4)
+        totals[agent_id] = (seq, total)
+        sample = UsageSample(f"seg-{agent_id}", seq, "running_total", cost_usd=total)
+        self.report_usage(self._run_of(agent_id), sample)
+        self.w.settle()
+
+    # end 031 Task 8
+
 
 # 031 Task 5: a scripted call's outcome, and the composed tasks the publish
 # scenarios start from.
@@ -1438,3 +1461,98 @@ def quiet_move(w: ComposeWorld, agent: str) -> None:
 
 
 # end 031 Task 7
+
+
+# 031 Task 8: turns, the end-of-turn rule and budgets (Review Focus 5): the
+# orchestrator's queue drained, worker wakes in bulk, a task's state, its
+# rolled-up spend and the budget tick.
+def fail_next_asks(w: ComposeWorld, n: int) -> None:
+    """The brain's next `n` attempts end in error (BrainReply.is_error)."""
+    w.__dict__["_fail_asks"] = n
+
+
+def settle_orchestrator(w: ComposeWorld, seconds: float = 20) -> None:
+    """Every wake submitted so far has run to its end (end-of-turn
+    included): the queue is empty and no turn is in flight; then the
+    engine's work settles."""
+    from switchboard.core import restart
+
+    orch = w.app.state.orchestrator
+
+    def idle() -> bool:
+        return orch.queue.empty() and not restart._IN_FLIGHT.get(restart.ORCH_TURN)
+
+    w.wait(lambda: w.call(idle), "the orchestrator's queue", seconds)
+    w.settle()
+
+
+def task_wake(
+    w: ComposeWorld, t: str, calls: list[tuple[str, dict]] | None = None
+) -> list[dict]:
+    """One worker (task_event) wake about `t`, as Task 7's routing submits
+    it, in which the brain makes `calls`; their records, after the turn
+    ended."""
+    before = len(w.brain_calls)
+    if calls:
+        rule = Rule(lambda v: v.kind == TASK_WAKE and t in v.task_ids, calls)
+        w.compose_script.append(rule)
+    try:
+        event = WakeEvent(TASK_WAKE, f"task {t}: worker wake", task_ids=(t,))
+        w.call(w.app.state.orchestrator.submit, event)
+        settle_orchestrator(w)
+    finally:
+        if calls:
+            w.compose_script.remove(rule)
+    return w.brain_calls[before:]
+
+
+def burn_turns(w: ComposeWorld, t: str, n: int) -> None:
+    """`n` worker wakes about `t` in which the brain calls nothing (unless
+    the scenario's own script matches them)."""
+    orch = w.app.state.orchestrator
+    for i in range(n):
+        event = WakeEvent(TASK_WAKE, f"task {t}: burn {i + 1}", task_ids=(t,))
+        w.call(orch.submit, event)
+    settle_orchestrator(w, seconds=60)
+
+
+def fresh_task(w: ComposeWorld, agents: int = 0) -> tuple[str, list[str]]:
+    """A composed task the operator started, with `agents` running build
+    agents (spawned on the operator's message, no orchestrator turn)."""
+    w.__dict__["_t8_n"] = w.__dict__.get("_t8_n", 0) + 1
+    title = f"Caps {w.__dict__['_t8_n']}"
+    t = w.open_composed(title, f"{title}, tested")
+    return t, [w.spawn(t) for _ in range(agents)]
+
+
+def state(w: ComposeWorld, t: str) -> SimpleNamespace:
+    """The task as Review Focus 5 reads it: its armed wait (who armed it),
+    its open interrupts (their kinds), finished, turns and cap."""
+    c = w.call(records.get, w.core, t)
+    wait = w.call(records.armed_wait, w.core, t)
+    opened = w.interrupts(t, open_only=True)
+    return SimpleNamespace(
+        armed_wait=None if wait is None else wait.armed_by,
+        open_interrupts=len(opened),
+        open_kinds=[i["event_kind"] for i in opened],
+        finished=c.finished_outcome is not None,
+        turns=c.turns,
+        turn_cap=c.turn_cap,
+    )
+
+
+def task_spend(w: ComposeWorld, t: str) -> float:
+    """The task's cost toward its budget (its composed children's included)."""
+    from switchboard.core import usage
+
+    b = w.call(usage.budget, w.core, t, w.config.settings.budget)
+    return round(b.cost_usd, 4)
+
+
+def tick_budgets(w: ComposeWorld) -> None:
+    """One daemon tick (agent time, then the budget check), settled."""
+    w.tick(seconds=30)
+    w.settle()
+
+
+# end 031 Task 8

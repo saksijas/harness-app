@@ -2612,6 +2612,8 @@ class DeliveryEngine:
         run that reached a cap, with no cap question waiting, gets its cap
         stop in the background (the wait for the interrupted turn never
         holds the tick; `settle` awaits it). The ids of those tasks."""
+        from switchboard.compose import caps as compose_caps  # 031 Task 8
+
         if self._stopped:
             return []
         settings = self.config.settings.budget
@@ -2636,12 +2638,24 @@ class DeliveryEngine:
             if self.manager._is_helper_child(self.core.get_task(task_id)):
                 continue
             # end P2c Task 6
+            # 031 Task 8 (F11): nor does a composed task's agent: its spend
+            # is its composed task's, checked below
+            if compose_caps.is_compose_child(self.core, task_id):
+                continue
+            # end 031 Task 8
             b = usage.budget(self.core, task_id, settings)
             if usage.cap_reached(b) is None or caps.question_pending(self.core, b):
                 continue
             self._capping.add(task_id)
             acted.append(task_id)
             self._spawn(self._cap_running(task_id, run_id))
+        # 031 Task 8 (F12): every open composed task, its agents' spend
+        # included, whether or not one runs now; its one budget.cap question
+        # only notifies (the operator's choice): nothing is stopped
+        if self.config.settings.compose.enabled:
+            for wf_id in compose_caps.budget_tick(self):
+                await self.notify_workflow_question(wf_id)
+        # end 031 Task 8
         return acted
 
     # P2c Task 6
