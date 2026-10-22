@@ -7,8 +7,8 @@
           "capability": "build",
           "runtime": "claude",
           "seconds": 0,
-          "state": "idle",
-          "turns": 0
+          "state": "running",
+          "turns": 1
         }
       ],
       "kind": "composed",
@@ -17,14 +17,13 @@
       "task_id": "t2",
       "title": "Add login",
       "turn_cap": 40,
-      "turns": 0,
-      "waiting": null
+      "turns": 1,
+      "waiting": {
+        "deadline": "2026-10-05T09:30:00+00:00",
+        "until": "all_idle"
+      }
     },
-    "step": "1 progress of a composed task",
-    "waiting": {
-      "deadline": "2026-10-22T13:00:00+00:00",
-      "until": "all_idle"
-    }
+    "step": "1 progress of a composed task"
   },
   {
     "composed": [
@@ -35,7 +34,7 @@
         "task_id": "t2",
         "title": "Add login",
         "turn_cap": 40,
-        "turns": 0
+        "turns": 1
       }
     ],
     "step": "2 the overview lists open composed tasks"

@@ -46,20 +46,6 @@ def call(w: ComposeWorld, tool: str, args: dict) -> dict:
     return json.loads(got["result"])
 
 
-def arm_wait(w: ComposeWorld, task_id: str) -> None:
-    """An armed `wait_for(all_idle)` row, as Task 7's tool writes it."""
-
-    def write() -> None:
-        with w.core.tx():
-            w.core.conn.execute(
-                "INSERT INTO compose_waits (id, task_id, until, deadline,"
-                " armed_by) VALUES (?, ?, 'all_idle', ?, 'orchestrator')",
-                ("w_probe", task_id, "2026-10-22T13:00:00+00:00"),
-            )
-
-    w.call(write)
-
-
 def test_progress_and_notes_of_a_composed_task(w, a):
     t, agent = approved_task(w, a)
     a.write_note(agent, ".switchboard/findings.md", FINDINGS)
@@ -68,17 +54,21 @@ def test_progress_and_notes_of_a_composed_task(w, a):
     p = call(w, "progress", {"task_id": t})
     assert p["kind"] == "composed" and p["task_id"] == t, p
     assert "eta_seconds" not in p and "typical_seconds" not in p, p
-    assert p["turn_cap"] == records.MAX_TURNS and p["turns"] == 0, p
-    assert p["waiting"] is None and p["paused"] is False, p
+    c = w.call(records.get, w.core, t)  # Core's own counter (031 Task 8)
+    assert p["turn_cap"] == c.turn_cap == records.MAX_TURNS, p
+    assert p["turns"] == c.turns, p
+    # the armed wait (031 Task 8 arms all_idle when a turn leaves live agents)
+    wait = w.call(records.armed_wait, w.core, t)
+    want = None if wait is None else {"until": wait.until, "deadline": wait.deadline}
+    assert p["waiting"] == want and p["paused"] is False, p
     [row] = p["agents"]
     assert row["agent_id"] == agent and row["capability"] == "build", row
-    assert row["runtime"] == "claude" and row["state"] == "idle", row
+    state = w.call(records.agent, w.core, agent).state  # Core's own row
+    assert row["runtime"] == "claude" and row["state"] == state, row
     assert isinstance(row["seconds"], int) and isinstance(row["turns"], int), row
     assert FINDINGS.strip() not in json.dumps(p)  # Core's facts only
-    arm_wait(w, t)
-    waiting = call(w, "progress", {"task_id": t})["waiting"]
-    assert waiting == {"until": "all_idle", "deadline": "2026-10-22T13:00:00+00:00"}
-    w.record("1 progress of a composed task", progress=p, waiting=waiting)
+    assert want is not None and want["until"] == "all_idle", want
+    w.record("1 progress of a composed task", progress=p)
 
     # 4: the overview lists it
     o = call(w, "progress", {})
