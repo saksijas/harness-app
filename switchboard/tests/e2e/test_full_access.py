@@ -1,8 +1,9 @@
 """Full-access mode (t_89d034dd7471, operator-approved 2026-10-22).
 
-`full_access: true` is the default in code (switchboard.yaml `full_access`,
-inherited by every repo whose repos.yaml entry does not say `full_access:
-false`). On a laptop a full-access build run works like the operator's own
+`full_access` is on by default on a macOS laptop (switchboard.yaml
+`full_access` unset, inherited by every repo whose repos.yaml entry does
+not say `full_access: false`); elsewhere it is opt-in (an explicit `true`,
+with doctor's WARN). On a laptop a full-access build run works like the operator's own
 Claude in yolo mode: no Bash sandbox, full network (the web tools too), the
 operator's whole environment (SSH agent and gh login included), and nobody
 is asked about Bash, edits, reads or skills. A Codex build run gets the
@@ -34,7 +35,8 @@ Failure modes written down before the code:
    stays sandboxed), the env still an allowlist, or approvals turned off
    while connectors are set;
 7. no record that a run had full access (`run.runtime.full_access`);
-8. doctor silent about it, or not saying a server ignores it.
+8. doctor silent about it, or not saying a server ignores it;
+9. on by default off macOS (a Linux laptop is opt-in).
 """
 
 import asyncio
@@ -45,6 +47,7 @@ from pathlib import Path
 import yaml
 from claude_agent_sdk import PermissionResultAllow, ToolPermissionContext
 
+from switchboard import config as config_mod
 from switchboard import doctor
 from switchboard.config import (
     full_access_source,
@@ -96,11 +99,12 @@ def checks_by_name(cfg) -> dict[str, doctor.Check]:
     return {c.name: c for c in doctor.full_access_checks(cfg)}
 
 
-def test_full_access_default_opt_out_and_server(tmp_path) -> None:
+def test_full_access_default_opt_out_and_server(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config_mod, "MACOS", True)
     repos = [{"alias": "app"}, {"alias": "lib", "full_access": False},
              {"alias": "web", "full_access": True}]  # fmt: skip
     cfg = write_config(tmp_path / "laptop", {}, repos)
-    assert cfg.settings.full_access is True
+    assert cfg.settings.full_access is None  # unset: the platform decides
     got = [[a, repo_full_access(cfg, a), full_access_source(cfg, a)]
            for a in ("app", "lib", "web")]  # fmt: skip
     assert got == [["app", True, "inherited"], ["lib", False, "repo"],
@@ -130,6 +134,20 @@ def test_full_access_default_opt_out_and_server(tmp_path) -> None:
     assert ignored.ok and ignored.warn
     assert ignored.detail.startswith("full_access ignored (server mode)")
 
+    # fullaccess fixes: a Linux laptop is opt-in: unset is off; an explicit
+    # true (switchboard.yaml or the repo's entry) opts in, and doctor WARNs
+    monkeypatch.setattr(config_mod, "MACOS", False)
+    linux = write_config(tmp_path / "linux", {}, repos)
+    assert [repo_full_access(linux, a) for a in ("app", "lib", "web")] == [
+        False, False, True,
+    ]  # fmt: skip
+    assert sorted(checks_by_name(linux)) == ["full_access web"]
+    opted = write_config(tmp_path / "linux-on", {"full_access": True}, repos)
+    assert [repo_full_access(opted, a) for a in ("app", "lib", "web")] == [
+        True, False, True,
+    ]  # fmt: skip
+    assert sorted(checks_by_name(opted)) == ["full_access app", "full_access web"]
+
 
 # --- the world --------------------------------------------------------------------
 
@@ -153,12 +171,13 @@ def mark_composed(w: FullAccessWorld, monkeypatch) -> None:
 
 
 def test_full_access(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config_mod, "MACOS", True)  # fullaccess fixes
     w = FullAccessWorld(tmp_path, monkeypatch)
     log = codex_script(w, {"turns": []})
     mark_composed(w, monkeypatch)
     w.start()
     try:
-        assert w.config.settings.full_access is True
+        assert w.config.settings.full_access is None  # fullaccess fixes
         assert [repo_full_access(w.config, a) for a in ("app", "lib")] == [True, False]
 
         # 1. app's delivery Builder: no sandbox, web tools, the operator's env

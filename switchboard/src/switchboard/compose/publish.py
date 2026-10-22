@@ -36,7 +36,7 @@ from typing import Any
 
 from switchboard.compose import approval, records
 from switchboard.config import Config, RepoConfig
-from switchboard.core import worktrees
+from switchboard.core import restart, worktrees  # restart: fullaccess fixes
 from switchboard.core.github import GitHubAuth, GitHubError, Runner, github_auth
 from switchboard.core.service import Core, NotFound
 from switchboard.core.worktrees import WorktreeError
@@ -279,10 +279,13 @@ async def open_pr(
         )
         path = await asyncio.to_thread(_write_body, body)
         try:
-            url = await github_pr.create_pr(
-                auth, slug=slug, base=repo.default_branch, head=branch,
-                title=title, body_file=path, draft=draft, runner=runner,
-            )  # fmt: skip
+            # fullaccess fixes: a restart waits for it (core/restart.in_flight)
+            with restart.in_flight(f"Core opening a PR from {branch}"):
+                url = await github_pr.create_pr(
+                    auth, slug=slug, base=repo.default_branch, head=branch,
+                    title=title, body_file=path, draft=draft, runner=runner,
+                )  # fmt: skip
+            # end fullaccess fixes
         except GitHubError as exc:
             found = await push_branch.open_pr(auth, repo, branch, runner)
             if found is None:

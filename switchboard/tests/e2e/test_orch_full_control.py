@@ -28,11 +28,14 @@ Failure modes written down before the code:
    the orchestrator's words instead of the operator's;
 2. host_command: a publish slips through; a timeout leaves children; a
    daemon secret (SWITCHBOARD_TELEGRAM_TOKEN) reaches the output; two run
-   at once; the output is unbounded or unfenced;
+   at once; the output is unbounded or unfenced; the log on disk keeps a
+   secret the output prints (the operator's session reads it);
 3. trust_git_config records without the reviewed sha256, or records a
    stale one; the review changes something;
 4. restart_daemon restarts while a run is mid-turn, never restarts once
    idle, execs twice, cannot be cancelled, or the next start forgets it;
+   restarts during the orchestrator's own turn (the reply lost, the message
+   replayed into another restart), or during a Core push outside a step;
 5. answer_question answers an escalated question in its own routine wake
    (a worker's text answering itself);
 6. amend_delivery dismisses a question without the flag, answers it instead
@@ -44,11 +47,13 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 import time
 from typing import Any
 
 from switchboard.core import restart, worktrees
-from switchboard.orchestrator import operator_ask
+from switchboard.orchestrator import operator_ask, push_branch
+from switchboard.orchestrator.agent import LAST_USER_MSG_KEY
 from switchboard.workflow import control, routine
 from tests.e2e.m4_harness import (
     CHAT,
@@ -201,8 +206,12 @@ def test_host_command(tmp_path, monkeypatch) -> None:
         assert got_t["timed_out"] is True
         pid = int(pidfile.read_text().strip())
         w.wait(lambda: gone(pid), "the timed-out sleep child gone")
+        # fullaccess fixes: never longer than the turn it runs in
+        too_long = err(user_tool(w, "run it for 20 minutes", "host_command", {
+            "command": "true", "cwd": str(work), "timeout_seconds": 1200}))  # fmt: skip
+        assert "1 to 540" in too_long, too_long
         w.record("5 a timeout kills the group", timed_out=got_t["timed_out"],
-                 child_gone=True)  # fmt: skip
+                 child_gone=True, over_540="refused")  # fmt: skip
 
         # 6. one at a time
         msg = w.call(w.core.record_message, "user_to_orch", "api", "two at once")
@@ -223,6 +232,27 @@ def test_host_command(tmp_path, monkeypatch) -> None:
         assert "one is running" in err(second)
         w.record("6 a second command while one runs is refused",
                  second=err(second).split(" (")[0])  # fmt: skip
+
+        # 7. fullaccess fixes: the log on disk is redacted too (the operator's
+        # session reads host-commands/): a token past a 64 KB chunk edge, a
+        # private key, a NAME=value secret
+        script = work / "leak.py"
+        script.write_text(
+            "import sys\n"
+            "sys.stdout.write('a' * 70000 + ' ' + 'ghp_' + 'A' * 36 + '\\n')\n"
+            "sys.stdout.write('-----BEGIN RSA ' + 'PRIVATE KEY-----\\n')\n"
+            "sys.stdout.write('MIIEsecretkeybody\\n' * 5000)\n"
+            "sys.stdout.write('-----END RSA ' + 'PRIVATE KEY-----\\n')\n"
+            "sys.stdout.write('DB_PASSWORD=hunter2-secret\\nafter\\n')\n"
+        )
+        got_l = ok(user_tool(w, "run the leaky one", "host_command", {
+            "command": f"{sys.executable} {script}", "cwd": str(work)}))  # fmt: skip
+        logged = (logs / f"{got_l['id']}.log").read_text()
+        for leak in ("ghp_" + "A" * 36, "MIIEsecretkeybody", "hunter2-secret"):
+            assert leak not in logged, leak
+        assert "***" in logged and logged.endswith("after\n")
+        w.record("7 the log on disk is redacted (a token past a chunk edge, a"
+                 " private key, a password)", redacted=True)  # fmt: skip
     finally:
         w.stop()
     write_world_artifact(w, ART, "host_command")
@@ -278,9 +308,18 @@ def test_trust_git_config(tmp_path, monkeypatch) -> None:
 
 def test_restart_daemon(tmp_path, monkeypatch) -> None:
     execs: list[list[str]] = []
+    at_exec: list[dict] = []  # fullaccess fixes: what held when it exec'd
     monkeypatch.setattr(restart, "WATCH_SECONDS", 0.05)
     monkeypatch.setattr(restart, "DELAY_SECONDS", 0.0)
-    monkeypatch.setattr(restart, "EXEC", lambda exe, argv: execs.append(list(argv)))
+
+    def exec_(exe: str, argv: list[str]) -> None:
+        execs.append(list(argv))
+        at_exec.append({
+            "in_flight": sorted(restart._IN_FLIGHT),
+            "replay_marker": int(w.core.get_kv(LAST_USER_MSG_KEY) or 0),
+        })  # fmt: skip
+
+    monkeypatch.setattr(restart, "EXEC", exec_)
     # in tests "uvicorn exits" is the restarter's own exec step
     monkeypatch.setattr(restart, "STOP", lambda r: r.exec_if_requested())
     w = World(tmp_path, monkeypatch)
@@ -352,6 +391,67 @@ def test_restart_daemon(tmp_path, monkeypatch) -> None:
         # 4. refused outside the operator's message
         refused = w.call(w.brain.call_in_wake, "run_idle", "restart_daemon", {})
         assert refused.get("is_error") is True
+
+        # 5. fullaccess fixes: asked in chat, the restart waits for the
+        # orchestrator's turn to end (the message marked handled first), and
+        # a replay of that message restarts nothing
+        w.restart()
+        before = len(execs)
+        w.brain_script["user"] = {"restart yourself": ("restart_daemon", {})}
+        mid = w.chat("please restart yourself")
+        w.wait(lambda: len(execs) == before + 1, "the exec after the turn")
+        call = next(c for c in w.brain_calls if c["tool"] == "restart_daemon"
+                    and "this turn ends" in c["result"])  # fmt: skip
+        assert json.loads(call["result"])["status"] == "restarting"
+        rowid = w.call(w.core.message_rowid, mid)
+        assert restart.ORCH_TURN not in at_exec[-1]["in_flight"], at_exec
+        assert at_exec[-1]["replay_marker"] >= rowid, (at_exec, rowid)
+        w.restart()
+        [last] = [
+            e for e in w.call(w.core.events_for, "daemon", "daemon")
+            if e["kind"] == "daemon.restarted"
+        ][-1:]  # fmt: skip
+        assert last["message_id"] == mid
+
+        async def replay() -> dict:
+            assert w.brain is not None
+            with w.brain.tools.in_wake("user_message", mid):
+                return await w.brain.call("restart_daemon", {})
+
+        again = ok(w.call(replay))
+        assert again["status"] == "already restarted", again
+        time.sleep(0.3)
+        assert len(execs) == before + 1
+        w.record(
+            "3 asked in chat: restarts once the orchestrator's turn ends (the"
+            " message already marked handled); a replay of the message"
+            " restarts nothing",
+            during_turn=json.loads(call["result"])["status"],
+            turn_in_flight_at_exec=False,
+            message_handled_at_exec=True,
+            replay=again["status"],
+        )
+
+        # 6. fullaccess fixes: a Core push outside a workflow step is busy
+        _, run2 = start_manual(w, "Push me")
+        w.call(w.manager.turn_finished, run2["id"], "done")
+        task2 = w.call(w.core.get_run, run2["id"]).task_id
+        held: dict[str, Any] = {}
+
+        async def slow_push(*a: Any, **k: Any) -> dict:
+            held["busy"] = w.manager.restarter.busy()
+            return {"pushed": "stand-in"}
+
+        monkeypatch.setattr(push_branch, "_push", slow_push)
+        got_p = w.call(
+            push_branch.push_task_branch, w.core, w.config,
+            w.call(w.core.get_task, task2), None, operator=True, runner=None,
+        )  # fmt: skip
+        assert got_p == {"pushed": "stand-in"}
+        assert f"Core pushing sb/{task2}" in held["busy"], held
+        assert f"Core pushing sb/{task2}" not in w.manager.restarter.busy()
+        w.record("4 a Core push outside a step counts as busy",
+                 busy_during_push=True)  # fmt: skip
     finally:
         w.stop()
     write_world_artifact(w, ART, "restart_daemon")

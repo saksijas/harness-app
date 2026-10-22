@@ -63,7 +63,7 @@ from typing import Any
 from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.config import Config, RepoConfig
-from switchboard.core import persona_store, worktrees
+from switchboard.core import persona_store, restart, worktrees  # restart: fa fixes
 from switchboard.core.github import GitHubAuth, GitHubError, Runner, github_auth
 from switchboard.core.models import Task
 from switchboard.core.service import Core
@@ -356,7 +356,11 @@ async def protection_problem(
 
 
 async def open_pr(
-    auth: GitHubAuth, repo: RepoConfig, target: str, runner: Runner
+    auth: GitHubAuth,
+    repo: RepoConfig,
+    target: str,
+    runner: Runner,
+    base: str | None = None,  # fullaccess fixes: a delivery's wf.base_ref
 ) -> dict[str, Any] | None:
     """The open PR whose head is `target` in this repo, or None (also when
     GitHub cannot be read: the push already happened)."""
@@ -364,8 +368,9 @@ async def open_pr(
     owner = slug.split("/", 1)[0].casefold()
     try:
         prs = await github_pr.list_prs(
-            auth, slug=slug, head=target, base=repo.default_branch, runner=runner
-        )
+            auth, slug=slug, head=target, base=base or repo.default_branch,
+            runner=runner,
+        )  # fmt: skip
     except GitHubError:
         return None
     for p in sorted(prs, key=lambda p: p.number):
@@ -429,27 +434,43 @@ async def open_delivery_pr(
     Refused when GitHub refuses it."""
     import tempfile
 
+    from switchboard.workflow.publication import pr_text_findings
+
     repo = config.repo(task.repo)
     auth = github_auth(config)
     if auth is None:
         raise Refused(GITHUB_OFF)
     branch = str(wf.branch)
-    found = await open_pr(auth, repo, branch, runner)
+    # fullaccess fixes: into the delivery's base, as its publish step would
+    base = wf.base_ref or repo.default_branch
+    found = await open_pr(auth, repo, branch, runner, base)
     if found is not None:
         return {**found, "opened": False}
     body = UNREVIEWED.format(task=task.id, status=wf.status)
+    text = f"{task.title}\n\n{body}\n"
+    # fullaccess fixes: publish's scan of the PR text (_scan_pr_text): any
+    # finding refuses (no Allow question here; the operator can open it)
+    scan = await asyncio.to_thread(pr_text_findings, task.title, text)
+    if scan.findings:
+        shown = "; ".join(exfil_scan.display(f) for f in scan.findings[:SHOWN])
+        raise Refused(
+            f"pushed, but no PR opened: the PR text scan flagged its title or "
+            f"body ({shown}). Rename the task, or open the PR yourself"
+        )
+    # end fullaccess fixes
     with tempfile.NamedTemporaryFile(
         "w", suffix=".md", prefix="sb-pr-", delete=False, encoding="utf-8"
     ) as fh:
-        fh.write(f"{task.title}\n\n{body}\n")
+        fh.write(text)
         path = Path(fh.name)
     try:
-        url = await github_pr.create_pr(
-            auth, slug=str(repo.github), base=repo.default_branch, head=branch,
-            title=task.title, body_file=path, draft=False, runner=runner,
-        )  # fmt: skip
+        with restart.in_flight(f"Core opening a PR from {branch}"):  # fa fixes
+            url = await github_pr.create_pr(
+                auth, slug=str(repo.github), base=base, head=branch,
+                title=task.title, body_file=path, draft=False, runner=runner,
+            )  # fmt: skip
     except GitHubError as exc:
-        again = await open_pr(auth, repo, branch, runner)
+        again = await open_pr(auth, repo, branch, runner, base)
         if again is None:
             raise Refused(f"pushed, but no PR opened: {str(exc)[:300]}") from None
         return {**again, "opened": False}
@@ -605,7 +626,8 @@ async def push_task_branch(
     locks = _LOCKS.setdefault(core, {})
     lock = locks.setdefault((repo.alias, target.casefold()), asyncio.Lock())
     async with lock:
-        with worktrees.guard_scope():
+        # fullaccess fixes: a restart waits for the push (restart.in_flight)
+        with worktrees.guard_scope(), restart.in_flight(f"Core pushing {target}"):
             try:
                 worktrees.hold(
                     repo, await worktrees.guard_git_config(core, repo, config)

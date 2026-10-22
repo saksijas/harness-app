@@ -349,6 +349,11 @@ def orchestrator_allows(
         if any(_inside_or_is(d, raw) for d in denied):
             return False
         # end fullaccess
+        # fullaccess fixes: nor searched: a Glob or Grep (or Read) whose path
+        # holds a secret (Grep path=<config dir> would read telegram.token)
+        if any(_inside_or_is(Path(raw), str(d)) for d in denied):
+            return False
+        # end fullaccess fixes
         return any(is_path_inside(root, raw) for root in roots)
     except (OSError, ValueError):  # e.g. an embedded NUL byte, a symlink loop
         return False

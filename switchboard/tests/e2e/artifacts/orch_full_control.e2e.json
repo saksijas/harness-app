@@ -36,12 +36,17 @@
       },
       {
         "child_gone": true,
+        "over_540": "refused",
         "step": "5 a timeout kills the group",
         "timed_out": true
       },
       {
         "second": "one is running",
         "step": "6 a second command while one runs is refused"
+      },
+      {
+        "redacted": true,
+        "step": "7 the log on disk is redacted (a token past a chunk edge, a private key, a password)"
       }
     ],
     "integrations": [
@@ -97,6 +102,17 @@
         "restarted": 1,
         "said": 1,
         "step": "2 the next start records daemon.restarted and says Restarted.; idle restarts at once"
+      },
+      {
+        "during_turn": "restarting",
+        "message_handled_at_exec": true,
+        "replay": "already restarted",
+        "step": "3 asked in chat: restarts once the orchestrator's turn ends (the message already marked handled); a replay of the message restarts nothing",
+        "turn_in_flight_at_exec": false
+      },
+      {
+        "busy_during_push": true,
+        "step": "4 a Core push outside a step counts as busy"
       }
     ],
     "trust_git_config": [

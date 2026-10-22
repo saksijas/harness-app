@@ -9,7 +9,7 @@ the verification checklist at the end. Paths in commands are relative to
 
 <!-- fullaccess -->
 **This guide is server mode** (`worker_user` set). Full-access mode (`full_access`, on by
-default) applies only to a laptop, where build runs and validation run with no sandbox,
+default on macOS) applies only to a laptop, where build runs and validation run with no sandbox,
 full network and your environment: see "Full-access mode" in
 [README.md](../README.md#full-access-mode). On a server the key is ignored and everything
 below holds; doctor prints `full_access ignored (server mode)` when it is set. On a laptop,

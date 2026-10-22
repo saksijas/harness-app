@@ -1650,8 +1650,8 @@ locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 <!-- fullaccess -->
 ### Full-access mode
 
-Full access is **on by default on a laptop**. The `full_access` key in `switchboard.yaml`
-(default `true`) is inherited by every repo unless its `repos.yaml` entry sets
+Full access is **on by default on a macOS laptop**. The `full_access` key in `switchboard.yaml`
+(unset: on on macOS, off on Linux, where an explicit `true` opts in and doctor WARNs) is inherited by every repo unless its `repos.yaml` entry sets
 `full_access: false`. It applies only when `worker_user` is unset: a server ignores it
 and keeps its worker users, sandbox and egress namespaces (doctor says
 `full_access ignored (server mode)`).

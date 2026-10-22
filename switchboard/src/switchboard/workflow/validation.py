@@ -817,6 +817,53 @@ def _tail_text(tail: bytes, truncated: bool) -> str:
     return redact("\n".join(lines))
 
 
+# fullaccess fixes: the log is redacted as it is written (the operator's
+# session reads these dirs: orchestrator/policy.operator_read_roots).
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+REDACT_HOLD = 1024 * 1024  # a line longer than this is redacted in pieces
+
+
+class _RedactingLog:
+    """Whole lines, redacted (activity.redact), to `log`; a private key
+    block spanning chunks is dropped up to its END line."""
+
+    def __init__(self, log: Any) -> None:
+        self.log = log
+        self.pending = b""
+        self.in_key = False
+
+    def feed(self, data: bytes) -> None:
+        self.pending += data
+        cut = self.pending.rfind(b"\n")
+        if cut < 0 and len(self.pending) <= REDACT_HOLD:
+            return
+        if cut < 0:
+            cut = len(self.pending) - 1
+        done, self.pending = self.pending[: cut + 1], self.pending[cut + 1 :]
+        self._write(done.decode("utf-8", errors="replace"))
+
+    def close(self) -> None:
+        if self.pending:
+            self._write(self.pending.decode("utf-8", errors="replace"))
+            self.pending = b""
+
+    def _write(self, text: str) -> None:
+        if self.in_key:
+            end = _KEY_END.search(text)
+            if end is None:
+                return
+            self.in_key = False
+            text = text[end.end() :]
+        begins = list(_KEY_BEGIN.finditer(text))
+        if begins and _KEY_END.search(text, begins[-1].end()) is None:
+            self.in_key = True  # redact() hides it to the end of this text
+        self.log.write(redact(text).encode())
+
+
+# end fullaccess fixes
+
+
 async def execute(
     launch: Launch,
     timeout: int,
@@ -825,7 +872,8 @@ async def execute(
     monotonic: Callable[[], float] = time.monotonic,
 ) -> Ran:
     """Run one launch in its own process group; stdout and stderr merged,
-    the whole stream hashed and counted, the first 5 MB logged, the last
+    the whole stream hashed and counted, the first 5 MB logged (redacted
+    line by line: fullaccess fixes), the last
     200 lines (64 KB at most) kept redacted. On timeout the group gets
     SIGTERM, then SIGKILL after KILL_GRACE; when the command ends the group
     is killed too (no background child outlives its check). Raises OSError
@@ -851,14 +899,18 @@ async def execute(
     async def pump() -> None:
         nonlocal total
         with os.fdopen(fd, "wb") as log:
+            out = _RedactingLog(log)  # fullaccess fixes: never raw
             assert proc.stdout is not None
-            while chunk := await proc.stdout.read(65536):
-                digest.update(chunk)
-                if total < OUTPUT_LOG_CAP:
-                    log.write(chunk[: OUTPUT_LOG_CAP - total])
-                total += len(chunk)
-                tail.extend(chunk)
-                del tail[:-TAIL_BUFFER]
+            try:
+                while chunk := await proc.stdout.read(65536):
+                    digest.update(chunk)
+                    if total < OUTPUT_LOG_CAP:
+                        out.feed(chunk[: OUTPUT_LOG_CAP - total])
+                    total += len(chunk)
+                    tail.extend(chunk)
+                    del tail[:-TAIL_BUFFER]
+            finally:
+                out.close()
 
     reader = asyncio.create_task(pump())
     try:

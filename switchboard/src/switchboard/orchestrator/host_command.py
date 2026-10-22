@@ -12,7 +12,8 @@ message only (orchestrator/tools.py checks the wake and writes the
   (runtimes/policy.publishes) are refused; push_branch and open_pr exist.
 - At most one at a time (`Busy`).
 - The whole output goes to `<state dir>/host-commands/<id>.log` (0600, the
-  first 5 MB); the tool gets the last 16 KB, redacted and fenced as data.
+  first 5 MB, redacted: the operator's session reads that dir); the tool
+  gets the last 16 KB, redacted and fenced as data.
 
 Execution is workflow/validation.execute (the same process-group handling,
 hashing and log as a validation command).
@@ -35,7 +36,11 @@ from switchboard.workflow.prompting import fence
 
 MAX_COMMAND = 4000
 DEFAULT_TIMEOUT = 300
-MAX_TIMEOUT = 1800
+# fullaccess fixes: the command runs inside the orchestrator's turn
+# (agent.WAKE_TIMEOUT_SECONDS, 600): at most 540 s leaves the turn room to
+# read the result and reply before it times out.
+MAX_TIMEOUT = 540
+# end fullaccess fixes
 TAIL_BYTES = 16 * 1024
 LABEL = "host_command_output"
 SHELL = "/bin/zsh"

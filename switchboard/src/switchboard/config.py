@@ -5,6 +5,7 @@ import logging
 import os  # M3c Task 6 fixes
 import re  # M4 Task 1
 import stat  # M4 final security review (I4)
+import sys  # fullaccess fixes
 import warnings  # P1 Task 3
 from collections.abc import (  # fullaccess: Callable
     Callable,
@@ -1200,7 +1201,10 @@ class Settings(BaseModel):
     # fullaccess: the global full-access default every repo inherits unless
     # its repos.yaml entry sets `full_access` (config.repo_full_access).
     # Laptop only: with worker_user set it is ignored.
-    full_access: bool = True
+    # fullaccess fixes: unset means on for a macOS laptop only
+    # (`default_full_access`); Linux opts in explicitly (doctor WARNs).
+    full_access: bool | None = None
+    # end fullaccess fixes
     # end fullaccess
 
     @model_validator(mode="after")
@@ -2026,11 +2030,27 @@ def repo_yolo(config: "Config", alias: str) -> bool:
 FullAccessSource = Literal["repo", "inherited", "server"]
 
 
+# fullaccess fixes
+MACOS = sys.platform == "darwin"  # a module attribute: tests set it
+
+
+def default_full_access(settings: "Settings") -> bool:
+    """switchboard.yaml's `full_access` when set, else on for a macOS laptop
+    (no worker_user) only: the brief's laptop mode; elsewhere opt-in."""
+    if settings.full_access is not None:
+        return settings.full_access
+    return MACOS and not settings.worker_user
+
+
+# end fullaccess fixes
+
+
 def repo_full_access(config: "Config", alias: str | None) -> bool:
     """Full-access mode for the repo's build runs and validation: False
     whenever `worker_user` is set (a server keeps its isolation) or the
     alias is unknown (fail closed), else the repo's `full_access` when its
-    repos.yaml entry sets it, else switchboard.yaml's (on by default)."""
+    repos.yaml entry sets it, else switchboard.yaml's (unset: on for a macOS
+    laptop only, `default_full_access`)."""
     if config.settings.worker_user:
         return False
     repo = next((r for r in config.repos if r.alias == alias), None)
@@ -2038,7 +2058,7 @@ def repo_full_access(config: "Config", alias: str | None) -> bool:
         return False
     if repo.full_access is not None:
         return repo.full_access
-    return config.settings.full_access
+    return default_full_access(config.settings)  # fullaccess fixes
 
 
 def full_access_source(config: "Config", alias: str) -> FullAccessSource:
@@ -2057,7 +2077,9 @@ def _repo_full_access_of(settings: "Settings", repo: "RepoConfig") -> bool:
     warning reads entries before a Config holds them)."""
     if settings.worker_user:
         return False
-    return repo.full_access if repo.full_access is not None else settings.full_access
+    if repo.full_access is not None:
+        return repo.full_access
+    return default_full_access(settings)  # fullaccess fixes
 
 
 # end fullaccess

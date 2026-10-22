@@ -5,7 +5,8 @@ ClaudeRuntime with its real `can_use_tool` and PreToolUse hook, the real
 CodexRuntime against the scripted app-server, the real RunManager) with:
 
 - `full_access`: the knob. None (the default) leaves `full_access` out of
-  switchboard.yaml, so the default in code applies; True or False writes it.
+  switchboard.yaml, so the default in code applies (a macOS laptop's:
+  `config.MACOS` is set True); True or False writes it.
   M4's world writer pins `full_access: false` for every other world; this
   one takes the pin out again.
 - `app` (inherits the knob) and `lib` (a second clone, `full_access: false`
@@ -23,6 +24,7 @@ from typing import Any
 
 import yaml
 
+from switchboard import config as config_mod
 from switchboard.runtimes.codex import CodexRuntime
 from tests.e2e.m4_harness import git
 from tests.e2e.pair_harness import PairGuardWorld
@@ -51,6 +53,8 @@ class FullAccessWorld(PairGuardWorld):
         kw.setdefault("accounts", ACCOUNTS)
         super().__init__(tmp_path, monkeypatch, **kw)
         self.edit_settings(max_concurrent_runs=8)
+        # fullaccess fixes: unset is on only on a macOS laptop; this world is one
+        monkeypatch.setattr(config_mod, "MACOS", True)
         path = self.cfg / "switchboard.yaml"
         data = yaml.safe_load(path.read_text())
         data.pop("full_access", None)

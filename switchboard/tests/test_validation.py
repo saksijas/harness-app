@@ -319,8 +319,10 @@ async def test_big_output_is_capped_hashed_and_redacted(setup):
     assert len(row["output_tail"]) <= v.TAIL_BUFFER
     assert a.status == "passed"
     log = next((setup[3] / "logs").rglob("*.log"))
-    assert log.stat().st_size == 5 * 1024 * 1024
-    assert log.read_bytes().startswith(b"ghp_")  # the log is raw, daemon-only
+    # fullaccess fixes: the first 5 MB, redacted (the operator's session
+    # reads the log dir)
+    assert 5 * 1024 * 1024 - 64 <= log.stat().st_size <= 5 * 1024 * 1024
+    assert b"ghp_" not in log.read_bytes()
 
 
 async def test_a_token_in_the_tail_is_redacted_but_hashed_raw(setup):
