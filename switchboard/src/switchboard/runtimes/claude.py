@@ -508,7 +508,9 @@ class ClaudeRuntime:
                 spec.config_dir,
                 spec.git_dir,
                 egress,
-                spec.pair_role,  # Pair Task 8
+                # Pair Task 8; 031 Task 10: never a composed agent's GitHub
+                # login (R-A: Core publishes)
+                None if spec.compose_child else spec.pair_role,
             )
         # end fullaccess
         # end M4S Task 11
@@ -524,7 +526,11 @@ class ClaudeRuntime:
             # Pair Task 8: after the empty `credential.helper` that clears the
             # operator's helpers (last wins), the author's own: gh, signed in
             # by the daemon's GH_CONFIG_DIR above.
-            if spec.pair_role == "author" and self.gh_config_dir is not None:
+            if (
+                spec.pair_role == "author"
+                and self.gh_config_dir is not None
+                and not spec.compose_child  # 031 Task 10 (R-A)
+            ):
                 n = int(isolation["env"].get("GIT_CONFIG_COUNT") or 0)
                 isolation["env"] = {
                     **isolation["env"],
@@ -540,6 +546,11 @@ class ClaudeRuntime:
             git_env, allow_git = await asyncio.to_thread(
                 worktrees.readonly_git_env, spec.git_dir, spec.cwd
             )
+            # 031 Task 10: a composed agent with no checkout (research): the
+            # CLI's own git reads no global or system config either
+            if spec.compose_child and spec.git_dir is None:
+                git_env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            # end 031 Task 10
             isolation["env"] = {**isolation["env"], **git_env}
         isolation["env"] = {**isolation["env"], **spec.env}  # P1 Task 1
         # Pair Task 7 fix round 3: a Pair agent's Bash runs in zsh, never

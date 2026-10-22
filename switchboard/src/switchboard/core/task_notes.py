@@ -11,7 +11,10 @@ the model gives: `read_doc` serves only a name `list_docs` returned, exactly.
   (core/plan_keep.keep_notes), and `kept/plans/<name>` for the older
   plan.md copies (`<state>/plans/<task_id>/`);
 - `live/<relpath>`: the task's live worktree's `.switchboard/` notes, read
-  with the same safe walk (no symlinks, one link only, capped).
+  with the same safe walk (no symlinks, one link only, capped);
+- (031 Task 10) `<agent_id>/<name>`: a composed task's agents' own documents
+  (each agent is a child task), one level only, every agent in ordinal
+  order; the kept plan of its approval is `kept/plans/<name>` (B-R31).
 
 Everything returned is worker-written: the tool fences it as
 `task_notes_untrusted` and runs only in a user-message wake. Reads are
@@ -73,7 +76,14 @@ def _live_path(core: Core, task: Any) -> Path | None:
     return None
 
 
-def _entries(core: Core, state_dir: Path, task_id: str) -> list[tuple[Doc, Loader]]:
+def _entries(
+    core: Core,
+    state_dir: Path,
+    task_id: str,
+    *,
+    nested: bool = True,  # 031 Task 10: a composed task's agents too
+    live_dir: Path | None = None,  # 031 Task 10: else _live_path's
+) -> list[tuple[Doc, Loader]]:
     from switchboard.workflow import control, records
 
     task = core.get_task(task_id)  # NotFound
@@ -140,7 +150,7 @@ def _entries(core: Core, state_dir: Path, task_id: str) -> list[tuple[Doc, Loade
             return plan_keep.read_saved(state_dir, task_id, name) or ""
 
         out.append((Doc(f"kept/plans/{saved.name}", "kept", saved.size), load_plan))
-    live = _live_path(core, task)
+    live = _live_path(core, task) or live_dir  # 031 Task 10: live_dir
     if live is not None:
         try:
             notes = plan_keep.read_notes(live)
@@ -148,6 +158,10 @@ def _entries(core: Core, state_dir: Path, task_id: str) -> list[tuple[Doc, Loade
             notes = []
         for rel, data in sorted(notes, key=lambda n: order(n[0])):
             add(f"live/{rel}", "live", _text(data))
+    # 031 Task 10
+    if nested and wf is not None and wf.kind == "composed":
+        out += _agent_entries(core, state_dir, task_id)
+    # end 031 Task 10
     # one entry per name (the first wins: a duplicate is never a second file)
     seen: set[str] = set()
     unique = []
@@ -156,6 +170,33 @@ def _entries(core: Core, state_dir: Path, task_id: str) -> list[tuple[Doc, Loade
             seen.add(doc.name)
             unique.append((doc, loader))
     return unique
+
+
+# 031 Task 10
+def _agent_entries(
+    core: Core, state_dir: Path, task_id: str
+) -> list[tuple[Doc, Loader]]:
+    """Each agent's own documents (`_entries` of its child task, not
+    nested), named `<agent_id>/<name>`. An agent whose child has no
+    worktree on record has its live notes read from its current run's."""
+    from dataclasses import replace
+
+    from switchboard.compose import records as compose_records
+
+    out: list[tuple[Doc, Loader]] = []
+    for agent in compose_records.agents(core, task_id):
+        run = core.get_run(agent.run_id) if agent.run_id else None
+        live_dir = None
+        if run is not None and run.worktree and os.path.isdir(run.worktree):
+            live_dir = Path(run.worktree)
+        for doc, loader in _entries(
+            core, state_dir, agent.agent_id, nested=False, live_dir=live_dir
+        ):
+            out.append((replace(doc, name=f"{agent.agent_id}/{doc.name}"), loader))
+    return out
+
+
+# end 031 Task 10
 
 
 def list_docs(core: Core, state_dir: Path, task_id: str) -> list[Doc]:

@@ -1220,6 +1220,14 @@ compose:
   intake: false    # with enabled: Linear, GitHub issues and Improve start composed tasks
 ```
 <!-- end 031 Task 1 -->
+<!-- 031 Task 10 -->
+With `compose.enabled: true`, `switchboard doctor` treats GitHub more strictly, since
+Core now pushes and opens PRs for the orchestrator: each repo's `github push rights`
+and `github branch protection` lines FAIL instead of WARN. It also adds `compose
+research` (research agents have no Bash and no checkout) and `compose build` (build
+agents have no web tools), and the `rule of two` line counts the composed agents'
+rows. While it is off those rows are printed as "compose is off" and never fail.
+<!-- end 031 Task 10 -->
 
 ## Telegram
 

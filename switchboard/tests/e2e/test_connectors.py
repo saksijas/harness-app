@@ -1419,6 +1419,11 @@ def verdicts(report: probe.Assessment) -> dict[str, Any]:
     for v in report.verdicts:
         if v.dormant:
             continue
+        # 031 Task 10: the composed agents' rows (compose is off here: never
+        # counted; agents never get connectors, test_compose_agents.py)
+        if v.uncounted:
+            continue
+        # end 031 Task 10
         assert v.error is None, v.summary()
         out[f"{v.role}/{v.runtime}/{v.repo}"] = v.legs.to_json()
     return out

@@ -50,8 +50,8 @@ from switchboard.egress import render
 from switchboard.runtimes import policy, worker_tools
 from switchboard.runtimes.codex import APPROVAL_YOLO, approval_for
 from switchboard.runtimes.tool_profiles import (
+    COMPOSE_BUILD_TOOLS,  # 031 Task 10
     COMPOSE_RESEARCH_TOOLS,
-    PAIR_AUTHOR_TOOLS,
     READ_ONLY_TOOLS,
 )
 from switchboard.workflow import control
@@ -97,6 +97,13 @@ def model_hosts(w: ComposeWorld) -> tuple[str, ...]:
 
 
 def _build_claude(w, s, t, a) -> bool:
+    # 031 Task 10 (operator ruling R-A, 2026-10-22): no web tools, no
+    # author hosts (github.com, api.linear.app) and no GitHub login; the
+    # author's guards and the parent's PairContext stay
+    helpers = [
+        s.claude_env.get(f"GIT_CONFIG_VALUE_{i}", "")
+        for i in range(int(s.claude_env.get("GIT_CONFIG_COUNT") or 0))
+    ]
     return (
         s.pair_role == "author"
         and s.pair.task_id == t
@@ -104,8 +111,12 @@ def _build_claude(w, s, t, a) -> bool:
         and s.connectors == ()
         and s.compose.can_publish is False
         and s.compose_child
-        and s.tools == PAIR_AUTHOR_TOOLS
+        and s.tools == COMPOSE_BUILD_TOOLS
+        and not s.claude_env.get("GH_CONFIG_DIR")  # blanked, never the login
+        and not any("gh auth" in h for h in helpers)
+        and s.network_hosts == model_hosts(w)
     )
+    # end 031 Task 10
 
 
 def _build_codex(w, s, t, a) -> bool:

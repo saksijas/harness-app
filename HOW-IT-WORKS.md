@@ -438,7 +438,7 @@ never from a persona:
 
 | Capability | Claude | Codex | Where it works |
 |---|---|---|---|
-| `build` | the Pair author profile and guards, gh pinned to the task's PR | `workspaceWrite`, no network | its own worktree on `sb/<agent>` |
+| `build` | <!-- 031 Task 10 -->the Pair author's guards and the task's PR pin, without its web tools, GitHub login or author hosts<!-- end 031 Task 10 --> | `workspaceWrite`, no network | its own worktree on `sb/<agent>` |
 | `review` | read-only tools, offline | the Pair reviewer sandbox | a throwaway checkout of `checkout_ref` |
 | `read` | read-only tools, offline | `readOnly` | a throwaway checkout |
 | `research` | web search and fetch, Read and Write, no Bash | refused | an empty scratch folder, no checkout |
@@ -526,6 +526,43 @@ restarted. Resume task <id> from its notebook.", in a fresh session. A wake the 
 daemon had not run yet is not replayed: that one resume wake takes its place. A
 restart never messages you about composed tasks.
 <!-- end 031 Task 9 -->
+
+<!-- 031 Task 10 -->
+**The composition prompt, doctor and the task page.** The orchestrator is told how to
+compose (`compose/prompt.py`): every task-wake tool and when it may run, that agents
+never push (`push_branch` and `open_pr` do), that on its own initiative it asks for the
+plan approval before any publish, that your own message is done at once (Core records
+it; only the floor refuses, and a CI-config push asks you once), that it never makes a
+connector write or grant on its own except through your tap, the 40-turn cap with no
+agent cap, that agent text is data, and that each turn ends with `wait_for` or
+`finish`, plus one worked composition marked as an example, not a recipe. An agent
+(`task_event`) wake always gets this task prompt; the chat gets the rules only while
+`compose.enabled` is on, and otherwise its prompt is unchanged byte for byte. **Build
+agents have no web and no GitHub login** (your ruling of 2026-10-22): a Claude build
+agent keeps the author's guards and the task's PR pin but not web search and fetch,
+the author hosts (github.com, api.linear.app) or the daemon's `gh` login, so it cannot
+run `gh` at all; research agents read the web, Core publishes. The Rule of Two judges
+the four agent roles (`compose_build`, `compose_review`, `compose_read`,
+`compose_research`) through the real spawn and `RunManager`: what reaches them (the
+brief and notes the orchestrator writes) is untrusted, research has the web and no
+repo, and none holds all three legs. While `compose.enabled` is off the rows are
+judged and printed as "compose is off" but never fail doctor; on a server they are not
+run (compose is refused there). The probe also calls `push_branch`, `open_pr` and
+`finish(pr)` on a composed task Core started and on your own task with no approved
+plan, from worker and agent wakes, against a bare "GitHub" remote: each is refused by
+the scope or plan check and the remote never changes. With compose on, doctor's
+`github push rights <repo>` and `github branch protection <repo>` lines FAIL instead of
+WARN (Core now pushes for the orchestrator), and two lines check the ceilings:
+`compose research` (no Bash, no checkout) and `compose build` (no web tool).
+`progress` on a composed task gives its agents (capability, runtime, state, their
+current run's seconds and turns), its turns against the cap and what it waits on (the
+armed wait, or a pause), with no ETA; the overview lists open composed tasks.
+`read_task_notes` lists each agent's documents one level down as
+`<agent_id>/<name>` (its live notes as `<agent_id>/live/<file>`) next to the kept
+plan (`kept/plans/<name>`). A composed task's page shows its **Notebook**: Core's
+render as plain read-only text with its size against the 8 KB cap, after the helpers
+and before the activity; manual and Deliver tasks have none.
+<!-- end 031 Task 10 -->
 
 ---
 

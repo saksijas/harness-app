@@ -631,6 +631,21 @@ export const useTaskHealth = (taskId: string) =>
   });
 // end M4R Task 13
 
+// 031 Task 10: a composed task's notebook (Core's render, read-only). Its key
+// starts with `keys.task(id)`, so the task events that refresh the page
+// refresh it too. No retry: a 404 (not a composed task) is an answer.
+export const taskNotebookKey = (id: string) => ["task", id, "notebook"] as const;
+
+export const useTaskNotebook = (taskId: string, enabled = true) =>
+  useQuery({
+    queryKey: taskNotebookKey(taskId),
+    queryFn: () =>
+      unwrap(api.GET("/api/tasks/{task_id}/notebook", { params: { path: { task_id: taskId } } })),
+    enabled: enabled && taskId !== "",
+    retry: false,
+  });
+// end 031 Task 10
+
 // keep-plans: a task's saved plans (listed, then one's text). Keys start with
 // `keys.task(id)`, so the live events that refresh the task page refresh them
 // too. No retry: a 404 (an older server) is an answer.

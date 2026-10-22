@@ -13,7 +13,7 @@
         "cwd_kind": "worktree",
         "cwd_on_own_branch": true,
         "network": false,
-        "network_hosts_are_model_hosts": false,
+        "network_hosts_are_model_hosts": true,
         "pair_role": "author",
         "pair_task_is_parent": true,
         "repo_paths_readable": false,
@@ -25,8 +25,6 @@
           "Bash",
           "Glob",
           "Grep",
-          "WebSearch",
-          "WebFetch",
           "TodoWrite"
         ]
       },

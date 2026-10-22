@@ -3354,3 +3354,11 @@ main { overflow-wrap: anywhere; }
   .chat .messages li.approval-item .action-delivery:not(.resolved) .action-choices button { min-height: 32px; padding-block: 0; }
 }
 /* end CLI Chat Task 6 */
+
+/* 031 Task 10: a composed task's notebook (NotebookPanel): Core's plain-text
+   render, read-only, capped at the prose measure; long lines wrap. */
+.notebook-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); }
+.notebook-text {
+  margin: 0; max-width: var(--measure); white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.5; }
+/* end 031 Task 10 */

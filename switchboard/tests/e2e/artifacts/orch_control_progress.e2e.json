@@ -60,6 +60,8 @@
   },
   {
     "listing": {
+      "composed": [],
+      "composed_total": 0,
       "deliveries": [
         {
           "elapsed_seconds": 240,

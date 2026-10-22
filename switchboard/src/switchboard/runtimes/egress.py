@@ -255,7 +255,9 @@ async def egress_for_run(
         plan = egress.plan(  # the event loop's
             spec.capability,
             spec.repo_alias,
-            spec.pair_role,  # Pair Task 8
+            # Pair Task 8; 031 Task 10: a composed agent gets the plain
+            # hosts of its capability, never the author's (R-A)
+            None if spec.compose_child else spec.pair_role,
         )
     await asyncio.to_thread(egress.check, plan)
     # Test recorders written before M4 Task 13a may lack it; RunManager has it.

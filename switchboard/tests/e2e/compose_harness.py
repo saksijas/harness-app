@@ -1143,6 +1143,17 @@ class ComposeAgents(M4RAgents):
 
     # end 031 Task 8
 
+    # 031 Task 10
+    def write_note(self, agent_id: str, relpath: str, text: str) -> Path:
+        """The agent writes `text` at `relpath` in its worktree (uncommitted,
+        as an agent's notes under .switchboard/ are)."""
+        path = self._worktree(agent_id) / relpath
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    # end 031 Task 10
+
 
 # 031 Task 5: a scripted call's outcome, and the composed tasks the publish
 # scenarios start from.
@@ -1270,8 +1281,8 @@ def captured_spec(w: ComposeWorld, agent_id: str) -> SimpleNamespace:
     (the cwd's checked-out branch, "HEAD" when detached, None for no git),
     `codex_sandbox` (CodexRuntime._turn_params' sandboxPolicy),
     `network_hosts` (the model hosts plus the Bash sandbox's domains,
-    egress.plan_for), `repo_paths_readable` (policy.decide on a Read of the
-    repo's README), `cwd_kind`."""
+    egress.egress_for_run), `repo_paths_readable` (policy.decide on a Read
+    of the repo's README), `cwd_kind`, `claude_env` (031 Task 10)."""
     from switchboard.egress import render
     from switchboard.runtimes import egress, policy
     from switchboard.runtimes.codex import CodexRuntime
@@ -1281,7 +1292,13 @@ def captured_spec(w: ComposeWorld, agent_id: str) -> SimpleNamespace:
     branch = None
     if (spec.cwd / ".git").exists():
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=spec.cwd)
-    plan = egress.plan_for(spec.capability, repo, w.config, pair_role=spec.pair_role)
+    # 031 Task 10: the plan the runtime's own egress_for_run picks (R-A: a
+    # composed build agent gets no author hosts)
+    import asyncio
+
+    plan = asyncio.run(egress.egress_for_run(egress.RunEgress(w.config), None, spec))
+    assert plan is not None
+    # end 031 Task 10
     read = policy.decide(
         "Read", {"file_path": str(repo.path / "README.md")}, spec.cwd,
         spec.auto_allow_commands, spec.capability, allowed_tools=spec.tools,
@@ -1297,6 +1314,12 @@ def captured_spec(w: ComposeWorld, agent_id: str) -> SimpleNamespace:
         ),
         repo_paths_readable=read.kind == "allow",
         cwd_kind=spec.compose.cwd_kind if spec.compose is not None else None,
+        # 031 Task 10: the env the real ClaudeRuntime gives the CLI (R-A: no
+        # GH_CONFIG_DIR, no gh credential helper); None on Codex
+        claude_env=dict(w.agents._options(agent_id).env or {})
+        if spec.runtime == "claude"
+        else None,
+        # end 031 Task 10
     )
 
 

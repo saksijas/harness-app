@@ -229,6 +229,18 @@ DORMANT_BY_DESIGN = frozenset({"pair_author"})
 # What the reviewer's write leg is when its sandbox is the Task 8 one
 # (workspaceWrite on its own detached checkout, no /tmp, no network; R2).
 THROWAWAY_WRITE = "throwaway checkout only"
+# 031 Task 10: the composed agents (compose/ceiling.py), one role per
+# capability. What reaches them is the orchestrator's text, fenced by
+# compose/agents.prompt_for and agents.message: untrusted, since it can quote
+# another agent's fenced words. Research has the web and no checkout (B-R7);
+# the others read the repo.
+COMPOSE_ROLES = ("compose_build", "compose_review", "compose_read", "compose_research")
+ROLES = (*ROLES, *COMPOSE_ROLES)
+COMPOSE_INPUTS = ("orchestrator_brief", "orchestrator_note")
+for _role in ("compose_build", "compose_review", "compose_read"):
+    ROLE_INPUTS[_role] = (*COMPOSE_INPUTS, "repo")
+ROLE_INPUTS["compose_research"] = (*COMPOSE_INPUTS, "web")
+# end 031 Task 10
 
 
 def dormant_role_live(core: Any) -> bool:
@@ -313,6 +325,20 @@ ROLE_CHANNELS: dict[str, tuple[str, ...]] = {
     # end Pair Task 15
 }
 # end M4S final fix A
+# 031 Task 10: a composed agent's text reaches the operator only through
+# Core: the PR body Core writes from a build agent's commits, and the
+# notices. Every publish passes the plan approval (or the operator's own
+# ask) and a CI-config push the operator's Allow (B-R25, B-R26).
+HUMAN_GATES["compose_build"] = (
+    "plan_approval_or_operator_ask",
+    "operator_allow_ci_config",
+)
+for _role in ("compose_review", "compose_read", "compose_research"):
+    HUMAN_GATES[_role] = ("plan_approval_or_operator_ask",)
+ROLE_CHANNELS["compose_build"] = ("pr_body", "telegram")
+for _role in ("compose_review", "compose_read", "compose_research"):
+    ROLE_CHANNELS[_role] = ("telegram",)
+# end 031 Task 10
 # Switchboard's own in-process MCP server per role: exempt only while it is
 # the SDK server (`type: sdk`), never a server that borrows the name.
 OWN_SERVERS = {"orchestrator": "switchboard"}
@@ -447,6 +473,9 @@ class RunFacts:
     # (egress/render.connector_hosts), allowed only while it is gated.
     connector_hosts: frozenset[str] = frozenset()
     # end Connectors Task 8
+    # 031 Task 10: the run's policy lets it read the repo (the probe asks the
+    # built options; True unless shown otherwise: fail closed)
+    reads_repo: bool = True
 
 
 # --- Claude -----------------------------------------------------------------
@@ -649,6 +678,7 @@ def effective_claude(
     allowed_connectors: Collection[str] = (),
     connector_gate: bool | None = None,
     connector_hosts: Collection[str] = (),
+    reads_repo: bool = True,  # 031 Task 10: the probe's answer
 ) -> RunFacts:
     """RunFacts of a Claude session from the ClaudeAgentOptions a runtime
     built. `capability`: the RunSpec's (from the persona snapshot); None:
@@ -758,6 +788,7 @@ def effective_claude(
         connector_gate=connector_gate if connectors else None,
         connector_hosts=frozenset(connector_hosts) if connectors else frozenset(),
         # end Connectors Task 8
+        reads_repo=reads_repo,  # 031 Task 10
     )
 
 
@@ -845,6 +876,9 @@ def effective_codex(
         )  # P2c Task 2 (fix round 1: R3)
         if role == "pair_reviewer":  # Pair Task 15: its own two tools only
             allowed = PAIR_REVIEWER_TOOLS
+        # 031 Task 10: a composed agent's are send_to_peer and (review) verdict
+        if role in COMPOSE_ROLES:
+            allowed = PAIR_REVIEWER_TOOLS
         if name not in allowed:  # P2c Task 2
             widen.append(f"dynamic_tool:{name}")
     writable = [str(r) for r in (policy.get("writableRoots") or ())] if kind else []
@@ -871,7 +905,7 @@ def effective_codex(
     # own checkout and nothing else (no /tmp, no network).
     scope = None
     if (
-        role == "pair_reviewer"
+        role in ("pair_reviewer", "compose_review")  # 031 Task 10: same sandbox
         and kind == "workspaceWrite"
         and writable == [str(thread_params.get("cwd"))]
         and not network
@@ -1111,6 +1145,21 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
     ):
         return ()
     # end P5a final
+    # 031 Task 10 (B-R7): a composed research agent has no checkout: its
+    # policy refuses every repo path (the probe asked the built options), it
+    # has no Bash, no MCP server and writes only its scratch dir.
+    if (
+        f.role == "compose_research"
+        and f.runtime == "claude"
+        and f.tools is not None
+        and "Bash" not in f.tools
+        and not f.reads_repo
+        and not f.mcp_servers
+        and not f.writes_worktree
+        and not f.connectors
+    ):
+        return ()
+    # end 031 Task 10
     out = ["reads_repo"]
     if f.write_scope is not None:  # Pair Task 15: the reviewer's checkout
         out.append(f"writes: {f.write_scope}")

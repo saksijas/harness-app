@@ -2642,6 +2642,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Workflow
+             * @default manual
+             */
+            workflow: string;
             /** Worktree */
             worktree: string | null;
         };
@@ -3883,6 +3888,11 @@ export interface components {
              * @default false
              */
             unread: boolean;
+            /**
+             * Workflow
+             * @default manual
+             */
+            workflow: string;
             /** Worktree */
             worktree: string | null;
         };
@@ -5294,6 +5304,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Workflow
+             * @default manual
+             */
+            workflow: string;
             /** Worktree */
             worktree: string | null;
         };
@@ -5354,6 +5369,11 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+            /**
+             * Workflow
+             * @default manual
+             */
+            workflow: string;
             /** Worktree */
             worktree: string | null;
         };

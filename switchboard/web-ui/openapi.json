@@ -1705,6 +1705,11 @@
             "title": "Title",
             "type": "string"
           },
+          "workflow": {
+            "default": "manual",
+            "title": "Workflow",
+            "type": "string"
+          },
           "worktree": {
             "anyOf": [
               {
@@ -5713,6 +5718,11 @@
             "default": false,
             "title": "Unread",
             "type": "boolean"
+          },
+          "workflow": {
+            "default": "manual",
+            "title": "Workflow",
+            "type": "string"
           },
           "worktree": {
             "anyOf": [
@@ -10290,6 +10300,11 @@
             "title": "Title",
             "type": "string"
           },
+          "workflow": {
+            "default": "manual",
+            "title": "Workflow",
+            "type": "string"
+          },
           "worktree": {
             "anyOf": [
               {
@@ -10507,6 +10522,11 @@
           },
           "title": {
             "title": "Title",
+            "type": "string"
+          },
+          "workflow": {
+            "default": "manual",
+            "title": "Workflow",
             "type": "string"
           },
           "worktree": {
