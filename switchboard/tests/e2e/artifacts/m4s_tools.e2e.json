@@ -212,6 +212,7 @@
                 "mcp__switchboard__spawn_agent",
                 "mcp__switchboard__message_agent",
                 "mcp__switchboard__stop_agent",
+                "mcp__switchboard__wait_for",
                 "mcp__switchboard__host_command",
                 "mcp__switchboard__trust_git_config",
                 "mcp__switchboard__restart_daemon",

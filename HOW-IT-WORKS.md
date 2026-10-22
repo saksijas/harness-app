@@ -461,6 +461,29 @@ turn sets it `idle` with its summary. Neither wakes the orchestrator; it reads t
 its next wake of the task.
 <!-- end 031 Task 6 -->
 
+<!-- 031 Task 7 -->
+**Wakes, fresh turns and pause.** Core wakes the orchestrator about a composed task
+only for these reasons (`compose/wakes.py`): the task's **`wait_for {task, until,
+timeout?}`** holds (`any_idle`, `all_idle` or `agent:<id>`, one of the task's live
+agents; one wait per task, a new one replaces it) or times out (60 s to 4 h, default
+30 min, clamped and said so); you answered one of its questions; an agent failed for
+good (a second crash or stall, or any failure that would have asked you); an agent's
+own push was denied; or an agent hit a usage limit and could not move to another
+account. The last three also write a Core line in the notebook and a quiet Feed item;
+**an agent never asks you and never interrupts you**. An agent going idle with no wait
+armed, and a quiet move to another account, wake nothing. Each wake is a **fresh
+turn** whose prompt is the reason and that task's notebook, nothing else: no status
+snapshot, no other task's text. At most one wake per task and reason waits at a time.
+**Your chat message that names a composed task** (its id, or the title of an open one)
+also runs fresh: a new session with your connectors and your message id (so your ask
+counts), whose prompt is your message, the last few chat messages (fenced), one line
+per open composed task and the named tasks' notebooks. Any other message continues
+the chat as before. **`pause_delivery`** works on a composed task: every running agent
+is interrupted (its session kept), new agents are refused and the task's wakes are
+held (only the latest is kept). **`resume_delivery`** tells each interrupted agent to
+carry on, then delivers that one held wake.
+<!-- end 031 Task 7 -->
+
 ---
 
 ## 4. Stack review

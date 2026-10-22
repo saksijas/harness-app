@@ -88,6 +88,9 @@ TOOL_NAMES = (
     "message_agent",
     "stop_agent",
     # end 031 Task 6
+    # 031 Task 7: a wake when the task's agents are idle, or at a deadline.
+    "wait_for",
+    # end 031 Task 7
 )
 # fullaccess: the orchestrator does the operator's chores itself, on their
 # message (host_command, trust_git_config, restart_daemon), and reads Core's
@@ -162,6 +165,9 @@ TASK_WAKE_TOOLS: frozenset[str] = frozenset(
         "message_agent",
         "stop_agent",
         # end 031 Task 6
+        # 031 Task 7
+        "wait_for",
+        # end 031 Task 7
     }
 )
 # end 031 Task 1

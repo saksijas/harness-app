@@ -78,7 +78,9 @@ class ComposeKind:
             notebook.close_point_tx(core, task_id, str(q.body["open_point"]))
         else:
             raise ValueError(f"a {compose!r} compose question has no {action!r}")
-        # Task 7 routes it to the orchestrator; until then it is only an event.
+        # 031 Task 7: engine.answer wakes the task after the commit
+        # (ComposeWaker.answered); this event is the record.
+        # end 031 Task 7
         core._event(
             "task", task_id, "compose.answered",
             question_id=q.id, compose=compose, action=action,

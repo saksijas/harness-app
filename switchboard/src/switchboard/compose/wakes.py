@@ -1,0 +1,435 @@
+"""Wake routing for composed tasks (031 Task 7; B-R9 to B-R12, B-R16, B-R29,
+F6, F11, F15, F29).
+
+What wakes the orchestrator about a composed task, each wake a fresh
+`task_event` turn whose prompt is its line and its tasks' notebooks, nothing
+else (`task_prompt`: no status snapshot, no `worker_notes`):
+- `compose.wait_met`: the task's armed `wait_for` now holds (an agent's idle
+  or end, `agent_state_changed`). An idle with no wait armed is a notebook
+  line only (B-R9);
+- `compose.wait_timeout`: the armed wait's deadline passed (`tick`, B-R16);
+- `compose.answered`: the operator answered one of the task's questions;
+- `compose.agent_failed`, `compose.push_denied`, `compose.agent_waiting`:
+  an agent failed twice (or any way that would have asked the operator), an
+  agent's own push was denied, an agent could not move to another account
+  (`invariant`: a Core line in the notebook, then the wake; B-R10, B-R11).
+  A quiet account move wakes nothing.
+
+At most one wake per (task, kind) is in flight: a repeat is dropped until
+that wake's turn starts (`started`). While the task is paused (B-R29) its
+wakes are held: at most one is kept, in kv (`compose.held_wake.<task>`), and
+`release` delivers it on resume. Every wake that is submitted is recorded as
+the task event `compose.wake` (`wake_kind`, `line`).
+
+A chat message that names a composed task (`named_tasks`: its id, or the
+title of an open one) runs in a fresh user session whose prompt is
+`user_prompt` (B-R12): the message, a fenced tail of the chat, a one-line
+index of the open composed tasks and the named tasks' notebooks.
+"""
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any
+
+from switchboard.compose import notebook, records
+from switchboard.compose.records import Wait
+from switchboard.core.service import Core, NotFound
+from switchboard.core.store import iso, new_id
+from switchboard.workflow.prompting import fence
+
+log = logging.getLogger(__name__)
+
+UNTIL = ("any_idle", "all_idle")  # or "agent:<id>"
+AGENT_UNTIL = "agent:"
+WAIT_MIN_SECONDS, WAIT_MAX_SECONDS, WAIT_DEFAULT_SECONDS = 60, 4 * 3600, 1800
+CHAT_TAIL, CHAT_TAIL_BYTES = 6, 4 * 1024
+WAKE_KINDS = (
+    "compose.wait_met",
+    "compose.wait_timeout",
+    "compose.answered",
+    "compose.agent_failed",
+    "compose.push_denied",
+    "compose.agent_waiting",
+    "compose.resume",
+)
+TASK_EVENT = "task_event"  # orchestrator.policy.TASK_WAKE
+WAKE_EVENT = "compose.wake"
+NOTE_KIND = "compose.note"  # attention: Unread, never a push
+HELD_KV = "compose.held_wake."
+CHAT_LABEL = "chat_tail"
+# A named user wake's sections after the message (the harness splits on them).
+CHAT_HEAD = "Recent chat"
+INDEX_HEAD = "Open composed tasks"
+NOTEBOOKS_HEAD = "Notebooks of the tasks this message names"
+USER_SECTIONS = (CHAT_HEAD, INDEX_HEAD, NOTEBOOKS_HEAD)
+TITLE_MIN_CHARS = 8
+_TASK_ID = re.compile(r"\bt_[0-9a-f]{12}\b")
+_CHAT_WHO = {"user_to_orch": "operator", "orch_to_user": "you"}
+
+
+# --- prompts (pure reads) ---------------------------------------------------------
+
+
+def task_prompt(core: Core, event: Any) -> str:
+    """A task wake's prompt: `[task_event] <line>` and the notebooks of the
+    event's own tasks. No status snapshot, no `worker_notes`, nothing of
+    any other task (Review Focus 4)."""
+    head = f"[{event.kind}] {event.text}"
+    books = notebook.notebooks(core, event.task_ids)
+    return f"{head}\n\n{books}" if books else head
+
+
+def _collapse(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def named_tasks(core: Core, text: str) -> tuple[str, ...]:
+    """The composed tasks `text` names, in order of first appearance: a
+    composed task id (any status), or the title (casefolded, whitespace
+    collapsed, at least TITLE_MIN_CHARS) of an open composed task."""
+    found: dict[str, int] = {}
+    for m in _TASK_ID.finditer(text):
+        if m[0] not in found and records.is_composed(core, m[0]):
+            found[m[0]] = m.start()
+    said = _collapse(text)
+    for c in records.open_composed(core):
+        if c.task_id in found:
+            continue
+        title = _collapse(core.get_task(c.task_id).title)
+        if len(title) >= TITLE_MIN_CHARS and (at := said.find(title)) >= 0:
+            found[c.task_id] = at
+    return tuple(sorted(found, key=lambda t: found[t]))
+
+
+def _chat_tail(core: Core, message_id: str | None) -> str:
+    """The last CHAT_TAIL operator and orchestrator messages before
+    `message_id` (all of them when None), oldest first, the oldest dropped
+    until the text is at most CHAT_TAIL_BYTES."""
+    sql = "SELECT direction, text FROM messages WHERE direction IN (?, ?)"
+    args: list[Any] = list(_CHAT_WHO)
+    if message_id is not None:
+        try:
+            sql += " AND rowid < ?"
+            args.append(core.message_rowid(message_id))
+        except NotFound:
+            pass
+    rows = core.conn.execute(sql + " ORDER BY rowid DESC LIMIT ?", (*args, CHAT_TAIL))
+    lines = [f"{_CHAT_WHO[r['direction']]}: {r['text']}" for r in rows][::-1]
+    while len(lines) > 1 and len("\n".join(lines).encode()) > CHAT_TAIL_BYTES:
+        lines.pop(0)
+    text = "\n".join(lines)
+    if len(text.encode()) > CHAT_TAIL_BYTES:
+        text = text.encode()[:CHAT_TAIL_BYTES].decode("utf-8", errors="ignore")
+    return text
+
+
+def _state_words(core: Core, c: records.ComposedTask) -> str:
+    """The task's agents by state, its armed wait, an open question, a pause."""
+    from switchboard.workflow import control
+    from switchboard.workflow import records as wrecords
+
+    counts: dict[str, int] = {}
+    for a in records.agents(core, c.task_id, live_only=True):
+        counts[a.state] = counts.get(a.state, 0) + 1
+    words = [", ".join(f"{n} {s}" for s, n in sorted(counts.items())) or "no agent"]
+    if (wait := records.armed_wait(core, c.task_id)) is not None:
+        words.append(f"waiting for {wait.until}")
+    if c.workflow_id is not None:
+        if wrecords.pending_question(core, c.workflow_id) is not None:
+            words.append("question open")
+        if control.is_paused(core, c.workflow_id):
+            words.append("paused")
+    return "; ".join(words)
+
+
+def _index(core: Core) -> list[str]:
+    """One line per open composed task: id, state words, title (fenced as
+    `orchestrator_title` fences one a non-user wake wrote)."""
+    from switchboard.core.snapshot import orchestrator_title
+
+    out = []
+    for c in records.open_composed(core):
+        task = core.get_task(c.task_id)
+        title = orchestrator_title(core, task)
+        out.append(f"- {c.task_id} ({_state_words(core, c)}): {title}")
+    return out
+
+
+def user_prompt(
+    core: Core, text: str, named: tuple[str, ...], *, message_id: str | None = None
+) -> str:
+    """A named user wake's prompt (B-R12): the message (`text` as the
+    Orchestrator built it, attachment lines kept), the chat tail before it
+    (operator and orchestrator text only, fenced), the index of open
+    composed tasks and the named tasks' notebooks. No status snapshot and no
+    `worker_notes`: the `status` tool has the rest."""
+    parts = [text]
+    tail = _chat_tail(core, message_id)
+    if tail:
+        parts.append(
+            f"{CHAT_HEAD} (the operator's messages and yours, oldest first):\n"
+            + fence(CHAT_LABEL, tail)
+        )
+    index = _index(core)
+    parts.append(f"{INDEX_HEAD}:\n" + ("\n".join(index) if index else "(none)"))
+    parts.append(f"{NOTEBOOKS_HEAD}:\n" + (notebook.notebooks(core, named) or "(none)"))
+    return "\n\n".join(parts)
+
+
+# --- waits (pure checks) ----------------------------------------------------------
+
+
+def clamp_timeout(timeout_s: int | None) -> int:
+    """B-R16: WAIT_DEFAULT_SECONDS when None, else within the bounds."""
+    if timeout_s is None:
+        return WAIT_DEFAULT_SECONDS
+    return max(WAIT_MIN_SECONDS, min(WAIT_MAX_SECONDS, int(timeout_s)))
+
+
+def met(core: Core, task_id: str, until: str) -> bool:
+    """The condition now: `any_idle`, one live agent idle or none live;
+    `all_idle`, every live agent idle (queued, running and waiting are not);
+    `agent:<id>`, that agent idle or ended."""
+    live = records.agents(core, task_id, live_only=True)
+    if until == "any_idle":
+        return not live or any(a.state == "idle" for a in live)
+    if until == "all_idle":
+        return all(a.state == "idle" for a in live)
+    try:
+        agent = records.agent(core, until.removeprefix(AGENT_UNTIL))
+    except NotFound:
+        return True  # gone: nothing left to wait for
+    return agent.state == "idle" or agent.state in records.ENDED_STATES
+
+
+class ComposeWaker:
+    """Built by app.build when compose is on and the orchestrator exists;
+    `Orchestrator.compose`, `RunManager.compose_waker` and
+    `DeliveryEngine.compose_waker` hold it."""
+
+    def __init__(
+        self, core: Core, orchestrator: Any, clock: Callable[[], datetime]
+    ) -> None:
+        self.core = core
+        self.orchestrator = orchestrator
+        self.clock = clock
+        self._in_flight: set[tuple[str, str]] = set()
+
+    # --- wait_for -------------------------------------------------------------------
+
+    def arm_tx(self, task_id: str, until: str, timeout_s: int, *, by: str) -> Wait:
+        """Inside the caller's transaction: arm the task's wait, replacing
+        (`cancelled`) one already armed. ValueError, nothing written: an
+        unknown condition, an agent that is not a live agent of this task, a
+        finished task. NotFound: not a composed task. `timeout_s` is clamped
+        to the bounds (the caller says so)."""
+        from switchboard.compose import publish
+
+        core = self.core
+        records._need_tx(core, "arm_tx")
+        c = records.get(core, task_id)
+        if core.get_task(task_id).status in publish.CLOSED or c.finished_outcome:
+            raise ValueError(f"task {task_id} is finished: nothing to wait for")
+        if until not in UNTIL:
+            agent_id = until.removeprefix(AGENT_UNTIL)
+            if not until.startswith(AGENT_UNTIL) or not agent_id:
+                raise ValueError("until must be any_idle, all_idle or agent:<agent_id>")
+            try:
+                agent = records.agent(core, agent_id)
+            except NotFound:
+                agent = None
+            if agent is None or agent.task_id != task_id:
+                raise ValueError(f"{agent_id} is not an agent of task {task_id}")
+            if agent.state in records.ENDED_STATES:
+                raise ValueError(f"agent {agent_id} has stopped: nothing to wait for")
+        now = core.now()
+        core.conn.execute(
+            "UPDATE compose_waits SET fired_at = ?, fired_why = 'cancelled'"
+            " WHERE task_id = ? AND fired_at IS NULL",
+            (now, task_id),
+        )
+        deadline = iso(self.clock() + timedelta(seconds=clamp_timeout(timeout_s)))
+        wait_id = new_id("cw")
+        core.conn.execute(
+            "INSERT INTO compose_waits (id, task_id, until, deadline, armed_by)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (wait_id, task_id, until, deadline, by),
+        )
+        wait = records.armed_wait(core, task_id)
+        assert wait is not None and wait.id == wait_id
+        return wait
+
+    def check(self, task_id: str) -> bool:
+        """Fire the task's armed wait if its condition holds now (one
+        transaction, compare-and-set), then wake. True when it fired.
+        Never raises."""
+        try:
+            wait = records.armed_wait(self.core, task_id)
+            if wait is None or not met(self.core, task_id, wait.until):
+                return False
+            if not self._fire(wait, "met"):
+                return False
+            self.wake(
+                (task_id,), "compose.wait_met",
+                f"task {task_id}: the wait for {wait.until} is met",
+            )  # fmt: skip
+            return True
+        except Exception:
+            log.exception("the wait of composed task %s was not checked", task_id)
+            return False
+
+    def agent_state_changed(self, task_id: str, agent_id: str) -> None:
+        """An agent of the task went idle, or ended: the armed wait, if any,
+        is checked. An idle with no wait armed does nothing more (B-R9)."""
+        self.check(task_id)
+
+    def _fire(self, wait: Wait, why: str) -> bool:
+        with self.core.tx():
+            cur = self.core.conn.execute(
+                "UPDATE compose_waits SET fired_at = ?, fired_why = ?"
+                " WHERE id = ? AND fired_at IS NULL",
+                (self.core.now(), why, wait.id),
+            )
+        return cur.rowcount == 1
+
+    async def tick(self) -> None:
+        """Each armed wait past its deadline fires as `timeout` and wakes
+        its task once (B-R16); a finished task's is cancelled, no wake."""
+        from switchboard.compose import publish
+
+        now = self.clock()
+        rows = self.core.conn.execute(
+            "SELECT * FROM compose_waits WHERE fired_at IS NULL ORDER BY deadline, id"
+        ).fetchall()
+        for row in rows:
+            wait = Wait.from_row(row)
+            try:
+                if datetime.fromisoformat(wait.deadline) > now:
+                    continue
+                c = records.get(self.core, wait.task_id)
+                closed = self.core.get_task(wait.task_id).status in publish.CLOSED
+                if closed or c.finished_outcome:
+                    self._fire(wait, "cancelled")
+                    continue
+                if self._fire(wait, "timeout"):
+                    self.wake(
+                        (wait.task_id,), "compose.wait_timeout",
+                        f"task {wait.task_id}: the wait for {wait.until} timed out",
+                    )  # fmt: skip
+            except Exception:
+                log.exception("the wait %s did not time out", wait.id)
+
+    # --- answers and invariant events ----------------------------------------------
+
+    def answered(self, task_id: str, question_id: str) -> None:
+        """The operator answered one of the task's questions: always a wake
+        (an answer is the operator's; the wake is the task's). Never raises."""
+        try:
+            from switchboard.workflow import questions as wq
+
+            q = wq.get(self.core, question_id)
+            action = (q.answer or {}).get("action", "answer")
+            plan = q.body.get("compose") == "plan"
+            what = "the plan approval" if plan else "a question"
+            self.wake(
+                (task_id,), "compose.answered",
+                f"task {task_id}: the operator answered {what} ({question_id}):"
+                f" {action}",
+            )  # fmt: skip
+        except Exception:
+            log.exception("the answer to %s did not wake its task", question_id)
+
+    def invariant(self, task_id: str, kind: str, line: str) -> None:
+        """Core's line in the task's notebook and an Unread `compose.note`
+        Feed item (one transaction), then the wake (B-R10, B-R11). Never
+        raises."""
+        from switchboard import attention_store
+        from switchboard.attention import Event
+
+        try:
+            with self.core.tx():
+                entry = notebook.core_line_tx(self.core, task_id, line)
+                attention_store.record_tx(
+                    self.core,
+                    Event(NOTE_KIND, f"{NOTE_KIND}:{entry.id}", task_id, self.clock()),
+                )
+            self.wake((task_id,), kind, entry.text)
+        except Exception:
+            log.exception("the %s of composed task %s was not routed", kind, task_id)
+
+    # --- pause (B-R29) -------------------------------------------------------------
+
+    def held(self, task_id: str) -> bool:
+        """The task is paused (control.is_paused): its wakes are held."""
+        from switchboard.workflow import control
+
+        try:
+            wf_id = records.get(self.core, task_id).workflow_id
+        except NotFound:
+            return False
+        return wf_id is not None and control.is_paused(self.core, wf_id)
+
+    def _hold(self, task_id: str, kind: str, line: str) -> None:
+        key = HELD_KV + task_id
+        raw = self.core.get_kv(key)
+        count = 1
+        if raw is not None:
+            try:
+                count = int(json.loads(raw).get("count", 0)) + 1
+            except (ValueError, AttributeError, TypeError):
+                count = 2
+        held = {"kind": kind, "line": line, "count": count}
+        self.core.set_kv(key, json.dumps(held, sort_keys=True))
+
+    def release(self, task_id: str) -> None:
+        """Resume: the one held wake (the latest kind and line, with how
+        many were held), if any. Never raises."""
+        try:
+            key = HELD_KV + task_id
+            raw = self.core.get_kv(key)
+            if raw is None:
+                return
+            self.core.set_kv(key, None)
+            held = json.loads(raw)
+            line = str(held.get("line") or f"task {task_id} was resumed")
+            count = int(held.get("count") or 1)
+            if count > 1:
+                line += f" ({count} wakes were held while the task was paused)"
+            self.wake((task_id,), str(held.get("kind") or "compose.resume"), line)
+        except Exception:
+            log.exception("the held wake of composed task %s was lost", task_id)
+
+    # --- the wake --------------------------------------------------------------------
+
+    def wake(self, task_ids: tuple[str, ...], kind: str, line: str) -> None:
+        """Submit `WakeEvent("task_event", "<kind>: <line>", task_ids=...,
+        reason=kind)` for the tasks not paused (a paused one keeps it as its
+        held wake) and not already woken for `kind` (one in flight per
+        (task, kind), until its turn starts). Records `compose.wake` on each
+        task it submits for."""
+        from switchboard.orchestrator.agent import WakeEvent
+
+        live = []
+        for task_id in dict.fromkeys(task_ids):
+            if self.held(task_id):
+                self._hold(task_id, kind, line)
+            elif (task_id, kind) not in self._in_flight:
+                live.append(task_id)
+        if not live:
+            return
+        for task_id in live:
+            self._in_flight.add((task_id, kind))
+            self.core.record_task_event(task_id, WAKE_EVENT, wake_kind=kind, line=line)
+        self.orchestrator.submit(
+            WakeEvent(TASK_EVENT, f"{kind}: {line}", task_ids=tuple(live), reason=kind)
+        )
+
+    def started(self, event: Any) -> None:
+        """The Orchestrator starts this wake's turn: its tasks may be woken
+        for its kind again."""
+        if event.kind == TASK_EVENT and event.reason:
+            for task_id in event.task_ids:
+                self._in_flight.discard((task_id, event.reason))

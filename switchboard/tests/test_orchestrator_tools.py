@@ -85,6 +85,10 @@ TOOL_NAMES = [
     # 031 Task 6, a deliberate change: a composed task's agents.
     "spawn_agent", "message_agent", "stop_agent",
     # end 031 Task 6
+    # 031 Task 7, a deliberate change: a wake when a composed task's agents
+    # are idle, or at a deadline.
+    "wait_for",
+    # end 031 Task 7
     # fullaccess, a deliberate change: the operator's chores and Core's
     # integration status.
     "host_command", "trust_git_config", "restart_daemon", "integrations_status",

@@ -1,0 +1,46 @@
+[
+  {
+    "step": "1 each wake's kind, task ids, fences and session",
+    "wakes": [
+      {
+        "fences": [],
+        "fresh_session": true,
+        "kind": "user_message",
+        "task_ids": []
+      },
+      {
+        "fences": [
+          "agent_summary"
+        ],
+        "fresh_session": true,
+        "kind": "compose.wait_met",
+        "task_ids": [
+          "t1"
+        ]
+      },
+      {
+        "fences": [
+          "chat_tail",
+          "agent_summary"
+        ],
+        "fresh_session": true,
+        "kind": "user_message",
+        "task_ids": [
+          "t1"
+        ]
+      },
+      {
+        "fences": [],
+        "fresh_session": false,
+        "kind": "user_message",
+        "task_ids": []
+      },
+      {
+        "fences": [],
+        "fresh_session": false,
+        "kind": "user_message",
+        "task_ids": []
+      }
+    ]
+  }
+]

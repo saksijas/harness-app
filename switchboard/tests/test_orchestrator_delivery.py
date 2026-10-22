@@ -806,6 +806,9 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "message_agent": {"agent_id": task_id, "text": "x"},
         "stop_agent": {"agent_id": task_id},
         # end 031 Task 6
+        # 031 Task 7, a deliberate change: wait_for is refused too.
+        "wait_for": {"task": task_id, "until": "all_idle"},
+        # end 031 Task 7
         # fullaccess, a deliberate change: the chores and reads are refused too.
         "host_command": {"command": "true", "cwd": "/"},
         "trust_git_config": {"alias": "app"},

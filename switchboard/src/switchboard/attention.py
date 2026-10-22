@@ -93,6 +93,10 @@ UNREAD_KINDS = UNREAD_KINDS | {"operator_ask.acted"}
 # publish refused (agents never publish): quiet lines on the task's Feed
 UNREAD_KINDS = UNREAD_KINDS | {"compose.answered_done", "compose.publish_refused"}
 # end 031 Task 5
+# 031 Task 7: Core's line about a composed task that woke the orchestrator (an
+# agent failed or could not move, its push denied): a Feed line, never a push
+UNREAD_KINDS = UNREAD_KINDS | {"compose.note"}
+# end 031 Task 7
 # fullaccess: a full-access repo's .git/config changed since trusted (the
 # work went on); once per (repo, file), to the phone. The orchestrator's
 # host commands and restart are its own Feed lines.

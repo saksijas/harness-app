@@ -168,11 +168,124 @@ def publishing(engine: "DeliveryEngine", wf_id: str) -> bool:
     return engine._publishing(wf_id) or (step is not None and step.kind == "publish")
 
 
-def _workflow(core: Core, task_id: str) -> records.Workflow:
+# 031 Task 7: `kinds` (pause and resume pass PAUSE_KINDS, every other caller
+# still accepts only a delivery)
+def _workflow(
+    core: Core, task_id: str, kinds: tuple[str, ...] = ("deliver",)
+) -> records.Workflow:
     wf = records.workflow_for_task(core, task_id)
-    if wf is None or wf.kind != "deliver":
+    if wf is None or wf.kind not in kinds:
         raise ControlRefused(f"task {task_id} is not a delivery")
     return wf
+
+
+# end 031 Task 7
+
+
+# 031 Task 7: pause and resume a composed task (B-R29). The same PAUSE_KV row,
+# written before any agent is interrupted, so a turn the pause cuts short
+# is held like every other wake (compose/wakes.ComposeWaker.held); spawns are
+# refused while it stands (compose/agents.PAUSED).
+PAUSE_KINDS = ("deliver", "composed")
+
+
+async def _pause_composed(
+    engine: "DeliveryEngine",
+    task_id: str,
+    wf: records.Workflow,
+    *,
+    by: str,
+    via: str,
+    message_id: str | None,
+    reason: str,
+) -> dict[str, Any]:
+    """Hold the composed task: every agent whose run is running is
+    interrupted (its session kept), after the row is committed. Idempotent:
+    an already paused task returns its record with `already_paused`."""
+    from switchboard.compose import publish
+    from switchboard.compose import records as compose_records
+
+    core = engine.core
+    c = compose_records.get(core, task_id)
+    if core.get_task(task_id).status in publish.CLOSED or c.finished_outcome:
+        raise ControlRefused(f"task {task_id} is finished; nothing to pause")
+    if (current := paused(core, wf.id)) is not None:
+        return {**current, "workflow_id": wf.id, "paused": True, "already_paused": True}
+    runs = [
+        a.run_id
+        for a in compose_records.agents(core, task_id, live_only=True)
+        if a.run_id is not None and core.get_run(a.run_id).status == "running"
+    ]
+    record = _hold_record(
+        core,
+        by=by,
+        via=via,
+        message_id=message_id,
+        reason=reason,
+        step_id=None,
+        interrupted_run_id=None,
+    )
+    record["interrupted_agents"] = runs
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
+            (PAUSE_KV + wf.id, json.dumps(record, sort_keys=True), core.now()),
+        )
+        core._event("workflow", wf.id, "workflow.paused", **record)
+    for run_id in runs:
+        try:
+            await engine.manager.interrupt(run_id)
+        except (RunClosed, NotFound):
+            log.info("run %s ended before the pause could interrupt it", run_id)
+    return {**record, "workflow_id": wf.id, "paused": True, "already_paused": False}
+
+
+async def _resume_composed(
+    engine: "DeliveryEngine",
+    task_id: str,
+    wf: records.Workflow,
+    *,
+    by: str,
+    via: str,
+    message_id: str | None,
+) -> dict[str, Any]:
+    """Lift the pause: each agent the pause interrupted (still that run, not
+    ended) is told to carry on (RESUME_TEXT), the row goes, then the one
+    held wake is delivered (ComposeWaker.release)."""
+    from switchboard.compose import records as compose_records
+
+    core = engine.core
+    record = paused(core, wf.id)
+    if record is None:
+        raise ControlRefused(f"task {task_id} is not paused")
+    told: list[str] = []
+    for run_id in record.get("interrupted_agents") or []:
+        agent = compose_records.agent_for_run(core, str(run_id))
+        if agent is None or agent.state in compose_records.ENDED_STATES:
+            continue
+        try:
+            await engine.manager.send(str(run_id), RESUME_TEXT, source="orchestrator")
+            told.append(str(run_id))
+        except (RunClosed, NotFound):
+            log.info("run %s closed before it could be resumed", run_id)
+    with core.tx():
+        core.conn.execute("DELETE FROM kv WHERE key = ?", (PAUSE_KV + wf.id,))
+        core._event(
+            "workflow", wf.id, "workflow.resumed",
+            by=by, via=via, message_id=message_id, told_run_ids=told,
+        )  # fmt: skip
+    waker = getattr(engine, "compose_waker", None)
+    if waker is not None:
+        waker.release(task_id)
+    return {
+        "workflow_id": wf.id,
+        "resumed": True,
+        "told_run_id": told[0] if told else None,
+        "told_run_ids": told,
+    }
+
+
+# end 031 Task 7
 
 
 async def pause(
@@ -188,7 +301,13 @@ async def pause(
     is interrupted (its session kept). Idempotent: an already paused
     delivery returns its record with `already_paused`."""
     core = engine.core
-    wf = _workflow(core, task_id)
+    wf = _workflow(core, task_id, PAUSE_KINDS)  # 031 Task 7
+    # 031 Task 7
+    if wf.kind == "composed":
+        return await _pause_composed(
+            engine, task_id, wf, by=by, via=via, message_id=message_id, reason=reason
+        )
+    # end 031 Task 7
     if wf.status not in PAUSABLE:
         raise ControlRefused(f"delivery {task_id} is {wf.status}; nothing to pause")
     if (current := paused(core, wf.id)) is not None:
@@ -266,7 +385,13 @@ async def resume(
     idle and with no turn since, is told to carry on (Core's RESUME_TEXT)
     before the row goes, so the engine never reads its idle turn."""
     core = engine.core
-    wf = _workflow(core, task_id)
+    wf = _workflow(core, task_id, PAUSE_KINDS)  # 031 Task 7
+    # 031 Task 7
+    if wf.kind == "composed":
+        return await _resume_composed(
+            engine, task_id, wf, by=by, via=via, message_id=message_id
+        )
+    # end 031 Task 7
     record = paused(core, wf.id)
     if record is None:
         raise ControlRefused(f"delivery {task_id} is not paused")

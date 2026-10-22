@@ -23,6 +23,7 @@ from switchboard.compose import (
 from switchboard.compose import agents as compose_agents  # 031 Task 6
 from switchboard.compose import finish as compose_finish  # 031 Task 5
 from switchboard.compose import questions as compose_questions  # 031 Task 3
+from switchboard.compose import wakes as compose_wakes  # 031 Task 7
 from switchboard.core import mockups  # 031 Task 3
 
 log = logging.getLogger(__name__)  # 031 Task 3 correction
@@ -446,3 +447,49 @@ class ComposeTools:
         return _ok({"agent_id": agent_id, "state": "stopped"})
 
     # end 031 Task 6
+
+    # 031 Task 7: arm the task's one wait (compose/wakes.py, B-R9, B-R16).
+    async def wait_for(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{task, until, timeout?}: be woken when `until` holds or after
+        `timeout` seconds (clamped to the bounds, and said so); replaces the
+        task's armed wait. A condition that holds already wakes right after
+        this turn."""
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        waker = getattr(self.manager, "compose_waker", None)
+        if waker is None:
+            return _error("wait_for needs the orchestrator's wake routing; it is off")
+        task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+        until = _str_arg(args, "until", max_length=ID_MAX + 8).strip()
+        raw = args.get("timeout")
+        if raw is not None and (not isinstance(raw, int) or isinstance(raw, bool)):
+            raise ToolInputError("timeout must be a whole number of seconds")
+        try:
+            with self.core.tx():
+                wait = waker.arm_tx(task_id, until, raw, by="orchestrator")
+        except ValueError as exc:
+            raise ToolInputError(str(exc)) from None
+        seconds = compose_wakes.clamp_timeout(raw)
+        said = f"armed: wake on {wait.until}, or in {seconds} s (at {wait.deadline})"
+        if raw is not None and seconds != raw:
+            low, high = compose_wakes.WAIT_MIN_SECONDS, compose_wakes.WAIT_MAX_SECONDS
+            said += (
+                f"; the timeout {raw} s was clamped to {seconds} s (the bounds are"
+                f" {low} to {high})"
+            )
+        if waker.check(task_id):
+            said += (
+                "; the condition holds already: you will be woken right after this"
+                " turn"
+            )
+        return _ok(said)
+
+    # end 031 Task 7

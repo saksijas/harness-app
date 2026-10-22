@@ -14,6 +14,15 @@ history, where `send_to_run` and `start_run` work. Each routine question
 gets a session of its own that sees only that question (fenced), and its
 answering tools reach only that question. The user's session learns what
 runs did from its snapshot, fenced (`core.snapshot.worker_notes`).
+
+031 Task 7 (B-R12, F6): with compose on (`Orchestrator.compose`, the
+ComposeWaker), a composed task's wake (`task_event`) is fresh too and its
+prompt is only its line and its tasks' notebooks (`compose.wakes.
+task_prompt`). A user message that names a composed task runs in a fresh
+*user* session (`_attempt_fresh_user`: connectors and the user egress, its
+`message_id` kept, never resumed or stored, `SESSION_KEY` untouched) with
+`compose.wakes.user_prompt`; every other user message continues the chat
+session as above.
 """
 
 import asyncio
@@ -92,6 +101,7 @@ class OrchestratorBrain(Protocol):
 
 USER_WAKE = "user_message"  # M4S final fix C
 ROUTINE_WAKE = "routine_question"  # M4S final fix C
+TASK_WAKE = "task_event"  # 031 Task 7: policy.TASK_WAKE
 
 
 @dataclass(frozen=True)
@@ -118,6 +128,12 @@ class WakeEvent:
     # A merged wake never carries any (`_merge`).
     task_ids: tuple[str, ...] = ()
     # end 031 Task 4
+    # 031 Task 7: a task_event's compose wake kind (compose.wakes.WAKE_KINDS),
+    # and the composed tasks a user message names (set once, in _handle_one):
+    # non-empty runs it in a fresh user session.
+    reason: str | None = None
+    named: tuple[str, ...] = ()
+    # end 031 Task 7
 
 
 # M4 Task 16: routine questions are informational wakes (they may share a
@@ -278,6 +294,10 @@ class Orchestrator:
         # M4S final fix C: the fresh session of the non-user wake in progress
         # (close() reaches it on shutdown).
         self._live: OrchestratorBrain | None = None
+        # 031 Task 7: the ComposeWaker (app.build); None while compose is off,
+        # which keeps every wake exactly as it was.
+        self.compose: Any = None
+        # end 031 Task 7
 
     # M4 Task 13a
     @property
@@ -487,6 +507,20 @@ class Orchestrator:
         # alone (the status tool has the snapshot, without worker text).
         if event.kind == ROUTINE_WAKE:
             return f"{head}[{event.kind}] {event.text}"
+        # 031 Task 7: a composed task's wake, and a user message naming one,
+        # see their tasks' notebooks and nothing of any other task: no
+        # snapshot, no worker_notes (Review Focus 4, B-R12)
+        if self.compose is not None:
+            from switchboard.compose import wakes as compose_wakes
+
+            if event.kind == TASK_WAKE:
+                return head + compose_wakes.task_prompt(self.core, event)
+            if event.kind == USER_WAKE and event.named:
+                body = compose_wakes.user_prompt(
+                    self.core, event.text, event.named, message_id=event.message_id
+                )
+                return f"{head}[{event.kind}] {body}"
+        # end 031 Task 7
         data = status_snapshot(self.core)
         if self.repos is not None:  # M3c Task 10
             data.update(repos_entry(self.repos()))
@@ -504,15 +538,19 @@ class Orchestrator:
         (never merged), then each routine question alone (its own session:
         one question's text never reaches another's answer), then every
         other informational event merged into one wake (the snapshot is
-        fresh anyway; one event stays its own kind)."""
+        fresh anyway; one event stays its own kind). 031 Task 7: a
+        `task_event` is not informational, so it is never merged: each keeps
+        its own task_ids and prompt."""
         users = [e for e in batch if e.kind not in INFO_KINDS]
         questions = [e for e in batch if e.kind == ROUTINE_WAKE]
         infos = [e for e in batch if e.kind in INFO_KINDS and e.kind != ROUTINE_WAKE]
         return [*users, *questions, *([_merge(infos)] if infos else [])]
 
     def _ephemeral(self, event: WakeEvent) -> bool:
-        """A wake that is not the user's own message runs in a fresh session."""
-        return event.kind != USER_WAKE
+        """A wake that is not the user's own message runs in a fresh session.
+        031 Task 7: so does a user message that names a composed task (a
+        fresh user session): its failures never reset the chat session."""
+        return event.kind != USER_WAKE or bool(event.named)  # 031 Task 7
 
     # end M4S final fix C
 
@@ -535,6 +573,17 @@ class Orchestrator:
 
     async def _handle_one(self, event: WakeEvent) -> None:
         # end fullaccess fixes
+        # 031 Task 7: this wake's turn starts (a repeat of its compose wake
+        # may be submitted again), and a user message names its composed
+        # tasks once (kept with the event if it is kept)
+        if self.compose is not None:
+            try:
+                self.compose.started(event)
+                if event.kind == USER_WAKE and not event.named:
+                    event = dataclasses.replace(event, named=self._named_tasks(event))
+            except Exception:
+                log.exception("the composed tasks of %s were not read", event.kind)
+        # end 031 Task 7
         try:
             handled = await self._handle(event)
         except Exception:
@@ -733,6 +782,22 @@ class Orchestrator:
         except Exception:
             log.exception("could not mark user message %s handled", rowid)
 
+    # 031 Task 7
+    def _named_tasks(self, event: WakeEvent) -> tuple[str, ...]:
+        """The composed tasks the operator's own stored text names (the
+        wake text when it is not stored)."""
+        from switchboard.compose import wakes as compose_wakes
+
+        text = event.text
+        if event.message_id is not None:
+            try:
+                text = self.core.get_message(event.message_id).text
+            except Exception:
+                log.warning("message %s is not stored", event.message_id)
+        return compose_wakes.named_tasks(self.core, text)
+
+    # end 031 Task 7
+
     async def _attempt(
         self,
         event: WakeEvent,
@@ -741,6 +806,10 @@ class Orchestrator:
         reset: bool = False,
         timeout: float | None = None,
     ) -> bool:
+        # 031 Task 7: a user message naming a composed task: a fresh user session
+        if event.kind == USER_WAKE and event.named:
+            return await self._attempt_fresh_user(event, retry=retry, timeout=timeout)
+        # end 031 Task 7
         if self._ephemeral(event):  # M4S final fix C
             return await self._attempt_fresh(event, retry=retry, timeout=timeout)
         try:
@@ -833,6 +902,62 @@ class Orchestrator:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
             return False
         return True
+
+    # 031 Task 7
+    async def _user_session(self) -> OrchestratorBrain:
+        """A brain for one fresh user session, not yet opened: the brain's
+        `fresh_user()` twin (ClaudeBrain: session_kind None, so connectors
+        and the user egress; its own client). A brain without it is reused,
+        the chat session closed first (as `_session_for`): the next unnamed
+        message reopens and resumes it."""
+        make = getattr(self.brain, "fresh_user", None)
+        if make is None:
+            if self._open:
+                await self._close_brain()
+            return self.brain
+        return make()
+
+    async def _attempt_fresh_user(
+        self, event: WakeEvent, *, retry: bool, timeout: float | None
+    ) -> bool:
+        """One attempt at a user message that names a composed task (F6,
+        B-R12): a fresh user session opened with no session id, closed after
+        the wake whatever happens. Unlike `_attempt_fresh` the WakeContext
+        keeps the message id (operator_ask.asked() holds); its session id is
+        never stored and `SESSION_KEY` is untouched, so the next unnamed
+        message resumes the chat session."""
+        reply: BrainReply | None = None
+        brain: OrchestratorBrain | None = None
+        try:
+            prompt = self._prompt(event, retry=retry, reset=False)
+            async with asyncio.timeout(timeout or self.wake_timeout):
+                brain = self._live = await self._user_session()
+                await brain.open(None)
+                self.wake.kind = USER_WAKE
+                self.wake.message_id = event.message_id
+                self.wake.question_ids = event.question_ids
+                self.wake.about_question = event.about_question
+                self.wake.task_ids = ()
+                try:
+                    reply = await brain.ask(prompt)
+                finally:
+                    self.wake.kind = self.wake.message_id = None
+                    self.wake.question_ids = ()
+                    self.wake.about_question = None
+                    self.wake.task_ids = ()
+        except Exception:
+            log.exception("orchestrator wake for %s failed", event.kind)
+            return False
+        finally:
+            if brain is not None:
+                await self._close_session(brain)
+        assert reply is not None
+        if reply.is_error:
+            log.warning("orchestrator turn ended in error: %s", reply.text[:500])
+            return False
+        return True
+
+    # end 031 Task 7
 
     async def _close_session(self, brain: OrchestratorBrain) -> None:
         """Close a non-user wake's session; never raises."""
