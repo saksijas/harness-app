@@ -126,7 +126,8 @@ def test_every_tool_in_exactly_one_class():
         "note", "request_plan_approval", "ask_operator", "open_pr", "finish",
         "spawn_agent", "message_agent", "stop_agent",
     } == TASK_WAKE_TOOLS  # fmt: skip
-    assert TOOL_NAMES[-8:] == (
+    # fullaccess, a deliberate change: the chores and reads after them
+    assert TOOL_NAMES[-13:-5] == (
         "ask_operator", "open_task", "linear_read", "open_pr", "finish",
         "spawn_agent", "message_agent", "stop_agent",
     )  # fmt: skip

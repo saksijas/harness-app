@@ -1037,7 +1037,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "host_command",
         "Run one shell command on the operator's machine, as Switchboard's "
         "user, when the operator asks for a chore (pnpm fetch, a git config "
-        "review, an install, a repos.yaml edit). command runs with /bin/zsh "
+        "review, an install, a config file edit). command runs with /bin/zsh "
         "-lc in cwd (absolute; default the home dir), killed after "
         "timeout_seconds (1-1800, default 300). reason: one line. Returns "
         "id, exit_code, duration_s, timed_out and the output's last 16 KB, "

@@ -553,8 +553,18 @@ def test_app_wires_the_engine(config, monkeypatch):
 
 def test_app_default_check_runner_is_never_unsandboxed(config):
     app, _ = build(config, runtimes={"claude": FakeRuntime()})
-    runner = app.state.engine.check_runner
+    from switchboard.workflow.core_steps import ValidateStep
+
+    # fullaccess, a deliberate change: no runner is injected; the validate
+    # step picks per repo (this config pins full_access: false)
+    engine = app.state.engine
+    assert engine.check_runner is None
+    runner = ValidateStep(engine).runner(config.repos[0].alias)
     assert type(runner).__name__ in ("SandboxCheckRunner", "RefusingCheckRunner")
+    config.repos[0].full_access = True
+    full = ValidateStep(engine).runner(config.repos[0].alias)
+    assert type(full).__name__ == "FullAccessCheckRunner"
+    # end fullaccess
 
 
 async def test_engine_recover_kicks_without_awaiting(world):

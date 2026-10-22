@@ -492,7 +492,10 @@ async def test_can_use_tool_delegates_and_denies_on_policy_errors(
     seen = []
 
     # attachments Task 3 (deliberate): the read roots ride along (none here).
-    def spy(tool_name, tool_input, repo_paths, read_roots=None):
+    # fullaccess (deliberate): the operator's read roots and the denied
+    # secrets ride along too (none here).
+    def spy(tool_name, tool_input, repo_paths, read_roots=None, **extra):
+        assert extra == {"operator_roots": (), "denied": ()}
         seen.append((tool_name, tool_input, repo_paths, read_roots))
         return True
 
