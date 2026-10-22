@@ -582,6 +582,7 @@ async def world(
             max_concurrent_runs=4,
             dashboard_dir=tmp_path / "no-dashboard",
             full_access=False,  # fullaccess: these deliveries pin the floor
+            account_fallback=False,  # fullaccess accounts: the strict waits
         ),
         accounts=[
             AccountConfig(

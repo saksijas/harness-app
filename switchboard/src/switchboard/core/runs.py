@@ -167,6 +167,10 @@ class StepLaunch:
     handoff_prompt: str | None = None  # used instead when it lands elsewhere
     preferred_accounts: tuple[str, ...] = ()
     exclude_accounts: frozenset[str] = frozenset()  # independence (spec §6.8)
+    # fullaccess accounts: excluded accounts the fallback may still use when
+    # no other is ready (the builder's: a review there starts fresh)
+    relax_accounts: frozenset[str] = frozenset()
+    # end fullaccess accounts
     # P2c Task 3: a helper child's run (helpers/start.py): no capacity leaves
     # its task unqueued (the helper tick retries it).
     helper: bool = False
@@ -191,6 +195,10 @@ STEP_PROMPT_EVENT = "run.step_prompt"
 FULL_ACCESS_EVENT = "run.runtime.full_access"
 # end fullaccess
 TURN_SOURCE_EVENT = "run.turn_source"  # Pair Task 4: who sent a turn's message
+# fullaccess accounts: a step run that fell back (another runtime, or the
+# builder's account for a review): what it wanted, what it got and why
+ACCOUNT_FALLBACK_EVENT = "run.account_fallback"
+# end fullaccess accounts
 
 
 # Pair Task 6
@@ -1552,15 +1560,24 @@ class RunManager:
         # end M4 Task 8
         runtime = snap.runtime
         role = role or snap.role
-        # The worktree stays with the runtime of the task's first run (its run
-        # rows are the record), refused before any claim, worktree or run.
-        self.check_runtime_lock(task_id, runtime, worktree=lock_path)  # M4 Task 8
-        # The runtime the run will use (the persona's, not the task's
-        # default_runtime), checked before any claim, worktree or run.
-        if runtime not in self.runtimes:
-            raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
-        if reason := self.unavailable_reason(runtime):
-            raise RuntimeUnavailable(reason)
+        # fullaccess accounts: a step may run on another runtime (its
+        # workspace's lock decides which); none: the checks below say why.
+        fallback = self._fallback_on(launch, account)
+        runtimes = (
+            self.step_runtimes(task_id, runtime, lock_path) if fallback else ()
+        ) or (runtime,)
+        if runtimes == (runtime,):
+            # end fullaccess accounts
+            # The worktree stays with the runtime of the task's first run (its
+            # run rows are the record), refused before any claim, worktree or
+            # run.
+            self.check_runtime_lock(task_id, runtime, worktree=lock_path)  # M4 T8
+            # The runtime the run will use (the persona's, not the task's
+            # default_runtime), checked before any claim, worktree or run.
+            if runtime not in self.runtimes:
+                raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
+            if reason := self.unavailable_reason(runtime):
+                raise RuntimeUnavailable(reason)
         # M3c Task 9 fixes: an unknown repo raises KeyError here (the queue
         # parks the task); an unhardened one (server, Linux) is refused.
         if reason := await self.repo_guard.problem(self.config.repo(task.repo)):
@@ -1595,15 +1612,24 @@ class RunManager:
                     ),
                 )
             # end P1 Task 7
-            selection = capacity.select_account(
+            # fullaccess accounts: fallback tiers (capacity.choose_account)
+            avoid = (
+                launch.relax_accounts & set(excluded)
+                if fallback and launch is not None
+                else frozenset()
+            )
+            choice = capacity.choose_account(
                 self.core,
-                runtime,
+                runtimes,
                 preferred,
                 skip_percent=self.config.settings.usage_skip_percent,
-                exclude=excluded,
+                exclude=set(excluded) - avoid,
+                avoid=avoid,
                 # P2c final fix (R13)
                 lent_runs=self._parent_run_lent_to(task_id, launch),
             )
+            selection = choice.selection
+            # end fullaccess accounts
             # end M4 Task 8
             account = selection.alias
             full = not self.global_slot_free()  # gate: the shared slot rule
@@ -1616,6 +1642,30 @@ class RunManager:
                     self.core.queue_task(task_id)
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
+            # fullaccess accounts: another runtime runs with its own defaults
+            fell = None
+            if choice.runtime != runtime or (account in avoid):
+                fell = {
+                    "step_id": launch.step_id if launch is not None else None,
+                    "wanted_runtime": runtime,
+                    "runtime": choice.runtime,
+                    "account": account,
+                    "same_account": account in avoid,
+                    "cause": (
+                        "capacity"
+                        if runtime in runtimes
+                        else "unavailable"
+                        if self.unavailable_reason(runtime)
+                        else "workspace"
+                    ),
+                    "why": _reason_rows(choice.why),
+                }
+            if choice.runtime != runtime:
+                snap = persona_resolve.on_runtime(snap, choice.runtime)
+                runtime = choice.runtime
+                assert fell is not None
+                fell["model"] = self.config.settings.default_model(runtime)
+            # end fullaccess accounts
             repo = self.config.repo(task.repo)
             # M4S Task 13: on a laptop, no agent starts (and no worktree is
             # added) once the repo's .git/config changed since Core recorded
@@ -1702,6 +1752,8 @@ class RunManager:
             refused=_reason_rows(selection.refusals),
             over_limit=_reason_rows(selection.over_limit),
         )
+        if fell is not None:  # fullaccess accounts
+            self.core.record_event("run", run.id, ACCOUNT_FALLBACK_EVENT, **fell)
         # 031 Task 6: the agent's current run, set as it starts (F8)
         if agent is not None:
             from switchboard.compose import records as compose_records
@@ -1802,6 +1854,46 @@ class RunManager:
         await self._release_agent_notes(run.id)  # 031 Task 6
         return self.core.get_run(run.id)
 
+    # fullaccess accounts
+    def _fallback_on(self, launch: StepLaunch | None, account: str | None) -> bool:
+        """Whether this start may fall back (settings.account_fallback): a
+        delivery step's, never a helper's or a start pinned to an account."""
+        return (
+            self.config.settings.account_fallback
+            and launch is not None
+            and launch.step_id is not None
+            and not launch.helper
+            and account is None
+        )
+
+    def step_runtimes(
+        self, task_id: str, runtime: str, worktree: str | None, *, fresh: bool = False
+    ) -> tuple[str, ...]:
+        """The runtimes a step may run on, the persona's `runtime` first.
+        A workspace that has runs stays with the runtime of its first one
+        (`check_runtime_lock`): that runtime alone. A fresh one (`fresh`, or
+        no run in `worktree`): every runtime that can run here. Empty: none
+        can (the strict checks then say why)."""
+        usable = tuple(
+            r
+            for r in dict.fromkeys((runtime, *sorted(self.runtimes)))
+            if not self.unavailable_reason(r)
+        )
+        if fresh:
+            return usable
+        earlier = self.core.list_runs(task_id=task_id)
+        if worktree is not None:
+            want = Path(worktree).resolve()
+            earlier = [
+                r for r in earlier if r.worktree and Path(r.worktree).resolve() == want
+            ]
+        if earlier:
+            locked = earlier[-1].runtime  # list_runs is newest first
+            return (locked,) if locked in usable else ()
+        return usable
+
+    # end fullaccess accounts
+
     def _record_no_capacity(
         self, task_id: str, provider: str, selection: capacity.Selection, slot: bool
     ) -> None:
@@ -1877,6 +1969,16 @@ class RunManager:
                 continue
             if not waiting or self._queue_runtime(task) not in waiting:
                 return task
+            # fullaccess accounts: a delivery step may fall back to another
+            # runtime, so its runtime's wait does not hold it back (it is
+            # tried once per pump: `skipped`)
+            if (
+                self.config.settings.account_fallback
+                and self.workflow_guard is not None
+                and self.workflow_guard.owns(task)
+            ):
+                return task
+            # end fullaccess accounts
         return None
 
     async def pump_queue(self) -> list[Run]:

@@ -5,6 +5,7 @@ is the stricter of the two. The snapshot is taken once, at run start, and is
 the only thing a run (or its resume after a restart) reads afterwards.
 """
 
+import dataclasses  # fullaccess accounts
 from collections.abc import Collection
 from typing import Any
 
@@ -221,6 +222,20 @@ def snapshot_for_persona(core: Core, persona_id: str, mode: str) -> PersonaSnaps
 
 
 # end M4 Task 8
+
+
+# fullaccess accounts
+def on_runtime(snap: PersonaSnapshot, runtime: str) -> PersonaSnapshot:
+    """The step's snapshot moved to `runtime` (the account fallback): that
+    runtime's default model and effort (the persona's name its own runtime's),
+    no plugins (Claude only); the same role, instructions, capability and
+    tool profile, which each runtime applies its own way."""
+    return dataclasses.replace(
+        snap, runtime=runtime, model=None, effort=None, plugins=()
+    )
+
+
+# end fullaccess accounts
 
 
 # Pair Task 8

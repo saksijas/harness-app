@@ -88,6 +88,12 @@ worker_cli: /usr/local/libexec/switchboard/worker-cli
 # passed over while another account is under it; when all are over, the
 # least used one still runs. Codex reports usage; Claude does not (1-100).
 # usage_skip_percent: 90
+# No step waits while any account is free (on by default): with none of the
+# persona's runtime's accounts ready, a step runs on a ready account of the
+# other runtime (with that runtime's default model), and a review with no
+# account outside the builder's runs on the builder's account in a fresh
+# session (its verdict records `review.same_account`). Off: steps wait.
+# account_fallback: true
 # "Retry on another account": the Claude transcript copy is killed after this
 # many seconds (sessions over 512 MB are refused).
 # session_copy_timeout_seconds: 120

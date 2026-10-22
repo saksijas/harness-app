@@ -29,6 +29,7 @@ def config(tmp_path: Path) -> Config:
             auto_retry_crash=False,
             yolo=False,  # Pair Task 20: these tests pin the asks
             full_access=False,  # fullaccess: these tests pin the floor
+            account_fallback=False,  # fullaccess accounts: the strict waits
         ),
         accounts=[
             AccountConfig(

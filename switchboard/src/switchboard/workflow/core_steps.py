@@ -1048,6 +1048,19 @@ async def accept_verdict(
             status="stale" if stale else "accepted",
             persona_id=wf.personas.get("review"),
         )
+        # fullaccess accounts: a review the fallback ran on a builder account
+        # (a fresh session) says so in its verdict's record
+        if run.account and run.account in engine.builder_accounts(wf.id):
+            core._event(
+                "workflow",
+                wf.id,
+                "review.same_account",
+                verdict_id=vd,
+                step_id=step.id,
+                run_id=run.id,
+                account=run.account,
+            )
+        # end fullaccess accounts
         core._set_run_status_tx(
             run.id, "done", reason="verdict recorded", step_id=step.id
         )

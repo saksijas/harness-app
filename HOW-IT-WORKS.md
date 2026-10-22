@@ -1100,7 +1100,8 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 ## 9. Accounts, personas and runtimes
 
 - **Accounts (M3c):** several Claude and Codex logins, each with a concurrency limit, a health check and cooldowns when it hits a usage limit.
-  - **Capacity** decides which account a run gets. The builder and the reviewer never share one.
+  - **Capacity** decides which account a run gets. The reviewer prefers an account the builder never used.
+  - <!-- fullaccess accounts -->**No step waits while an account is free** (`account_fallback`, default `true`). The persona's runtime is a preference: with none of its accounts ready, a delivery step runs on a ready account of the other runtime, with that runtime's default model and its own tool profile. A review with no independent account ready runs on the builder's account in a fresh session (never resumed), and its verdict records `review.same_account`. A checkout that already ran on one runtime stays on it. Each fallback is a `run.account_fallback` event (what the step wanted, what it got, why). A cooldown or usage reading past its window's reset counts as reset. Off: steps wait, as before.<!-- end fullaccess accounts -->
   - **"Retry on another account"** moves stuck work.
 - **Personas (M3b):** editable worker profiles (Planner, Builder, Reviewer, Stack Reviewer) set the model, the instructions and the role. The **task mode** picks which personas a task uses.
 - **Plan mode: Plan ready and Open docs PR.** A manual task in mode `plan` runs the read-only Planner, which writes its design to `.switchboard/plan.md` in the task's worktree (it is told that a skill's "write the spec to docs and commit" step means that file).

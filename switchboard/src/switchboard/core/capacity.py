@@ -10,7 +10,6 @@ from switchboard.core.account_state import utc_iso
 from switchboard.core.account_status import account_status  # M3c final review
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Task
 from switchboard.core.service import Core
-from switchboard.core.store import iso
 
 _ACTIVE = ",".join(f"'{s}'" for s in ACTIVE_RUN_STATUSES)
 # M3c Task 3: a login the health monitor flagged (the same account under two
@@ -191,9 +190,11 @@ def _off_reason(core: Core, s: st.AccountState) -> str | None:
 
 def _wait_reason(s: st.AccountState, active: int, now: datetime) -> str | None:
     """Why a switched-on account cannot take a run right now, or None."""
-    # Compared as strings, like the M1 query: every stored time is UTC ISO
-    # (account_state.utc_iso), and an unreadable one still refuses.
-    if s.cooldown_until and s.cooldown_until > iso(now):
+    # fullaccess accounts (was a string compare): a cooldown whose end has
+    # passed is over, compared as times; an unreadable one still refuses.
+    end = _parse(s.cooldown_until)
+    if s.cooldown_until and (end is None or end > now):
+        # end fullaccess accounts
         kind = s.cooldown_kind or "rate"
         return f"{kind} cooldown until {_until(s.cooldown_until)}"
     if active >= s.max_runs:
@@ -278,6 +279,71 @@ def select_account(
 
 
 # end M3c Task 5
+
+
+# fullaccess accounts
+@dataclass(frozen=True)
+class Choice:
+    """`choose_account`'s answer: the runtime and its `selection` (alias None:
+    wait; then `selection` is the first tier's, whose refusals say why),
+    `relaxed`: picked with the `avoid`ed accounts allowed back, and `why`:
+    the refusals of the tiers tried before it (why the persona's runtime and
+    an independent account were not taken)."""
+
+    runtime: str
+    selection: Selection
+    relaxed: bool = False
+    why: tuple[Refusal, ...] = ()
+
+
+def choose_account(
+    core: Core,
+    runtimes: Sequence[str],
+    preferred: Sequence[str] = (),
+    *,
+    skip_percent: int = 90,
+    exclude: Collection[str] = (),
+    avoid: Collection[str] = (),
+    lent_runs: Collection[str] = (),
+) -> Choice:
+    """`select_account` over fallback tiers: each of `runtimes` in order
+    (the persona's first) with `avoid` left out (reviewer independence),
+    then each again with `avoid` allowed (the builder's account; the run
+    starts a fresh session there). The first tier with an account under the
+    usage limit wins; when every tier's account is over it, the first tier
+    that had one runs (usage is a preference). One runtime and no `avoid`:
+    exactly `select_account`."""
+    tiers = [(rt, False) for rt in runtimes]
+    if avoid:
+        tiers += [(rt, True) for rt in runtimes]
+    first: Selection | None = None
+    backup: Choice | None = None
+    why: dict[str, Refusal] = {}
+    for rt, relaxed in tiers:
+        sel = select_account(
+            core,
+            rt,
+            preferred,
+            skip_percent=skip_percent,
+            exclude={*exclude} if relaxed else {*exclude, *avoid},
+            lent_runs=lent_runs,
+        )
+        if first is None:
+            first = sel
+        if sel.alias is None:
+            why.update((r.alias, r) for r in sel.refusals if r.alias not in why)
+            continue
+        got = Choice(rt, sel, relaxed, tuple(why.values()))
+        if not sel.over_limit:
+            return got
+        backup = backup or got
+    if backup is not None:
+        return backup
+    assert first is not None, "choose_account needs a runtime"
+    return Choice(runtimes[0], first, False, first.refusals)
+
+
+# end fullaccess accounts
 
 
 def has_usable_account(core: Core, provider: str) -> bool:

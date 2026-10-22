@@ -1277,6 +1277,15 @@ class Settings(BaseModel):
     # is asked at the first crash, as before (spec §6.4 fix 3).
     auto_retry_crash: bool = True
     # end Pair Task 14
+    # fullaccess accounts: no step waits while any account is free. The
+    # persona's runtime is a preference: with none of its accounts ready, the
+    # step runs on a ready account of another runtime (that runtime's default
+    # model); a review prefers an account the build never used, else runs on
+    # the builder's own in a fresh session (core/capacity.choose_account).
+    # Off: the step waits for its persona's runtime and an independent
+    # account, as before.
+    account_fallback: bool = True
+    # end fullaccess accounts
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
     delivery: DeliverySettings = Field(default_factory=DeliverySettings)

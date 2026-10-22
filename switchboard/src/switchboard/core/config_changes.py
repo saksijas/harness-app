@@ -169,6 +169,9 @@ SENSITIVE = (*SENSITIVE, "compose")
 # environment) is a security boundary: flagged, never denied.
 SENSITIVE = (*SENSITIVE, "full_access")
 # end fullaccess
+# fullaccess accounts: the fallback relaxes reviewer independence
+SENSITIVE = (*SENSITIVE, "account_fallback")
+# end fullaccess accounts
 
 
 class ChangeError(ValueError):
