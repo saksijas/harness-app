@@ -1,0 +1,442 @@
+"""The touched tier's selection (`switchboard.devtools.testsel`), end to end.
+
+`test_selection_on_a_frozen_tree` builds a throwaway git tree in `tmp_path` (a
+mini `switchboard/` project: src, tests, two helpers, a web-ui stub), then runs
+`touched --dry-run` in-process for each named change set and writes what it
+printed to tests/e2e/artifacts/touched_select.e2e.json (no times, no tmp
+paths); set SWITCHBOARD_UPDATE_ARTIFACTS=1 to rewrite it after an intended
+change.
+
+The ways the selection can fail, one change set each, and the expected
+selection (every src `.py` change also selects the smoke set, here
+`tests/e2e/test_m4_harness_smoke.py`, reason `smoke`):
+
+1. `changed-test`: a changed test file is missed. `tests/test_clock.py`
+   selects itself (`changed`) and `tests/test_core_pkg.py`, which imports it
+   (`helper:tests/test_clock.py`).
+2. `from-pkg-import-mod`: `from switchboard.core import store` is not seen as
+   importing `switchboard.core.store`. `core/store.py` selects
+   `tests/test_store.py` (`imports:switchboard.core.store`) and smoke.
+3. `package-init`: a changed `__init__.py` selects only `import pkg` users.
+   `core/__init__.py` selects `test_clock`, `test_store` and `test_core_pkg`
+   (`imports:switchboard.core`) and smoke.
+4. `helper-through-helper`: a changed helper misses the tests that import it
+   through another helper. `tests/e2e/a_harness.py` selects
+   `test_m4_harness_smoke.py` (direct) and `test_b_world.py` (through
+   `b_harness`), both `helper:tests/e2e/a_harness.py`, and the Playwright
+   config `playwright.n1.config.ts` (its server imports `b_harness`).
+5. `prompt-md` / `orphan-md`: a changed prompt `.md` selects nothing.
+   `flow/prompts/plan-v1.md` selects `test_prompting.py` (it mentions
+   `plan-v1`) and `test_engine.py` (`flow/engine.py` names `plan-v1`), both
+   `package-data:plan-v1.md`. `flow/prompts/orphan-v1.md`, named nowhere,
+   selects the importers of the containing package `switchboard.flow`:
+   `test_b_world`, `test_engine`, `test_legacy`, `test_old`, `test_steps` and
+   the smoke file (through `a_harness`).
+6. `docs-only` / `docs-unmentioned`: a docs change selects more than its
+   mentions. `README.md` selects only `tests/test_docs.py`
+   (`mentions:README.md`); `docs/notes.md` selects no tests.
+7. `escalation`: an escalation file runs the touched tier anyway. `tests/
+   conftest.py` (with a src change beside it) exits 3, prints `escalated:
+   switchboard/tests/conftest.py: the full suite runs on CI` and selects
+   nothing.
+8. `deleted`: a deleted source file crashes the map, or a deleted test file
+   is selected. On a branch deleting `flow/legacy.py` and
+   `tests/test_gone.py` (real git lookup), `test_legacy.py` is selected
+   (`imports:switchboard.flow.legacy`) with smoke; `test_gone.py` is not.
+9. `untracked`: an untracked new test file is missed. `tests/test_new.py`
+   (never added) selects itself.
+10. `rename`: a rename shows only the new path. Committing
+    `flow/old_name.py` -> `flow/new_name.py` selects `test_old.py`
+    (`imports:switchboard.flow.old_name`) and smoke.
+11. `origin-main-fallback` / `no-base`: a detached HEAD without `main` fails.
+    With only `origin/main` it selects the same as `rename`; with neither it
+    exits 2 with `base not found: main, origin/main`.
+12. `web-component` / `web-spec` / `web-server`: `web-ui/src/X.tsx` gives tsc
+    and vitest and no Playwright; `web-ui/e2e/n1.spec.ts` and
+    `tests/e2e/n1_server.py` give `playwright.n1.config.ts` (after one build)
+    and no tsc/vitest.
+13. `workflow-file`: `.github/workflows/ci.yml` selects `tests/test_ci.py`
+    (`mentions:ci.yml`) and nothing else.
+
+The other tests run on the real checkout: the CI shards cover every
+collectable test file exactly once, real change sets reach the right tests,
+and every dynamic import site in `src/` is named in `DYNAMIC_EDGES`.
+"""
+
+import contextlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+from switchboard.devtools import testsel
+
+PROJECT = Path(__file__).resolve().parents[2]  # switchboard/
+ROOT = PROJECT.parent  # the git root
+ARTIFACT = PROJECT / "tests" / "e2e" / "artifacts" / "touched_select.e2e.json"
+SB = "switchboard"
+
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.invalid",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+TREE: dict[str, str] = {
+    "README.md": "# mini\n",
+    "docs/notes.md": "notes\n",
+    ".github/workflows/ci.yml": "name: ci\n",
+    f"{SB}/pyproject.toml": "[project]\nname = 'mini'\n",
+    f"{SB}/src/switchboard/__init__.py": "",
+    f"{SB}/src/switchboard/core/__init__.py": (
+        "from switchboard.core.clock import now\n\n__all__ = ['now']\n"
+    ),
+    f"{SB}/src/switchboard/core/clock.py": "def now():\n    return 0\n",
+    f"{SB}/src/switchboard/core/store.py": "ROWS = []\n",
+    f"{SB}/src/switchboard/core/beat.py": "def tick():\n    return 1\n",
+    f"{SB}/src/switchboard/flow/__init__.py": "",
+    f"{SB}/src/switchboard/flow/engine.py": 'FIRST_PROMPT = "plan-v1"\n',
+    f"{SB}/src/switchboard/flow/steps.py": "STEPS = ()\n",
+    f"{SB}/src/switchboard/flow/legacy.py": "OLD = 1\n",
+    f"{SB}/src/switchboard/flow/old_name.py": "NAME = 'old'\n",
+    f"{SB}/src/switchboard/flow/prompts/plan-v1.md": "Plan the task.\n",
+    f"{SB}/src/switchboard/flow/prompts/orphan-v1.md": "Nobody names me.\n",
+    f"{SB}/tests/__init__.py": "",
+    f"{SB}/tests/conftest.py": "",
+    f"{SB}/tests/e2e/__init__.py": "",
+    f"{SB}/tests/test_clock.py": (
+        "import switchboard.core.clock\n\nFIXED = 0\n\n\n"
+        "def test_now():\n    assert switchboard.core.clock.now() == FIXED\n"
+    ),
+    f"{SB}/tests/test_store.py": (
+        "from switchboard.core import store\n\n\n"
+        "def test_rows():\n    assert store.ROWS == []\n"
+    ),
+    f"{SB}/tests/test_core_pkg.py": (
+        "from switchboard.core.beat import tick\nfrom tests.test_clock import FIXED\n"
+        "\n\ndef test_tick():\n    assert tick() != FIXED\n"
+    ),
+    f"{SB}/tests/test_engine.py": (
+        "from switchboard.flow.engine import FIRST_PROMPT\n\n\n"
+        "def test_first():\n    assert FIRST_PROMPT\n"
+    ),
+    f"{SB}/tests/test_steps.py": (
+        "from switchboard.flow import steps\n\n\n"
+        "def test_steps():\n    assert steps.STEPS == ()\n"
+    ),
+    f"{SB}/tests/test_prompting.py": (
+        'NAME = "plan-v1"\n\n\ndef test_name():\n    assert NAME\n'
+    ),
+    f"{SB}/tests/test_legacy.py": (
+        "from switchboard.flow.legacy import OLD\n\n\ndef test_old():\n    assert OLD\n"
+    ),
+    f"{SB}/tests/test_gone.py": "def test_gone():\n    pass\n",
+    f"{SB}/tests/test_old.py": (
+        "from switchboard.flow.old_name import NAME\n\n\n"
+        "def test_name():\n    assert NAME\n"
+    ),
+    f"{SB}/tests/test_docs.py": (
+        'DOC = "README.md"\n\n\ndef test_doc():\n    assert DOC\n'
+    ),
+    f"{SB}/tests/test_ci.py": (
+        'WORKFLOW = ".github/workflows/ci.yml"\n\n\n'
+        "def test_ci():\n    assert WORKFLOW\n"
+    ),
+    f"{SB}/tests/e2e/a_harness.py": "from switchboard.flow import steps\n",
+    f"{SB}/tests/e2e/b_harness.py": "from tests.e2e import a_harness\n",
+    f"{SB}/tests/e2e/n1_server.py": "from tests.e2e.b_harness import a_harness\n",
+    f"{SB}/tests/e2e/test_b_world.py": (
+        "from tests.e2e.b_harness import a_harness\n\n\n"
+        "def test_world():\n    assert a_harness\n"
+    ),
+    f"{SB}/tests/e2e/test_m4_harness_smoke.py": (
+        "from tests.e2e import a_harness\n\n\ndef test_smoke():\n    assert a_harness\n"
+    ),
+    f"{SB}/web-ui/src/X.tsx": "export const X = 1;\n",
+    f"{SB}/web-ui/e2e/n1.spec.ts": "// n1\n",
+    f"{SB}/web-ui/playwright.n1.config.ts": (
+        'export default { testDir: "e2e", testMatch: "n1.spec.ts",\n'
+        "  webServer: { command: `uv run python -m tests.e2e.n1_server` } };\n"
+    ),
+}
+
+# The change sets given with `--changed` on a clean `main` checkout.
+CHANGED: dict[str, list[str]] = {
+    "changed-test": [f"{SB}/tests/test_clock.py"],
+    "from-pkg-import-mod": [f"{SB}/src/switchboard/core/store.py"],
+    "package-init": [f"{SB}/src/switchboard/core/__init__.py"],
+    "helper-through-helper": [f"{SB}/tests/e2e/a_harness.py"],
+    "prompt-md": [f"{SB}/src/switchboard/flow/prompts/plan-v1.md"],
+    "orphan-md": [f"{SB}/src/switchboard/flow/prompts/orphan-v1.md"],
+    "docs-only": ["README.md"],
+    "docs-unmentioned": ["docs/notes.md"],
+    "escalation": [
+        f"{SB}/tests/conftest.py",
+        f"{SB}/src/switchboard/core/clock.py",
+    ],
+    "web-component": [f"{SB}/web-ui/src/X.tsx"],
+    "web-spec": [f"{SB}/web-ui/e2e/n1.spec.ts"],
+    "web-server": [f"{SB}/tests/e2e/n1_server.py"],
+    "workflow-file": [".github/workflows/ci.yml"],
+}
+
+
+def git(cwd: Path, *args: str) -> str:
+    out = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        env={**os.environ, **GIT_ENV},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.strip()
+
+
+def build_tree(tree: Path) -> None:
+    for rel, text in TREE.items():
+        path = tree / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(tree, "init", "-q", "-b", "main")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-q", "-m", "main")
+
+
+def dry_run(tree: Path, *args: str) -> dict:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = testsel.main(["touched", "--dry-run", "--root", str(tree), *args])
+    text = out.getvalue()
+    assert str(tree) not in text, text
+    return {"exit": code, "lines": text.splitlines()}
+
+
+def selected(result: dict) -> set[str]:
+    """The test files a dry run listed (`tests/x.py: reason, reason`)."""
+    return {
+        line.split(": ", 1)[0]
+        for line in result["lines"]
+        if line.startswith("tests/") and ": " in line
+    }
+
+
+def module_entry_works(root: Path, *changed: str) -> str:
+    """The `python -m switchboard.devtools.testsel` entry, once, as a process."""
+    out = subprocess.run(
+        [sys.executable, "-m", "switchboard.devtools.testsel", "touched"]
+        + ["--dry-run", "--root", str(root), "--changed", *changed],
+        cwd=PROJECT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    return out.stdout
+
+
+def test_selection_on_a_frozen_tree(tmp_path: Path) -> None:
+    tree = tmp_path / "tree"
+    build_tree(tree)
+    results: dict[str, dict] = {}
+    for name, changed in CHANGED.items():
+        results[name] = dry_run(tree, "--changed", *changed)
+
+    # 8: deletes on a branch, through the real git lookup.
+    git(tree, "checkout", "-q", "-b", "deleted")
+    git(tree, "rm", "-q", f"{SB}/src/switchboard/flow/legacy.py")
+    git(tree, "rm", "-q", f"{SB}/tests/test_gone.py")
+    git(tree, "commit", "-q", "-m", "delete")
+    results["deleted"] = dry_run(tree)
+
+    # 9: an untracked test file, never added.
+    git(tree, "checkout", "-q", "main")
+    git(tree, "checkout", "-q", "-b", "untracked")
+    (tree / SB / "tests" / "test_new.py").write_text("def test_new():\n    pass\n")
+    results["untracked"] = dry_run(tree)
+    (tree / SB / "tests" / "test_new.py").unlink()
+
+    # 10: a committed rename.
+    git(tree, "checkout", "-q", "main")
+    git(tree, "checkout", "-q", "-b", "rename")
+    git(
+        tree,
+        "mv",
+        f"{SB}/src/switchboard/flow/old_name.py",
+        f"{SB}/src/switchboard/flow/new_name.py",
+    )
+    git(tree, "commit", "-q", "-m", "rename")
+    results["rename"] = dry_run(tree)
+
+    # 11: detached, no `main`: origin/main, then nothing.
+    git(tree, "update-ref", "refs/remotes/origin/main", git(tree, "rev-parse", "main"))
+    git(tree, "checkout", "-q", "--detach", "rename")
+    git(tree, "branch", "-q", "-D", "main")
+    results["origin-main-fallback"] = dry_run(tree)
+    git(tree, "update-ref", "-d", "refs/remotes/origin/main")
+    results["no-base"] = dry_run(tree)
+
+    rendered = json.dumps(results, indent=2, sort_keys=True) + "\n"
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1" or not ARTIFACT.exists():
+        ARTIFACT.write_text(rendered)
+
+    # The docstring's expectations, checked directly as well as by the artifact.
+    smoke = "tests/e2e/test_m4_harness_smoke.py"
+    assert selected(results["changed-test"]) == {
+        "tests/test_clock.py",
+        "tests/test_core_pkg.py",
+    }
+    assert selected(results["from-pkg-import-mod"]) == {"tests/test_store.py", smoke}
+    assert selected(results["package-init"]) == {
+        "tests/test_clock.py",
+        "tests/test_store.py",
+        "tests/test_core_pkg.py",
+        smoke,
+    }
+    helper = results["helper-through-helper"]
+    assert selected(helper) == {"tests/e2e/test_b_world.py", smoke}
+    assert any("playwright.n1.config.ts" in line for line in helper["lines"])
+    assert selected(results["prompt-md"]) == {
+        "tests/test_prompting.py",
+        "tests/test_engine.py",
+    }
+    assert selected(results["orphan-md"]) == {
+        "tests/e2e/test_b_world.py",
+        "tests/test_engine.py",
+        "tests/test_legacy.py",
+        "tests/test_old.py",
+        "tests/test_steps.py",
+        smoke,
+    }
+    assert selected(results["docs-only"]) == {"tests/test_docs.py"}
+    assert selected(results["docs-unmentioned"]) == set()
+    esc = results["escalation"]
+    assert esc["exit"] == 3
+    assert selected(esc) == set()
+    assert (
+        "escalated: switchboard/tests/conftest.py: the full suite runs on CI"
+        in esc["lines"]
+    )
+    assert selected(results["deleted"]) == {"tests/test_legacy.py", smoke}
+    assert selected(results["untracked"]) == {"tests/test_new.py"}
+    assert selected(results["rename"]) == {"tests/test_old.py", smoke}
+    assert results["origin-main-fallback"] == results["rename"]
+    assert results["no-base"]["exit"] == 2
+    assert "base not found: main, origin/main" in results["no-base"]["lines"]
+    assert "web: tsc, vitest" in results["web-component"]["lines"]
+    for name in ("web-spec", "web-server"):
+        assert "web: build, playwright.n1.config.ts" in results[name]["lines"], results[
+            name
+        ]
+    assert selected(results["workflow-file"]) == {"tests/test_ci.py"}
+    for name, result in results.items():
+        if name not in ("escalation", "no-base"):
+            assert result["exit"] == 0, (name, result)
+
+    assert json.loads(ARTIFACT.read_text()) == json.loads(rendered), (
+        "artifact differs; rerun with SWITCHBOARD_UPDATE_ARTIFACTS=1"
+    )
+    # Untracked/rename sets used the real git lookup; this one is by process.
+    git(tree, "checkout", "-q", "-b", "main")
+    out = module_entry_works(tree, f"{SB}/tests/test_clock.py")
+    assert "tests/test_clock.py: changed" in out
+
+
+def test_selection_on_the_checkout_is_sane() -> None:
+    def files(*changed: str) -> set[str]:
+        result = dry_run(ROOT, "--changed", *changed)
+        assert result["exit"] == 0, result
+        return selected(result)
+
+    smoke = {
+        f"tests/e2e/test_{name}_harness_smoke.py"
+        for name in ("m4", "m4b", "m4l", "m4r", "m4s", "m5")
+    }
+    beat = files(
+        f"{SB}/src/switchboard/core/heartbeat.py", f"{SB}/tests/test_heartbeat.py"
+    )
+    assert {"tests/test_heartbeat.py", *smoke} <= beat
+
+    world = files(f"{SB}/tests/e2e/m4r_harness.py")
+    assert "tests/e2e/test_m4r_harness_smoke.py" in world
+    m4s = {
+        f"tests/e2e/{p.name}"
+        for p in (PROJECT / "tests" / "e2e").glob("test_m4s_*.py")
+        if "m4s_harness" in p.read_text()
+    }
+    assert m4s and m4s <= world, m4s - world
+
+    docs = files("README.md")
+    assert {"tests/test_docs_m4r.py", "tests/test_docs_m5.py"} <= docs
+
+    prompt = files(f"{SB}/src/switchboard/workflow/prompts/build-v1.md")
+    assert "tests/test_prompting.py" in prompt
+
+    out = module_entry_works(ROOT, f"{SB}/tests/test_heartbeat.py")
+    assert "tests/test_heartbeat.py: changed" in out
+
+
+def test_shards_cover_every_file_once() -> None:
+    def shard(i: int) -> list[str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = testsel.main(
+                ["shard", "--index", str(i), "--total", "8", "--root", str(ROOT)]
+            )
+        assert code == 0
+        return out.getvalue().split()
+
+    shards = [shard(i) for i in range(1, 9)]
+    assert shards == [shard(i) for i in range(1, 9)]  # deterministic
+    every = Counter(f for s in shards for f in s)
+    assert all(n == 1 for n in every.values()), [f for f, n in every.items() if n > 1]
+    on_disk = {
+        p.relative_to(PROJECT).as_posix()
+        for pattern in ("test_*.py", "*_test.py")
+        for p in (PROJECT / "tests").rglob(pattern)
+        if "__pycache__" not in p.parts
+    }
+    assert set(every) == on_disk
+    assert all(shards), "an empty shard"
+
+    bad = io.StringIO()
+    with contextlib.redirect_stdout(bad), contextlib.redirect_stderr(bad):
+        assert testsel.main(["shard", "--index", "9", "--total", "8"]) == 2
+
+    out = subprocess.run(
+        [sys.executable, "-m", "switchboard.devtools.testsel", "shard"]
+        + ["--index", "1", "--total", "8"],
+        cwd=PROJECT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == shards[0]
+
+
+def test_dynamic_import_sites_are_mapped() -> None:
+    src = PROJECT / "src"
+    found: Counter[str] = Counter()
+    for path in sorted(src.rglob("*.py")):
+        text = path.read_text()
+        n = len(re.findall(r"importlib\.import_module\(|\b__import__\(", text))
+        if n:
+            found[path.relative_to(src).as_posix()] += n
+    named = Counter(edge.site for edge in testsel.DYNAMIC_EDGES)
+    assert found == named, "a dynamic import site is missing from DYNAMIC_EDGES"
+
+    # Every `switchboard.x.y:attr` target a site's module names is an edge.
+    for edge in testsel.DYNAMIC_EDGES:
+        text = (src / edge.site).read_text()
+        targets = {
+            m.group(1) for m in re.finditer(r'"(switchboard(?:\.\w+)+):\w+"', text)
+        }
+        assert targets <= set(edge.targets) | {edge.source}, (edge.site, targets)

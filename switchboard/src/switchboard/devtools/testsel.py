@@ -1,0 +1,667 @@
+"""The touched-test tier for development, and the CI shard split.
+
+`python -m switchboard.devtools.testsel touched` picks the tests a branch
+affects, runs them, then ruff, then the web checks the change needs. The full
+suite is CI's job (.github/workflows/ci.yml); this tier never falls back to it.
+
+The changed set is the union of the branch's commits since its merge-base with
+`--base` (default `main`, else `origin/main`; renames give both paths), the
+unstaged and staged changes, and the untracked files. `--changed F...` replaces
+it. Paths are relative to the git root; the Python project is `switchboard/`.
+
+Rules, for a changed path (each selected test carries its reasons):
+
+1. A test file (`tests/**/test_*.py`) selects itself (`changed`) unless it was
+   deleted, and, like any module under `tests/`, the tests importing it.
+2. Any other module under `tests/` (a helper) selects every test that imports
+   it, directly or through other `tests/` modules (`helper:<path>`).
+3. A module under `src/switchboard/` selects the tests that import it (a
+   package `__init__` counts every module under the package), the importers
+   of the modules that load it dynamically (`DYNAMIC_EDGES`), and the world
+   smoke set. A deleted module still selects its importers.
+4. Package data under `src/switchboard/` (prompts, templates, JSON) selects the
+   tests naming its basename or stem, and the importers of the src modules
+   naming them (a one-word stem such as `base` only counts as the basename);
+   when both find nothing, the importers of the containing package.
+5. Any other file (docs, workflows, golden files) selects the tests that name
+   its basename (`mentions:<name>`), and nothing else.
+6. `web-ui/` changes make the web plan: `src/`, `vite.config.ts`,
+   `tsconfig.json` and other app files give tsc and vitest; a spec, its
+   helpers, a Playwright config, or a `tests/` module its server imports give
+   that config's Playwright run after one build. `web-ui/src/` alone never
+   selects Playwright: CI runs it.
+7. `ESCALATE` files run nothing: exit 3, the full suite runs on CI.
+
+Exit codes: 0 passed, the first failing step's code, 2 for a usage or base
+error, 3 when escalated.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import fnmatch
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+SB = "switchboard"  # the Python project, relative to the git root
+SRC = f"{SB}/src/switchboard/"
+TESTS = f"{SB}/tests/"
+WEB = f"{SB}/web-ui/"
+
+ESCALATE = frozenset(
+    {
+        f"{SB}/pyproject.toml",
+        f"{SB}/uv.lock",
+        f"{SB}/tests/conftest.py",
+        f"{SB}/tests/e2e/conftest.py",
+        f"{SB}/tests/__init__.py",
+        f"{SB}/tests/e2e/__init__.py",
+        f"{SB}/tests/e2e/m4_harness.py",
+        f"{WEB}package.json",
+        f"{WEB}pnpm-lock.yaml",
+    }
+)
+
+SMOKE = tuple(
+    f"tests/e2e/test_{name}_harness_smoke.py"
+    for name in ("m4", "m4b", "m4l", "m4r", "m4s", "m5")
+)
+
+# `from tests.e2e import x`-style names in strings (`python -m tests.e2e.x`,
+# `monkeypatch.setattr("switchboard.a.b.attr", ...)`) count as imports.
+_MODULE_STRING = re.compile(r"(?:switchboard|tests)(?:\.\w+)+(?::\w+)?")
+
+
+@dataclass(frozen=True)
+class DynamicEdge:
+    site: str  # the file under src/ holding the import_module call
+    source: str  # its module
+    targets: tuple[str, ...]  # the modules it loads
+
+
+DYNAMIC_EDGES = (
+    # workflow/engine.py `_resolve` (importlib.import_module): STEP_RUNNERS,
+    # AGENT_STEPS, VERDICT_ACCEPTOR, RETURN_TO_BUILDER, the recover hooks and
+    # INTAKE_SOURCES.
+    DynamicEdge(
+        "switchboard/workflow/engine.py",
+        "switchboard.workflow.engine",
+        (
+            "switchboard.workflow.agent_steps",
+            "switchboard.workflow.core_steps",
+            "switchboard.workflow.intake",
+            "switchboard.workflow.publication",
+        ),
+    ),
+    # workflow/executors.py `load` (importlib.import_module): EXECUTORS.
+    DynamicEdge(
+        "switchboard/workflow/executors.py",
+        "switchboard.workflow.executors",
+        ("switchboard.workflow.graph.executor",),
+    ),
+    # workflow/graph/deps.py `require_langgraph` (importlib.import_module):
+    # MODULES, all third-party langgraph modules.
+    DynamicEdge(
+        "switchboard/workflow/graph/deps.py", "switchboard.workflow.graph.deps", ()
+    ),
+)
+
+
+class UsageError(Exception):
+    """A bad argument or a missing base: exit 2."""
+
+
+# --- the changed set ---------------------------------------------------------
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+    )
+
+
+def _nul_split(text: str) -> list[str]:
+    return [part for part in text.split("\0") if part]
+
+
+def resolve_base(root: Path, base: str) -> str:
+    candidates = [base] if base.startswith("origin/") else [base, f"origin/{base}"]
+    for ref in candidates:
+        if (
+            _git(
+                root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
+            ).returncode
+            == 0
+        ):
+            return ref
+    raise UsageError(f"base not found: {', '.join(candidates)}")
+
+
+def changed_files(root: Path, base: str = "main") -> set[str]:
+    ref = resolve_base(root, base)
+    merge_base = _git(root, "merge-base", "HEAD", ref)
+    if merge_base.returncode != 0:
+        raise UsageError(f"no merge-base between HEAD and {ref}")
+    out = _git(
+        root, "diff", "--name-status", "-z", "-M", merge_base.stdout.strip(), "HEAD"
+    )
+    parts = _nul_split(out.stdout)
+    changed: set[str] = set()
+    i = 0
+    while i < len(parts):
+        status = parts[i]
+        n = 2 if status[:1] in ("R", "C") else 1  # a rename gives both paths
+        changed.update(parts[i + 1 : i + 1 + n])
+        i += 1 + n
+    for args in (
+        ("diff", "--name-only", "-z"),
+        ("diff", "--name-only", "-z", "--cached"),
+        ("ls-files", "--others", "--exclude-standard", "-z"),
+    ):
+        changed.update(_nul_split(_git(root, *args).stdout))
+    return changed
+
+
+# --- the import map ----------------------------------------------------------
+
+
+def is_test_file(rel: str) -> bool:
+    name = PurePosixPath(rel).name
+    return name.endswith(".py") and (
+        name.startswith("test_") or name.endswith("_test.py")
+    )
+
+
+def module_name(rel: str) -> str:
+    """`tests/e2e/x.py` -> `tests.e2e.x`; an `__init__.py` names its package."""
+    parts = list(PurePosixPath(rel).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def _prefixes(name: str) -> set[str]:
+    parts = name.split(".")
+    return {".".join(parts[: i + 1]) for i in range(len(parts))}
+
+
+def _imports(tree: ast.AST, module: str, is_package: bool) -> set[str]:
+    names: set[str] = set()
+    package = module if is_package else module.rpartition(".")[0]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names |= _prefixes(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                anchor = package.split(".")
+                anchor = anchor[: len(anchor) - (node.level - 1)]
+                base = ".".join([*anchor, *([node.module] if node.module else [])])
+            else:
+                base = node.module or ""
+            if not base:
+                continue
+            names |= _prefixes(base)
+            names |= {f"{base}.{a.name}" for a in node.names if a.name != "*"}
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and _MODULE_STRING.fullmatch(node.value)
+        ):
+            names |= _prefixes(node.value.partition(":")[0])
+    return names
+
+
+@dataclass
+class ImportMap:
+    """What every module under `switchboard/tests/` imports, transitively
+    through the other `tests/` modules. Paths are relative to `switchboard/`."""
+
+    modules: dict[str, str] = field(default_factory=dict)  # name -> file
+    own: dict[str, set[str]] = field(default_factory=dict)  # file -> names
+    closure: dict[str, set[str]] = field(default_factory=dict)
+    text: dict[str, str] = field(default_factory=dict)  # test file -> source
+    unparsable: list[str] = field(default_factory=list)
+
+    @classmethod
+    def build(cls, project: Path) -> ImportMap:
+        imap = cls()
+        for path in sorted((project / "tests").rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(project).as_posix()
+            module = module_name(rel)
+            imap.modules[module] = rel
+            source = path.read_text(errors="replace")
+            if is_test_file(rel):
+                imap.text[rel] = source
+            try:
+                tree = ast.parse(source, filename=rel)
+            except SyntaxError as exc:
+                imap.unparsable.append(f"{rel} ({exc.msg}, line {exc.lineno})")
+                imap.own[rel] = set()
+                continue
+            imap.own[rel] = _imports(tree, module, path.name == "__init__.py")
+        for rel in imap.own:
+            imap.closure[rel] = imap._walk(rel)
+        return imap
+
+    def _walk(self, rel: str) -> set[str]:
+        names = set(self.own[rel])
+        seen = {rel}
+        todo = [rel]
+        while todo:
+            for name in list(self.own[todo.pop()]):
+                dep = self.modules.get(name)
+                if dep is not None and dep not in seen:
+                    seen.add(dep)
+                    names |= self.own[dep]
+                    todo.append(dep)
+        return names
+
+    @property
+    def tests(self) -> list[str]:
+        return sorted(self.text)
+
+    def users(
+        self, module: str, package: bool, among: list[str] | None = None
+    ) -> set[str]:
+        """The files (tests by default) whose transitive imports reach
+        `module`, or anything under it when it is a package."""
+        under = module + "."
+        return {
+            rel
+            for rel in (self.tests if among is None else among)
+            if module in self.closure[rel]
+            or (package and any(n.startswith(under) for n in self.closure[rel]))
+        }
+
+    def mentioning(self, *terms: str) -> set[str]:
+        pattern = _mention_pattern(terms)
+        return {rel for rel, text in self.text.items() if pattern.search(text)}
+
+
+def _mention_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
+    alternatives = "|".join(re.escape(t) for t in terms)
+    return re.compile(rf"(?<![\w-])(?:{alternatives})(?![\w-])")
+
+
+# --- the web plan ------------------------------------------------------------
+
+
+@dataclass
+class WebPlan:
+    checks: bool = False  # tsc and vitest
+    configs: set[str] = field(default_factory=set)  # Playwright, after a build
+
+    def describe(self) -> str:
+        parts = ["tsc", "vitest"] if self.checks else []
+        if self.configs:
+            parts += ["build", *sorted(self.configs)]
+        return ", ".join(parts) or "none"
+
+    def __bool__(self) -> bool:
+        return self.checks or bool(self.configs)
+
+
+@dataclass(frozen=True)
+class PlaywrightConfig:
+    name: str  # `playwright.n1.config.ts`
+    test_match: tuple[str, ...]
+    server: str | None  # `tests.e2e.n1_server`
+
+
+def playwright_configs(web: Path) -> list[PlaywrightConfig]:
+    configs = []
+    for path in sorted(web.glob("playwright*.config.ts")):
+        text = path.read_text(errors="replace")
+        match = re.search(r"testMatch:\s*(\[[^\]]*\]|\"[^\"]*\"|'[^']*')", text)
+        globs = (
+            tuple(re.findall(r"[\"']([^\"']+)[\"']", match.group(1))) if match else ()
+        )
+        server = re.search(r"python -m (tests(?:\.\w+)+)", text)
+        configs.append(
+            PlaywrightConfig(path.name, globs, server.group(1) if server else None)
+        )
+    return configs
+
+
+def _web_rule(rel: str, root: Path, imap: ImportMap, plan: WebPlan) -> None:
+    web = root / WEB
+    configs = playwright_configs(web)
+    if rel.startswith(
+        ("node_modules/", "dist/", "test-results/", "playwright-report/")
+    ):
+        return
+    if re.fullmatch(r"playwright(\.\w+)?\.config\.ts", rel):
+        plan.configs.add(rel)
+    elif rel.startswith("e2e/"):
+        name = PurePosixPath(rel).name
+        if name.endswith(".spec.ts"):
+            plan.configs |= {
+                c.name
+                for c in configs
+                if any(fnmatch.fnmatch(name, g) for g in c.test_match)
+            }
+        elif name.endswith(".ts"):  # a spec helper: the configs whose specs import it
+            stem = PurePosixPath(name).stem
+            imports = re.compile(rf"from\s+[\"']\./{re.escape(stem)}(\.ts)?[\"']")
+            for c in configs:
+                specs = [
+                    s
+                    for s in (web / "e2e").glob("*.spec.ts")
+                    if any(fnmatch.fnmatch(s.name, g) for g in c.test_match)
+                ]
+                if any(imports.search(s.read_text(errors="replace")) for s in specs):
+                    plan.configs.add(c.name)
+    else:  # src/, vite.config.ts, tsconfig.json, index.html, public/, scripts/
+        plan.checks = True
+
+
+def _server_rule(
+    module: str, package: bool, root: Path, imap: ImportMap, plan: WebPlan
+) -> None:
+    """A `tests/` module a Playwright server imports (or the server itself)."""
+    for c in playwright_configs(root / WEB):
+        server = imap.modules.get(c.server or "")
+        if server is None:
+            continue
+        if c.server == module or server in imap.users(module, package, among=[server]):
+            plan.configs.add(c.name)
+
+
+# --- selection ---------------------------------------------------------------
+
+
+@dataclass
+class Selection:
+    files: dict[str, set[str]] = field(default_factory=dict)  # test -> reasons
+    web: WebPlan = field(default_factory=WebPlan)
+    escalated: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def add(self, files: set[str] | list[str], reason: str) -> None:
+        for rel in files:
+            self.files.setdefault(rel, set()).add(reason)
+
+
+def _src_texts(root: Path) -> dict[str, str]:
+    src = root / SB / "src"
+    return {
+        module_name(p.relative_to(src).as_posix()): p.read_text(errors="replace")
+        for p in sorted((src / "switchboard").rglob("*.py"))
+        if "__pycache__" not in p.parts
+    }
+
+
+def _containing_package(root: Path, rel: str) -> str:
+    """The nearest package directory above a src data file, as a module."""
+    src = root / SB / "src"
+    directory = PurePosixPath(rel[len(f"{SB}/src/") :]).parent
+    while len(directory.parts) > 1 and not (src / directory / "__init__.py").exists():
+        directory = directory.parent
+    return ".".join(directory.parts)
+
+
+def select(changed: set[str], root: Path) -> Selection:
+    sel = Selection()
+    sel.escalated = sorted(p for p in changed if p in ESCALATE)
+    if sel.escalated:
+        return sel
+    project = root / SB
+    imap = ImportMap.build(project)
+    for bad in imap.unparsable:
+        sel.notes.append(f"unparsable: {bad}")
+        rel = bad.split(" ", 1)[0]
+        if is_test_file(rel):
+            sel.add([rel], "changed")
+    smoke = [s for s in SMOKE if (project / s).exists()]
+    src_texts: dict[str, str] | None = None
+
+    for path in sorted(changed):
+        exists = (root / path).exists()
+        name = PurePosixPath(path).name
+        if path.startswith(TESTS) and path.endswith(".py"):
+            rel = path[len(SB) + 1 :]
+            if is_test_file(rel) and exists:
+                sel.add([rel], "changed")
+            module = module_name(rel)
+            package = name == "__init__.py"
+            sel.add(imap.users(module, package) - {rel}, f"helper:{rel}")
+            _server_rule(module, package, root, imap, sel.web)
+        elif path.startswith(SRC) and path.endswith(".py"):
+            module = module_name(path[len(f"{SB}/src/") :])
+            package = name == "__init__.py"
+            sel.add(imap.users(module, package), f"imports:{module}")
+            for edge in DYNAMIC_EDGES:
+                if any(
+                    t == module or (package and t.startswith(module + "."))
+                    for t in edge.targets
+                ):
+                    sel.add(imap.users(edge.source, False), f"dynamic:{edge.source}")
+            sel.add(smoke, "smoke")
+        elif path.startswith(SRC):
+            if src_texts is None:
+                src_texts = _src_texts(root)
+            stem = name.split(".", 1)[0]
+            terms = (name, stem) if re.search(r"[-_]", stem) else (name,)
+            reason = f"package-data:{name}"
+            found = set(imap.mentioning(*terms))
+            pattern = _mention_pattern(terms)
+            for module, text in src_texts.items():
+                if pattern.search(text):
+                    found |= imap.users(module, False)
+            if not found:
+                found = imap.users(_containing_package(root, path), True)
+            sel.add(found, reason)
+        else:
+            if path.startswith(WEB):
+                _web_rule(path[len(WEB) :], root, imap, sel.web)
+            terms = (name,)
+            if name.endswith(".e2e.json"):  # an artifact, written by its name
+                terms = (name, name.removesuffix(".e2e.json"))
+            sel.add(imap.mentioning(*terms), f"mentions:{name}")
+    return sel
+
+
+# --- running -----------------------------------------------------------------
+
+
+def _say(text: str) -> None:
+    print(text, flush=True)
+
+
+def _escalation_line(sel: Selection) -> str:
+    return f"escalated: {', '.join(sel.escalated)}: the full suite runs on CI"
+
+
+def print_selection(sel: Selection) -> None:
+    for note in sel.notes:
+        print(note, file=sys.stderr)
+    for rel in sorted(sel.files):
+        _say(f"{rel}: {', '.join(sorted(sel.files[rel]))}")
+    _say(f"selected: {len(sel.files)} test files")
+    _say(f"web: {sel.web.describe()}")
+    _say("escalated: no")
+
+
+def _run(argv: list[str], cwd: Path) -> int:
+    _say(f"$ {' '.join(argv)}")
+    try:
+        return subprocess.run(argv, cwd=cwd, check=False).returncode
+    except FileNotFoundError as exc:
+        _say(f"cannot run {argv[0]}: {exc}")
+        return 127
+
+
+def run_web(plan: WebPlan, web: Path) -> int:
+    rc = 0
+    if plan.checks:
+        rc = _run(["pnpm", "exec", "tsc", "--noEmit"], web) or rc
+        rc = _run(["pnpm", "exec", "vitest", "run"], web) or rc
+    if plan.configs:
+        built = _run(["pnpm", "run", "build"], web)
+        if built:
+            return rc or built
+        for config in sorted(plan.configs):
+            rc = _run(["pnpm", "exec", "playwright", "test", "-c", config], web) or rc
+    return rc
+
+
+def touched(sel: Selection, root: Path, no_web: bool) -> int:
+    started = time.monotonic()
+    project = root / SB
+    web = root / WEB
+    if sel.web and not no_web and not (web / "node_modules").is_dir():
+        _say(
+            "web-ui changed but node_modules is missing: run pnpm install or pass --no-web"
+        )
+        return 2
+    for note in sel.notes:
+        print(note, file=sys.stderr)
+    files = sorted(sel.files)
+    if files:
+        _say(f"touched: {len(files)} test files")
+        pytest_rc = _run([sys.executable, "-m", "pytest", "-q", *files], project)
+        if pytest_rc == 5:  # every selected test deselected (e.g. `live` only)
+            _say("pytest collected no tests (exit 5): counted as passed")
+            pytest_rc = 0
+        pytest_text = str(pytest_rc)
+    else:
+        _say("no tests selected: pytest skipped")
+        pytest_rc, pytest_text = 0, "skipped"
+    ruff_rc = _run([sys.executable, "-m", "ruff", "check", "."], project)
+    if no_web or not sel.web:
+        web_rc, web_text = 0, "skipped"
+    else:
+        web_rc = run_web(sel.web, web)
+        web_text = str(web_rc)
+    secs = time.monotonic() - started
+    _say(
+        f"touched: {len(files)} files, pytest {pytest_text}, ruff {ruff_rc}, "
+        f"web {web_text}, {secs:.0f}s"
+    )
+    return next((rc for rc in (pytest_rc, ruff_rc, web_rc) if rc), 0)
+
+
+# --- CI shards ---------------------------------------------------------------
+
+
+def collectable(project: Path) -> list[str]:
+    return sorted(
+        {
+            p.relative_to(project).as_posix()
+            for pattern in ("test_*.py", "*_test.py")
+            for p in (project / "tests").rglob(pattern)
+            if "__pycache__" not in p.parts
+        }
+    )
+
+
+def shards(project: Path, total: int) -> list[list[str]]:
+    """Every collectable test file in exactly one of `total` shards: greedy,
+    heaviest first, by size in bytes (times 3 under `tests/e2e/`)."""
+    files = collectable(project)
+    weight = {
+        f: (project / f).stat().st_size * (3 if f.startswith("tests/e2e/") else 1)
+        for f in files
+    }
+    bins: list[list[str]] = [[] for _ in range(total)]
+    loads = [0] * total
+    for f in sorted(files, key=lambda f: (-weight[f], f)):
+        i = min(range(total), key=lambda i: (loads[i], i))
+        bins[i].append(f)
+        loads[i] += weight[f]
+    return [sorted(b) for b in bins]
+
+
+# --- the command line --------------------------------------------------------
+
+
+def _default_root() -> Path:
+    out = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if out.returncode == 0:
+        return Path(out.stdout.strip())
+    for directory in [Path.cwd(), *Path.cwd().parents]:
+        if (directory / SB / "pyproject.toml").exists():
+            return directory
+    raise UsageError("no git checkout here: pass --root")
+
+
+def _relative(path: str, root: Path) -> str:
+    p = Path(path)
+    if p.is_absolute():
+        try:
+            return p.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError as exc:
+            raise UsageError(f"{path} is outside {root}") from exc
+    return PurePosixPath(path.removeprefix("./")).as_posix()
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m switchboard.devtools.testsel",
+        description="The touched-test tier (development) and the CI shard split.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    t = sub.add_parser(
+        "touched", help="run the tests a change affects, ruff and web checks"
+    )
+    t.add_argument("--root", type=Path, help="the git root (default: this checkout's)")
+    t.add_argument(
+        "--base", default="main", help="compare with this ref (default: main)"
+    )
+    t.add_argument("--changed", nargs="+", metavar="F", help="use these paths, not git")
+    t.add_argument("--dry-run", action="store_true", help="print the selection only")
+    t.add_argument("--no-web", action="store_true", help="skip the web plan")
+    s = sub.add_parser("shard", help="print one CI shard's test files")
+    s.add_argument("--root", type=Path, help="the git root (default: this checkout's)")
+    s.add_argument("--index", type=int, required=True, help="1-based shard index")
+    s.add_argument("--total", type=int, required=True, help="number of shards")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        args = _parser().parse_args(argv)
+    except SystemExit as exc:  # argparse's own usage errors are exit 2
+        return int(exc.code or 0)
+    try:
+        root = args.root or _default_root()
+        if not (root / SB).is_dir():
+            raise UsageError(f"no {SB}/ project under {root}")
+        if args.command == "shard":
+            if not 1 <= args.index <= args.total:
+                raise UsageError(f"--index must be 1..{args.total}")
+            for f in shards(root / SB, args.total)[args.index - 1]:
+                _say(f)
+            return 0
+        if args.changed:
+            changed = {_relative(p, root) for p in args.changed}
+        else:
+            changed = changed_files(root, args.base)
+        sel = select(changed, root)
+    except UsageError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if sel.escalated:
+        _say(_escalation_line(sel))
+        return 3
+    if args.dry_run:
+        print_selection(sel)
+        return 0
+    return touched(sel, root, args.no_web)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
