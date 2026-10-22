@@ -517,11 +517,23 @@ def print_selection(sel: Selection) -> None:
     _say("escalated: no")
 
 
+def _step_env() -> dict[str, str]:
+    """The tests build their own repositories, as on CI: an inherited GIT_DIR
+    (a worktree runner's) would point their git calls at this checkout, and a
+    runner's injected config (GIT_CONFIG_COUNT/KEY_n/VALUE_n, e.g.
+    core.fsmonitor=false) defeats the tests that plant one on purpose."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k not in _REPO_VARS
+        and k not in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+        and not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
+
+
 def _run(argv: list[str], cwd: Path) -> int:
-    """One step. The tests build their own repositories: an inherited GIT_DIR
-    (a worktree runner's) would point their git calls at this checkout."""
     _say(f"$ {' '.join(argv)}")
-    env = {k: v for k, v in os.environ.items() if k not in _REPO_VARS}
+    env = _step_env()
     try:
         return subprocess.run(argv, cwd=cwd, check=False, env=env).returncode
     except FileNotFoundError as exc:

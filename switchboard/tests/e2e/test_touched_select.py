@@ -60,7 +60,8 @@ selection (every src `.py` change also selects the smoke set, here
 
 `test_a_real_run_on_the_frozen_tree` runs the tier for real on the same tree:
 pytest gets only the selected files (and an environment without an inherited
-GIT_DIR, which would point the tests' own git calls at another repository),
+GIT_DIR, which would point the tests' own git calls at another repository, or
+a runner's injected GIT_CONFIG_* settings),
 then ruff, then one summary line; a failing test gives pytest's exit code; a
 web-ui change without node_modules exits 2 before anything runs; an
 escalation exits 3 and runs nothing.
@@ -376,10 +377,17 @@ def test_a_real_run_on_the_frozen_tree(tmp_path: Path, capfd, monkeypatch) -> No
     (tests / "test_env.py").write_text(
         "import os\n\n\ndef test_no_inherited_repo():\n"
         '    assert "GIT_DIR" not in os.environ\n'
+        '    assert "GIT_CONFIG_COUNT" not in os.environ\n'
+        '    assert "GIT_CONFIG_KEY_0" not in os.environ\n'
     )
     (tests / "test_red.py").write_text("def test_red():\n    assert False\n")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere" / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "elsewhere"))
+    # A runner's injected config (core.fsmonitor=false) defeats the tests that
+    # plant a repository config on purpose.
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.fsmonitor")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
 
     def run(*args: str) -> tuple[int, str]:
         code = testsel.main(["touched", "--root", str(tree), *args])
