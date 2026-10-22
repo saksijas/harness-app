@@ -3038,8 +3038,9 @@ def _rule_of_two(
             f"{v.role}/{v.runtime}"
             for v in report.verdicts
             if not v.dormant  # Pair Task 15: named in their own part
+            and not getattr(v, "unconfined", False)  # fullaccess: own part
         )
-    )
+    ) or "none"  # fullaccess: every role may be a full-access one
     # M4S final fix A (product review): on a laptop the network limits the
     # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
     # domains only; the CLIs, Codex and approved escapes are not confined.
@@ -3058,6 +3059,15 @@ def _rule_of_two(
         # end local binding
     # end M4S final fix A
     laptop += yolo_note  # yolo mode
+    # fullaccess: named, never a FAIL (the per-repo WARN names the risk)
+    unconfined = [
+        f"{v.role}/{v.runtime} on {v.repo}"
+        for v in report.verdicts
+        if getattr(v, "unconfined", False)
+    ]
+    if unconfined:
+        laptop += f"; not confined (full access): {', '.join(unconfined)}"
+    # end fullaccess
     laptop += dormant  # Pair Task 15
     return Check(
         name, True,
