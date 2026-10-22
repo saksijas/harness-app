@@ -13,7 +13,9 @@ A packet marked carried was not resolved in the previous review.
 
 What to do:
 - Fix every packet. Add or change the tests each packet requires; never lower an existing
-  end-to-end pass count.
+  end-to-end pass count. Use the checks the repository's instructions name for development
+  (for example a touched-tests command and the linter). When those instructions leave the
+  full suite to CI, do not run the full suite yourself.
 - If you are sure a packet is wrong, do not change the code for it: mark it `disputed` with
   a note that gives your evidence. The reviewer decides.
 - Change nothing beyond what the packets need; a re-review checks only these packets and

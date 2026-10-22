@@ -58,6 +58,13 @@ selection (every src `.py` change also selects the smoke set, here
 13. `workflow-file`: `.github/workflows/ci.yml` selects `tests/test_ci.py`
     (`mentions:ci.yml`) and nothing else.
 
+`test_a_real_run_on_the_frozen_tree` runs the tier for real on the same tree:
+pytest gets only the selected files (and an environment without an inherited
+GIT_DIR, which would point the tests' own git calls at another repository),
+then ruff, then one summary line; a failing test gives pytest's exit code; a
+web-ui change without node_modules exits 2 before anything runs; an
+escalation exits 3 and runs nothing.
+
 The other tests run on the real checkout: the CI shards cover every
 collectable test file exactly once, real change sets reach the right tests,
 and every dynamic import site in `src/` is named in `DYNAMIC_EDGES`.
@@ -149,9 +156,15 @@ TREE: dict[str, str] = {
         'WORKFLOW = ".github/workflows/ci.yml"\n\n\n'
         "def test_ci():\n    assert WORKFLOW\n"
     ),
-    f"{SB}/tests/e2e/a_harness.py": "from switchboard.flow import steps\n",
-    f"{SB}/tests/e2e/b_harness.py": "from tests.e2e import a_harness\n",
-    f"{SB}/tests/e2e/n1_server.py": "from tests.e2e.b_harness import a_harness\n",
+    f"{SB}/tests/e2e/a_harness.py": (
+        "from switchboard.flow import steps\n\nSTEPS = steps.STEPS\n"
+    ),
+    f"{SB}/tests/e2e/b_harness.py": (
+        "from tests.e2e import a_harness\n\nA = a_harness\n"
+    ),
+    f"{SB}/tests/e2e/n1_server.py": (
+        "from tests.e2e.b_harness import a_harness\n\nA = a_harness\n"
+    ),
     f"{SB}/tests/e2e/test_b_world.py": (
         "from tests.e2e.b_harness import a_harness\n\n\n"
         "def test_world():\n    assert a_harness\n"
@@ -354,6 +367,47 @@ def test_selection_on_a_frozen_tree(tmp_path: Path) -> None:
     git(tree, "checkout", "-q", "-b", "main")
     out = module_entry_works(tree, f"{SB}/tests/test_clock.py")
     assert "tests/test_clock.py: changed" in out
+
+
+def test_a_real_run_on_the_frozen_tree(tmp_path: Path, capfd, monkeypatch) -> None:
+    tree = tmp_path / "tree"
+    build_tree(tree)
+    tests = tree / SB / "tests"
+    (tests / "test_env.py").write_text(
+        "import os\n\n\ndef test_no_inherited_repo():\n"
+        '    assert "GIT_DIR" not in os.environ\n'
+    )
+    (tests / "test_red.py").write_text("def test_red():\n    assert False\n")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere" / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "elsewhere"))
+
+    def run(*args: str) -> tuple[int, str]:
+        code = testsel.main(["touched", "--root", str(tree), *args])
+        out = capfd.readouterr()
+        return code, out.out + out.err
+
+    code, out = run("--changed", f"{SB}/tests/test_env.py", "--no-web")
+    assert code == 0, out
+    assert "1 passed" in out  # only the selected file ran
+    assert "-m ruff check ." in out
+    assert re.search(
+        r"^touched: 1 files, pytest 0, ruff 0, web skipped, \d+s$", out, re.M
+    ), out
+
+    code, out = run("--changed", f"{SB}/tests/test_red.py", "--no-web")
+    assert code == 1, out
+    assert re.search(r"^touched: 1 files, pytest 1, ruff 0, web skipped, ", out, re.M)
+
+    code, out = run("--changed", f"{SB}/web-ui/src/X.tsx")
+    assert code == 2, out
+    assert (
+        "web-ui changed but node_modules is missing: run pnpm install or pass --no-web"
+    ) in out
+    assert "$ " not in out  # nothing ran
+
+    code, out = run("--changed", f"{SB}/uv.lock", f"{SB}/tests/test_env.py")
+    assert code == 3, out
+    assert out.strip() == f"escalated: {SB}/uv.lock: the full suite runs on CI"
 
 
 def test_selection_on_the_checkout_is_sane() -> None:

@@ -518,9 +518,12 @@ def print_selection(sel: Selection) -> None:
 
 
 def _run(argv: list[str], cwd: Path) -> int:
+    """One step. The tests build their own repositories: an inherited GIT_DIR
+    (a worktree runner's) would point their git calls at this checkout."""
     _say(f"$ {' '.join(argv)}")
+    env = {k: v for k, v in os.environ.items() if k not in _REPO_VARS}
     try:
-        return subprocess.run(argv, cwd=cwd, check=False).returncode
+        return subprocess.run(argv, cwd=cwd, check=False, env=env).returncode
     except FileNotFoundError as exc:
         _say(f"cannot run {argv[0]}: {exc}")
         return 127

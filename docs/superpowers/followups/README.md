@@ -501,6 +501,8 @@ Brainstorm after Pair lands.
 - tiers: about 5 min for the touched-area tier, with the full run only at final gates;
 - fix the known flakes (`test_m4r_long_command`, the `test_account_health` timeouts, the `test_stack_kind` crash-in-findings, the `test_heartbeat` planted repo, the time-of-day ChatUi tests, `test_routine[on]`, `test_m4l_auth_key`).
 
+**Note (2026-10-23, CI on GitHub Actions).** The touched tier of the plan's Task 9 shipped as `switchboard.devtools.testsel` (`uv run python -m switchboard.devtools.testsel touched`), not as `sb-test --tier touched`. CI now exists (`.github/workflows/ci.yml`: the full suite in 8 serial shards, ruff, the web checks and every Playwright config), so the plan's "local only, no CI" constraint is superseded. The rest of 035 (the isolation guard, `sb-test`, xdist, durations, the flake fixes, quarantine) is still open.
+
 ---
 
 ### 036 — Pay down the laptop accepted risks: a per-task scoped GitHub token, Pair on servers

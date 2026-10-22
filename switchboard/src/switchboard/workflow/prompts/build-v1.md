@@ -11,6 +11,9 @@ How your work is taken:
   work back to you instead of on to validation.
 - Switchboard runs the repository's required commands on your commit in a sandbox; their
   results, not your report, decide validation. Run the relevant tests yourself first.
+  Use the checks the repository's instructions name for development (for example a
+  touched-tests command and the linter). When those instructions leave the full suite to
+  CI, do not run the full suite yourself.
 - $qa
 
 Implement the plan in the `plan` data section. Its acceptance criteria (the `criteria` data
