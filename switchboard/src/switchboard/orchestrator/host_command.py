@@ -36,7 +36,11 @@ from switchboard.workflow.prompting import fence
 
 MAX_COMMAND = 4000
 DEFAULT_TIMEOUT = 300
-MAX_TIMEOUT = 1800
+# fullaccess fixes: the command runs inside the orchestrator's turn
+# (agent.WAKE_TIMEOUT_SECONDS, 600): at most 540 s leaves the turn room to
+# read the result and reply before it times out.
+MAX_TIMEOUT = 540
+# end fullaccess fixes
 TAIL_BYTES = 16 * 1024
 LABEL = "host_command_output"
 SHELL = "/bin/zsh"

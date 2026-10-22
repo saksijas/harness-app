@@ -36,6 +36,7 @@
       },
       {
         "child_gone": true,
+        "over_540": "refused",
         "step": "5 a timeout kills the group",
         "timed_out": true
       },

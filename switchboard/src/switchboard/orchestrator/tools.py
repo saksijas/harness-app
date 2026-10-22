@@ -1039,7 +1039,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "user, when the operator asks for a chore (pnpm fetch, a git config "
         "review, an install, a config file edit). command runs with /bin/zsh "
         "-lc in cwd (absolute; default the home dir), killed after "
-        "timeout_seconds (1-1800, default 300). reason: one line. Returns "
+        "timeout_seconds (1-540, default 300: it ends inside your turn). "
+        "reason: one line. Returns "
         "id, exit_code, duration_s, timed_out and the output's last 16 KB, "
         "fenced as data (the full log stays with Core). One at a time. Never "
         "git push or gh pr create/ready/merge: push_branch and open_pr do "
@@ -1048,7 +1049,10 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
             {
                 "command": {"type": "string", "maxLength": 4000},
                 "cwd": {"type": "string", "maxLength": 1000},
-                "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1800},
+                "timeout_seconds": {
+                    "type": "integer", "minimum": 1,
+                    "maximum": 540,  # fullaccess fixes: host_command.MAX_TIMEOUT
+                },
                 "reason": {"type": "string", "maxLength": 500},
             },
             ["command"],

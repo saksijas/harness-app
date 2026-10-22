@@ -203,8 +203,12 @@ def test_host_command(tmp_path, monkeypatch) -> None:
         assert got_t["timed_out"] is True
         pid = int(pidfile.read_text().strip())
         w.wait(lambda: gone(pid), "the timed-out sleep child gone")
+        # fullaccess fixes: never longer than the turn it runs in
+        too_long = err(user_tool(w, "run it for 20 minutes", "host_command", {
+            "command": "true", "cwd": str(work), "timeout_seconds": 1200}))  # fmt: skip
+        assert "1 to 540" in too_long, too_long
         w.record("5 a timeout kills the group", timed_out=got_t["timed_out"],
-                 child_gone=True)  # fmt: skip
+                 child_gone=True, over_540="refused")  # fmt: skip
 
         # 6. one at a time
         msg = w.call(w.core.record_message, "user_to_orch", "api", "two at once")
