@@ -10,7 +10,10 @@ Failure modes, written down before the code:
 6. the orchestrator respawning agents;
 7. a vanished run's agent left `running` forever;
 8. a paused task's agents resumed;
-9. a met or expired wait never fired.
+9. a met or expired wait never fired;
+10. an agent whose turn ended just before the daemon stopped (its run idle,
+    its row still running) left busy forever, or set idle while its task is
+    paused (correction vd_de9f6dc6fbac/p1).
 
 `test_restart_keeps_waits_and_resumes_once` writes
 `compose_restart.e2e.json`.
@@ -291,6 +294,68 @@ def test_met_and_expired_waits_fire_once_at_boot(w, a):
                      expired_t: [{"fired_why": "timeout"}]}  # fmt: skip
     assert recovered(w)[met_t]["action"] == "wait_met"
     assert recovered(w)[expired_t]["action"] == "wait_timeout"
+
+
+# correction vd_de9f6dc6fbac/p1: a turn that ended just before the daemon
+# stopped (RunManager wrote the run idle; on_idle never ran)
+def turn_ended_while_down(w: ComposeWorld, agent: str) -> None:
+    write(w, "UPDATE runs SET status = 'idle' WHERE id = ?", w.agent(agent).run_id)
+    assert w.agent(agent).state == "running"
+
+
+def test_an_agent_whose_run_went_idle_while_down_is_idle(w, a):
+    by_agent, (a1,) = task_with_n_agents(w, 1)
+    got = arm(w, by_agent, f"agent:{a1}")
+    assert not got["is_error"], got
+    by_all, (a2,) = task_with_n_agents(w, 1)
+    got = arm(w, by_all, "all_idle")
+    assert not got["is_error"], got
+    unarmed, (a3,) = task_with_n_agents(w, 1)
+    for agent in (a1, a2, a3):
+        turn_ended_while_down(w, agent)
+    since = restart(w)
+    assert {x: w.agent(x).state for x in (a1, a2, a3)} == dict.fromkeys(
+        (a1, a2, a3), "idle"
+    )
+    assert runs_resumed(w, since) == []  # an idle run starts no turn
+    assert wakes_since(w, since, by_agent) == ["compose.wait_met"]
+    assert wakes_since(w, since, by_all) == ["compose.wait_met"]
+    assert wakes_since(w, since, unarmed) == ["compose.resume"]
+    assert resume_wakes(w, since) == [unarmed]
+    assert recovered(w)[by_agent]["action"] == "wait_met"
+    assert recovered(w)[by_all]["action"] == "wait_met"
+    assert recovered(w)[unarmed] == {"action": "resume", "stopped_agents": []}
+
+
+def test_a_paused_agent_whose_run_went_idle_while_down_stays_running(w, a):
+    t, (agent,) = task_with_n_agents(w, 1)
+    run_id = w.agent(agent).run_id
+    got = arm(w, t, f"agent:{agent}")
+    assert not got["is_error"], got
+    w.chat(f"pause {t}", brain_calls=[("pause_delivery", {"task_id": t})])
+    settle_orchestrator(w)
+    turn_ended_while_down(w, agent)
+    since = restart(w)
+    # the pause holds it: left running, its wait not met, nothing woken
+    assert w.agent(agent).state == "running"
+    assert w.call(records.armed_wait, w.core, t) is not None
+    assert runs_resumed(w, since) == [] and wakes_since(w, since, t) == []
+    assert recovered(w)[t]["action"] == "paused"
+    wf_id = str(w.call(records.get, w.core, t).workflow_id)
+    assert w.call(control.paused, w.core, wf_id)["interrupted_agents"] == [run_id]
+    w.chat(f"resume {t}", brain_calls=[("resume_delivery", {"task_id": t})])
+    settle_orchestrator(w)
+    told = [
+        p["run_id"]
+        for p in w.prompt_log[since.prompts :]
+        if control.RESUME_TEXT in p["prompt"]
+    ]
+    assert told == [run_id]  # resume_delivery reaches it
+    assert w.agent(agent).state == "running"
+    assert w.call(w.core.get_run, run_id).status == "running"
+
+
+# end correction vd_de9f6dc6fbac/p1
 
 
 def test_a_wake_cut_by_the_restart_resumes_once(w, a):
