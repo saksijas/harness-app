@@ -132,6 +132,7 @@ class HookLifecycle:
                 self.core,
                 self.config,
                 runner_for=self._sandbox,
+                full_access_runner=self._full_access_sandbox,  # fullaccess
                 log_dir=self.e.state_dir / "hooks",
                 monotonic=self.e.monotonic,
             )
@@ -149,6 +150,18 @@ class HookLifecycle:
         from switchboard.workflow import validation
 
         return validation.runner_for(config)
+
+    # fullaccess
+    def _full_access_sandbox(self, config: Config) -> CheckRunner:
+        """A full-access repo's hooks: the engine's runner (tests), else
+        validation's unsandboxed full-access runner."""
+        if self.e.check_runner is not None:
+            return self.e.check_runner
+        from switchboard.workflow import validation
+
+        return validation.FullAccessCheckRunner(config)
+
+    # end fullaccess
 
     def has_hooks(self, alias: str, phase: str) -> bool:
         try:

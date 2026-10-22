@@ -29,11 +29,13 @@ TAIL_LINES = 40
 NO_CHECKS = "this repository has no checks configured"
 
 
-def _runner(engine: Any, manager: Any) -> validation.CheckRunner:
+def _runner(
+    engine: Any, manager: Any, repo: str | None = None  # fullaccess: per repo
+) -> validation.CheckRunner:
     injected = getattr(engine, "check_runner", None)
     if injected is not None:
         return injected
-    return validation.runner_for(manager.config)
+    return validation.runner_for(manager.config, repo=repo)
 
 
 def _line(name: str, ran: validation.Ran, timeout: int) -> str:
@@ -74,7 +76,7 @@ async def _run(
 ) -> str:
     from switchboard.core.workspace_env import identity_for
 
-    runner = _runner(engine, manager)
+    runner = _runner(engine, manager, repo.alias)  # fullaccess
     log_dir = log_dir_of(manager, row.id)
     identity = identity_for(
         core, row.parent_task_id, repo_root=repo.path, worktree=checkout

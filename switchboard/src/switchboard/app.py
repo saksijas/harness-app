@@ -297,16 +297,18 @@ def build(
     # M4 Task 11b: the delivery engine drives deliver tasks (RunManager's
     # workflow guard). Validation never runs unsandboxed: runner_for gives a
     # sandbox or a runner that refuses with the reason.
+    # fullaccess: but per repo: with no runner injected the validate step,
+    # hooks and test helpers pick `runner_for(config, repo=...)` each time (a
+    # full-access repo's runs unsandboxed); None here is that.
     from switchboard.core.github import run_cmd
     from switchboard.workflow.engine import DeliveryEngine
-    from switchboard.workflow.validation import runner_for
 
     engine = DeliveryEngine(
         core,
         manager,
         config,
         github=github_auth(config),
-        check_runner=check_runner if check_runner is not None else runner_for(config),
+        check_runner=check_runner,  # fullaccess (was: or runner_for(config))
         gh_runner=gh_runner or run_cmd,
         monotonic=monotonic or time.monotonic,
         notify_operator=telegram.post_recorded if telegram is not None else None,

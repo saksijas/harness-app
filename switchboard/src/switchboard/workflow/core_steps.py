@@ -604,12 +604,15 @@ class ValidateStep:
     def __init__(self, engine: DeliveryEngine) -> None:
         self.e = engine
 
-    def runner(self) -> validation.CheckRunner:
-        """The injected runner (tests, app.build), else the daemon's: a
-        sandbox, or one that refuses with the reason (never unsandboxed)."""
+    def runner(self, repo: str | None = None) -> validation.CheckRunner:
+        """The injected runner (tests), else the daemon's: a sandbox, or one
+        that refuses with the reason. fullaccess: a full-access `repo`'s
+        runs unsandboxed (validation.FullAccessCheckRunner)."""
         if self.e.check_runner is not None:
             return self.e.check_runner
-        return validation.runner_for(self.e.config, platform=self.platform)
+        return validation.runner_for(
+            self.e.config, repo=repo, platform=self.platform  # fullaccess
+        )
 
     async def run(self, view: WorkflowView, step: Step) -> None:
         e, core = self.e, self.e.core
@@ -680,7 +683,7 @@ class ValidateStep:
                 checkout=path,
                 workspace_id=ws,
                 validation=repo.validation,
-                runner=self.runner(),
+                runner=self.runner(repo.alias),  # fullaccess: per repo
                 attempt=attempt,
                 log_dir=e.validation_log_dir,
                 monotonic=e.monotonic,

@@ -191,12 +191,21 @@ def eval_config(
         # deterministic (the measured worker works alone).
         helpers={**data["helpers"], "enabled": False},
         # end P2c x P3
+        # fullaccess: an eval instance never runs in full-access mode (its
+        # agents and its validation keep the sandbox), so scores stay
+        # comparable across hosts and over time
+        full_access=False,
+        # end fullaccess
     )
     if budget is not None:
         data["budget"] = budget.model_dump()
     settings = Settings.model_validate(data)
     # P2b x P3
-    repos = [r.model_copy(update={"github_issues": False}) for r in repos]
+    # fullaccess: full_access too (a repo's own `true` would beat the global)
+    repos = [
+        r.model_copy(update={"github_issues": False, "full_access": False})
+        for r in repos
+    ]
     # end P2b x P3
     return Config(settings=settings, accounts=list(live.accounts), repos=list(repos))
 

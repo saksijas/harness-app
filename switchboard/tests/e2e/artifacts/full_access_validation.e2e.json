@@ -1,0 +1,39 @@
+[
+  {
+    "child_alive": false,
+    "home_is_real": true,
+    "receipts": [
+      [
+        "home",
+        true,
+        false,
+        "passed",
+        false
+      ],
+      [
+        "net",
+        true,
+        true,
+        "passed",
+        false
+      ],
+      [
+        "slow",
+        false,
+        false,
+        "failed",
+        true
+      ]
+    ],
+    "sandbox": [
+      "none (full access)"
+    ],
+    "step": "1 app (full access): network admitted, no sandbox, the real HOME, no daemon secret, the timeout's group killed",
+    "validation": "passed"
+  },
+  {
+    "lib_sandboxed": true,
+    "refused": "repo lib: validation commands net ask for the network",
+    "step": "2 lib (full_access: false): sandboxed, network: true refused"
+  }
+]

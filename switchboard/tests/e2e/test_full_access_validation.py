@@ -26,7 +26,6 @@ import http.server
 import os
 import sys
 import threading
-from pathlib import Path
 
 import yaml
 
@@ -189,7 +188,7 @@ def test_full_access_validation(tmp_path, monkeypatch) -> None:
         intake._check_validation(w.engine, w.config.repo("app"))  # admitted
         w.record(
             "2 lib (full_access: false): sandboxed, network: true refused",
-            lib_argv0=Path(argv0).name,
+            lib_sandboxed=argv0 in (validation.SANDBOX_EXEC, "bwrap"),
             refused=refused,
         )
     finally:

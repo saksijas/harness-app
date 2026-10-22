@@ -944,6 +944,7 @@ class EvalRun:
         else:
             from switchboard.workflow import validation
 
+            # fullaccess: no repo on purpose: scores keep the sandbox
             sandbox = validation.runner_for(inst.config)
         return asyncio.run(
             score.score(
