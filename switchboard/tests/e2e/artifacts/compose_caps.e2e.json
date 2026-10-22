@@ -45,10 +45,14 @@
     "turns": 1
   },
   {
-    "armed_wait": "core",
+    "armed_wait": null,
     "finished": false,
-    "interrupts": [],
-    "open_interrupts": [],
+    "interrupts": [
+      "compose.idle"
+    ],
+    "open_interrupts": [
+      "compose.idle"
+    ],
     "step": "spawn_then_forget: the task's end state",
     "task": "t4",
     "turn_cap": 40,
@@ -57,11 +61,6 @@
       {
         "armed_by": "core",
         "fired_why": "met",
-        "until": "all_idle"
-      },
-      {
-        "armed_by": "core",
-        "fired_why": null,
         "until": "all_idle"
       }
     ],

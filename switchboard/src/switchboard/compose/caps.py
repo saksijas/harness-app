@@ -16,9 +16,10 @@ F13c, Review Focus 5): turns, the end-of-turn rule and budgets.
   at its cap, and an `ask_operator` answered at the cap each renew it by
   TURN_RENEW (`renew_tx`).
 - The end of a turn (B-R15, `end_of_turn`), for each task it was about or
-  touched: the cap above; then, with live agents and nothing armed, Core
-  arms `wait_for(all_idle, WAIT_DEFAULT_SECONDS)` with a notebook line;
-  with no live agent, no wait, no question, no pause and no finish, one
+  touched: the cap above; then, with busy (queued, running or waiting)
+  agents and nothing armed, Core arms `wait_for(all_idle,
+  WAIT_DEFAULT_SECONDS)` with a notebook line; with no busy agent (none,
+  or all idle), no wait, no question, no pause and no finish, one
   `compose.idle` question (Resume / Stop). No cap or idle question is
   raised while any question of the task is open (F13c): that one is
   already its interrupt.
@@ -52,6 +53,10 @@ TURN_EVENT = "compose.turn"  # on the task: wake_id, turn
 RENEW_EVENT = "compose.cap_renewed"  # on the task: turn_cap, why
 USER_WAKE = "user_message"  # orchestrator.agent.USER_WAKE
 IMPLICIT_UNTIL = "all_idle"
+# 031 Task 8 fix: the agents still at work; idle ones send no further event,
+# so a wait for all_idle over them alone would already hold and never fire
+BUSY_STATES = ("queued", "running", "waiting")
+# end 031 Task 8 fix
 WAIT_LINE = (
     "The turn ended with {n} live agent(s) and nothing armed: Core armed a"
     " wait for all_idle ({s} s)."
@@ -249,12 +254,15 @@ def _end_tx(
         return c.workflow_id
     live = records.agents(core, task_id, live_only=True)
     armed = records.armed_wait(core, task_id)
-    if live:
+    # 031 Task 8 fix: only busy agents keep the task moving
+    busy = [a for a in live if a.state in BUSY_STATES]
+    if busy:
         if armed is None:
             waker.arm_tx(task_id, IMPLICIT_UNTIL, WAIT_DEFAULT_SECONDS, by="core")
-            line = WAIT_LINE.format(n=len(live), s=WAIT_DEFAULT_SECONDS)
+            line = WAIT_LINE.format(n=len(busy), s=WAIT_DEFAULT_SECONDS)
             notebook.core_line_tx(core, task_id, line)
         return None
+    # end 031 Task 8 fix
     if armed is not None or asked:
         return None
     if control.is_paused(core, str(c.workflow_id)):

@@ -497,8 +497,9 @@ turns", with **Extend** (40 more turns, and the task is woken) and **Stop** (the
 is cancelled and its agents stopped). A message of yours that names a task at its cap
 renews it by 40 too, and so does your answer to its question while it is at the cap;
 your own message is never refused. At the **end of every turn**, for each task the turn
-was about or acted on: with agents live and nothing armed, Core arms a wait for
-`all_idle` (30 min) itself and says so in the notebook; with no agent live, nothing
+was about or acted on: <!-- 031 Task 8 fix -->with an agent queued, running or waiting
+and nothing armed, Core arms a wait for `all_idle` (30 min) itself and says so in the
+notebook; with no agent at work (none, or all idle), nothing<!-- end 031 Task 8 fix -->
 armed, no question open, not paused and not finished, Core raises one interrupt,
 "Nothing running: <title>", with **Resume** (the orchestrator is woken on it) and
 **Stop**. Neither question is raised while another question of the task is open: that
@@ -510,6 +511,21 @@ only notifies: the agents keep running and nothing is refused until you answer. 
 another question of the task is open, it is raised on the first check after that one
 closes.
 <!-- end 031 Task 8 -->
+
+<!-- 031 Task 9 -->
+**A restart.** When the daemon starts again, Core re-attaches the agents' runs itself
+(the orchestrator never respawns or re-briefs them), then looks at each open composed
+task once (`compose/recover.py`). An agent whose run ended while the daemon was down
+is stopped, with a Core line in the notebook. A paused task stays paused: its running
+agents are held, not resumed, and the pause names them, so `resume_delivery` tells
+each to carry on. A wait still armed keeps its row and deadline and wakes nothing; one
+whose deadline passed, or whose condition now holds, fires once. A task with an open
+question, or one already woken (an agent that failed for good at the restart), gets
+nothing more. Every other open composed task gets exactly **one** wake, "Daemon
+restarted. Resume task <id> from its notebook.", in a fresh session. A wake the old
+daemon had not run yet is not replayed: that one resume wake takes its place. A
+restart never messages you about composed tasks.
+<!-- end 031 Task 9 -->
 
 ---
 

@@ -23,7 +23,9 @@ Failure modes, written down before the code:
     chose notify only);
 14. Stop leaving agents live;
 15. the P2c helper roll-up changed (its artifacts stay byte-identical);
-16. an agent count refused (B-R24: there is none).
+16. an agent count refused (B-R24: there is none);
+17. a turn that leaves only idle agents arms a wait that is already met and
+    never fires (031 Task 8 fix).
 
 `test_every_task_ends_moving_or_as_one_interrupt` writes
 `compose_caps.e2e.json`: each Review Focus 5 script's end state.
@@ -204,7 +206,9 @@ def test_every_task_ends_moving_or_as_one_interrupt(w, a):
     assert ends["turn_with_nothing_armed"]["open_interrupts"] == ["compose.idle"]
     assert ends["agents_live_no_wait"]["armed_wait"] == "core"
     assert ends["agents_live_no_wait"]["open_interrupts"] == []
-    assert ends["spawn_then_forget"]["armed_wait"] == "core"
+    # 031 Task 8 fix, a deliberate change: its agent is idle, so the end of
+    # the met wait's turn raises the one idle interrupt (no dead Core wait)
+    assert ends["spawn_then_forget"]["open_interrupts"] == ["compose.idle"]
     assert ends["cap_extend_then_runaway_again"]["open_interrupts"] == ["compose.cap"]
     assert ends["cap_extend_then_runaway_again"]["interrupts"] == [
         "compose.cap",
@@ -423,6 +427,37 @@ def test_a_turn_leaving_live_agents_arms_cores_wait(w):
     # the next turn finds it armed: nothing more
     task_wake(w, t, [("note", {"task": t, "text": "still watching"})])
     assert len(armed_rows(w, t)) == 1
+
+
+# 031 Task 8 fix
+def test_a_turn_leaving_only_idle_agents_raises_one_idle_interrupt(w, a):
+    t, (agent,) = fresh_task(w, 1)
+    a.idle(agent, "done")
+    task_wake(w, t, [("note", {"task": t, "text": "the agent is done"})])
+    s = state(w, t)
+    assert s.open_kinds == ["compose.idle"] and s.armed_wait is None
+    assert [r for r in armed_rows(w, t) if r["armed_by"] == "core"] == []
+    assert core_lines(w, t)[-1] == compose_caps.IDLE_LINE
+    task_wake(w, t, [("note", {"task": t, "text": "still done"})])
+    assert [i["event_kind"] for i in w.interrupts(t)] == ["compose.idle"]
+    assert [r for r in armed_rows(w, t) if r["armed_by"] == "core"] == []
+
+
+def test_a_turn_with_one_busy_and_one_idle_agent_arms_cores_wait(w, a):
+    t, (busy, done) = fresh_task(w, 2)
+    a.idle(done, "done")
+    task_wake(w, t, [("note", {"task": t, "text": "one is still at work"})])
+    wait = w.call(records.armed_wait, w.core, t)
+    assert wait is not None and wait.until == "all_idle" and wait.armed_by == "core"
+    assert core_lines(w, t)[-1] == compose_caps.WAIT_LINE.format(n=1, s=1800)
+    assert "1 live agent(s)" in core_lines(w, t)[-1]
+    assert state(w, t).open_interrupts == 0
+    a.idle(busy, "done too")
+    settle_orchestrator(w)
+    assert kinds(w, t)[-1] == "compose.wait_met"
+
+
+# end 031 Task 8 fix
 
 
 def test_no_cap_or_idle_interrupt_while_a_question_is_open(w):

@@ -310,8 +310,6 @@ class ComposeWaker:
     async def tick(self) -> None:
         """Each armed wait past its deadline fires as `timeout` and wakes
         its task once (B-R16); a finished task's is cancelled, no wake."""
-        from switchboard.compose import publish
-
         now = self.clock()
         rows = self.core.conn.execute(
             "SELECT * FROM compose_waits WHERE fired_at IS NULL ORDER BY deadline, id"
@@ -321,18 +319,37 @@ class ComposeWaker:
             try:
                 if datetime.fromisoformat(wait.deadline) > now:
                     continue
-                c = records.get(self.core, wait.task_id)
-                closed = self.core.get_task(wait.task_id).status in publish.CLOSED
-                if closed or c.finished_outcome:
-                    self._fire(wait, "cancelled")
-                    continue
-                if self._fire(wait, "timeout"):
-                    self.wake(
-                        (wait.task_id,), "compose.wait_timeout",
-                        f"task {wait.task_id}: the wait for {wait.until} timed out",
-                    )  # fmt: skip
+                self._timeout(wait)  # 031 Task 9
             except Exception:
                 log.exception("the wait %s did not time out", wait.id)
+
+    # 031 Task 9: the deadline's firing (tick, and compose/recover at boot),
+    # and whether a task's wake is already on its way
+    def _timeout(self, wait: Wait) -> bool:
+        """The wait's deadline passed: it fires as `timeout` and wakes its
+        task (`compose.wait_timeout`); a finished or closed task's wait is
+        cancelled, no wake. True when it woke the task."""
+        from switchboard.compose import publish
+
+        c = records.get(self.core, wait.task_id)
+        closed = self.core.get_task(wait.task_id).status in publish.CLOSED
+        if closed or c.finished_outcome:
+            self._fire(wait, "cancelled")
+            return False
+        if not self._fire(wait, "timeout"):
+            return False
+        self.wake(
+            (wait.task_id,), "compose.wait_timeout",
+            f"task {wait.task_id}: the wait for {wait.until} timed out",
+        )  # fmt: skip
+        return True
+
+    def pending(self, task_id: str) -> bool:
+        """A wake of the task, of any kind, was submitted and its turn has
+        not started yet (or it was kept for recovery)."""
+        return any(t == task_id for t, _ in self._in_flight)
+
+    # end 031 Task 9
 
     # --- answers and invariant events ----------------------------------------------
 
