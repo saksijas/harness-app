@@ -19,20 +19,33 @@ Failure modes, written down before the code:
 11. an agent that raises a permission question (Claude's ask, Codex's
     approval);
 12. a message lost while its agent is queued;
-13. a summary that is not fenced, or that wakes the orchestrator.
+13. a summary that is not fenced, or that wakes the orchestrator;
+14. a turn that ends with no summary re-posting an earlier turn's;
+15. a message to an agent whose session is opening refused or lost (or
+    delivered twice);
+16. a start that fails leaving a live agent, an open child, a workspace or
+    a run behind;
+17. git run on the daemon's event loop by a spawn, or at all by a spec of
+    an agent whose start commit is stored.
 
 `test_compose_agents` runs every scenario in one world and writes
 `compose_agents.e2e.json`; the other tests run one scenario each (the
 capacity one in its own world), so a failure names its scenario.
 """
 
+import asyncio
+import contextlib
 import json
+import threading
+import traceback
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
 from switchboard.compose import agents as compose_agents
 from switchboard.compose import records
+from switchboard.core import worktrees
 from switchboard.egress import render
 from switchboard.runtimes import policy, worker_tools
 from switchboard.runtimes.codex import APPROVAL_YOLO, approval_for
@@ -168,8 +181,41 @@ CEILING = [
 ]
 
 
+@contextlib.contextmanager
+def git_calls(w: ComposeWorld, *, only_ceiling: bool = True) -> Iterator[list[bool]]:
+    """Every git read (worktrees._quiet, worktrees.branch_head) made while
+    active, from compose/ceiling.py (`only_ceiling`) or from anywhere: True
+    when it ran on the daemon's event-loop thread."""
+    loop_thread = w.call(threading.get_ident)
+    seen: list[bool] = []
+
+    def wrap(real: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            stack = traceback.extract_stack()
+            if not only_ceiling or any(
+                f.filename.endswith("compose/ceiling.py") for f in stack
+            ):
+                seen.append(threading.get_ident() == loop_thread)
+            return real(*args, **kwargs)
+
+        return call
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(worktrees, "_quiet", wrap(worktrees._quiet))
+        m.setattr(worktrees, "branch_head", wrap(worktrees.branch_head))
+        yield seen
+
+
 def ceiling_facts(w: ComposeWorld, t: str, cap: str, rt: str) -> dict[str, Any]:
-    a = w.spawn(t, cap, rt)
+    with git_calls(w) as spawn_git:
+        a = w.spawn(t, cap, rt)
+    # failure mode 17: the spawn's git ran off the loop; the spec runs none
+    assert not any(spawn_git), spawn_git
+    assert bool(spawn_git) == (cap != "research")
+    run = w.call(w.core.get_run, w.agent(a).run_id)
+    with git_calls(w, only_ceiling=False) as spec_git:
+        w.call(w.manager._spec, run)
+    assert spec_git == [], spec_git
     s = captured_spec(w, a)
     check = dict((c, f) for c, r, f in CEILING if r == rt)[cap]
     assert check(w, s, t, a), {k: getattr(s, k) for k in (
@@ -529,6 +575,134 @@ def test_send_to_peer_lands_fenced_in_the_notebook_and_wakes_nothing(w):
     report_facts(w, t)
 
 
+# --- 9. a turn's own summary only (an interrupted turn writes none) ----------------
+
+
+def idle_facts(w: ComposeWorld, t: str) -> dict:
+    a = w.spawn(t, "read", "claude")
+    run_id = w.agent(a).run_id
+    wakes = len(w.brain_wakes())
+    w.call(w.manager.turn_finished, run_id, "A")
+    assert w.agents.report(a, "B") == "reported to the orchestrator"
+    again = w.tool_call(
+        "message_agent", {"agent_id": a, "text": "carry on", "mode": "interrupt"}
+    )
+    assert not again["is_error"], again
+    w.call(w.manager.turn_finished, run_id, "")  # the interrupted turn
+    w.settle()
+    summaries = [
+        e["text"]
+        for e in entries(w, t)
+        if e["kind"] == "summary" and e["agent_id"] == a
+    ]
+    assert summaries == ["A", "B"], summaries
+    assert w.agent_state(a) == "idle"
+    assert len(w.brain_wakes()) == wakes
+    w.tool_call("stop_agent", {"agent_id": a})
+    return {"summaries": summaries, "state": "idle", "wakes": 0}
+
+
+def test_an_empty_turn_writes_no_earlier_summary(w):
+    t = w.open_composed("Add login", "g")
+    idle_facts(w, t)
+
+
+# --- 10. a message while the agent's session opens is held, not refused ------------
+
+
+def opening_message_facts(w: ComposeWorld, t: str) -> dict:
+    fake = w.fake("claude")
+    tools = w.brain.tools
+    real = fake.start
+    note = "Read docs/auth.md first"
+    args = {"task": t, "brief": "read the login", "runtime": "claude",
+            "capability": "read"}  # fmt: skip
+
+    async def go() -> tuple[str, bool, dict, dict]:
+        gate, reached = asyncio.Event(), asyncio.Event()
+
+        async def blocked(spec: Any, prompt: str) -> None:
+            reached.set()
+            await gate.wait()
+            await real(spec, prompt)
+
+        fake.start = blocked  # the session is opening until the gate opens
+        try:
+            with tools.in_wake("user_message"):
+                spawning = asyncio.create_task(tools.spawn_agent(args))
+                await asyncio.wait_for(reached.wait(), 10)
+                row = w.core.conn.execute(
+                    "SELECT agent_id, run_id FROM compose_agents WHERE task_id = ?"
+                    " ORDER BY ordinal DESC LIMIT 1",
+                    (t,),
+                ).fetchone()
+                opening = w.manager.agent_run_opening(row["run_id"])
+                sent = await tools.message_agent({"agent_id": row["agent_id"],
+                                                  "text": note})  # fmt: skip
+                gate.set()
+                spawned = await spawning
+        finally:
+            fake.start = real
+        return row["agent_id"], opening, sent, spawned
+
+    a, opening, sent, spawned = w.call(go)
+    w.settle()
+    assert opening, "the run was not opening when the message came"
+    assert not sent.get("is_error"), sent
+    assert not spawned.get("is_error"), spawned
+    run_id = w.agent(a).run_id
+    prompt = next(p for s, p in fake.started if s.run_id == run_id)
+    messages = [x for x in fake.sent if x[0] == run_id]
+    copies = prompt.count(note) + sum(x[1].count(note) for x in messages)
+    assert copies == 1, (prompt, messages)
+    assert note not in prompt  # it came after the prompt went out
+    [(_, text, mode)] = messages
+    assert text.startswith("<<<DATA orchestrator_note") and mode == "queue"
+    sources = [e["source"] for e in w.run_events(run_id, "run.turn_source")]
+    assert sources == ["orchestrator"], sources
+    w.tool_call("stop_agent", {"agent_id": a})
+    result = json.loads(sent["content"][0]["text"])
+    return {"held": True, "copies": copies, "fenced": "orchestrator_note",
+            "source": sources[-1], "result": result}  # fmt: skip
+
+
+def test_a_message_while_the_session_opens_is_held(w):
+    t = w.open_composed("Add login", "g")
+    opening_message_facts(w, t)
+
+
+# --- 11. a start that fails ends the agent cleanly -----------------------------------
+
+
+def start_failure_facts(w: ComposeWorld, t: str) -> dict:
+    before = w.rows("SELECT id FROM runs")
+    with pytest.MonkeyPatch.context() as m:
+        m.delitem(w.manager.runtimes, "codex")  # the runtime is not available
+        got = w.spawn_raw(t, "read", "codex")
+    assert got["is_error"], got
+    a = w.rows(
+        "SELECT agent_id FROM compose_agents WHERE task_id = ? ORDER BY ordinal DESC"
+        " LIMIT 1",
+        t,
+    )[0]["agent_id"]
+    assert got["result"].startswith(f"agent {a} could not start"), got
+    assert w.agent_state(a) == "stopped"
+    child = w.task(a)
+    assert child["status"] == "cancelled" and child["worktree"] is None
+    assert w.rows("SELECT id FROM runs") == before  # no run was made
+    root = w.config.settings.worktree_root
+    assert not (root / "app" / a).exists()
+    line = f"Agent {a} could not start"
+    assert line in [e["text"] for e in entries(w, t)]
+    return {"refused": got["result"].split(":")[0], "state": "stopped",
+            "child": child["status"], "runs_made": 0, "core_line": line}  # fmt: skip
+
+
+def test_a_failed_start_stops_the_agent(w):
+    t = w.open_composed("Add login", "g")
+    start_failure_facts(w, t)
+
+
 # --- every scenario, one world, the artifact ----------------------------------------
 
 
@@ -570,4 +744,10 @@ def test_compose_agents(w):
             e["text"] for e in entries(w, t) if e["text"].startswith("Stopped")
         ][:1],
     )
+    t9 = w.open_composed("Idles", "Idles, tested")
+    w.record("9 a turn's own summary only", **idle_facts(w, t9))
+    t10 = w.open_composed("Opening", "Opening, tested")
+    w.record("10 a message while the session opens", **opening_message_facts(w, t10))
+    t11 = w.open_composed("Fails", "Fails, tested")
+    w.record("11 a failed start ends the agent", **start_failure_facts(w, t11))
     w.write_artifact("compose_agents")

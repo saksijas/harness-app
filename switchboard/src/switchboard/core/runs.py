@@ -488,6 +488,9 @@ class RunManager:
         # 031 Task 6: composed agents' handler (compose/agents.py), built on
         # first use while compose is on (the `compose` property).
         self._compose: PairHandler | None = None
+        # Notes to a composed agent whose run is opening its session (run id
+        # -> texts): folded into its first prompt, or sent once it opened.
+        self._agent_notes: dict[str, list[str]] = {}
         # end 031 Task 6
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
@@ -782,6 +785,42 @@ class RunManager:
                 )  # fmt: skip
         self.core.set_task_worktree(task.id, str(path), branch)
         return path, branch
+
+    def agent_run_opening(self, run_id: str) -> bool:
+        """The composed agent's run `run_id` is between its row and its open
+        session (`_start` holds what is sent to it meanwhile)."""
+        run = self.core.get_run(run_id)
+        return (
+            run.status in ("starting", "running")
+            and run.session_id is None
+            and not self.runtimes[run.runtime].has_session(run_id)
+        )
+
+    def hold_agent_note(self, run_id: str, text: str) -> None:
+        """A note for an opening run (see agent_run_opening): delivered
+        exactly once, in its first prompt or right after its session opens."""
+        self._agent_notes.setdefault(run_id, []).append(text)
+
+    async def _release_agent_notes(self, run_id: str) -> None:
+        """After the start: each note held meanwhile goes to the open
+        session (source "orchestrator"); a run that did not open keeps it as
+        a note of the agent's next prompt. Never raises."""
+        from switchboard.compose.agents import NOTE_EVENT, NOTE_LABEL
+        from switchboard.workflow.prompting import fence
+
+        for note in self._agent_notes.pop(run_id, []):
+            try:
+                run = self.core.get_run(run_id)
+                if run.status in ("running", "idle") and self.runtimes[
+                    run.runtime
+                ].has_session(run_id):
+                    await self.send(
+                        run_id, fence(NOTE_LABEL, note), "queue", source="orchestrator"
+                    )
+                else:
+                    self.core.record_task_event(run.task_id, NOTE_EVENT, text=note)
+            except Exception:
+                log.exception("a held note for run %s was not delivered", run_id)
 
     def _compose_ask_refused(self, run_id: str, agent: Any) -> dict[str, Any]:
         """F11: a composed agent's question is never raised. A Core line on
@@ -1669,9 +1708,11 @@ class RunManager:
                 await self.failed(
                     run.id, "crash", f"the worktree hook guard failed: {exc}"
                 )
+                await self._release_agent_notes(run.id)  # 031 Task 6
                 return self.core.get_run(run.id)
             if refusal is not None:
                 await self._refuse_reopen(run, refusal, opened="started")
+                await self._release_agent_notes(run.id)  # 031 Task 6
                 return self.core.get_run(run.id)
         # end M4R final fix S-B
         self.core.set_run_status(run.id, "running")
@@ -1710,6 +1751,15 @@ class RunManager:
             if section:
                 text = f"{text}\n\n{section}"
         # end M4S Task 19
+        # 031 Task 6: notes held while the run was opening, at the last moment
+        # before its session opens (later ones follow it, _release_agent_notes)
+        if agent is not None:
+            from switchboard.compose.agents import NOTE_LABEL
+            from switchboard.workflow.prompting import fence
+
+            for note in self._agent_notes.pop(run.id, []):
+                text = f"{text}\n\n{fence(NOTE_LABEL, note)}"
+        # end 031 Task 6
         run = self.core.get_run(run.id)
         try:
             if resume:
@@ -1725,6 +1775,7 @@ class RunManager:
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
         # end M4 Task 8
+        await self._release_agent_notes(run.id)  # 031 Task 6
         return self.core.get_run(run.id)
 
     def _record_no_capacity(

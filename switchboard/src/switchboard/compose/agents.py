@@ -15,13 +15,15 @@ turns land in the parent's notebook, fenced, and wake nothing
 
 import contextlib
 import hashlib
+import json
 import logging
 import shutil
 from pathlib import Path
 from typing import Any, Literal
 
 from switchboard.compose import admit, notebook, publish, records
-from switchboard.compose.ceiling import ceiling_for
+from switchboard.compose.ceiling import ceiling_for, resolve_start
+from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
 from switchboard.config import Config
 from switchboard.core import account_state as st
@@ -39,7 +41,6 @@ BRIEF_MAX = 8000
 FINISHED = "task {id} is finished: no agent starts on it"
 NO_ACCOUNT = "account {alias} cannot run this task"
 AGENT_STOPPED = "agent {id} has stopped"
-AGENT_STARTING = "agent {id} is starting: send the message again in a moment"
 REPORTED = "reported to the orchestrator"
 NOT_SERVED = "The {tool} tool is not available to a {capability} agent."
 NOTE_EVENT = "compose.agent_note"  # a message to an agent with no run yet
@@ -134,10 +135,17 @@ async def spawn(
         raise ValueError("the brief is empty")
     if len(text) > BRIEF_MAX:
         raise ValueError(f"the brief is over {BRIEF_MAX} characters; shorten it")
+    check_ceiling(capability, runtime)
+    # git in a thread (a 200-spawn wake must not hold the event loop)
+    start = None
+    if capability != "research":
+        start = await resolve_start(core, config, parent, checkout_ref)
+    if c.workflow_id is not None and control.is_paused(core, c.workflow_id):
+        raise ValueError(PAUSED.format(id=task_id))  # paused while git ran
     ordinal = 1 + max((a.ordinal for a in records.agents(core, task_id)), default=0)
     ceiling = ceiling_for(
         core, config, parent, capability=capability, runtime=runtime,
-        ordinal=ordinal, checkout_ref=checkout_ref,
+        ordinal=ordinal, checkout_ref=start,
     )  # fmt: skip
     if account is not None and _account_problem(core, config, runtime, account):
         raise ValueError(NO_ACCOUNT.format(alias=account))
@@ -196,10 +204,10 @@ async def message(
 ) -> None:
     """The orchestrator's message to the agent's current run (source
     "orchestrator", fenced as `orchestrator_note`); `interrupt` stops its
-    turn first. A queued agent gets it as its first prompt's postscript.
-    ValueError for an agent that has stopped, or whose run is opening its
-    session right now (its prompt is composed: the note would be lost or
-    race the start)."""
+    turn first. A queued agent gets it as its first prompt's postscript; one
+    whose run is opening its session right now gets it held, then in that
+    first prompt or right after the session opens (RunManager.
+    hold_agent_note). ValueError for an agent that has stopped."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         raise ValueError(AGENT_STOPPED.format(id=agent_id))
@@ -211,11 +219,9 @@ async def message(
         return
     from switchboard.core.runs import RunClosed
 
-    run = core.get_run(agent.run_id)
-    opening = run.status in ("starting", "running") and run.session_id is None
-    if opening and not manager.runtimes[run.runtime].has_session(run.id):
-        raise ValueError(AGENT_STARTING.format(id=agent_id))
-
+    if manager.agent_run_opening(agent.run_id):
+        manager.hold_agent_note(agent.run_id, text)
+        return
     if mode == "interrupt":
         with contextlib.suppress(RunClosed):  # an idle run has no turn to stop
             await manager.interrupt(agent.run_id)
@@ -250,6 +256,22 @@ async def _end(
         notebook.core_line_tx(core, agent.task_id, line)
 
 
+def _turn_summary(core: Core, run_id: str) -> str:
+    """The summary of the run's latest `run.status` event: the idle that
+    turn_finished wrote just before on_idle ("" when that turn had none)."""
+    row = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'run' AND subject_id = ?"
+        " AND kind = 'run.status' ORDER BY id DESC LIMIT 1",
+        (run_id,),
+    ).fetchone()
+    try:
+        data = json.loads(row["data_json"]) if row is not None else {}
+    except ValueError:
+        return ""
+    summary = data.get("summary") if isinstance(data, dict) else None
+    return summary if isinstance(summary, str) else ""
+
+
 class ComposeAgentHandler:
     """RunManager's PairHandler for composed agents: RunManager.pair_tool
     and the turn-finished path call it."""
@@ -281,15 +303,16 @@ class ComposeAgentHandler:
         return REPORTED
 
     async def on_idle(self, run_id: str) -> bool:
-        """The agent's turn ended: `idle`, and the turn's summary in the
-        notebook unless it is already the agent's latest. No orchestrator
-        wake (B-R9): False. Never raises."""
+        """The agent's turn ended: `idle`, and that turn's own summary in the
+        notebook unless it is already the agent's latest. A turn that ended
+        with no summary (an interrupted one) writes none: never an earlier
+        turn's. No orchestrator wake (B-R9): False. Never raises."""
         core = self.core
         try:
             agent = records.agent_for_run(core, run_id)
             if agent is None or agent.state in records.ENDED_STATES:
                 return False
-            summary = _clean(self.manager._last_summary(run_id) or "")
+            summary = _clean(_turn_summary(core, run_id))
             summary = summary[: notebook.SUMMARY_MAX_CHARS]
             latest = core.conn.execute(
                 "SELECT text FROM notebook_entries WHERE task_id = ? AND agent_id = ?"

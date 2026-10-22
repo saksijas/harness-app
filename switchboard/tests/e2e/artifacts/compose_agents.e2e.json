@@ -501,5 +501,34 @@
     "stopped_line": [
       "Stopped t7"
     ]
+  },
+  {
+    "state": "idle",
+    "step": "9 a turn's own summary only",
+    "summaries": [
+      "A",
+      "B"
+    ],
+    "wakes": 0
+  },
+  {
+    "copies": 1,
+    "fenced": "orchestrator_note",
+    "held": true,
+    "result": {
+      "agent_id": "t27",
+      "sent": "queue",
+      "state": "running"
+    },
+    "source": "orchestrator",
+    "step": "10 a message while the session opens"
+  },
+  {
+    "child": "cancelled",
+    "core_line": "Agent t28 could not start",
+    "refused": "agent t28 could not start",
+    "runs_made": 0,
+    "state": "stopped",
+    "step": "11 a failed start ends the agent"
   }
 ]
