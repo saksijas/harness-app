@@ -42,6 +42,10 @@
       {
         "second": "one is running",
         "step": "6 a second command while one runs is refused"
+      },
+      {
+        "redacted": true,
+        "step": "7 the log on disk is redacted (a token past a chunk edge, a private key, a password)"
       }
     ],
     "integrations": [

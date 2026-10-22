@@ -28,7 +28,8 @@ Failure modes written down before the code:
    the orchestrator's words instead of the operator's;
 2. host_command: a publish slips through; a timeout leaves children; a
    daemon secret (SWITCHBOARD_TELEGRAM_TOKEN) reaches the output; two run
-   at once; the output is unbounded or unfenced;
+   at once; the output is unbounded or unfenced; the log on disk keeps a
+   secret the output prints (the operator's session reads it);
 3. trust_git_config records without the reviewed sha256, or records a
    stale one; the review changes something;
 4. restart_daemon restarts while a run is mid-turn, never restarts once
@@ -44,6 +45,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -223,6 +225,27 @@ def test_host_command(tmp_path, monkeypatch) -> None:
         assert "one is running" in err(second)
         w.record("6 a second command while one runs is refused",
                  second=err(second).split(" (")[0])  # fmt: skip
+
+        # 7. fullaccess fixes: the log on disk is redacted too (the operator's
+        # session reads host-commands/): a token past a 64 KB chunk edge, a
+        # private key, a NAME=value secret
+        script = work / "leak.py"
+        script.write_text(
+            "import sys\n"
+            "sys.stdout.write('a' * 70000 + ' ' + 'ghp_' + 'A' * 36 + '\\n')\n"
+            "sys.stdout.write('-----BEGIN RSA ' + 'PRIVATE KEY-----\\n')\n"
+            "sys.stdout.write('MIIEsecretkeybody\\n' * 5000)\n"
+            "sys.stdout.write('-----END RSA ' + 'PRIVATE KEY-----\\n')\n"
+            "sys.stdout.write('DB_PASSWORD=hunter2-secret\\nafter\\n')\n"
+        )
+        got_l = ok(user_tool(w, "run the leaky one", "host_command", {
+            "command": f"{sys.executable} {script}", "cwd": str(work)}))  # fmt: skip
+        logged = (logs / f"{got_l['id']}.log").read_text()
+        for leak in ("ghp_" + "A" * 36, "MIIEsecretkeybody", "hunter2-secret"):
+            assert leak not in logged, leak
+        assert "***" in logged and logged.endswith("after\n")
+        w.record("7 the log on disk is redacted (a token past a chunk edge, a"
+                 " private key, a password)", redacted=True)  # fmt: skip
     finally:
         w.stop()
     write_world_artifact(w, ART, "host_command")
