@@ -198,6 +198,7 @@
           "github_read",
           "interrupt_run",
           "linear_read",
+          "message_agent",
           "note",
           "notebook_read",
           "open_pr",
@@ -214,8 +215,10 @@
           "rerun_stack_review",
           "resume_delivery",
           "send_to_run",
+          "spawn_agent",
           "start_run",
           "status",
+          "stop_agent",
           "stop_run",
           "sync_repo",
           "watch_pr"

@@ -39,6 +39,7 @@ BRIEF_MAX = 8000
 FINISHED = "task {id} is finished: no agent starts on it"
 NO_ACCOUNT = "account {alias} cannot run this task"
 AGENT_STOPPED = "agent {id} has stopped"
+AGENT_STARTING = "agent {id} is starting: send the message again in a moment"
 REPORTED = "reported to the orchestrator"
 NOT_SERVED = "The {tool} tool is not available to a {capability} agent."
 NOTE_EVENT = "compose.agent_note"  # a message to an agent with no run yet
@@ -65,8 +66,7 @@ ROLE_TEXT = {
     ),
     "read": (
         "You are a read agent of a composed Switchboard task. The current "
-        "directory is a checkout of the repository: read it and change nothing "
-        "(notes go under .switchboard/ only)."
+        "directory is a checkout of the repository: read it and change nothing."
     ),
     "research": (
         "You are a research agent of a composed Switchboard task. You have no "
@@ -117,8 +117,10 @@ async def spawn(
     or paused task, an empty or too long brief, an unknown capability or
     runtime, research on codex, a `checkout_ref` that is not a commit, an
     account the task may not use. NotFound: not a composed task. A start
-    that fails (the runtime is not available) leaves the agent `stopped`,
-    its child closed, and raises ValueError."""
+    refused before its run exists (the runtime is not available, the repo
+    guard, the workspace) leaves the agent `stopped`, its child closed, and
+    raises ValueError; a run whose session then fails to open is a failed
+    run of a live agent (Task 7 routes failures to the orchestrator)."""
     if not config.settings.compose.enabled:
         raise ValueError(admit.OFF)
     c = records.get(core, task_id)  # NotFound: not a composed task
@@ -195,14 +197,24 @@ async def message(
     """The orchestrator's message to the agent's current run (source
     "orchestrator", fenced as `orchestrator_note`); `interrupt` stops its
     turn first. A queued agent gets it as its first prompt's postscript.
-    ValueError for an agent that has stopped."""
+    ValueError for an agent that has stopped, or whose run is opening its
+    session right now (its prompt is composed: the note would be lost or
+    race the start)."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         raise ValueError(AGENT_STOPPED.format(id=agent_id))
+    text = _clean(text)
+    if not text:
+        raise ValueError("the message is empty")
     if agent.run_id is None:
         core.record_task_event(agent_id, NOTE_EVENT, text=text)
         return
     from switchboard.core.runs import RunClosed
+
+    run = core.get_run(agent.run_id)
+    opening = run.status in ("starting", "running") and run.session_id is None
+    if opening and not manager.runtimes[run.runtime].has_session(run.id):
+        raise ValueError(AGENT_STARTING.format(id=agent_id))
 
     if mode == "interrupt":
         with contextlib.suppress(RunClosed):  # an idle run has no turn to stop

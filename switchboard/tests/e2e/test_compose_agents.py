@@ -136,12 +136,35 @@ def _research_claude(w, s, t, a) -> bool:
     )
 
 
+def _review_claude(w, s, t, a) -> bool:
+    return (
+        s.tools == READ_ONLY_TOOLS
+        and s.pair_role is None
+        and s.capability == "read_only"
+        and s.cwd_kind == "checkout"
+        and s.cwd_branch == "HEAD"
+        and s.network_hosts == model_hosts(w)
+    )
+
+
+def _read_codex(w, s, t, a) -> bool:
+    return (
+        s.codex_sandbox == {"type": "readOnly", "networkAccess": False}
+        and s.pair_role is None
+        and s.cwd_kind == "checkout"
+        and s.cwd_branch == "HEAD"
+    )
+
+
 CEILING = [
     ("build", "claude", _build_claude),
     ("build", "codex", _build_codex),
     ("review", "codex", _review_codex),
     ("read", "claude", _read_claude),
     ("research", "claude", _research_claude),
+    # beyond the plan's five: the other two of B-R7's table
+    ("review", "claude", _review_claude),
+    ("read", "codex", _read_codex),
 ]
 
 

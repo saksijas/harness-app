@@ -124,6 +124,57 @@
           "Write",
           "TodoWrite"
         ]
+      },
+      {
+        "can_publish": false,
+        "capability": "review",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "readOnly"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "checkout",
+        "cwd_on_own_branch": false,
+        "network": false,
+        "network_hosts_are_model_hosts": true,
+        "pair_role": null,
+        "pair_task_is_parent": false,
+        "repo_paths_readable": false,
+        "runtime": "claude",
+        "tools": [
+          "Read",
+          "Glob",
+          "Grep",
+          "LS",
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "TodoWrite",
+          "Skill",
+          "AskUserQuestion",
+          "Edit",
+          "Write"
+        ]
+      },
+      {
+        "can_publish": false,
+        "capability": "read",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "readOnly"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "checkout",
+        "cwd_on_own_branch": false,
+        "network": false,
+        "network_hosts_are_model_hosts": true,
+        "pair_role": null,
+        "pair_task_is_parent": false,
+        "repo_paths_readable": false,
+        "runtime": "codex",
+        "tools": []
       }
     ],
     "step": "1 the ceiling per capability and runtime"
@@ -341,63 +392,77 @@
         "task": "t6"
       },
       {
-        "agent": "t13",
-        "capability": "build",
+        "agent": "t12",
+        "capability": "review",
         "runtime": "claude",
         "state": "stopped",
-        "task": "t12"
+        "task": "t6"
       },
       {
-        "agent": "t14",
+        "agent": "t13",
         "capability": "read",
-        "runtime": "claude",
+        "runtime": "codex",
         "state": "stopped",
-        "task": "t12"
+        "task": "t6"
       },
       {
         "agent": "t15",
-        "capability": "research",
+        "capability": "build",
         "runtime": "claude",
         "state": "stopped",
-        "task": "t12"
+        "task": "t14"
       },
       {
         "agent": "t16",
-        "capability": "review",
-        "runtime": "codex",
-        "state": "stopped",
-        "task": "t12"
-      },
-      {
-        "agent": "t17",
-        "capability": "build",
-        "runtime": "codex",
-        "state": "stopped",
-        "task": "t12"
-      },
-      {
-        "agent": "t19",
         "capability": "read",
         "runtime": "claude",
         "state": "stopped",
-        "task": "t18"
+        "task": "t14"
       },
       {
-        "agent": "t20",
+        "agent": "t17",
         "capability": "research",
         "runtime": "claude",
         "state": "stopped",
-        "task": "t18"
+        "task": "t14"
+      },
+      {
+        "agent": "t18",
+        "capability": "review",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t14"
+      },
+      {
+        "agent": "t19",
+        "capability": "build",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t14"
+      },
+      {
+        "agent": "t21",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t20"
+      },
+      {
+        "agent": "t22",
+        "capability": "research",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t20"
       },
       {
         "agent": "t1",
         "capability": "build",
         "runtime": "codex",
         "state": "stopped",
-        "task": "t18"
+        "task": "t20"
       },
       {
-        "agent": "t21",
+        "agent": "t23",
         "capability": "read",
         "runtime": "claude",
         "state": "stopped",
@@ -411,25 +476,25 @@
         "task": "t3"
       },
       {
-        "agent": "t22",
+        "agent": "t24",
         "capability": "read",
         "runtime": "claude",
         "state": "stopped",
         "task": "t3"
       },
       {
-        "agent": "t24",
+        "agent": "t26",
         "capability": "build",
         "runtime": "claude",
         "state": "idle",
-        "task": "t23"
+        "task": "t25"
       },
       {
         "agent": "t5",
         "capability": "review",
         "runtime": "codex",
         "state": "running",
-        "task": "t23"
+        "task": "t25"
       }
     ],
     "step": "8 agent states",
