@@ -625,13 +625,13 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **`add_repo(github_url)`**: a closed orchestrator tool. Core clones over its own git path, writes the `repos.yaml` entry (alias from the repo name, `yolo` inherited), and audits it. On the operator's own message only.
 - **`deliver_linear_issue(issue, repo=)`** and the same for a plain request: when the team is unmapped, the orchestrator names the repo (from the issue's links or the operator's message), calling `add_repo` first if needed. Optionally it records `linear_team` on that repo so the next issue routes by itself.
 - **Plan auto-approve per repo** (`auto_approve_plan: true` in `repos.yaml`, inherited from `switchboard.yaml`). The operator still merges every PR.
-- **Sandbox off switch:** `sandbox.mode: open` (network unrestricted, web tools on, reads outside the worktree allowed) in addition to today's default. Doctor WARNs while it is on.
+- **Sandbox off switch:** `sandbox.mode: open` (network unrestricted, web tools on, reads outside the worktree allowed) for planner and builder runs, in addition to today's default. Doctor WARNs while it is on.
 - **Pick up any task:** with `auto_start: true` and `require_own_label: false`, also take issues assigned to the operator, not only labelled ones.
 
 **The floor that stays** (it never blocks a build): workers get no GitHub or Linear token, the secrets scan on everything that leaves, no force-push, nothing pushed to the default branch, the hook guard.
 
 **Open questions:**
-- Sandbox open for every run, or only planner and builder (validation and review stay offline)? Default: planner and builder only.
+- **Decided (operator, 2026-10-22):** sandbox open applies to planner and builder runs only; validation and review stay offline.
 - Tension with [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) and [033](#033--learn-the-operators-preferences-then-earn-autonomy) ("prove before autonomy"): the operator chose to ship this ahead of them.
 
 **E2E:** a scenario world where a Linear issue from an unmapped team on an unregistered repo, sent as one chat message, ends in exactly one PR with no question raised; plus one where a sandbox-open build installs a package.
