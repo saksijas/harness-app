@@ -2929,6 +2929,34 @@
         "title": "FocusIn",
         "type": "object"
       },
+      "FullAccessOut": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "repo",
+              "inherited",
+              "server"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "on",
+          "source"
+        ],
+        "title": "FullAccessOut",
+        "type": "object"
+      },
       "GhLineOut": {
         "properties": {
           "detail": {
@@ -3724,6 +3752,14 @@
               "$ref": "#/components/schemas/GrantOut"
             },
             "title": "Active",
+            "type": "array"
+          },
+          "full_access": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FullAccessOut"
+            },
+            "title": "Full Access",
             "type": "array"
           },
           "kinds": {

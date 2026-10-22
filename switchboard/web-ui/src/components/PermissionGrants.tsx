@@ -58,6 +58,36 @@ function useGrantActions() {
   return { add, revoke, answer };
 }
 
+// fullaccess: each repo's full-access mode and where it comes from; the
+// switch itself stays in repos.yaml / switchboard.yaml (as yolo's).
+type FullAccess = components["schemas"]["FullAccessOut"];
+const FULL_ACCESS_SOURCE: Record<FullAccess["source"], string> = {
+  repo: "set in repos.yaml",
+  inherited: "inherited from switchboard.yaml",
+  server: "ignored in server mode",
+};
+
+function FullAccessList({ rows }: { rows: FullAccess[] }) {
+  return (
+    <>
+      <h3 className="small">Full access</h3>
+      <p className="muted small">
+        Build runs and checks of these repos run with no sandbox, full network and your
+        environment (SSH agent and gh login included). Turn it off per repo with{" "}
+        <code>full_access: false</code> in repos.yaml.
+      </p>
+      <ul aria-label="Full access">
+        {rows.map((r) => (
+          <li key={r.repo}>
+            {`${r.repo}: ${r.on ? "on" : "off"} (${FULL_ACCESS_SOURCE[r.source]})`}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+// end fullaccess
+
 function until(g: Grant): string {
   return g.expires_at ? ` until ${new Date(g.expires_at).toLocaleString()}` : "";
 }
@@ -85,6 +115,10 @@ export function PermissionGrants() {
       </p>
       {grants.isError && <ErrorNotice error={grants.error} onRetry={() => void grants.refetch()} />}
       {error && <ErrorNotice error={error} />}
+      {/* fullaccess: above the grants (an older daemon sends none) */}
+      {data && (data.full_access ?? []).length > 0 && (
+        <FullAccessList rows={data.full_access ?? []} />
+      )}
       {data && data.active.length === 0 && (
         <p className="muted">No grants: every request asks you.</p>
       )}
