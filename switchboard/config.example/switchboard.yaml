@@ -12,6 +12,7 @@ stall_minutes: 20
 # yolo: true
 # Full access (fullaccess), the default every repo inherits unless repos.yaml
 # sets `full_access` on it; laptop only (ignored while worker_user is set).
+# Unset: on for a macOS laptop, off elsewhere (true opts a Linux laptop in).
 # Build runs and validation run with no sandbox, full network and your
 # environment (SSH agent and gh login included). SECURITY: see "Full-access
 # mode" in README.md; false brings back the sandbox (and yolo).

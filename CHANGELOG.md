@@ -8,7 +8,7 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
-- **Full-access mode, on by default on a laptop** (`full_access` in `switchboard.yaml`,
+- **Full-access mode, on by default on a macOS laptop** (opt-in elsewhere; `full_access` in `switchboard.yaml`,
   per repo in `repos.yaml`; ignored while `worker_user` is set). A full-access repo's build
   runs (Deliver builder and fix steps, manual build tasks, composed build agents) run with no
   Bash sandbox, no egress allowlist, full network and the web tools, with your environment
