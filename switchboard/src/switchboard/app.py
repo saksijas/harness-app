@@ -115,7 +115,7 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             egress_check=RunEgress(config).check if on else None,
             # end Connectors Task 4
             # fullaccess: config, worktrees and logs for the user's session
-            operator_read_roots=orch_policy.operator_read_roots(config),
+            operator_read_roots=lambda: orch_policy.operator_read_roots(config),
             read_denied=orch_policy.operator_read_denied(config),
             # end fullaccess
         )

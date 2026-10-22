@@ -226,7 +226,9 @@ def test_m4r_hook_guard_restore(tmp_path, monkeypatch):
         tools = sorted(policy.TOOL_NAMES)
         # config changes, a deliberate change: change_config writes through
         # Core only for the operator's own message (tests/e2e/test_config_changes)
-        proposals = ("change_config",)
+        # fullaccess, a deliberate change: trust_git_config records a reviewed
+        # hash, on the operator's own message only (test_orch_full_control)
+        proposals = ("change_config", "trust_git_config")
         assert not [
             t for t in tools if any(x in t for x in writers) and t not in proposals
         ]

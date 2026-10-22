@@ -358,13 +358,14 @@ def orchestrator_allows(
 # for the operator's own session (the operator's amendment, 2026-10-22);
 # never Core's secrets.
 def operator_read_roots(config: Any) -> tuple[Path, ...]:
-    """The config dir, the worktree root and Core's log dirs (validation,
-    workspace hooks, host commands)."""
+    """The config dir, each repo's worktrees (`worktree_root/<alias>`: never
+    the orchestrator's own dir or the chat's attachments, which live there
+    too) and Core's log dirs (validation, workspace hooks, host commands)."""
     s = config.settings
     state = s.db_path.parent
     roots = [
         config.config_dir,
-        s.worktree_root,
+        *(s.worktree_root / r.alias for r in config.repos),
         s.delivery.validation_log_dir or state / "validation",
         state / "hooks",
         state / "host-commands",

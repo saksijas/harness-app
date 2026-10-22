@@ -179,11 +179,12 @@ class ClaudeBrain:
         # fullaccess: the operator's own session also reads the config, the
         # worktrees and the logs (orchestrator/policy.operator_read_roots),
         # never `read_denied`
-        operator_read_roots: Sequence[Path] = (),
+        # (a callable: read at each call, so a repo added later is in)
+        operator_read_roots: Sequence[Path] | Callable[[], Sequence[Path]] = (),
         read_denied: Sequence[Path] = (),
     ) -> None:
         self.read_roots = (attachments_dir,) if attachments_dir else ()
-        self.operator_read_roots = tuple(operator_read_roots)  # fullaccess
+        self.operator_read_roots = operator_read_roots  # fullaccess
         self.read_denied = tuple(read_denied)  # fullaccess
         # Connectors Task 4
         self.connectors = connectors
@@ -217,6 +218,13 @@ class ClaudeBrain:
         # operator's own message runs and is audited (operator_ask, F7).
         self.wake: WakeContext = WakeContext()
         # end 031 Task 4
+
+    # fullaccess
+    def _operator_roots(self) -> tuple[Path, ...]:
+        roots = self.operator_read_roots
+        return tuple(roots() if callable(roots) else roots)
+
+    # end fullaccess
 
     def use_account(self, config_dir: Path, keep_env: Sequence[str] = ()) -> None:
         """Orchestrator failover: the account the next session opens on (an
@@ -461,7 +469,7 @@ class ClaudeBrain:
                 [r.path for r in self.repos],
                 read_roots=self.read_roots,  # attachments Task 3
                 # fullaccess: the user's own session only
-                operator_roots=self.operator_read_roots
+                operator_roots=self._operator_roots()
                 if self.session_kind is None
                 else (),
                 denied=self.read_denied,
