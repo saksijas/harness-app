@@ -152,9 +152,10 @@ def cost_note(core: "Core", b: usage.Budget) -> str | None:
         return None
     row = core.conn.execute(
         "SELECT 1 FROM run_usage WHERE (task_id = ? OR task_id IN"  # P2c Task 6
-        f" ({usage.HELPER_CHILDREN}))"  # P2c Task 5 fix round 1 (R8)
+        f" ({usage.HELPER_CHILDREN})"  # P2c Task 5 fix round 1 (R8)
+        f" OR task_id IN ({usage.COMPOSED_CHILDREN}))"  # 031 Task 8: its agents
         " AND cost_source = 'none' AND runtime = 'codex' LIMIT 1",
-        (b.task_id, b.task_id),
+        (b.task_id, b.task_id, b.task_id),
     ).fetchone()
     if row is not None:
         return "cost incomplete: Codex unpriced"

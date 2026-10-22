@@ -552,6 +552,9 @@ def build(
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
         engine.compose_waker = compose_waker
+        # 031 Task 8: it notifies the questions a turn's end raises
+        compose_waker.engine = engine
+        # end 031 Task 8
     # end 031 Task 7
 
     # M4 Task 11b: after the orchestrator's listener (never awaits advance).

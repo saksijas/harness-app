@@ -74,6 +74,13 @@
         "kind": "core",
         "seq": 2,
         "text": "Operator answered: OAuth"
+      },
+      {
+        "author": "core",
+        "closed": 0,
+        "kind": "core",
+        "seq": 3,
+        "text": "The turn ended with 1 live agent(s) and nothing armed: Core armed a wait for all_idle (1800 s)."
       }
     ],
     "open_interrupts": [],

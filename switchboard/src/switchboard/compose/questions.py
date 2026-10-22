@@ -8,7 +8,7 @@ Every answer carries `action` (F13b), one of `body.actions`; `validate`
 normalises it and `ComposeKind.answer_tx` carries it out.
 """
 
-from typing import Any
+from typing import Any, Literal  # 031 Task 8: Literal
 
 from switchboard.compose import notebook, records
 from switchboard.compose.admit import _UNSAFE
@@ -28,6 +28,15 @@ COMMENT_MAX = 2000
 SUMMARY_LINE_MAX = 200
 ONE_OPEN = "one open question per task: wait for the answer"
 COMPOSE_KINDS = ("plan", "ask")  # Task 8 adds cap and idle
+# 031 Task 8: the limits' questions (compose/caps.py): the turn cap and a
+# task left with nothing to move it (approvals), and the task's budget (a
+# `failure` with `error_kind` budget, so it is `budget.cap`).
+LIMIT_KINDS = ("cap", "idle", "budget")
+COMPOSE_KINDS = (*COMPOSE_KINDS, *LIMIT_KINDS)
+CAP_ACTIONS = ("extend", "stop")
+IDLE_ACTIONS = ("resume", "stop")
+BUDGET_ACTIONS = ("extend", "stop")
+# end 031 Task 8
 
 
 def _one_line(text: str) -> str:
@@ -49,7 +58,12 @@ def summary_lines(plan_text: str) -> tuple[str, str]:
     return lines[0], lines[1]
 
 
-def _raise_tx(core: Core, task_id: str, body: dict[str, Any]) -> str:
+def _raise_tx(
+    core: Core,
+    task_id: str,
+    body: dict[str, Any],
+    kind: Literal["approval", "failure"] = "approval",  # 031 Task 8: budget
+) -> str:
     """One approval question for the task's workflow; ValueError(ONE_OPEN)
     while one is pending, ValueError when the workflow is not active."""
     wf_id = records.get(core, task_id).workflow_id
@@ -60,7 +74,9 @@ def _raise_tx(core: Core, task_id: str, body: dict[str, Any]) -> str:
     if wrecords.pending_question(core, wf_id) is not None:
         raise ValueError(ONE_OPEN)
     try:
-        return wq.raise_tx(core, wf_id=wf_id, step_id=None, kind="approval", body=body)
+        return wq.raise_tx(
+            core, wf_id=wf_id, step_id=None, kind=kind, body=body  # 031 Task 8
+        )
     except Conflict:
         status = wrecords.get_workflow(core, wf_id).status
         raise ValueError(
@@ -127,6 +143,62 @@ def raise_ask_tx(core: Core, task_id: str, *, question: str, options: list[str])
     return _raise_tx(core, task_id, body)
 
 
+# 031 Task 8
+def raise_cap_tx(core: Core, task_id: str) -> str:
+    """The turn cap (B-R14): Extend or Stop."""
+    c = records.get(core, task_id)
+    body = {
+        "compose": "cap",
+        "turns": c.turns,
+        "turn_cap": c.turn_cap,
+        "actions": list(CAP_ACTIONS),
+    }
+    return _raise_tx(core, task_id, body)
+
+
+def raise_idle_tx(core: Core, task_id: str) -> str:
+    """Nothing runs, waits or asks on the task (B-R15): Resume or Stop."""
+    return _raise_tx(core, task_id, {"compose": "idle", "actions": list(IDLE_ACTIONS)})
+
+
+def raise_budget_tx(
+    core: Core, task_id: str, b: Any, hit: Any, *, settings: Any
+) -> str:
+    """The task's budget cap (F11, F12): Extend (by `extend_percent` of the
+    cap in force) or Stop. Its agents keep running meanwhile (notify only).
+    It is the task's cap question (`caps.reached_tx`)."""
+    from switchboard.core import caps
+
+    percent = settings.extend_percent
+    amount = caps.amount_of(hit.kind, hit.cap, percent)
+    facts = caps.body_facts(core, b, hit, amount=amount, percent=percent, reached="run")
+    facts.pop("labels")  # a manual run's Retry and Stop words; these are plain
+    body = {
+        "compose": "budget",
+        "error_kind": caps.CAUSE,
+        "actions": list(BUDGET_ACTIONS),
+        **facts,
+        "detail": caps.detail(
+            hit=hit,
+            note=facts["cost_note"],
+            stopped="its agents keep running until you answer",
+            then=(
+                f"Extend {caps.raises(hit.kind, amount, percent)};"
+                " Stop cancels the task and stops its agents."
+            ),
+        ),
+    }
+    qid = _raise_tx(core, task_id, body, kind="failure")
+    caps.reached_tx(
+        core, task_id=task_id, hit=hit, question_id=qid, reached="run",
+        run_id=None, workflow_id=records.get(core, task_id).workflow_id,
+    )  # fmt: skip
+    return qid
+
+
+# end 031 Task 8
+
+
 def validate(q: Question, answer: dict[str, Any]) -> dict[str, Any]:
     """The normalised answer of a compose question, or ValueError. The
     caller (workflow.questions.validate) has checked that it is pending and
@@ -152,4 +224,9 @@ def validate(q: Question, answer: dict[str, Any]) -> dict[str, Any]:
             return {"action": "answer", "choice": answer["choice"]}
         text = wq._text(answer.get("text"), "text", COMMENT_MAX)
         return {"action": "answer", "text": text.strip()}
+    # 031 Task 8: one of the offered actions, nothing else
+    if compose in LIMIT_KINDS:
+        wq._keys(answer, {"action"})
+        return {"action": action}
+    # end 031 Task 8
     raise ValueError(f"a {compose!r} compose question is not answered with {action!r}")

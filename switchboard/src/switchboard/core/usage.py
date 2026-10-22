@@ -462,6 +462,9 @@ def _with_helpers(
         f" FROM task_budgets b WHERE b.task_id IN ({HELPER_CHILDREN})",  # R8
         (task_id,),
     ).fetchone()
+    # 031 Task 8 (F12): and a composed task's agents (its child tasks)
+    own = _plus(core, task_id, own)
+    # end 031 Task 8
     if kids["tokens"] is None:
         return own
     return {
@@ -477,6 +480,40 @@ def _with_helpers(
 
 
 # end P2c Task 6
+
+# 031 Task 8 (F12, F11): a composed task's agents are its child tasks; their
+# agent time, tokens and cost count against the composed task's budget, and
+# an agent's own row keeps its own numbers. Apart from HELPER_CHILDREN, so a
+# helper's roll-up is read exactly as before.
+COMPOSED_CHILDREN = "SELECT agent_id FROM compose_agents WHERE task_id = ?"
+
+
+def _plus(
+    core: Core, task_id: str, own: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    """`own` with the composed task's agents' usage added (as
+    `_with_helpers` adds helpers'); `own` itself when it has none."""
+    kids = core.conn.execute(
+        "SELECT SUM(b.agent_seconds) AS agent_seconds, SUM(b.tokens) AS tokens,"
+        " SUM(b.cost_usd) AS cost_usd, MIN(b.cost_complete) AS cost_complete"
+        f" FROM task_budgets b WHERE b.task_id IN ({COMPOSED_CHILDREN})",
+        (task_id,),
+    ).fetchone()
+    if kids["tokens"] is None:
+        return own
+    return {
+        "agent_seconds": (0 if own is None else own["agent_seconds"])
+        + kids["agent_seconds"],
+        "tokens": (0 if own is None else own["tokens"]) + kids["tokens"],
+        "cost_usd": (0 if own is None else own["cost_usd"]) + kids["cost_usd"],
+        "cost_complete": min(
+            1 if own is None else own["cost_complete"], kids["cost_complete"]
+        ),
+        "cap_question_id": None if own is None else own["cap_question_id"],
+    }
+
+
+# end 031 Task 8
 
 
 def cap_reached(b: Budget) -> CapHit | None:
@@ -499,18 +536,22 @@ def top_runs(core: Core, task_id: str, n: int = 3) -> list[dict[str, Any]]:
     account, tokens and cost (None when none of it was priced)."""
     rows = core.conn.execute(
         "SELECT u.run_id,"
-        " COALESCE(s.kind, 'helper:' || hr.kind) AS step_kind,"  # P2c Task 6
+        # P2c Task 6; 031 Task 8: a composed task's agent is 'agent:<capability>'
+        " COALESCE(s.kind, 'helper:' || hr.kind, 'agent:' || ca.capability)"
+        " AS step_kind,"
         " r.runtime, r.account,"
         " SUM(u.input_tokens + u.output_tokens + u.cache_write_tokens) AS tokens,"
         " SUM(u.cost_usd) AS cost_usd"
         " FROM run_usage u JOIN runs r ON r.id = u.run_id"
         " LEFT JOIN workflow_steps s ON s.id = r.step_id"
         " LEFT JOIN helper_requests hr ON hr.child_task_id = r.task_id"
+        " LEFT JOIN compose_agents ca ON ca.agent_id = r.task_id"  # 031 Task 8
         " WHERE (u.task_id = ? OR u.task_id IN"  # P2c Task 6: and its helpers
-        f" ({HELPER_CHILDREN}))"  # P2c Task 5 fix round 1 (R8)
+        f" ({HELPER_CHILDREN})"  # P2c Task 5 fix round 1 (R8)
+        f" OR u.task_id IN ({COMPOSED_CHILDREN}))"  # 031 Task 8: its agents
         " GROUP BY u.run_id"
         " ORDER BY tokens DESC, r.created_at, r.rowid LIMIT ?",
-        (task_id, task_id, max(n, 0)),
+        (task_id, task_id, task_id, max(n, 0)),
     )
     return [
         {

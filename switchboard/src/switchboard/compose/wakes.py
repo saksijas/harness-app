@@ -68,6 +68,13 @@ USER_SECTIONS = (CHAT_HEAD, INDEX_HEAD, NOTEBOOKS_HEAD)
 TITLE_MIN_CHARS = 8
 _TASK_ID = re.compile(r"\bt_[0-9a-f]{12}\b")
 _CHAT_WHO = {"user_to_orch": "operator", "orch_to_user": "you"}
+# 031 Task 8: how an answer's wake line names the limits' questions
+_LIMIT_WHAT = {
+    "cap": "the turn cap question",
+    "idle": "the nothing-running question",
+    "budget": "the budget cap question",
+}
+# end 031 Task 8
 
 
 # --- prompts (pure reads) ---------------------------------------------------------
@@ -217,6 +224,11 @@ class ComposeWaker:
         self.orchestrator = orchestrator
         self.clock = clock
         self._in_flight: set[tuple[str, str]] = set()
+        # 031 Task 8: the delivery engine (app.build), which notifies the
+        # questions the end of a turn raises; None leaves them to the
+        # attention gate's seeded replay
+        self.engine: Any = None
+        # end 031 Task 8
 
     # --- wait_for -------------------------------------------------------------------
 
@@ -334,6 +346,15 @@ class ComposeWaker:
             action = (q.answer or {}).get("action", "answer")
             plan = q.body.get("compose") == "plan"
             what = "the plan approval" if plan else "a question"
+            # 031 Task 8: Resume on the idle question is a resume wake
+            if q.body.get("compose") == "idle" and action == "resume":
+                self.wake(
+                    (task_id,), "compose.resume",
+                    f"task {task_id}: the operator resumed it ({question_id})",
+                )  # fmt: skip
+                return
+            what = _LIMIT_WHAT.get(str(q.body.get("compose")), what)
+            # end 031 Task 8
             self.wake(
                 (task_id,), "compose.answered",
                 f"task {task_id}: the operator answered {what} ({question_id}):"
@@ -424,8 +445,11 @@ class ComposeWaker:
             self._in_flight.add((task_id, kind))
             self.core.record_task_event(task_id, WAKE_EVENT, wake_kind=kind, line=line)
         self.orchestrator.submit(
-            WakeEvent(TASK_EVENT, f"{kind}: {line}", task_ids=tuple(live), reason=kind)
-        )
+            WakeEvent(
+                TASK_EVENT, f"{kind}: {line}", task_ids=tuple(live), reason=kind,
+                wake_id=new_id("wk"),  # 031 Task 8: its turn is counted once
+            )
+        )  # fmt: skip
 
     def started(self, event: Any) -> None:
         """The Orchestrator starts this wake's turn: its tasks may be woken

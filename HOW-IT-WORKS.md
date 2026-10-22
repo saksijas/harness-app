@@ -484,6 +484,33 @@ held (only the latest is kept). **`resume_delivery`** tells each interrupted age
 carry on, then delivers that one held wake.
 <!-- end 031 Task 7 -->
 
+<!-- 031 Task 8 -->
+**Turns, the end of a turn and budgets.** Every wake that is not your message costs
+each composed task it is about one **turn**, counted once per wake (a retry or a
+replay never counts again); your own messages never count. A task has **40 turns**
+(`compose/caps.py`). Past them, a wake that is not yours may still `ask_operator`,
+`finish`, `note` and read the task; every other tool on it (`spawn_agent`,
+`message_agent`, `stop_agent`, `wait_for`, `open_pr`, `request_plan_approval`,
+`push_branch`) is refused with "turn cap reached", and a turn that ends without asking
+you or finishing raises **one interrupt**, "Turn cap: <title> used 41 orchestrator
+turns", with **Extend** (40 more turns, and the task is woken) and **Stop** (the task
+is cancelled and its agents stopped). A message of yours that names a task at its cap
+renews it by 40 too, and so does your answer to its question while it is at the cap;
+your own message is never refused. At the **end of every turn**, for each task the turn
+was about or acted on: with agents live and nothing armed, Core arms a wait for
+`all_idle` (30 min) itself and says so in the notebook; with no agent live, nothing
+armed, no question open, not paused and not finished, Core raises one interrupt,
+"Nothing running: <title>", with **Resume** (the orchestrator is woken on it) and
+**Stop**. Neither question is raised while another question of the task is open: that
+one is already its interrupt. There is no cap on the number of agents. **Budgets:** an
+agent's spend (agent time, tokens, cost) counts against its composed task's budget and
+never raises a question of its own. When the task crosses its budget, Core raises the
+task's one **budget cap** question (Extend by `budget.extend_percent`, or Stop) and
+only notifies: the agents keep running and nothing is refused until you answer. While
+another question of the task is open, it is raised on the first check after that one
+closes.
+<!-- end 031 Task 8 -->
+
 ---
 
 ## 4. Stack review

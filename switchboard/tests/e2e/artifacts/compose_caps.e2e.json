@@ -1,0 +1,91 @@
+[
+  {
+    "41st call": [
+      "message_agent",
+      "turn cap reached for task t1: call ask_operator or finish"
+    ],
+    "armed_wait": "core",
+    "finished": false,
+    "interrupts": [
+      "compose.cap"
+    ],
+    "open_interrupts": [
+      "compose.cap"
+    ],
+    "step": "runaway_41_turns: the task's end state",
+    "task": "t1",
+    "turn_cap": 40,
+    "turns": 41
+  },
+  {
+    "armed_wait": null,
+    "finished": false,
+    "interrupts": [
+      "compose.idle"
+    ],
+    "open_interrupts": [
+      "compose.idle"
+    ],
+    "step": "turn_with_nothing_armed: the task's end state",
+    "task": "t2",
+    "turn_cap": 40,
+    "turns": 1
+  },
+  {
+    "armed_wait": "core",
+    "core lines": [
+      "The turn ended with 1 live agent(s) and nothing armed: Core armed a wait for all_idle (1800 s)."
+    ],
+    "finished": false,
+    "interrupts": [],
+    "open_interrupts": [],
+    "step": "agents_live_no_wait: the task's end state",
+    "task": "t3",
+    "turn_cap": 40,
+    "turns": 1
+  },
+  {
+    "armed_wait": "core",
+    "finished": false,
+    "interrupts": [],
+    "open_interrupts": [],
+    "step": "spawn_then_forget: the task's end state",
+    "task": "t4",
+    "turn_cap": 40,
+    "turns": 2,
+    "waits": [
+      {
+        "armed_by": "core",
+        "fired_why": "met",
+        "until": "all_idle"
+      },
+      {
+        "armed_by": "core",
+        "fired_why": null,
+        "until": "all_idle"
+      }
+    ],
+    "wakes": [
+      "compose.wait_met"
+    ]
+  },
+  {
+    "after extend": [
+      42,
+      80
+    ],
+    "armed_wait": "core",
+    "finished": false,
+    "interrupts": [
+      "compose.cap",
+      "compose.cap"
+    ],
+    "open_interrupts": [
+      "compose.cap"
+    ],
+    "step": "cap_extend_then_runaway_again: the task's end state",
+    "task": "t5",
+    "turn_cap": 80,
+    "turns": 81
+  }
+]

@@ -12,7 +12,9 @@ then notifies and kicks, and the question's attention item closes by its key.
 import asyncio  # 031 Task 3 correction 2
 from typing import Any
 
+from switchboard.compose import caps as compose_caps  # 031 Task 8
 from switchboard.compose import notebook, records
+from switchboard.compose import questions as compose_questions  # 031 Task 8
 from switchboard.core import mockups  # 031 Task 3 correction 2
 from switchboard.core.models import Question
 from switchboard.workflow import questions as wq
@@ -76,6 +78,17 @@ class ComposeKind:
             said = answer.get("choice") or answer.get("text")
             notebook.core_line_tx(core, task_id, f"Operator answered: {said}")
             notebook.close_point_tx(core, task_id, str(q.body["open_point"]))
+            # 031 Task 8: an ask answered at the turn cap renews it (B-R14)
+            if compose_caps.at_cap(core, task_id):
+                compose_caps.renew_tx(
+                    core, task_id, why="the operator answered its question",
+                    question_id=q.id,
+                )  # fmt: skip
+            # end 031 Task 8
+        # 031 Task 8: the turn cap, idle and budget questions
+        elif compose in compose_questions.LIMIT_KINDS:
+            compose_caps.answer_tx(self.e, task_id, q, action, by)
+        # end 031 Task 8
         else:
             raise ValueError(f"a {compose!r} compose question has no {action!r}")
         # 031 Task 7: engine.answer wakes the task after the commit

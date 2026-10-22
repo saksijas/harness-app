@@ -157,11 +157,14 @@ def test_wait_conditions(w, until, events, wakes):
         a.idle(ids[name], f"{name} done")
     w.settle_wakes()
     assert kinds(w, t) == ["compose.wait_met"] * wakes
+    # 031 Task 8: the orchestrator's wait (a met one's turn ends with Core's)
+    mine = [r for r in armed(w, t) if r["armed_by"] == "orchestrator"]
+    # end 031 Task 8
     if wakes:
         assert w.brain_wakes()[-1]["task_ids"] == [t]
-        assert armed(w, t)[-1]["fired_why"] == "met"
+        assert mine[-1]["fired_why"] == "met"
     else:
-        assert armed(w, t)[-1]["fired_at"] is None
+        assert mine[-1]["fired_at"] is None
 
 
 def test_timeout_wakes_once(w):
@@ -174,7 +177,10 @@ def test_timeout_wakes_once(w):
     assert kinds(w, t) == ["compose.wait_timeout"]
     w.settle_wakes()
     assert "timed out" in w.brain_wakes()[-1]["prompt"]
-    assert armed(w, t)[-1]["fired_why"] == "timeout"
+    # 031 Task 8: the orchestrator's wait (its turn ends with Core's)
+    mine = [r for r in armed(w, t) if r["armed_by"] == "orchestrator"]
+    assert mine[-1]["fired_why"] == "timeout"
+    # end 031 Task 8
     w.tick(seconds=120)
     assert kinds(w, t) == ["compose.wait_timeout"]
 
@@ -239,12 +245,16 @@ def test_invariant_events_wake(w):
     children.append(crash_twice(w, t))
     children.append(stall_twice(w, t))
     children.append(no_account_to_move(w, t))
-    assert kinds(w, t) == [
+    # 031 Task 8: Core's wait, armed when a turn ends with agents live and
+    # nothing armed, wakes too (every live agent idle, or 30 min later)
+    core_wait = ("compose.wait_met", "compose.wait_timeout")
+    assert [k for k in kinds(w, t) if k not in core_wait] == [
         "compose.push_denied",
         "compose.agent_failed",
         "compose.agent_failed",
         "compose.agent_waiting",
     ]
+    # end 031 Task 8
     assert w.interrupts(t) == []  # B-R11: the orchestrator decides
     for child in children:
         assert w.interrupts(child) == []

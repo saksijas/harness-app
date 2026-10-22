@@ -451,6 +451,54 @@ COMPOSE_LABELS = {
     "plan": {"approve": "Approve", "comment": "Comment", "stop": "Stop"},
     "ask": {},
 }
+# 031 Task 8: the turn cap, a task with nothing running, and the budget cap
+# (compose/caps.py): Core's own numbers and words, one button per action.
+LIMIT_LABELS = {
+    "cap": {"extend": "Extend", "stop": "Stop"},
+    "idle": {"resume": "Resume", "stop": "Stop"},
+    "budget": {"extend": "Extend", "stop": "Stop"},
+}
+COMPOSE_LABELS |= LIMIT_LABELS
+LIMIT_HINTS = {
+    "cap": "Extend gives it {renew} more turns; Stop cancels the task and stops"
+    " its agents.",
+    "idle": "No agent is running and nothing is armed. Resume wakes the"
+    " orchestrator on it; Stop cancels the task.",
+}
+
+
+def _limit_first(q: Question, title: str) -> str:
+    compose = q.body.get("compose")
+    if compose == "cap":
+        turns = _flat(q.body.get("turns", "?"), 10)
+        return f"Turn cap: {title} used {turns} orchestrator turns"
+    if compose == "idle":
+        return f"Nothing running: {title}"
+    return f"Budget cap: {title} — {_flat(q.body.get('detail', ''), MAX_SUMMARY)}"
+
+
+def _render_limit_question(q: Question, task: Task, link: str) -> Rendered:
+    from switchboard.compose.caps import TURN_RENEW
+
+    compose = str(q.body.get("compose"))
+    first = _limit_first(q, _flat(task.title, 200))
+    hint = LIMIT_HINTS.get(compose, "").format(renew=TURN_RENEW)
+    rows: Buttons = []
+    shared: list[dict[str, str]] = []
+    for i, a in enumerate(q.body.get("actions", [])):
+        b = _button(LIMIT_LABELS[compose].get(str(a), str(a)), q.id, str(i))
+        if str(a) in _DESTRUCTIVE:
+            rows.append([b])  # never beside another action (fix P)
+        else:
+            if not shared:
+                rows.insert(0, shared)
+            shared.append(b)
+    parts = [p for p in (first, hint, f"Details: {link}") if p]
+    text = truncate("\n\n".join(parts), link)
+    return Rendered(text, [*rows, [{"text": "Open", "url": link}]])
+
+
+# end 031 Task 8
 
 
 def _flat(value: Any, cap: int) -> str:
@@ -458,6 +506,10 @@ def _flat(value: Any, cap: int) -> str:
 
 
 def _render_compose_question(q: Question, task: Task, link: str) -> Rendered:
+    # 031 Task 8
+    if q.body.get("compose") in LIMIT_LABELS:
+        return _render_limit_question(q, task, link)
+    # end 031 Task 8
     title = _flat(task.title, 200)
     open_row = [{"text": "Open", "url": link}]
     rows: Buttons = []
@@ -487,6 +539,12 @@ def _render_compose_question(q: Question, task: Task, link: str) -> Rendered:
 
 
 def _compose_callback(q: Question, token: str) -> tuple[dict[str, Any], str]:
+    # 031 Task 8: one of the actions, by its index
+    if (compose := q.body.get("compose")) in LIMIT_LABELS:
+        actions = q.body.get("actions", [])
+        action = str(actions[_index(token, len(actions))])
+        return {"action": action}, LIMIT_LABELS[str(compose)].get(action, action)
+    # end 031 Task 8
     if q.body.get("compose") == "plan":
         actions = q.body.get("actions", [])
         action = str(actions[_index(token, len(actions))])

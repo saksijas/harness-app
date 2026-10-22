@@ -909,6 +909,9 @@ def test_a_question_committed_before_its_notice_survives_a_restart(w):
                     if e["kind"] == "core"
                     # 031 Task 6: the real spawn's own Core line
                     and not e["text"].startswith("Spawned ")
+                    # 031 Task 8: Core's wait at the end of the answer's turn
+                    and not e["text"].startswith("The turn ended")
+                    # end 031 Task 8
                 ]
                 == ["Operator answered: OAuth"]
             ),
