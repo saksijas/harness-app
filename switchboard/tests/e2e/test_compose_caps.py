@@ -318,6 +318,45 @@ def test_operator_wakes_never_count_and_are_never_refused_at_the_cap(w):
     assert s.turns == 40 and s.turn_cap == 80
 
 
+def runaway_then_named(w: ComposeWorld) -> tuple[str, str]:
+    """A runaway past the cap (its compose.cap question open), then the
+    operator's message names the task: (task, agent)."""
+    t, (agent,) = fresh_task(w, 1)
+    rule = keep_acting(w, t, agent)
+    try:
+        burn_turns(w, t, 41)
+    finally:
+        w.compose_script.remove(rule)
+    assert state(w, t).open_kinds == ["compose.cap"]
+    w.chat(f"keep going on {t}")
+    settle_orchestrator(w)
+    return t, agent
+
+
+def test_an_operator_message_closes_the_open_cap_question(w):
+    t, _ = runaway_then_named(w)
+    s = state(w, t)
+    assert s.turn_cap == 80 and s.turns == 41 and s.open_kinds == []
+    renewed = w.events(kind=compose_caps.RENEW_EVENT)
+    assert [(e["subject_id"], e["turn_cap"]) for e in renewed] == [(t, 80)]
+    ask = {"task": t, "question": "Which login?", "options": YES_NO}
+    got = task_wake(w, t, [("ask_operator", ask)])
+    assert not got[-1]["is_error"], got
+    s = state(w, t)
+    assert s.open_kinds == ["compose.ask"] and s.turn_cap == 80
+
+
+def test_a_budget_crossing_after_the_message_is_asked(w, a):
+    w.config.settings.budget.max_task_cost_usd = 1.0
+    t, agent = runaway_then_named(w)
+    a.spend(agent, usd=1.1)
+    tick_budgets(w)
+    tick_budgets(w)
+    kinds_of_t = [i["event_kind"] for i in w.interrupts(t)]
+    assert kinds_of_t == ["compose.cap", "budget.cap"]
+    assert state(w, t).open_kinds == ["budget.cap"]
+
+
 def test_an_ask_answered_at_the_cap_renews_it(w):
     t, _ = fresh_task(w, 1)
     burn_turns(w, t, 40)

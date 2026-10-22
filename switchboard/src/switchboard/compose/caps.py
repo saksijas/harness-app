@@ -156,8 +156,31 @@ def renew_named_tx(
             core, task_id, why="the operator's message names it",
             message_id=message_id,
         )  # fmt: skip
+        _close_cap_question_tx(core, c, message_id)
         renewed.append(task_id)
     return renewed
+
+
+def _close_cap_question_tx(
+    core: Core, c: records.ComposedTask, message_id: str | None
+) -> None:
+    """The renewal answers the task's pending turn cap question, if that is
+    its pending question: recorded as `extend` by the operator's message
+    (no second renewal), so its attention item closes and the task's one
+    question slot is free. Any other pending question stays open."""
+    from switchboard.workflow import questions as wq
+    from switchboard.workflow import records as wrecords
+
+    if c.workflow_id is None:
+        return
+    q = wrecords.pending_question(core, c.workflow_id)
+    if q is None or q.body.get("compose") != "cap":
+        return
+    wq.answer_tx(core, q, {"action": "extend"}, by="operator", via="message")
+    core._event(
+        "task", c.task_id, "compose.cap_closed", question_id=q.id,
+        message_id=message_id,
+    )  # fmt: skip
 
 
 def refusal(core: Core, task_id: str, tool: str, wake: Any) -> str | None:
