@@ -25,7 +25,9 @@ Failure modes written down before the code:
 2. a failure question answered but the delivery not unblocked;
 3. a delivery pushed or its PR opened from another wake, without the audit
    row, or a PR that does not say it was not reviewed; the push not
-   fast-forward, or another branch than the delivery's;
+   fast-forward, or another branch than the delivery's; the PR opened into
+   the repo's default branch instead of the delivery's base, or its text
+   not scanned as the publish step scans it;
 4. the new Read roots open a secret, or reach a non-user session; a Grep
    or Glob over a root that holds a secret (the token file in the config
    dir) searches it;
@@ -201,16 +203,33 @@ def test_push_stuck_delivery_and_open_pr(tmp_path, monkeypatch) -> None:
         other = err(w.call(w.brain.call_in_wake, "run_idle", "push_branch",
                            {"task": task, "open_pr": True}))  # fmt: skip
         assert w.remote_sha(branch) is None
+        # fullaccess fixes: the PR goes into the delivery's base (not the
+        # repo's default branch), and its text is scanned as publish scans it
+        title = w.call(w.core.get_task, task).title
+        token = "ghp_" + "A" * 36
+        w.call(_sql, w, "UPDATE workflows SET base_ref = 'release' WHERE task_id = ?",
+               task)  # fmt: skip
+        w.call(_sql, w, "UPDATE tasks SET title = ? WHERE id = ?",
+               f"{title} {token}", task)  # fmt: skip
         got = ok(user_tool(w, "it is stuck: push it and open the PR",
                            "push_branch", {"task": task, "open_pr": True}))  # fmt: skip
         assert got["target_branch"] == branch and got["sha"] == head
         assert w.remote_sha(branch) == head
+        assert "PR text scan flagged" in got["pr_error"], got
+        assert token not in got["pr_error"]
+        assert not [p for p in w.prs() if p["head"] == branch]
+        w.call(_sql, w, "UPDATE tasks SET title = ? WHERE id = ?", title, task)
+        got = ok(user_tool(w, "renamed: open the PR", "push_branch",
+                           {"task": task, "open_pr": True}))  # fmt: skip
         pr = got["pr"]
         assert pr is not None and pr["opened"] is True
         [made] = [p for p in w.prs() if p["head"] == branch]
         assert "independent review has not passed" in made["body"]
-        [audit] = acted(w, "push_branch")
-        assert audit["detail"] == {"task": task, "delivery": True, "open_pr": True}
+        assert made["base"] == "release"
+        audits = acted(w, "push_branch")
+        assert [a["detail"] for a in audits] == [
+            {"task": task, "delivery": True, "open_pr": True}
+        ] * 2
         # the failure question is still the operator's to answer
         assert w.call(w.core.get_question, q["id"]).status == "pending"
         w.record(
@@ -220,6 +239,8 @@ def test_push_stuck_delivery_and_open_pr(tmp_path, monkeypatch) -> None:
             other="delivery" in other,
             pushed=w.remote_sha(branch) == head,
             pr_opened=pr["opened"],
+            pr_base=made["base"],
+            text_scan="refused a token in the title",
         )
         again = ok(user_tool(w, "and again", "push_branch",
                              {"task": task, "open_pr": True}))  # fmt: skip
@@ -227,6 +248,11 @@ def test_push_stuck_delivery_and_open_pr(tmp_path, monkeypatch) -> None:
     finally:
         w.stop()
     write_world_artifact(w, ART, "delivery_pr")
+
+
+def _sql(w: World, query: str, *args: Any) -> None:
+    with w.core.conn:
+        w.core.conn.execute(query, args)
 
 
 # --- 4: Read on the config, the worktrees and the logs -----------------------------

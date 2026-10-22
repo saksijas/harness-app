@@ -19,9 +19,11 @@
     "delivery_pr": [
       {
         "other": true,
+        "pr_base": "release",
         "pr_opened": true,
         "pushed": true,
-        "step": "1 a stuck delivery: refused from another wake; on the operator's message pushed (fast-forward) and its PR opened, saying it was not reviewed"
+        "step": "1 a stuck delivery: refused from another wake; on the operator's message pushed (fast-forward) and its PR opened, saying it was not reviewed",
+        "text_scan": "refused a token in the title"
       }
     ],
     "linear": [
