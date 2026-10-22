@@ -26,7 +26,9 @@ Failure modes written down before the code:
 3. a delivery pushed or its PR opened from another wake, without the audit
    row, or a PR that does not say it was not reviewed; the push not
    fast-forward, or another branch than the delivery's;
-4. the new Read roots open a secret, or reach a non-user session;
+4. the new Read roots open a secret, or reach a non-user session; a Grep
+   or Glob over a root that holds a secret (the token file in the config
+   dir) searches it;
 5. the Linear fallback hides Core's own path when it is on, or points at a
    connector that is not listed;
 6. the PR list leaks GitHub's text unfenced, or lists an unregistered repo.
@@ -251,8 +253,22 @@ def test_operator_reads(tmp_path, monkeypatch) -> None:
             got = w.call(b._can_use_tool, tool, inp, CTX)
             return got.behavior == "allow"
 
+        # fullaccess fixes: the token file in the config dir (the usual
+        # layout): searching the dir that holds it is refused too
+        token = w.cfg / "telegram.token"
+        token.write_text("424242:not-searched\n")
+        settings = w.config.settings.model_copy(update={"telegram_token_file": token})
+        guarded = claude_brain_factory(
+            w.config.model_copy(update={"settings": settings})
+        )(w.brain.tools)
+        # end fullaccess fixes
         rows = {
             "config": can(brain, "Read", w.cfg / "switchboard.yaml"),
+            "config, token there": can(guarded, "Read", w.cfg / "switchboard.yaml"),
+            "token": can(guarded, "Read", token),
+            "grep config dir": can(guarded, "Grep", w.cfg),
+            "glob config dir": can(guarded, "Glob", w.cfg),
+            "grep config parent": can(guarded, "Grep", w.cfg.parent),
             "worktree": can(brain, "Read", wt / "README.md"),
             "worktree glob": can(brain, "Glob", wt),
             "log": can(brain, "Grep", logs),
@@ -264,6 +280,8 @@ def test_operator_reads(tmp_path, monkeypatch) -> None:
         }  # fmt: skip
         assert rows == {
             "config": True, "worktree": True, "worktree glob": True, "log": True,
+            "config, token there": True, "token": False, "grep config dir": False,
+            "glob config dir": False, "grep config parent": False,
             "account dir": False, "gh dir": False, "database": False,
             "other session": False,
         }, rows  # fmt: skip

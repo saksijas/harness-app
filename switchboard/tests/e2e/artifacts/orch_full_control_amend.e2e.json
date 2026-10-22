@@ -48,10 +48,15 @@
         "reads": {
           "account dir": false,
           "config": true,
+          "config, token there": true,
           "database": false,
           "gh dir": false,
+          "glob config dir": false,
+          "grep config dir": false,
+          "grep config parent": false,
           "log": true,
           "other session": false,
+          "token": false,
           "worktree": true,
           "worktree glob": true
         },
