@@ -63,7 +63,11 @@ from switchboard.runtimes.base import RunSpec  # 031 Task 5
 from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
+from tests.e2e.m4l_harness import LinearWorld  # 031 Task 13
 from tests.e2e.m4r_harness import M4RAgents, M4RWorld
+from tests.e2e.p2b_harness import OPERATOR as GH_OPERATOR  # 031 Task 13
+from tests.e2e.p2b_harness import IssuesWorld  # 031 Task 13
+from tests.e2e.p5a_harness import ImproveWorld  # 031 Task 13
 
 REPO = "app"
 _TASK_ID = re.compile(r"\bt_[0-9a-f]{12}\b")
@@ -1731,3 +1735,154 @@ def four_tasks(w: ComposeWorld, a: ComposeAgents) -> SimpleNamespace:
 
 
 # end 031 Task 9
+
+
+# 031 Task 13: intake sources admit composed tasks (B-R22). ComposeWorld mixed
+# with the GitHub issues, Linear and Improve worlds (M4RLinearWorld's
+# precedent), `compose.intake` written before the daemon is built.
+#
+# More ways a mixed world could lie:
+# 6. the settings are applied after the build, so intake reads as off (each
+#    world writes `compose` in __init__, before `start`);
+# 7. a poll that never ran, so "no task" reads as a refusal (`label_issue`
+#    polls and settles, and the scenarios assert the issue row's state);
+# 8. a second world's `start` override dropped by the MRO (each mixed world
+#    is checked in its scenario: the issues job, the Linear transport, the
+#    improve jobs are there).
+ISSUE_LABEL = "switchboard"
+
+
+class ComposeIssuesWorld(ComposeWorld, IssuesWorld):
+    """ComposeWorld with GitHub issues on (IssuesWorld's fake and passes);
+    MRO: ComposeWorld, IssuesWorld, P2World, M4RWorld, World."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: Any,
+        *,
+        enabled: bool = True,
+        intake: bool = True,
+        **kw: Any,
+    ) -> None:
+        super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
+        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+
+
+class ComposeLinearWorld(ComposeWorld, LinearWorld):
+    """ComposeWorld with Linear on (LinearWorld's fake, `poll`, `pump`);
+    MRO: ComposeWorld, M4RWorld, LinearWorld, World."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: Any,
+        *,
+        enabled: bool = True,
+        intake: bool = True,
+        **kw: Any,
+    ) -> None:
+        super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
+        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+
+
+class ComposeImproveWorld(ComposeWorld, ImproveWorld):
+    """ComposeWorld with Improve on (findings, the improve jobs);
+    MRO: ComposeWorld, ImproveWorld, M4RWorld, World."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: Any,
+        *,
+        enabled: bool = True,
+        intake: bool = True,
+        **kw: Any,
+    ) -> None:
+        super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
+        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+
+    def add_finding(self, fingerprint: str, title: str, detail: str) -> str:
+        """One `new` `script` finding from the miner; its id."""
+        from switchboard.improve import store
+
+        def write() -> str:
+            with self.core.tx():
+                return store.upsert_finding_tx(
+                    self.core.conn, source="miner", kind="script",
+                    fingerprint=fingerprint, title=title, summary="s",
+                    detail_md=detail, evidence={}, now=self.clock(),
+                )[0]  # fmt: skip
+
+        return self.call(write)
+
+
+def label_issue(
+    w: ComposeIssuesWorld,
+    number: int,
+    *,
+    actor: str | None = None,
+    title: str | None = None,
+    body: str = "",
+) -> None:
+    """Issue #number assigned to the operator and labelled `switchboard` by
+    `actor` (the operator when omitted), then one poll, settled."""
+    w.add_label_event(m4_harness.SLUG, number, actor=actor)
+    w.set_issue(
+        m4_harness.SLUG, number, title=title or f"Issue {number}", body=body,
+        labels=[ISSUE_LABEL], assignees=[{"login": GH_OPERATOR}],
+    )  # fmt: skip
+    w.issues_poll()
+    w.settle()
+
+
+def issue_comments(w: ComposeIssuesWorld, number: int) -> list[str]:
+    """The issue's comments as the gh fake has them, oldest first."""
+    issues = w.gh_state().get("issues", {})
+    row = issues.get(f"{m4_harness.SLUG}#{number}") or {"comments": []}
+    return [str(c["body"]) for c in row["comments"]]
+
+
+def composes_on_resume(w: ComposeWorld) -> Rule:
+    """The orchestrator's script: each `compose.resume` wake spawns one build
+    agent on its task (B: compose it from the goal), so the turn ends with
+    an agent at work rather than the idle question. Appended; the rule."""
+
+    def match(v: WakeView) -> bool:
+        reason = _REASON.match(v.text)
+        return v.kind == TASK_WAKE and bool(reason) and reason[1] == "compose.resume"
+
+    spawn = {"task": "$task", "brief": "build it", "runtime": "claude",
+             "capability": "build"}  # fmt: skip
+    rule = Rule(match, [("spawn_agent", spawn)])
+    w.compose_script.append(rule)
+    return rule
+
+
+def publish_pr(w: ComposeWorld, t: str) -> dict:
+    """The composed task `t` (its agent at work, `composes_on_resume`)
+    finishes with a PR, all on the operator's messages (B-R25: no plan check
+    there): the agent commits, the orchestrator pushes, opens the PR and
+    finishes(pr). The PR's row."""
+    agent = agent_of(w, t)
+    w.agents.commit(agent, {"app/login.py": "def login():\n    return True\n"})
+    opened = w.brain_user_wake(
+        f"publish {t}",
+        calls=[
+            ("push_branch", {"task": t, "agent_id": agent}),
+            ("open_pr", {"task": t, "title": "Login", "body": "b"}),
+        ],
+    )
+    assert not opened["is_error"], opened
+    pr = w.prs()[-1]
+    done = w.brain_user_wake(
+        f"finish {t}",
+        calls=[("finish", {"task": t, "outcome": "pr", "pr_url": pr["url"]})],
+    )
+    assert done["result"] == "finished: PR verified", done
+    w.wait(lambda: w.task(t)["status"] == "done", "the finish")
+    settle_orchestrator(w)
+    return pr
+
+
+# end 031 Task 13

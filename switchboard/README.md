@@ -1229,6 +1229,38 @@ agents have no web tools), and the `rule of two` line counts the composed agents
 rows. While it is off those rows are printed as "compose is off" and never fail.
 <!-- end 031 Task 10 -->
 
+<!-- 031 Task 13 -->
+**Intake (`compose.intake`).** With `compose.enabled` and `compose.intake` both on,
+the intake sources start composed tasks instead of deliveries: a labelled Linear or
+GitHub issue the poller admits, your Start on an issue that waits for you, a pick that
+starts (`start=true`: the dashboard's, or the orchestrator's on your message), and an
+Improve Start. Each becomes one composed task on the issue's repo (the finding's for
+Improve) with its `task_sources` row, its issue row linked as before, and one
+`compose.resume` wake: the orchestrator composes the work from the goal. The goal is
+one Core line and the captured issue inside the brief's untrusted data fence
+(`brief_github_issue_untrusted`, `brief_linear_issue_untrusted`), cut so that the
+whole goal stays within 2000 characters with the fence closed; the full brief stays in
+`task_sources`. A replayed poll or a second pick of one issue makes no second task and
+no second wake. Without an orchestrator the task is still admitted, and the next start
+gives it its resume wake.
+
+- **Drafts stay Deliver.** A draft pick (`start=false`) still makes a Deliver draft, and
+  starting that draft later runs Deliver, as before.
+- **Who started it.** `started_by` is `operator` when you acted: your own label (the
+  label event names your login), a Start, a pick or an Improve choice. A label someone
+  else added, or one Switchboard can't attribute, is admitted only with
+  `require_own_label: false`, and then the task is `core`-started: no wake but your
+  message can act on it, so its resume turn ends in one "nothing is running" question.
+- **Write-back.** When the task finishes with a PR, the source hears it as it hears a
+  delivery's: the GitHub issue gets one "Pull request opened" comment, the Linear issue
+  the PR attachment, the comment and the review state, and an Improve finding is marked
+  done. A composed task has no Deliver plan, so no "plan approved" comment is written,
+  and a cancelled one writes nothing back.
+
+With `intake` off (the default), or `enabled` off, every source starts Deliver exactly
+as before.
+<!-- end 031 Task 13 -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a

@@ -564,6 +564,30 @@ render as plain read-only text with its size against the 8 KB cap, after the hel
 and before the activity; manual and Deliver tasks have none.
 <!-- end 031 Task 10 -->
 
+<!-- 031 Task 13 -->
+**Intake.** With `compose.enabled` and `compose.intake` both on, Linear, GitHub
+issues and Improve start composed tasks instead of deliveries (`intake: false`, the
+default, or compose off: Deliver, as before). A labelled issue the poller admits, your
+Start on a waiting issue, a pick that starts (`start=true`) and an Improve Start each
+make one composed task in one transaction with its `task_sources` row (so a replayed
+poll or a second pick of the same issue adds nothing), link the issue row as before and
+send **one** wake, "New task from GitHub: compose it from the goal." (Linear, Improve
+alike). The goal is one Core line plus the captured issue inside the brief's untrusted
+fence (`brief_github_issue_untrusted`, `brief_linear_issue_untrusted`), cut so the
+whole goal stays within 2000 characters with the fence closed; the full brief stays in
+`task_sources`. **Draft picks stay Deliver:** a pick with `start=false` still makes a
+Deliver draft, and starting it later runs Deliver. **`started_by`** is `operator` only
+when you acted: your own label, a Start, a pick or an Improve choice. A teammate's
+label, or one Switchboard can't attribute, waits for your Start unless
+`require_own_label: false`; then the task is `core`-started, its worker wakes cannot
+act on it, and its resume turn ends in one "nothing is running" question. When the task
+finishes with a PR, the source is told as it is for a delivery
+(`engine.finish_delivered`): one "Pull request opened" comment on the GitHub issue; the
+PR attachment, comment and review state on the Linear issue; the Improve finding marked
+done. There is no "plan approved" write-back (a composed task has no Deliver plan), and
+a cancelled task writes nothing back.
+<!-- end 031 Task 13 -->
+
 ---
 
 ## 4. Stack review

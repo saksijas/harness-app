@@ -189,6 +189,14 @@ async def complete(engine: Any, task_id: str, *, wait: bool = True) -> None:
             task = await engine.manager.close_task(task_id, status)
         if outcome == "pr" and c.pr_url:
             engine.watch_pr_of(task, c.pr_url)
+        # 031 Task 13 (F25, R5): the post-delivery call Deliver makes: the
+        # intake source's write-back kick, once, and an Improve finding done
+        if outcome == "pr" and c.workflow_id is not None:
+            try:
+                await engine.finish_delivered(c.workflow_id)
+            except Exception:
+                log.exception("the delivered hooks of composed task %s failed", task_id)
+        # end 031 Task 13
 
 
 # 031 Task 5 correction 1 (vd_2751d66eeae0/p1)

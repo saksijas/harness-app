@@ -27,6 +27,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from switchboard.compose import records as compose_records  # 031 Task 13
 from switchboard.config import Config, LinearSettings
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import INSTALL_SECRET_KEY
@@ -141,7 +142,9 @@ def _pr(core: Core, wf_id: str) -> tuple[dict | None, str | None]:
         if op.kind == "pr" and op.state == "succeeded" and isinstance(op.receipt, dict)
     ]
     if not ops:
-        return None, None
+        # 031 Task 13 (R5): a composed task's PR is its finish(pr), not a pr op
+        return compose_records.pr_receipt(core, wf_id), None
+        # end 031 Task 13
     op = ops[-1]
     source = None
     if op.receipt.get("not_approved"):

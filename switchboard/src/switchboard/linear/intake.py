@@ -42,6 +42,7 @@ import httpx
 
 from switchboard import attention_store  # Pair Task 4
 from switchboard.attention import Event  # Pair Task 4
+from switchboard.compose import admit  # 031 Task 13
 from switchboard.config import Config, LinearSettings  # M4S Task 4: Config
 from switchboard.core.store import iso
 from switchboard.linear import auth, brief, records
@@ -759,15 +760,29 @@ class LinearIntake:
             now=self.core.clock(),
         )
         try:
-            adm = await intake.admit_delivery(
-                self.engine,
-                captured,
-                personas=intake.DeliveryPersonas(),
-                admitted_by="operator" if by == "operator" else "orchestrator",
-                via=via,
-                start=start,
-                message_id=message_id,
-            )
+            # 031 Task 13: with compose.intake, a start admits a composed task
+            # (a draft pick stays Deliver's draft, R1). The operator's act or
+            # their own label is "operator"; another's label is "core" (B-R3)
+            if start and admit.intake_workflow(self.config) == "composed":
+                adm = await admit.admit_intake(
+                    self.engine,
+                    captured,
+                    started_by="operator" if not auto or mine is True else "core",
+                    origin="linear",
+                    via=via,
+                    message_id=message_id,
+                )
+            else:
+                adm = await intake.admit_delivery(
+                    self.engine,
+                    captured,
+                    personas=intake.DeliveryPersonas(),
+                    admitted_by="operator" if by == "operator" else "orchestrator",
+                    via=via,
+                    start=start,
+                    message_id=message_id,
+                )
+            # end 031 Task 13
         except intake.AdmissionRefused as exc:
             if not auto:
                 raise
