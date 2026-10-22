@@ -796,6 +796,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "open_task": {"repo": "app", "title": "x", "goal": "x"},
         "linear_read": {"ref": "ENG-1"},
         # end 031 Task 4
+        # 031 Task 5, a deliberate change: open_pr and finish too.
+        "open_pr": {"task": task_id, "title": "x", "body": "x"},
+        "finish": {"task": task_id, "outcome": "answered"},
+        # end 031 Task 5
     }
 
 

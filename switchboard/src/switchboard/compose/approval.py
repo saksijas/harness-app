@@ -5,19 +5,23 @@ in one of the task's build agents' worktrees.
 `parse_ref` reads Core only (on the loop); `read_committed` runs git only
 (blocking: call it from a thread). `resolve_plan_ref` is both, for a sync
 caller. `record_plan_tx` records the plan and keeps its bytes. Task 5 adds
-the publish checks here (F30).
+the publish checks here (F30): `publish_refusal` (Core's row, then git) and
+`publish_gate`, the one call every composed publish makes.
 """
 
+import asyncio  # 031 Task 5
 import hashlib
 import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any  # 031 Task 5
 
 from switchboard.compose import records
 from switchboard.config import RepoConfig
 from switchboard.core import plan_keep
 from switchboard.core.service import Core, NotFound
+from switchboard.core.worktrees import WorktreeError  # 031 Task 5
 from switchboard.workflow import docs_pr, gitops
 
 PATH_MAX = 300
@@ -179,3 +183,67 @@ def record_plan_tx(
         kept.unlink(missing_ok=True)  # the transaction rolls back: no copy
         raise
     return kept
+
+
+# 031 Task 5: the plan check of every composed publish (B-R4, B-R25)
+NO_PLAN = (
+    "no approved plan for task {id}: call request_plan_approval and wait for "
+    "the operator"
+)
+PLAN_CHANGED = (
+    "the plan changed since the operator approved it ({path}): request "
+    "approval again"
+)
+PLAN_NOT_IN_HISTORY = "this commit does not contain the approved plan commit"
+
+
+def _plan_refusal(c: records.ComposedTask, repo: RepoConfig, sha: str) -> str | None:
+    """Git only (blocking): None when `c`'s approved plan commit is an
+    ancestor of `sha` and the plan file's blob at `sha` is the approved one.
+    A git failure (an unknown SHA) refuses."""
+    if not (c.plan_approved_at and c.plan_ref and c.plan_commit and c.plan_blob):
+        return NO_PLAN.format(id=c.task_id)
+    path = c.plan_ref.partition(":")[2]
+    try:
+        if not gitops.is_ancestor(repo, c.plan_commit, sha):
+            return PLAN_NOT_IN_HISTORY
+    except (WorktreeError, ValueError):
+        return PLAN_NOT_IN_HISTORY
+    code, out, _ = gitops._git_raw(
+        repo, ["rev-parse", "--verify", "-q", f"{gitops._sha(sha)}:{path}"]
+    )
+    if code != 0 or out.strip() != c.plan_blob:
+        return PLAN_CHANGED.format(path=path)
+    return None
+
+
+def publish_refusal(
+    core: Core, task_id: str, *, repo: RepoConfig, sha: str
+) -> str | None:
+    """Why `sha` may not be published for `task_id` on a wake that is not
+    the operator's message, or None (B-R4). Reads Core, then runs git
+    (blocking: `publish_gate` keeps the git in a thread)."""
+    return _plan_refusal(records.get(core, task_id), repo, sha)
+
+
+async def publish_gate(
+    core: Core, wake: Any, task_id: str, *, action: str, repo: RepoConfig, sha: str
+) -> str | None:
+    """The one check `push_branch`, `open_pr` and `finish(pr)` make on a
+    composed task. On the operator's own message (operator_ask.asked) the
+    plan check is skipped and the act is audited with the stored message
+    (B-R25: no keyword or name check); else `publish_refusal` at `sha`.
+    Core's SQLite on the loop, git in a thread."""
+    from switchboard.orchestrator import operator_ask
+
+    if operator_ask.asked(wake):
+        with core.tx():
+            operator_ask.record_tx(
+                core, wake, action=action, task_id=task_id, detail={"sha": sha}
+            )
+        return None
+    c = records.get(core, task_id)
+    return await asyncio.to_thread(_plan_refusal, c, repo, sha)
+
+
+# end 031 Task 5

@@ -78,6 +78,10 @@ TOOL_NAMES = (
     "open_task",
     "linear_read",
     # end 031 Task 4
+    # 031 Task 5: Core opens a composed task's PR, and ends the task.
+    "open_pr",
+    "finish",
+    # end 031 Task 5
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -131,6 +135,10 @@ TASK_WAKE_TOOLS: frozenset[str] = frozenset(
         "request_plan_approval",
         "ask_operator",
         # end 031 Task 3
+        # 031 Task 5
+        "open_pr",
+        "finish",
+        # end 031 Task 5
     }
 )
 # end 031 Task 1
@@ -178,6 +186,13 @@ UNGATED_TOOLS: dict[str, str] = {
     "fast-forward of committed work only, never main or the default branch, "
     "never a secret, and agent or CI configuration only after the operator "
     "answers Core's notice; it starts, steers or stops no run",
+    # 031 Task 5: on a composed task (any wake) it pushes only a build agent's
+    # branch to the task's branch or sb/<task>-<name>; outside the user's
+    # message only for the wake's own task the operator started, with the
+    # operator's approved plan unchanged at that commit (compose/publish.py,
+    # COMPOSED_SCOPED). The text above stays as it is: the manual push_branch
+    # artifact (orch_push_branch.e2e.json) records it byte for byte.
+    # end 031 Task 5
     # end Orchestrator push_branch
     # 031 Task 2
     "notebook_read": "read-only: Core's render of a composed task's notebook; "

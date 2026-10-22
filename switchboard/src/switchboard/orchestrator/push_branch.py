@@ -41,12 +41,21 @@ notice ("Pushed N commits from <task> to <branch>"), naming the open PR of
 that head when there is one.
 
 Blocking git runs in threads; Core's SQLite stays on the event loop.
+
+031 Task 5: a composed task's push (compose/publish.py) passes `source`, the
+agent whose committed `sb/<agent>` is pushed (F2: its task problem, its branch
+measured; the worker-wake target is the task's branch or sb/<task>-<name>;
+the task's own workflow does not own its branch), `allowed_target` (B-R27)
+and `before_push`, Core's check of exactly the measured SHA after the scan
+and before the CI question (B-R35, F18). Their defaults keep a manual push
+as it was.
 """
 
 import asyncio
 import os
 import re
 import weakref
+from collections.abc import Awaitable, Callable  # 031 Task 5
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -90,6 +99,19 @@ _LOCKS: "weakref.WeakKeyDictionary[Core, dict[tuple[str, str], asyncio.Lock]]" =
 )
 
 
+# 031 Task 5
+class Asked(Refused):
+    """Refused because Core just asked the operator the CI question
+    (`ask_id`); the text is the manual refusal's, unchanged."""
+
+    def __init__(self, text: str, ask_id: str) -> None:
+        super().__init__(text)
+        self.ask_id = ask_id
+
+
+# end 031 Task 5
+
+
 def _s(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
@@ -128,16 +150,22 @@ def check_target(name: str, repo: RepoConfig) -> str:
     return name
 
 
-def open_delivery_of(core: Core, branch: str) -> records.Workflow | None:
+def open_delivery_of(
+    core: Core,
+    branch: str,
+    skip_task: str | None = None,  # 031 Task 5: a composed task's own (F2)
+) -> records.Workflow | None:
     """The open (not terminal) workflow whose branch is `branch` (any case:
     a case-only difference is one file on a case-insensitive disk)."""
     marks = ",".join("?" * len(records.TERMINAL))
+    # 031 Task 5: never `skip_task`'s own workflow
     row = core.conn.execute(
         "SELECT id FROM workflows WHERE lower(branch) = lower(?)"
-        f" AND status NOT IN ({marks})"
+        f" AND status NOT IN ({marks}) AND task_id IS NOT ?"
         " ORDER BY created_at LIMIT 1",
-        (branch, *records.TERMINAL),
+        (branch, *records.TERMINAL, skip_task),
     ).fetchone()
+    # end 031 Task 5
     return records.get_workflow(core, row["id"]) if row else None
 
 
@@ -362,8 +390,11 @@ def _pushed_notice(
     pr: dict | None,
     config_paths: list[str],
     findings: list[str],
+    source: Task | None = None,  # 031 Task 5: a composed task's agent
 ) -> str:
-    text = f"Pushed {_s(n, 'commit')} from {task.id} to {target}"
+    # 031 Task 5: named by the branch pushed (the agent's, for a composed task)
+    text = f"Pushed {_s(n, 'commit')} from {(source or task).id} to {target}"
+    # end 031 Task 5
     if pr is not None:
         text += f" (PR #{pr['number']}: {pr['url']})"
     if config_paths:
@@ -393,6 +424,11 @@ async def push_task_branch(
     runner: Runner,
     allow_ci: bool = False,
     allow: push_ci.Allowing | None = None,
+    # 031 Task 5 (see the module docstring)
+    source: Task | None = None,
+    allowed_target: str | None = None,
+    before_push: Callable[[str, "Checked"], Awaitable[str | None]] | None = None,
+    # end 031 Task 5
 ) -> dict[str, Any]:
     """Push `task`'s committed `sb/<task>` to `target_arg` (default: its own
     branch) when every check passes; the result. Raises Refused. The wake
@@ -403,8 +439,11 @@ async def push_task_branch(
     `allow`: the operator's Allow, pushing exactly its SHA while that is the
     branch's tip (push_ci.AnswerRefused when it was answered or closed
     meanwhile)."""
-    if problem := task_problem(core, task):
+    # 031 Task 5: F2, a composed task's agent is the source
+    src = task if source is None else source
+    if problem := task_problem(core, src):
         raise Refused(problem)
+    # end 031 Task 5
     try:
         repo = config.repo(task.repo)
     except KeyError:
@@ -418,14 +457,40 @@ async def push_task_branch(
     if auth is None:
         raise Refused(GITHUB_OFF)
     own = f"{PREFIX}{task.id}"
-    target = check_target(target_arg or own, repo)
-    if not operator and target != own:
+    # 031 Task 5: B-R27, exactly the one adopted target outside sb/*; F2, a
+    # composed task's worker wake pushes its branch or sb/<task>-<name>
+    if allowed_target is not None and target_arg == allowed_target:
+        if allowed_target.casefold() in {repo.default_branch.casefold(), *NEVER}:
+            raise Refused(
+                f"{allowed_target[:80]} is {repo.alias}'s default branch: "
+                "never pushed"
+            )
+        try:
+            target = gitops._branch(allowed_target)
+        except ValueError:
+            raise Refused(f"{allowed_target[:80]!r} is not a branch name") from None
+    else:
+        target = check_target(target_arg or own, repo)
+    if source is not None:
+        from switchboard.compose import records as compose_records
+
+        branch = compose_records.get(core, task.id).branch
+        if not operator and target != branch and not target.startswith(f"{own}-"):
+            raise Refused(
+                f"not pushed: from this wake push_branch pushes task {task.id}'s "
+                f"agents only to its branch {branch} or {own}-<name>, not {target}"
+            )
+    elif not operator and target != own:
+        # end 031 Task 5
         raise Refused(
             f"not pushed: from this wake push_branch pushes only to the task's "
             f"own branch {own}; another task's branch ({target}) needs the "
             "user's own message asking for it"
         )
-    if target != own and (wf := open_delivery_of(core, target)) is not None:
+    # 031 Task 5: a composed task's own workflow does not own its branch
+    skip = task.id if source is not None else None
+    if target != own and (wf := open_delivery_of(core, target, skip)) is not None:
+        # end 031 Task 5
         raise Refused(
             f"{target} belongs to delivery {wf.task_id}, which is still open "
             f"({wf.status}); its publish step owns that branch"
@@ -441,6 +506,7 @@ async def push_task_branch(
                 return await _push(
                     core, config, auth, repo, task, target, runner, operator,
                     allow_ci, allow,
+                    source=source, before_push=before_push,  # 031 Task 5
                 )  # fmt: skip
             except worktrees.GitConfigRefused as exc:
                 raise Refused(f"not pushed: {exc}"[:600]) from None
@@ -459,6 +525,7 @@ def _ci_gate(
     chk: Checked,
     allow_ci: bool,
     allow: push_ci.Allowing | None = None,
+    source_task: str | None = None,  # 031 Task 5: the agent whose branch moves
 ) -> None:
     """Agent/CI configuration in the range: pass only with the operator's
     Allow for exactly this push (written, or `allow`, the one in progress,
@@ -487,13 +554,18 @@ def _ci_gate(
             "not pushed: allow_ci needs the operator's Allow for exactly this "
             f"push (commit {sha[:12]} to {target}), and there is none"
         )
-    asked = push_ci.ask(core, task.id, target, sha, chk.agent, chk.ci)
-    raise Refused(
+    # 031 Task 5: `source_task` stored with the ask; raised as Asked (a Refused)
+    asked = push_ci.ask(
+        core, task.id, target, sha, chk.agent, chk.ci, source_task=source_task
+    )
+    raise Asked(
         f"not pushed yet: the commits change agent or CI configuration ({paths}), "
         f"which always needs the operator's answer. Core asked them ({asked.id}); "
         "Allow pushes exactly this commit by itself, Deny pushes nothing. Tell "
-        "the user, and do not call again for this commit"
+        "the user, and do not call again for this commit",
+        asked.id,
     )
+    # end 031 Task 5
 
 
 async def _push(
@@ -507,28 +579,39 @@ async def _push(
     operator: bool,
     allow_ci: bool,
     allow: push_ci.Allowing | None,
+    # 031 Task 5
+    *,
+    source: Task | None = None,
+    before_push: Callable[[str, Checked], Awaitable[str | None]] | None = None,
 ) -> dict[str, Any]:
+    src = task if source is None else source
+    agent_id = None if source is None else source.id  # `source` is a SHA below
+    # end 031 Task 5
     slug = str(repo.github)
     remote = await asyncio.to_thread(
         gitops.remote_auth, auth, config.settings.db_path.parent
     )
     # The tip, read once inside the push lock: everything below pushes it.
-    source = await asyncio.to_thread(source_of, repo, task)
+    source = await asyncio.to_thread(source_of, repo, src)  # 031 Task 5: src
     if allow is not None:
         if source != allow.sha:  # the worker committed past the Allow
             reason = f"superseded by {source[:12]}"
             await push_ci.close_if_open(core, allow.ask_id, reason)
             raise Refused(
-                f"not pushed: {PREFIX}{task.id} moved on to {source[:12]} after "
+                # 031 Task 5: src
+                f"not pushed: {PREFIX}{src.id} moved on to {source[:12]} after "
                 f"commit {allow.sha[:12]} was asked about, so that question "
                 f"closed ({reason}). A push of the new commit asks again"
             )
         # still open? The Allow is written below, once every check passed:
         # a refusal before the push leaves the question for another Allow.
         await push_ci.check_open(core, allow)
-    m = await asyncio.to_thread(measure, remote, repo, task, target, source)
+    # 031 Task 5: src
+    m = await asyncio.to_thread(measure, remote, repo, src, target, source)
     if allow is None:  # the branch is at m.source: older questions are stale
-        await push_ci.supersede_for(core, task.id, target, m.source)
+        await push_ci.supersede_for(
+            core, task.id, target, m.source, agent_id  # 031 Task 5
+        )
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):
         raise Refused(why)
@@ -549,8 +632,15 @@ async def _push(
             f"{shown}. From this wake any finding refuses; the user's own "
             "message can push it (the findings are then listed in its notice)"
         )
+    # 031 Task 5: the caller's check of exactly this SHA, before any question
+    if before_push is not None and (why := await before_push(m.source, chk)):
+        raise Refused(why)
     if chk.agent or chk.ci:
-        _ci_gate(core, task, target, m.source, chk, allow_ci, allow)
+        _ci_gate(
+            core, task, target, m.source, chk, allow_ci, allow,
+            source_task=agent_id,
+        )  # fmt: skip
+    # end 031 Task 5
     if allow is not None:  # every check passed: the Allow, then the push
         await push_ci.record_allow(core, allow)
     config_paths = [*chk.agent, *chk.ci]
@@ -591,7 +681,7 @@ async def _push(
     pr = await open_pr(auth, repo, target, runner)
     result = {
         "task": task.id,
-        "source_branch": f"{PREFIX}{task.id}",
+        "source_branch": f"{PREFIX}{src.id}",  # 031 Task 5
         "target_branch": target,
         "sha": m.source,
         "commits": m.commits,
@@ -607,8 +697,9 @@ async def _push(
         config_paths=config_paths, findings=len(findings),
     )  # fmt: skip
     result["notice"] = _pushed_notice(
-        core, task, target, m.source, m.commits, pr, config_paths, findings
-    )
+        core, task, target, m.source, m.commits, pr, config_paths, findings,
+        source=src,  # 031 Task 5
+    )  # fmt: skip
     if m.dirty:
         result["note"] = (
             f"{_s(m.dirty, 'uncommitted or untracked file')} in the worktree "

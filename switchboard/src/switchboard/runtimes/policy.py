@@ -318,6 +318,11 @@ DENY_PAIR_UNSANDBOXED = (
 )
 PAIR_PUSH = "pair:push"  # Decision.reason of an allowed push: scan it first
 # end Pair Task 7
+# 031 Task 5: a composed task's agent never publishes (B-R5, F10)
+AGENTS_NEVER_PUBLISH = (
+    "agents never publish: report to the orchestrator; it calls push_branch"
+)
+# end 031 Task 5
 
 
 @dataclass(frozen=True)
@@ -773,6 +778,7 @@ def decide(
     connectors: tuple[str, ...] = (),
     connector_read_tools: tuple[str, ...] = (),
     own_servers: frozenset[str] = frozenset(),
+    compose_child: bool = False,  # 031 Task 5: RunSpec.compose_child
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -800,6 +806,16 @@ def decide(
     unless its server is one of `own_servers` (switched-off or late servers
     never reach the operator's Allow or a grant).
     """
+    # 031 Task 5: a composed agent's publish (any git push, gh pr create|
+    # ready|merge) is denied first, whatever the guard would say (F10).
+    if (
+        compose_child
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+        and publishes(tool_input.get("command"), cwd, pair=pair, scratch=scratch)
+    ):
+        return Decision("deny", AGENTS_NEVER_PUBLISH)
+    # end 031 Task 5
     # Pair Task 7: a Pair agent never asks the operator, and its git push
     # and gh commands pass the guard (runtimes/pair_guard) before any rule
     # that could allow them.
@@ -878,6 +894,40 @@ def decide(
         )
     # end Pair Task 20
     return d
+
+
+# 031 Task 5
+def publishes(
+    command: Any,
+    cwd: Path,
+    *,
+    pair: PairContext | None = None,
+    scratch: tuple[Path, ...] = (),
+) -> bool:
+    """`command` pushes with git or runs gh pr create|ready|merge (pair_guard's
+    `publishes`), read with the run's pair context or one of its cwd. A line
+    the guard denies for another reason (a GIT_* variable, a shell string,
+    another program running git, an option it cannot read) counts too when
+    it names git or gh and a publishing word: hidden, it is still a publish."""
+    from switchboard.runtimes import pair_guard
+
+    ctx = pair or PairContext("", "", "", None, cwd, ())
+    ctx = dataclasses.replace(ctx, scratch=(*scratch, *ctx.scratch))
+    got = pair_guard.check_command(command, ctx)
+    if got.publishes:
+        return True
+    return (
+        got.verdict == "deny"
+        and isinstance(command, str)
+        and bool(_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
+    )
+
+
+_GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
+_PUBLISH_WORD = re.compile(r"(?<![\w.-])(?:push|send-pack|create|ready|merge)(?![\w-])")
+
+
+# end 031 Task 5
 
 
 # Pair Task 7

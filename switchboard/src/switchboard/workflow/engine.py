@@ -1628,6 +1628,13 @@ class DeliveryEngine:
 
     # end P2 Task 3
 
+    # 031 Task 5: a composed task's finish(pr) watches its PR as a delivery
+    # does (origin "delivery", the same settings gates, once per task).
+    def watch_pr_of(self, task: Task, url: str) -> None:
+        self._watch_delivery(task, {"url": url})
+
+    # end 031 Task 5
+
     async def _on_delivered(
         self, wf_id: str, task: Task, delivered: dict[str, Any]
     ) -> None:
@@ -3001,6 +3008,11 @@ class DeliveryEngine:
             if wf.status == "active" or task.status in TASK_CLOSED:
                 self.kick(wf.id)
         for wf in records.workflows_with_status(self.core, ("delivered",)):
+            # 031 Task 5 correction 1: a composed task's finish is replayed by
+            # its kind (ComposeKind.recover), never beside it
+            if wf.kind == "composed":
+                continue
+            # end 031 Task 5 correction 1
             # M4 Task 22 fix: finish_delivered for a closed task too. It skips
             # the close and posts the recorded "PR opened" row unless Telegram
             # stamped it: resend_undelivered skips a row older than the newest

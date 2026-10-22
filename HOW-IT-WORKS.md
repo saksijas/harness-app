@@ -390,6 +390,40 @@ its branch and PR number; a refused target opens nothing. **`linear_read {ref}`*
 fenced as `linear_issue_untrusted`.
 <!-- end 031 Task 4 -->
 
+<!-- 031 Task 5 -->
+**Core publishes; agents never do.** A composed task reaches GitHub only through three
+orchestrator tools, and each passes one check, `publish_gate` (`compose/approval.py`).
+**`push_branch {task, agent_id, target_branch?}`** pushes one build agent's committed
+branch `sb/<agent>` to the task's branch (default) or `sb/<task>-<name>`
+(`compose/publish.py`, through `push_branch`'s own checks). **`open_pr {task, title,
+body, draft?}`** opens the task's one PR from its branch (refused when the task continues
+an adopted PR). **`finish {task, outcome, pr_url?}`** ends the task: `pr` verifies the PR
+(the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
+**PR ready** (one interrupt), closes the task `done`, stops its agents and watches the PR,
+which later raises **PR merged**; `answered` closes it `done` with a quiet Feed line, and
+is refused while an agent is live; `cancelled` stops the agents and cancels the task.
+`pr` and `answered` wait while your question on the task is open; a `cancelled` from your
+own message dismisses that question (`question.dismissed`), from any other wake it waits
+too.
+
+On an agent wake, a publish needs **your approved plan, unchanged** at the exact commit
+published: the approved plan commit is in its history and the plan file's blob there is
+the one you approved (an edit, a rename, a rewritten history or a new
+`request_plan_approval` needs a new approval; another task's approval never counts). On
+**your own message** the orchestrator's call is its judgement that you asked: the plan
+check is skipped, and Core logs an `operator_ask.acted` event with the action, the commit
+and your exact stored message (shown by `GET /api/tasks/{id}/plan`, with the plan's path,
+commit, text and approval). The floor holds on every wake: no secret, no force-push,
+never `main`, `master` or the default branch, no protected branch, and a push that
+touches agent or CI configuration asks you once (Allow/Deny, as for a manual task). On an
+agent wake the plan check runs before that question, and the question is not raised
+while another question of the task is open ("answer the open question first"). Core
+checks and pushes exactly the commit it measured: a commit that lands meanwhile waits
+for the next `push_branch`. An agent's own `git push` or `gh pr create|ready|merge` is
+denied before it runs ("agents never publish"), and the refusal is a quiet line on the
+task's Feed (`compose.publish_refused`).
+<!-- end 031 Task 5 -->
+
 ---
 
 ## 4. Stack review
@@ -673,7 +707,7 @@ So text from one agent can never steer the orchestrator into acting on another r
 
 **Repos and GitHub from the chat.** The orchestrator has no shell and no GitHub access of its own, so Core does that work through three closed tools. `sync_repo` fetches a registered repo's default branch from GitHub over Switchboard's own git path and fast-forwards the clone. It never merges, resets or forces, and refuses a diverged branch, a dirty clone or an unknown repo. `github_read` reads one PR or issue of a registered repo (`owner/repo#N`, `alias#N` or a github.com link) through the allowlisted, read-only `gh` reads, with all GitHub text fenced and capped. `watch_pr` hands a PR to the PR watcher. `sync_repo` and `watch_pr` act only on your own message. A code change is never a command: the chat creates a task or a delivery, and Core publishes it.
 
-**Pushing a task's work from the chat (`push_branch`).** Workers never hold GitHub credentials, so they cannot push. When a task's committed work must reach GitHub outside Deliver, the orchestrator calls `push_branch(task, target_branch)`, and Core pushes the task's own branch `sb/<task>` (the committed HEAD of its worktree) with your GitHub login, the same way Deliver pushes. **It pushes without asking you** when the checks pass; otherwise it refuses with a plain reason and pushes nothing. The floor, whoever asks: no secret (Deliver's pre-PR scan; content it did not read, an unreadable range or a file over 1 MB, counts too), no force-push (a fast-forward of the branch on GitHub, or a new branch), and nothing to `main` or the default branch; targets are `sb/<name>` (default: the task's own branch). Agent or CI configuration (`.github/workflows`, `CLAUDE.md`, hooks and the rest of the gated set) always asks you once, even when you asked for the push: one Allow/Deny question for that task, branch and commit (Telegram buttons, the task's card and the Inbox). Allow pushes exactly that commit; Deny pushes nothing and posts a Feed line. While it waits, the orchestrator is told so and nothing asks again. A question that goes stale closes itself with a Feed line, and its buttons then say it is no longer open: when the worker commits again (the new commit asks again), or when the task closes. On your own message, other scan findings (a new URL host, high entropy, binaries) do not block; the Feed notice lists them. It also refuses a branch GitHub protects (the message says how to go on), the branch of a delivery that is still open, nothing new to push, and more than 500 commits (the scan's cap). Uncommitted and untracked files are never pushed; the result says how many there were. One attempt only: a failed push is checked against GitHub, and a rejected login says to run `switchboard github login`. Each push is recorded on the task (`task.branch_pushed`: source SHA, target, commit count) and posts one quiet Feed item, "Pushed N commits from <task> to <branch>", naming the open PR of that branch when there is one. It acts on your own message. From any other wake (a worker's event) it acts only for a manual task you started (made in the dashboard, the CLI or the chat), only to that task's own `sb/<task>`, and any scan finding refuses; it never acts for a delivery or a task Core started itself.
+**Pushing a task's work from the chat (`push_branch`).** Workers never hold GitHub credentials, so they cannot push. When a task's committed work must reach GitHub outside Deliver, the orchestrator calls `push_branch(task, target_branch)`, and Core pushes the task's own branch `sb/<task>` (the committed HEAD of its worktree) with your GitHub login, the same way Deliver pushes. **It pushes without asking you** when the checks pass; otherwise it refuses with a plain reason and pushes nothing. The floor, whoever asks: no secret (Deliver's pre-PR scan; content it did not read, an unreadable range or a file over 1 MB, counts too), no force-push (a fast-forward of the branch on GitHub, or a new branch), and nothing to `main` or the default branch; targets are `sb/<name>` (default: the task's own branch). Agent or CI configuration (`.github/workflows`, `CLAUDE.md`, hooks and the rest of the gated set) always asks you once, even when you asked for the push: one Allow/Deny question for that task, branch and commit (Telegram buttons, the task's card and the Inbox). Allow pushes exactly that commit; Deny pushes nothing and posts a Feed line. While it waits, the orchestrator is told so and nothing asks again. A question that goes stale closes itself with a Feed line, and its buttons then say it is no longer open: when the worker commits again (the new commit asks again), or when the task closes. On your own message, other scan findings (a new URL host, high entropy, binaries) do not block; the Feed notice lists them. It also refuses a branch GitHub protects (the message says how to go on), the branch of a delivery that is still open, nothing new to push, and more than 500 commits (the scan's cap). Uncommitted and untracked files are never pushed; the result says how many there were. One attempt only: a failed push is checked against GitHub, and a rejected login says to run `switchboard github login`. Each push is recorded on the task (`task.branch_pushed`: source SHA, target, commit count) and posts one quiet Feed item, "Pushed N commits from <task> to <branch>", naming the open PR of that branch when there is one. It acts on your own message. From any other wake (a worker's event) it acts only for a manual task you started (made in the dashboard, the CLI or the chat), only to that task's own `sb/<task>`, and any scan finding refuses; it never acts for a delivery or a task Core started itself. <!-- 031 Task 5 -->On a composed task (design B, [§3b](#3b-composed-tasks-design-b)) it takes `agent_id`, the build agent whose branch is pushed, to the task's branch or `sb/<task>-<name>`; on any wake that is not your message it also needs your approved plan unchanged at that commit, on your message it runs without it and logs your exact message beside it, and the floor and the one CI question hold either way; your Allow of that question pushes the agent's commit.<!-- end 031 Task 5 -->
 
 **What the orchestrator controls.** On your own message, the orchestrator can run your deliveries, not only watch them:
 - **Steer.** `send_to_run` reaches the running Planner or Builder of a delivery, and each steer is recorded in the delivery's history (`workflow.steered`). With `mode: interrupt`, the delivery is held while the turn is interrupted, and the new text goes only once that turn has ended, so a half-done turn is never read as the step's output. `interrupt_run` on such a run pauses the delivery until `resume_delivery`. A review step is never steered.

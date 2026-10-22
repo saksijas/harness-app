@@ -4,7 +4,12 @@ import logging
 import os  # M4R final fix S-B
 import signal  # M4R final fix S-B
 import sys  # M4R final fix S-B
-from collections.abc import Callable, Mapping, Sequence  # M4S Task 19: Mapping
+from collections.abc import (  # M4S Task 19: Mapping
+    Awaitable,  # 031 Task 5
+    Callable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -56,6 +61,7 @@ from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
 from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
+    AGENTS_NEVER_PUBLISH,  # 031 Task 5
     DENY_PAIR_OUTSIDE,
     DENY_PAIR_UNSANDBOXED,
     GRANT_ALLOWED,
@@ -203,6 +209,9 @@ def _capability_hooks(
     spec: RunSpec,
     allow_git: bool = True,
     own_servers: frozenset[str] = frozenset(),  # Connectors Task 5
+    *,
+    # 031 Task 5: a composed agent's publish deny, recorded once per call
+    publish_refused: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -240,7 +249,13 @@ def _capability_hooks(
             connector_read_tools=spec.connector_read_tools,
             own_servers=own_servers,
             # end Connectors Task 5
+            compose_child=spec.compose_child,  # 031 Task 5
         )
+        # 031 Task 5: the deny ends the call here (can_use_tool never runs)
+        if publish_refused is not None and d.reason == AGENTS_NEVER_PUBLISH:
+            tool_input = data.get("tool_input")
+            await publish_refused(tool_input if isinstance(tool_input, dict) else {})
+        # end 031 Task 5
         # Pair Task 7: an allowed push still goes to `can_use_tool`, which
         # runs the scan before it allows (an `ask` here makes the CLI call it).
         # The hook knows neither the sandbox's excluded programs nor a fresh
@@ -633,6 +648,13 @@ class ClaudeRuntime:
             else _capability_hooks(spec, allow_git),
             **extra,
         )
+        # 031 Task 5: a composed agent's hook records its publish refusals
+        if spec.compose_child:
+            options.hooks = _capability_hooks(
+                spec, allow_git, own,
+                publish_refused=partial(self._publish_refused, spec),
+            )  # fmt: skip
+        # end 031 Task 5
         client = self.client_factory(options=options)
         await client.connect()
         # M4R final fix S-B: the group the CLI leads, read once it is up.
@@ -849,6 +871,21 @@ class ClaudeRuntime:
 
     # end Pair Task 7
 
+    # 031 Task 5
+    async def _publish_refused(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
+        """`run.runtime.publish_refused` on the run's timeline; Core records
+        `compose.publish_refused` on the parent (RunManager). Never raises."""
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")[:200]
+            await self.callbacks.record_runtime_event(
+                spec.run_id, "run.runtime.publish_refused", {"command": command}
+            )
+        except Exception:
+            log.exception("could not record the publish refusal of %s", spec.run_id)
+
+    # end 031 Task 5
+
     async def _can_use_tool(
         self,
         spec: RunSpec,
@@ -905,7 +942,12 @@ class ClaudeRuntime:
             connector_read_tools=spec.connector_read_tools,
             own_servers=own_servers,
             # end Connectors Task 5
+            compose_child=spec.compose_child,  # 031 Task 5
         )
+        # 031 Task 5: a call the hook let through (it never reaches both)
+        if decision.kind == "deny" and decision.reason == AGENTS_NEVER_PUBLISH:
+            await self._publish_refused(spec, tool_input)
+        # end 031 Task 5
         # Pair Task 7: the scan before every allowed push (spec §4.3).
         if decision.kind == "allow" and decision.reason == PAIR_PUSH:
             refused = await self._push_scan(spec)

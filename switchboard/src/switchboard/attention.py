@@ -89,6 +89,10 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.plan_ready", "compose.ask"}
 # operator_ask.py), a quiet line on the task's Feed
 UNREAD_KINDS = UNREAD_KINDS | {"operator_ask.acted"}
 # end 031 Task 4
+# 031 Task 5: a composed task answered without a PR, and an agent's own
+# publish refused (agents never publish): quiet lines on the task's Feed
+UNREAD_KINDS = UNREAD_KINDS | {"compose.answered_done", "compose.publish_refused"}
+# end 031 Task 5
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed

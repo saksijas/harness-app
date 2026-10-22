@@ -35,6 +35,11 @@ tick (`sweep`). Its Telegram buttons then answer "no longer open".
 
 Notice text is Core's own; paths are shown bounded and quoted (a worker
 names them).
+
+031 Task 5: a composed task's question also names its agent (`source_task`),
+whose `sb/<agent>` is the branch that moves on; its Allow pushes through
+`compose.publish.push_allowed` (the operator's own act on that SHA: the plan
+check is not run again, the floor is).
 """
 
 import asyncio
@@ -83,6 +88,7 @@ class Ask:
     status: str  # pending | allowed | denied | superseded
     answered_by: str | None = None
     reason: str | None = None  # why a superseded question closed
+    source_task: str | None = None  # 031 Task 5: a composed task's agent
 
 
 def shown_path(path: str) -> str:
@@ -114,6 +120,7 @@ def _ask_of(core: Core, ask_id: str, data: dict[str, Any]) -> Ask:
         status=status,
         answered_by=answer.get("by"),
         reason=answer.get("reason"),
+        source_task=data.get("source_task"),  # 031 Task 5
     )
 
 
@@ -166,7 +173,13 @@ def _gate_key(ask_id: str) -> str:
 
 
 def ask(
-    core: Core, task_id: str, target: str, sha: str, agent: list[str], ci: list[str]
+    core: Core,
+    task_id: str,
+    target: str,
+    sha: str,
+    agent: list[str],
+    ci: list[str],
+    source_task: str | None = None,  # 031 Task 5
 ) -> Ask:
     """Raise the one question for this push: the event, an interrupting
     notice with Allow / Deny (on the task), posted after the commit."""
@@ -181,10 +194,13 @@ def ask(
     with core.tx():
         channel = "telegram" if notices.bound(core) else "web"
         mid = core._record_message_tx("core_to_user", channel, text, kind="notice")
+        # 031 Task 5: source_task only when there is one (manual rows unchanged)
+        extra = {"source_task": source_task} if source_task else {}
         core._event(
             SUBJECT, ask_id, ASKED, task_id=task_id, target=target, source_sha=sha,
-            paths=paths, message_id=mid,
+            paths=paths, message_id=mid, **extra,
         )  # fmt: skip
+        # end 031 Task 5
         attention_store.record_tx(
             core,
             Event(GATE_KIND, _gate_key(ask_id), task_id, core.clock(), blocking=True),
@@ -254,11 +270,22 @@ async def close_if_open(core: Core, ask_id: str, reason: str) -> bool:
         return close_stale(core, a, reason)
 
 
-async def supersede_for(core: Core, task_id: str, target: str, sha: str) -> None:
+async def supersede_for(
+    core: Core,
+    task_id: str,
+    target: str,
+    sha: str,
+    source_task: str | None = None,  # 031 Task 5: only that agent's questions
+) -> None:
     """The task's branch is at `sha` now: close its pending questions for
     `target` about any other SHA (each under its lock, like an answer)."""
     for a in pending(core):
-        if a.task_id == task_id and a.target == target and a.source_sha != sha:
+        if (
+            a.task_id == task_id
+            and a.target == target
+            and a.source_sha != sha
+            and a.source_task == source_task  # 031 Task 5
+        ):
             await close_if_open(core, a.id, f"superseded by {sha[:12]}")
 
 
@@ -296,15 +323,20 @@ async def record_allow(core: Core, allowing: Allowing) -> None:
             raise _refusal(core, allowing.ask_id)
 
 
-def _branch_head(config: Any, task: Any) -> str | None:
-    """The task's `sb/<task>` SHA in its repo, or None (unreadable).
-    Blocking."""
+def _branch_head(
+    config: Any,
+    task: Any,
+    source_task: str | None = None,  # 031 Task 5
+) -> str | None:
+    """The task's `sb/<task>` SHA in its repo (031 Task 5: `sb/<source_task>`,
+    a composed task's agent), or None (unreadable). Blocking."""
     from switchboard.workflow import gitops
 
     try:
         repo = config.repo(task.repo)
+        own = source_task or task.id  # 031 Task 5
         out = gitops._read(
-            repo, "rev-parse", "--verify", "-q", f"refs/heads/sb/{task.id}^{{commit}}"
+            repo, "rev-parse", "--verify", "-q", f"refs/heads/sb/{own}^{{commit}}"
         )
         return gitops._sha(out)
     except Exception:
@@ -320,7 +352,18 @@ async def stale_reason(core: Core, config: Any, a: Ask) -> str | None:
         return "task closed"
     if task.status in ("done", "cancelled"):
         return "task closed"
-    head = await asyncio.to_thread(_branch_head, config, task)
+    # 031 Task 5: a composed task's question ends with its agent
+    if a.source_task is not None:
+        try:
+            agent = core.get_task(a.source_task)
+        except Exception:
+            return "agent stopped"
+        if agent.status in ("done", "cancelled"):
+            return "agent stopped"
+    # end 031 Task 5
+    # 031 Task 5: a composed task's agent's branch
+    head = await asyncio.to_thread(_branch_head, config, task, a.source_task)
+    # end 031 Task 5
     if head is not None and head != a.source_sha:
         return f"superseded by {head[:12]}"
     return None
@@ -395,6 +438,13 @@ async def answer(
     # the branch's tip is still the asked SHA and every pre-push check
     # passed (push_branch._push). This lock
     # is released first: a push holding its lock may need it (lock order).
+    # 031 Task 5: a composed task's question pushes its agent's branch
+    if a.source_task is not None:
+        from switchboard.compose import publish
+
+        allowing = Allowing(ask_id, a.source_sha, by, via)
+        return await publish.push_allowed(core, config, a, allowing, runner=runner)
+    # end 031 Task 5
     task = core.get_task(a.task_id)
     try:
         return await push_branch.push_task_branch(

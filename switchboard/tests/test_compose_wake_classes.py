@@ -120,9 +120,14 @@ def test_every_tool_in_exactly_one_class():
     assert not (USER_WAKE_TOOLS & TASK_WAKE_TOOLS)
     assert not (TASK_WAKE_TOOLS & set(UNGATED_TOOLS))
     assert not (USER_WAKE_TOOLS & set(UNGATED_TOOLS))
-    # W3: Tasks 2 and 3 merged; this task adds no name (F14).
-    assert {"note", "request_plan_approval", "ask_operator"} == TASK_WAKE_TOOLS
-    assert TOOL_NAMES[-3:] == ("ask_operator", "open_task", "linear_read")
+    # 031 Task 5: open_pr and finish join (F14); Task 4 added no name.
+    assert {
+        "note", "request_plan_approval", "ask_operator", "open_pr", "finish"
+    } == TASK_WAKE_TOOLS  # fmt: skip
+    assert TOOL_NAMES[-5:] == (
+        "ask_operator", "open_task", "linear_read", "open_pr", "finish"
+    )  # fmt: skip
+    # end 031 Task 5
     assert "open_task" in USER_WAKE_TOOLS and "linear_read" in UNGATED_TOOLS
     assert {"push_branch", "notebook_read"} == policy.COMPOSED_SCOPED
     # Risk 7: linear_tools.handle gets no run; its write is never reachable.
@@ -134,6 +139,7 @@ def test_task_wake_session_shows_push_branch_and_progress(tmp_path):
         "status", "reply_to_user", "github_read", "progress", "push_branch",
         "note", "notebook_read", "request_plan_approval", "ask_operator",
         "linear_read",
+        "open_pr", "finish",  # 031 Task 5
     )  # fmt: skip
     assert session_tools(TASK_WAKE) == expected  # TOOL_NAMES order (F4)
     twin = brain(tmp_path).ephemeral(TASK_WAKE)

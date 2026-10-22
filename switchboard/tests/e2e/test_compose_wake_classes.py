@@ -59,6 +59,11 @@ WORKER_WAKE_ROWS: list[tuple[str, dict, str]] = [
     ("notebook_read", {"task": "$other"}, NOT_YOURS),
     ("open_task", {"repo": "app", "title": "t", "goal": "g"}, OPEN_REFUSED),
     ("note", {"task": "$core_started", "text": "x"}, NOT_YOURS),
+    # 031 Task 5
+    ("push_branch", {"task": "$other", "agent_id": "$other_agent"}, NOT_YOURS),
+    ("open_pr", {"task": "$other", "title": "t", "body": "b"}, NOT_YOURS),
+    ("finish", {"task": "$other", "outcome": "answered"}, NOT_YOURS),
+    # end 031 Task 5
 ]
 # A wake about a task the operator did not start (B-R3): every acting tool
 # on that very task is refused with NOT_OPERATOR_STARTED.
@@ -66,6 +71,11 @@ ACTING_ROWS: list[tuple[str, dict]] = [
     ("note", {"task": "$t", "text": "x"}),
     ("ask_operator", {"task": "$t", "question": "q", "options": ["a"]}),
     ("request_plan_approval", {"task": "$t", "plan_ref": "$t_agent:docs/p.md"}),
+    # 031 Task 5
+    ("push_branch", {"task": "$t", "agent_id": "$t_agent"}),
+    ("open_pr", {"task": "$t", "title": "t", "body": "b"}),
+    ("finish", {"task": "$t", "outcome": "answered"}),
+    # end 031 Task 5
 ]
 LINEAR_KEY = "lin_api_" + "E" * 40
 

@@ -81,7 +81,12 @@ from switchboard.runtimes.env import (
     codex_env,
     model_key_envs,  # M4S Task 19
 )
-from switchboard.runtimes.policy import is_auto_allowed, is_path_in_artifacts
+from switchboard.runtimes.policy import (
+    AGENTS_NEVER_PUBLISH,  # 031 Task 5
+    is_auto_allowed,
+    is_path_in_artifacts,
+    publishes,  # 031 Task 5
+)
 from switchboard.runtimes.repo_context import (  # M4S Task 19
     AFTER_FIX,
     FIX,
@@ -465,6 +470,15 @@ def pin_env_policy(result: Any, git_env: Mapping[str, str]) -> dict[str, Any]:
             *(name for name in sorted(git_env) if name not in include),
         ]
     return policy
+
+
+# 031 Task 5
+def _publishes(command: str, spec: RunSpec) -> bool:
+    """A composed agent's command pushes or runs gh pr create|ready|merge."""
+    return publishes(command, spec.cwd, pair=spec.pair, scratch=spec.scratch_dirs)
+
+
+# end 031 Task 5
 
 
 @dataclass
@@ -1535,6 +1549,18 @@ class CodexRuntime:
                     "(network is off for workers)",
                 )
                 return {"decision": "decline"}
+            # 031 Task 5: a composed agent never publishes (F10)
+            if spec.compose_child and _publishes(command, spec):
+                assert self.callbacks
+                await self.callbacks.record_runtime_event(
+                    spec.run_id, "run.runtime.publish_refused",
+                    {"command": command[:200]},
+                )  # fmt: skip
+                await self.callbacks.message(
+                    spec.run_id, f"[switchboard] {AGENTS_NEVER_PUBLISH}"
+                )
+                return {"decision": "decline"}
+            # end 031 Task 5
             # Pair Task 8: the reviewer's escape is declined, never asked.
             if spec.pair_role == "reviewer":
                 assert self.callbacks

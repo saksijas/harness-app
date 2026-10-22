@@ -79,6 +79,9 @@ TOOL_NAMES = [
     # 031 Task 4, a deliberate change: a composed task from chat, a Linear read.
     "open_task", "linear_read",
     # end 031 Task 4
+    # 031 Task 5, a deliberate change: Core opens the PR and ends the task.
+    "open_pr", "finish",
+    # end 031 Task 5
 ]  # fmt: skip
 
 
