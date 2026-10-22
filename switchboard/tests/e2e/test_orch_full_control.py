@@ -34,6 +34,8 @@ Failure modes written down before the code:
    stale one; the review changes something;
 4. restart_daemon restarts while a run is mid-turn, never restarts once
    idle, execs twice, cannot be cancelled, or the next start forgets it;
+   restarts during the orchestrator's own turn (the reply lost, the message
+   replayed into another restart), or during a Core push outside a step;
 5. answer_question answers an escalated question in its own routine wake
    (a worker's text answering itself);
 6. amend_delivery dismisses a question without the flag, answers it instead
@@ -50,7 +52,8 @@ import time
 from typing import Any
 
 from switchboard.core import restart, worktrees
-from switchboard.orchestrator import operator_ask
+from switchboard.orchestrator import operator_ask, push_branch
+from switchboard.orchestrator.agent import LAST_USER_MSG_KEY
 from switchboard.workflow import control, routine
 from tests.e2e.m4_harness import (
     CHAT,
@@ -305,9 +308,18 @@ def test_trust_git_config(tmp_path, monkeypatch) -> None:
 
 def test_restart_daemon(tmp_path, monkeypatch) -> None:
     execs: list[list[str]] = []
+    at_exec: list[dict] = []  # fullaccess fixes: what held when it exec'd
     monkeypatch.setattr(restart, "WATCH_SECONDS", 0.05)
     monkeypatch.setattr(restart, "DELAY_SECONDS", 0.0)
-    monkeypatch.setattr(restart, "EXEC", lambda exe, argv: execs.append(list(argv)))
+
+    def exec_(exe: str, argv: list[str]) -> None:
+        execs.append(list(argv))
+        at_exec.append({
+            "in_flight": sorted(restart._IN_FLIGHT),
+            "replay_marker": int(w.core.get_kv(LAST_USER_MSG_KEY) or 0),
+        })  # fmt: skip
+
+    monkeypatch.setattr(restart, "EXEC", exec_)
     # in tests "uvicorn exits" is the restarter's own exec step
     monkeypatch.setattr(restart, "STOP", lambda r: r.exec_if_requested())
     w = World(tmp_path, monkeypatch)
@@ -379,6 +391,67 @@ def test_restart_daemon(tmp_path, monkeypatch) -> None:
         # 4. refused outside the operator's message
         refused = w.call(w.brain.call_in_wake, "run_idle", "restart_daemon", {})
         assert refused.get("is_error") is True
+
+        # 5. fullaccess fixes: asked in chat, the restart waits for the
+        # orchestrator's turn to end (the message marked handled first), and
+        # a replay of that message restarts nothing
+        w.restart()
+        before = len(execs)
+        w.brain_script["user"] = {"restart yourself": ("restart_daemon", {})}
+        mid = w.chat("please restart yourself")
+        w.wait(lambda: len(execs) == before + 1, "the exec after the turn")
+        call = next(c for c in w.brain_calls if c["tool"] == "restart_daemon"
+                    and "this turn ends" in c["result"])  # fmt: skip
+        assert json.loads(call["result"])["status"] == "restarting"
+        rowid = w.call(w.core.message_rowid, mid)
+        assert restart.ORCH_TURN not in at_exec[-1]["in_flight"], at_exec
+        assert at_exec[-1]["replay_marker"] >= rowid, (at_exec, rowid)
+        w.restart()
+        [last] = [
+            e for e in w.call(w.core.events_for, "daemon", "daemon")
+            if e["kind"] == "daemon.restarted"
+        ][-1:]  # fmt: skip
+        assert last["message_id"] == mid
+
+        async def replay() -> dict:
+            assert w.brain is not None
+            with w.brain.tools.in_wake("user_message", mid):
+                return await w.brain.call("restart_daemon", {})
+
+        again = ok(w.call(replay))
+        assert again["status"] == "already restarted", again
+        time.sleep(0.3)
+        assert len(execs) == before + 1
+        w.record(
+            "3 asked in chat: restarts once the orchestrator's turn ends (the"
+            " message already marked handled); a replay of the message"
+            " restarts nothing",
+            during_turn=json.loads(call["result"])["status"],
+            turn_in_flight_at_exec=False,
+            message_handled_at_exec=True,
+            replay=again["status"],
+        )
+
+        # 6. fullaccess fixes: a Core push outside a workflow step is busy
+        _, run2 = start_manual(w, "Push me")
+        w.call(w.manager.turn_finished, run2["id"], "done")
+        task2 = w.call(w.core.get_run, run2["id"]).task_id
+        held: dict[str, Any] = {}
+
+        async def slow_push(*a: Any, **k: Any) -> dict:
+            held["busy"] = w.manager.restarter.busy()
+            return {"pushed": "stand-in"}
+
+        monkeypatch.setattr(push_branch, "_push", slow_push)
+        got_p = w.call(
+            push_branch.push_task_branch, w.core, w.config,
+            w.call(w.core.get_task, task2), None, operator=True, runner=None,
+        )  # fmt: skip
+        assert got_p == {"pushed": "stand-in"}
+        assert f"Core pushing sb/{task2}" in held["busy"], held
+        assert f"Core pushing sb/{task2}" not in w.manager.restarter.busy()
+        w.record("4 a Core push outside a step counts as busy",
+                 busy_during_push=True)  # fmt: skip
     finally:
         w.stop()
     write_world_artifact(w, ART, "restart_daemon")

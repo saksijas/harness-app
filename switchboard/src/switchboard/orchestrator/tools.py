@@ -3304,7 +3304,9 @@ class OrchestratorTools(ComposeTools):
             return refused
         if cancel:
             return _ok(restarter.cancel())
-        return _ok(restarter.request(request_id))
+        # fullaccess fixes: the message names the request (a replay of it
+        # after the restart restarts nothing)
+        return _ok(restarter.request(request_id, self.wake.message_id))
 
     @_guarded
     async def integrations_status(self, args: dict[str, Any]) -> ToolResult:

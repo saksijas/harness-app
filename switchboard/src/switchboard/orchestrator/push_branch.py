@@ -63,7 +63,7 @@ from typing import Any
 from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.config import Config, RepoConfig
-from switchboard.core import persona_store, worktrees
+from switchboard.core import persona_store, restart, worktrees  # restart: fa fixes
 from switchboard.core.github import GitHubAuth, GitHubError, Runner, github_auth
 from switchboard.core.models import Task
 from switchboard.core.service import Core
@@ -464,10 +464,11 @@ async def open_delivery_pr(
         fh.write(text)
         path = Path(fh.name)
     try:
-        url = await github_pr.create_pr(
-            auth, slug=str(repo.github), base=base, head=branch,
-            title=task.title, body_file=path, draft=False, runner=runner,
-        )  # fmt: skip
+        with restart.in_flight(f"Core opening a PR from {branch}"):  # fa fixes
+            url = await github_pr.create_pr(
+                auth, slug=str(repo.github), base=base, head=branch,
+                title=task.title, body_file=path, draft=False, runner=runner,
+            )  # fmt: skip
     except GitHubError as exc:
         again = await open_pr(auth, repo, branch, runner, base)
         if again is None:
@@ -625,7 +626,8 @@ async def push_task_branch(
     locks = _LOCKS.setdefault(core, {})
     lock = locks.setdefault((repo.alias, target.casefold()), asyncio.Lock())
     async with lock:
-        with worktrees.guard_scope():
+        # fullaccess fixes: a restart waits for the push (restart.in_flight)
+        with worktrees.guard_scope(), restart.in_flight(f"Core pushing {target}"):
             try:
                 worktrees.hold(
                     repo, await worktrees.guard_git_config(core, repo, config)

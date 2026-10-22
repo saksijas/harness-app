@@ -3,7 +3,8 @@ orchestrator's `restart_daemon`, on the operator's message only.
 
 - Idle (`Restarter.busy` is empty: no run starting or running, no start
   in flight, no Core step holding its workflow (freeze, validate, publish
-  running), no host command, no account move or reopen): Core writes
+  running), no host command, no account move or reopen, no orchestrator
+  turn and no Core push or PR outside a step (`in_flight`)): Core writes
   `<state dir>/restart.marker` with the request id, and after
   DELAY_SECONDS (the reply reaches the chat first) asks uvicorn to exit
   (SIGTERM to itself). A run waiting on a question is not busy: M4R
@@ -17,6 +18,14 @@ orchestrator's `restart_daemon`, on the operator's message only.
   launchd is involved. On the next start `on_start` records
   `daemon.restarted` {request_id} and the lifespan says "Restarted." in chat.
 
+fullaccess fixes: restart_daemon runs inside the orchestrator's turn, so
+that turn alone never stops the daemon mid-reply: the request waits for the
+turn to end (the reply sent, the operator's message marked handled), then
+restarts (`status` "restarting"). A request names the operator's message;
+once a restart for that message is recorded (`daemon.restarted`
+{request_id, message_id}), a replay of it answers "already restarted" and
+restarts nothing.
+
 EXEC and STOP are module attributes so tests replace them: tests never
 exec and never signal themselves.
 """
@@ -28,6 +37,7 @@ import logging
 import os
 import signal
 import sys
+from collections.abc import Iterator  # fullaccess fixes
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +55,30 @@ RESTARTED = "daemon.restarted"
 RESTARTING = "daemon.restarting"
 RESTARTED_TEXT = "Restarted."
 CORE_STEP_KINDS = ("freeze", "validate", "publish")  # workflow/engine.CORE_KINDS
+
+
+# fullaccess fixes: Core's work outside workflow steps that a restart must
+# not cut short (the orchestrator's turn; pushes and PRs: push_branch,
+# a CI Allow, a delivery's early PR, compose publish). In-process counts.
+ORCH_TURN = "the orchestrator's turn"
+_IN_FLIGHT: dict[str, int] = {}
+
+
+@contextlib.contextmanager
+def in_flight(what: str) -> Iterator[None]:
+    """`what` keeps the daemon from restarting while the block runs."""
+    _IN_FLIGHT[what] = _IN_FLIGHT.get(what, 0) + 1
+    try:
+        yield
+    finally:
+        left = _IN_FLIGHT.get(what, 1) - 1
+        if left > 0:
+            _IN_FLIGHT[what] = left
+        else:
+            _IN_FLIGHT.pop(what, None)
+
+
+# end fullaccess fixes
 
 
 def _terminate(restarter: "Restarter") -> None:
@@ -81,6 +115,7 @@ class Restarter:
         self.state_dir = config.settings.db_path.parent
         self.pending: str | None = None
         self.requested: str | None = None  # being carried out
+        self.message_id: str | None = None  # fullaccess fixes: who asked
         self._executed = False
         self._stopping: asyncio.Task[None] | None = None
 
@@ -124,24 +159,64 @@ class Restarter:
         opening = getattr(self.manager, "_opening", {}) or {}
         for run_id in sorted(r for r, n in opening.items() if n):
             out.append(f"run {run_id} reopening")
+        out.extend(sorted(_IN_FLIGHT))  # fullaccess fixes
         return out
 
     # --- the orchestrator's calls -----------------------------------------------
 
-    def request(self, request_id: str) -> dict[str, Any]:
-        """Restart now when idle, else pending until idle."""
+    # fullaccess fixes
+    def restarted_for(self, message_id: str) -> str | None:
+        """The request id of a restart recorded for `message_id`, or None."""
+        row = self.core.conn.execute(
+            "SELECT json_extract(data_json, '$.request_id') FROM events"
+            " WHERE kind = ? AND json_extract(data_json, '$.message_id') = ?"
+            " ORDER BY id LIMIT 1",
+            (RESTARTED, message_id),
+        ).fetchone()
+        return None if row is None else str(row[0] or "")
+
+    def _files(self, request_id: str) -> dict[str, Any]:
+        return {"request_id": request_id, "message_id": self.message_id}
+
+    # end fullaccess fixes
+
+    def request(
+        self, request_id: str, message_id: str | None = None  # fullaccess fixes
+    ) -> dict[str, Any]:
+        """Restart now when idle, else pending until idle. fullaccess
+        fixes: the asking turn alone restarts once it ends; a message whose
+        restart is recorded already restarts nothing."""
         if self.requested is not None:
             return {"status": "restarting", "request_id": self.requested}
+        # fullaccess fixes
+        if message_id is not None and (done := self.restarted_for(message_id)):
+            return {
+                "status": "already restarted",
+                "request_id": done,
+                "note": "the daemon already restarted for this message; "
+                "nothing was done",
+            }
+        self.message_id = message_id
         busy = self.busy()
         if not busy:
             self.trigger(request_id)
             return {"status": "restarting", "request_id": request_id}
+        if busy == [ORCH_TURN]:  # only this turn: once it ends (reply sent)
+            self.pending = request_id
+            _write(self.pending_path, self._files(request_id))
+            return {
+                "status": "restarting",
+                "request_id": request_id,
+                "note": "the daemon restarts as soon as this turn ends (your "
+                "reply is sent first)",
+            }
+        # end fullaccess fixes
         self.pending = request_id
-        _write(self.pending_path, {"request_id": request_id})
+        _write(self.pending_path, self._files(request_id))  # fullaccess fixes
         return {
             "status": "pending",
             "request_id": request_id,
-            "busy": busy,
+            "busy": [b for b in busy if b != ORCH_TURN],  # fullaccess fixes
             "note": "the daemon restarts as soon as nothing is in flight; "
             "restart_daemon with cancel=true drops it",
         }
@@ -161,7 +236,7 @@ class Restarter:
     def trigger(self, request_id: str) -> None:
         """Idle now: the marker, then the exit after DELAY_SECONDS."""
         self.requested, self.pending = request_id, None
-        _write(self.marker_path, {"request_id": request_id})
+        _write(self.marker_path, self._files(request_id))  # fullaccess fixes
         with contextlib.suppress(FileNotFoundError):
             self.pending_path.unlink()
         self.core.record_event(*SUBJECT, RESTARTING, request_id=request_id)
@@ -175,7 +250,7 @@ class Restarter:
                 self.marker_path.unlink()
             if request_id is not None:
                 self.pending = request_id
-                _write(self.pending_path, {"request_id": request_id})
+                _write(self.pending_path, self._files(request_id))
             log.info("restart postponed: %s", "; ".join(busy))
             return
         log.warning("restarting the daemon (request %s)", self.requested)
@@ -216,5 +291,11 @@ def on_start(core: Core, config: Config) -> str | None:
     if found is None:
         return None
     request_id = str(found.get("request_id") or "")[:64]
-    core.record_event(*SUBJECT, RESTARTED, request_id=request_id)
+    # fullaccess fixes: the message it was for (a replay restarts nothing)
+    message_id = found.get("message_id")
+    message_id = str(message_id)[:64] if message_id else None
+    core.record_event(
+        *SUBJECT, RESTARTED, request_id=request_id, message_id=message_id
+    )
+    # end fullaccess fixes
     return request_id
