@@ -83,10 +83,14 @@ def build_worker_server(
     request: "Request | None" = None,  # P2c Task 2
     pair: "PairCall | None" = None,  # Pair Task 6
     pair_tools: tuple[str, ...] = (),  # Pair Task 6
+    *,
+    compose_tools: tuple[str, ...] = (),  # 031 Task 6
 ) -> McpSdkServerConfig:
     """The in-process server: `ask_orchestrator` when `ask` is given,
     (P2c Task 2) `request_agent` when `request` is and (Pair Task 6) the
-    `pair_tools` named when `pair` is; at least one."""
+    `pair_tools` named when `pair` is; at least one. (031 Task 6) With
+    `compose_tools` (a composed agent's, `compose_tools_for`), those
+    instead of `pair_tools`, through the same `pair` callback."""
     tools = []
     if ask is not None:
         tools.append(tool(TOOL, DESCRIPTION, INPUT_SCHEMA)(_handler(ask)))
@@ -95,6 +99,16 @@ def build_worker_server(
         helper = tool(HELPER_TOOL, HELPER_DESCRIPTION, HELPER_SCHEMA)
         tools.append(helper(_helper_handler(request)))
     # end P2c Task 2
+    # 031 Task 6: a composed agent reports to the orchestrator (the reviewer
+    # role, so only reviewer verdicts pass pair_body).
+    if pair is not None and compose_tools:
+        for name in compose_tools:
+            desc, schema = _compose_spec(name)
+            tools.append(
+                tool(name, desc, schema)(_pair_handler(name, "reviewer", pair))
+            )
+        pair = None
+    # end 031 Task 6
     # Pair Task 6: the role is the tool list's: only an author has `done`.
     if pair is not None:
         role = "author" if DONE_TOOL in pair_tools else "reviewer"
@@ -383,3 +397,71 @@ def codex_pair_tools(role: str) -> list[dict[str, Any]]:
 
 
 # end Pair Task 6
+
+
+# 031 Task 6 (B-R8, F9): a composed agent's tools. No Pair peer: what it
+# sends goes to the orchestrator, which reads it as data (RunManager.
+# pair_tool -> compose/agents.ComposeAgentHandler). Never DONE_TOOL,
+# LINEAR_COMMENT_TOOL, LINEAR_READ_TOOL or the author verdicts.
+COMPOSE_TOOLS = {
+    "build": (PEER_TOOL,),
+    "read": (PEER_TOOL,),
+    "research": (PEER_TOOL,),
+    "review": (PEER_TOOL, VERDICT_TOOL),
+}
+_COMPOSE_PEER_DESC = (
+    "Report to the orchestrator (it reads this as data; at most 20 KB). Say "
+    "what you did or found, and what is left; put long detail in a file and "
+    "name it."
+)
+_COMPOSE_VERDICT_DESC = (
+    "Your review verdict for the orchestrator: approve, changes or escalate. "
+    "Say why in text."
+)
+
+
+def compose_tools_for(capability: str) -> tuple[str, ...]:
+    """The tool names a composed agent of `capability` is served;
+    ValueError for an unknown capability."""
+    try:
+        return COMPOSE_TOOLS[capability]
+    except KeyError:
+        raise ValueError(f"unknown agent capability {capability!r}") from None
+
+
+def compose_tool_ids(capability: str) -> frozenset[str]:
+    """The Claude tool ids (`decide`'s `pair_tools`) of a composed agent."""
+    return frozenset(f"mcp__{SERVER}__{t}" for t in compose_tools_for(capability))
+
+
+def _compose_spec(name: str) -> tuple[str, dict[str, Any]]:
+    if name == PEER_TOOL:
+        return _COMPOSE_PEER_DESC, _PAIR_SPECS[PEER_TOOL][1]
+    if name == VERDICT_TOOL:
+        schema = {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": list(REVIEWER_VERDICTS)},
+                "text": {"type": "string"},
+            },
+            "required": ["kind"],
+            "additionalProperties": False,
+        }
+        return _COMPOSE_VERDICT_DESC, schema
+    raise ValueError(f"unknown compose tool {name!r}")
+
+
+def codex_compose_tools(capability: str) -> list[dict[str, Any]]:
+    """The Codex `DynamicToolSpec`s of a composed agent."""
+    return [
+        {
+            "type": "function",
+            "name": n,
+            "description": _compose_spec(n)[0],
+            "inputSchema": _compose_spec(n)[1],
+        }
+        for n in compose_tools_for(capability)
+    ]
+
+
+# end 031 Task 6

@@ -20,6 +20,7 @@ from switchboard.compose import (
     publish,  # 031 Task 5
     records,
 )
+from switchboard.compose import agents as compose_agents  # 031 Task 6
 from switchboard.compose import finish as compose_finish  # 031 Task 5
 from switchboard.compose import questions as compose_questions  # 031 Task 3
 from switchboard.core import mockups  # 031 Task 3
@@ -367,3 +368,81 @@ class ComposeTools:
         return _ok(text)
 
     # end 031 Task 5
+
+    # 031 Task 6: the task's agents (compose/agents.py): spawned inside their
+    # ceiling, never refused for a count (B-R24), steered and stopped.
+    async def spawn_agent(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{task, brief, runtime, capability, account?, checkout_ref?}: a new
+        agent of the task; {agent_id, state} (`queued` until a run slot and
+        an account are free)."""
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+        brief = _str_arg(args, "brief", max_length=compose_agents.BRIEF_MAX * 2)
+        runtime = _str_arg(args, "runtime", max_length=16).strip()
+        capability = _str_arg(args, "capability", max_length=16).strip()
+        account = args.get("account")
+        if account is not None:
+            account = _str_arg(args, "account", max_length=ID_MAX).strip()
+        ref = args.get("checkout_ref")
+        if ref is not None:
+            ref = _str_arg(args, "checkout_ref", max_length=200).strip()
+        try:
+            agent = await compose_agents.spawn(
+                self.manager, self.core, self.manager.config, task_id,
+                brief=brief, runtime=runtime, capability=capability,
+                account=account or None, checkout_ref=ref or None,
+            )  # fmt: skip
+        except ValueError as exc:
+            raise ToolInputError(str(exc)) from None
+        return _ok({"agent_id": agent.agent_id, "state": agent.state})
+
+    async def message_agent(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{agent_id, text, mode?}: the orchestrator's message to the agent
+        (`queue`, the default, or `interrupt` its turn first)."""
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            TEXT_MAX,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        agent_id = _str_arg(args, "agent_id", max_length=ID_MAX).strip()
+        text = _str_arg(args, "text", max_length=TEXT_MAX)
+        if not text.strip():
+            raise ToolInputError("text is empty")
+        mode = args.get("mode", "queue")
+        if mode not in ("queue", "interrupt"):
+            raise ToolInputError("mode must be queue or interrupt")
+        try:
+            await compose_agents.message(
+                self.manager, self.core, agent_id, text, mode
+            )
+        except ValueError as exc:
+            raise ToolInputError(str(exc)) from None
+        state = records.agent(self.core, agent_id).state
+        return _ok({"agent_id": agent_id, "state": state, "sent": mode})
+
+    async def stop_agent(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{agent_id}: stop the agent (its run, or its place in the queue)."""
+        from switchboard.orchestrator.tools import ID_MAX, _error, _ok, _str_arg
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        agent_id = _str_arg(args, "agent_id", max_length=ID_MAX).strip()
+        await compose_agents.stop(self.manager, self.core, agent_id)
+        return _ok({"agent_id": agent_id, "state": "stopped"})
+
+    # end 031 Task 6

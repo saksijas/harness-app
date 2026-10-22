@@ -318,6 +318,14 @@ DENY_PAIR_UNSANDBOXED = (
 )
 PAIR_PUSH = "pair:push"  # Decision.reason of an allowed push: scan it first
 # end Pair Task 7
+# 031 Task 6 (F11)
+DENY_COMPOSE_ASK = (
+    "agents never ask the operator: ask the orchestrator through send_to_peer"
+)
+DENY_COMPOSE_TOOL = (
+    "{tool} is not in this agent's capability; report through send_to_peer"
+)
+# end 031 Task 6
 # 031 Task 5: a composed task's agent never publishes (B-R5, F10)
 AGENTS_NEVER_PUBLISH = (
     "agents never publish: report to the orchestrator; it calls push_branch"
@@ -816,6 +824,13 @@ def decide(
     ):
         return Decision("deny", AGENTS_NEVER_PUBLISH)
     # end 031 Task 5
+    # 031 Task 6 (F11): a composed agent with no Pair context (read, review
+    # and research on Claude) never asks the operator either; a build agent
+    # has `pair` and keeps the Pair outcome below.
+    compose_ask = compose_child and pair is None
+    if compose_ask and tool_name == "AskUserQuestion":
+        return Decision("deny", DENY_COMPOSE_ASK)
+    # end 031 Task 6
     # Pair Task 7: a Pair agent never asks the operator, and its git push
     # and gh commands pass the guard (runtimes/pair_guard) before any rule
     # that could allow them.
@@ -875,6 +890,13 @@ def decide(
     if pair is not None:
         return _pair_outcome(d, tool_name, tool_input, guard, unsandboxed)
     # end Pair Task 7
+    # 031 Task 6: before the grants and yolo, so no grant widens an agent
+    # beyond its ceiling: what would ask is denied, nobody is asked.
+    if compose_ask:
+        if d.kind == "deny" and d.reason == DENY_SCOUT:  # a research agent's
+            return Decision("deny", DENY_COMPOSE_TOOL.format(tool=tool_name))
+        return Decision("deny", DENY_COMPOSE_ASK) if d.kind == "ask" else d
+    # end 031 Task 6
     if granted is not None and d.kind == "ask":  # Pair Task 20: was a return
         # chat approvals: every kind that may cover it, narrowest first
         kinds = request_kinds(

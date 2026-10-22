@@ -82,6 +82,9 @@ TOOL_NAMES = [
     # 031 Task 5, a deliberate change: Core opens the PR and ends the task.
     "open_pr", "finish",
     # end 031 Task 5
+    # 031 Task 6, a deliberate change: a composed task's agents.
+    "spawn_agent", "message_agent", "stop_agent",
+    # end 031 Task 6
 ]  # fmt: skip
 
 

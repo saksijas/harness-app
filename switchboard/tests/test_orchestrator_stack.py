@@ -453,7 +453,9 @@ def test_tool_list_policy_and_prompt_agree():
     # 031 Task 3, a deliberate change: + request_plan_approval, ask_operator.
     # 031 Task 4, a deliberate change: + open_task, linear_read.
     # 031 Task 5, a deliberate change: + open_pr, finish.
-    assert names[-23:-21] == ("create_stack_review", "rerun_stack_review")
+    # 031 Task 6, a deliberate change: + spawn_agent, message_agent, stop_agent.
+    assert names[-26:-24] == ("create_stack_review", "rerun_stack_review")
+    # end 031 Task 6
     # end 031 Task 5
     # end 031 Task 4
     # end 031 Task 3

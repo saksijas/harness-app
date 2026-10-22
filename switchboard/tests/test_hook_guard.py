@@ -766,6 +766,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # task; neither writes configuration
         "open_pr", "finish",
         # end 031 Task 5
+        # 031 Task 6, a deliberate change: Core starts, steers and stops a
+        # composed task's agents (child tasks); none writes configuration
+        "spawn_agent", "message_agent", "stop_agent",
+        # end 031 Task 6
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

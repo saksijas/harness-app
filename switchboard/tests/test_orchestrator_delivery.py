@@ -800,6 +800,12 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "open_pr": {"task": task_id, "title": "x", "body": "x"},
         "finish": {"task": task_id, "outcome": "answered"},
         # end 031 Task 5
+        # 031 Task 6, a deliberate change: the agent tools are refused too.
+        "spawn_agent": {"task": task_id, "brief": "x", "runtime": "claude",
+                        "capability": "read"},
+        "message_agent": {"agent_id": task_id, "text": "x"},
+        "stop_agent": {"agent_id": task_id},
+        # end 031 Task 6
     }
 
 

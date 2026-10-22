@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os  # M4 final security review (M6)
+import shutil  # 031 Task 6
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
@@ -42,7 +43,7 @@ from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
     Task,
     agent_title,
 )
-from switchboard.core.personas import PersonaSnapshot
+from switchboard.core.personas import MODE_ROLE, PersonaSnapshot  # 031 Task 6
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.procprobe import NullProbe  # M4R Task 5
 from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
@@ -484,6 +485,13 @@ class RunManager:
         self.pair: PairHandler | None = None
         self.linear_transport: Any = None
         # end Pair Task 6
+        # 031 Task 6: composed agents' handler (compose/agents.py), built on
+        # first use while compose is on (the `compose` property).
+        self._compose: PairHandler | None = None
+        # Notes to a composed agent whose run is opening its session (run id
+        # -> texts): folded into its first prompt, or sent once it opened.
+        self._agent_notes: dict[str, list[str]] = {}
+        # end 031 Task 6
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
         self.connector_approvals: Any = None
@@ -667,8 +675,182 @@ class RunManager:
 
     # end P2c Task 2
 
+    # 031 Task 6: composed agents (compose/agents.py, compose/ceiling.py).
+    @property
+    def compose(self) -> PairHandler | None:
+        """The composed agents' handler; None while compose is off."""
+        if self._compose is None and self.config.settings.compose.enabled:
+            from switchboard.compose.agents import ComposeAgentHandler
+
+            self._compose = ComposeAgentHandler(self)
+        return self._compose
+
+    @compose.setter
+    def compose(self, handler: PairHandler | None) -> None:
+        self._compose = handler
+
+    def _compose_agent(self, task_id: str) -> Any:
+        """The composed agent whose child task is `task_id`, or None."""
+        from switchboard.compose import records as compose_records
+
+        row = self.core.conn.execute(
+            "SELECT 1 FROM compose_agents WHERE agent_id = ?", (task_id,)
+        ).fetchone()
+        return None if row is None else compose_records.agent(self.core, task_id)
+
+    def _compose_spec(self, run: Run, agent: Any) -> RunSpec:
+        """A composed child's spec, built only from its ceiling (B-R7): no
+        persona's tools, plugins, skills, instructions or MCP pins, no
+        connectors, never a helper's or routine tool; the model is the
+        runtime's default. A build agent on Claude is the Pair author, with
+        the PARENT's PairContext (its gh calls pinned to the task's PR)."""
+        from switchboard.compose import records as compose_records
+        from switchboard.compose.ceiling import ceiling_for
+
+        parent = self.core.get_task(agent.task_id)
+        ceiling = ceiling_for(
+            self.core, self.config, parent, capability=agent.capability,
+            runtime=agent.runtime, ordinal=agent.ordinal,
+            checkout_ref=agent.checkout_ref,
+        )  # fmt: skip
+        account = next(
+            (a for a in self.config.accounts if a.alias == run.account), None
+        )
+        if account is None:
+            raise KeyError(f"account {run.account!r} not in config")
+        repo = self.config.repo(parent.repo)
+        cwd = Path(run.worktree or "")
+        pair_ctx = None
+        if ceiling.pair_role == "author":
+            pair_ctx = PairContext(
+                task_id=parent.id,
+                repo_slug=repo.github or repo.alias,
+                default_branch=repo.default_branch,
+                pr_number=compose_records.get(self.core, parent.id).pr_number,
+                cwd=cwd,
+                scratch=(cwd / ".switchboard",),
+            )
+        research = ceiling.cwd_kind == "scratch"  # no repo at all
+        return RunSpec(
+            run_id=run.id,
+            cwd=cwd,
+            config_dir=account.config_dir,
+            model=self.config.settings.default_model(run.runtime),
+            session_id=run.session_id,
+            auto_allow_commands=() if research else tuple(repo.auto_allow_commands),
+            git_dir=None if research else repo.path / ".git",
+            runtime=run.runtime,
+            capability="build" if ceiling.capability == "build" else "read_only",
+            env=workspace_env.identity_env(
+                workspace_env.identity_for(
+                    self.core, run.task_id, repo_root=repo.path, worktree=cwd
+                )
+            ),
+            tools=ceiling.tools,
+            repo_alias=repo.alias,
+            pair_role=ceiling.pair_role,
+            pair=pair_ctx,
+            yolo=repo_yolo(self.config, parent.repo) and ceiling.pair_role is None,
+            connectors=(),
+            compose=ceiling,
+            compose_child=True,
+        )
+
+    async def _agent_workspace(
+        self, task: Task, agent: Any, repo: RepoConfig, git_config: str | None
+    ) -> tuple[Path, str]:
+        """Made when the agent's run starts, never at spawn (a queued agent
+        is rows only): build, its worktree on sb/<child> at its start;
+        review and read, a detached checkout of it; research, an empty
+        scratch dir (not the task's worktree: nothing git removes)."""
+        from switchboard.compose.agents import scratch_dir
+
+        root = self.config.settings.worktree_root
+        if agent.capability == "research":
+            path = scratch_dir(self.config, task.id)
+            path.mkdir(parents=True, exist_ok=True)
+            return path, ""
+        sha = str(agent.checkout_ref)
+        if agent.capability == "build":
+            path, branch = await asyncio.to_thread(
+                worktrees.ensure_worktree_at, repo, root, task.id, sha,
+                git_config=git_config,
+            )  # fmt: skip
+        else:
+            path, branch = root / repo.alias / task.id, ""
+            if not path.exists():
+                path = await asyncio.to_thread(
+                    worktrees.helper_checkout, repo, root, task.id, sha,
+                    git_config=git_config,
+                )  # fmt: skip
+        self.core.set_task_worktree(task.id, str(path), branch)
+        return path, branch
+
+    def agent_run_opening(self, run_id: str) -> bool:
+        """The composed agent's run `run_id` is between its row and its open
+        session (`_start` holds what is sent to it meanwhile)."""
+        run = self.core.get_run(run_id)
+        return (
+            run.status in ("starting", "running")
+            and run.session_id is None
+            and not self.runtimes[run.runtime].has_session(run_id)
+        )
+
+    def hold_agent_note(self, run_id: str, text: str) -> None:
+        """A note for an opening run (see agent_run_opening): delivered
+        exactly once, in its first prompt or right after its session opens."""
+        self._agent_notes.setdefault(run_id, []).append(text)
+
+    async def _release_agent_notes(self, run_id: str) -> None:
+        """After the start: each note held meanwhile goes to the open
+        session (source "orchestrator"); a run that did not open keeps it as
+        a note of the agent's next prompt. Never raises."""
+        from switchboard.compose.agents import NOTE_EVENT, NOTE_LABEL
+        from switchboard.workflow.prompting import fence
+
+        for note in self._agent_notes.pop(run_id, []):
+            try:
+                run = self.core.get_run(run_id)
+                if run.status in ("running", "idle") and self.runtimes[
+                    run.runtime
+                ].has_session(run_id):
+                    await self.send(
+                        run_id, fence(NOTE_LABEL, note), "queue", source="orchestrator"
+                    )
+                else:
+                    self.core.record_task_event(run.task_id, NOTE_EVENT, text=note)
+            except Exception:
+                log.exception("a held note for run %s was not delivered", run_id)
+
+    def _compose_ask_refused(self, run_id: str, agent: Any) -> dict[str, Any]:
+        """F11: a composed agent's question is never raised. A Core line on
+        the parent, and the refusal each runtime reads (Claude `allow` and
+        `message`, Codex `allow`, `answers` and `text`)."""
+        from switchboard.compose import notebook
+        from switchboard.runtimes.policy import DENY_COMPOSE_ASK
+
+        try:
+            with self.core.tx():
+                notebook.core_line_tx(
+                    self.core, agent.task_id,
+                    f"{agent.agent_id} asked the operator; refused (agents ask "
+                    "the orchestrator)",
+                )  # fmt: skip
+        except Exception:
+            log.exception("the refused ask of run %s was not recorded", run_id)
+        return {
+            "allow": False, "message": DENY_COMPOSE_ASK, "answers": {},
+            "text": DENY_COMPOSE_ASK,
+        }  # fmt: skip
+
+    # end 031 Task 6
+
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
+        # 031 Task 6: a composed child's spec comes from its ceiling only
+        if (agent := self._compose_agent(task.id)) is not None:
+            return self._compose_spec(run, agent)
+        # end 031 Task 6
         helper = self._is_helper_child(task)  # P2c Task 3 fix round 1
         snap = self._snapshot(run)
         account = next(
@@ -856,6 +1038,19 @@ class RunManager:
         from switchboard.workflow.pair import linear_tools
 
         try:
+            # 031 Task 6: a composed agent's tools are its capability's, and
+            # its handler answers them (F9), before any pair state is read.
+            from switchboard.compose import records as compose_records
+
+            if (agent := compose_records.agent_for_run(self.core, run_id)) is not None:
+                from switchboard.compose.agents import NOT_SERVED
+
+                if name not in worker_tools.compose_tools_for(agent.capability):
+                    return NOT_SERVED.format(tool=name, capability=agent.capability)
+                if self.compose is None:
+                    return "Compose is off; this tool has no effect."
+                return await self.compose.handle_tool(run_id, name, body)
+            # end 031 Task 6
             run = self.core.get_run(run_id)
             # Core checks the role itself; the runtime's tool list is not
             # the only gate (a reviewer never gets Linear write tools).
@@ -985,6 +1180,12 @@ class RunManager:
                 # prompt (never the manual task prompt).
                 if run.step_id is not None:
                     text = f"{self._step_prompt(run)}\n\n{text}"
+                # 031 Task 6: a composed agent restates its own prompt
+                elif (agent := self._compose_agent(run.task_id)) is not None:
+                    from switchboard.compose.agents import prompt_for
+
+                    text = f"{prompt_for(self.core, agent)}\n\n{text}"
+                # end 031 Task 6
                 else:
                     task = self.core.get_task(run.task_id)
                     capability = self._snapshot(run).capability
@@ -1309,6 +1510,8 @@ class RunManager:
         account: str | None = None,  # P1 Task 7: pin the run to this account
     ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
+        # 031 Task 6: a composed agent (never a step)
+        agent = self._compose_agent(task_id) if launch is None else None
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -1317,6 +1520,14 @@ class RunManager:
                 self.core, launch.persona_id, launch.mode
             )
             lock_path: str | None = str(launch.workspace)
+        # 031 Task 6: its runtime, never a seeded persona's (the spec comes
+        # from its ceiling, `_compose_spec`)
+        elif agent is not None:
+            snap = persona_resolve.legacy_snapshot(
+                agent.runtime, MODE_ROLE[task.mode], task.mode
+            )
+            lock_path = self.manual_lock_path(task)
+        # end 031 Task 6
         else:
             snap = persona_resolve.snapshot_for(self.core, task, runtime)
             lock_path = self.manual_lock_path(task)
@@ -1406,6 +1617,12 @@ class RunManager:
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
+            # 031 Task 6: no copy-list, no port lease
+            elif agent is not None:
+                path, branch = await self._agent_workspace(
+                    task, agent, repo, git_config
+                )
+            # end 031 Task 6
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -1432,6 +1649,7 @@ class RunManager:
             # goes (the operator turns it into a docs PR).
             if (
                 launch is None
+                and agent is None  # 031 Task 6
                 and task.mode == "plan"
                 and task.workflow == "manual"
                 and snap.capability == "read_only"
@@ -1466,6 +1684,14 @@ class RunManager:
             refused=_reason_rows(selection.refusals),
             over_limit=_reason_rows(selection.over_limit),
         )
+        # 031 Task 6: the agent's current run, set as it starts (F8)
+        if agent is not None:
+            from switchboard.compose import records as compose_records
+
+            with self.core.tx():
+                compose_records.set_agent_run_tx(self.core, task.id, run.id)
+                compose_records.set_agent_state_tx(self.core, task.id, "running")
+        # end 031 Task 6
         # M4R final fix S-B (finding 2): a manual start in the delivery's
         # build worktree (after Take over, or "Stop: the worktree is kept for
         # you") meets the worktree hook guard, as a reopen does: after the
@@ -1482,9 +1708,11 @@ class RunManager:
                 await self.failed(
                     run.id, "crash", f"the worktree hook guard failed: {exc}"
                 )
+                await self._release_agent_notes(run.id)  # 031 Task 6
                 return self.core.get_run(run.id)
             if refusal is not None:
                 await self._refuse_reopen(run, refusal, opened="started")
+                await self._release_agent_notes(run.id)  # 031 Task 6
                 return self.core.get_run(run.id)
         # end M4R final fix S-B
         self.core.set_run_status(run.id, "running")
@@ -1493,6 +1721,12 @@ class RunManager:
         # handoff prompt (never --resume of a session the account lacks).
         resume: str | None = None
         text = prompt or build_prompt(task, snap.capability)
+        # 031 Task 6: Core's role text, the brief and the queued notes
+        if agent is not None:
+            from switchboard.compose.agents import prompt_for
+
+            text = prompt_for(self.core, agent)
+        # end 031 Task 6
         if launch is not None:
             text = launch.prompt
             if launch.resume_session and account == launch.resume_account:
@@ -1507,7 +1741,8 @@ class RunManager:
         # from the default branch (its remote-tracking ref, else the local
         # branch), never the worktree, fenced as data after the prompt (a
         # step's Core-composed prompt carries its own, at its trusted base).
-        else:
+        # 031 Task 6: a research agent has no repo (B-R7)
+        elif agent is None or agent.capability != "research":
             from switchboard.workflow import repo_instructions
 
             section = await asyncio.to_thread(
@@ -1516,6 +1751,15 @@ class RunManager:
             if section:
                 text = f"{text}\n\n{section}"
         # end M4S Task 19
+        # 031 Task 6: notes held while the run was opening, at the last moment
+        # before its session opens (later ones follow it, _release_agent_notes)
+        if agent is not None:
+            from switchboard.compose.agents import NOTE_LABEL
+            from switchboard.workflow.prompting import fence
+
+            for note in self._agent_notes.pop(run.id, []):
+                text = f"{text}\n\n{fence(NOTE_LABEL, note)}"
+        # end 031 Task 6
         run = self.core.get_run(run.id)
         try:
             if resume:
@@ -1531,6 +1775,7 @@ class RunManager:
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
         # end M4 Task 8
+        await self._release_agent_notes(run.id)  # 031 Task 6
         return self.core.get_run(run.id)
 
     def _record_no_capacity(
@@ -1588,6 +1833,8 @@ class RunManager:
         if self.workflow_guard is not None and self.workflow_guard.owns(task):
             return self.workflow_guard.queued_runtime(task)
         # end M4 Task 8
+        if (agent := self._compose_agent(task.id)) is not None:  # 031 Task 6
+            return str(agent.runtime)  # 031 Task 6
         try:
             return persona_resolve.snapshot_for(self.core, task).runtime
         except persona_resolve.PersonaMismatch:
@@ -2098,6 +2345,11 @@ class RunManager:
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
+        # 031 Task 6 (F11): a composed agent never asks the operator
+        agent = self._compose_agent(self.core.get_run(run_id).task_id)
+        if agent is not None:
+            return self._compose_ask_refused(run_id, agent)
+        # end 031 Task 6
         lock = self._question_locks.setdefault(run_id, asyncio.Lock())
         async with lock:
             # Re-checked after waiting: the run may have stopped, or failed and
@@ -2437,6 +2689,21 @@ class RunManager:
         if self._closed(run_id):
             return
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
+        # 031 Task 6: a composed agent's idle is its notebook's (B-R9, F15):
+        # no plan notice and no run_idle wake; the queue goes on.
+        from switchboard.compose import records as compose_records
+
+        if compose_records.agent_for_run(self.core, run_id) is not None:
+            handler = self.compose
+            if handler is not None:
+                try:
+                    await handler.on_idle(run_id)
+                except Exception:
+                    log.exception("the idle of composed run %s failed", run_id)
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 031 Task 6
         # P2c Task 3: a helper child's turn is its result (the whole text).
         from switchboard.helpers import start as helper_start
 
@@ -3423,8 +3690,12 @@ class RunManager:
         return str(body.get("move_kind") or body.get("error_kind") or "failure")
 
     def _pinned_account(self, task_id: str) -> str | None:
-        """The account a spare-quota backlog task is pinned to, if any."""
+        """The account a spare-quota backlog task is pinned to, if any.
+        031 Task 6: a composed agent's own (None: any of its runtime)."""
         from switchboard.jobs import backlog
+
+        if (agent := self._compose_agent(task_id)) is not None:  # 031 Task 6
+            return agent.account  # 031 Task 6
 
         return backlog.pinned_account(self.core, task_id)
 
@@ -3860,6 +4131,13 @@ class RunManager:
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
+        # 031 Task 6: a research agent's scratch cwd is no worktree
+        agent = self._compose_agent(task_id)
+        if agent is not None and agent.capability == "research":
+            from switchboard.compose.agents import scratch_dir
+
+            shutil.rmtree(scratch_dir(self.config, task_id), ignore_errors=True)
+        # end 031 Task 6
         kept_workspace = False  # P1 Task 2
         if task.worktree:
             # M3c Task 9 fixes: a repo gone from the list (restart after a

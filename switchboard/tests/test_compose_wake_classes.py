@@ -121,12 +121,16 @@ def test_every_tool_in_exactly_one_class():
     assert not (TASK_WAKE_TOOLS & set(UNGATED_TOOLS))
     assert not (USER_WAKE_TOOLS & set(UNGATED_TOOLS))
     # 031 Task 5: open_pr and finish join (F14); Task 4 added no name.
+    # 031 Task 6: spawn_agent, message_agent and stop_agent join (F14)
     assert {
-        "note", "request_plan_approval", "ask_operator", "open_pr", "finish"
+        "note", "request_plan_approval", "ask_operator", "open_pr", "finish",
+        "spawn_agent", "message_agent", "stop_agent",
     } == TASK_WAKE_TOOLS  # fmt: skip
-    assert TOOL_NAMES[-5:] == (
-        "ask_operator", "open_task", "linear_read", "open_pr", "finish"
+    assert TOOL_NAMES[-8:] == (
+        "ask_operator", "open_task", "linear_read", "open_pr", "finish",
+        "spawn_agent", "message_agent", "stop_agent",
     )  # fmt: skip
+    # end 031 Task 6
     # end 031 Task 5
     assert "open_task" in USER_WAKE_TOOLS and "linear_read" in UNGATED_TOOLS
     assert {"push_branch", "notebook_read"} == policy.COMPOSED_SCOPED
@@ -140,6 +144,7 @@ def test_task_wake_session_shows_push_branch_and_progress(tmp_path):
         "note", "notebook_read", "request_plan_approval", "ask_operator",
         "linear_read",
         "open_pr", "finish",  # 031 Task 5
+        "spawn_agent", "message_agent", "stop_agent",  # 031 Task 6
     )  # fmt: skip
     assert session_tools(TASK_WAKE) == expected  # TOOL_NAMES order (F4)
     twin = brain(tmp_path).ephemeral(TASK_WAKE)

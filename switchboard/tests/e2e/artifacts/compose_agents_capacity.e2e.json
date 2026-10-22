@@ -1,0 +1,26 @@
+[
+  {
+    "after_finish": {
+      "live": 6,
+      "queued": 0
+    },
+    "late": "stopped",
+    "live": 64,
+    "order_ok": true,
+    "per_account": {
+      "c1": 2,
+      "c2": 2,
+      "x1": 60
+    },
+    "queued": 7,
+    "spawned": 71,
+    "step": "3 no agent cap: slots and max_runs bound the runs, the rest queue",
+    "stopped_result": "{\"agent_id\": \"t1\", \"state\": \"stopped\"}",
+    "storm": {
+      "calls": 200,
+      "errors": 0,
+      "live": 64,
+      "queued": 142
+    }
+  }
+]

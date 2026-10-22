@@ -64,6 +64,15 @@ WORKER_WAKE_ROWS: list[tuple[str, dict, str]] = [
     ("open_pr", {"task": "$other", "title": "t", "body": "b"}, NOT_YOURS),
     ("finish", {"task": "$other", "outcome": "answered"}, NOT_YOURS),
     # end 031 Task 5
+    # 031 Task 6
+    (
+        "spawn_agent",
+        {"task": "$other", "brief": "b", "runtime": "claude", "capability": "read"},
+        NOT_YOURS,
+    ),
+    ("message_agent", {"agent_id": "$other_agent", "text": "x"}, NOT_YOURS),
+    ("stop_agent", {"agent_id": "$other_agent"}, NOT_YOURS),
+    # end 031 Task 6
 ]
 # A wake about a task the operator did not start (B-R3): every acting tool
 # on that very task is refused with NOT_OPERATOR_STARTED.
@@ -76,6 +85,14 @@ ACTING_ROWS: list[tuple[str, dict]] = [
     ("open_pr", {"task": "$t", "title": "t", "body": "b"}),
     ("finish", {"task": "$t", "outcome": "answered"}),
     # end 031 Task 5
+    # 031 Task 6
+    (
+        "spawn_agent",
+        {"task": "$t", "brief": "b", "runtime": "claude", "capability": "read"},
+    ),
+    ("message_agent", {"agent_id": "$t_agent", "text": "x"}),
+    ("stop_agent", {"agent_id": "$t_agent"}),
+    # end 031 Task 6
 ]
 LINEAR_KEY = "lin_api_" + "E" * 40
 
