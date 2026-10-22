@@ -327,6 +327,7 @@ def _branch_head(
     config: Any,
     task: Any,
     source_task: str | None = None,  # 031 Task 5
+    branch: str | None = None,  # fullaccess fixes: a delivery's wf.branch
 ) -> str | None:
     """The task's `sb/<task>` SHA in its repo (031 Task 5: `sb/<source_task>`,
     a composed task's agent), or None (unreadable). Blocking."""
@@ -335,8 +336,9 @@ def _branch_head(
     try:
         repo = config.repo(task.repo)
         own = source_task or task.id  # 031 Task 5
+        ref = branch or f"sb/{own}"  # fullaccess fixes
         out = gitops._read(
-            repo, "rev-parse", "--verify", "-q", f"refs/heads/sb/{own}^{{commit}}"
+            repo, "rev-parse", "--verify", "-q", f"refs/heads/{ref}^{{commit}}"
         )
         return gitops._sha(out)
     except Exception:
@@ -361,8 +363,16 @@ async def stale_reason(core: Core, config: Any, a: Ask) -> str | None:
         if agent.status in ("done", "cancelled"):
             return "agent stopped"
     # end 031 Task 5
+    # fullaccess fixes: a delivery's branch is its workflow's
+    from switchboard.orchestrator import push_branch
+
+    found = push_branch.delivery_source(core, task)
+    branch = found[0].branch if found is not None else None
+    # end fullaccess fixes
     # 031 Task 5: a composed task's agent's branch
-    head = await asyncio.to_thread(_branch_head, config, task, a.source_task)
+    head = await asyncio.to_thread(
+        _branch_head, config, task, a.source_task, branch  # fullaccess fixes
+    )
     # end 031 Task 5
     if head is not None and head != a.source_sha:
         return f"superseded by {head[:12]}"
@@ -446,10 +456,17 @@ async def answer(
         return await publish.push_allowed(core, config, a, allowing, runner=runner)
     # end 031 Task 5
     task = core.get_task(a.task_id)
+    # fullaccess fixes: a delivery's question (the orchestrator's early push
+    # on the operator's message) pushes through the same delivery path
+    found = push_branch.delivery_source(core, task)
+    if found is not None:
+        task = found[0]
+    # end fullaccess fixes
     try:
         return await push_branch.push_task_branch(
             core, config, task, a.target, operator=True, runner=runner,
             allow=Allowing(ask_id, a.source_sha, by, via),
+            delivery=found is not None,  # fullaccess fixes
         )  # fmt: skip
     except Refused as exc:
         return {"refused": str(exc)}

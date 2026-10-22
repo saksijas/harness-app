@@ -16,6 +16,15 @@
         "step": "3 a plan gate is never the orchestrator's"
       }
     ],
+    "delivery_ci_allow": [
+      {
+        "allow": "pushed",
+        "pushed": true,
+        "question": "failure",
+        "step": "1 a stuck delivery changing CI: push_branch asks; Allow pushes exactly the asked commit to the delivery's branch",
+        "twice": 409
+      }
+    ],
     "delivery_pr": [
       {
         "other": true,

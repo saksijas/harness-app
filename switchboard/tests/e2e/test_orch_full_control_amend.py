@@ -27,7 +27,8 @@ Failure modes written down before the code:
    row, or a PR that does not say it was not reviewed; the push not
    fast-forward, or another branch than the delivery's; the PR opened into
    the repo's default branch instead of the delivery's base, or its text
-   not scanned as the publish step scans it;
+   not scanned as the publish step scans it; Allow on its CI question
+   pushing nothing (or another commit);
 4. the new Read roots open a secret, or reach a non-user session; a Grep
    or Glob over a root that holds a secret (the token file in the config
    dir) searches it;
@@ -40,13 +41,14 @@ gh); artifact `orch_full_control_amend.e2e.json`, one world per test.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import ToolPermissionContext
 
 from switchboard.app import claude_brain_factory
-from switchboard.orchestrator import operator_ask
+from switchboard.orchestrator import operator_ask, push_ci
 from tests.e2e.m4_harness import (
     CHANGE,
     Agents,
@@ -248,6 +250,45 @@ def test_push_stuck_delivery_and_open_pr(tmp_path, monkeypatch) -> None:
     finally:
         w.stop()
     write_world_artifact(w, ART, "delivery_pr")
+
+
+# fullaccess fixes: Allow on a delivery's CI question pushes it
+def test_push_stuck_delivery_ci_allow(tmp_path, monkeypatch) -> None:
+    w = World(tmp_path, monkeypatch)
+    w.check_runner = DirectCheckRunner(refuse_preflight="bwrap missing")
+    w.start()
+    try:
+        a = Agents(w)
+        _, brun = to_build(w, a, set())
+        files = {**CHANGE, ".github/workflows/ci.yml": "on: push\n"}
+        head = a.build(brun, files=files, message="queue: 409, and CI")
+        a.finish(brun)
+        q = w.wait(w.question, "the stuck delivery's question")
+        task = w.workflow()["task_id"]
+        branch = w.workflow()["branch"]
+        asked = err(user_tool(w, "it is stuck: push it", "push_branch",
+                              {"task": task}))  # fmt: skip
+        assert "agent or CI configuration" in asked, asked
+        [ask_id] = re.findall(r"pc_[0-9a-f]{12}", asked)
+        assert w.remote_sha(branch) is None
+        r = w.api("POST", f"/api/ci-gate/{ask_id}/allow")
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "pushed", r.json()
+        assert w.remote_sha(branch) == head
+        assert w.call(push_ci.get, w.core, ask_id).status == "allowed"
+        again = w.api("POST", f"/api/ci-gate/{ask_id}/allow")
+        assert again.status_code == 409
+        w.record(
+            "1 a stuck delivery changing CI: push_branch asks; Allow pushes"
+            " exactly the asked commit to the delivery's branch",
+            question=q["kind"],
+            allow=r.json()["status"],
+            pushed=w.remote_sha(branch) == head,
+            twice=again.status_code,
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ART, "delivery_ci_allow")
 
 
 def _sql(w: World, query: str, *args: Any) -> None:
