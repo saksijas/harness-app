@@ -1,0 +1,440 @@
+[
+  {
+    "rows": [
+      {
+        "can_publish": false,
+        "capability": "build",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "workspaceWrite"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "worktree",
+        "cwd_on_own_branch": true,
+        "network": false,
+        "network_hosts_are_model_hosts": false,
+        "pair_role": "author",
+        "pair_task_is_parent": true,
+        "repo_paths_readable": false,
+        "runtime": "claude",
+        "tools": [
+          "Read",
+          "Edit",
+          "Write",
+          "Bash",
+          "Glob",
+          "Grep",
+          "WebSearch",
+          "WebFetch",
+          "TodoWrite"
+        ]
+      },
+      {
+        "can_publish": false,
+        "capability": "build",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "workspaceWrite"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "worktree",
+        "cwd_on_own_branch": true,
+        "network": false,
+        "network_hosts_are_model_hosts": true,
+        "pair_role": null,
+        "pair_task_is_parent": false,
+        "repo_paths_readable": false,
+        "runtime": "codex",
+        "tools": []
+      },
+      {
+        "can_publish": false,
+        "capability": "review",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "workspaceWrite"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "checkout",
+        "cwd_on_own_branch": false,
+        "network": false,
+        "network_hosts_are_model_hosts": true,
+        "pair_role": "reviewer",
+        "pair_task_is_parent": false,
+        "repo_paths_readable": false,
+        "runtime": "codex",
+        "tools": []
+      },
+      {
+        "can_publish": false,
+        "capability": "read",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "readOnly"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "checkout",
+        "cwd_on_own_branch": false,
+        "network": false,
+        "network_hosts_are_model_hosts": true,
+        "pair_role": null,
+        "pair_task_is_parent": false,
+        "repo_paths_readable": false,
+        "runtime": "claude",
+        "tools": [
+          "Read",
+          "Glob",
+          "Grep",
+          "LS",
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "TodoWrite",
+          "Skill",
+          "AskUserQuestion",
+          "Edit",
+          "Write"
+        ]
+      },
+      {
+        "can_publish": false,
+        "capability": "research",
+        "codex_sandbox": {
+          "networkAccess": false,
+          "type": "readOnly"
+        },
+        "compose_child": true,
+        "connectors": [],
+        "cwd_kind": "scratch",
+        "cwd_on_own_branch": false,
+        "network": true,
+        "network_hosts_are_model_hosts": true,
+        "pair_role": null,
+        "pair_task_is_parent": false,
+        "repo_paths_readable": false,
+        "runtime": "claude",
+        "tools": [
+          "WebSearch",
+          "WebFetch",
+          "Read",
+          "Write",
+          "TodoWrite"
+        ]
+      }
+    ],
+    "step": "1 the ceiling per capability and runtime"
+  },
+  {
+    "rows": [
+      {
+        "capability": "build",
+        "runtime": "claude",
+        "served": [
+          "send_to_peer"
+        ]
+      },
+      {
+        "capability": "read",
+        "runtime": "claude",
+        "served": [
+          "send_to_peer"
+        ]
+      },
+      {
+        "capability": "research",
+        "runtime": "claude",
+        "served": [
+          "send_to_peer"
+        ]
+      },
+      {
+        "capability": "review",
+        "runtime": "codex",
+        "served": [
+          "send_to_peer",
+          "verdict"
+        ]
+      },
+      {
+        "capability": "build",
+        "runtime": "codex",
+        "served": [
+          "send_to_peer"
+        ]
+      }
+    ],
+    "step": "2 the served tools follow B-R8"
+  },
+  {
+    "core_lines": [
+      "t1 asked the operator; refused (agents ask the orchestrator)"
+    ],
+    "permission_asked": 0,
+    "requests": [
+      {
+        "capability": "read",
+        "decision": "deny",
+        "message": "agents never ask the operator: ask the orchestrator through send_to_peer",
+        "runtime": "claude"
+      },
+      {
+        "capability": "research",
+        "decision": "deny",
+        "message": "Bash is not in this agent's capability; report through send_to_peer",
+        "runtime": "claude"
+      },
+      {
+        "capability": "build",
+        "decision": "deny",
+        "message": "agents never ask the operator: ask the orchestrator through send_to_peer",
+        "runtime": "codex"
+      }
+    ],
+    "step": "4 agents never ask the operator"
+  },
+  {
+    "bad_mode": "mode must be queue or interrupt",
+    "interrupt": {
+      "interrupted": true,
+      "mode": "interrupt"
+    },
+    "paused": "task t3 is paused: resume it first",
+    "postscript_in_first_prompt": true,
+    "queued_message": {
+      "fenced": "orchestrator_note",
+      "mode": "queue",
+      "source": "orchestrator"
+    },
+    "states": {
+      "a": "running",
+      "b": "stopped",
+      "q": "running"
+    },
+    "step": "5 message_agent, a queued postscript, PAUSED",
+    "stop_twice": "{\"agent_id\": \"t2\", \"state\": \"stopped\"}",
+    "stopped_message": "agent t2 has stopped"
+  },
+  {
+    "rows": [
+      {
+        "case": "research on codex",
+        "refused": "research agents run on claude"
+      },
+      {
+        "case": "unknown capability",
+        "refused": "unknown capability 'deploy'; one of read, review, build, research"
+      },
+      {
+        "case": "unknown runtime",
+        "refused": "unknown runtime 'gemini'; one of claude, codex"
+      },
+      {
+        "case": "unknown account",
+        "refused": "account nope cannot run this task"
+      },
+      {
+        "case": "other provider",
+        "refused": "account codex-a cannot run this task"
+      },
+      {
+        "case": "disabled account",
+        "refused": "account claude-b cannot run this task"
+      },
+      {
+        "case": "empty brief",
+        "refused": "the brief is empty"
+      },
+      {
+        "case": "long brief",
+        "refused": "the brief is over 8000 characters; shorten it"
+      },
+      {
+        "case": "bad checkout_ref",
+        "refused": "checkout_ref 'no-such-branch' is not a commit of app"
+      },
+      {
+        "case": "finished task",
+        "refused": "task t4 is finished: no agent starts on it"
+      }
+    ],
+    "step": "6 refusals write nothing"
+  },
+  {
+    "idle_state": "idle",
+    "not_served": "The verdict tool is not available to a build agent.",
+    "notebook_kinds": [
+      [
+        "core",
+        "core"
+      ],
+      [
+        "summary",
+        "core"
+      ],
+      [
+        "summary",
+        "core"
+      ],
+      [
+        "core",
+        "core"
+      ],
+      [
+        "core",
+        "core"
+      ],
+      [
+        "summary",
+        "core"
+      ],
+      [
+        "summary",
+        "core"
+      ]
+    ],
+    "step": "7 reports are fenced and wake nothing",
+    "summary_chars": 1000,
+    "told": "reported to the orchestrator",
+    "verdict_line": "t5 review: changes",
+    "wakes": 0,
+    "wrong_verdict": "invalid verdict call: kind must be one of approve, changes, escalate"
+  },
+  {
+    "states": [
+      {
+        "agent": "t7",
+        "capability": "build",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t6"
+      },
+      {
+        "agent": "t8",
+        "capability": "build",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t6"
+      },
+      {
+        "agent": "t9",
+        "capability": "review",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t6"
+      },
+      {
+        "agent": "t10",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t6"
+      },
+      {
+        "agent": "t11",
+        "capability": "research",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t6"
+      },
+      {
+        "agent": "t13",
+        "capability": "build",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t12"
+      },
+      {
+        "agent": "t14",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t12"
+      },
+      {
+        "agent": "t15",
+        "capability": "research",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t12"
+      },
+      {
+        "agent": "t16",
+        "capability": "review",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t12"
+      },
+      {
+        "agent": "t17",
+        "capability": "build",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t12"
+      },
+      {
+        "agent": "t19",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t18"
+      },
+      {
+        "agent": "t20",
+        "capability": "research",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t18"
+      },
+      {
+        "agent": "t1",
+        "capability": "build",
+        "runtime": "codex",
+        "state": "stopped",
+        "task": "t18"
+      },
+      {
+        "agent": "t21",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t3"
+      },
+      {
+        "agent": "t2",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t3"
+      },
+      {
+        "agent": "t22",
+        "capability": "read",
+        "runtime": "claude",
+        "state": "stopped",
+        "task": "t3"
+      },
+      {
+        "agent": "t24",
+        "capability": "build",
+        "runtime": "claude",
+        "state": "idle",
+        "task": "t23"
+      },
+      {
+        "agent": "t5",
+        "capability": "review",
+        "runtime": "codex",
+        "state": "running",
+        "task": "t23"
+      }
+    ],
+    "step": "8 agent states",
+    "stopped_line": [
+      "Stopped t7"
+    ]
+  }
+]

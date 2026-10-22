@@ -114,7 +114,9 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # 031 Task 3, a deliberate change: + request_plan_approval, ask_operator.
     # 031 Task 4, a deliberate change: + open_task, linear_read.
     # 031 Task 5, a deliberate change: + open_pr, finish.
-    assert len(TOOL_SPECS) == 36  # M4 Task 16: + the three delivery tools
+    # 031 Task 6, a deliberate change: + spawn_agent, message_agent, stop_agent.
+    assert len(TOOL_SPECS) == 39  # M4 Task 16: + the three delivery tools
+    # end 031 Task 6
     # end 031 Task 5
     # end 031 Task 4
     # end 031 Task 3

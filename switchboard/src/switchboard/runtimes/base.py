@@ -1,8 +1,13 @@
 from dataclasses import dataclass, field  # M4R Task 1: field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol  # 031 Task 6
 
 from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
+
+# 031 Task 6: typing only (compose imports core, which imports runtimes)
+if TYPE_CHECKING:
+    from switchboard.compose.ceiling import AgentCeiling
+# end 031 Task 6
 
 # Cancel message for a question() call whose request the agent withdrew (Codex
 # `serverRequest/resolved`). Only this cancellation withdraws the question; any
@@ -133,6 +138,11 @@ class RunSpec:
     # Task 6's never-ask rule read it. False everywhere until then.
     compose_child: bool = False
     # end 031 Task 1
+    # 031 Task 6: the agent's ceiling (compose/ceiling.AgentCeiling), the
+    # only source of a composed child's spec; it also picks the agent's
+    # worker tools (worker_tools.compose_tools_for). None for every other run.
+    compose: "AgentCeiling | None" = None
+    # end 031 Task 6
 
     def __post_init__(self) -> None:
         if self.yolo and self.pair_role is not None:
@@ -142,6 +152,11 @@ class RunSpec:
             object.__setattr__(self, "connectors", ())
             object.__setattr__(self, "connector_read_tools", ())
         # end Connectors Task 5
+        # 031 Task 6: nor a composed agent's (B-R33)
+        if self.compose is not None:
+            object.__setattr__(self, "connectors", ())
+            object.__setattr__(self, "connector_read_tools", ())
+        # end 031 Task 6
 
     # end Pair Task 20
 

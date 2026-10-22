@@ -424,6 +424,43 @@ denied before it runs ("agents never publish"), and the refusal is a quiet line 
 task's Feed (`compose.publish_refused`).
 <!-- end 031 Task 5 -->
 
+<!-- 031 Task 6 -->
+**Agents: spawn, message, stop.** The orchestrator runs a composed task's work with
+three tools. **`spawn_agent {task, brief, runtime, capability, account?,
+checkout_ref?}`** starts an agent: a child task of the composed task (`parent_id`,
+title `<capability>: <title>`), run by Core like any task, with a brief of at most
+8000 characters. **`message_agent {agent_id, text, mode?}`** sends it a note: `queue`
+(the default) after its turn, `interrupt` stops the turn first; a queued agent gets
+the note with its first prompt. **`stop_agent {agent_id}`** stops its run (or takes it
+off the queue) and closes its child task; its commits stay on its branch. Each agent
+runs inside a **ceiling** that Core builds from its capability (`compose/ceiling.py`),
+never from a persona:
+
+| Capability | Claude | Codex | Where it works |
+|---|---|---|---|
+| `build` | the Pair author profile and guards, gh pinned to the task's PR | `workspaceWrite`, no network | its own worktree on `sb/<agent>` |
+| `review` | read-only tools, offline | the Pair reviewer sandbox | a throwaway checkout of `checkout_ref` |
+| `read` | read-only tools, offline | `readOnly` | a throwaway checkout |
+| `research` | web search and fetch, Read and Write, no Bash | refused | an empty scratch folder, no checkout |
+
+`checkout_ref` defaults to the task branch's tip (or the adopted PR's head, else the
+default branch). **There is no agent cap:** a spawn is never refused for a count. Run
+slots (`max_concurrent_runs`) and each account's `max_runs` bound how many run at once;
+the rest wait `queued` and start in turn, and a queued agent's workspace is made only
+when it starts. One task can fill every slot, so other tasks' agents wait behind it.
+Agents **never publish** (Core does, above), **never ask you** (Claude: what would ask is
+denied with "ask the orchestrator through send_to_peer"; Codex: approvals `never`; a
+question that reaches Core anyway is refused with a Core line), and **get no
+connectors**. A spawn is refused, with nothing written, on a finished or paused task,
+an empty or over-long brief, an unknown capability or runtime, research on Codex, or an
+account that is unknown, of the other provider or switched off. An agent reports with
+**`send_to_peer`** (a review agent also with **`verdict`** approve, changes or
+escalate): its text lands in the task's notebook as a fenced summary of at most 1000
+characters (a verdict also as the Core line `<agent> review: <kind>`), and a finished
+turn sets it `idle` with its summary. Neither wakes the orchestrator; it reads them at
+its next wake of the task.
+<!-- end 031 Task 6 -->
+
 ---
 
 ## 4. Stack review

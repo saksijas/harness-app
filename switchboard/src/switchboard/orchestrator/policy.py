@@ -82,6 +82,11 @@ TOOL_NAMES = (
     "open_pr",
     "finish",
     # end 031 Task 5
+    # 031 Task 6: a composed task's agents (no agent cap).
+    "spawn_agent",
+    "message_agent",
+    "stop_agent",
+    # end 031 Task 6
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -139,6 +144,11 @@ TASK_WAKE_TOOLS: frozenset[str] = frozenset(
         "open_pr",
         "finish",
         # end 031 Task 5
+        # 031 Task 6
+        "spawn_agent",
+        "message_agent",
+        "stop_agent",
+        # end 031 Task 6
     }
 )
 # end 031 Task 1

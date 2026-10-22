@@ -31,7 +31,6 @@ Ways this harness could make a scenario lie, written down before the code:
    time (`World.record` aliases; times come from the world clock only).
 """
 
-import dataclasses  # 031 Task 5
 import hashlib
 import json
 import re
@@ -40,6 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace  # 031 Task 4
 from typing import Any, NamedTuple
+
+import yaml  # 031 Task 6
 
 from switchboard.compose import admit, records
 from switchboard.core import worktrees
@@ -53,7 +54,6 @@ from switchboard.orchestrator.agent import (
 from switchboard.orchestrator.policy import TASK_WAKE  # 031 Task 4
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.base import RunSpec  # 031 Task 5
-from switchboard.runtimes.pair_context import PairContext  # 031 Task 5
 from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
@@ -399,7 +399,11 @@ class ComposeWorld(M4RWorld):
 
     # 031 Task 4: an agent (task-event) wake, the three tasks of the scope
     # scenarios, the events since a wake began and a PR someone opened.
-    def brain_task_wake(self, task_id: str, calls: list[tuple[str, dict]]) -> dict:
+    # 031 Task 6: `seconds` (a 200-call wake takes longer than 10 s)
+    def brain_task_wake(
+        self, task_id: str, calls: list[tuple[str, dict]], *, seconds: float = 10
+    ) -> dict:
+        # end 031 Task 6
         """A `task_event` wake about `task_id` (as Task 7's routing will
         submit it); for that wake the brain makes `calls`. Returns the last
         call's record. The wake's mark is taken first (`events_since_wake`)."""
@@ -414,6 +418,7 @@ class ComposeWorld(M4RWorld):
             self.wait(
                 lambda: len(self.brain_calls) >= before + len(calls),
                 f"the {len(calls)} calls of the task wake on {task_id}",
+                seconds,  # 031 Task 6
             )
         finally:
             self.compose_script.remove(rule)
@@ -561,14 +566,21 @@ class ComposeWorld(M4RWorld):
     def config_file(self) -> str:
         return (self.cfg / "switchboard.yaml").read_text()
 
-    def agent_state(self, agent_id: str, state: str) -> None:
-        """An agent row's state, written as Core would (Task 6's stop)."""
+    # 031 Task 6: reads the state when `state` is None (Task 6's callers)
+    def agent_state(self, agent_id: str, state: str | None = None) -> str:
+        """An agent row's state, written as Core would (Task 5's callers);
+        with no `state`, read."""
+        if state is None:
+            return str(self.call(records.agent, self.core, agent_id).state)
 
         def write() -> None:
             with self.core.tx():
                 records.set_agent_state_tx(self.core, agent_id, state)
 
         self.call(write)
+        return state
+
+    # end 031 Task 6
 
     def tap_ci(self, task_id: str, choice: str) -> str:
         """The operator taps Allow push / Deny on the task's pending CI
@@ -620,31 +632,158 @@ class ComposeWorld(M4RWorld):
         manager.close_task = close_task
 
     def compose_child_specs(self) -> None:
-        """Before start: a composed agent's run (a child task with a
-        compose_agents row) gets `compose_child=True`, as Task 6's real
-        `_spec` will set it; nothing else of the spec changes."""
-        from switchboard.core.runs import RunManager
-
-        real = RunManager._spec
-
-        def _spec(mgr: RunManager, run: Any, *, resuming: bool = False) -> Any:
-            spec = real(mgr, run, resuming=resuming)
-            row = mgr.core.conn.execute(
-                "SELECT 1 FROM compose_agents WHERE agent_id = ?", (run.task_id,)
-            ).fetchone()
-            return dataclasses.replace(spec, compose_child=True) if row else spec
-
-        self._m5_mp.setattr(RunManager, "_spec", _spec)
+        """Kept for its callers. 031 Task 6: a no-op; the real
+        `RunManager._spec` builds a composed agent's spec from its ceiling
+        (`compose_child=True` included)."""
 
     # end 031 Task 5 correction 1
 
     def composed_with_build_agent(
         self, a: "ComposeAgents", *, title: str = "Add login"
     ) -> tuple[str, str]:
-        """open_composed + seed_agent(build): (task id, agent id). Task 6
-        switches it to a real spawn_agent, with the same return shape."""
+        """open_composed + a real build agent: (task id, agent id).
+        031 Task 6: the REAL `spawn_agent` tool (in a user-message wake, with
+        no chat round trip, so the scenarios' own wakes and calls are theirs
+        alone), then the agent's first turn ends with no summary, so it is
+        idle as the seeded agent was."""
         t = self.open_composed(title, f"{title}, tested")
-        return t, self.seed_agent(t, "build")
+        # 031 Task 6
+        got = self.spawn_quiet(t, "build", "claude")
+        assert not got.get("is_error"), got
+        agent = json.loads(got["content"][0]["text"])["agent_id"]
+        self.add_ref("agents", agent)
+        run_id = self.call(records.agent, self.core, agent).run_id
+        assert run_id is not None, f"agent {agent} did not start"
+        self.call(self.manager.turn_finished, run_id, "")
+        self.settle()
+        return t, agent
+        # end 031 Task 6
+
+    # 031 Task 6: real agents (spawn_agent, message_agent, stop_agent), the
+    # capacity config, and what the runs got.
+    def config_capacity(
+        self, *, max_concurrent_runs: int, accounts: dict[str, list[tuple[str, int]]]
+    ) -> None:
+        """Before start: the run slots and the accounts, {provider: [(alias,
+        max_runs)]}, each with its own config dir."""
+        self.edit_settings(max_concurrent_runs=max_concurrent_runs)
+        root = self.tmp / "accounts"
+        rows = []
+        for provider, pairs in accounts.items():
+            for alias, max_runs in pairs:
+                (root / alias).mkdir(parents=True, exist_ok=True)
+                rows.append(
+                    {"alias": alias, "provider": provider, "max_runs": max_runs,
+                     "config_dir": str(root / alias)}
+                )  # fmt: skip
+        (self.cfg / "accounts.yaml").write_text(yaml.safe_dump({"accounts": rows}))
+
+    def tool_call(
+        self, name: str, args: dict, *, kind: str = "user_message"
+    ) -> dict:
+        """One call of the real orchestrator tool `name` in a wake of `kind`
+        (no chat round trip); its record (`tool`, `args`, `result`,
+        `is_error`), as `brain_calls` keeps it."""
+        assert self.brain is not None
+        brain = self.brain
+
+        async def go() -> None:
+            with brain.tools.in_wake(kind):
+                await brain.call(name, args)
+
+        self.call(go)
+        return self.brain_calls[-1]
+
+    def spawn_quiet(self, task_id: str, capability: str, runtime: str) -> dict:
+        """The real `spawn_agent` tool in a user-message wake, kept out of
+        `brain_calls` (composed_with_build_agent's scenarios count them)."""
+        assert self.brain is not None
+        tools = self.brain.tools
+        args = {"task": task_id, "brief": f"{capability} for {task_id}",
+                "runtime": runtime, "capability": capability}  # fmt: skip
+
+        async def go() -> dict:
+            with tools.in_wake("user_message"):
+                return await tools.spawn_agent(args)
+
+        return self.call(go)
+
+    def spawn_raw(
+        self,
+        task_id: str,
+        capability: str,
+        runtime: str,
+        *,
+        brief: str | None = None,
+        kind: str = "user_message",
+        **extra: Any,
+    ) -> dict:
+        """`spawn_agent` (see tool_call); a spawned agent joins the refs."""
+        args = {
+            "task": task_id,
+            "brief": brief if brief is not None else f"{capability} the login",
+            "runtime": runtime,
+            "capability": capability,
+            **extra,
+        }
+        got = self.tool_call("spawn_agent", args, kind=kind)
+        if not got["is_error"]:
+            self.add_ref("agents", json.loads(got["result"])["agent_id"])
+        return got
+
+    def spawn(
+        self, task_id: str, capability: str = "build", runtime: str = "claude",
+        **kw: Any,
+    ) -> str:  # fmt: skip
+        got = self.spawn_raw(task_id, capability, runtime, **kw)
+        assert not got["is_error"], got
+        self.settle()
+        return str(json.loads(got["result"])["agent_id"])
+
+    def agent(self, agent_id: str) -> Any:
+        return self.call(records.agent, self.core, agent_id)
+
+    def run_counts(self) -> SimpleNamespace:
+        """Runs holding a slot now (starting, running, waiting): how many,
+        per account; and the agents still queued."""
+        live = self.rows(
+            "SELECT account, COUNT(*) AS n FROM runs WHERE status IN"
+            " ('starting', 'running', 'waiting') GROUP BY account"
+        )
+        per = {r["account"]: r["n"] for r in live}
+        queued = self.rows("SELECT agent_id FROM compose_agents WHERE state = 'queued'")
+        return SimpleNamespace(
+            live=sum(per.values()), per_account=per, queued=len(queued)
+        )
+
+    def finish_runs(self, n: int) -> list[str]:
+        """The first `n` running agents (in start order) end their turn, as
+        their runtime reports it (each `turn_finished` pumps the queue); the
+        agent ids."""
+        rows = self.rows(
+            "SELECT a.agent_id, r.id AS run_id FROM compose_agents a JOIN runs r"
+            " ON r.id = a.run_id WHERE r.status = 'running' ORDER BY r.rowid"
+        )[:n]
+        for row in rows:
+            self.call(self.manager.turn_finished, row["run_id"], "finished")
+        self.settle()
+        return [r["agent_id"] for r in rows]
+
+    def started_order(self, runtime: str | None = None) -> list[str]:
+        """Agents (of `runtime`) in the order their runs started."""
+        rows = self.rows(
+            "SELECT a.agent_id, a.runtime FROM compose_agents a JOIN runs r"
+            " ON r.task_id = a.agent_id ORDER BY r.rowid"
+        )
+        got = [r["agent_id"] for r in rows if runtime in (None, r["runtime"])]
+        return list(dict.fromkeys(got))
+
+    def spawn_order(self, runtime: str | None = None) -> list[str]:
+        """Agents (of `runtime`) in the order they were spawned."""
+        rows = self.rows("SELECT agent_id, runtime FROM compose_agents ORDER BY rowid")
+        return [r["agent_id"] for r in rows if runtime in (None, r["runtime"])]
+
+    # end 031 Task 6
 
     # --- reading ----------------------------------------------------------------
 
@@ -714,8 +853,58 @@ class ComposeAgents(M4RAgents):
     def idle(self, agent_id: str, summary: str) -> None:
         raise NotImplementedError("ComposeAgents.idle: Task 7 (wake routing) fills it")
 
+    # 031 Task 6: an agent's own tool calls, as the real runtimes make them
+    # (`worker_tools.pair_body` with the compose role, then Core's answer
+    # through RunManager.pair_tool).
     def report(self, agent_id: str, text: str) -> str:
-        raise NotImplementedError("ComposeAgents.report: Task 6 (agent runs) fills it")
+        """The agent calls `send_to_peer(text)`; what Core tells it."""
+        return self.tool(agent_id, "send_to_peer", {"text": text})
+
+    def verdict(self, agent_id: str, kind: str, text: str = "") -> str:
+        """A review agent calls `verdict(kind, text)`; what Core tells it."""
+        return self.tool(agent_id, "verdict", {"kind": kind, "text": text})
+
+    def tool(self, agent_id: str, name: str, args: dict) -> str:
+        from switchboard.runtimes import worker_tools
+
+        run_id = self._run_of(agent_id)
+        try:
+            body = worker_tools.pair_body(name, "reviewer", args)
+        except ValueError as exc:
+            return f"invalid {name} call: {exc}"
+        return str(self.w.call(self.w.manager.pair_tool, run_id, name, body))
+
+    def request_permission(self, agent_id: str, request: str) -> dict:
+        """The agent asks for `Tool(input)` (`Bash(curl example.com)`) as its
+        runtime would: Claude through the REAL ClaudeRuntime's can_use_tool
+        (the world's RunManager as its callbacks), Codex as an approval its
+        app-server sends (FakeRuntime.ask, RunManager.question). Its outcome:
+        {runtime, decision, message}."""
+        from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
+
+        tool, _, rest = request.partition("(")
+        command = rest.removesuffix(")")
+        tool_input = {"command": command} if tool == "Bash" else {"input": command}
+        ag = self.w.call(records.agent, self.w.core, agent_id)
+        if ag.runtime == "claude":
+            options = self._options(agent_id)
+            ctx = ToolPermissionContext(tool_use_id="tu_ask")
+            got = self.w.call(options.can_use_tool, tool, tool_input, ctx)
+            deny = isinstance(got, PermissionResultDeny)
+            return {"runtime": "claude", "decision": "deny" if deny else "allow",
+                    "message": got.message if deny else ""}  # fmt: skip
+        run_id = self._run_of(agent_id)
+        fake = self.w.fake("codex")
+        body = {"tool": tool, "input": tool_input, "title": f"Run {command}"}
+
+        async def ask() -> dict:
+            return await fake.ask(run_id, "permission", body)
+
+        answer = self.w.call(ask)
+        return {"runtime": "codex", "decision": "allow" if answer.get("allow") else
+                "deny", "message": str(answer.get("message", ""))}  # fmt: skip
+
+    # end 031 Task 6
 
     def commit_plan(self, agent_id: str, path: str, text: str) -> str:
         """Commit the plan file in the agent's worktree; returns the SHA."""
@@ -733,38 +922,33 @@ class ComposeAgents(M4RAgents):
     # 031 Task 5: an agent's own Bash, through the REAL ClaudeRuntime's
     # PreToolUse hook and can_use_tool (the PairGuardWorld pattern), with the
     # world's RunManager as its callbacks.
+    # 031 Task 6: the agent's real run and spec (RunManager._spec)
     def _run_of(self, agent_id: str) -> str:
-        """The agent's run: started now (on the fake runtime) when it has none,
-        so Core's rows know which task the run is."""
+        """The agent's current run (`compose_agents.run_id`), started now
+        (as the queue would) for an agent that has none: a seeded one."""
         w = self.w
         ag = w.call(records.agent, w.core, agent_id)
         if ag.run_id:
             return ag.run_id
 
         async def start() -> str:
-            run = await w.manager.start_task(agent_id, prompt="brief")
+            run = await w.manager.start_task(agent_id, runtime=ag.runtime)
             assert run is not None, f"agent {agent_id} did not start"
-            with w.core.tx():
-                records.set_agent_run_tx(w.core, agent_id, run.id)
             return run.id
 
         return str(w.call(start))
 
     def agent_spec(self, agent_id: str) -> RunSpec:
-        """`compose_child=True` with the Pair author context whose task is
-        the parent (until Task 6's real `_spec`)."""
+        """The spec the fake runtime started the agent's current run with:
+        the one RunManager._spec built from the agent's ceiling."""
         run_id = self._run_of(agent_id)
-        spec = next(
-            s for s, _ in reversed(self.w.fake("claude").started) if s.run_id == run_id
+        runtime = self.w.call(records.agent, self.w.core, agent_id).runtime
+        fake = self.w.fake(runtime)
+        return next(
+            s for s, _ in reversed([*fake.started, *fake.resumed]) if s.run_id == run_id
         )
-        parent = self.w.call(records.agent, self.w.core, agent_id).task_id
-        ctx = PairContext(
-            task_id=parent, repo_slug=m4_harness.SLUG, default_branch="main",
-            pr_number=None, cwd=spec.cwd, scratch=(),
-        )  # fmt: skip
-        return dataclasses.replace(
-            spec, compose_child=True, pair_role="author", pair=ctx
-        )
+
+    # end 031 Task 6
 
     def _options(self, agent_id: str) -> Any:
         """The real ClaudeRuntime's options for the agent's spec (a capturing
@@ -895,3 +1079,115 @@ def approved_then_cancelled(w: ComposeWorld, a: ComposeAgents) -> str:
 
 
 # end 031 Task 5
+
+
+# 031 Task 6: what a spawned agent's run got (Review Focus 3, B-R8), read
+# from the spec RunManager._spec built and the real runtimes.
+def captured_spec(w: ComposeWorld, agent_id: str) -> SimpleNamespace:
+    """The agent's RunSpec fields plus what they amount to: `cwd_branch`
+    (the cwd's checked-out branch, "HEAD" when detached, None for no git),
+    `codex_sandbox` (CodexRuntime._turn_params' sandboxPolicy),
+    `network_hosts` (the model hosts plus the Bash sandbox's domains,
+    egress.plan_for), `repo_paths_readable` (policy.decide on a Read of the
+    repo's README), `cwd_kind`."""
+    from switchboard.egress import render
+    from switchboard.runtimes import egress, policy
+    from switchboard.runtimes.codex import CodexRuntime
+
+    spec = w.agents.agent_spec(agent_id)
+    repo = w.config.repo(REPO)
+    branch = None
+    if (spec.cwd / ".git").exists():
+        branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=spec.cwd)
+    plan = egress.plan_for(spec.capability, repo, w.config, pair_role=spec.pair_role)
+    read = policy.decide(
+        "Read", {"file_path": str(repo.path / "README.md")}, spec.cwd,
+        spec.auto_allow_commands, spec.capability, allowed_tools=spec.tools,
+        pair=spec.pair, scratch=spec.scratch_dirs, compose_child=spec.compose_child,
+    )  # fmt: skip
+    facts = {f: getattr(spec, f) for f in RunSpec.__dataclass_fields__}
+    return SimpleNamespace(
+        **facts,
+        cwd_branch=branch,
+        codex_sandbox=CodexRuntime._turn_params(spec, "th", "x")["sandboxPolicy"],
+        network_hosts=tuple(
+            sorted({*render.model_hosts(w.config), *plan.sandbox_domains})
+        ),
+        repo_paths_readable=read.kind == "allow",
+        cwd_kind=spec.compose.cwd_kind if spec.compose is not None else None,
+    )
+
+
+def served_worker_tools(w: ComposeWorld, agent_id: str) -> set[str]:
+    """The `switchboard_worker` tools the agent's REAL runtime serves for
+    its spec: Claude's in-process server (tools/list), Codex's thread/start
+    `dynamicTools` (the scripted app-server)."""
+
+    spec = w.agents.agent_spec(agent_id)
+    if spec.runtime == "claude":
+        server = w.agents._options(agent_id).mcp_servers.get("switchboard_worker")
+        if server is None:
+            return set()
+
+        async def names() -> set[str]:
+            entry = server["instance"].get_request_handler("tools/list")
+            res = await entry.handler(None, None)
+            return {t.name for t in res.tools}
+
+        return set(w.call(names))
+    start = codex_thread_start(w, agent_id)
+    return {t["name"] for t in start.get("dynamicTools") or []}
+
+
+def codex_probe(
+    w: ComposeWorld, agent_id: str, turn: list[dict] | None = None
+) -> SimpleNamespace:
+    """The REAL CodexRuntime against the scripted app-server, opened with the
+    agent's spec (its compose fields on the probe's own paths): what it sent
+    on thread/start and turn/start, its replies, and every question its
+    callbacks were asked."""
+    import asyncio
+    import dataclasses
+
+    from tests.test_codex_runtime import Callbacks, make, settle
+
+    class Probe(Callbacks):
+        async def pair_tool(self, run_id: str, name: str, body: dict) -> str:
+            return f"core:{name}"
+
+        async def record_runtime_event(self, run_id: str, kind: str, data: dict):
+            self.events.append(("runtime_event", kind, data))
+
+    spec = w.agents.agent_spec(agent_id)
+    base = w.tmp / "codex_probe" / agent_id
+    base.mkdir(parents=True, exist_ok=True)
+    script = {"turns": [[*(turn or []), {"complete": {"status": "completed"}}]]}
+    fake, rt, _, probe_spec = make(base, script)
+    cb = Probe()
+    rt.callbacks = cb
+    probe_spec = dataclasses.replace(
+        probe_spec, compose=spec.compose, compose_child=spec.compose_child,
+        capability=spec.capability, pair_role=spec.pair_role, pair=spec.pair,
+        yolo=spec.yolo, tools=spec.tools, connectors=spec.connectors,
+    )  # fmt: skip
+
+    async def go() -> None:
+        await rt.start(probe_spec, "go")
+        await settle(cb, "finished")
+        await rt.close(probe_spec.run_id)
+
+    asyncio.run(go())
+    [start] = fake.received("thread/start")
+    turns = fake.received("turn/start")
+    replies = {r["reply"]: r["message"] for r in fake.records() if "reply" in r}
+    return SimpleNamespace(
+        start=start, turn=turns[0] if turns else {}, replies=replies,
+        questions=cb.kinds("question"),
+    )  # fmt: skip
+
+
+def codex_thread_start(w: ComposeWorld, agent_id: str) -> dict:
+    return codex_probe(w, agent_id).start
+
+
+# end 031 Task 6

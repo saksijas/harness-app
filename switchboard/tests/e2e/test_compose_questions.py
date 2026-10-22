@@ -903,7 +903,13 @@ def test_a_question_committed_before_its_notice_survives_a_restart(w):
             lambda: ask(w, t),
             {"action": "answer", "choice": "OAuth"},
             lambda: (
-                [e["text"] for e in entries(w, t) if e["kind"] == "core"]
+                [
+                    e["text"]
+                    for e in entries(w, t)
+                    if e["kind"] == "core"
+                    # 031 Task 6: the real spawn's own Core line
+                    and not e["text"].startswith("Spawned ")
+                ]
                 == ["Operator answered: OAuth"]
             ),
         ),

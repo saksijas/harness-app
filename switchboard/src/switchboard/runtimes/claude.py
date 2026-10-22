@@ -282,6 +282,10 @@ def _capability_hooks(
 # Pair Task 6
 def _pair_ids(spec: RunSpec) -> frozenset[str]:
     """The pair tool ids the run's server serves (decide's `pair_tools`)."""
+    # 031 Task 6: a composed agent's are its capability's (B-R8)
+    if spec.compose is not None:
+        return worker_tools.compose_tool_ids(spec.compose.capability)
+    # end 031 Task 6
     return worker_tools.pair_tool_ids(spec.pair_role) if spec.pair_role else frozenset()
 
 
@@ -565,6 +569,20 @@ class ClaudeRuntime:
                     else (),
                 )
             }
+        # 031 Task 6: a composed agent's server serves its capability's
+        # tools only (B-R8), through the same callback (RunManager.pair_tool)
+        if spec.compose is not None:
+            extra["mcp_servers"] = {
+                worker_tools.SERVER: worker_tools.build_worker_server(
+                    None,
+                    None,
+                    partial(self._pair_tool, spec),
+                    compose_tools=worker_tools.compose_tools_for(
+                        spec.compose.capability
+                    ),
+                )
+            }
+        # end 031 Task 6
         # end Pair Task 6
         # end P2c Task 2
         # end M4 Task 13a
@@ -903,6 +921,7 @@ class ClaudeRuntime:
             tool_name == "AskUserQuestion"
             and not WEB_TOOLS & set(spec.tools)
             and spec.pair is None  # Pair Task 7
+            and not spec.compose_child  # 031 Task 6: `decide` denies it (F11)
         ):
             answer = await self._ask(
                 spec, "decision", {"questions": tool_input.get("questions", [])}

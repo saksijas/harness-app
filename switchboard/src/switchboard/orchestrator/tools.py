@@ -960,6 +960,56 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end 031 Task 5
+    # 031 Task 6: a composed task's agents, each a child task inside the
+    # ceiling of its capability; there is no agent cap.
+    (
+        "spawn_agent",
+        "Start an agent on a composed task: brief (at most 8000 characters, "
+        "everything it needs), runtime (claude or codex) and capability: build "
+        "(its own worktree branch; commits, never pushes), review (a checkout "
+        "of checkout_ref, read-only; gives a verdict), read (a read-only "
+        "checkout) or research (claude only: the web, no checkout). account "
+        "and checkout_ref (a SHA or ref; default the task branch's tip) are "
+        "optional. There is no agent cap: an agent waits queued for a free run "
+        "slot and account, and starts in turn. Agents never publish, never ask "
+        "the operator and report back with send_to_peer. Returns agent_id and "
+        "state.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "brief": {"type": "string", "maxLength": 8000},
+                "runtime": {"type": "string", "enum": ["claude", "codex"]},
+                "capability": {
+                    "type": "string",
+                    "enum": ["build", "review", "read", "research"],
+                },
+                "account": {"type": "string", "maxLength": ID_MAX},
+                "checkout_ref": {"type": "string", "maxLength": 200},
+            },
+            ["task", "brief", "runtime", "capability"],
+        ),
+    ),
+    (
+        "message_agent",
+        "Send an agent of a composed task a message (it reads it as your "
+        "note). mode queue (default) waits for its turn to end; interrupt "
+        "stops its turn first. A queued agent gets it with its first prompt.",
+        _schema(
+            {
+                "agent_id": {"type": "string", "maxLength": ID_MAX},
+                "text": _TEXT,
+                "mode": {"type": "string", "enum": ["queue", "interrupt"]},
+            },
+            ["agent_id", "text"],
+        ),
+    ),
+    (
+        "stop_agent",
+        "Stop an agent of a composed task: its run, or its place in the queue. "
+        "Its commits stay on its branch.",
+        _schema({"agent_id": {"type": "string", "maxLength": ID_MAX}}, ["agent_id"]),
+    ),
+    # end 031 Task 6
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -982,6 +1032,11 @@ class OrchestratorTools(ComposeTools):
     open_pr = _guarded(ComposeTools.open_pr)
     finish = _guarded(ComposeTools.finish)
     # end 031 Task 5
+    # 031 Task 6
+    spawn_agent = _guarded(ComposeTools.spawn_agent)
+    message_agent = _guarded(ComposeTools.message_agent)
+    stop_agent = _guarded(ComposeTools.stop_agent)
+    # end 031 Task 6
 
     def __init__(
         self,

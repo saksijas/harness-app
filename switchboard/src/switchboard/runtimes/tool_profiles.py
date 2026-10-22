@@ -182,3 +182,10 @@ PAIR_AUTHOR_TOOLS = (
 )
 PAIR_REVIEWER_TOOLS: tuple[str, ...] = ()
 # end Pair Task 8
+
+# 031 Task 6 (B-R7): a composed research agent searches and reads the web
+# and keeps notes in its empty scratch cwd: no Bash, no Edit, no checkout.
+# `decide` confines Read and Write to that cwd (anything else would ask, and
+# a composed agent's ask is a deny).
+COMPOSE_RESEARCH_TOOLS = ("WebSearch", "WebFetch", "Read", "Write", "TodoWrite")
+# end 031 Task 6

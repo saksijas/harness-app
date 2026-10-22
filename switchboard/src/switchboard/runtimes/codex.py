@@ -83,6 +83,7 @@ from switchboard.runtimes.env import (
 )
 from switchboard.runtimes.policy import (
     AGENTS_NEVER_PUBLISH,  # 031 Task 5
+    DENY_COMPOSE_ASK,  # 031 Task 6
     is_auto_allowed,
     is_path_in_artifacts,
     publishes,  # 031 Task 5
@@ -137,7 +138,10 @@ def approval_for(spec: RunSpec) -> str:
     here, never asked). A Pair reviewer is never yolo (RunSpec).
     Connectors Task 6: a connector run keeps on-request too, so Codex asks
     before every app tool call (yolo never skips a connector write); its
-    other escapes are still declined unasked (`_on_request`, `_decide`)."""
+    other escapes are still declined unasked (`_on_request`, `_decide`).
+    031 Task 6 (F11): a composed agent never asks the operator: never."""
+    if spec.compose_child:  # 031 Task 6
+        return APPROVAL_YOLO
     if spec.yolo and spec.capability == "build" and not spec.connectors:
         return APPROVAL_YOLO
     return APPROVAL
@@ -1175,6 +1179,7 @@ class CodexRuntime:
         # back (the tools are registered on thread/start only; a resumed
         # thread keeps them).
         pair = spec.pair_role is not None
+        pair = pair or spec.compose is not None  # 031 Task 6: its own tools
         # Connectors Task 6: `app/read` (the apps' tools) is experimental too
         exp = routine or helper or pair or bool(spec.connectors)
         session.conn = self._connection(
@@ -1218,7 +1223,10 @@ class CodexRuntime:
                     tools = [worker_tools.codex_dynamic_tool()] if routine else []
                     if helper:  # P2c Task 2
                         tools.append(worker_tools.codex_helper_tool())
-                    if spec.pair_role:  # Pair Task 6
+                    if spec.compose is not None:  # 031 Task 6: never the pair's
+                        cap = spec.compose.capability  # 031 Task 6
+                        tools += worker_tools.codex_compose_tools(cap)  # 031 Task 6
+                    elif spec.pair_role:  # Pair Task 6
                         tools += worker_tools.codex_pair_tools(spec.pair_role)
                     try:
                         result = await session.conn.request(
@@ -1243,6 +1251,8 @@ class CodexRuntime:
         session.helper = helper  # P2c Task 2
         if spec.pair_role:  # Pair Task 6
             session.pair = worker_tools.pair_tools_for(spec.pair_role)
+        if spec.compose is not None:  # 031 Task 6
+            session.pair = worker_tools.compose_tools_for(spec.compose.capability)
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
         # only now: the thread accepted the overrides (M4S Task 12: two notes)
@@ -1491,6 +1501,17 @@ class CodexRuntime:
     ) -> dict[str, Any] | None:
         """Ask the operator; None means the run stopped while we waited."""
         assert self.callbacks
+        # 031 Task 6 (F11): a composed agent's request never reaches Core's
+        # question (a second wall behind approval "never").
+        if session.spec.compose_child:
+            await self.callbacks.message(
+                session.spec.run_id, f"[switchboard] {DENY_COMPOSE_ASK}"
+            )
+            return {
+                "allow": False, "message": DENY_COMPOSE_ASK, "answers": {},
+                "text": DENY_COMPOSE_ASK,
+            }  # fmt: skip
+        # end 031 Task 6
         try:
             return await self.callbacks.question(session.spec.run_id, kind, body)
         except RunClosed:

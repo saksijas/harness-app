@@ -630,7 +630,8 @@ def test_codex_agents_never_publish(w_codex):
     """The real CodexRuntime against the scripted app-server: a composed
     agent's `git push` and `gh pr create` approvals are declined and recorded
     on the parent, once each, with Core's agent id; `git status` is not
-    declined by that rule (it goes on to the operator's question)."""
+    declined by that rule (031 Task 6, F11: it never reaches the operator
+    either; Core declines it as the agent's ask, with no question)."""
     w = w_codex
     log = codex_script(
         w,
@@ -657,8 +658,12 @@ def test_codex_agents_never_publish(w_codex):
     agent = w.seed_agent(t, runtime="codex")
     run = w.call(w.manager.start_task, agent, runtime="codex", prompt="brief")
     assert run is not None
-    q = w.wait(lambda: w.call(w.core.pending_question_for, run.id), "git status")
-    assert q.kind == "permission" and q.body["input"]["command"] == "git status"
+    # 031 Task 6 (F11): the agent's ask is declined by Core, never raised
+    reply = w.wait(lambda: codex_reply(log, "s1"), "git status's reply")
+    assert reply["result"]["decision"] == "decline"
+    assert w.call(w.core.pending_question_for, run.id) is None
+    assert w.rows("SELECT id FROM questions") == []
+    # end 031 Task 6
     for name in ("p1", "p2"):
         reply = codex_reply(log, name)
         assert reply is not None and reply["result"]["decision"] == "decline", name
@@ -668,11 +673,6 @@ def test_codex_agents_never_publish(w_codex):
     ] * 2
     commands = [e["command"] for e in w.events(kind="run.runtime.publish_refused")]
     assert commands == ["git push origin HEAD:main", "gh pr create --fill"]
-    no = {"answer": {"allow": False}}
-    r = w.api("POST", f"/api/questions/{q.id}/answer", json=no)
-    assert r.status_code == 200, r.text
-    reply = w.wait(lambda: codex_reply(log, "s1"), "git status's reply")
-    assert reply["result"]["decision"] == "decline"  # the operator's No
     assert len(w.events(kind="compose.publish_refused")) == 2
 
 
