@@ -112,7 +112,16 @@ class ComposeKind:
         await compose_finish.complete(self.e, view.task.id, wait=False)
 
     async def recover(self) -> None:
-        """Task 9 fills it (waits and turns after a restart)."""
+        """The engine's recovery of composed tasks: held mockups, then the
+        finishes a failure cut short. The boot resume of composed tasks
+        (their waits, agents and one `compose.resume` wake) is
+        `compose/recover.py`, called once by app.py's lifespan: it needs the
+        waker and must finish before the orchestrator's queue runs, and
+        engine.recover spawns this one unawaited, so calling it here as
+        well would double the resume. Turns need nothing at restart: they
+        are in the DB, counted once per wake id."""
+        # 031 Task 9: the docstring points at compose/recover.py
+        # end 031 Task 9
         # 031 Task 3 correction 2 (vd_8f8cf6b8d60c/p1): plan questions'
         # mockups held but not published (a crash or a failed write) are
         # kept from the held copy, never re-read from a worktree.

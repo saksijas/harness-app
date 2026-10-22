@@ -1,0 +1,48 @@
+[
+  {
+    "fresh_session": true,
+    "opened_with": null,
+    "recovered": {
+      "asking": {
+        "action": "asked",
+        "stopped_agents": []
+      },
+      "finished": null,
+      "idle_task": {
+        "action": "resume",
+        "stopped_agents": []
+      },
+      "waiting": {
+        "action": "kept_wait",
+        "stopped_agents": []
+      }
+    },
+    "resume_calls": [
+      "spawn_agent"
+    ],
+    "resume_prompt_head": "[task_event] compose.resume: Daemon restarted. Resume task t2 from its notebook.",
+    "resume_wakes": [
+      "t2"
+    ],
+    "step": "1 the restart: one resume wake, the wait kept, nothing said",
+    "tasks": {
+      "asking": "t3",
+      "finished": "t4",
+      "idle_task": "t2",
+      "waiting": "t1"
+    },
+    "telegram_texts_unchanged": true,
+    "wait_after_is_the_same_row": true,
+    "wait_before": {
+      "armed_by": "orchestrator",
+      "deadline": "2026-10-05T10:00:00+00:00",
+      "until": "all_idle"
+    }
+  },
+  {
+    "step": "2 a tick past the kept deadline",
+    "waiting_wakes": [
+      "compose.wait_timeout"
+    ]
+  }
+]

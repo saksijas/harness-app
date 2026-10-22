@@ -512,6 +512,21 @@ another question of the task is open, it is raised on the first check after that
 closes.
 <!-- end 031 Task 8 -->
 
+<!-- 031 Task 9 -->
+**A restart.** When the daemon starts again, Core re-attaches the agents' runs itself
+(the orchestrator never respawns or re-briefs them), then looks at each open composed
+task once (`compose/recover.py`). An agent whose run ended while the daemon was down
+is stopped, with a Core line in the notebook. A paused task stays paused: its running
+agents are held, not resumed, and the pause names them, so `resume_delivery` tells
+each to carry on. A wait still armed keeps its row and deadline and wakes nothing; one
+whose deadline passed, or whose condition now holds, fires once. A task with an open
+question, or one already woken (an agent that failed for good at the restart), gets
+nothing more. Every other open composed task gets exactly **one** wake, "Daemon
+restarted. Resume task <id> from its notebook.", in a fresh session. A wake the old
+daemon had not run yet is not replayed: that one resume wake takes its place. A
+restart never messages you about composed tasks.
+<!-- end 031 Task 9 -->
+
 ---
 
 ## 4. Stack review

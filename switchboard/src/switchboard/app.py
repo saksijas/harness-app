@@ -866,6 +866,17 @@ def build(
             log.exception("the startup workspace sweep failed")
         # end P1 Task 2
         await manager.pump_queue()
+        # 031 Task 9: composed tasks resume from their notebooks (B-R18),
+        # after the agents' runs are re-attached and before the operator's
+        # messages are replayed; the orchestrator's queue is not running yet
+        if compose_waker is not None:
+            try:
+                from switchboard.compose import recover as compose_recover
+
+                await compose_recover.recover(core, compose_waker, core.clock())
+            except Exception:
+                log.exception("the composed tasks were not recovered")
+        # end 031 Task 9
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.
         if orchestrator is not None:

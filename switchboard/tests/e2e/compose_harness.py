@@ -131,6 +131,7 @@ class ComposeBrain(ScriptedBrain):
 
     async def open(self, session_id: str | None) -> None:
         self._fresh = session_id is None
+        self.w.brain_opens.append(session_id)  # 031 Task 9
 
     # 031 Task 7: the fresh user session (F6), a twin as ClaudeBrain's: its
     # own state, the same world, tools and WakeContext
@@ -278,6 +279,10 @@ class ComposeWorld(M4RWorld):
         # per scripted call (sent to the tools): wake.task_ids after it
         self.wake_task_ids: list[tuple[str, ...]] = []
         # end 031 Task 4
+        # 031 Task 9: the session id each brain session opened with, oldest
+        # first (it survives a restart, as compose_wakes does)
+        self.brain_opens: list[str | None] = []
+        # end 031 Task 9
 
     def add_ref(self, refs: str, ident: str) -> None:
         if ident not in self.compose_refs[refs]:
@@ -866,6 +871,14 @@ class ComposeWorld(M4RWorld):
         if open_only:
             sql += " AND closed_at IS NULL"
         return self.rows(sql + " ORDER BY created_at, rowid", *args)
+
+    # 031 Task 9
+    def brain_open_calls(self) -> list[str | None]:
+        """The session id each orchestrator session was opened with (None:
+        a fresh one), oldest first."""
+        return list(self.brain_opens)
+
+    # end 031 Task 9
 
     def brain_wakes(self) -> list[dict]:
         """Per orchestrator wake: kind, task_ids, prompt, fresh_session.
@@ -1605,3 +1618,93 @@ def tick_budgets(w: ComposeWorld) -> None:
 
 
 # end 031 Task 8
+
+
+# 031 Task 9: restarts (B-R18, F16): a mark before the daemon stops, what
+# came after it (the runs RunManager resumed, the compose wakes), and the
+# four tasks of Review Focus 5's restart.
+@dataclass(frozen=True)
+class Mark:
+    event_id: int  # the last event before the mark
+    prompts: int  # len(prompt_log)
+    wakes: int  # len(compose_wakes)
+    calls: int  # len(brain_calls)
+
+
+def mark(w: ComposeWorld) -> Mark:
+    return Mark(
+        w._last_event_id(), len(w.prompt_log), len(w.compose_wakes), len(w.brain_calls)
+    )
+
+
+def restart(w: ComposeWorld) -> Mark:
+    """The daemon restarts (World.restart: same state dir, a new app and
+    brain), then every wake its boot submitted has run; the mark taken just
+    before it stopped."""
+    before = mark(w)
+    w.restart()
+    settle_orchestrator(w)
+    return before
+
+
+def runs_resumed(w: ComposeWorld, since: Mark) -> list[str]:
+    """The runs a runtime was asked to resume (`prompt_log`) after `since`."""
+    return [p["run_id"] for p in w.prompt_log[since.prompts :] if p["how"] == "resume"]
+
+
+def wakes_since(w: ComposeWorld, since: Mark, t: str | None = None) -> list[str]:
+    """The compose wakes submitted (for task `t`) after `since`."""
+    rows = w.rows(
+        "SELECT subject_id, data_json FROM events WHERE kind = ? AND id > ?"
+        " ORDER BY id",
+        wakes.WAKE_EVENT,
+        since.event_id,
+    )
+    return [
+        str(json.loads(r["data_json"])["wake_kind"])
+        for r in rows
+        if t is None or r["subject_id"] == t
+    ]
+
+
+def resume_wakes(w: ComposeWorld, since: Mark) -> list[str]:
+    """The tasks given a `compose.resume` wake after `since`, in order."""
+    rows = w.rows(
+        "SELECT subject_id, data_json FROM events WHERE kind = ? AND id > ?"
+        " ORDER BY id",
+        wakes.WAKE_EVENT,
+        since.event_id,
+    )
+    return [
+        r["subject_id"]
+        for r in rows
+        if json.loads(r["data_json"])["wake_kind"] == "compose.resume"
+    ]
+
+
+def four_tasks(w: ComposeWorld, a: ComposeAgents) -> SimpleNamespace:
+    """`waiting`: a running agent and the orchestrator's wait_for(all_idle,
+    3600); `idle_task`: admitted, never woken, no agent, nothing armed;
+    `asking`: an open ask_operator question; `finished`: finish(cancelled),
+    completed."""
+    waiting, (agent,) = task_with_n_agents(w, 1)
+    armed = arm(w, waiting, "all_idle", 3600)
+    assert not armed["is_error"], armed
+    idle_task = w.open_composed("Never woken", "Never woken, tested")
+    asking = w.open_composed("Asking", "Asking, tested")
+    open_ask(w, asking)
+    finished = w.open_composed("Finished", "Finished, tested")
+    done = w.brain_user_wake(
+        f"cancel {finished}",
+        calls=[("finish", {"task": finished, "outcome": "cancelled"})],
+    )
+    assert not done["is_error"], done
+    w.wait(lambda: w.task(finished)["status"] == "cancelled", "the finish")
+    settle_orchestrator(w)
+    return SimpleNamespace(
+        waiting=waiting, agent=agent, idle_task=idle_task, asking=asking,
+        finished=finished,
+    )  # fmt: skip
+
+
+# end 031 Task 9

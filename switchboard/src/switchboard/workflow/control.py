@@ -650,13 +650,19 @@ def hold_on_restart(core: Core) -> list[str]:
     paused delivery's open step run still `running` (its turn ended with
     the old daemon, before or after its interrupt landed) is marked idle, so
     no new turn starts; the pause names it, so the resume tells it to carry
-    on. The ids of the runs held. Never raises."""
+    on. 031 Task 9: a paused composed task's agent runs the same way
+    (`_hold_composed_on_restart`). The ids of the runs held. Never raises."""
     from switchboard.core import run_recovery
 
     held: list[str] = []
     for wf_id in _paused_workflows(core):
         try:
             wf = records.get_workflow(core, wf_id)
+            # 031 Task 9 (F16): a paused composed task holds its agents' runs
+            if wf.kind == "composed" and wf.status not in TERMINAL:
+                held.extend(_hold_composed_on_restart(core, wf))
+                continue
+            # end 031 Task 9
             if wf.kind != "deliver" or wf.status in TERMINAL:
                 continue
             step = records.open_step(core, wf_id)
@@ -685,6 +691,48 @@ def hold_on_restart(core: Core) -> list[str]:
         except Exception:
             log.exception("holding the paused delivery %s at restart failed", wf_id)
     return held
+
+
+# 031 Task 9 (F16, B-R29)
+def _hold_composed_on_restart(core: Core, wf: records.Workflow) -> list[str]:
+    """hold_on_restart for a paused composed task: each agent run still
+    `running` with a session (not run_recovery's wait) is marked idle, so
+    RunManager.recover starts no turn of it, and the pause record names it
+    (`interrupted_agents`), so resume tells it to carry on (RESUME_TEXT).
+    The agent's own state is left as it is. The runs held."""
+    from switchboard.compose import records as compose_records
+    from switchboard.core import run_recovery
+
+    runs: list[str] = []
+    for agent in compose_records.agents(core, wf.task_id, live_only=True):
+        if agent.run_id is None:
+            continue
+        try:
+            run = core.get_run(agent.run_id)
+        except NotFound:
+            continue
+        if run.status != "running" or not run.session_id:
+            continue
+        if run_recovery.open_wait(core, run.id) is not None:
+            continue
+        runs.append(run.id)
+    if not runs:
+        return []
+    record = paused(core, wf.id) or {}
+    listed = [str(r) for r in record.get("interrupted_agents") or []]
+    with core.tx():
+        for run_id in runs:
+            core._set_run_status_tx(
+                run_id, "idle", held="the task is paused; restarted"
+            )
+        if missing := [r for r in runs if r not in listed]:
+            record = {**record, "interrupted_agents": [*listed, *missing]}
+            core.set_kv_tx(PAUSE_KV + wf.id, json.dumps(record, sort_keys=True))
+        core._event("workflow", wf.id, "workflow.held_on_restart", run_ids=runs)
+    return runs
+
+
+# end 031 Task 9
 
 
 def has_handoffs(core: Core) -> bool:
