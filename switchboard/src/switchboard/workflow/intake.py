@@ -37,8 +37,11 @@ from datetime import datetime, timedelta
 from pathlib import Path  # M4S Task 4
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from switchboard.config import Config, RepoConfig  # M4S Task 4: Config
-from switchboard.config import repo_full_access  # fullaccess
+from switchboard.config import (  # M4S Task 4: Config
+    Config,
+    RepoConfig,
+    repo_full_access,  # fullaccess
+)
 from switchboard.core import persona_resolve, worktrees
 from switchboard.core.attachments import human_size  # attachments Task 4
 from switchboard.core.github import GitHubError

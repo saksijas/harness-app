@@ -650,7 +650,7 @@ class FullAccessCheckRunner:
     def preflight(self, checkout: Path, cmd: CommandSpec) -> Launch:
         """The checkout exists, the cwd is inside it, and argv[0] resolves
         on PATH or as a path in the checkout; SandboxRefusal otherwise."""
-        real, workdir = _checkout_paths(checkout, cmd.cwd)
+        _, workdir = _checkout_paths(checkout, cmd.cwd)
         env = self._env()
         program = cmd.argv[0] if cmd.argv else ""
         if not program:
