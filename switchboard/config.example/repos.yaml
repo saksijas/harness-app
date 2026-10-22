@@ -87,8 +87,8 @@ repos: []
 #     # sandbox, full network and your environment: your SSH agent, your gh
 #     # login, ~/.ssh, cloud credentials and docker. A prompt injection could
 #     # copy them out or push outside Core; only the prompt and the review stand
-#     # in the way. Its validation runs unsandboxed and online (network: true
-#     # is honoured) and a changed .git/config only warns. Model keys stay
+#     # in the way. Its validation runs unsandboxed and online (a command's
+#     # `network` is honoured) and a changed .git/config only warns. Model keys stay
 #     # blanked, AskUserQuestion still reaches you and connector writes still
 #     # ask. Doctor WARNs `full_access <alias>` while it is on.
 #     # full_access: false
