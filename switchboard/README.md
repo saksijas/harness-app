@@ -1635,6 +1635,65 @@ laptop without `worker_user`, agents run as you and can reach the local API; M3c
 home read confinement keeps Claude's sandboxed Bash out of your home's credential
 locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 
+<!-- fullaccess -->
+### Full-access mode
+
+Full access is **on by default on a laptop**. The `full_access` key in `switchboard.yaml`
+(default `true`) is inherited by every repo unless its `repos.yaml` entry sets
+`full_access: false`. It applies only when `worker_user` is unset: a server ignores it
+and keeps its worker users, sandbox and egress namespaces (doctor says
+`full_access ignored (server mode)`).
+
+A full-access repo's **build runs** (Deliver builder and fix steps, manual build tasks,
+composed build agents) work like your own Claude in yolo mode:
+
+- no Bash sandbox and no egress allowlist: any command, full network, and the web tools
+  (`WebFetch`, `WebSearch`);
+- your environment as it is: `HOME`, `PATH` tools, the default pnpm store, docker, your
+  SSH agent and your `gh` login;
+- nothing is asked: Bash, edits and reads anywhere, changed skills.
+
+Codex build runs get the same: sandbox `dangerFullAccess`, approvals `never` and your
+environment. Each such run records one `run.runtime.full_access` event when it starts,
+and its build prompt tells the agent it has full access and that Core publishes.
+
+**Validation** of a full-access repo runs the repo's real commands the same way: no
+`sandbox-exec` or bubblewrap, your `HOME`, the network open, so `network: true` commands
+are admitted and run (for example `pnpm install --frozen-lockfile`). Receipts say
+`none (full access)`. **The `.git/config` gate only warns** on a full-access repo: a
+change records `repo.git_config_warned` and sends you one notice per repo and file
+("changed since trusted; ask the orchestrator to review and trust it"), and the work goes
+on. A `.git/config` git itself cannot use (a symlink, a recorded file gone) still refuses.
+
+**The risk, plainly.** A full-access agent runs as you, with your SSH agent, your `gh`
+login, `~/.ssh`, your cloud credentials and docker. A prompt injection in an issue, a PR
+or a repo file could copy them out, or push and open PRs outside Core. Only the prompt
+and the independent review stand in the way. Doctor prints one `WARN full_access <alias>`
+per repo, naming the risk and the off switch.
+
+What stays: model keys are still blanked (but an account's own `model_key_env`), so a run
+bills its account login; `CLAUDE_CONFIG_DIR` stays the run's account; Core's own secrets
+stay out; the git worktree pin stays; `AskUserQuestion` still reaches you; connector writes
+still ask; a composed agent's `git push` is still denied (031). Planners, reviewers,
+helpers, Scout and Pair runs keep today's rules, and evals keep the sandbox so their
+scores stay comparable. Turn it off for a repo with `full_access: false` in `repos.yaml`
+(that repo is back to [yolo mode](#yolo-mode)), or for all with `full_access: false` in
+`switchboard.yaml`. Settings > Permission grants lists each repo's value and where it
+comes from.
+
+**The orchestrator's chores.** On your own chat message, and logged with that message
+(`operator_ask.acted`), the orchestrator does what it used to ask you to do:
+`host_command` (one shell command as the daemon user, one at a time, its output fenced;
+`git push` and `gh pr create|ready|merge` are refused), `trust_git_config` (shows the
+change, then records it with the sha256 it showed), `restart_daemon` (now when idle, else
+once idle; `cancel` drops it), `answer_question` for any waiting question with your
+answer (plan approval stays yours), `push_branch` on a stuck delivery (with `open_pr`, its
+PR opens before the review passed and says so), `amend_delivery` with `cancel_question`,
+and Read/Glob/Grep on the config, the worktrees and the logs. `integrations_status` and
+`github_prs` are read-only and run in any wake. When Linear is off in Switchboard it reads
+issues with its claude.ai Linear connector instead.
+<!-- end fullaccess -->
+
 ### Yolo mode
 
 Yolo is **on by default** (Pair Task 20). The `yolo` key in `switchboard.yaml`

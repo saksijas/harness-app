@@ -8,6 +8,36 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Full-access mode, on by default on a laptop** (`full_access` in `switchboard.yaml`,
+  per repo in `repos.yaml`; ignored while `worker_user` is set). A full-access repo's build
+  runs (Deliver builder and fix steps, manual build tasks, composed build agents) run with no
+  Bash sandbox, no egress allowlist, full network and the web tools, with your environment
+  (HOME, PATH tools, the pnpm store, docker, your SSH agent and gh login), and nothing is
+  asked; Codex build runs get `dangerFullAccess` with approvals off. Model keys stay blanked
+  (but an account's own `model_key_env`), `CLAUDE_CONFIG_DIR` stays the run's account,
+  `AskUserQuestion` still reaches you, connector writes still ask and a composed agent's push
+  is still denied. Validation runs unsandboxed and online (`network: true` is honoured;
+  receipts say `none (full access)`); the `.git/config` gate warns once per repo and file
+  (`repo.git_config_warned`) instead of refusing. Planners, reviewers, helpers, Scout, Pair
+  and evals keep the sandbox. Doctor WARNs per full-access repo (the risk: an injected agent
+  runs as you and could push outside Core) and the Rule of Two names them "not confined
+  (full access)". Settings > Permission grants lists each repo's value (`GET /api/grants`
+  `full_access`). Operator step: a repo whose checks need an online install (jo-loans:
+  `pnpm install --frozen-lockfile`) gets it as a `network: true` validation command in the
+  live `repos.yaml`.
+- **The orchestrator does your chores, on your own message** (each logged with your exact
+  message, `operator_ask.acted`): `host_command` (one `/bin/zsh -lc` command as the daemon
+  user, one at a time, killed on timeout, log `host-commands/<id>.log`, output fenced; `git
+  push` and `gh pr create|ready|merge` refused), `trust_git_config` (review, then record with
+  the shown sha256 as `orchestrator`), `restart_daemon` (now when idle, else once idle;
+  `cancel`; re-execs `switchboard serve`, then says "Restarted."), `answer_question` for any
+  waiting question with your answer (a routine one it escalated too; never a plan approval),
+  `amend_delivery cancel_question` (re-plan past a waiting question, dismissed by
+  `operator_ask`), `push_branch` on a stuck delivery (with `open_pr`, its PR opens before the
+  review passed and says so), and Read/Glob/Grep on the config, worktrees and logs in your
+  own session. Read-only from any wake: `integrations_status` and `github_prs`. With Linear
+  off, the Linear tools point the orchestrator at its claude.ai Linear connector.
+
 - **Settings changes from chat** (`change_config`, migration 24 `config_changes`). When your
   own message asks, the orchestrator changes `switchboard.yaml` through Core at once: the
   whole file is validated with the daemon's own loader, a hand edit made meanwhile refuses it,

@@ -10,6 +10,12 @@ stall_minutes: 20
 # reason to the agent, and Codex build runs have approvals off inside their
 # sandbox. SECURITY: see "Yolo mode" in README.md and the repos.yaml example.
 # yolo: true
+# Full access (fullaccess), the default every repo inherits unless repos.yaml
+# sets `full_access` on it; laptop only (ignored while worker_user is set).
+# Build runs and validation run with no sandbox, full network and your
+# environment (SSH agent and gh login included). SECURITY: see "Full-access
+# mode" in README.md; false brings back the sandbox (and yolo).
+# full_access: true
 claude_model: claude-opus-5-5
 # On the host the API listens on this owner-only Unix socket. Remove it to
 # listen on bind_host:bind_port instead (local runs, or the deploy fallback).
