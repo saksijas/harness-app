@@ -479,7 +479,10 @@ class ComposeWorld(M4RWorld):
         mine = self.open_composed("Mine", "Mine, tested")
         other = self.open_composed("Other", "Other, tested")
         core_started = self.open_composed("Core's", "Core's, tested", started_by="core")
-        self.seed_agent(mine)
+        # 031 Task 8 fix: mine's agent at work, so a worker wake's end of turn
+        # arms Core's wait (only idle agents would raise compose.idle)
+        at_work(self, self.seed_agent(mine))
+        # end 031 Task 8 fix
         other_agent = self.seed_agent(other)
         self.seed_agent(core_started)
         self.compose_named.update(
@@ -1132,6 +1135,7 @@ class ComposeAgents(M4RAgents):
 # scenarios start from.
 PLAN_PATH = "docs/plans/login.md"
 PLAN = "# Add login\n\nThe login page and its session, tested.\n"
+APPROVED_TEXT = "The plan is approved: build it."  # 031 Task 8 fix
 
 
 @dataclass(frozen=True)
@@ -1173,8 +1177,53 @@ def approved_task(
         ],
     )
     assert not got["is_error"], got
-    assert w.tap_label(t, "Approve") == "✓ Approve"
+    # 031 Task 8 fix: the Approve answer's wake does what a real orchestrator
+    # would (it tells the agent to build), so the agent is at work and Core
+    # arms its wait, rather than the idle task raising compose.idle
+    before = len(w.brain_calls)
+    go = acts_on_answers(w, t, agent)
+    try:
+        assert w.tap_label(t, "Approve") == "✓ Approve"
+        w.wait(lambda: len(w.brain_calls) > before, "the Approve wake's message")
+        settle_orchestrator(w)
+    finally:
+        w.compose_script.remove(go)
+    # end 031 Task 8 fix
     return t, agent
+
+
+# 031 Task 8 fix: a turn that leaves only idle agents raises compose.idle, so
+# a scenario about something else has its orchestrator act as a real one
+# would: answers are passed on to the agent, a seeded agent is put to work.
+def acts_on_answers(
+    w: ComposeWorld, t: str, agent: str, text: str = APPROVED_TEXT
+) -> Rule:
+    """The orchestrator's script: each answer's wake about `t` (all but
+    Stop) messages `agent` with `text`, so it is at work and the end of the
+    turn arms Core's wait. Appended to the script; the rule, to remove."""
+
+    def match(v: WakeView) -> bool:
+        first = v.text.split("\n", 1)[0]
+        return (
+            v.kind == TASK_WAKE
+            and t in v.task_ids
+            and "compose.answered" in first
+            and not first.endswith(": stop")
+        )
+
+    rule = Rule(match, [("message_agent", {"agent_id": agent, "text": text})])
+    w.compose_script.append(rule)
+    return rule
+
+
+def at_work(w: ComposeWorld, agent: str) -> None:
+    """A seeded agent's run starts, as the queue would start it: `running`."""
+    w.agents._run_of(agent)
+    w.settle()
+    assert w.agent_state(agent) == "running", agent
+
+
+# end 031 Task 8 fix
 
 
 def open_ask(w: ComposeWorld, t: str) -> str:

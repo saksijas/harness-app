@@ -255,7 +255,15 @@ def test_invariant_events_wake(w):
         "compose.agent_waiting",
     ]
     # end 031 Task 8
-    assert w.interrupts(t) == []  # B-R11: the orchestrator decides
+    # 031 Task 8 fix: B-R11, the orchestrator decides: no invariant event
+    # interrupts. The one interrupt is Core's end of turn (B-R15): this
+    # orchestrator does nothing, and a passive turn that leaves only the idle
+    # agent raises one compose.idle (an agent steered here would stall in
+    # the stall scenario's ticks).
+    assert [i["event_kind"] for i in w.interrupts(t)] == ["compose.idle"]
+    idle_q = w.pending_question(t)
+    assert idle_q.body["compose"] == "idle"
+    # end 031 Task 8 fix
     for child in children:
         assert w.interrupts(child) == []
     runs = [r["id"] for c in children for r in w.rows(

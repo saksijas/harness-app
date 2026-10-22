@@ -135,8 +135,13 @@ def arrange(w: ComposeWorld, setup: str, action: str) -> dict:
         t, agent = w.composed_with_build_agent(a)
         a.commit(agent, {"app/login.py": CODE})
         if action != "push_branch":  # the operator pushed it; no plan since
-            pushed = w.brain_user_wake(f"push {t}", calls=[push_call(t, agent)])
+            # 031 Task 8 fix: and the agent is told to go on, so the turn
+            # ends with Core's wait (only an idle agent: compose.idle)
+            go_on = ("message_agent", {"agent_id": agent, "text": "Pushed: go on."})
+            pushed = w.brain_user_wake(f"push {t}", calls=[push_call(t, agent), go_on])
+            assert not w.brain_calls[-2]["is_error"], w.brain_calls[-2]
             assert not pushed["is_error"], pushed
+            # end 031 Task 8 fix
         return {"t": t, "agent": agent, "pr_url": PR_URL.format(1)}
     if setup == "plan_pending":
         t, agent = w.composed_with_build_agent(a)
@@ -537,11 +542,18 @@ def test_answered_finish_needs_no_live_agent(w):
     a = w.agents
     t, agent = w.composed_with_build_agent(a)
     call = ("finish", {"task": t, "outcome": "answered"})
-    out = outcome(w.brain_task_wake(t, calls=[call]))
+    # 031 Task 8 fix: refused, the orchestrator stops the agent and finishes
+    # in the same turn (a turn ending on its idle agent alone would raise
+    # compose.idle, and that open question refuses the finish)
+    stop = ("stop_agent", {"agent_id": agent})
+    last = w.brain_task_wake(t, calls=[call, stop, call])
+    out = outcome(w.brain_calls[-3])
     assert out.refused and "stop" in out.reason, out
-    assert w.task(t)["status"] == "active"
-    w.agent_state(agent, "stopped")  # Task 6's stop_agent, as a row write
-    done = outcome(w.brain_task_wake(t, calls=[call]))
+    assert not w.brain_calls[-2]["is_error"], w.brain_calls[-2]
+    done = outcome(last)
+    finished = [e["outcome"] for e in w.events(kind="compose.finished")]
+    assert finished == ["answered"]  # the refused finish wrote nothing
+    # end 031 Task 8 fix
     assert not done.refused, done
     assert w.task(t)["status"] == "done"
     unread = w.rows(
@@ -578,7 +590,8 @@ def test_finish_pr_interrupted_after_its_write_completes_on_recovery(w):
     assert got["is_error"] and "close failed" in got["result"], got
     assert w.call(records.get, w.core, t).finished_outcome == "pr"
     assert w.task(t)["status"] == "active"  # half done
-    assert w.call(records.agent, w.core, agent).state == "idle"
+    # 031 Task 8 fix: approved_task's Approve wake set the agent to work
+    assert w.call(records.agent, w.core, agent).state == "running"
     assert w.rows("SELECT id FROM pr_watches") == []
     w.restart()
     w.wait(lambda: w.task(t)["status"] == "done", "the recovered finish")

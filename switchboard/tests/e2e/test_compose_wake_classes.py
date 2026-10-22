@@ -33,7 +33,11 @@ import pytest
 from switchboard.compose import admit, records
 from switchboard.linear import auth as linear_auth
 from switchboard.orchestrator.policy import NOT_OPERATOR_STARTED, NOT_YOUR_TASK
-from tests.e2e.compose_harness import REPO, ComposeWorld
+from tests.e2e.compose_harness import (
+    REPO,
+    ComposeWorld,
+    at_work,  # 031 Task 8 fix
+)
 from tests.fakes.fake_linear import ME, FakeLinear
 
 # Tasks 5, 6 and 7 each add their own rows here, fenced (F14). Each row is
@@ -106,6 +110,12 @@ LINEAR_KEY = "lin_api_" + "E" * 40
 @pytest.fixture
 def w(tmp_path, monkeypatch):
     world = ComposeWorld(tmp_path, monkeypatch)
+    # 031 Task 8 fix: room for every scenario's agent at work (at_work)
+    world.config_capacity(
+        max_concurrent_runs=24,
+        accounts={"claude": [("claude-a", 12), ("claude-b", 12)]},
+    )
+    # end 031 Task 8 fix
     world.start()
     yield world
     world.stop()
@@ -159,6 +169,7 @@ def not_operator_started(w: ComposeWorld, started_by: str | None) -> dict:
     t = w.open_composed(f"Not the operator's ({started_by})", "x, tested",
                         started_by=started_by or "core")  # fmt: skip
     agent = w.seed_agent(t)
+    at_work(w, agent)  # 031 Task 8 fix: so each wake ends with Core's wait
     if started_by is None:
         w.call(
             lambda: w.core.conn.execute(

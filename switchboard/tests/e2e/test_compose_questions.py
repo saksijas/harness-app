@@ -70,7 +70,11 @@ from switchboard.compose import admit
 from switchboard.core import mockups, plan_keep
 from switchboard.core.models import Question
 from switchboard.workflow import docs_pr, gitops
-from tests.e2e.compose_harness import ComposeWorld
+from tests.e2e.compose_harness import (
+    ComposeWorld,
+    acts_on_answers,  # 031 Task 8 fix
+    at_work,  # 031 Task 8 fix
+)
 from tests.e2e.m4_harness import git
 from tests.e2e.test_mockups import SVG_A, FakeRenderer
 
@@ -92,6 +96,13 @@ ONE_OPEN = "one open question per task: wait for the answer"
 def w(tmp_path, monkeypatch):
     world = ComposeWorld(tmp_path, monkeypatch)
     world.mockup_renderer = FakeRenderer()  # never a real browser
+    # 031 Task 8 fix: room for every scenario's agent at work (answers reach
+    # the agents, acts_on_answers)
+    world.config_capacity(
+        max_concurrent_runs=16,
+        accounts={"claude": [("claude-a", 8), ("claude-b", 8)]},
+    )
+    # end 031 Task 8 fix
     world.start()
     yield world
     world.stop()
@@ -213,6 +224,7 @@ def ask_one_interrupt(w: ComposeWorld, t: str) -> str:
     )
     assert second["is_error"] and ONE_OPEN in second["result"], second
     agent = w.seed_agent(t)
+    at_work(w, agent)  # 031 Task 8 fix: the answer's turn ends with Core's wait
     w.agents.commit_plan(agent, PLAN_PATH, PLAN)
     third = plan_ask(w, t, agent)
     assert third["is_error"] and ONE_OPEN in third["result"], third
@@ -315,6 +327,7 @@ def plan_records_and_stop(w: ComposeWorld) -> None:
 
 def plan_approve(w: ComposeWorld) -> None:
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
     w.agents.commit_plan(agent, PLAN_PATH, PLAN)
     first = plan_ask(w, t, agent)
     assert not first["is_error"], first
@@ -345,6 +358,7 @@ def plan_approve(w: ComposeWorld) -> None:
 
 def plan_comment(w: ComposeWorld) -> None:
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
     w.agents.commit_plan(agent, PLAN_PATH, PLAN)
     assert not plan_ask(w, t, agent)["is_error"]
     ack = w.tap_label(t, "Comment")
@@ -415,6 +429,7 @@ def plan_ref_refusals(w: ComposeWorld) -> None:
 
 def refused_keeps_plan(w: ComposeWorld) -> None:
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
     w.agents.commit_plan(agent, PLAN_PATH, PLAN)
     assert not plan_ask(w, t, agent)["is_error"]
     w.tap_label(t, "Approve")
@@ -834,6 +849,7 @@ def test_a_close_while_the_plan_is_read_leaves_nothing(w, monkeypatch):
 
 def test_stale_and_replayed_answers_take_effect_once(w):
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
     # An old plan question, answered, then replaced: answering it again
     # changes nothing; the replacement stays pending.
     w.agents.commit_plan(agent, PLAN_PATH, PLAN)
@@ -889,6 +905,7 @@ def test_stale_and_replayed_answers_take_effect_once(w):
 
 def test_a_question_committed_before_its_notice_survives_a_restart(w):
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
 
     def crash_before_notify() -> None:
         # The process dies after the question's transaction, before the
@@ -1004,6 +1021,7 @@ def restored_once(w: ComposeWorld, t: str, qid: str, row, original: bytes) -> No
 
 def test_mockups_lost_in_a_crash_after_the_question_are_restored(w, monkeypatch):
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
     plan_with_mockup(w, agent, "crash.svg", "#112233")
     svg = w.worktree(agent) / ".switchboard" / "mockups" / "crash.svg"
     original = svg.read_bytes()
@@ -1028,6 +1046,7 @@ def test_mockups_lost_in_a_crash_after_the_question_are_restored(w, monkeypatch)
 
 def test_a_failed_mockup_publish_is_replayed_on_restart(w, monkeypatch):
     t, agent = w.composed_with_build_agent(w.agents)
+    acts_on_answers(w, t, agent)  # 031 Task 8 fix: answers go to the agent
     plan_with_mockup(w, agent, "flaky.svg", "#445566")
     original = (w.worktree(agent) / ".switchboard/mockups/flaky.svg").read_bytes()
     store = w.config.settings.mockups_dir

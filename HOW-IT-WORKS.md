@@ -497,8 +497,9 @@ turns", with **Extend** (40 more turns, and the task is woken) and **Stop** (the
 is cancelled and its agents stopped). A message of yours that names a task at its cap
 renews it by 40 too, and so does your answer to its question while it is at the cap;
 your own message is never refused. At the **end of every turn**, for each task the turn
-was about or acted on: with agents live and nothing armed, Core arms a wait for
-`all_idle` (30 min) itself and says so in the notebook; with no agent live, nothing
+was about or acted on: <!-- 031 Task 8 fix -->with an agent queued, running or waiting
+and nothing armed, Core arms a wait for `all_idle` (30 min) itself and says so in the
+notebook; with no agent at work (none, or all idle), nothing<!-- end 031 Task 8 fix -->
 armed, no question open, not paused and not finished, Core raises one interrupt,
 "Nothing running: <title>", with **Resume** (the orchestrator is woken on it) and
 **Stop**. Neither question is raised while another question of the task is open: that
