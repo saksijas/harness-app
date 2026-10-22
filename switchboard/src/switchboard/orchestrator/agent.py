@@ -601,6 +601,16 @@ class Orchestrator:
             # Kept, not finished: re-submitted on recovery, replayed on restart.
             self._kept.append(event)
             return
+        # 031 Task 7 correction 1 (vd_5690f278a6a4/p2): a composed task's wake
+        # that could not run (no account ready, degraded) is kept the same
+        # way, re-submitted once on recovery; meanwhile a repeat of it is
+        # folded into it (ComposeWaker.kept)
+        if not handled and event.kind == TASK_WAKE and event.reason:
+            self._kept.append(event)
+            if self.compose is not None:
+                self.compose.kept(event)
+            return
+        # end 031 Task 7 correction 1
         # Not reached on cancellation: an unfinished message is replayed.
         if event.message_rowid is not None:
             self._mark_finished(event.message_rowid)

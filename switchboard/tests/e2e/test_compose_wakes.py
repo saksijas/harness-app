@@ -349,3 +349,71 @@ def test_task_event_never_merged():
     assert got[0] == task and got[0].task_ids == ("t_a",)
     assert [e.kind for e in got] == ["task_event", "events"]
     assert got[1].task_ids == ()
+
+
+# --- 031 Task 7 correction 1 ---------------------------------------------------------
+
+
+def test_pause_leaves_an_agent_waiting_for_its_limit_alone(w):
+    """vd_5690f278a6a4/p1: only the agents the pause interrupts are told to
+    carry on; one waiting for its account's reset keeps waiting."""
+    from switchboard.core import run_recovery
+
+    t, (runner,) = task_with_n_agents(w, 1)
+    waiting = no_account_to_move(w, t)
+    wait_run = w.agent(waiting).run_id
+    assert w.agent(waiting).state == "waiting"
+    assert w.call(run_recovery.waiting, w.manager, wait_run)
+    w.chat(f"pause {t}", brain_calls=[("pause_delivery", {"task_id": t})])
+    assert not w.brain_calls[-1]["is_error"], w.brain_calls[-1]
+    wf = w.call(records.get, w.core, t).workflow_id
+    record = w.call(control.paused, w.core, wf)
+    assert record["interrupted_agents"] == [w.agent(runner).run_id]
+    assert w.interrupted_runs() == {runner}
+    w.chat(f"resume {t}", brain_calls=[("resume_delivery", {"task_id": t})])
+    assert not w.brain_calls[-1]["is_error"], w.brain_calls[-1]
+    assert w.sent_texts(runner)[-1] == control.RESUME_TEXT
+    assert control.RESUME_TEXT not in w.sent_texts(waiting)
+    assert w.agent(waiting).state == "waiting"
+    assert w.call(run_recovery.waiting, w.manager, wait_run)
+    assert w.run_events(wait_run, run_recovery.WAIT_ENDED) == []
+
+
+def test_a_wake_the_orchestrator_cannot_run_yet_is_kept(w):
+    """vd_5690f278a6a4/p2: no Claude account is ready for the orchestrator
+    when a wait is met: the wake is kept, then delivered exactly once when
+    an account is ready again."""
+    from datetime import timedelta
+
+    from switchboard.core import account_state
+
+    a = w.agents
+    t, (a1, _) = task_with_two_agents(w, a)
+    arm(w, t, "any_idle")
+    until = w.clock.now + timedelta(seconds=1)
+    for acct in w.config.accounts:
+        if acct.provider == "claude":
+            w.call(
+                account_state.set_typed_cooldown, w.core, acct.alias, until,
+                "session", "session limit reached",
+            )  # fmt: skip
+    before = len(w.brain_wakes())
+    a.idle(a1, "done")
+    assert kinds(w, t) == ["compose.wait_met"]
+    orch = w.app.state.orchestrator
+    w.wait(lambda: any(e.reason == "compose.wait_met" for e in orch._kept), "kept")
+    assert len(w.brain_wakes()) == before  # nothing ran
+    # a repeat while it is kept folds into it (no second wake)
+    w.call(w.app.state.compose_waker.wake, (t,), "compose.wait_met", "again")
+    assert kinds(w, t) == ["compose.wait_met"]
+    w.clock.advance(timedelta(seconds=5))  # the accounts are ready again
+    w.wait(
+        lambda: any(x["reason"] == "compose.wait_met" for x in w.brain_wakes()),
+        "the kept wake",
+        seconds=15,
+    )
+    w.settle()
+    met = [x for x in w.brain_wakes() if x["reason"] == "compose.wait_met"]
+    assert len(met) == 1 and met[0]["task_ids"] == [t]
+    assert met[0]["kind"] == "task_event"
+    assert orch._kept == [] and kinds(w, t) == ["compose.wait_met"]

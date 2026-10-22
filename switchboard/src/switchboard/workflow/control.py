@@ -211,11 +211,20 @@ async def _pause_composed(
         raise ControlRefused(f"task {task_id} is finished; nothing to pause")
     if (current := paused(core, wf.id)) is not None:
         return {**current, "workflow_id": wf.id, "paused": True, "already_paused": True}
+    from switchboard.core import run_recovery
+
+    # 031 Task 7 correction 1 (vd_5690f278a6a4/p1): only an agent at work;
+    # one waiting for its account's reset (run_recovery's quiet wait, a
+    # `running` run with no session) is left to that wait
     runs = [
         a.run_id
         for a in compose_records.agents(core, task_id, live_only=True)
-        if a.run_id is not None and core.get_run(a.run_id).status == "running"
+        if a.state == "running"
+        and a.run_id is not None
+        and core.get_run(a.run_id).status == "running"
+        and not run_recovery.waiting(engine.manager, a.run_id)
     ]
+    # end 031 Task 7 correction 1
     record = _hold_record(
         core,
         by=by,

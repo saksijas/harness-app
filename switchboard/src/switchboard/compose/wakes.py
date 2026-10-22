@@ -433,3 +433,15 @@ class ComposeWaker:
         if event.kind == TASK_EVENT and event.reason:
             for task_id in event.task_ids:
                 self._in_flight.discard((task_id, event.reason))
+
+    # 031 Task 7 correction 1 (vd_5690f278a6a4/p2)
+    def kept(self, event: Any) -> None:
+        """The Orchestrator could not run this wake and keeps it for
+        recovery: its tasks count as woken for its kind again, so a repeat
+        meanwhile is folded into it (the replay itself is re-submitted by
+        the Orchestrator, and `started` clears them again)."""
+        if event.kind == TASK_EVENT and event.reason:
+            for task_id in event.task_ids:
+                self._in_flight.add((task_id, event.reason))
+
+    # end 031 Task 7 correction 1
