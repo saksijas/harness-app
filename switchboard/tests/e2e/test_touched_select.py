@@ -189,14 +189,18 @@ CHANGED: dict[str, list[str]] = {
 
 
 def git(cwd: Path, *args: str) -> str:
+    # Never the checkout's repository: a worktree runner exports GIT_DIR and
+    # GIT_WORK_TREE, which would beat `cwd`.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     out = subprocess.run(
         ["git", *args],
         cwd=cwd,
-        env={**os.environ, **GIT_ENV},
+        env={**env, **GIT_ENV},
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    assert out.returncode == 0, (args, out.stderr)
     return out.stdout.strip()
 
 
@@ -206,6 +210,7 @@ def build_tree(tree: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     git(tree, "init", "-q", "-b", "main")
+    assert Path(git(tree, "rev-parse", "--show-toplevel")).resolve() == tree.resolve()
     git(tree, "add", "-A")
     git(tree, "commit", "-q", "-m", "main")
 
@@ -231,8 +236,10 @@ def selected(result: dict) -> set[str]:
 def module_entry_works(root: Path, *changed: str) -> str:
     """The `python -m switchboard.devtools.testsel` entry, once, as a process."""
     out = subprocess.run(
-        [sys.executable, "-m", "switchboard.devtools.testsel", "touched"]
-        + ["--dry-run", "--root", str(root), "--changed", *changed],
+        [
+            *(sys.executable, "-m", "switchboard.devtools.testsel", "touched"),
+            *("--dry-run", "--root", str(root), "--changed", *changed),
+        ],
         cwd=PROJECT,
         capture_output=True,
         text=True,
@@ -366,12 +373,16 @@ def test_selection_on_the_checkout_is_sane() -> None:
 
     world = files(f"{SB}/tests/e2e/m4r_harness.py")
     assert "tests/e2e/test_m4r_harness_smoke.py" in world
-    m4s = {
-        f"tests/e2e/{p.name}"
-        for p in (PROJECT / "tests" / "e2e").glob("test_m4s_*.py")
-        if "m4s_harness" in p.read_text()
+    # These import m4r_harness only through another helper (compose_harness,
+    # p2c_harness, p3_harness), never by name.
+    through = {
+        "tests/e2e/test_compose_admit.py",
+        "tests/e2e/test_p2c_budget.py",
+        "tests/e2e/test_p3_score.py",
     }
-    assert m4s and m4s <= world, m4s - world
+    for rel in through:
+        assert "m4r_harness" not in (PROJECT / rel).read_text(), rel
+    assert through <= world, through - world
 
     docs = files("README.md")
     assert {"tests/test_docs_m4r.py", "tests/test_docs_m5.py"} <= docs
@@ -411,8 +422,10 @@ def test_shards_cover_every_file_once() -> None:
         assert testsel.main(["shard", "--index", "9", "--total", "8"]) == 2
 
     out = subprocess.run(
-        [sys.executable, "-m", "switchboard.devtools.testsel", "shard"]
-        + ["--index", "1", "--total", "8"],
+        [
+            *(sys.executable, "-m", "switchboard.devtools.testsel", "shard"),
+            *("--index", "1", "--total", "8"),
+        ],
         cwd=PROJECT,
         capture_output=True,
         text=True,

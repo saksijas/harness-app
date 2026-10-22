@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -119,9 +120,35 @@ class UsageError(Exception):
 # --- the changed set ---------------------------------------------------------
 
 
+# A repository named by the environment (a worktree runner sets GIT_DIR and
+# GIT_WORK_TREE) wins over `git -C`: it is dropped unless it is `root`'s own.
+_REPO_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+)
+
+
+def _git_env(root: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    tree = env.get("GIT_WORK_TREE")
+    if "GIT_DIR" in env and not (tree and Path(tree).resolve() == root.resolve()):
+        for name in _REPO_VARS:
+            env.pop(name, None)
+    return env
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=_git_env(root),
     )
 
 
@@ -519,7 +546,8 @@ def touched(sel: Selection, root: Path, no_web: bool) -> int:
     web = root / WEB
     if sel.web and not no_web and not (web / "node_modules").is_dir():
         _say(
-            "web-ui changed but node_modules is missing: run pnpm install or pass --no-web"
+            "web-ui changed but node_modules is missing: "
+            "run pnpm install or pass --no-web"
         )
         return 2
     for note in sel.notes:
