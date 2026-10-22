@@ -1,0 +1,103 @@
+[
+  {
+    "answers": [
+      {
+        "agent_got": "Unit tests, E2E tests",
+        "n": 1,
+        "reply": "1 & 2",
+        "telegram_check": true,
+        "via": "telegram"
+      },
+      {
+        "agent_got": "Unit tests, E2E tests",
+        "n": 2,
+        "reply": "1,2",
+        "via": "orchestrator"
+      },
+      {
+        "agent_got": "Keep the name, Rename it",
+        "n": 3,
+        "reply": "both",
+        "via": "api"
+      },
+      {
+        "agent_got": "Unit tests, E2E tests, Lint",
+        "n": 4,
+        "reply": "all",
+        "telegram_check": true,
+        "via": "telegram"
+      },
+      {
+        "agent_got": "Unit tests, E2E tests",
+        "n": 5,
+        "reply": "2, 1, 2",
+        "telegram_check": true,
+        "via": "telegram"
+      },
+      {
+        "agent_got": "1 or 2",
+        "n": 6,
+        "reply": "1 or 2",
+        "telegram_check": true,
+        "via": "telegram"
+      },
+      {
+        "agent_got": "both",
+        "n": 7,
+        "reply": "both",
+        "via": "api"
+      },
+      {
+        "agent_got": "4",
+        "n": 8,
+        "reply": "4",
+        "via": "orchestrator"
+      },
+      {
+        "agent_got": "use port 8080",
+        "n": 9,
+        "reply": "use port 8080",
+        "telegram_check": true,
+        "via": "telegram"
+      },
+      {
+        "agent_got": "2",
+        "n": 10,
+        "reply": "2",
+        "via": "api"
+      },
+      {
+        "agent_got": "all",
+        "n": 11,
+        "reply": "all",
+        "telegram_check": true,
+        "via": "telegram"
+      },
+      {
+        "agent_got": "Unit tests, Lint \u2014 skip the slow ones",
+        "n": 12,
+        "reply": "Unit tests, Lint \u2014 skip the slow ones",
+        "via": "api"
+      }
+    ],
+    "step": "1 Claude: typed picks become the full labels, else verbatim"
+  },
+  {
+    "step": "2 Codex: '1 & 2' reaches it as both labels",
+    "stored": [
+      {
+        "Which branches should I rebase?": "main, release/1.2"
+      },
+      "telegram"
+    ],
+    "user_input_reply": {
+      "answers": {
+        "q1": {
+          "answers": [
+            "main, release/1.2"
+          ]
+        }
+      }
+    }
+  }
+]

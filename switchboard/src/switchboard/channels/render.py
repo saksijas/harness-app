@@ -8,6 +8,7 @@ from typing import Any
 from switchboard.channels import action_labels
 from switchboard.channels.telegram_api import Buttons
 from switchboard.channels.tool_text import MAX_VALUE, one_line, summarize
+from switchboard.core import picks  # fullaccess multipick
 from switchboard.core.models import (  # M4L Task 6; repolish Task 7
     Question,
     Run,
@@ -780,7 +781,9 @@ def text_reply_to_answer(q: Question, text: str) -> dict[str, Any] | None:
     item = _single_question(q)
     if item is None or not text.strip():
         return None
-    return {"answers": {item["question"]: text.strip()}}
+    # fullaccess multipick: "1 & 2", "1,2", "both", "all" name the options
+    return {"answers": {item["question"]: picks.resolve_text(item, text.strip())}}
+    # end fullaccess multipick
 
 
 def answered_text(original: str, choice: str) -> str:

@@ -29,6 +29,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     mockups,  # mockups Task 3
     persona_resolve,
     persona_store,  # P5a final
+    picks,  # fullaccess multipick
     plan_keep,
     port_lease,  # P1 Task 2
     session_move,
@@ -3125,6 +3126,14 @@ class RunManager:
             return await self.workflow_guard.answer(found, answer, by=by, via=via)
         self.validate_answer(found, answer)
         # end M4 Task 8
+        # fullaccess multipick: "1 & 2", "both", "all" typed anywhere become
+        # the options' full labels, stored as the agent gets them.
+        if found.kind == "decision":
+            answer = {
+                **answer,
+                "answers": picks.resolve_answers(found.body, answer["answers"]),
+            }
+        # end fullaccess multipick
         # M4 Task 11b fixes (M1): a closed task's live run is never retried
         # or requeued (refused readably, before the answer is stored). A run
         # already done/stopped keeps the M3 contract: the answer is recorded

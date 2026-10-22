@@ -568,16 +568,18 @@ function DecisionForm({
       }),
     );
 
-  // "Other" text wins; multi-select labels are joined in the options' order.
+  // fullaccess multipick: multi-select labels are joined in the options'
+  // order; free text goes alongside the picks ("a, b — text"), or alone.
   const value = (i: number): string => {
-    const text = other[i]?.trim();
-    if (text) return text;
+    const text = other[i]?.trim() ?? "";
     const picked = chosen[i] ?? [];
-    return (questions[i]?.options ?? [])
+    const labels = (questions[i]?.options ?? [])
       .map((o) => o.label)
       .filter((label) => picked.includes(label))
       .join(", ");
+    return labels && text ? `${labels} — ${text}` : labels || text;
   };
+  // end fullaccess multipick
 
   const complete = questions.length > 0 && questions.every((_, i) => value(i) !== "");
 
@@ -621,7 +623,7 @@ function DecisionForm({
           <input
             type="text"
             aria-label={`Other answer to: ${q.question}`}
-            placeholder="Other…"
+            placeholder="Other, or a note with your picks…" // fullaccess multipick
             value={other[i] ?? ""}
             onChange={(event) =>
               setOther((all) => all.map((v, j) => (j === i ? event.target.value : v)))
