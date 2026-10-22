@@ -88,6 +88,17 @@ TOOL_NAMES = (
     "stop_agent",
     # end 031 Task 6
 )
+# fullaccess: the orchestrator does the operator's chores itself, on their
+# message (host_command, trust_git_config, restart_daemon), and reads Core's
+# integration status (orchestrator/host_command.py, core/restart.py).
+TOOL_NAMES = (
+    *TOOL_NAMES,
+    "host_command",
+    "trust_git_config",
+    "restart_daemon",
+    "integrations_status",
+)
+# end fullaccess
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
 # worker-written text, so these refuse there (OrchestratorTools.
@@ -156,6 +167,13 @@ TASK_WAKE_TOOLS: frozenset[str] = frozenset(
 # operator's own message.
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"open_task"}
 # end 031 Task 4
+# fullaccess: a shell as the operator, a trusted .git/config and a restart
+# are the operator's own asks only (each audited with their message:
+# orchestrator/operator_ask.record_tx).
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {
+    "host_command", "trust_git_config", "restart_daemon",
+}  # fmt: skip
+# end fullaccess
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -211,6 +229,10 @@ UNGATED_TOOLS: dict[str, str] = {
     # 031 Task 4
     "linear_read": "read-only: Core reads one Linear issue, fenced",
     # end 031 Task 4
+    # fullaccess
+    "integrations_status": "read-only: Core's own integration snapshot; no "
+    "secret, no worker text",
+    # end fullaccess
 }
 # end M4S Task 2
 

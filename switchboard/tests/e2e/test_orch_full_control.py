@@ -45,12 +45,11 @@ import json
 import os
 import subprocess
 import time
-from pathlib import Path
 from typing import Any
 
 from switchboard.core import restart, worktrees
 from switchboard.orchestrator import operator_ask
-from switchboard.workflow import routine
+from switchboard.workflow import control, routine
 from tests.e2e.m4_harness import (
     CHAT,
     Agents,
@@ -143,9 +142,10 @@ def test_host_command(tmp_path, monkeypatch) -> None:
         assert not call["is_error"], call
         got = json.loads(call["result"])
         assert got["exit_code"] == 0 and got["timed_out"] is False
-        assert "<<<DATA host_command output" in got["output_tail"]
+        assert "<<<DATA host_command_output" in got["output_tail"]
         assert "hi" in got["output_tail"]
-        log = Path(w.config.settings.db_path.parent / "host-commands" / f"{got['id']}.log")
+        logs = w.config.settings.db_path.parent / "host-commands"
+        log = logs / f"{got['id']}.log"
         assert log.read_text() == "hi" and (log.stat().st_mode & 0o777) == 0o600
         [row] = acted(w, "host_command")
         assert row["message_text"] == ask and row["task_id"] is None
@@ -246,8 +246,8 @@ def test_trust_git_config(tmp_path, monkeypatch) -> None:
         assert w.call(worktrees.guard_row, w.core, "app") == before
         assert acted(w, "trust_git_config") == []
         stale = review["sha256"]
-        trusted = ok(user_tool(w, "trust it", "trust_git_config",
-                               {"alias": "app", "sha256": review["sha256"]}))  # fmt: skip
+        confirm = {"alias": "app", "sha256": review["sha256"]}
+        trusted = ok(user_tool(w, "trust it", "trust_git_config", confirm))
         row = w.call(worktrees.guard_row, w.core, "app")
         assert trusted["recorded"] is True and row.recorded_by == "orchestrator"
         assert row.sha256 == review["sha256"]
@@ -286,7 +286,7 @@ def test_restart_daemon(tmp_path, monkeypatch) -> None:
     w = World(tmp_path, monkeypatch)
     w.start()
     try:
-        task, run = start_manual(w, "Busy run")
+        _, run = start_manual(w, "Busy run")
         # 1. busy: pending, with the running run listed
         got = ok(user_tool(w, "restart the daemon when you can", "restart_daemon", {}))
         assert got["status"] == "pending"
@@ -382,7 +382,7 @@ def test_answer_escalated_and_amend_cancel_question(tmp_path, monkeypatch) -> No
         f = to_build_gated(w, a, "Queue 409 (full control)")
         brun = f["build_run"]
         # 1. a routine question the orchestrator escalated
-        t, qid = asked(w, brun["id"], "routine", {"question": "Which status code?"})
+        _, qid = asked(w, brun["id"], "routine", {"question": "Which status code?"})
         w.call(routine.escalate_routine, w.manager, qid, "not sure", by="orchestrator")
         own = w.call(
             lambda: _in_routine_wake(w, qid, "answer_question",
@@ -403,15 +403,15 @@ def test_answer_escalated_and_amend_cancel_question(tmp_path, monkeypatch) -> No
         )
 
         # 2. a re-plan past the builder's pending decision question
-        _, dq = asked(w, brun["id"], "decision",
-                      {"questions": [{"question": "Which?", "options": []}]})  # fmt: skip
+        decision = {"questions": [{"question": "Which?", "options": []}]}
+        _, dq = asked(w, brun["id"], "decision", decision)
         note = {"task_id": f["task"], "note": "Return JSON too.", "then": "replan"}
         no_flag = err(user_tool(w, "replan with JSON", "amend_delivery", note))
         assert "answers it first" in no_flag
-        assert "pass cancel_question=true when the operator asked to replace it" in no_flag
+        assert control.CANCEL_HINT in no_flag
         assert w.call(w.core.get_question, dq).status == "pending"
-        done = ok(user_tool(w, "replace that question: replan with JSON",
-                            "amend_delivery", {**note, "cancel_question": True}))  # fmt: skip
+        replace = {**note, "cancel_question": True}
+        done = ok(user_tool(w, "replace it: replan", "amend_delivery", replace))
         assert done["then"] == "replan"
         q = w.call(w.core.get_question, dq)
         assert q.status == "cancelled", q.status

@@ -477,6 +477,11 @@ class RunManager:
         self._opening: dict[str, int] = {}
         self._refused_kind: dict[str, str] = {}
         # end M3c Task 7 fixes
+        # fullaccess: the daemon's host commands and restarter (app.build;
+        # None in a bare RunManager)
+        self.host_commands: Any = None
+        self.restarter: Any = None
+        # end fullaccess
         # M3c Task 9 fixes: server mode on Linux, no start on a repo whose
         # .git/config or .git/hooks lacks chattr +i (cached lsattr).
         self.repo_guard = RepoGuard(config)
@@ -3092,7 +3097,13 @@ class RunManager:
         # end M4 Task 13a
 
     async def answer(
-        self, question_id: str, answer: dict[str, Any], *, by: str = "user", via: str
+        self,
+        question_id: str,
+        answer: dict[str, Any],
+        *,
+        by: str = "user",
+        via: str,
+        operator_asked: bool = False,  # fullaccess: routine.answer_routine's
     ) -> Question:
         # M4 Task 8: a workflow question (no run) is the delivery engine's to
         # validate and answer; Core.answer_question knows only the run table.
@@ -3103,7 +3114,9 @@ class RunManager:
         if by == "orchestrator":
             from switchboard.workflow.routine import refuse_orchestrator
 
-            refuse_orchestrator(found)
+            # fullaccess: on the operator's own message an escalated routine
+            # question too (still a pending routine run question)
+            refuse_orchestrator(found, escalated_ok=operator_asked)
         # end M4 Task 13a
         if found.run_id is None:
             if self.workflow_guard is None:

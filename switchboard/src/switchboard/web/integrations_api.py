@@ -25,7 +25,8 @@ guards.
 
 import asyncio
 import time
-from typing import Literal
+import weakref  # fullaccess
+from typing import Any, Literal  # fullaccess: Any
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
@@ -251,16 +252,21 @@ def mcp_rows(manager: RunManager) -> list[McpRowOut]:
     return out
 
 
-def integrations_router(
-    manager: RunManager, auth: GitHubAuth | None, runner: Runner = run_cmd
-) -> APIRouter:
-    router = APIRouter()
-    lock = asyncio.Lock()
-    cache: dict[str, tuple[float, GithubIntegrationOut]] = {}
+# fullaccess: the snapshot is shared by the route and the orchestrator's
+# `integrations_status` tool (one gh cache per daemon).
+class IntegrationsReader:
+    """GitHub's probes at most once per INTEGRATIONS_CACHE_S, and the rest
+    read fresh from Core."""
 
-    async def github() -> GithubIntegrationOut:
-        async with lock:
-            hit = cache.get("github")
+    def __init__(self, manager: RunManager, auth: GitHubAuth | None, runner: Runner):
+        self.manager, self.auth, self.runner = manager, auth, runner
+        self._lock = asyncio.Lock()
+        self._cache: dict[str, tuple[float, GithubIntegrationOut]] = {}
+
+    async def github(self) -> GithubIntegrationOut:
+        manager, auth, runner = self.manager, self.auth, self.runner
+        async with self._lock:
+            hit = self._cache.get("github")
             if hit is not None and time.monotonic() - hit[0] < INTEGRATIONS_CACHE_S:
                 return hit[1]
             signed_in, login = False, None
@@ -280,24 +286,106 @@ def integrations_router(
             got = GithubIntegrationOut(
                 signed_in=signed_in, login=login, repos=_repo_rows(checks, manager)
             )
-            cache["github"] = (time.monotonic(), got)
+            self._cache["github"] = (time.monotonic(), got)
             return got
 
-    @router.get("/integrations")
-    async def get_integrations(request: Request) -> IntegrationsOut:
+    async def snapshot(self, *, telegram_configured: bool) -> IntegrationsOut:
+        manager = self.manager
         settings = manager.config.settings
         sent = manager.core.conn.execute(
             "SELECT MAX(sent_at) AS at FROM attention_items"
         ).fetchone()
         return IntegrationsOut(
-            github=await github(),
+            github=await self.github(),
             telegram=TelegramOut(
-                configured=getattr(request.app.state, "telegram", None) is not None,
+                configured=telegram_configured,
                 chat_bound=settings.telegram_chat_id is not None,
                 last_sent_at=sent["at"] if sent is not None else None,
             ),
             mcp=await asyncio.to_thread(mcp_rows, manager),
             connectors=connector_rows(manager),  # Connectors Task 8
+        )
+
+
+_READERS: "weakref.WeakKeyDictionary[RunManager, IntegrationsReader]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def reader_for(
+    manager: RunManager, auth: GitHubAuth | None, runner: Runner = run_cmd
+) -> IntegrationsReader:
+    """The daemon's one reader (and gh cache) for `manager`."""
+    got = _READERS.get(manager)
+    if got is None:
+        got = _READERS[manager] = IntegrationsReader(manager, auth, runner)
+    return got
+
+
+async def integrations_snapshot(
+    manager: RunManager,
+    auth: GitHubAuth | None,
+    runner: Runner = run_cmd,
+    *,
+    telegram_configured: bool,
+) -> IntegrationsOut:
+    """`GET /api/integrations`'s answer (the route and integrations_status)."""
+    return await reader_for(manager, auth, runner).snapshot(
+        telegram_configured=telegram_configured
+    )
+
+
+def status_words(snap: IntegrationsOut, linear: Any) -> dict[str, Any]:
+    """The orchestrator's view: status words only. Never a token, a token
+    file's path or the chat id; GitHub's per-repo detail lines are left out
+    (a gh message can name a path). `linear`: web/linear_api.LinearStatusOut."""
+    if not linear.on:
+        linear_status = "off"
+    elif linear.last_error or not linear.signed_in:
+        linear_status = "error"
+    else:
+        linear_status = "on"
+    return {
+        "github": {
+            "signed_in": snap.github.signed_in,
+            "login": snap.github.login,
+            "repos": [
+                {
+                    "alias": r.alias,
+                    "slug": r.slug,
+                    "push": r.push,
+                    "protection": r.protection,
+                }
+                for r in snap.github.repos
+            ],
+        },
+        "telegram": snap.telegram.model_dump(),
+        "mcp": [r.model_dump() for r in snap.mcp],
+        "connectors": [r.model_dump() for r in snap.connectors],
+        "linear": {
+            "status": linear_status,
+            "configured": linear.configured,
+            "signed_in": linear.signed_in,
+            "last_poll_at": linear.last_poll_at,
+            "open": linear.open,
+        },
+    }
+
+
+# end fullaccess
+
+
+def integrations_router(
+    manager: RunManager, auth: GitHubAuth | None, runner: Runner = run_cmd
+) -> APIRouter:
+    router = APIRouter()
+    reader = reader_for(manager, auth, runner)  # fullaccess: shared
+
+    @router.get("/integrations")
+    async def get_integrations(request: Request) -> IntegrationsOut:
+        return await reader.snapshot(
+            telegram_configured=getattr(request.app.state, "telegram", None)
+            is not None
         )
 
     return router

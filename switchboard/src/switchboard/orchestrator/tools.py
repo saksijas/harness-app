@@ -505,7 +505,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "answer_question",
         "Answer a pending routine question a worker asked you (wake "
         "routine_question), only with what you verified in the repository, "
-        "the brief or the approved plan. Every other question is the user's.",
+        "the brief or the approved plan. Every other question is the user's. "
+        # fullaccess
+        "On the operator's own message you may also answer a routine "
+        "question you escalated, with what they told you (logged with their "
+        "message).",
+        # end fullaccess
         _schema(
             {
                 "question_id": {"type": "string", "maxLength": ID_MAX},
@@ -753,12 +758,18 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "send_to_run instead), while it publishes, and while another question "
         "waits for the user; asked while it checks a candidate, the delivery "
         "is held and the re-plan runs as soon as the check ends. Only while "
-        "you handle a user message.",
+        "you handle a user message. "
+        # fullaccess
+        "cancel_question=true (with then=replan, only when the operator asked "
+        "to replace the question that waits): that question is cancelled, "
+        "never answered, logged with their message, and the re-plan goes on.",
+        # end fullaccess
         _schema(
             {
                 "task_id": {"type": "string", "maxLength": ID_MAX},
                 "note": {"type": "string", "maxLength": REQUEST_MAX},
                 "then": {"type": "string", "enum": ["continue", "replan"]},
+                "cancel_question": {"type": "boolean"},  # fullaccess
             },
             ["task_id", "note", "then"],
         ),
@@ -1010,6 +1021,61 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"agent_id": {"type": "string", "maxLength": ID_MAX}}, ["agent_id"]),
     ),
     # end 031 Task 6
+    # fullaccess: the operator's chores, done by the orchestrator itself on
+    # their message (each logged with it), and Core's integration status.
+    (
+        "host_command",
+        "Run one shell command on the operator's machine, as Switchboard's "
+        "user, when the operator asks for a chore (pnpm fetch, a git config "
+        "review, an install, a repos.yaml edit). command runs with /bin/zsh "
+        "-lc in cwd (absolute; default the home dir), killed after "
+        "timeout_seconds (1-1800, default 300). reason: one line. Returns "
+        "id, exit_code, duration_s, timed_out and the output's last 16 KB, "
+        "fenced as data (the full log stays with Core). One at a time. Never "
+        "git push or gh pr create/ready/merge: push_branch and open_pr do "
+        "that. Only while you handle a user message.",
+        _schema(
+            {
+                "command": {"type": "string", "maxLength": 4000},
+                "cwd": {"type": "string", "maxLength": 1000},
+                "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1800},
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["command"],
+        ),
+    ),
+    (
+        "trust_git_config",
+        "Review and trust a repo's changed .git/config (alias), as `switchboard "
+        "repo trust-git-config` does. With alias only: Core shows the change "
+        "(fenced) and its sha256 and records nothing. Read it; with alias and "
+        "that sha256 (the operator asked to trust it): Core records it if the "
+        "file still hashes to it. Only while you handle a user message.",
+        _schema(
+            {
+                "alias": {"type": "string", "maxLength": REPO_MAX},
+                "sha256": {"type": "string", "maxLength": 64},
+            },
+            ["alias"],
+        ),
+    ),
+    (
+        "restart_daemon",
+        "Restart Switchboard when the operator asks: at once when nothing is "
+        "in flight, else once idle (status pending, with what is busy). "
+        "cancel=true drops a pending restart. Questions waiting for the "
+        "operator do not hold it (they resume after). Only while you handle "
+        "a user message.",
+        _schema({"cancel": {"type": "boolean"}}, []),
+    ),
+    (
+        "integrations_status",
+        "Core's integration status in words: GitHub (signed in, push rights "
+        "and branch protection per repo), Telegram, MCP servers, connectors "
+        "and Linear. Read-only; no secret.",
+        _schema({}, []),
+    ),
+    # end fullaccess
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -2126,8 +2192,13 @@ class OrchestratorTools(ComposeTools):
         # M4 final security review (I2, M5): only in this question's own
         # routine wake (merged ones included) or a user-message wake; Core's
         # own refusal (not a routine question) is checked first.
+        # fullaccess: one it escalated, on the operator's own message only
+        found = self.core.get_question(question_id)
+        escalated = found.body.get("escalated") is True
+        asked = escalated and operator_ask.asked(self.wake)
+        # end fullaccess
         try:
-            routine.refuse_orchestrator(self.core.get_question(question_id))
+            routine.refuse_orchestrator(found, escalated_ok=asked)  # fullaccess
         except routine.NotRoutine as exc:
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
         # M4S final fix C: its own session only (was: any question the
@@ -2135,10 +2206,19 @@ class OrchestratorTools(ComposeTools):
         if refused := self._not_own_question(question_id, "answered"):
             return refused
         # end M4S final fix C
+        # fullaccess: logged with the operator's message before it answers
+        if asked and (
+            refused := self._operator_audit(
+                "answer_question", None, {"question_id": question_id}
+            )
+        ):
+            return refused
+        # end fullaccess
         try:
             q = await routine.answer_routine(
-                self.manager, question_id, text, by="orchestrator"
-            )
+                self.manager, question_id, text, by="orchestrator",
+                operator_asked=asked,  # fullaccess
+            )  # fmt: skip
         except routine.NotRoutine as exc:
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
         return _ok({"question_id": q.id, "status": q.status})
@@ -2849,8 +2929,33 @@ class OrchestratorTools(ComposeTools):
         task_id = self._task_arg(args)
         note = _str_arg(args, "note", max_length=control.NOTE_MAX)
         then = _str_arg(args, "then", max_length=MODE_MAX)
+        cancel = _bool_arg(args, "cancel_question")  # fullaccess
         if self.engine is None:
             return _error(NO_ENGINE)
+        # fullaccess: the waiting question is dismissed by operator_ask, each
+        # one recorded (control keeps the order), after the audit row
+        dismiss: control.Dismiss | None = None
+        if cancel:
+            if not operator_ask.asked(self.wake):
+                return _error(
+                    "cancel_question needs the operator's own stored message "
+                    "(this wake has none); nothing was changed"
+                )
+            mid = self.wake.message_id
+            audit = {"then": then, "dismissed": []}
+
+            def dismiss(ids: list[str]) -> None:
+                # the audit row first: no message stored, nothing dismissed
+                audit["dismissed"] = list(ids)
+                operator_ask.record(
+                    self.core, self.wake, action="amend_delivery",
+                    task_id=task_id, detail=audit,
+                )  # fmt: skip
+                control.record_dismissed(
+                    self.core, *ids, by="operator_ask", via="orchestrator",
+                    message_id=mid,
+                )  # fmt: skip
+        # end fullaccess
         try:
             got = await control.amend(
                 self.engine,
@@ -2859,6 +2964,7 @@ class OrchestratorTools(ComposeTools):
                 then=then,
                 by="orchestrator",
                 message_id=self._user_wake() or None,
+                **({"dismiss": dismiss} if dismiss is not None else {}),  # fullaccess
             )
         except control.ControlRefused as exc:
             return _error(str(exc))
@@ -2899,6 +3005,152 @@ class OrchestratorTools(ComposeTools):
         return _ok(core_progress.progress(self.core, task_id, self.core.clock()))
 
     # end Orchestrator control
+
+    # fullaccess ---------------------------------------------------------------
+
+    def _operator_audit(
+        self, action: str, task_id: str | None, detail: dict[str, Any]
+    ) -> ToolResult | None:
+        """The `operator_ask.acted` row with the operator's exact message,
+        before the chore runs; an error result (nothing done) when it cannot
+        be written (no stored message)."""
+        try:
+            operator_ask.record(
+                self.core, self.wake, action=action, task_id=task_id, detail=detail
+            )
+        except (NotFound, ValueError):
+            return _error(
+                f"{action} needs the operator's own stored message (this wake: "
+                f"{self.wake.kind or 'none'}); nothing was done"
+            )
+        return None
+
+    def _host_commands(self) -> Any:
+        from switchboard.orchestrator.host_command import HostCommands
+
+        if getattr(self.manager, "host_commands", None) is None:
+            state_dir = self.manager.config.settings.db_path.parent
+            self.manager.host_commands = HostCommands(state_dir)
+        return self.manager.host_commands
+
+    @_guarded
+    async def host_command(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.orchestrator import host_command as hc
+
+        if refused := self._needs_user_message("host_command runs"):
+            return refused
+        hosts = self._host_commands()
+        reason = _str_arg(args, "reason", "", max_length=500)
+        try:
+            command, cwd, timeout = hosts.check(
+                args.get("command"), args.get("cwd"), args.get("timeout_seconds")
+            )
+            cmd_id = hosts.claim()
+        except hc.Refused as exc:
+            return _error(str(exc))
+        detail = {"id": cmd_id, "command": command, "cwd": str(cwd),
+                  "timeout_seconds": timeout, "reason": reason}  # fmt: skip
+        if refused := self._operator_audit("host_command", None, detail):
+            hosts.running = None  # the claim ends: nothing ran
+            return refused
+        got = await hosts.run(cmd_id, command, cwd, timeout)
+        self.core.record_event(
+            "orchestrator", "orchestrator", "orchestrator.host_command.finished",
+            id=got.id, exit_code=got.exit_code, duration_s=got.duration_s,
+            bytes=got.bytes, sha256=got.sha256, timed_out=got.timed_out,
+        )  # fmt: skip
+        return _ok(got.reply())
+
+    @_guarded
+    async def trust_git_config(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core import worktrees
+        from switchboard.workflow.prompting import fence
+
+        if refused := self._needs_user_message("trust_git_config runs"):
+            return refused
+        alias = _str_arg(args, "alias", max_length=REPO_MAX).strip()
+        sha = args.get("sha256")
+        if sha is not None and not isinstance(sha, str):
+            raise ToolInputError("sha256 must be the 64-character hash shown")
+        config = self.manager.config
+        if not worktrees.guard_applies(config):
+            return _error("server mode: .git/config stays immutable; nothing to trust")
+        try:
+            review = await asyncio.to_thread(
+                worktrees.git_config_review, config, self.core, alias
+            )
+        except KeyError:
+            return _error(f"unknown repo: {alias[:REPO_MAX]}")
+        if review.problem is not None:
+            return _error(review.problem)
+        if review.up_to_date:
+            return _ok({"alias": alias, "recorded": False, "note": review.message})
+        if sha is None:
+            shown = "\n".join((*review.lines, *review.notes))
+            return _ok(
+                {
+                    "alias": alias,
+                    "recorded": False,
+                    "sha256": review.sha256,
+                    "review": fence("git_config_review", shown),
+                    "note": "nothing was recorded; call again with this sha256 "
+                    "when the operator asked to trust it",
+                }
+            )
+        if sha != review.sha256:
+            return _error(
+                f"the .git/config of {alias} changed since that review (it now "
+                "hashes differently): nothing was recorded; review it again"
+            )
+        if refused := self._operator_audit(
+            "trust_git_config", None, {"alias": alias, "sha256": sha}
+        ):
+            return refused
+        if problem := worktrees.trust_reviewed(
+            config, self.core, alias, sha, "orchestrator"
+        ):
+            return _error(problem)
+        return _ok({"alias": alias, "recorded": True, "sha256": sha,
+                    "by": "orchestrator"})  # fmt: skip
+
+    @_guarded
+    async def restart_daemon(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core.store import new_id
+
+        if refused := self._needs_user_message("restart_daemon runs"):
+            return refused
+        cancel = _bool_arg(args, "cancel")
+        restarter = getattr(self.manager, "restarter", None)
+        if restarter is None:
+            return _error("this daemon cannot restart itself; nothing was done")
+        request_id = new_id("rs")
+        detail = {"request_id": request_id, "cancel": cancel}
+        if refused := self._operator_audit("restart_daemon", None, detail):
+            return refused
+        if cancel:
+            return _ok(restarter.cancel())
+        return _ok(restarter.request(request_id))
+
+    @_guarded
+    async def integrations_status(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core.github import github_auth
+        from switchboard.web import integrations_api as ia
+        from switchboard.web.linear_api import status_out
+
+        config = self.manager.config
+        configured = getattr(self.manager, "telegram_configured", None)
+        if configured is None:
+            configured = config.settings.telegram_chat_id is not None
+        snap = await ia.integrations_snapshot(
+            self.manager,
+            github_auth(config),
+            self.gh_runner or run_cmd,
+            telegram_configured=bool(configured),
+        )
+        linear = status_out(self.core, self.linear)
+        return _ok(ia.status_words(snap, linear))
+
+    # end fullaccess
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:

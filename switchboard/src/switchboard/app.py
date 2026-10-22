@@ -626,6 +626,21 @@ def build(
     prwatch_notices.bind_poster(
         core, post_watch_notice if telegram is not None else None
     )
+    # fullaccess: the .git/config warning's notice reaches the phone too, and
+    # the orchestrator's chores (host commands, the restart) get their homes
+    from switchboard.core import restart as core_restart
+    from switchboard.orchestrator.host_command import HostCommands
+
+    worktrees.bind_notice_poster(
+        core, telegram.post_recorded if telegram is not None else None
+    )
+    manager.telegram_configured = telegram is not None
+    host_commands = manager.host_commands = HostCommands(settings.db_path.parent)
+    restarter = manager.restarter = core_restart.Restarter(
+        core, config, manager, hosts=host_commands
+    )
+    restarted = core_restart.on_start(core, config)
+    # end fullaccess
     prwatch_delta.bind(core, config)  # P2 Task 8
     prwatch_poller.bind(
         core,
@@ -831,6 +846,14 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # fullaccess: a pending restart goes once idle; a restart says so
+        background.append(asyncio.create_task(restarter.watch_forever()))
+        if restarted is not None:
+            try:
+                await send_to_user(core_restart.RESTARTED_TEXT)
+            except Exception:
+                log.exception("could not say the daemon restarted")
+        # end fullaccess
         # attachments Task 2: staged uploads a day old (never sent) go, once,
         # beside the startup work (it never delays recovery or the queue).
         background.append(asyncio.create_task(sweep_attachments_once()))
@@ -851,6 +874,7 @@ def build(
             yield
         finally:
             live.stop()
+            await host_commands.stop()  # fullaccess: its group is killed
             for task in background:
                 await _stop(task)
             # Pair Task 3: no held-text timer outlives the loop
@@ -957,6 +981,7 @@ def build(
     app.include_router(pages_router(manager, dashboard=built))
     app.state.dashboard = built
     app.state.telegram = telegram
+    app.state.restarter = restarter  # fullaccess: cli serve re-execs
     app.state.orchestrator = orchestrator
     app.state.streams = live
     app.state.presence = presence  # Pair Task 3
