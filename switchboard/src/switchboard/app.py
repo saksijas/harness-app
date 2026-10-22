@@ -69,6 +69,7 @@ BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
 
 def claude_brain_factory(config: Config) -> BrainFactory:
     def factory(tools: OrchestratorTools) -> OrchestratorBrain:
+        from switchboard.orchestrator import policy as orch_policy  # fullaccess
         from switchboard.orchestrator.claude_brain import ClaudeBrain
         from switchboard.runtimes.egress import RunEgress, plan_for  # M4S T11
 
@@ -113,6 +114,10 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             egress_ro=plan_for("read_only", None, config) if on else None,
             egress_check=RunEgress(config).check if on else None,
             # end Connectors Task 4
+            # fullaccess: config, worktrees and logs for the user's session
+            operator_read_roots=orch_policy.operator_read_roots(config),
+            read_denied=orch_policy.operator_read_denied(config),
+            # end fullaccess
         )
 
     return factory

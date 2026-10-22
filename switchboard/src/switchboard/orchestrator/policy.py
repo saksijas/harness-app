@@ -1,5 +1,6 @@
 """What the orchestrator session may do besides its own MCP tools."""
 
+import os  # fullaccess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -97,6 +98,7 @@ TOOL_NAMES = (
     "trust_git_config",
     "restart_daemon",
     "integrations_status",
+    "github_prs",  # the operator's amendment: a repo's PR list
 )
 # end fullaccess
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
@@ -232,6 +234,8 @@ UNGATED_TOOLS: dict[str, str] = {
     # fullaccess
     "integrations_status": "read-only: Core's own integration snapshot; no "
     "secret, no worker text",
+    "github_prs": "read-only: Core lists a registered repo's pull requests "
+    "through its gh login; GitHub's text comes back fenced; it writes nothing",
     # end fullaccess
 }
 # end M4S Task 2
@@ -312,6 +316,10 @@ def orchestrator_allows(
     tool_input: dict[str, Any],
     repo_paths: list[Path],
     read_roots: Sequence[Path] = (),  # attachments Task 3
+    # fullaccess: the operator's own session also reads these (Read, Glob,
+    # Grep), never inside `denied` (operator_read_roots / _denied)
+    operator_roots: Sequence[Path] = (),
+    denied: Sequence[Path] = (),
 ) -> bool:
     """Allow switchboard MCP tools, and Read/Glob/Grep inside a configured repo.
 
@@ -335,10 +343,64 @@ def orchestrator_allows(
     if pattern_key is not None and not is_pattern_ok(tool_input.get(pattern_key)):
         return False
     roots = [*repo_paths, *(read_roots if tool_name == "Read" else ())]
+    roots += list(operator_roots)  # fullaccess
     try:
+        # fullaccess: a secret is never read, whatever root it sits under
+        if any(_inside_or_is(d, raw) for d in denied):
+            return False
+        # end fullaccess
         return any(is_path_inside(root, raw) for root in roots)
     except (OSError, ValueError):  # e.g. an embedded NUL byte, a symlink loop
         return False
+
+
+# fullaccess: Read, Glob and Grep on the config, the worktrees and the logs
+# for the operator's own session (the operator's amendment, 2026-10-22);
+# never Core's secrets.
+def operator_read_roots(config: Any) -> tuple[Path, ...]:
+    """The config dir, the worktree root and Core's log dirs (validation,
+    workspace hooks, host commands)."""
+    s = config.settings
+    state = s.db_path.parent
+    roots = [
+        config.config_dir,
+        s.worktree_root,
+        s.delivery.validation_log_dir or state / "validation",
+        state / "hooks",
+        state / "host-commands",
+    ]
+    return tuple(dict.fromkeys(Path(r) for r in roots if r is not None))
+
+
+def operator_read_denied(config: Any) -> tuple[Path, ...]:
+    """What no orchestrator read reaches: every account dir and the gh dir
+    (`sandbox_deny_read`), the Linear dir, the Telegram token file, the
+    database and its WAL."""
+    s = config.settings
+    db = s.db_path
+    paths = [
+        *config.sandbox_deny_read(),
+        s.linear_config_dir,
+        s.telegram_token_file,
+        db,
+        db.with_name(db.name + "-wal"),
+        db.with_name(db.name + "-shm"),
+    ]
+    return tuple(dict.fromkeys(Path(p) for p in paths if p is not None))
+
+
+def _inside_or_is(root: Path, raw: str) -> bool:
+    """`raw` is `root` itself or under it (by both the literal and the real
+    path, so a symlink to a secret is caught too)."""
+    path = Path(raw)
+    for p in {path, Path(os.path.realpath(path))}:
+        for r in {root, Path(os.path.realpath(root))}:
+            if p == r or r in p.parents:
+                return True
+    return False
+
+
+# end fullaccess
 
 
 # Connectors Task 4

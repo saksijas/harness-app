@@ -292,6 +292,7 @@ def test_linear_fallback(tmp_path, monkeypatch) -> None:
                  read=read, deliver=deliver)  # fmt: skip
     finally:
         w.stop()
+    (tmp_path / "plain").mkdir()
     w2 = World(tmp_path / "plain", monkeypatch)
     w2.start()
     try:

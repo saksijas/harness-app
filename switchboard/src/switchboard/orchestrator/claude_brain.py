@@ -176,8 +176,15 @@ class ClaudeBrain:
         egress_ro: EgressPlan | None = None,
         egress_check: Callable[[EgressPlan], None] | None = None,
         # end Connectors Task 4
+        # fullaccess: the operator's own session also reads the config, the
+        # worktrees and the logs (orchestrator/policy.operator_read_roots),
+        # never `read_denied`
+        operator_read_roots: Sequence[Path] = (),
+        read_denied: Sequence[Path] = (),
     ) -> None:
         self.read_roots = (attachments_dir,) if attachments_dir else ()
+        self.operator_read_roots = tuple(operator_read_roots)  # fullaccess
+        self.read_denied = tuple(read_denied)  # fullaccess
         # Connectors Task 4
         self.connectors = connectors
         self.approvals = approvals
@@ -453,6 +460,12 @@ class ClaudeBrain:
                 tool_input,
                 [r.path for r in self.repos],
                 read_roots=self.read_roots,  # attachments Task 3
+                # fullaccess: the user's own session only
+                operator_roots=self.operator_read_roots
+                if self.session_kind is None
+                else (),
+                denied=self.read_denied,
+                # end fullaccess
             )
             # Connectors Task 4: only in the user's own connector session
             if self.connectors_on():

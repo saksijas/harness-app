@@ -14,6 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from switchboard.config import full_access_source, repo_full_access  # fullaccess
 from switchboard.core import grants
 from switchboard.core.runs import RunManager
 
@@ -43,12 +44,24 @@ class GrantOut(BaseModel):
     text: str
 
 
+# fullaccess: each repo's full-access mode (config.repo_full_access) and
+# where it comes from; the switch stays in repos.yaml / switchboard.yaml.
+class FullAccessOut(BaseModel):
+    repo: str
+    on: bool
+    source: Literal["repo", "inherited", "server"]
+
+
+# end fullaccess
+
+
 class GrantsOut(BaseModel):
     active: list[GrantOut]
     proposed: list[GrantOut]
     roles: list[str]
     kinds: list[str]
     repos: list[str]
+    full_access: list[FullAccessOut] = []  # fullaccess
 
 
 class AnswerIn(BaseModel):
@@ -72,6 +85,16 @@ def listing(manager: RunManager) -> GrantsOut:
         roles=list(grants.ROLES),
         kinds=list(grants.KINDS),
         repos=[r.alias for r in config.repos],
+        # fullaccess
+        full_access=[
+            FullAccessOut(
+                repo=r.alias,
+                on=repo_full_access(config, r.alias),
+                source=full_access_source(config, r.alias),
+            )
+            for r in config.repos
+        ],
+        # end fullaccess
     )
 
 

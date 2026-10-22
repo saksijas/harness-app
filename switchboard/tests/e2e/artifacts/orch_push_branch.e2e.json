@@ -239,7 +239,7 @@
   },
   {
     "case": "sb/<the delivery id, upper case> belongs to delivery t6, which is still open (active); its publish step owns that branch",
-    "own": "task t6 is a delivery or review: its own publish step pushes its branch (push_branch is for manual tasks)",
+    "own": "not pushed: task t6 is a delivery: its publish step pushes it, and only the operator's own message can have Core push it early",
     "owned": "sb/t6 belongs to delivery t6, which is still open (active); its publish step owns that branch",
     "step": "11 deliveries refused"
   },

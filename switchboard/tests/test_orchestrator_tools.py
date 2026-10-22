@@ -88,6 +88,7 @@ TOOL_NAMES = [
     # fullaccess, a deliberate change: the operator's chores and Core's
     # integration status.
     "host_command", "trust_git_config", "restart_daemon", "integrations_status",
+    "github_prs",
     # end fullaccess
 ]  # fmt: skip
 

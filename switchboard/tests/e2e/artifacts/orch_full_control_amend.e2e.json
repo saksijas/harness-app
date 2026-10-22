@@ -1,0 +1,62 @@
+{
+  "worlds": {
+    "answers": [
+      {
+        "answered_by": "operator_ask",
+        "refused": true,
+        "step": "1 a permission question answered on the operator's message, audited; refused from another wake"
+      },
+      {
+        "next_step": "review",
+        "status": "answered",
+        "step": "2 a stuck delivery's failure question answered: it goes on"
+      },
+      {
+        "refused": true,
+        "step": "3 a plan gate is never the orchestrator's"
+      }
+    ],
+    "delivery_pr": [
+      {
+        "other": true,
+        "pr_opened": true,
+        "pushed": true,
+        "step": "1 a stuck delivery: refused from another wake; on the operator's message pushed (fast-forward) and its PR opened, saying it was not reviewed"
+      }
+    ],
+    "linear": [
+      {
+        "deliver": "Linear is off in this daemon (no `switchboard linear login`), so Core cannot read the issue with its key. Read it with your claude.ai Linear connector instead (its mcp__claude_ai_Linear__* read tools), and to deliver it call create_delivery with the user's message and what the issue says",
+        "read": "Linear is off in this daemon (no `switchboard linear login`), so Core cannot read the issue with its key. Read it with your claude.ai Linear connector instead (its mcp__claude_ai_Linear__* read tools), and to deliver it call create_delivery with the user's message and what the issue says",
+        "step": "1 Linear off, the Linear connector listed: both tools point at it"
+      }
+    ],
+    "prs": [
+      {
+        "all": [
+          7,
+          5
+        ],
+        "open": [
+          7
+        ],
+        "step": "1 ungated: numbers, states and branches; GitHub's text fenced; an unregistered repo refused"
+      }
+    ],
+    "reads": [
+      {
+        "reads": {
+          "account dir": false,
+          "config": true,
+          "database": false,
+          "gh dir": false,
+          "log": true,
+          "other session": false,
+          "worktree": true,
+          "worktree glob": true
+        },
+        "step": "1 the operator's session reads config, worktrees and logs; never a secret; no other session"
+      }
+    ]
+  }
+}

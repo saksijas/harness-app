@@ -213,8 +213,9 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 031 Task 4, a deliberate change: + open_task, linear_read.
     # 031 Task 5, a deliberate change: + open_pr, finish.
     # 031 Task 6, a deliberate change: + spawn_agent, message_agent, stop_agent.
-    # M4 Task 16: + 3 delivery tools; fullaccess: + 4 chores and status
-    assert len(options.allowed_tools) == 43
+    # M4 Task 16: + 3 delivery tools; fullaccess: + 4 chores and status, and
+    # the PR list
+    assert len(options.allowed_tools) == 44
     # end 031 Task 6
     # end 031 Task 5
     # end 031 Task 4
