@@ -21,6 +21,7 @@ Rules this module keeps:
 
 import asyncio
 import contextlib
+import dataclasses  # fullaccess accounts
 import importlib
 import json
 import logging
@@ -2033,16 +2034,51 @@ class DeliveryEngine:
         # limit waits included), as every other starter asks it
         if not self.manager.global_slot_free():
             return StartWaiting(runtime, "slot")
-        sel = capacity.select_account(
+        # fullaccess accounts: the same fallback tiers the start uses
+        runtimes, avoid = self._fallback_tiers(wf_id, step, runtime)
+        sel = capacity.choose_account(
             self.core,
-            runtime,
+            runtimes,
             tuple(persona.preferred_accounts),
             skip_percent=settings.usage_skip_percent,
-            exclude=excluded,
-        )
+            exclude=excluded - avoid,
+            avoid=avoid & excluded,
+        ).selection
+        # end fullaccess accounts
         if sel.alias is None:
             return StartWaiting(runtime, "account")
         return None
+
+    # fullaccess accounts
+    def _fallback_tiers(
+        self, wf_id: str, step: Step, runtime: str
+    ) -> tuple[tuple[str, ...], frozenset[str]]:
+        """(runtimes, relaxable accounts) a start of `step` would try, as
+        `RunManager._start` does (settings.account_fallback): the runtimes
+        its workspace allows (the one it reuses, else a fresh one), and the
+        builder accounts a review may still use. Off: the persona's runtime,
+        nothing relaxed."""
+        if not self.config.settings.account_fallback:
+            return (runtime,), frozenset()
+        wf = records.get_workflow(self.core, wf_id)
+        path: str | None = None
+        if step.workspace_id is not None:
+            ws = records.get_workspace(self.core, step.workspace_id)
+            path = ws.path if ws.released_at is None else None
+        if path is None and step.kind in ("plan", "build"):
+            live = [
+                w
+                for w in records.live_workspaces(self.core, wf.task_id)
+                if w.kind == step.kind
+            ]
+            path = live[-1].path if live else None
+        runtimes = self.manager.step_runtimes(
+            wf.task_id, runtime, path, fresh=path is None
+        ) or (runtime,)
+        avoid = self.builder_accounts(wf_id) if step.kind == "review" else frozenset()
+        return runtimes, avoid - stalls.restart_excluded(step)
+
+    # end fullaccess accounts
 
     # end M4 final product
 
@@ -2899,18 +2935,40 @@ class DeliveryEngine:
             else frozenset()
         )
         settings = self.config.settings
-        sel = capacity.select_account(
+        # fullaccess accounts: the fallback tiers, as the start tries them;
+        # with the fallback on, every tried account's refusal (a builder
+        # account's too: it was tried last)
+        runtimes, avoid = self._fallback_tiers(view.workflow.id, step, runtime)
+        avoid = avoid & excluded
+        sel = capacity.choose_account(
             self.core,
-            runtime,
+            runtimes,
             tuple(persona.preferred_accounts),
             skip_percent=settings.usage_skip_percent,
-            exclude=excluded,
-        )
-        mine = {a.alias for a in self.config.accounts if a.provider == runtime}
+            exclude=excluded - avoid,
+            avoid=avoid,
+        ).selection
+        if sel.alias is None and (len(runtimes) > 1 or avoid):
+            rows = [
+                r
+                for rt in runtimes
+                for r in capacity.select_account(
+                    self.core,
+                    rt,
+                    skip_percent=settings.usage_skip_percent,
+                    exclude=excluded - avoid,
+                ).refusals
+            ]
+            sel = dataclasses.replace(sel, refusals=tuple(rows))
+        mine = {
+            a.alias for a in self.config.accounts if a.provider in (runtime, *runtimes)
+        }
         parts = [f"{r.alias}: {r.reason}" for r in sel.refusals]
         parts += [
-            f"{a}: built this delivery (independence)" for a in sorted(excluded & mine)
+            f"{a}: built this delivery (independence)"
+            for a in sorted((excluded - avoid) & mine)
         ]
+        # end fullaccess accounts
         if not self.manager.global_slot_free():  # final review I2
             parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
         elif sel.alias is not None:
@@ -2919,7 +2977,8 @@ class DeliveryEngine:
             )
         if not mine:
             parts.append(f"no {runtime} account is configured")
-        return f"{name} waiting for a {runtime} account: " + "; ".join(parts)
+        wanted = " or ".join(dict.fromkeys((runtime, *runtimes)))  # fullaccess accounts
+        return f"{name} waiting for a {wanted} account: " + "; ".join(parts)
 
     # --- notifications -----------------------------------------------------
 

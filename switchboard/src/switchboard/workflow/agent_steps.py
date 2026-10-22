@@ -577,6 +577,10 @@ class AgentSteps:
             handoff_prompt=handoff,
             preferred_accounts=(prev.account,) if prev and prev.account else (),
             exclude_accounts=exclude,
+            # fullaccess accounts: the builder's accounts are a last resort
+            # for the review (a fresh session: a review never resumes)
+            relax_accounts=exclude if step.kind == "review" else frozenset(),
+            # end fullaccess accounts
         )
         return launch, composed
 
@@ -883,6 +887,8 @@ class AgentSteps:
                 handoff_prompt=None,
                 preferred_accounts=preferred,
                 exclude_accounts=launch.exclude_accounts | excluded,
+                # fullaccess accounts: a restart's own exclusions stay hard
+                relax_accounts=launch.relax_accounts - excluded,
             ),
             wrapped,
         )
