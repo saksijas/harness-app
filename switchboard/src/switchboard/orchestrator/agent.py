@@ -28,6 +28,7 @@ from typing import Any, Protocol
 from switchboard.config import RepoConfig  # M3c Task 10
 from switchboard.core import (
     persona_store,  # P5a final
+    restart,  # fullaccess fixes
     session_move,  # orchestrator failover
 )
 from switchboard.core.attachments import human_size  # attachments Task 3
@@ -527,6 +528,13 @@ class Orchestrator:
                     log.exception("orchestrator wake for %s failed", event.kind)
 
     async def handle(self, event: WakeEvent) -> None:
+        # fullaccess fixes: a restart waits for the whole wake (the reply
+        # sent, the message marked handled below): core/restart.in_flight
+        with restart.in_flight(restart.ORCH_TURN):
+            await self._handle_one(event)
+
+    async def _handle_one(self, event: WakeEvent) -> None:
+        # end fullaccess fixes
         try:
             handled = await self._handle(event)
         except Exception:

@@ -10,7 +10,7 @@
  *    misreads: permission/approval without a boolean `allow` (or without the
  *    `message` the M1 page and Telegram send), multi-select not joined with
  *    ", ", "other" text ignored, submit possible before every question has
- *    an answer.
+ *    an answer; (fullaccess multipick) free text dropping the picks.
  * 5. A failure question offers actions it did not list, or posts one.
  * 6. An answered or cancelled question still shows buttons.
  * 7. A 422 from the server (bad shape) is swallowed instead of shown.
@@ -173,6 +173,31 @@ test("decision: options, other text and multi-select", async () => {
     },
   });
 });
+
+// fullaccess multipick: free text goes alongside the picks, never instead.
+test("decision: several picks plus free text reach the answer together", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question()) });
+  const body = {
+    questions: [
+      {
+        question: "Which checks?",
+        multiSelect: true,
+        options: [{ label: "Unit tests" }, { label: "E2E tests" }, { label: "Lint" }],
+      },
+    ],
+  };
+  renderPage(<QuestionCard question={question({ kind: "decision", body })} />);
+  expect(screen.getByLabelText("Unit tests")).toHaveAttribute("type", "checkbox");
+  await userEvent.click(screen.getByLabelText("E2E tests"));
+  await userEvent.click(screen.getByLabelText("Unit tests"));
+  await userEvent.type(screen.getByLabelText("Other answer to: Which checks?"), "skip the slow ones");
+  await userEvent.click(screen.getByRole("button", { name: "Answer" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]?.body).toEqual({
+    answer: { answers: { "Which checks?": "Unit tests, E2E tests — skip the slow ones" } },
+  });
+});
+// end fullaccess multipick
 
 test("decision: unticking every multi-select option makes the answer incomplete again", async () => {
   mockApi({ [ANSWER]: () => json(question()) });

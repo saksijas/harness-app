@@ -3020,6 +3020,18 @@ export interface components {
             /** Task Id */
             task_id?: string | null;
         };
+        /** FullAccessOut */
+        FullAccessOut: {
+            /** On */
+            on: boolean;
+            /** Repo */
+            repo: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "repo" | "inherited" | "server";
+        };
         /** GhLineOut */
         GhLineOut: {
             /** Detail */
@@ -3254,6 +3266,11 @@ export interface components {
         GrantsOut: {
             /** Active */
             active: components["schemas"]["GrantOut"][];
+            /**
+             * Full Access
+             * @default []
+             */
+            full_access: components["schemas"]["FullAccessOut"][];
             /** Kinds */
             kinds: string[];
             /** Proposed */

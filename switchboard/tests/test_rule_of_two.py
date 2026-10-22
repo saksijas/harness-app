@@ -142,6 +142,7 @@ def make_config(
         "telegram_token_file": tmp_path / "telegram" / "token",
         "sandbox": SandboxConfig(),
         "yolo": False,  # Pair Task 20: these tests pin the non-yolo verdicts
+        "full_access": False,  # fullaccess: these tests pin the confined verdicts
     }
     if server:
         settings.update(

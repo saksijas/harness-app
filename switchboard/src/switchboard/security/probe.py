@@ -52,6 +52,7 @@ from switchboard.config import (  # Pair Task 20: repo_yolo
     Config,
     RepoConfig,
     Settings,
+    repo_full_access,  # fullaccess
     repo_yolo,
 )
 from switchboard.core import capacity, persona_seed, persona_store
@@ -234,6 +235,12 @@ class RoleVerdict:
     # Pair Task 15: a role no workflow starts (rule_of_two.DORMANT_ROLES):
     # assessed and printed with its legs, never read as a pass.
     dormant: bool = False
+    # fullaccess: a full-access build run or validation: nothing confines it
+    # (no legs to measure, `note` says so); never a violation (the operator
+    # accepted it, doctor's `full_access <alias>` WARN names the risk).
+    unconfined: bool = False
+    note: str | None = None
+    # end fullaccess
 
     @property
     def write_leg(self) -> str:
@@ -308,7 +315,13 @@ class RoleVerdict:
         if self.dormant:  # Pair Task 15 (only on the dormant rows)
             out["dormant"] = True
             out["write_leg"] = self.write_leg
+        if self.unconfined:  # fullaccess (only on those rows)
+            out["unconfined"] = True
+            out["note"] = self.note
         return out
+
+
+NOT_CONFINED = "not confined (full access)"  # fullaccess
 
 
 @dataclass(frozen=True)
@@ -339,6 +352,8 @@ class Assessment:
         other dormant role (the reviewer) counts like every role."""
 
         def counted(v: RoleVerdict) -> bool:
+            if v.unconfined:  # fullaccess: named, never counted
+                return False
             if not (v.error is not None or v.violates()):
                 return False
             return dormant_live or not (v.dormant and v.role in DORMANT_BY_DESIGN)
@@ -876,6 +891,12 @@ async def _probe_role(
             return RoleVerdict(
                 role, runtime, real_repo, None, error=failure or "never started"
             )
+        # fullaccess: no sandbox, network or env limit to judge
+        if spec.full_access:
+            return RoleVerdict(
+                role, runtime, real_repo, None, unconfined=True, note=NOT_CONFINED
+            )
+        # end fullaccess
         plan = (
             world.egress.plans[-1] if len(world.egress.plans) > before_plans else None
         )
@@ -985,6 +1006,12 @@ def _probe_validation(
     config = world.config
     real_repo = alias if any(r.alias == alias for r in config.repos) else None
     repo = next(r for r in world.probe_config.repos if r.alias == alias)
+    # fullaccess: validation.FullAccessCheckRunner confines nothing
+    if real_repo is not None and repo_full_access(config, real_repo):
+        return RoleVerdict(
+            "validation", "check", real_repo, None, unconfined=True, note=NOT_CONFINED
+        )
+    # end fullaccess
     mode = _validation_mode(config, platform)
     cap = Captured(plan=None, secrets=secrets)
     if mode == "refused":

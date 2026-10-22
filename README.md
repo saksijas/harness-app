@@ -106,6 +106,12 @@ milestone has a spec, a plan and an execution record (see the
 - **Yolo mode and permission grants:** `yolo: true` on a repo, or a narrower grant (repo,
   roles, request kinds, expiry), lets Claude runs skip the permission question inside the
   sandbox; the gates stay. See [Yolo mode](switchboard/README.md#yolo-mode).
+- **Full-access mode (on by default on a macOS laptop):** build runs and validation run like your
+  own Claude in yolo mode, with no sandbox, full network and your environment (SSH agent and
+  gh login included); `full_access: false` on a repo turns it off. The orchestrator does
+  your chores on your message (a host command, trusting a `.git/config`, a restart,
+  answering a question, pushing a stuck delivery), each logged with it. See
+  [Full-access mode](switchboard/README.md#full-access-mode).
 - **Approval cards** in the chat and on Telegram: plain words, the exact command, and
   Allow, Deny and Always allow.
 - **Orchestrator account failover:** the orchestrator moves to a ready Claude account when
@@ -444,6 +450,10 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 - **Yolo mode and "Always allow" are opt-in** and lift only the permission question, inside
   the sandbox; doctor WARNs while one is on. Neither has had a live security review yet
   ([Yolo mode](switchboard/README.md#yolo-mode)).
+- **Full-access mode is on by default on a macOS laptop** and lifts the sandbox itself: a
+  full-access agent runs as you, with your SSH agent, gh login and credentials, and could
+  push outside Core. Doctor WARNs per repo; `full_access: false` turns it off
+  ([Full-access mode](switchboard/README.md#full-access-mode)).
 - **Access is through Tailscale only.** There is no other login, and Funnel must never be
   used.
 - Question text, including code excerpts, passes through Telegram's servers. This is an

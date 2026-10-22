@@ -9,12 +9,22 @@ import re  # M4 Task 4
 import signal
 import stat
 import subprocess
-from collections.abc import Iterator, Mapping, Sequence  # fix D: Iterator
+import weakref  # fullaccess
+from collections.abc import (  # fix D: Iterator; fullaccess: Callable
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any  # M4S Task 13; fix D: Any
 
-from switchboard.config import Config, RepoConfig  # M4S Task 13: Config
+from switchboard.config import (  # M4S Task 13: Config
+    Config,
+    RepoConfig,
+    repo_full_access,  # fullaccess
+)
 from switchboard.core.store import checkpoint_passive
 from switchboard.runtimes.env import is_scrubbed
 
@@ -1071,6 +1081,9 @@ GUARD_EVENT = "repo.git_config_trusted"
 # Not "repo": the add-status API reads a repo's newest "repo" event.
 GUARD_SUBJECT = "repo_guard"
 GUARD_BY = ("repo_add", "upgrade", "operator")
+# fullaccess: the orchestrator's trust_git_config, on the operator's message
+GUARD_BY = (*GUARD_BY, "orchestrator")
+# end fullaccess
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -1496,7 +1509,11 @@ def _judge(core: "Core", repo: RepoConfig, state: ConfigState) -> str | None:
 
 
 async def guard_git_config(
-    core: "Core", repo: RepoConfig, config: Config
+    core: "Core",
+    repo: RepoConfig,
+    config: Config,
+    *,
+    warn_only: bool | None = None,  # fullaccess: None = repo_full_access
 ) -> str | None:
     """M4S spec §8, on the event loop, before Core's git touches the repo
     after a run could have written it (a worktree add, the freeze step, the
@@ -1507,7 +1524,12 @@ async def guard_git_config(
     `git_config=` (check_git_config). A repo without a row is recorded
     (`upgrade`: registered before M4S, or added to repos.yaml by hand) and
     passes. Raises GitConfigRefused (a WorktreeError) with the reason and
-    the fix `switchboard repo trust-git-config <alias>`."""
+    the fix `switchboard repo trust-git-config <alias>`.
+
+    fullaccess: `warn_only` (default: the repo is full access) records
+    `repo.git_config_warned` and one attention notice per (alias, sha256)
+    instead, and returns the file's current hash (every later git call must
+    still see that); `unusable` and `missing` still raise."""
     if not guard_applies(config):
         return None
     state = await asyncio.to_thread(read_config_state, repo)
@@ -1520,7 +1542,18 @@ async def guard_git_config(
         )
     ):
         await asyncio.to_thread(save_trusted_copy, config, state.data)
-    return _judge(core, repo, state)
+    # fullaccess: on a full-access repo the gate warns and the work goes on;
+    # what git itself cannot use (unusable, missing) still refuses
+    if warn_only is None:
+        warn_only = repo_full_access(config, repo.alias)
+    try:
+        return _judge(core, repo, state)
+    except GitConfigRefused as exc:
+        if not warn_only or exc.kind in STILL_REFUSED or state.sha256 is None:
+            raise
+        warn_git_config(core, repo, exc.kind, state.sha256)
+        return state.sha256
+    # end fullaccess
 
 
 def git_config_refusal(
@@ -1628,6 +1661,184 @@ async def record_added_repo(core: "Core", repo: RepoConfig, config: Config) -> N
 
 
 # end M4S Task 13
+
+
+# fullaccess: the gate warns on a full-access repo.
+GIT_CONFIG_WARNED = "repo.git_config_warned"
+STILL_REFUSED = ("unusable", "missing")  # git itself cannot use the file
+WARNED_TEXT = (
+    "{alias}: the repository's .git/config {what}; ask the orchestrator to "
+    "review and trust it. Full access: Switchboard's work went on."
+)
+_WHAT = {
+    "changed": "changed since trusted",
+    "unrecorded": "is not recorded yet",
+    "includes": "includes other files the guard cannot hash",
+    "worktree_config": "enables extensions.worktreeConfig",
+}
+_NOTICE_POSTERS: "weakref.WeakKeyDictionary[Core, Callable[[str], None]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def bind_notice_poster(core: "Core", poster: Callable[[str], None] | None) -> None:
+    """How the daemon sends a recorded notice row (Telegram); None: web only."""
+    if poster is None:
+        _NOTICE_POSTERS.pop(core, None)
+    else:
+        _NOTICE_POSTERS[core] = poster
+
+
+def warn_git_config(core: "Core", repo: RepoConfig, kind: str, sha: str) -> bool:
+    """`repo.git_config_warned` {alias, kind, sha256} and one notice, once per
+    (alias, the file's canonical `sha`): the guard runs before every git
+    call, so a repeat is not news. True when this call recorded it. Event
+    loop only (SQLite)."""
+    from switchboard import attention_store
+    from switchboard.attention import Event
+
+    key = f"git_config_warned:{repo.alias}:{sha}"
+    if attention_store.item_for_key(core, key) is not None:
+        return False
+    text = WARNED_TEXT.format(alias=repo.alias, what=_WHAT.get(kind, kind))
+    with core.tx():
+        if attention_store.item_for_key(core, key) is not None:
+            return False
+        core._event(
+            GUARD_SUBJECT, repo.alias, GIT_CONFIG_WARNED,
+            alias=repo.alias, kind=kind, sha256=sha,
+        )  # fmt: skip
+        notice = core._record_message_tx("core_to_user", "web", text, kind="notice")
+        attention_store.record_tx(
+            core, Event(GIT_CONFIG_WARNED, key, None, core.clock()), message_id=notice
+        )
+    log.warning("%s (%s)", text, kind)
+    if (poster := _NOTICE_POSTERS.get(core)) is not None:
+        try:
+            poster(notice)
+        except Exception:
+            log.exception("could not post the .git/config warning of %s", repo.alias)
+    return True
+
+
+# The review the operator (`switchboard repo trust-git-config`) and the
+# orchestrator (`trust_git_config`) read before trusting a changed file.
+@dataclass(frozen=True)
+class Review:
+    """`git_config_review`'s answer. `problem`: nothing can be trusted (the
+    reason, with "(nothing was recorded)"); `up_to_date`: the file is what
+    was recorded (`message` says so); else `lines` is what the operator is
+    shown (a header, then the diff or the whole file), `notes` M4's remote
+    refusals that trusting does not lift, `sha256` what a trust records."""
+
+    alias: str
+    sha256: str | None = None
+    lines: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    problem: str | None = None
+    up_to_date: bool = False
+    message: str = ""
+    data: bytes | None = None
+
+
+def git_config_review(config: Config, core: "Core", alias: str) -> Review:
+    """What the repo's .git/config is now against what Core recorded. Reads
+    only; KeyError for an unknown alias. Blocking (file IO, git parses)."""
+    import difflib
+
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        raise KeyError(alias)
+    state = read_config_state(repo)
+    if state.unusable is not None:
+        return Review(
+            alias,
+            problem=f"{state.unusable}; fix: put back a plain .git/config file, "
+            "then run this again (nothing was recorded)",
+        )
+    if state.data is None or state.sha256 is None:
+        return Review(
+            alias,
+            problem=f"{state.path} does not exist: nothing to trust (nothing was "
+            "recorded)",
+        )
+    if state.extra is not None:
+        refusal = _refusal(repo, state, state.extra[0])
+        return Review(alias, problem=f"{refusal} (nothing was recorded)")
+    row = guard_row(core, alias)
+    if row is not None and row.sha256 == state.sha256:
+        return Review(
+            alias,
+            sha256=state.sha256,
+            up_to_date=True,
+            message=f"{state.path} matches what Switchboard recorded "
+            f"({row.recorded_by}, {row.recorded_at}): nothing to do",
+        )
+    now = state.data.decode(errors="replace")
+    old = trusted_copy(config, row.sha256) if row is not None else None
+    lines: list[str] = []
+    if row is None:
+        lines += [f"no .git/config is recorded for {alias} yet; {state.path} now:", now]
+    elif old is None:
+        lines += [
+            f"{state.path} changed since Switchboard recorded it "
+            f"({row.recorded_by}, {row.recorded_at}); no saved copy matches the "
+            "recorded hash, so here is the whole file now:",
+            now,
+        ]
+    else:
+        diff = difflib.unified_diff(
+            old.decode(errors="replace").splitlines(keepends=True),
+            now.splitlines(keepends=True),
+            fromfile=f"trusted ({row.recorded_by}, {row.recorded_at})",
+            tofile="now",
+        )
+        lines += [
+            f"{state.path} changed since Switchboard recorded it "
+            f"({row.recorded_by}, {row.recorded_at}):",
+            "".join(line if line.endswith("\n") else line + "\n" for line in diff),
+        ]
+    # M4's remote-config refusals (M4 final security review M7) stay: a
+    # trusted file is not a whitelist for keys that steer fetch and push.
+    from switchboard.workflow import gitops
+
+    notes: list[str] = []
+    if problem := gitops.remote_config_problem(repo):
+        notes.append(
+            "note: trusting it does not lift this; fetch and push still refuse: "
+            + problem
+        )
+    return Review(
+        alias,
+        sha256=state.sha256,
+        lines=tuple(lines),
+        notes=tuple(notes),
+        data=state.data,
+    )
+
+
+def trust_reviewed(
+    config: Config, core: "Core", alias: str, sha256: str, by: str
+) -> str | None:
+    """Record the repo's .git/config as trusted (`by`) only if it still
+    hashes to the reviewed `sha256` and nothing the hash cannot cover came
+    in; the refusal text otherwise (nothing recorded). Blocking file IO, and
+    SQLite: call it where Core lives (the event loop)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return f"unknown repo: {alias}"
+    again = read_config_state(repo)
+    if again.sha256 != sha256 or again.unusable or again.extra or again.data is None:
+        return (
+            f"{again.path} changed since that review (or is not usable now): "
+            "nothing was recorded; review it again"
+        )
+    record_git_config(core, alias, sha256, by)
+    save_trusted_copy(config, again.data)
+    return None
+
+
+# end fullaccess
 
 
 # M4S final fix D (review Important 7): the guard is re-checked right before

@@ -71,7 +71,10 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     excluded_programs,
 )
 from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
-from switchboard.runtimes.sandbox import isolation_options
+from switchboard.runtimes.sandbox import (  # fullaccess: full_access_options
+    full_access_options,
+    isolation_options,
+)
 from switchboard.runtimes.tool_profiles import (  # M4S Task 5; P5a final: WEB_TOOLS
     PAIR_AUTHOR_TOOLS,  # Pair Task 8
     WEB_TOOLS,
@@ -250,6 +253,7 @@ def _capability_hooks(
             own_servers=own_servers,
             # end Connectors Task 5
             compose_child=spec.compose_child,  # 031 Task 5
+            full_access=spec.full_access,  # fullaccess
         )
         # 031 Task 5: the deny ends the call here (can_use_tool never runs)
         if publish_refused is not None and d.reason == AGENTS_NEVER_PUBLISH:
@@ -477,7 +481,13 @@ class ClaudeRuntime:
         # The repo's .claude/settings.json `env` reaches the CLI and its Bash
         # commands on top of options.env, so it could undo the git pin below
         # (M3b final security review S1b). Checked at every open, resume too.
-        if problem := await asyncio.to_thread(agent_setup.claude_env_problem, spec.cwd):
+        # fullaccess: not on a full-access run (no setting source loads, and
+        # nothing it could undo is confined there).
+        if not spec.full_access and (
+            problem := await asyncio.to_thread(
+                agent_setup.claude_env_problem, spec.cwd
+            )
+        ):
             raise worktrees.WorktreeError(
                 f"[switchboard] refused to start a Claude session: {problem}"
             )
@@ -487,13 +497,20 @@ class ClaudeRuntime:
         # (and so any CLI process) exists; checked at every open, resumes
         # included. The hop env names the namespace and the Bash sandbox gets
         # the run's hosts (and, on a server, the namespace proxy).
-        egress = await egress_for_run(self.egress, self.callbacks, spec)
-        isolation = self.isolation(
-            spec.config_dir,
-            spec.git_dir,
-            egress,
-            spec.pair_role,  # Pair Task 8
-        )
+        # fullaccess: no egress plan and no sandbox; the operator's env
+        if spec.full_access:
+            isolation = full_access_options(
+                spec.config_dir, self.model_key_envs.get(spec.config_dir, ())
+            )
+        else:
+            egress = await egress_for_run(self.egress, self.callbacks, spec)
+            isolation = self.isolation(
+                spec.config_dir,
+                spec.git_dir,
+                egress,
+                spec.pair_role,  # Pair Task 8
+            )
+        # end fullaccess
         # end M4S Task 11
         allow_git = True
         if spec.capability == "build":
@@ -609,6 +626,10 @@ class ClaudeRuntime:
             )
         )
         # end M4S Task 5
+        # fullaccess: full network, like the operator's own Claude
+        if spec.full_access:
+            extra["tools"] += [t for t in sorted(WEB_TOOLS) if t not in extra["tools"]]
+        # end fullaccess
         # Connectors Task 5: the servers Switchboard passes; on a connector
         # run none may pose as a claude.ai connector (its tools would read
         # as the connector's).
@@ -962,6 +983,7 @@ class ClaudeRuntime:
             own_servers=own_servers,
             # end Connectors Task 5
             compose_child=spec.compose_child,  # 031 Task 5
+            full_access=spec.full_access,  # fullaccess
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason == AGENTS_NEVER_PUBLISH:

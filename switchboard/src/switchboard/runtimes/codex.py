@@ -79,6 +79,7 @@ from switchboard.runtimes.egress import RunEgress, egress_for_run, hop_env
 # end M4S Task 11
 from switchboard.runtimes.env import (
     codex_env,
+    codex_full_access_env,  # fullaccess
     model_key_envs,  # M4S Task 19
 )
 from switchboard.runtimes.policy import (
@@ -142,12 +143,35 @@ def approval_for(spec: RunSpec) -> str:
     031 Task 6 (F11): a composed agent never asks the operator: never."""
     if spec.compose_child:  # 031 Task 6
         return APPROVAL_YOLO
+    # fullaccess: a full-access build run has approvals off too (connectors
+    # keep on-request, as above)
+    if full_access(spec) and not spec.connectors:
+        return APPROVAL_FULL_ACCESS
+    # end fullaccess
     if spec.yolo and spec.capability == "build" and not spec.connectors:
         return APPROVAL_YOLO
     return APPROVAL
 
 
 # end Pair Task 20
+# fullaccess: a full-access build run (RunSpec.full_access) runs with no
+# sandbox (`dangerFullAccess`, codex-cli 0.159.3 SandboxPolicy / SandboxMode,
+# from `codex app-server generate-json-schema`), approvals off and the
+# operator's environment (runtimes/env.codex_full_access_env). Not for a
+# composed agent: with nothing asked and no sandbox Codex would push for it,
+# and 031's AGENTS_NEVER_PUBLISH is decided on approvals; it keeps today's
+# workspaceWrite sandbox (no network) instead.
+APPROVAL_FULL_ACCESS = "never"
+FULL_ACCESS_SANDBOX_MODE = "danger-full-access"
+FULL_ACCESS_SANDBOX_POLICY = {"type": "dangerFullAccess"}
+
+
+def full_access(spec: RunSpec) -> bool:
+    """The run gets Codex's full access (see above)."""
+    return spec.full_access and spec.capability == "build" and not spec.compose_child
+
+
+# end fullaccess
 ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
 # A read-only role's sandbox writes nothing, so an approved escape is the one
 # way its command could change product source: the title says so (M3b M3).
@@ -544,6 +568,12 @@ class CodexRuntime:
     ) -> None:
         self.command = [*cli, *APP_SERVER_ARGS]
         self.env_for = env_for
+        # fullaccess: a full-access run's env (for_config gives it the
+        # accounts' model_key_env opt-ins); built here for a test's runtime
+        self.full_access_env_for: Callable[[Path], Mapping[str, str]] = (
+            codex_full_access_env
+        )
+        # end fullaccess
         # M4S Task 11: each run's egress (namespace and readiness, named to
         # the codex-worker-cli hop); None (a runtime built in a test): none.
         self.egress = egress
@@ -560,13 +590,19 @@ class CodexRuntime:
     ) -> "CodexRuntime":
         """The Codex runtime as the daemon builds it (app.build, doctor)."""
         keys = model_key_envs(config)  # M4S Task 19: the account's own opt-in
-        return cls(
+        rt = cls(
             config.codex_cli_prefix(),
             lambda config_dir: codex_env(
                 config_dir, environ, keep=keys.get(config_dir, ())
             ),
             egress or RunEgress(config),  # M4S Task 11
         )
+        # fullaccess
+        rt.full_access_env_for = lambda config_dir: codex_full_access_env(
+            config_dir, keys.get(config_dir, ()), environ
+        )
+        # end fullaccess
+        return rt
 
     def has_session(self, run_id: str) -> bool:
         session = self._sessions.get(run_id)
@@ -632,6 +668,8 @@ class CodexRuntime:
             "approvalPolicy": approval_for(spec),  # Pair Task 20
             "sandbox": "workspace-write" if spec.capability == "build" else "read-only",
         }
+        if full_access(spec):  # fullaccess
+            params["sandbox"] = FULL_ACCESS_SANDBOX_MODE
         if spec.model:
             params["model"] = spec.model
         if spec.instructions:
@@ -1111,6 +1149,8 @@ class CodexRuntime:
                 "excludeTmpdirEnvVar": True,
             }
         # end Pair Task 8
+        if full_access(spec):  # fullaccess
+            params["sandboxPolicy"] = dict(FULL_ACCESS_SANDBOX_POLICY)
         if spec.model:
             params["model"] = spec.model
         if spec.effort:
@@ -1157,11 +1197,15 @@ class CodexRuntime:
         # `egress`); on a server SB_EGRESS_NS tells the codex-worker-cli hop
         # which namespace to enter (the launcher's `env -i` drops it, so the
         # app-server never sees it). Laptop: nothing added.
-        egress = await egress_for_run(self.egress, self.callbacks, spec)
+        # fullaccess: no egress plan; the operator's environment
+        fa = full_access(spec)
+        egress = None if fa else await egress_for_run(self.egress, self.callbacks, spec)
+        base = (self.full_access_env_for if fa else self.env_for)(spec.config_dir)
+        # end fullaccess
         tmp = worktrees.private_tmp(spec.cwd, spec.git_dir)
         # TMPDIR only: TMP and TEMP are not in the env allowlist.
         env = {
-            **self.env_for(spec.config_dir),
+            **base,  # fullaccess (was: self.env_for(spec.config_dir))
             "TMPDIR": str(tmp),
             **git_env,
             **spec.env,  # P1 Task 1
@@ -1535,6 +1579,11 @@ class CodexRuntime:
         # end P2c Task 3
         if auto:
             return "accept"
+        # fullaccess: nothing is the operator's to allow on a full-access run
+        # (a connector's app call is decided elsewhere, `_app_approval`)
+        if full_access(session.spec):
+            return "accept"
+        # end fullaccess
         # Connectors Task 6: a yolo connector build run has approvals on (for
         # its app calls); what it would escape with is still nobody's to allow.
         if session.spec.yolo:
@@ -1561,6 +1610,10 @@ class CodexRuntime:
         if method == "item/commandExecution/requestApproval":
             command = str(params.get("command") or "")
             cwd = params.get("cwd")
+            # fullaccess: full network (never a composed agent: full_access)
+            if params.get("networkApprovalContext") and full_access(spec):
+                return {"decision": "accept"}
+            # end fullaccess
             if params.get("networkApprovalContext"):
                 # Network stays off in M3a: never auto-allowed, never asked.
                 assert self.callbacks
@@ -1591,6 +1644,10 @@ class CodexRuntime:
                 )
                 return {"decision": "decline"}
             # end Pair Task 8
+            # fullaccess: an approval that still arrives is accepted
+            if full_access(spec):
+                return {"decision": "accept"}
+            # end fullaccess
             # Pair Task 20: a yolo run is never asked (a read-only role keeps
             # on-request for its artifacts): an escape is declined.
             if spec.yolo:

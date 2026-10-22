@@ -52,11 +52,13 @@ def _require_routine(q: Question) -> None:
         raise NotRoutine(f"{q.id} is not pending ({q.status})")
 
 
-def refuse_orchestrator(q: Question) -> None:
+def refuse_orchestrator(q: Question, *, escalated_ok: bool = False) -> None:
     """Raise NotRoutine unless the orchestrator may answer `q`: a pending,
-    non-escalated routine run question (spec §10.4)."""
+    non-escalated routine run question (spec §10.4). fullaccess:
+    `escalated_ok` (the operator's own message asked it to answer one it
+    escalated) skips only the escalated refusal."""
     _require_routine(q)
-    if q.body.get("escalated") is True:
+    if q.body.get("escalated") is True and not escalated_ok:
         raise NotRoutine(f"{q.id} was escalated: the operator answers it now")
 
 
@@ -66,15 +68,20 @@ async def answer_routine(
     text: str,
     *,
     by: Literal["orchestrator", "user"],
+    operator_asked: bool = False,  # fullaccess
 ) -> Question:
     """Answer a routine question with text. The orchestrator only while it
-    is pending and not escalated; the operator any pending routine one."""
+    is pending and not escalated; the operator any pending routine one.
+    fullaccess: `operator_asked` (the orchestrator on the operator's own
+    message) answers an escalated one too; it must still be a pending
+    routine run question."""
     q = manager.core.get_question(question_id)
     if by == "orchestrator":
-        refuse_orchestrator(q)
+        refuse_orchestrator(q, escalated_ok=operator_asked)
     else:
         _require_routine(q)
-    return await manager.answer(question_id, {"text": text}, by=by, via=by)
+    extra = {"operator_asked": True} if operator_asked else {}  # fullaccess
+    return await manager.answer(question_id, {"text": text}, by=by, via=by, **extra)
 
 
 def _raw_body(core: Core, question_id: str) -> str | None:

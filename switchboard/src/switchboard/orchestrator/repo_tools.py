@@ -393,3 +393,80 @@ def pr_ref(config: Config, text: str) -> tuple[str, int, str] | None:
     if not repo.github or int(m[2]) < 1:
         return None
     return repo.github, int(m[2]), f"https://github.com/{repo.github}/pull/{m[2]}"
+
+
+# fullaccess: `github_prs`, a registered repo's pull requests (the
+# operator's amendment, 2026-10-22). Numbers, states and branch names come
+# back as fields; GitHub's users' text (titles, authors) only fenced.
+PRS_MAX = 50
+PR_STATES = ("open", "closed", "merged", "all")
+PR_FIELDS = "number,title,state,isDraft,headRefName,baseRefName,author,url,updatedAt"
+
+
+async def list_github_prs(
+    config: Config,
+    alias: str,
+    *,
+    state: str = "open",
+    limit: int = 20,
+    runner: Runner | None = None,
+) -> dict[str, Any]:
+    """Up to `limit` PRs of the registered repo `alias`, newest first."""
+    from switchboard.core.github import GitHubError
+    from switchboard.workflow import github_pr
+
+    repo = _repo(config, alias)
+    if not repo.github:
+        raise Refused(f"repo {repo.alias} has no github: slug in repos.yaml")
+    if state not in PR_STATES:
+        raise Refused(f"state must be one of {', '.join(PR_STATES)}")
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    slug = repo.github
+    args = [
+        "pr", "list", f"--repo={slug}", f"--state={state}",
+        f"--limit={max(1, min(limit, PRS_MAX))}", f"--json={PR_FIELDS}",
+    ]  # fmt: skip
+    try:
+        data = await github_pr.gh_json_strict(auth, args, runner=runner or run_cmd)
+    except GitHubError as exc:
+        raise Refused(f"{slug}: GitHub could not be read ({str(exc)[:200]})") from None
+    if not isinstance(data, list):
+        raise Refused(f"{slug}: GitHub's answer is unreadable; try again later")
+    prs: list[dict[str, Any]] = []
+    lines: list[str] = []
+    for item in data:
+        if not isinstance(item, dict) or not isinstance(item.get("number"), int):
+            continue
+        n = item["number"]
+        author = item.get("author") if isinstance(item.get("author"), dict) else {}
+        prs.append(
+            {
+                "number": n,
+                "state": str(item.get("state") or "")[:20],
+                "draft": item.get("isDraft") is True,
+                "head": _line(str(item.get("headRefName") or ""), 200),
+                "base": _line(str(item.get("baseRefName") or ""), 200),
+                "url": f"https://github.com/{slug}/pull/{n}",
+                "updated_at": str(item.get("updatedAt") or "")[:40] or None,
+            }
+        )
+        title = _line(str(item.get("title") or ""), TITLE_CAP)
+        login = _line(str((author or {}).get("login") or ""), 60)
+        lines.append(f"#{n} {title} (by {login})")
+    return {
+        "repo": repo.alias,
+        "slug": slug,
+        "state": state,
+        "prs": prs,
+        "untrusted": fence(GITHUB_LABEL, _cut("\n".join(lines))),
+    }
+
+
+def linear_connector_listed(config: Config) -> bool:
+    """The orchestrator's own session has the claude.ai Linear connector."""
+    return any(n.casefold() == "linear" for n in config.settings.connectors.claude)
+
+
+# end fullaccess

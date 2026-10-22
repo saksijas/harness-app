@@ -56,14 +56,14 @@ import os
 import re
 import weakref
 from collections.abc import Awaitable, Callable  # 031 Task 5
-from dataclasses import dataclass
+from dataclasses import dataclass, replace  # fullaccess: replace
 from pathlib import Path
 from typing import Any
 
 from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.config import Config, RepoConfig
-from switchboard.core import persona_store, worktrees
+from switchboard.core import persona_store, restart, worktrees  # restart: fa fixes
 from switchboard.core.github import GitHubAuth, GitHubError, Runner, github_auth
 from switchboard.core.models import Task
 from switchboard.core.service import Core
@@ -206,9 +206,10 @@ def _count(repo: RepoConfig, head: str, nots: list[str]) -> int:
 
 def source_of(repo: RepoConfig, task: Task) -> str:
     """The tip of the task's `sb/<task>` (its worktree must be on it): the
-    one SHA a push reads and pushes. Blocking."""
+    one SHA a push reads and pushes. Blocking. fullaccess: a delivery's
+    stand-in task (`delivery_source`) carries its workflow's branch."""
     gitops.refuse_shallow(repo)
-    own = f"{PREFIX}{task.id}"
+    own = task.branch or f"{PREFIX}{task.id}"  # fullaccess (a manual one: equal)
     head_ref = gitops.head_branch(repo, Path(task.worktree or ""))
     if head_ref != f"refs/heads/{own}":
         raise Refused(
@@ -355,7 +356,11 @@ async def protection_problem(
 
 
 async def open_pr(
-    auth: GitHubAuth, repo: RepoConfig, target: str, runner: Runner
+    auth: GitHubAuth,
+    repo: RepoConfig,
+    target: str,
+    runner: Runner,
+    base: str | None = None,  # fullaccess fixes: a delivery's wf.base_ref
 ) -> dict[str, Any] | None:
     """The open PR whose head is `target` in this repo, or None (also when
     GitHub cannot be read: the push already happened)."""
@@ -363,14 +368,123 @@ async def open_pr(
     owner = slug.split("/", 1)[0].casefold()
     try:
         prs = await github_pr.list_prs(
-            auth, slug=slug, head=target, base=repo.default_branch, runner=runner
-        )
+            auth, slug=slug, head=target, base=base or repo.default_branch,
+            runner=runner,
+        )  # fmt: skip
     except GitHubError:
         return None
     for p in sorted(prs, key=lambda p: p.number):
         if p.state == "OPEN" and (p.head_owner or owner).casefold() == owner:
             return {"number": p.number, "url": p.url}
     return None
+
+
+# fullaccess: a stuck delivery's branch and PR, on the operator's own
+# message (the operator's amendment, 2026-10-22): Core pushes the delivery's
+# committed build worktree to its own branch with every check above (scan,
+# fast-forward, protection, the CI gate) and, asked to, opens its PR before
+# the independent review passed; the PR body says so. The delivery itself
+# goes on as it was (its questions stay the operator's).
+DELIVERY_OPERATOR_ONLY = (
+    "not pushed: task {task} is a delivery: its publish step pushes it, and "
+    "only the operator's own message can have Core push it early"
+)
+UNREVIEWED = (
+    "Opened by the Switchboard orchestrator on the operator's request while "
+    "delivery {task} was stuck ({status}): the independent review has not "
+    "passed. Review it yourself before merging."
+)
+
+
+def delivery_source(core: Core, task: Task) -> tuple[Task, records.Workflow] | None:
+    """A stand-in for the delivery's build worktree (`worktree` the live
+    build workspace, `branch` the workflow's), and its workflow; None when
+    `task` is not a delivery."""
+    wf = records.workflow_for_task(core, task.id)
+    if wf is None or task.workflow == "manual" or wf.kind != "deliver":
+        return None  # a stack review's workflow has no branch of its own
+    build = [w for w in records.live_workspaces(core, task.id) if w.kind == "build"]
+    path = build[-1].path if build else None
+    return replace(task, worktree=path, branch=wf.branch), wf
+
+
+def delivery_problem(task: Task) -> str | None:
+    """`task_problem` for a delivery_source stand-in."""
+    if task.status in ("done", "cancelled"):
+        return f"task {task.id} is {task.status}: its worktree is released"
+    if not task.worktree or not os.path.isdir(task.worktree):
+        return (
+            f"delivery {task.id} has no build worktree on disk (it has not "
+            "built yet), so there is no committed work to push"
+        )
+    if not task.branch:
+        return f"delivery {task.id} has no branch"
+    return None
+
+
+async def open_delivery_pr(
+    core: Core,
+    config: Config,
+    task: Task,
+    wf: records.Workflow,
+    runner: Runner,
+) -> dict[str, Any]:
+    """The delivery's open PR from its branch (`opened` False), else one
+    Core opens now (`opened` True), its body naming the missing review.
+    Refused when GitHub refuses it."""
+    import tempfile
+
+    from switchboard.workflow.publication import pr_text_findings
+
+    repo = config.repo(task.repo)
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    branch = str(wf.branch)
+    # fullaccess fixes: into the delivery's base, as its publish step would
+    base = wf.base_ref or repo.default_branch
+    found = await open_pr(auth, repo, branch, runner, base)
+    if found is not None:
+        return {**found, "opened": False}
+    body = UNREVIEWED.format(task=task.id, status=wf.status)
+    text = f"{task.title}\n\n{body}\n"
+    # fullaccess fixes: publish's scan of the PR text (_scan_pr_text): any
+    # finding refuses (no Allow question here; the operator can open it)
+    scan = await asyncio.to_thread(pr_text_findings, task.title, text)
+    if scan.findings:
+        shown = "; ".join(exfil_scan.display(f) for f in scan.findings[:SHOWN])
+        raise Refused(
+            f"pushed, but no PR opened: the PR text scan flagged its title or "
+            f"body ({shown}). Rename the task, or open the PR yourself"
+        )
+    # end fullaccess fixes
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".md", prefix="sb-pr-", delete=False, encoding="utf-8"
+    ) as fh:
+        fh.write(text)
+        path = Path(fh.name)
+    try:
+        with restart.in_flight(f"Core opening a PR from {branch}"):  # fa fixes
+            url = await github_pr.create_pr(
+                auth, slug=str(repo.github), base=base, head=branch,
+                title=task.title, body_file=path, draft=False, runner=runner,
+            )  # fmt: skip
+    except GitHubError as exc:
+        again = await open_pr(auth, repo, branch, runner, base)
+        if again is None:
+            raise Refused(f"pushed, but no PR opened: {str(exc)[:300]}") from None
+        return {**again, "opened": False}
+    finally:
+        path.unlink(missing_ok=True)
+    number = int(url.rstrip("/").rsplit("/", 1)[-1])
+    core.record_task_event(
+        task.id, "task.pr_opened_unreviewed", number=number, url=url,
+        workflow_status=wf.status,
+    )  # fmt: skip
+    return {"number": number, "url": url, "opened": True}
+
+
+# end fullaccess
 
 
 # --- the push ------------------------------------------------------------------------
@@ -429,6 +543,7 @@ async def push_task_branch(
     allowed_target: str | None = None,
     before_push: Callable[[str, "Checked"], Awaitable[str | None]] | None = None,
     # end 031 Task 5
+    delivery: bool = False,  # fullaccess: `task` is a delivery_source stand-in
 ) -> dict[str, Any]:
     """Push `task`'s committed `sb/<task>` to `target_arg` (default: its own
     branch) when every check passes; the result. Raises Refused. The wake
@@ -441,8 +556,13 @@ async def push_task_branch(
     meanwhile)."""
     # 031 Task 5: F2, a composed task's agent is the source
     src = task if source is None else source
-    if problem := task_problem(core, src):
+    # fullaccess: a stuck delivery's branch, on the operator's message only
+    if delivery and not operator:
+        raise Refused(DELIVERY_OPERATOR_ONLY.format(task=task.id))
+    problem = delivery_problem(src) if delivery else task_problem(core, src)
+    if problem:
         raise Refused(problem)
+    # end fullaccess
     # end 031 Task 5
     try:
         repo = config.repo(task.repo)
@@ -457,6 +577,13 @@ async def push_task_branch(
     if auth is None:
         raise Refused(GITHUB_OFF)
     own = f"{PREFIX}{task.id}"
+    # fullaccess: a delivery's own branch (its workflow's, maybe an adopted
+    # PR's) is the default target, and the one allowed outside sb/*
+    if delivery:
+        own = str(task.branch)
+        allowed_target = own
+        target_arg = target_arg or own
+    # end fullaccess
     # 031 Task 5: B-R27, exactly the one adopted target outside sb/*; F2, a
     # composed task's worker wake pushes its branch or sb/<task>-<name>
     if allowed_target is not None and target_arg == allowed_target:
@@ -488,7 +615,8 @@ async def push_task_branch(
             "user's own message asking for it"
         )
     # 031 Task 5: a composed task's own workflow does not own its branch
-    skip = task.id if source is not None else None
+    # fullaccess: nor does a delivery's own, pushed on the operator's ask
+    skip = task.id if source is not None or delivery else None
     if target != own and (wf := open_delivery_of(core, target, skip)) is not None:
         # end 031 Task 5
         raise Refused(
@@ -498,7 +626,8 @@ async def push_task_branch(
     locks = _LOCKS.setdefault(core, {})
     lock = locks.setdefault((repo.alias, target.casefold()), asyncio.Lock())
     async with lock:
-        with worktrees.guard_scope():
+        # fullaccess fixes: a restart waits for the push (restart.in_flight)
+        with worktrees.guard_scope(), restart.in_flight(f"Core pushing {target}"):
             try:
                 worktrees.hold(
                     repo, await worktrees.guard_git_config(core, repo, config)

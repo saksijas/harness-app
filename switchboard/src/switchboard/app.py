@@ -69,6 +69,7 @@ BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
 
 def claude_brain_factory(config: Config) -> BrainFactory:
     def factory(tools: OrchestratorTools) -> OrchestratorBrain:
+        from switchboard.orchestrator import policy as orch_policy  # fullaccess
         from switchboard.orchestrator.claude_brain import ClaudeBrain
         from switchboard.runtimes.egress import RunEgress, plan_for  # M4S T11
 
@@ -113,6 +114,10 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             egress_ro=plan_for("read_only", None, config) if on else None,
             egress_check=RunEgress(config).check if on else None,
             # end Connectors Task 4
+            # fullaccess: config, worktrees and logs for the user's session
+            operator_read_roots=lambda: orch_policy.operator_read_roots(config),
+            read_denied=orch_policy.operator_read_denied(config),
+            # end fullaccess
         )
 
     return factory
@@ -297,16 +302,18 @@ def build(
     # M4 Task 11b: the delivery engine drives deliver tasks (RunManager's
     # workflow guard). Validation never runs unsandboxed: runner_for gives a
     # sandbox or a runner that refuses with the reason.
+    # fullaccess: but per repo: with no runner injected the validate step,
+    # hooks and test helpers pick `runner_for(config, repo=...)` each time (a
+    # full-access repo's runs unsandboxed); None here is that.
     from switchboard.core.github import run_cmd
     from switchboard.workflow.engine import DeliveryEngine
-    from switchboard.workflow.validation import runner_for
 
     engine = DeliveryEngine(
         core,
         manager,
         config,
         github=github_auth(config),
-        check_runner=check_runner if check_runner is not None else runner_for(config),
+        check_runner=check_runner,  # fullaccess (was: or runner_for(config))
         gh_runner=gh_runner or run_cmd,
         monotonic=monotonic or time.monotonic,
         notify_operator=telegram.post_recorded if telegram is not None else None,
@@ -624,6 +631,21 @@ def build(
     prwatch_notices.bind_poster(
         core, post_watch_notice if telegram is not None else None
     )
+    # fullaccess: the .git/config warning's notice reaches the phone too, and
+    # the orchestrator's chores (host commands, the restart) get their homes
+    from switchboard.core import restart as core_restart
+    from switchboard.orchestrator.host_command import HostCommands
+
+    worktrees.bind_notice_poster(
+        core, telegram.post_recorded if telegram is not None else None
+    )
+    manager.telegram_configured = telegram is not None
+    host_commands = manager.host_commands = HostCommands(settings.db_path.parent)
+    restarter = manager.restarter = core_restart.Restarter(
+        core, config, manager, hosts=host_commands
+    )
+    restarted = core_restart.on_start(core, config)
+    # end fullaccess
     prwatch_delta.bind(core, config)  # P2 Task 8
     prwatch_poller.bind(
         core,
@@ -829,6 +851,14 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # fullaccess: a pending restart goes once idle; a restart says so
+        background.append(asyncio.create_task(restarter.watch_forever()))
+        if restarted is not None:
+            try:
+                await send_to_user(core_restart.RESTARTED_TEXT)
+            except Exception:
+                log.exception("could not say the daemon restarted")
+        # end fullaccess
         # attachments Task 2: staged uploads a day old (never sent) go, once,
         # beside the startup work (it never delays recovery or the queue).
         background.append(asyncio.create_task(sweep_attachments_once()))
@@ -849,6 +879,7 @@ def build(
             yield
         finally:
             live.stop()
+            await host_commands.stop()  # fullaccess: its group is killed
             for task in background:
                 await _stop(task)
             # Pair Task 3: no held-text timer outlives the loop
@@ -955,6 +986,7 @@ def build(
     app.include_router(pages_router(manager, dashboard=built))
     app.state.dashboard = built
     app.state.telegram = telegram
+    app.state.restarter = restarter  # fullaccess: cli serve re-execs
     app.state.orchestrator = orchestrator
     app.state.streams = live
     app.state.presence = presence  # Pair Task 3

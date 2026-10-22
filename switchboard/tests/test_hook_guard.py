@@ -770,6 +770,13 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # composed task's agents (child tasks); none writes configuration
         "spawn_agent", "message_agent", "stop_agent",
         # end 031 Task 6
+        # fullaccess, a deliberate change: host_command is a shell as the
+        # operator, on their own message only (audited): it can edit a file
+        # when they ask; trust_git_config records a reviewed hash; none of
+        # the others writes anything
+        "host_command", "trust_git_config", "restart_daemon",
+        "integrations_status", "github_prs",
+        # end fullaccess
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

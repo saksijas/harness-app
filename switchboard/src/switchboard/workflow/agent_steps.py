@@ -24,7 +24,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from switchboard.config import RepoConfig
+from switchboard.config import RepoConfig, repo_full_access  # fullaccess
 from switchboard.core import (  # M4R Task 9: stalls
     attachments,  # attachments Task 4
     caps,  # M4R Task 12
@@ -577,6 +577,10 @@ class AgentSteps:
             handoff_prompt=handoff,
             preferred_accounts=(prev.account,) if prev and prev.account else (),
             exclude_accounts=exclude,
+            # fullaccess accounts: the builder's accounts are a last resort
+            # for the review (a fresh session: a review never resumes)
+            relax_accounts=exclude if step.kind == "review" else frozenset(),
+            # end fullaccess accounts
         )
         return launch, composed
 
@@ -612,6 +616,9 @@ class AgentSteps:
         repo_text: str | None = None,  # M4S Task 19
     ) -> Composed:
         wf = view.workflow  # M4L Task 6: the title comes from self._title(view)
+        # fullaccess: the build and fix prompts say so on a full-access repo
+        fa = repo_full_access(self.engine.config, view.task.repo)
+        # end fullaccess
         if purpose == "correction":
             cs = step.input["correction_set"]
             return prompting.correction_prompt(
@@ -626,6 +633,7 @@ class AgentSteps:
                 operator_note=note,
                 changed=self._changed_paths(wf.id),
                 repo_instructions=repo_text,  # M4S Task 19
+                full_access=fa,  # fullaccess
             )
         if purpose in ("fixup", "rebuild"):
             fx = step.input["fixup"]
@@ -641,6 +649,7 @@ class AgentSteps:
                 operator_note=note,
                 pushed=self._pushed(wf.id, fx) if fx["kind"] == "conflicts" else None,
                 repo_instructions=repo_text,  # M4S Task 19
+                full_access=fa,  # fullaccess
             )
         plan = self._plan_output(view, step)
         return prompting.build_prompt(
@@ -655,6 +664,7 @@ class AgentSteps:
             operator_note=note,
             brief_source=self._brief_source(view),  # M4L Task 6
             repo_instructions=repo_text,  # M4S Task 19
+            full_access=fa,  # fullaccess
         )
 
     def _review_prompt(
@@ -877,6 +887,8 @@ class AgentSteps:
                 handoff_prompt=None,
                 preferred_accounts=preferred,
                 exclude_accounts=launch.exclude_accounts | excluded,
+                # fullaccess accounts: a restart's own exclusions stay hard
+                relax_accounts=launch.relax_accounts - excluded,
             ),
             wrapped,
         )

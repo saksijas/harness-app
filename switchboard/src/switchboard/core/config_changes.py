@@ -165,6 +165,13 @@ SENSITIVE = (
 # Flagged, never denied (F19).
 SENSITIVE = (*SENSITIVE, "compose")
 # end 031 Task 1
+# fullaccess: full-access mode (no sandbox, full network, the operator's
+# environment) is a security boundary: flagged, never denied.
+SENSITIVE = (*SENSITIVE, "full_access")
+# end fullaccess
+# fullaccess accounts: the fallback relaxes reviewer independence
+SENSITIVE = (*SENSITIVE, "account_fallback")
+# end fullaccess accounts
 
 
 class ChangeError(ValueError):

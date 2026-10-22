@@ -78,6 +78,20 @@ repos: []
 #     # grants`. Each call a grant answers is a `permission.auto_allowed` event
 #     # on the run's timeline; doctor WARNs `yolo <alias>` while it is on.
 #     # yolo: false
+#     # --- Full-access mode ----------------------------------------------------
+#     # fullaccess: unset, the repo inherits switchboard.yaml's `full_access`
+#     # (default true; laptop only, a server ignores it). full_access: false
+#     # turns it off for this repo (it is then back to yolo mode above).
+#     # SECURITY: with full access on, this repo's build runs (Deliver builder
+#     # and fix steps, manual build tasks, composed build agents) run with NO
+#     # sandbox, full network and your environment: your SSH agent, your gh
+#     # login, ~/.ssh, cloud credentials and docker. A prompt injection could
+#     # copy them out or push outside Core; only the prompt and the review stand
+#     # in the way. Its validation runs unsandboxed and online (a command's
+#     # `network` is honoured) and a changed .git/config only warns. Model keys stay
+#     # blanked, AskUserQuestion still reaches you and connector writes still
+#     # ask. Doctor WARNs `full_access <alias>` while it is on.
+#     # full_access: false
 #     # --- Egress (M4S) ------------------------------------------------------
 #     # The exact hosts this repo's builder may reach besides the model hosts:
 #     # its namespace's proxy on a server, its Claude Bash sandbox everywhere.
@@ -129,6 +143,10 @@ repos: []
 #           required: true        # default; a failure sends the builder back
 #           timeout_seconds: 600  # 1..7200, default 1200
 #           network: false        # the default; M4S: true is refused
+#         # fullaccess: on a full-access repo (below) validation runs online
+#         # and unsandboxed, so a real install works: for a pnpm repo add a
+#         # command `install` with run [pnpm, install, --frozen-lockfile] and
+#         # `network` set to true (an offline repo still refuses that).
 #         - name: lint
 #           run: [uv, run, --offline, ruff, check, .]
 #           required: false       # advisory: recorded, never fails validation

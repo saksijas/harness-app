@@ -37,7 +37,11 @@ from datetime import datetime, timedelta
 from pathlib import Path  # M4S Task 4
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from switchboard.config import Config, RepoConfig  # M4S Task 4: Config
+from switchboard.config import (  # M4S Task 4: Config
+    Config,
+    RepoConfig,
+    repo_full_access,  # fullaccess
+)
 from switchboard.core import persona_resolve, worktrees
 from switchboard.core.attachments import human_size  # attachments Task 4
 from switchboard.core.github import GitHubError
@@ -779,14 +783,18 @@ def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
     # M4's macOS opt-in (plan review I3) and the Linux laptop one (final
     # review I3): `macos_network`/`linux_network` are UNUSED, and a server
     # refuses too (it used to pass `1` to check-worker).
-    if names := validation.network_commands(repo.validation):
+    # fullaccess: a full-access repo's validation runs online
+    online = repo_full_access(engine.config, repo.alias)
+    if not online and (names := validation.network_commands(repo.validation)):
         raise AdmissionRefused(
             f"repo {repo.alias}: validation commands {', '.join(names)} ask for "
             "the network",
             validation.NETWORK_REFUSED,
         )
     # end M4S Task 9
-    if problem := validation.sandbox_problem(engine.config, PLATFORM):
+    if problem := validation.sandbox_problem(
+        engine.config, PLATFORM, repo=repo.alias  # fullaccess
+    ):
         raise _refused(problem, "run `switchboard doctor`")
 
 

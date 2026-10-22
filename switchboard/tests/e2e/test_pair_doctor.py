@@ -130,6 +130,7 @@ class PairDoctorWorld:
                 dashboard_dir=tmp_path / "no-dashboard",
                 gh_config_dir=gh_dir,
                 gh_cli=self.gh,
+                full_access=False,  # fullaccess: these pin the confined verdicts
             ),
             accounts=[
                 AccountConfig(

@@ -97,3 +97,51 @@ test("a server without /api/grants shows nothing", async () => {
   await waitFor(() => expect(screen.queryByText(/permission grants/i)).toBeNull());
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+/*
+ * fullaccess failure modes (written first):
+ * 1. The Full access list is missing, or not above the grants.
+ * 2. A repo shows on when it is off (or the reverse), or without where its
+ *    value comes from (repos.yaml, inherited from switchboard.yaml, or a
+ *    server that ignores it).
+ * 3. A daemon without full_access in /api/grants shows an empty or broken
+ *    list instead of nothing.
+ */
+test("the Full access list shows each repo on or off and where it comes from", async () => {
+  mockApi({
+    "GET /api/grants": () =>
+      json({
+        ...LIST,
+        full_access: [
+          { repo: "app", on: true, source: "inherited" },
+          { repo: "web", on: false, source: "repo" },
+          { repo: "lib", on: true, source: "repo" },
+        ],
+      }),
+  });
+  renderPage(<PermissionGrants />);
+  const list = await screen.findByRole("list", { name: /full access/i });
+  const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
+  expect(rows).toEqual([
+    "app: on (inherited from switchboard.yaml)",
+    "web: off (set in repos.yaml)",
+    "lib: on (set in repos.yaml)",
+  ]);
+  const active = screen.getByRole("list", { name: /active grants/i });
+  expect(list.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("a server's full access says it is ignored; an older daemon shows no list", async () => {
+  mockApi({
+    "GET /api/grants": () =>
+      json({ ...LIST, full_access: [{ repo: "app", on: false, source: "server" }] }),
+  });
+  const { unmount } = renderPage(<PermissionGrants />);
+  const list = await screen.findByRole("list", { name: /full access/i });
+  expect(list.textContent).toBe("app: off (ignored in server mode)");
+  unmount();
+  mockApi({ "GET /api/grants": () => json(LIST) });
+  renderPage(<PermissionGrants />);
+  await screen.findByRole("list", { name: /active grants/i });
+  expect(screen.queryByRole("list", { name: /full access/i })).toBeNull();
+});

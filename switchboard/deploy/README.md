@@ -7,6 +7,16 @@ the verification checklist at the end. Paths in commands are relative to
 
 ## What isolation means here
 
+<!-- fullaccess -->
+**This guide is server mode** (`worker_user` set). Full-access mode (`full_access`, on by
+default on macOS) applies only to a laptop, where build runs and validation run with no sandbox,
+full network and your environment: see "Full-access mode" in
+[README.md](../README.md#full-access-mode). On a server the key is ignored and everything
+below holds; doctor prints `full_access ignored (server mode)` when it is set. On a laptop,
+`restart_daemon` re-execs `switchboard serve` itself (no launchd step), and
+`host_command` runs as the daemon user.
+<!-- end fullaccess -->
+
 - The daemon runs as `switchboard`. It owns the database (`/var/lib/switchboard`, 0700)
   and the API socket (`/run/switchboard/switchboard.sock`, 0600 in a 0700 directory).
 - Every Claude CLI (workers and the orchestrator) runs as `sbworker`, started through

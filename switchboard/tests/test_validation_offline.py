@@ -301,6 +301,7 @@ def _write_config(d: Path, repos: str) -> None:
     (d / "switchboard.yaml").write_text(
         "db_path: /var/lib/sb/sb.db\nworktree_root: /var/lib/sb/worktrees\n"
         "tailscale_login: me@example.com\n"
+        "full_access: false\n"  # fullaccess: these pin the offline floor
     )
     (d / "accounts.yaml").write_text(
         "accounts:\n  - {alias: claude-a, provider: claude, config_dir: /x/ca}\n"

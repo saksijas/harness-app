@@ -213,7 +213,9 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 031 Task 4, a deliberate change: + open_task, linear_read.
     # 031 Task 5, a deliberate change: + open_pr, finish.
     # 031 Task 6, a deliberate change: + spawn_agent, message_agent, stop_agent.
-    assert len(options.allowed_tools) == 39  # M4 Task 16: + 3 delivery tools
+    # M4 Task 16: + 3 delivery tools; fullaccess: + 4 chores and status, and
+    # the PR list
+    assert len(options.allowed_tools) == 44
     # end 031 Task 6
     # end 031 Task 5
     # end 031 Task 4
@@ -490,7 +492,10 @@ async def test_can_use_tool_delegates_and_denies_on_policy_errors(
     seen = []
 
     # attachments Task 3 (deliberate): the read roots ride along (none here).
-    def spy(tool_name, tool_input, repo_paths, read_roots=None):
+    # fullaccess (deliberate): the operator's read roots and the denied
+    # secrets ride along too (none here).
+    def spy(tool_name, tool_input, repo_paths, read_roots=None, **extra):
+        assert extra == {"operator_roots": (), "denied": ()}
         seen.append((tool_name, tool_input, repo_paths, read_roots))
         return True
 

@@ -687,6 +687,7 @@ async def harvest(
     auth = github_auth(config)
     if auth is None:
         raise HarvestError("gh_config_dir is not set: GitHub reads are off")
+    # fullaccess: no repo on purpose: harvested checks keep the sandbox
     runner = check_runner or validation.runner_for(config)
     git = _Git(repo.path)
     now = now or datetime.now(UTC)

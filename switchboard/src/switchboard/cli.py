@@ -370,6 +370,11 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             if sock is not None:
                 sock.close()
+        # fullaccess: the orchestrator's restart_daemon: the same argv again
+        restarter = getattr(app.state, "restarter", None)
+        if restarter is not None:
+            restarter.exec_if_requested()
+        # end fullaccess
         return 0
 
     if args.command == "doctor":

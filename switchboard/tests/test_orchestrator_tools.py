@@ -85,6 +85,11 @@ TOOL_NAMES = [
     # 031 Task 6, a deliberate change: a composed task's agents.
     "spawn_agent", "message_agent", "stop_agent",
     # end 031 Task 6
+    # fullaccess, a deliberate change: the operator's chores and Core's
+    # integration status.
+    "host_command", "trust_git_config", "restart_daemon", "integrations_status",
+    "github_prs",
+    # end fullaccess
 ]  # fmt: skip
 
 
@@ -325,7 +330,10 @@ async def test_no_tool_raises_on_garbage(env, name) -> None:
     for args in ({}, {"task_id": 1, "run_id": [], "text": None, "repo": {}}):
         result = await method(args)
         # Orchestrator control: progress takes no required argument either
-        if name == "status" or (name == "progress" and not args):
+        # fullaccess: integrations_status reads like status (no argument)
+        if name in ("status", "integrations_status") or (
+            name == "progress" and not args
+        ):
             payload(result)
         else:
             error_text(result)

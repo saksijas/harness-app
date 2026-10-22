@@ -227,9 +227,18 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 031 Task 3, a deliberate change: the two question tools after them.
     # 031 Task 4, a deliberate change: open_task and linear_read after them.
     # 031 Task 5, a deliberate change: open_pr and finish after those.
+    # fullaccess, a deliberate change: the chores and the status read last.
+    assert policy.TOOL_NAMES[-5:] == (
+        "host_command", "trust_git_config", "restart_daemon", "integrations_status",
+        "github_prs",
+    )  # fmt: skip
+    assert {"host_command", "trust_git_config", "restart_daemon"} <= user
+    assert {"integrations_status", "github_prs"} <= set(ungated)
+    names = policy.TOOL_NAMES[:-5]
+    # end fullaccess
     # 031 Task 6, a deliberate change: the three agent tools after them.
-    assert policy.TOOL_NAMES[-3:] == ("spawn_agent", "message_agent", "stop_agent")
-    names = policy.TOOL_NAMES[:-3]
+    assert names[-3:] == ("spawn_agent", "message_agent", "stop_agent")
+    names = names[:-3]
     # end 031 Task 6
     assert names[-2:] == ("open_pr", "finish")
     assert names[-4:-2] == ("open_task", "linear_read")

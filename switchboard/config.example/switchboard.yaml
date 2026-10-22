@@ -10,6 +10,13 @@ stall_minutes: 20
 # reason to the agent, and Codex build runs have approvals off inside their
 # sandbox. SECURITY: see "Yolo mode" in README.md and the repos.yaml example.
 # yolo: true
+# Full access (fullaccess), the default every repo inherits unless repos.yaml
+# sets `full_access` on it; laptop only (ignored while worker_user is set).
+# Unset: on for a macOS laptop, off elsewhere (true opts a Linux laptop in).
+# Build runs and validation run with no sandbox, full network and your
+# environment (SSH agent and gh login included). SECURITY: see "Full-access
+# mode" in README.md; false brings back the sandbox (and yolo).
+# full_access: true
 claude_model: claude-opus-5-5
 # On the host the API listens on this owner-only Unix socket. Remove it to
 # listen on bind_host:bind_port instead (local runs, or the deploy fallback).
@@ -82,6 +89,12 @@ worker_cli: /usr/local/libexec/switchboard/worker-cli
 # passed over while another account is under it; when all are over, the
 # least used one still runs. Codex reports usage; Claude does not (1-100).
 # usage_skip_percent: 90
+# No step waits while any account is free (on by default): with none of the
+# persona's runtime's accounts ready, a step runs on a ready account of the
+# other runtime (with that runtime's default model), and a review with no
+# account outside the builder's runs on the builder's account in a fresh
+# session (its verdict records `review.same_account`). Off: steps wait.
+# account_fallback: true
 # "Retry on another account": the Claude transcript copy is killed after this
 # many seconds (sessions over 512 MB are refused).
 # session_copy_timeout_seconds: 120

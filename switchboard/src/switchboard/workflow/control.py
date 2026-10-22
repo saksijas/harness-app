@@ -47,6 +47,7 @@ Rules this module keeps:
 
 import json
 import logging
+from collections.abc import Callable  # fullaccess
 from typing import TYPE_CHECKING, Any
 
 from switchboard.core.runs import RunClosed
@@ -735,11 +736,26 @@ async def amend(
     then: str,
     by: str,
     message_id: str | None,
+    dismiss: "Dismiss | None" = None,  # fullaccess
 ) -> dict[str, Any]:
     """A note every later step's brief carries (`continue`), or that and a
-    re-plan whose plan goes to the user's plan gate (`replan`)."""
+    re-plan whose plan goes to the user's plan gate (`replan`).
+
+    fullaccess: `dismiss` (the operator's message asked to replace the
+    question that waits): a re-plan is no longer refused for the open
+    step's run question or a workflow question that is not the plan gate;
+    each is handed to `dismiss` (which records it dismissed) and then
+    cancelled with the work, never answered. The new plan still goes to the
+    operator's plan gate."""
     if then not in _THEN:
         raise ControlRefused("then must be continue or replan")
+    # fullaccess: a note alone never waits on a question
+    if dismiss is not None and then != "replan":
+        raise ControlRefused(
+            "cancel_question goes with then=replan (a note alone does not wait "
+            "on a question)"
+        )
+    # end fullaccess
     note = note.strip()
     if not note:
         raise ControlRefused("note is empty")
@@ -750,8 +766,9 @@ async def amend(
     _check_amend(engine, wf, task_id)
     if then == "replan":
         return await _replan(
-            engine, wf, task_id, note=note, by=by, message_id=message_id
-        )
+            engine, wf, task_id, note=note, by=by, message_id=message_id,
+            dismiss=dismiss,  # fullaccess
+        )  # fmt: skip
     with core.tx():
         seq = _amend_tx(core, wf.id, note=note, then=then, by=by, message_id=message_id)
     engine.kick(wf.id)
@@ -759,10 +776,15 @@ async def amend(
 
 
 def _replan_refusal(
-    engine: "DeliveryEngine", wf_id: str, task_id: str
+    engine: "DeliveryEngine",
+    wf_id: str,
+    task_id: str,
+    dismiss: bool = False,  # fullaccess
 ) -> tuple[records.Step | None, Any]:
     """The open step and the pending question a re-plan acts on; raises
-    ControlRefused for every case it may not touch."""
+    ControlRefused for every case it may not touch. fullaccess: `dismiss`
+    lets the run's question and a non-plan-gate question through (the
+    caller dismisses them, `_dismissable`)."""
     core = engine.core
     wf = records.get_workflow(core, wf_id)
     if wf.status in TERMINAL or wf.status == "draft":
@@ -780,11 +802,11 @@ def _replan_refusal(
     run = records.run_for_step(core, step.id) if step is not None else None
     if run is not None and step is not None:
         rq = core.pending_question_for(run.id)
-        if rq is not None or run.status in ("failed", "waiting"):
+        if (rq is not None or run.status in ("failed", "waiting")) and not dismiss:
             what = f"{rq.kind} question {rq.id}" if rq is not None else "question"
             raise ControlRefused(
                 f"delivery {task_id}'s {step.kind} run has a pending {what}; the "
-                "user answers it first"
+                f"user answers it first {CANCEL_HINT}"  # fullaccess: the hint
             )
     if step is not None and step.kind == "plan":
         raise ControlRefused(
@@ -792,12 +814,37 @@ def _replan_refusal(
             "Planner instead"
         )
     q = records.pending_question(core, wf_id)
-    if q is not None and not questions.is_plan_gate(q):
+    if q is not None and not questions.is_plan_gate(q) and not dismiss:
         raise ControlRefused(
             f"delivery {task_id} has a pending {q.kind} question {q.id}; the user "
-            "answers it first"
+            f"answers it first {CANCEL_HINT}"  # fullaccess: the hint
         )
     return step, q
+
+
+# fullaccess: amend_delivery cancel_question (the operator's message asked
+# to replace the waiting question). `Dismiss` records the ids dismissed
+# (orchestrator/tools.py: by operator_ask); control keeps the order.
+CANCEL_HINT = "(pass cancel_question=true when the operator asked to replace it)"
+Dismiss = Callable[[list[str]], None]
+
+
+def _dismissable(engine: "DeliveryEngine", wf_id: str) -> list[str]:
+    """The questions a re-plan with `dismiss` cancels: the open step's run
+    question and a pending workflow question that is not the plan gate."""
+    core = engine.core
+    out: list[str] = []
+    step = records.open_step(core, wf_id)
+    run = records.run_for_step(core, step.id) if step is not None else None
+    if run is not None and (rq := core.pending_question_for(run.id)) is not None:
+        out.append(rq.id)
+    q = records.pending_question(core, wf_id)
+    if q is not None and not questions.is_plan_gate(q):
+        out.append(q.id)
+    return out
+
+
+# end fullaccess
 
 
 async def _replan(
@@ -808,14 +855,25 @@ async def _replan(
     note: str,
     by: str,
     message_id: str | None,
+    dismiss: "Dismiss | None" = None,  # fullaccess
 ) -> dict[str, Any]:
-    step, _ = _replan_refusal(engine, wf.id, task_id)
+    step, _ = _replan_refusal(engine, wf.id, task_id, dismiss is not None)
     # a Core step checks the candidate under the workflow lock: hold the
     # delivery and re-plan as soon as it lets go (never a guess when to retry)
     if step is not None and step.kind in CHECK_KINDS:
+        # fullaccess: a deferred re-plan cannot carry the dismissal along
+        if dismiss is not None and _dismissable(engine, wf.id):
+            raise ControlRefused(
+                f"delivery {task_id} is checking a candidate: cancel_question "
+                "waits for the check to end; ask again then"
+            )
+        # end fullaccess
         return _defer_replan(engine, wf.id, task_id, note, by, message_id)
     async with engine.workflow_lock(wf.id):
-        got = await _replan_locked(engine, wf.id, task_id, note, by, message_id)
+        got = await _replan_locked(
+            engine, wf.id, task_id, note, by, message_id,
+            dismiss=dismiss,  # fullaccess
+        )  # fmt: skip
     engine.kick(wf.id)
     return got
 
@@ -928,10 +986,18 @@ async def _replan_locked(
     note: str,
     by: str,
     message_id: str | None,
+    dismiss: "Dismiss | None" = None,  # fullaccess
 ) -> dict[str, Any]:
     """The re-plan itself; the caller holds the workflow lock."""
     core = engine.core
-    step, q = _replan_refusal(engine, wf_id, task_id)
+    step, q = _replan_refusal(engine, wf_id, task_id, dismiss is not None)
+    # fullaccess: recorded dismissed (by the caller's `dismiss`) before the
+    # run's stop and the cancel below take them with the work
+    dismissed = _dismissable(engine, wf_id) if dismiss is not None else []
+    if dismissed:
+        assert dismiss is not None
+        dismiss(dismissed)
+    # end fullaccess
     if step is not None:
         run = records.run_for_step(core, step.id)
         if run is not None and run.status not in ("done", "stopped"):
@@ -941,9 +1007,10 @@ async def _replan_locked(
     previous = current.approved_plan_id or (latest.id if latest else None)
     with core.tx():
         if q is not None:
-            record_dismissed_tx(
-                core, q.id, by=by, via="orchestrator", message_id=message_id
-            )
+            if q.id not in dismissed:  # fullaccess: recorded above
+                record_dismissed_tx(
+                    core, q.id, by=by, via="orchestrator", message_id=message_id
+                )
             questions.cancel_pending_tx(core, wf_id)
             transitions.set_status_tx(
                 core,
@@ -982,6 +1049,7 @@ async def _replan_locked(
         "workflow_id": wf_id,
         "amendment": seq,
         "then": "replan",
+        **({"dismissed": dismissed} if dismissed else {}),  # fullaccess
         "plan_step_id": step_id,
         "replans_used": replans_used(core, wf_id),
         "replans_left": MAX_REPLANS - replans_used(core, wf_id),

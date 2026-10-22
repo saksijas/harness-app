@@ -58,7 +58,13 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from switchboard.activity import redact
-from switchboard.config import Config, ValidationCommand, ValidationConfig
+from switchboard.config import (  # fullaccess: repo_full_access, SECRET_ENVS
+    SECRET_ENVS,
+    Config,
+    ValidationCommand,
+    ValidationConfig,
+    repo_full_access,
+)
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
 from switchboard.core.workspace_env import (  # P1 Task 1
@@ -612,9 +618,75 @@ class RefusingCheckRunner:
         raise SandboxRefusal(self.reason)
 
 
-def runner_for(config: Config, *, platform: str = sys.platform) -> CheckRunner:
+# fullaccess
+FULL_ACCESS_SANDBOX = "none (full access)"
+
+
+class FullAccessCheckRunner:
+    """A full-access repo's validation (config.repo_full_access): the
+    command runs as the operator would run it, with nothing confining it.
+    argv runs directly in the command's cwd inside the checkout (its own
+    process group: `execute` kills it), with the operator's environment
+    (only the daemon's secrets taken out), the real HOME (pnpm's default
+    store, docker's config), CI=1 and the network open; `network: true` is
+    honoured. Receipts say so (`describe`). Never on a server: there
+    repo_full_access is always False."""
+
+    network_ok = True  # run_validation runs a `network: true` command
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+
+    def describe(self) -> dict:
+        return {"sandbox": FULL_ACCESS_SANDBOX, "wrapper": "none", "host": _host()}
+
+    @staticmethod
+    def _env() -> dict[str, str]:
+        env = {k: v for k, v in os.environ.items() if k not in SECRET_ENVS}
+        env["CI"] = "1"
+        env.setdefault("HOME", str(Path.home()))
+        return env
+
+    def preflight(self, checkout: Path, cmd: CommandSpec) -> Launch:
+        """The checkout exists, the cwd is inside it, and argv[0] resolves
+        on PATH or as a path in the checkout; SandboxRefusal otherwise."""
+        _, workdir = _checkout_paths(checkout, cmd.cwd)
+        env = self._env()
+        program = cmd.argv[0] if cmd.argv else ""
+        if not program:
+            raise SandboxRefusal(f"command {cmd.name!r} has no argv")
+        if "/" in program:
+            path = Path(program) if program.startswith("/") else workdir / program
+            ok = os.access(path, os.X_OK) and path.is_file()
+        else:
+            ok = shutil.which(program, path=env.get("PATH")) is not None
+        if not ok:
+            raise SandboxRefusal(
+                f"{program!r} ({cmd.name}) is not on PATH or in the checkout; fix: "
+                "install it, or name it by its path in repos.yaml"
+            )
+        return Launch(["/bin/sh", "-c", "exit 0"], env, workdir)
+
+    def launch(self, checkout: Path, cmd: CommandSpec) -> Launch:
+        _, workdir = _checkout_paths(checkout, cmd.cwd)
+        return Launch(list(cmd.launch_argv), self._env(), workdir)
+
+
+# end fullaccess
+
+
+def runner_for(
+    config: Config,
+    *,
+    repo: str | None = None,  # fullaccess: the repo whose checks run
+    platform: str = sys.platform,
+) -> CheckRunner:
     """The runner the daemon uses: a sandbox, or one that refuses with
-    `sandbox_problem`'s reason. Never an unsandboxed one."""
+    `sandbox_problem`'s reason. fullaccess: a full-access `repo`'s runs
+    unsandboxed (FullAccessCheckRunner); no `repo` (evals: their scores must
+    stay comparable) always gets the sandbox."""
+    if repo is not None and repo_full_access(config, repo):  # fullaccess
+        return FullAccessCheckRunner(config)
     runner = SandboxCheckRunner.for_config(config, platform=platform)
     if runner is not None:
         return runner
@@ -622,9 +694,16 @@ def runner_for(config: Config, *, platform: str = sys.platform) -> CheckRunner:
     return RefusingCheckRunner(reason)
 
 
-def sandbox_problem(config: Config, platform: str = sys.platform) -> str | None:
+def sandbox_problem(
+    config: Config,
+    platform: str = sys.platform,
+    repo: str | None = None,  # fullaccess
+) -> str | None:
     """Why this host cannot sandbox validation commands (with a fix), or
-    None. Doctor and admission use it."""
+    None. Doctor and admission use it. fullaccess: None for a full-access
+    `repo` (nothing is sandboxed there)."""
+    if repo is not None and repo_full_access(config, repo):  # fullaccess
+        return None
     s = config.settings
     hop = s.delivery.check_worker_cli
     if s.worker_user and hop is None:
@@ -738,6 +817,53 @@ def _tail_text(tail: bytes, truncated: bool) -> str:
     return redact("\n".join(lines))
 
 
+# fullaccess fixes: the log is redacted as it is written (the operator's
+# session reads these dirs: orchestrator/policy.operator_read_roots).
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+REDACT_HOLD = 1024 * 1024  # a line longer than this is redacted in pieces
+
+
+class _RedactingLog:
+    """Whole lines, redacted (activity.redact), to `log`; a private key
+    block spanning chunks is dropped up to its END line."""
+
+    def __init__(self, log: Any) -> None:
+        self.log = log
+        self.pending = b""
+        self.in_key = False
+
+    def feed(self, data: bytes) -> None:
+        self.pending += data
+        cut = self.pending.rfind(b"\n")
+        if cut < 0 and len(self.pending) <= REDACT_HOLD:
+            return
+        if cut < 0:
+            cut = len(self.pending) - 1
+        done, self.pending = self.pending[: cut + 1], self.pending[cut + 1 :]
+        self._write(done.decode("utf-8", errors="replace"))
+
+    def close(self) -> None:
+        if self.pending:
+            self._write(self.pending.decode("utf-8", errors="replace"))
+            self.pending = b""
+
+    def _write(self, text: str) -> None:
+        if self.in_key:
+            end = _KEY_END.search(text)
+            if end is None:
+                return
+            self.in_key = False
+            text = text[end.end() :]
+        begins = list(_KEY_BEGIN.finditer(text))
+        if begins and _KEY_END.search(text, begins[-1].end()) is None:
+            self.in_key = True  # redact() hides it to the end of this text
+        self.log.write(redact(text).encode())
+
+
+# end fullaccess fixes
+
+
 async def execute(
     launch: Launch,
     timeout: int,
@@ -746,7 +872,8 @@ async def execute(
     monotonic: Callable[[], float] = time.monotonic,
 ) -> Ran:
     """Run one launch in its own process group; stdout and stderr merged,
-    the whole stream hashed and counted, the first 5 MB logged, the last
+    the whole stream hashed and counted, the first 5 MB logged (redacted
+    line by line: fullaccess fixes), the last
     200 lines (64 KB at most) kept redacted. On timeout the group gets
     SIGTERM, then SIGKILL after KILL_GRACE; when the command ends the group
     is killed too (no background child outlives its check). Raises OSError
@@ -772,14 +899,18 @@ async def execute(
     async def pump() -> None:
         nonlocal total
         with os.fdopen(fd, "wb") as log:
+            out = _RedactingLog(log)  # fullaccess fixes: never raw
             assert proc.stdout is not None
-            while chunk := await proc.stdout.read(65536):
-                digest.update(chunk)
-                if total < OUTPUT_LOG_CAP:
-                    log.write(chunk[: OUTPUT_LOG_CAP - total])
-                total += len(chunk)
-                tail.extend(chunk)
-                del tail[:-TAIL_BUFFER]
+            try:
+                while chunk := await proc.stdout.read(65536):
+                    digest.update(chunk)
+                    if total < OUTPUT_LOG_CAP:
+                        out.feed(chunk[: OUTPUT_LOG_CAP - total])
+                    total += len(chunk)
+                    tail.extend(chunk)
+                    del tail[:-TAIL_BUFFER]
+            finally:
+                out.close()
 
     reader = asyncio.create_task(pump())
     try:
@@ -883,7 +1014,9 @@ async def run_validation(
     # cycle goes to the builder, and `retry_validation` reruns it once fixed.
     # An optional one is advisory, and the other commands run.
     net = [c.name for c in specs if c.network]
-    if any(c.network and c.required for c in specs):
+    # fullaccess: a full-access repo's runner runs them (the network is open)
+    online = getattr(runner, "network_ok", False) is True
+    if not online and any(c.network and c.required for c in specs):
         for seq, cmd in enumerate(specs, start=1):
             if cmd.network:
                 _refuse_network(core, wf_id, va_id, seq, cmd, described)
@@ -895,7 +1028,7 @@ async def run_validation(
     # end M4S Task 9
     for seq, cmd in enumerate(specs, start=1):
         # M4S Task 9: an optional network command (required ones ended above)
-        if cmd.network:
+        if cmd.network and not online:  # fullaccess: online runs it
             _refuse_network(core, wf_id, va_id, seq, cmd, described)
             advisory.append(cmd.name)
             continue

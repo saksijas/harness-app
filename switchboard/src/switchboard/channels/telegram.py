@@ -1303,7 +1303,12 @@ class TelegramChannel:
                 reply_to=reply_id,
             )
             return
-        note = await self._answer(q, answer, text, question_message)
+        # fullaccess multipick: the ✓ line shows the labels picked
+        shown = text
+        if q.kind == "decision" and len(answer.get("answers") or {}) == 1:
+            shown = str(next(iter(answer["answers"].values())))
+        note = await self._answer(q, answer, shown, question_message)
+        # end fullaccess multipick
         if not note.startswith("✓"):
             self._reply(note, reply_to=reply_id)
         # end Pair Task 3

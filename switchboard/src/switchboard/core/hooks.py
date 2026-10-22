@@ -57,6 +57,7 @@ from switchboard.config import (
     EventHook,
     RepoConfig,
     WorkspaceHook,
+    repo_full_access,  # fullaccess
 )
 from switchboard.core import workspace_env  # P1 Task 1
 from switchboard.core.models import Task, agent_title
@@ -242,10 +243,14 @@ class WorkspaceHookRunner:
         *,
         log_dir: Path | None = None,
         monotonic: Callable[[], float] = time.monotonic,
+        # fullaccess: a full-access repo's hooks run through this one (None:
+        # every repo through `runner_for`, as before)
+        full_access_runner: Callable[[Config], validation.CheckRunner] | None = None,
     ) -> None:
         self.core = core
         self.config = config
         self._runner_for = runner_for
+        self._full_access_runner = full_access_runner  # fullaccess
         # Full output logs, like validation's (the row keeps the tail only).
         self.log_dir = log_dir or config.settings.db_path.parent / "hooks"
         self.monotonic = monotonic
@@ -287,6 +292,12 @@ class WorkspaceHookRunner:
         if not hooks:
             return PhaseResult()
         runner = await self.runner()
+        # fullaccess: unsandboxed on a full-access repo
+        if self._full_access_runner is not None and repo_full_access(
+            self.config, repo_cfg.alias
+        ):
+            runner = self._full_access_runner(self.config)
+        # end fullaccess
         outcomes: list[HookOutcome] = []
         for hook in hooks:
             outcome = await self._run_one(

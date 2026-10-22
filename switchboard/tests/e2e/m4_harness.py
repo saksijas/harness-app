@@ -392,6 +392,11 @@ class World:
     # on (tests/e2e/test_attention_telegram.py).
     attention_burst_seconds = 0
     # end Pair Task 3
+    # fullaccess accounts: the account fallback is on by default in code;
+    # these worlds pin it off (the strict waits they were written against);
+    # test_account_fallback's world turns it on
+    account_fallback = False
+    # end fullaccess accounts
     # mockups Task 1: the SVG/HTML rasteriser Telegram uses (an external
     # boundary: a real browser). None: the daemon's own (ChromeRenderer when a
     # browser is found); tests/e2e/test_mockups.py sets a fake.
@@ -557,6 +562,11 @@ class World:
             # edit_repo(yolo=True) turn it back on)
             "yolo": False,
             # end Pair Task 20
+            # fullaccess: full access is on by default in code; these worlds
+            # pin the floor (fa_harness.FullAccessWorld takes the pin out)
+            "full_access": False,
+            # end fullaccess
+            "account_fallback": self.account_fallback,  # fullaccess accounts
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),

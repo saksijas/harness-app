@@ -335,6 +335,18 @@ Claude does not) are passed over while another is under it, and the least used s
 runs when all are over. Why each other account was not picked goes into the run's events
 and into the "waiting for a usable account" note.
 
+<!-- fullaccess accounts -->**Fallback.** `account_fallback` (default `true`): no delivery
+step waits while any account is free. With none of the persona's runtime's accounts
+ready, the step runs on a ready account of the other runtime, with that runtime's default
+model (`claude_model` / `codex_model`); a checkout that already ran on one runtime stays
+on it. A review prefers an account the build never used, then the other runtime, and
+last the builder's own account in a fresh session (its verdict records the
+`review.same_account` workflow event). Each fallback is a `run.account_fallback` event:
+the wanted runtime, the runtime and account it got, `same_account`, `cause`
+(`capacity`, `workspace` or `unavailable`) and why the others were refused. Cooldowns and usage
+windows past their reset time count as reset. Set it to `false` to keep the strict
+waits.<!-- end fullaccess accounts -->
+
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
 opens one button per account; Telegram: one button meaning the best other account). It
@@ -1441,7 +1453,7 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
@@ -1634,6 +1646,65 @@ also records the accepted risk that a worker can rewrite refs in the repo's `.gi
 laptop without `worker_user`, agents run as you and can reach the local API; M3c's
 home read confinement keeps Claude's sandboxed Bash out of your home's credential
 locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
+
+<!-- fullaccess -->
+### Full-access mode
+
+Full access is **on by default on a macOS laptop**. The `full_access` key in `switchboard.yaml`
+(unset: on on macOS, off on Linux, where an explicit `true` opts in and doctor WARNs) is inherited by every repo unless its `repos.yaml` entry sets
+`full_access: false`. It applies only when `worker_user` is unset: a server ignores it
+and keeps its worker users, sandbox and egress namespaces (doctor says
+`full_access ignored (server mode)`).
+
+A full-access repo's **build runs** (Deliver builder and fix steps, manual build tasks,
+composed build agents) work like your own Claude in yolo mode:
+
+- no Bash sandbox and no egress allowlist: any command, full network, and the web tools
+  (`WebFetch`, `WebSearch`);
+- your environment as it is: `HOME`, `PATH` tools, the default pnpm store, docker, your
+  SSH agent and your `gh` login;
+- nothing is asked: Bash, edits and reads anywhere, changed skills.
+
+Codex build runs get the same: sandbox `dangerFullAccess`, approvals `never` and your
+environment. Each such run records one `run.runtime.full_access` event when it starts,
+and its build prompt tells the agent it has full access and that Core publishes.
+
+**Validation** of a full-access repo runs the repo's real commands the same way: no
+`sandbox-exec` or bubblewrap, your `HOME`, the network open, so `network: true` commands
+are admitted and run (for example `pnpm install --frozen-lockfile`). Receipts say
+`none (full access)`. **The `.git/config` gate only warns** on a full-access repo: a
+change records `repo.git_config_warned` and sends you one notice per repo and file
+("changed since trusted; ask the orchestrator to review and trust it"), and the work goes
+on. A `.git/config` git itself cannot use (a symlink, a recorded file gone) still refuses.
+
+**The risk, plainly.** A full-access agent runs as you, with your SSH agent, your `gh`
+login, `~/.ssh`, your cloud credentials and docker. A prompt injection in an issue, a PR
+or a repo file could copy them out, or push and open PRs outside Core. Only the prompt
+and the independent review stand in the way. Doctor prints one `WARN full_access <alias>`
+per repo, naming the risk and the off switch.
+
+What stays: model keys are still blanked (but an account's own `model_key_env`), so a run
+bills its account login; `CLAUDE_CONFIG_DIR` stays the run's account; Core's own secrets
+stay out; the git worktree pin stays; `AskUserQuestion` still reaches you; connector writes
+still ask; a composed agent's `git push` is still denied (031). Planners, reviewers,
+helpers, Scout and Pair runs keep today's rules, and evals keep the sandbox so their
+scores stay comparable. Turn it off for a repo with `full_access: false` in `repos.yaml`
+(that repo is back to [yolo mode](#yolo-mode)), or for all with `full_access: false` in
+`switchboard.yaml`. Settings > Permission grants lists each repo's value and where it
+comes from.
+
+**The orchestrator's chores.** On your own chat message, and logged with that message
+(`operator_ask.acted`), the orchestrator does what it used to ask you to do:
+`host_command` (one shell command as the daemon user, one at a time, its output fenced;
+`git push` and `gh pr create|ready|merge` are refused), `trust_git_config` (shows the
+change, then records it with the sha256 it showed), `restart_daemon` (now when idle, else
+once idle; `cancel` drops it), `answer_question` for any waiting question with your
+answer (plan approval stays yours), `push_branch` on a stuck delivery (with `open_pr`, its
+PR opens before the review passed and says so), `amend_delivery` with `cancel_question`,
+and Read/Glob/Grep on the config, the worktrees and the logs. `integrations_status` and
+`github_prs` are read-only and run in any wake. When Linear is off in Switchboard it reads
+issues with its claude.ai Linear connector instead.
+<!-- end fullaccess -->
 
 ### Yolo mode
 
