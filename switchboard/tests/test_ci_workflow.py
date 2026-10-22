@@ -71,7 +71,9 @@ def test_pytest_shards_match_the_shard_command() -> None:
     )
     assert total and int(total.group(1)) == len(shards)
     assert "--deselect tests/test_mockup_render_chrome.py::test_a_real_browser" in text
-    assert "git status --porcelain" in text
+    # The report goes outside the checkout, or the porcelain check would see it.
+    assert '--junitxml="$RUNNER_TEMP/junit-${{ matrix.shard }}.xml"' in text
+    assert "changes=$(git status --porcelain)\n" in text
     assert "uv sync --locked" in text
 
 
@@ -88,7 +90,8 @@ def test_every_playwright_config_is_in_a_group() -> None:
     text = runs(job)
     assert "${{ matrix.configs }}" in text
     assert 'pnpm exec playwright test -c "$c" || rc=1' in text
-    assert "git status --porcelain" in text
+    # Only the screenshots (committed, never compared) may change.
+    assert "git status --porcelain -- . ':!web-ui/e2e/screens'" in text
     assert "pnpm install --frozen-lockfile" in text
     assert "uv sync --locked" in text
 
@@ -128,6 +131,9 @@ def test_caches_are_on() -> None:
 def test_nothing_is_retried_or_allowed_to_fail() -> None:
     wf = load()
     assert not [k for k, _ in walk(wf) if k == "continue-on-error"]
-    text = WORKFLOW.read_text().lower()
-    for word in ("retry", "retries", "reruns", "rerun-failed"):
-        assert word not in text, word
+    for name, job in wf["jobs"].items():
+        for step in job["steps"]:
+            assert "retry" not in step.get("uses", "").lower(), (name, step)
+            run = step.get("run", "")
+            for flag in ("--retries", "--reruns", "--last-failed", "--lf "):
+                assert flag not in run, (name, flag)

@@ -9,6 +9,16 @@
       "escalated: no"
     ]
   },
+  "cwd-relative": {
+    "exit": 0,
+    "lines": [
+      "tests/test_clock.py: changed",
+      "tests/test_core_pkg.py: helper:tests/test_clock.py",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
   "deleted": {
     "exit": 0,
     "lines": [
@@ -36,10 +46,29 @@
       "escalated: no"
     ]
   },
+  "dynamic-edge": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_runner.py: dynamic:switchboard.workflow.engine",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
   "escalation": {
     "exit": 3,
     "lines": [
       "escalated: switchboard/tests/conftest.py: the full suite runs on CI"
+    ]
+  },
+  "fake-by-path": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_b_world.py: mentions:fake_tool.py",
+      "selected: 1 test files",
+      "web: build, playwright.n1.config.ts",
+      "escalated: no"
     ]
   },
   "from-pkg-import-mod": {
@@ -62,6 +91,12 @@
       "escalated: no"
     ]
   },
+  "nested-conftest": {
+    "exit": 3,
+    "lines": [
+      "escalated: switchboard/tests/fakes/conftest.py: the full suite runs on CI"
+    ]
+  },
   "no-base": {
     "exit": 2,
     "lines": [
@@ -72,8 +107,9 @@
     "exit": 0,
     "lines": [
       "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_new_name.py: imports:switchboard.flow.new_name",
       "tests/test_old.py: imports:switchboard.flow.old_name",
-      "selected: 2 test files",
+      "selected: 3 test files",
       "web: none",
       "escalated: no"
     ]
@@ -85,9 +121,10 @@
       "tests/e2e/test_m4_harness_smoke.py: package-data:orphan-v1.md",
       "tests/test_engine.py: package-data:orphan-v1.md",
       "tests/test_legacy.py: package-data:orphan-v1.md",
+      "tests/test_new_name.py: package-data:orphan-v1.md",
       "tests/test_old.py: package-data:orphan-v1.md",
       "tests/test_steps.py: package-data:orphan-v1.md",
-      "selected: 6 test files",
+      "selected: 7 test files",
       "web: none",
       "escalated: no"
     ]
@@ -118,8 +155,9 @@
     "exit": 0,
     "lines": [
       "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_new_name.py: imports:switchboard.flow.new_name",
       "tests/test_old.py: imports:switchboard.flow.old_name",
-      "selected: 2 test files",
+      "selected: 3 test files",
       "web: none",
       "escalated: no"
     ]

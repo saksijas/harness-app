@@ -7,30 +7,36 @@ suite is CI's job (.github/workflows/ci.yml); this tier never falls back to it.
 The changed set is the union of the branch's commits since its merge-base with
 `--base` (default `main`, else `origin/main`; renames give both paths), the
 unstaged and staged changes, and the untracked files. `--changed F...` replaces
-it. Paths are relative to the git root; the Python project is `switchboard/`.
+it (paths from the git root, else from the current directory). The Python
+project is `switchboard/`.
 
 Rules, for a changed path (each selected test carries its reasons):
 
 1. A test file (`tests/**/test_*.py`) selects itself (`changed`) unless it was
    deleted, and, like any module under `tests/`, the tests importing it.
 2. Any other module under `tests/` (a helper) selects every test that imports
-   it, directly or through other `tests/` modules (`helper:<path>`).
-3. A module under `src/switchboard/` selects the tests that import it (a
-   package `__init__` counts every module under the package), the importers
-   of the modules that load it dynamically (`DYNAMIC_EDGES`), and the world
-   smoke set. A deleted module still selects its importers.
+   it, directly or through other `tests/` modules (`helper:<path>`), and the
+   tests naming its file, directly or through a helper naming it (a fake
+   started by path, `mentions:<name>`).
+3. A module under `src/switchboard/` selects the tests that import it (an
+   import records every parent package too, so a package `__init__` reaches
+   the importers of anything under it), the importers of the modules that load
+   it dynamically (`DYNAMIC_EDGES`), and the world smoke set. A deleted module
+   still selects its importers.
 4. Package data under `src/switchboard/` (prompts, templates, JSON) selects the
    tests naming its basename or stem, and the importers of the src modules
    naming them (a one-word stem such as `base` only counts as the basename);
    when both find nothing, the importers of the containing package.
 5. Any other file (docs, workflows, golden files) selects the tests that name
-   its basename (`mentions:<name>`), and nothing else.
+   its basename (`mentions:<name>`), and nothing else; under `tests/`, also
+   the users of a helper that names it.
 6. `web-ui/` changes make the web plan: `src/`, `vite.config.ts`,
    `tsconfig.json` and other app files give tsc and vitest; a spec, its
    helpers, a Playwright config, or a `tests/` module its server imports give
    that config's Playwright run after one build. `web-ui/src/` alone never
    selects Playwright: CI runs it.
-7. `ESCALATE` files run nothing: exit 3, the full suite runs on CI.
+7. `ESCALATE` files (and any `tests/**/conftest.py`) run nothing: exit 3, the
+   full suite runs on CI.
 
 Exit codes: 0 passed, the first failing step's code, 2 for a usage or base
 error, 3 when escalated.
@@ -80,9 +86,10 @@ _MODULE_STRING = re.compile(r"(?:switchboard|tests)(?:\.\w+)+(?::\w+)?")
 
 @dataclass(frozen=True)
 class DynamicEdge:
-    site: str  # the file under src/ holding the import_module call
+    site: str  # the file under src/ naming what is loaded dynamically
     source: str  # its module
     targets: tuple[str, ...]  # the modules it loads
+    calls: int = 1  # the import_module / __import__ calls in `site`
 
 
 DYNAMIC_EDGES = (
@@ -110,7 +117,24 @@ DYNAMIC_EDGES = (
     DynamicEdge(
         "switchboard/workflow/graph/deps.py", "switchboard.workflow.graph.deps", ()
     ),
+    # workflow/kinds.py `kind_for` (through engine `_resolve`): KINDS.
+    DynamicEdge(
+        "switchboard/workflow/kinds.py",
+        "switchboard.workflow.kinds",
+        (
+            "switchboard.compose.kind",
+            "switchboard.workflow.pair.kind",
+            "switchboard.workflow.stack.kind",
+        ),
+        calls=0,
+    ),
 )
+
+
+def escalates(path: str) -> bool:
+    return path in ESCALATE or (
+        path.startswith(TESTS) and PurePosixPath(path).name == "conftest.py"
+    )
 
 
 class UsageError(Exception):
@@ -252,7 +276,7 @@ class ImportMap:
     modules: dict[str, str] = field(default_factory=dict)  # name -> file
     own: dict[str, set[str]] = field(default_factory=dict)  # file -> names
     closure: dict[str, set[str]] = field(default_factory=dict)
-    text: dict[str, str] = field(default_factory=dict)  # test file -> source
+    source: dict[str, str] = field(default_factory=dict)  # file -> text
     unparsable: list[str] = field(default_factory=list)
 
     @classmethod
@@ -264,9 +288,7 @@ class ImportMap:
             rel = path.relative_to(project).as_posix()
             module = module_name(rel)
             imap.modules[module] = rel
-            source = path.read_text(errors="replace")
-            if is_test_file(rel):
-                imap.text[rel] = source
+            source = imap.source[rel] = path.read_text(errors="replace")
             try:
                 tree = ast.parse(source, filename=rel)
             except SyntaxError as exc:
@@ -293,24 +315,17 @@ class ImportMap:
 
     @property
     def tests(self) -> list[str]:
-        return sorted(self.text)
+        return sorted(rel for rel in self.source if is_test_file(rel))
 
-    def users(
-        self, module: str, package: bool, among: list[str] | None = None
-    ) -> set[str]:
-        """The files (tests by default) whose transitive imports reach
-        `module`, or anything under it when it is a package."""
-        under = module + "."
-        return {
-            rel
-            for rel in (self.tests if among is None else among)
-            if module in self.closure[rel]
-            or (package and any(n.startswith(under) for n in self.closure[rel]))
-        }
+    def users(self, module: str) -> set[str]:
+        """The tests whose transitive imports reach `module` (a package is
+        reached through any module under it: imports record their parents)."""
+        return {rel for rel in self.tests if module in self.closure[rel]}
 
     def mentioning(self, *terms: str) -> set[str]:
+        """Every `tests/` file (tests and helpers) naming one of `terms`."""
         pattern = _mention_pattern(terms)
-        return {rel for rel, text in self.text.items() if pattern.search(text)}
+        return {rel for rel, text in self.source.items() if pattern.search(text)}
 
 
 def _mention_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
@@ -390,16 +405,30 @@ def _web_rule(rel: str, root: Path, imap: ImportMap, plan: WebPlan) -> None:
         plan.checks = True
 
 
-def _server_rule(
-    module: str, package: bool, root: Path, imap: ImportMap, plan: WebPlan
-) -> None:
+def _server_rule(module: str, root: Path, imap: ImportMap, plan: WebPlan) -> None:
     """A `tests/` module a Playwright server imports (or the server itself)."""
     for c in playwright_configs(root / WEB):
         server = imap.modules.get(c.server or "")
-        if server is None:
-            continue
-        if c.server == module or server in imap.users(module, package, among=[server]):
+        if server is not None and (
+            c.server == module or module in imap.closure[server]
+        ):
             plan.configs.add(c.name)
+
+
+def _mentions(
+    terms: tuple[str, ...], helpers: bool, root: Path, imap: ImportMap, web: WebPlan
+) -> set[str]:
+    """The tests naming one of `terms`; with `helpers`, also the users of a
+    helper naming one (and its Playwright configs)."""
+    found: set[str] = set()
+    for rel in imap.mentioning(*terms):
+        if is_test_file(rel):
+            found.add(rel)
+        elif helpers:
+            module = module_name(rel)
+            found |= imap.users(module)
+            _server_rule(module, root, imap, web)
+    return found
 
 
 # --- selection ---------------------------------------------------------------
@@ -437,7 +466,7 @@ def _containing_package(root: Path, rel: str) -> str:
 
 def select(changed: set[str], root: Path) -> Selection:
     sel = Selection()
-    sel.escalated = sorted(p for p in changed if p in ESCALATE)
+    sel.escalated = sorted(p for p in changed if escalates(p))
     if sel.escalated:
         return sel
     project = root / SB
@@ -458,19 +487,20 @@ def select(changed: set[str], root: Path) -> Selection:
             if is_test_file(rel) and exists:
                 sel.add([rel], "changed")
             module = module_name(rel)
-            package = name == "__init__.py"
-            sel.add(imap.users(module, package) - {rel}, f"helper:{rel}")
-            _server_rule(module, package, root, imap, sel.web)
+            sel.add(imap.users(module) - {rel}, f"helper:{rel}")
+            _server_rule(module, root, imap, sel.web)
+            found = _mentions((name,), True, root, imap, sel.web)
+            sel.add(found - {rel}, f"mentions:{name}")
         elif path.startswith(SRC) and path.endswith(".py"):
             module = module_name(path[len(f"{SB}/src/") :])
             package = name == "__init__.py"
-            sel.add(imap.users(module, package), f"imports:{module}")
+            sel.add(imap.users(module), f"imports:{module}")
             for edge in DYNAMIC_EDGES:
                 if any(
                     t == module or (package and t.startswith(module + "."))
                     for t in edge.targets
                 ):
-                    sel.add(imap.users(edge.source, False), f"dynamic:{edge.source}")
+                    sel.add(imap.users(edge.source), f"dynamic:{edge.source}")
             sel.add(smoke, "smoke")
         elif path.startswith(SRC):
             if src_texts is None:
@@ -478,13 +508,13 @@ def select(changed: set[str], root: Path) -> Selection:
             stem = name.split(".", 1)[0]
             terms = (name, stem) if re.search(r"[-_]", stem) else (name,)
             reason = f"package-data:{name}"
-            found = set(imap.mentioning(*terms))
+            found = _mentions(terms, False, root, imap, sel.web)
             pattern = _mention_pattern(terms)
             for module, text in src_texts.items():
                 if pattern.search(text):
-                    found |= imap.users(module, False)
+                    found |= imap.users(module)
             if not found:
-                found = imap.users(_containing_package(root, path), True)
+                found = imap.users(_containing_package(root, path))
             sel.add(found, reason)
         else:
             if path.startswith(WEB):
@@ -492,7 +522,9 @@ def select(changed: set[str], root: Path) -> Selection:
             terms = (name,)
             if name.endswith(".e2e.json"):  # an artifact, written by its name
                 terms = (name, name.removesuffix(".e2e.json"))
-            sel.add(imap.mentioning(*terms), f"mentions:{name}")
+            helpers = path.startswith(TESTS)  # fakes, fixtures, golden files
+            found = _mentions(terms, helpers, root, imap, sel.web)
+            sel.add(found, f"mentions:{name}")
     return sel
 
 
@@ -627,13 +659,18 @@ def shards(project: Path, total: int) -> list[list[str]]:
 
 
 def _default_root() -> Path:
+    """The checkout the current directory is in (an inherited GIT_DIR is
+    ignored here: it may name another work tree), else the nearest parent
+    holding `switchboard/pyproject.toml`."""
+    env = {k: v for k, v in os.environ.items() if k not in _REPO_VARS}
     out = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
-    if out.returncode == 0:
+    if out.returncode == 0 and (Path(out.stdout.strip()) / SB).is_dir():
         return Path(out.stdout.strip())
     for directory in [Path.cwd(), *Path.cwd().parents]:
         if (directory / SB / "pyproject.toml").exists():
@@ -642,13 +679,19 @@ def _default_root() -> Path:
 
 
 def _relative(path: str, root: Path) -> str:
+    """A `--changed` path: from the git root, else from the current directory
+    (`tests/x.py` typed in `switchboard/`)."""
     p = Path(path)
-    if p.is_absolute():
-        try:
-            return p.resolve().relative_to(root.resolve()).as_posix()
-        except ValueError as exc:
-            raise UsageError(f"{path} is outside {root}") from exc
-    return PurePosixPath(path.removeprefix("./")).as_posix()
+    if not p.is_absolute():
+        if (root / p).exists() or not (Path.cwd() / p).exists():
+            if not (root / p).exists():
+                print(f"note: {path} does not exist: taken as deleted", file=sys.stderr)
+            return PurePosixPath(path.removeprefix("./")).as_posix()
+        p = Path.cwd() / p
+    try:
+        return p.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError as exc:
+        raise UsageError(f"{path} is outside {root}") from exc
 
 
 def _parser() -> argparse.ArgumentParser:

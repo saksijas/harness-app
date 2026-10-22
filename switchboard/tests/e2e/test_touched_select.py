@@ -30,24 +30,26 @@ selection (every src `.py` change also selects the smoke set, here
    `plan-v1`) and `test_engine.py` (`flow/engine.py` names `plan-v1`), both
    `package-data:plan-v1.md`. `flow/prompts/orphan-v1.md`, named nowhere,
    selects the importers of the containing package `switchboard.flow`:
-   `test_b_world`, `test_engine`, `test_legacy`, `test_old`, `test_steps` and
-   the smoke file (through `a_harness`).
+   `test_b_world`, `test_engine`, `test_legacy`, `test_new_name`, `test_old`,
+   `test_steps` and the smoke file (through `a_harness`).
 6. `docs-only` / `docs-unmentioned`: a docs change selects more than its
    mentions. `README.md` selects only `tests/test_docs.py`
    (`mentions:README.md`); `docs/notes.md` selects no tests.
-7. `escalation`: an escalation file runs the touched tier anyway. `tests/
-   conftest.py` (with a src change beside it) exits 3, prints `escalated:
-   switchboard/tests/conftest.py: the full suite runs on CI` and selects
-   nothing.
+7. `escalation` / `nested-conftest`: an escalation file runs the touched
+   tier anyway. `tests/conftest.py` (with a src change beside it) exits 3,
+   prints `escalated: switchboard/tests/conftest.py: the full suite runs on
+   CI` and selects nothing; so does a conftest in a subdirectory
+   (`tests/fakes/conftest.py`).
 8. `deleted`: a deleted source file crashes the map, or a deleted test file
    is selected. On a branch deleting `flow/legacy.py` and
    `tests/test_gone.py` (real git lookup), `test_legacy.py` is selected
    (`imports:switchboard.flow.legacy`) with smoke; `test_gone.py` is not.
 9. `untracked`: an untracked new test file is missed. `tests/test_new.py`
    (never added) selects itself.
-10. `rename`: a rename shows only the new path. Committing
-    `flow/old_name.py` -> `flow/new_name.py` selects `test_old.py`
-    (`imports:switchboard.flow.old_name`) and smoke.
+10. `rename`: a rename shows only one path. Committing `flow/old_name.py` ->
+    `flow/new_name.py` selects `test_old.py`
+    (`imports:switchboard.flow.old_name`), `test_new_name.py`
+    (`imports:switchboard.flow.new_name`) and smoke.
 11. `origin-main-fallback` / `no-base`: a detached HEAD without `main` fails.
     With only `origin/main` it selects the same as `rename`; with neither it
     exits 2 with `base not found: main, origin/main`.
@@ -57,6 +59,18 @@ selection (every src `.py` change also selects the smoke set, here
     and no tsc/vitest.
 13. `workflow-file`: `.github/workflows/ci.yml` selects `tests/test_ci.py`
     (`mentions:ci.yml`) and nothing else.
+
+Found in review, beyond the plan's thirteen:
+
+14. `fake-by-path`: a fake that tests start by path, never import, selects
+    nothing. `tests/fakes/fake_tool.py`, named by `b_harness`, selects
+    `test_b_world.py` (`mentions:fake_tool.py`) and, through the server's
+    import of `b_harness`, `playwright.n1.config.ts`.
+15. `dynamic-edge`: a module loaded by `importlib` misses its loader's
+    importers. `workflow/core_steps.py`, which nothing imports, selects
+    `test_runner.py` (`dynamic:switchboard.workflow.engine`) and smoke.
+16. `cwd-relative`: `--changed tests/test_clock.py` typed in `switchboard/`
+    selects the same as `changed-test`.
 
 `test_a_real_run_on_the_frozen_tree` runs the tier for real on the same tree:
 pytest gets only the selected files (and an environment without an inherited
@@ -116,6 +130,12 @@ TREE: dict[str, str] = {
     f"{SB}/src/switchboard/flow/old_name.py": "NAME = 'old'\n",
     f"{SB}/src/switchboard/flow/prompts/plan-v1.md": "Plan the task.\n",
     f"{SB}/src/switchboard/flow/prompts/orphan-v1.md": "Nobody names me.\n",
+    # The real names of a DYNAMIC_EDGES entry: engine loads core_steps by name.
+    f"{SB}/src/switchboard/workflow/__init__.py": "",
+    f"{SB}/src/switchboard/workflow/engine.py": (
+        'RUNNER = "switchboard.workflow.core_steps:Run"\n'
+    ),
+    f"{SB}/src/switchboard/workflow/core_steps.py": "class Run:\n    pass\n",
     f"{SB}/tests/__init__.py": "",
     f"{SB}/tests/conftest.py": "",
     f"{SB}/tests/e2e/__init__.py": "",
@@ -146,6 +166,16 @@ TREE: dict[str, str] = {
         "from switchboard.flow.legacy import OLD\n\n\ndef test_old():\n    assert OLD\n"
     ),
     f"{SB}/tests/test_gone.py": "def test_gone():\n    pass\n",
+    f"{SB}/tests/test_new_name.py": (
+        "from switchboard.flow.new_name import NAME\n\n\n"
+        "def test_name():\n    assert NAME\n"
+    ),
+    f"{SB}/tests/test_runner.py": (
+        "from switchboard.workflow.engine import RUNNER\n\n\n"
+        "def test_runner():\n    assert RUNNER\n"
+    ),
+    f"{SB}/tests/fakes/conftest.py": "",
+    f"{SB}/tests/fakes/fake_tool.py": "print('fake')\n",
     f"{SB}/tests/test_old.py": (
         "from switchboard.flow.old_name import NAME\n\n\n"
         "def test_name():\n    assert NAME\n"
@@ -162,6 +192,7 @@ TREE: dict[str, str] = {
     ),
     f"{SB}/tests/e2e/b_harness.py": (
         "from tests.e2e import a_harness\n\nA = a_harness\n"
+        'FAKE = "tests/fakes/fake_tool.py"  # started by path\n'
     ),
     f"{SB}/tests/e2e/n1_server.py": (
         "from tests.e2e.b_harness import a_harness\n\nA = a_harness\n"
@@ -199,6 +230,9 @@ CHANGED: dict[str, list[str]] = {
     "web-spec": [f"{SB}/web-ui/e2e/n1.spec.ts"],
     "web-server": [f"{SB}/tests/e2e/n1_server.py"],
     "workflow-file": [".github/workflows/ci.yml"],
+    "nested-conftest": [f"{SB}/tests/fakes/conftest.py"],
+    "fake-by-path": [f"{SB}/tests/fakes/fake_tool.py"],
+    "dynamic-edge": [f"{SB}/src/switchboard/workflow/core_steps.py"],
 }
 
 
@@ -263,12 +297,15 @@ def module_entry_works(root: Path, *changed: str) -> str:
     return out.stdout
 
 
-def test_selection_on_a_frozen_tree(tmp_path: Path) -> None:
+def test_selection_on_a_frozen_tree(tmp_path: Path, monkeypatch) -> None:
     tree = tmp_path / "tree"
     build_tree(tree)
     results: dict[str, dict] = {}
     for name, changed in CHANGED.items():
         results[name] = dry_run(tree, "--changed", *changed)
+    with monkeypatch.context() as m:
+        m.chdir(tree / SB)
+        results["cwd-relative"] = dry_run(tree, "--changed", "tests/test_clock.py")
 
     # 8: deletes on a branch, through the real git lookup.
     git(tree, "checkout", "-q", "-b", "deleted")
@@ -332,6 +369,7 @@ def test_selection_on_a_frozen_tree(tmp_path: Path) -> None:
         "tests/e2e/test_b_world.py",
         "tests/test_engine.py",
         "tests/test_legacy.py",
+        "tests/test_new_name.py",
         "tests/test_old.py",
         "tests/test_steps.py",
         smoke,
@@ -347,7 +385,11 @@ def test_selection_on_a_frozen_tree(tmp_path: Path) -> None:
     )
     assert selected(results["deleted"]) == {"tests/test_legacy.py", smoke}
     assert selected(results["untracked"]) == {"tests/test_new.py"}
-    assert selected(results["rename"]) == {"tests/test_old.py", smoke}
+    assert selected(results["rename"]) == {
+        "tests/test_old.py",
+        "tests/test_new_name.py",
+        smoke,
+    }
     assert results["origin-main-fallback"] == results["rename"]
     assert results["no-base"]["exit"] == 2
     assert "base not found: main, origin/main" in results["no-base"]["lines"]
@@ -357,8 +399,19 @@ def test_selection_on_a_frozen_tree(tmp_path: Path) -> None:
             name
         ]
     assert selected(results["workflow-file"]) == {"tests/test_ci.py"}
+    nested = results["nested-conftest"]
+    assert nested["exit"] == 3 and selected(nested) == set()
+    fake = results["fake-by-path"]
+    assert selected(fake) == {"tests/e2e/test_b_world.py"}
+    assert "web: build, playwright.n1.config.ts" in fake["lines"]
+    assert selected(results["dynamic-edge"]) == {"tests/test_runner.py", smoke}
+    assert any(
+        "dynamic:switchboard.workflow.engine" in line
+        for line in results["dynamic-edge"]["lines"]
+    )
+    assert results["cwd-relative"] == results["changed-test"]
     for name, result in results.items():
-        if name not in ("escalation", "no-base"):
+        if name not in ("escalation", "nested-conftest", "no-base"):
             assert result["exit"] == 0, (name, result)
 
     assert json.loads(ARTIFACT.read_text()) == json.loads(rendered), (
@@ -413,9 +466,9 @@ def test_a_real_run_on_the_frozen_tree(tmp_path: Path, capfd, monkeypatch) -> No
     ) in out
     assert "$ " not in out  # nothing ran
 
-    code, out = run("--changed", f"{SB}/uv.lock", f"{SB}/tests/test_env.py")
+    code, out = run("--changed", f"{SB}/pyproject.toml", f"{SB}/tests/test_env.py")
     assert code == 3, out
-    assert out.strip() == f"escalated: {SB}/uv.lock: the full suite runs on CI"
+    assert out.strip() == (f"escalated: {SB}/pyproject.toml: the full suite runs on CI")
 
 
 def test_selection_on_the_checkout_is_sane() -> None:
@@ -498,20 +551,30 @@ def test_shards_cover_every_file_once() -> None:
 
 
 def test_dynamic_import_sites_are_mapped() -> None:
+    """Every `importlib.import_module` / `__import__` call in `src/`, and every
+    `"switchboard.x.y:attr"` string (what such a call is given), sits in a file
+    a DYNAMIC_EDGES entry names, with its modules among that entry's targets."""
     src = PROJECT / "src"
-    found: Counter[str] = Counter()
+    calls: Counter[str] = Counter()
+    named: dict[str, set[str]] = {}
     for path in sorted(src.rglob("*.py")):
         text = path.read_text()
+        site = path.relative_to(src).as_posix()
         n = len(re.findall(r"importlib\.import_module\(|\b__import__\(", text))
         if n:
-            found[path.relative_to(src).as_posix()] += n
-    named = Counter(edge.site for edge in testsel.DYNAMIC_EDGES)
-    assert found == named, "a dynamic import site is missing from DYNAMIC_EDGES"
-
-    # Every `switchboard.x.y:attr` target a site's module names is an edge.
-    for edge in testsel.DYNAMIC_EDGES:
-        text = (src / edge.site).read_text()
+            calls[site] = n
         targets = {
             m.group(1) for m in re.finditer(r'"(switchboard(?:\.\w+)+):\w+"', text)
         }
-        assert targets <= set(edge.targets) | {edge.source}, (edge.site, targets)
+        if targets:
+            named[site] = targets
+    edges = {edge.site: edge for edge in testsel.DYNAMIC_EDGES}
+    assert len(edges) == len(testsel.DYNAMIC_EDGES), "one entry per site"
+    assert calls == Counter(
+        {e.site: e.calls for e in testsel.DYNAMIC_EDGES if e.calls}
+    ), "an import_module call is missing from DYNAMIC_EDGES"
+    assert set(named) <= set(edges), set(named) - set(edges)
+    for site, targets in named.items():
+        edge = edges[site]
+        assert targets <= set(edge.targets) | {edge.source}, (site, targets)
+    assert set(edges) <= set(calls) | set(named), "a stale DYNAMIC_EDGES entry"

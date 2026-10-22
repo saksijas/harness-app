@@ -1947,7 +1947,7 @@ uv run python -m switchboard.devtools.testsel touched --dry-run  # what it would
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
-(paths from the git root). It runs pytest on the selected files, then `ruff check .`, then
+(paths from the git root, else from the current directory). It runs pytest on the selected files, then `ruff check .`, then
 the web plan (`--no-web` skips it), and prints one summary line with the wall time. Exit
 codes: 0 passed; otherwise the first failing step's code; 2 for a usage error, a missing
 base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: the
@@ -1955,7 +1955,8 @@ full suite runs on CI).
 
 What a changed file selects:
 - a test file: itself, and the tests that import it;
-- a `tests/` helper: every test that imports it, also through other helpers;
+- a `tests/` helper: every test that imports it, also through other helpers, and the
+  tests (or the users of a helper) naming its file, such as a fake started by path;
 - a `src/switchboard/` module: its importers (for a package `__init__`, the importers of
   anything under it), the importers of the modules that load it with `importlib`
   (`DYNAMIC_EDGES`), and the world smoke tests;
@@ -1965,9 +1966,9 @@ What a changed file selects:
 - `web-ui/`: tsc and vitest for app files; one build and the matching Playwright config
   for a spec, a Playwright config, or a `tests/e2e/*_server.py` world (or a helper it
   imports);
-- escalation (exit 3): `pyproject.toml`, `uv.lock`, `tests/conftest.py`,
-  `tests/e2e/conftest.py`, `tests/__init__.py`, `tests/e2e/__init__.py`,
-  `tests/e2e/m4_harness.py`, `web-ui/package.json`, `web-ui/pnpm-lock.yaml`.
+- escalation (exit 3): `pyproject.toml`, `uv.lock`, any `tests/**/conftest.py`,
+  `tests/__init__.py`, `tests/e2e/__init__.py`, `tests/e2e/m4_harness.py`,
+  `web-ui/package.json`, `web-ui/pnpm-lock.yaml`.
 
 E2E artifacts are still committed: regenerate the ones your change touches with
 `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
