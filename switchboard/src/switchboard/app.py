@@ -542,6 +542,18 @@ def build(
 
         chat = chat_to_orchestrator
 
+    # 031 Task 7: a composed task's wakes (compose/wakes.py): only with compose
+    # on and an orchestrator to wake; None keeps every path as it was.
+    compose_waker: Any = None
+    if orchestrator is not None and settings.compose.enabled:
+        from switchboard.compose.wakes import ComposeWaker
+
+        compose_waker = ComposeWaker(core, orchestrator, core.clock)
+        orchestrator.compose = compose_waker
+        manager.compose_waker = compose_waker
+        engine.compose_waker = compose_waker
+    # end 031 Task 7
+
     # M4 Task 11b: after the orchestrator's listener (never awaits advance).
     manager.listeners.append(engine.listener)
     # end M4 Task 11b
@@ -777,6 +789,13 @@ def build(
             except Exception:
                 log.exception("closing stale push questions failed; will retry")
             # end Orchestrator push_branch
+            # 031 Task 7: composed tasks' waits past their deadline wake once
+            if compose_waker is not None:
+                try:
+                    await compose_waker.tick()
+                except Exception:
+                    log.exception("composed task wait timeouts failed; will retry")
+            # end 031 Task 7
             # Pair Task 3: held Telegram texts whose burst or focus ended (the
             # channel's own timers do this too; the tick is the backstop)
             if telegram is not None:
@@ -988,6 +1007,7 @@ def build(
     app.state.telegram = telegram
     app.state.restarter = restarter  # fullaccess: cli serve re-execs
     app.state.orchestrator = orchestrator
+    app.state.compose_waker = compose_waker  # 031 Task 7
     app.state.streams = live
     app.state.presence = presence  # Pair Task 3
     app.state.connector_approvals = connector_approvals  # Connectors Task 3

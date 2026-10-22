@@ -511,6 +511,11 @@ class RunManager:
         # -> texts): folded into its first prompt, or sent once it opened.
         self._agent_notes: dict[str, list[str]] = {}
         # end 031 Task 6
+        # 031 Task 7: compose/wakes.ComposeWaker (app.build; None: compose off
+        # or no orchestrator): a composed child's failures, denied pushes and
+        # capacity waits wake the orchestrator instead of asking the operator.
+        self.compose_waker: Any = None
+        # end 031 Task 7
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
         self.connector_approvals: Any = None
@@ -1367,6 +1372,7 @@ class RunManager:
         by_move: bool = False,  # M3c Task 7 fixes
     ) -> None:
         self.core.set_run_status(run.id, "running")
+        self._compose_running(run.id)  # 031 Task 7
         await self._deliver(run, prompt, failure_prefix=failure_prefix, by_move=by_move)
 
     RESTART_PROMPT = (
@@ -2316,6 +2322,14 @@ class RunManager:
                 Event("compose.publish_refused", f"publish_refused:{event_id}",
                       parent, self.core.clock()),
             )  # fmt: skip
+        # 031 Task 7 (F29): and a wake, so the orchestrator decides
+        if self.compose_waker is not None:
+            self.compose_waker.invariant(
+                parent, "compose.push_denied",
+                f"Agent {agent_id} tried to push or open a PR; Core denied it "
+                "(agents never publish: push_branch does)",
+            )  # fmt: skip
+        # end 031 Task 7
 
     # end 031 Task 5
 
@@ -2962,6 +2976,13 @@ class RunManager:
                 helper_start.end_parent_requests(self, run_id, "parent_failed")
             )
         # end P2c Task 3
+        # 031 Task 7 (B-R11, F11): a composed agent never asks the operator:
+        # its failure (a second crash, any failure that would ask) ends it and
+        # wakes the orchestrator
+        if self._composed_child(run_id) and self.compose is not None:
+            await self.compose.on_failed(run, error_kind, detail)
+            return
+        # end 031 Task 7
         body: dict[str, Any] = {
             "error_kind": error_kind,
             "detail": detail[:2000],
@@ -3025,6 +3046,55 @@ class RunManager:
                 )
         except Exception:
             log.exception("attention item %s for task %s failed", kind, task_id)
+        # 031 Task 7 (B-R10): a composed agent that could not move waits, and
+        # the orchestrator is woken (a quiet move wakes nothing)
+        if kind == "capacity.waiting":
+            self._compose_waiting(task_id)
+        # end 031 Task 7
+
+    # 031 Task 7
+    def _composed_child(self, run_id: str) -> bool:
+        """The run is a composed agent's current run."""
+        from switchboard.compose import records as compose_records
+
+        return compose_records.agent_for_run(self.core, run_id) is not None
+
+    def _compose_waiting(self, task_id: str) -> None:
+        """`task_id` is a composed agent's child: its state is `waiting`, a
+        Core line in its parent's notebook and a wake. Never raises."""
+        from switchboard.compose import records as compose_records
+
+        try:
+            agent = self._compose_agent(task_id)
+            if agent is None or agent.state in compose_records.ENDED_STATES:
+                return
+            with self.core.tx():
+                compose_records.set_agent_state_tx(self.core, agent.agent_id, "waiting")
+            if self.compose_waker is not None:
+                self.compose_waker.invariant(
+                    agent.task_id, "compose.agent_waiting",
+                    f"Agent {agent.agent_id} hit its account's usage limit and could "
+                    "not move to another account: waiting for the reset",
+                )  # fmt: skip
+        except Exception:
+            log.exception("the capacity wait of agent %s was not routed", task_id)
+
+    def _compose_running(self, run_id: str) -> None:
+        """A composed agent's run starts a turn again (a message, a resume):
+        its state is `running`, so a wait on it is not met. Never raises."""
+        from switchboard.compose import records as compose_records
+
+        try:
+            agent = compose_records.agent_for_run(self.core, run_id)
+            if agent is not None and agent.state in ("idle", "waiting"):
+                with self.core.tx():
+                    compose_records.set_agent_state_tx(
+                        self.core, agent.agent_id, "running"
+                    )
+        except Exception:
+            log.exception("the state of composed run %s was not updated", run_id)
+
+    # end 031 Task 7
 
     async def _crash_retry(self, run: Run, detail: str) -> bool:
         """The first crash of a (task, step): resumed when the run has a
@@ -3489,6 +3559,17 @@ class RunManager:
             body["other_accounts"] = others
             # M3c's move (and a refused move's next question) for a limit.
             body["move_kind"] = "rate_limit"
+        # 031 Task 7 (B-R11, F11): a composed agent's second stall: the stall
+        # row as for any run (the seq count), no question; it ends and the
+        # orchestrator is woken
+        if self._composed_child(run.id) and self.compose is not None:
+            if self._write_manual_stall(
+                run, expected, stall, detail, recommended, outcome="asked",
+                body=body, ask=False,
+            ):  # fmt: skip
+                await self.compose.on_stall(self.core.get_run(run.id), verdict)
+            return
+        # end 031 Task 7
         question_id = self._write_manual_stall(
             run, expected, stall, detail, recommended, outcome="asked", body=body
         )
@@ -3644,6 +3725,7 @@ class RunManager:
         *,
         outcome: Literal["restarted", "asked"],
         body: dict[str, Any] | None = None,
+        ask: bool = True,  # 031 Task 7: False for a composed agent (no question)
     ) -> str | None:
         """One transaction: the stall row and `run.stalled`, then for a
         restart the cleared session (`run.session_cleared`, the old id
@@ -3670,7 +3752,10 @@ class RunManager:
                 core._set_run_status_tx(
                     run.id, "failed", error_kind="stalled", stall_id=stall["id"]
                 )
-                question_id = self._raise_question_tx(run.id, "failure", body)
+                # 031 Task 7: a composed agent's stall asks nobody
+                if ask:
+                    question_id = self._raise_question_tx(run.id, "failure", body)
+                # end 031 Task 7
             # M4R Task 15 fix
             if notify:
                 facts, message_id = stall_facts.notice_tx(
@@ -3720,6 +3805,10 @@ class RunManager:
                 underlying=stall["underlying"],
                 **notice,  # M4R Task 15 fix
             )
+            # 031 Task 7: the orchestrator's (compose.agent_failed), no question
+            if body is not None and not ask:
+                return str(stall["id"])
+            # end 031 Task 7
             if body is not None:
                 core._event(
                     "stall", stall["id"], "stall.asked", question_id=question_id
@@ -4193,6 +4282,7 @@ class RunManager:
             raise RunClosed(run_id)
         if run.status == "idle":
             self.core.set_run_status(run_id, "running")
+        self._compose_running(run_id)  # 031 Task 7
         # Pair Task 4 (fix 8): who started the turn this message opens; the
         # orchestrator is not woken to retell a turn the operator started.
         self.core.record_event("run", run_id, TURN_SOURCE_EVENT, source=source)

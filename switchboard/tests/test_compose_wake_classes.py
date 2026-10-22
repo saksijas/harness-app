@@ -122,15 +122,17 @@ def test_every_tool_in_exactly_one_class():
     assert not (USER_WAKE_TOOLS & set(UNGATED_TOOLS))
     # 031 Task 5: open_pr and finish join (F14); Task 4 added no name.
     # 031 Task 6: spawn_agent, message_agent and stop_agent join (F14)
+    # 031 Task 7: wait_for joins (F14)
     assert {
         "note", "request_plan_approval", "ask_operator", "open_pr", "finish",
-        "spawn_agent", "message_agent", "stop_agent",
+        "spawn_agent", "message_agent", "stop_agent", "wait_for",
     } == TASK_WAKE_TOOLS  # fmt: skip
     # fullaccess, a deliberate change: the chores and reads after them
-    assert TOOL_NAMES[-13:-5] == (
+    assert TOOL_NAMES[-14:-5] == (
         "ask_operator", "open_task", "linear_read", "open_pr", "finish",
-        "spawn_agent", "message_agent", "stop_agent",
+        "spawn_agent", "message_agent", "stop_agent", "wait_for",
     )  # fmt: skip
+    # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
     assert "open_task" in USER_WAKE_TOOLS and "linear_read" in UNGATED_TOOLS
@@ -146,6 +148,7 @@ def test_task_wake_session_shows_push_branch_and_progress(tmp_path):
         "linear_read",
         "open_pr", "finish",  # 031 Task 5
         "spawn_agent", "message_agent", "stop_agent",  # 031 Task 6
+        "wait_for",  # 031 Task 7
     )  # fmt: skip
     assert session_tools(TASK_WAKE) == expected  # TOOL_NAMES order (F4)
     twin = brain(tmp_path).ephemeral(TASK_WAKE)

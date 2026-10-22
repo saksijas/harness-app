@@ -120,6 +120,10 @@ def test_compose_brain_runs_rules_through_the_real_tools(w):
     placeholders resolve from what the world knows, every call is recorded,
     and one that cannot resolve is an error call that never reaches a tool."""
     t, ag = w.composed_with_build_agent(w.agents)
+    # 031 Task 7: the chat session is open first; a message naming a composed
+    # task then runs in a fresh user session of its own (B-R12)
+    w.chat("hello")
+    # end 031 Task 7
     w.compose_script = [
         Rule(
             lambda v: v.kind == "user_message" and "how is" in v.text,
@@ -144,6 +148,7 @@ def test_compose_brain_runs_rules_through_the_real_tools(w):
     assert "the world knows 1 agents" in w.brain_calls[1]["result"]
     w.chat("and now?")  # the user's session is still open: not fresh
     assert w.brain_wakes()[-1]["fresh_session"] is False
+    assert w.brain_wakes()[-1]["kind"] == "user_message"  # 031 Task 7
 
 
 def test_compose_off_refuses(w_off):

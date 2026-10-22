@@ -236,6 +236,10 @@ def test_every_orchestrator_tool_is_classified() -> None:
     assert {"integrations_status", "github_prs"} <= set(ungated)
     names = policy.TOOL_NAMES[:-5]
     # end fullaccess
+    # 031 Task 7, a deliberate change: wait_for after them.
+    assert names[-1:] == ("wait_for",)
+    names = names[:-1]
+    # end 031 Task 7
     # 031 Task 6, a deliberate change: the three agent tools after them.
     assert names[-3:] == ("spawn_agent", "message_agent", "stop_agent")
     names = names[:-3]

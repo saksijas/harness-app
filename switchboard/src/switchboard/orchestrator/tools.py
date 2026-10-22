@@ -1031,6 +1031,26 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"agent_id": {"type": "string", "maxLength": ID_MAX}}, ["agent_id"]),
     ),
     # end 031 Task 6
+    # 031 Task 7: Core wakes you when a composed task's agents are idle, or
+    # at the deadline (compose/wakes.py).
+    (
+        "wait_for",
+        "Be woken about a composed task when until holds: any_idle (an agent "
+        "is idle, or none is left), all_idle (every live agent is idle) or "
+        "agent:<agent_id> (that agent of the task is idle or ended), or when "
+        "timeout seconds pass (60 to 14400, default 1800; clamped, and said "
+        "so). One wait per task: a new one replaces the one armed. The wake "
+        "is a fresh turn with the task's notebook.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "until": {"type": "string", "maxLength": ID_MAX + 8},
+                "timeout": {"type": "integer"},
+            },
+            ["task", "until"],
+        ),
+    ),
+    # end 031 Task 7
     # fullaccess: the operator's chores, done by the orchestrator itself on
     # their message (each logged with it), and Core's integration status.
     (
@@ -1159,6 +1179,9 @@ class OrchestratorTools(ComposeTools):
     message_agent = _guarded(ComposeTools.message_agent)
     stop_agent = _guarded(ComposeTools.stop_agent)
     # end 031 Task 6
+    # 031 Task 7
+    wait_for = _guarded(ComposeTools.wait_for)
+    # end 031 Task 7
 
     def __init__(
         self,

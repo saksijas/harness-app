@@ -9,8 +9,10 @@ agent costs rows only. `message` steers the current run, or waits as the
 postscript of a queued agent's first prompt. `stop` ends the agent.
 
 What an agent sends (`send_to_peer`, a review's `verdict`) and its finished
-turns land in the parent's notebook, fenced, and wake nothing
-(`ComposeAgentHandler`, B-R9; Task 7 adds the armed-wait check).
+turns land in the parent's notebook, fenced (`ComposeAgentHandler`). 031
+Task 7: an idle or an end wakes the orchestrator only through the task's
+armed wait (compose/wakes.py, B-R9); a failure that would have asked the
+operator ends the agent and wakes it (`compose.agent_failed`, B-R11, F11).
 """
 
 import contextlib
@@ -254,6 +256,10 @@ async def _end(
     with core.tx():
         records.set_agent_state_tx(core, agent.agent_id, "stopped")
         notebook.core_line_tx(core, agent.task_id, line)
+    # 031 Task 7: an ended agent may meet the task's wait (all_idle, agent:<id>)
+    if (waker := getattr(manager, "compose_waker", None)) is not None:
+        waker.agent_state_changed(agent.task_id, agent.agent_id)
+    # end 031 Task 7
 
 
 def _turn_summary(core: Core, run_id: str) -> str:
@@ -306,7 +312,8 @@ class ComposeAgentHandler:
         """The agent's turn ended: `idle`, and that turn's own summary in the
         notebook unless it is already the agent's latest. A turn that ended
         with no summary (an interrupted one) writes none: never an earlier
-        turn's. No orchestrator wake (B-R9): False. Never raises."""
+        turn's. No orchestrator wake (B-R9): False. Never raises. 031 Task 7:
+        then the task's armed wait is checked (a met one wakes)."""
         core = self.core
         try:
             agent = records.agent_for_run(core, run_id)
@@ -325,10 +332,50 @@ class ComposeAgentHandler:
                     notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
         except Exception:
             log.exception("the idle of composed run %s was not recorded", run_id)
+            return False
+        # 031 Task 7
+        if (waker := getattr(self.manager, "compose_waker", None)) is not None:
+            waker.agent_state_changed(agent.task_id, agent.agent_id)
+        # end 031 Task 7
         return False
 
+    # 031 Task 7 (B-R11, F11, F15): RunManager.failed (a second crash, or any
+    # failure that would ask the operator) and the second stall end the agent
+    # and wake the orchestrator; never a question or an interrupt.
     async def on_failed(self, run: Run, error_kind: str, detail: str) -> bool:
-        return False  # Task 7 wires the second failure
+        """The agent's run failed for good: it ends (`stopped`, its child
+        closed), with a Core line and a `compose.agent_failed` wake. True:
+        handled. Never raises."""
+        return await self._failed(run, error_kind, detail)
 
     async def on_stall(self, run: Run, verdict: Any) -> bool:
-        return False  # Task 7
+        """The agent stalled a second time (its stall row is written, the run
+        failed `stalled`): as `on_failed`."""
+        return await self._failed(run, "stalled", getattr(verdict, "detail", ""))
+
+    async def _failed(self, run: Run, error_kind: str, detail: str) -> bool:
+        core = self.core
+        try:
+            agent = records.agent_for_run(core, run.id)
+            if agent is None or agent.state in records.ENDED_STATES:
+                return True
+            current = core.get_run(run.id)
+            if current.status not in ("done", "stopped", "failed"):
+                await self.manager.runtimes[current.runtime].close(run.id)
+                core.set_run_status(run.id, "failed", error_kind=error_kind)
+            why = f"failed: {error_kind}"
+            said = _clean(detail).replace("\n", " ")[:120]
+            await _end(self.manager, core, self.manager.config, agent,
+                       f"{why} ({said})" if said else why)  # fmt: skip
+            waker = getattr(self.manager, "compose_waker", None)
+            if waker is not None:
+                waker.invariant(
+                    agent.task_id, "compose.agent_failed",
+                    f"Agent {agent.agent_id} ({agent.capability}) {why}; it has "
+                    "stopped: re-brief or spawn another",
+                )  # fmt: skip
+        except Exception:
+            log.exception("the failure of composed run %s was not routed", run.id)
+        return True
+
+    # end 031 Task 7

@@ -508,6 +508,8 @@ class DeliveryEngine:
         self._busy_timers: dict[str, asyncio.TimerHandle] = {}
         self.busy_retry_seconds = BUSY_RETRY_SECONDS
         self._kinds: dict[str, Any] = {}  # M4b Task 2: kinds.kind_for cache
+        # 031 Task 7: compose/wakes.ComposeWaker (app.build; None: compose off)
+        self.compose_waker: Any = None
         # M4R Task 11: the event hook pool (app.build sets it; None: no event
         # hooks fire) and the operator hooks in the lifecycle (`hooks`).
         self.event_hooks: EventHookPool | None = None
@@ -1759,6 +1761,11 @@ class DeliveryEngine:
                 )
         await self.notify_workflow_question(wf_id)
         self.kick(wf_id)
+        # 031 Task 7: an answer to a compose question wakes its task (after
+        # the commit: answer_tx runs inside the transaction)
+        if current.body.get("compose") and self.compose_waker is not None:
+            self.compose_waker.answered(view.task.id, current.id)
+        # end 031 Task 7
         # Pair Task 18 (F11): answering a config error's question (Retry,
         # Manual, Cancel) releases every delivery waiting on its key.
         if current.body.get("error_kind") == "config_error":

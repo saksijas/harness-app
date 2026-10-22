@@ -226,6 +226,7 @@
           "stop_run",
           "sync_repo",
           "trust_git_config",
+          "wait_for",
           "watch_pr"
         ],
         "repos_yaml_unchanged": true,

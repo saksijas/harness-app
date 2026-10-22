@@ -31,18 +31,24 @@ Ways this harness could make a scenario lie, written down before the code:
    time (`World.record` aliases; times come from the world clock only).
 """
 
+import copy  # 031 Task 7
 import hashlib
 import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta  # 031 Task 7
 from pathlib import Path
 from types import SimpleNamespace  # 031 Task 4
 from typing import Any, NamedTuple
 
 import yaml  # 031 Task 6
 
-from switchboard.compose import admit, records
+from switchboard.compose import (
+    admit,
+    records,
+    wakes,  # 031 Task 7
+)
 from switchboard.core import worktrees
 from switchboard.core.models import Question  # 031 Task 3
 from switchboard.core.store import new_id
@@ -66,6 +72,9 @@ _PLACEHOLDER = re.compile(r"\$agent:(\d+)|\$task\b")
 # a name the world does not hold is left for _PLACEHOLDER (`$task`, `$agent`).
 _NAMED = re.compile(r"\$[a-z][a-z_]*")
 # end 031 Task 4
+# 031 Task 7: a compose wake's kind, the head of its task_event line
+_REASON = re.compile(r"\[task_event\] (compose\.[a-z_]+)\b")
+# end 031 Task 7
 # Tools whose result names a new task or agent, for `$task` / `$agent:<n>`:
 # tool -> (refs list, payload key). Tasks 4 and 6 build these tools.
 CREATES: dict[str, tuple[str, str]] = {
@@ -114,14 +123,40 @@ class ComposeBrain(ScriptedBrain):
         super().__init__(tools, world)
         self._fresh = False  # the next ask runs in a session opened with no id
         self._made: list[str] = []  # tasks this wake's calls created
+        # 031 Task 7: None for a user session (the chat, or `fresh_user`'s),
+        # as ClaudeBrain.session_kind; this brain makes no `ephemeral` twin,
+        # so the Orchestrator reuses it for the other wakes
+        self.session_kind: str | None = None
+        # end 031 Task 7
 
     async def open(self, session_id: str | None) -> None:
         self._fresh = session_id is None
 
+    # 031 Task 7: the fresh user session (F6), a twin as ClaudeBrain's: its
+    # own state, the same world, tools and WakeContext
+    def fresh_user(self) -> "ComposeBrain":
+        twin = copy.copy(self)
+        twin._fresh, twin._made, twin.session_kind = False, [], None
+        return twin
+
+    def connectors_on(self) -> bool:
+        """ClaudeBrain.connectors_on's session rule, with connectors listed."""
+        return self.session_kind in (None, TASK_WAKE)
+
+    # end 031 Task 7
+
     def view(self, prompt: str) -> WakeView:
         event = prompt.removeprefix(RETRY_NOTE)
         head = event.split("\n\nStatus snapshot:\n", 1)[0]
+        # 031 Task 7: a named user wake's own text ends where Core's context
+        # starts; a task wake names its tasks in the WakeContext (agent ids
+        # inside a notebook are never `$task`)
+        for marker in wakes.USER_SECTIONS:
+            head = head.split(f"\n\n{marker}", 1)[0]
         ids = tuple(dict.fromkeys(_TASK_ID.findall(head)))
+        if self.tools.wake.kind == TASK_WAKE:
+            ids = tuple(self.tools.wake.task_ids)
+        # end 031 Task 7
         return WakeView(self.tools.wake.kind, head, ids, prompt)
 
     async def ask(self, prompt: str) -> BrainReply:
@@ -129,12 +164,18 @@ class ComposeBrain(ScriptedBrain):
         self.w.brain_accounts.append(self.account)
         view = self.view(prompt)
         fresh, self._fresh = self._fresh, False
+        reason = _REASON.match(prompt.removeprefix(RETRY_NOTE))  # 031 Task 7
         self.w.compose_wakes.append(
             {
                 "kind": view.kind,
                 "task_ids": list(view.task_ids),
                 "prompt": prompt,
                 "fresh_session": fresh,
+                # 031 Task 7
+                "reason": reason[1] if reason else None,
+                "message_id": self.tools.wake.message_id,
+                "connectors_on": self.connectors_on(),
+                # end 031 Task 7
             }
         )
         self._made = []
@@ -818,8 +859,58 @@ class ComposeWorld(M4RWorld):
         return self.rows(sql + " ORDER BY created_at, rowid", *args)
 
     def brain_wakes(self) -> list[dict]:
-        """Per orchestrator wake: kind, task_ids, prompt, fresh_session."""
+        """Per orchestrator wake: kind, task_ids, prompt, fresh_session.
+        031 Task 7: and its compose `reason` (None: not a compose wake), the
+        WakeContext's `message_id` and the session's `connectors_on`."""
         return list(self.compose_wakes)
+
+    # 031 Task 7: the operator's message with the brain's calls for it, the
+    # compose wakes delivered, and what the agents' runtimes got.
+    def chat(self, text: str, brain_calls: list[tuple[str, dict]] | None = None) -> str:
+        """World.chat; with `brain_calls`, the brain makes them (through the
+        real tools) in that message's wake, and they are waited for."""
+        if not brain_calls:
+            return super().chat(text)
+        rule = Rule(lambda v: v.kind == "user_message" and text in v.text, brain_calls)
+        before = len(self.brain_calls)
+        self.compose_script.append(rule)
+        try:
+            msg = super().chat(text)
+            self.wait(
+                lambda: len(self.brain_calls) >= before + len(brain_calls),
+                f"the {len(brain_calls)} calls of the wake on {text!r}",
+            )
+        finally:
+            self.compose_script.remove(rule)
+        self.settle()
+        return msg
+
+    def settle_wakes(self, seconds: float = 10) -> None:
+        """Every compose wake submitted so far (`compose.wake` events) has
+        reached the brain, and the engine's work has settled."""
+        self.settle()
+
+        def done() -> bool:
+            sent = len(self.events(kind="compose.wake"))
+            got = sum(1 for x in self.compose_wakes if x["reason"])
+            return got >= sent
+
+        self.wait(done, "the compose wakes", seconds)
+        self.settle()
+
+    def interrupted_runs(self) -> set[str]:
+        """The agents whose current run a runtime was told to interrupt."""
+        fakes = self.runtimes.values()
+        runs = {r for rt in fakes for r in getattr(rt, "interrupted", [])}
+        rows = self.rows("SELECT agent_id, run_id FROM compose_agents")
+        return {r["agent_id"] for r in rows if r["run_id"] in runs}
+
+    def sent_texts(self, agent_id: str) -> list[str]:
+        """The texts the agent's runtime was sent on its current run."""
+        ag = self.agent(agent_id)
+        return [t for r, t, _ in self.fake(ag.runtime).sent if r == ag.run_id]
+
+    # end 031 Task 7
 
     def events(self, *, kind: str) -> list[dict]:
         """Every event of `kind`, oldest first: its subject and its data."""
@@ -851,7 +942,13 @@ class ComposeAgents(M4RAgents):
         return self.w.worktree(agent_id)
 
     def idle(self, agent_id: str, summary: str) -> None:
-        raise NotImplementedError("ComposeAgents.idle: Task 7 (wake routing) fills it")
+        # 031 Task 7
+        """The agent's current turn ends with `summary`, as its runtime
+        reports it (the real RunManager.turn_finished)."""
+        run_id = self._run_of(agent_id)
+        self.w.call(self.w.manager.turn_finished, run_id, summary)
+        self.w.settle()
+        # end 031 Task 7
 
     # 031 Task 6: an agent's own tool calls, as the real runtimes make them
     # (`worker_tools.pair_body` with the compose role, then Core's answer
@@ -1191,3 +1288,153 @@ def codex_thread_start(w: ComposeWorld, agent_id: str) -> dict:
 
 
 # end 031 Task 6
+
+
+# 031 Task 7: wake routing's vocabulary: arming a wait, the compose wakes
+# recorded (`compose.wake` task events), tasks with running agents, and the
+# invariant events each driven through the REAL paths (the runtime policy,
+# RunManager.failed, the heartbeat, run_recovery).
+LIMIT = "You've hit your usage limit."  # no reset time in it
+
+
+def arm(w: ComposeWorld, t: str, until: str, timeout: int | None = None) -> dict:
+    """The real `wait_for` tool on the operator's message; its record."""
+    args: dict[str, Any] = {"task": t, "until": until}
+    if timeout is not None:
+        args["timeout"] = timeout
+    return w.tool_call("wait_for", args)
+
+
+def kinds(w: ComposeWorld, t: str | None = None) -> list[str]:
+    """The compose wakes submitted (for task `t`), oldest first."""
+    return [
+        str(e["wake_kind"])
+        for e in w.events(kind="compose.wake")
+        if t is None or e["subject_id"] == t
+    ]
+
+
+def task_wakes(w: ComposeWorld, t: str) -> int:
+    return len(kinds(w, t))
+
+
+def agent_of(w: ComposeWorld, t: str) -> str:
+    """The task's first agent."""
+    return w.call(records.agents, w.core, t)[0].agent_id
+
+
+def _title(w: ComposeWorld) -> str:
+    w.__dict__["_t7_n"] = w.__dict__.get("_t7_n", 0) + 1
+    return f"Wakes {w.__dict__['_t7_n']}"
+
+
+def two_composed_tasks_with_agents(
+    w: ComposeWorld, a: ComposeAgents
+) -> tuple[str, str]:
+    """Two composed tasks, each with one build agent whose first turn is
+    still running."""
+    return tuple(  # type: ignore[return-value]
+        task_with_n_agents(w, 1)[0] for _ in range(2)
+    )
+
+
+def task_with_two_agents(
+    w: ComposeWorld, a: ComposeAgents
+) -> tuple[str, tuple[str, str]]:
+    """A composed task with two build agents, both running their first turn."""
+    t, agents = task_with_n_agents(w, 2)
+    return t, (agents[0], agents[1])
+
+
+def task_with_n_agents(w: ComposeWorld, n: int) -> tuple[str, list[str]]:
+    title = _title(w)
+    t = w.open_composed(title, f"{title}, tested")
+    agents = [w.spawn(t) for _ in range(n)]
+    for agent in agents:
+        run = w.call(w.core.get_run, w.agent(agent).run_id)
+        assert run.status == "running", (agent, run.status)
+    return t, agents
+
+
+def _wake_after(w: ComposeWorld, before: int, what: str) -> None:
+    w.wait(lambda: len(w.events(kind="compose.wake")) > before, what)
+    w.settle_wakes()
+
+
+def deny_push(w: ComposeWorld, a: ComposeAgents, agent: str) -> None:
+    """The agent's own `git push`, denied by the real ClaudeRuntime policy."""
+    before = len(w.events(kind="compose.wake"))
+    assert a.try_push(agent, "git push origin HEAD:refs/heads/sb/$task") == "deny"
+    _wake_after(w, before, "the push_denied wake")
+
+
+def crash_twice(w: ComposeWorld, t: str) -> str:
+    """A new agent of `t` crashes mid-turn, is resumed once, and crashes
+    again; its id."""
+    agent = w.spawn(t)
+    run_id = w.agent(agent).run_id
+    before = len(w.events(kind="compose.wake"))
+    w.call(w.manager.failed, run_id, "crash", "ClosedResourceError()")
+    w.settle()
+    assert w.call(w.core.get_run, run_id).status == "running"
+    assert len(w.events(kind="compose.wake")) == before  # the first: quiet
+    w.clock.advance(timedelta(minutes=1))
+    w.call(w.manager.failed, w.agent(agent).run_id, "crash", "ClosedResourceError()")
+    _wake_after(w, before, "the crash wake")
+    return agent
+
+
+def stall_twice(w: ComposeWorld, t: str) -> str:
+    """A new agent of `t` hangs: the heartbeat restarts it quietly, then it
+    hangs again; its id."""
+    agent = w.spawn(t)
+    run_id = w.agent(agent).run_id
+    before = len(w.events(kind="compose.wake"))
+    w.agents.hang(run_id)
+    w.tick_until("silent", limit_minutes=25)
+    assert len(w.events(kind="compose.wake")) == before  # the first: quiet
+    w.agents.session_started(run_id, "sess-stall-2")
+    w.agents.hang(run_id)
+    w.tick_until("silent", limit_minutes=25)
+    _wake_after(w, before, "the stall wake")
+    return agent
+
+
+def no_account_to_move(w: ComposeWorld, t: str) -> str:
+    """A new agent of `t`, pinned to a free Claude account (so it may move
+    to no other; the orchestrator keeps the other account), hits a usage
+    limit with a known reset: run_recovery's quiet wait; its id."""
+    live = w.rows(
+        "SELECT account, COUNT(*) AS n FROM runs WHERE status IN"
+        " ('starting', 'running', 'waiting', 'idle') GROUP BY account"
+    )
+    busy = {r["account"]: r["n"] for r in live}
+    aliases = [a.alias for a in w.config.accounts if a.provider == "claude"]
+    alias = min(aliases, key=lambda a: (busy.get(a, 0), a))
+    agent = w.spawn(t, account=alias)
+    run = w.call(w.core.get_run, w.agent(agent).run_id)
+    assert run.account == alias and run.status == "running", run
+    before = len(w.events(kind="compose.wake"))
+    reset = int((w.clock.now + timedelta(hours=1)).timestamp())
+    w.call(w.manager.failed, run.id, "rate_limit", f"usage limit reached|{reset}")
+    _wake_after(w, before, "the agent_waiting wake")
+    return agent
+
+
+def quiet_move(w: ComposeWorld, agent: str) -> None:
+    """The agent hits a usage limit while another account is free: Core moves
+    its session there by itself (`run.account_moved`)."""
+    run = w.call(w.core.get_run, w.agent(agent).run_id)
+    home = next(a.config_dir for a in w.config.accounts if a.alias == run.account)
+    sid = "11111111-2222-4333-8444-555555555555"
+    project = home / "projects" / "-wt-app"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / f"{sid}.jsonl").write_text('{"type":"user","message":"hi"}\n')
+    w.call(w.manager.session_started, run.id, sid)
+    w.call(w.manager.failed, run.id, "rate_limit", LIMIT)
+    w.settle()
+    moved = w.call(w.core.get_run, run.id)
+    assert moved.account != run.account and moved.status == "running", moved
+
+
+# end 031 Task 7

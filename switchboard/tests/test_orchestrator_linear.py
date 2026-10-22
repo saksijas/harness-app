@@ -338,8 +338,10 @@ def test_tool_list_policy_and_prompt_agree():
     # 031 Task 5, a deliberate change: Task 4's open_task and linear_read,
     # then open_pr and finish, after those.
     # 031 Task 6, a deliberate change: the three agent tools after them.
+    # 031 Task 7, a deliberate change: wait_for after those.
     # fullaccess, a deliberate change: the five chores and reads last.
-    assert names == TOOL_NAMES and names[-32] == "deliver_linear_issue"
+    assert names == TOOL_NAMES and names[-33] == "deliver_linear_issue"
+    # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
     # end 031 Task 3

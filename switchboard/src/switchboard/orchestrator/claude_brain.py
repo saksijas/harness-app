@@ -252,6 +252,22 @@ class ClaudeBrain:
         # end Connectors Task 4
         return twin
 
+    # 031 Task 7
+    def fresh_user(self) -> "ClaudeBrain":
+        """A brain for one fresh user session (F6, B-R12): a user session
+        (`session_kind` None) as the chat's, so its connectors, the user
+        egress (never `egress_ro`) and every tool, but its own client: the
+        chat session stays as it is. It shares the WakeContext. The
+        Orchestrator opens it with no session id and closes it after the
+        wake."""
+        twin = copy.copy(self)
+        twin._client = None
+        twin.session_kind = None
+        twin.egress = self.egress
+        return twin
+
+    # end 031 Task 7
+
     # Connectors Task 4
     def connectors_on(self) -> bool:
         """This session loads connectors: the user's own (031 Task 4: or an
