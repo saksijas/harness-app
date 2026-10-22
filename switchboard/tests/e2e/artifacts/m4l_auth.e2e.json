@@ -80,6 +80,7 @@
           "allow_mcp",
           "auto_allow_commands",
           "capability",
+          "compose",
           "compose_child",
           "config_dir",
           "connector_read_tools",
