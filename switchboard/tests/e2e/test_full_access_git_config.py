@@ -37,11 +37,15 @@ def change(path) -> None:
 
 
 def warned(w: FullAccessWorld, alias: str) -> list[dict]:
-    return [
-        {k: v for k, v in e.items() if k in ("alias", "kind")}
-        for e in w.call(w.core.events_for, worktrees.GUARD_SUBJECT, alias)
-        if e["kind"] == worktrees.GIT_CONFIG_WARNED
-    ]
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = ?"
+            " AND subject_id = ? AND kind = ? ORDER BY id",
+            (worktrees.GUARD_SUBJECT, alias, worktrees.GIT_CONFIG_WARNED),
+        ).fetchall()
+    )
+    data = [json.loads(r[0]) for r in rows]
+    return [{k: v for k, v in d.items() if k in ("alias", "kind")} for d in data]
 
 
 def notices(w: FullAccessWorld) -> list[list]:

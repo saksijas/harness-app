@@ -27,7 +27,7 @@ from switchboard.runtimes.codex import CodexRuntime
 from tests.e2e.m4_harness import git
 from tests.e2e.pair_harness import PairGuardWorld
 
-ACCOUNTS = ("claude-a", "claude-b", "claude-c", "codex-a")
+ACCOUNTS = ("claude-a", "claude-b", "claude-c", "claude-d", "claude-e", "codex-a")
 SSH_SOCK = "/tmp/fa-agent.sock"
 GH_TOKEN = "gho_fullaccess_test_token"
 MODEL_KEY = "sk-ant-fullaccess-test"
@@ -91,9 +91,14 @@ class FullAccessWorld(PairGuardWorld):
         )  # fmt: skip
         assert r.status_code == 201, r.text
         tid = r.json()["id"]
-        runs = self.wait(
-            lambda: self.api("GET", f"/api/tasks/{tid}").json()["runs"], title
-        )
+        try:
+            runs = self.wait(
+                lambda: self.api("GET", f"/api/tasks/{tid}").json()["runs"], title
+            )
+        except AssertionError:
+            raise AssertionError(
+                f"{title}: {self.call(self.core.events_for, 'task', tid)}"
+            ) from None
         return runs[0]
 
     def questions(self, run_id: str) -> list[list[str]]:

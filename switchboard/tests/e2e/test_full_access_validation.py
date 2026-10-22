@@ -58,7 +58,7 @@ SLOW_PY = (
 
 
 class _Ok(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         body = b"full access"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))

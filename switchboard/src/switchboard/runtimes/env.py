@@ -120,3 +120,39 @@ def codex_env(
     # end M4S Task 19
     env["CODEX_HOME"] = str(config_dir)
     return env
+
+
+# fullaccess: a full-access build run gets the operator's environment as
+# it is (SSH agent, gh login, Linear key, PATH tools, the real HOME). Only
+# the daemon's own secrets (SECRET_ENVS, already popped at startup) and the
+# model credentials (so a run bills its account login, not an API key; the
+# account's own model_key_env excepted) are taken out.
+def full_access_blanked(keep_env: Sequence[str] = ()) -> tuple[str, ...]:
+    """The names a full-access run never inherits: SECRET_ENVS and every
+    model credential not in `keep_env`."""
+    kept = set(keep_env)
+    models = (n for n in MODEL_CREDENTIAL_ENVS if n not in kept)
+    return tuple(dict.fromkeys((*SECRET_ENVS, *models)))
+
+
+def full_access_overrides(keep_env: Sequence[str] = ()) -> dict[str, str]:
+    """{name: ""} for `full_access_blanked` (the Claude SDK merges
+    {**os.environ, **options.env}, so blanking is how a name is removed)."""
+    return {name: "" for name in full_access_blanked(keep_env)}
+
+
+def codex_full_access_env(
+    config_dir: Path,
+    keep: Sequence[str] = (),
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """A full-access Codex run's env: the daemon's whole environment minus
+    `full_access_blanked`, plus CODEX_HOME (the run's account)."""
+    source = os.environ if environ is None else environ
+    drop = set(full_access_blanked(keep))
+    env = {k: v for k, v in source.items() if k not in drop}
+    env["CODEX_HOME"] = str(config_dir)
+    return env
+
+
+# end fullaccess

@@ -93,6 +93,11 @@ UNREAD_KINDS = UNREAD_KINDS | {"operator_ask.acted"}
 # publish refused (agents never publish): quiet lines on the task's Feed
 UNREAD_KINDS = UNREAD_KINDS | {"compose.answered_done", "compose.publish_refused"}
 # end 031 Task 5
+# fullaccess: a full-access repo's .git/config changed since trusted (the
+# work went on); once per (repo, file), to the phone. The orchestrator's
+# host commands and restart are its own Feed lines.
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"repo.git_config_warned"}
+# end fullaccess
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed

@@ -1,0 +1,124 @@
+[
+  {
+    "brief_line": true,
+    "env": {
+      "ANTHROPIC_API_KEY blanked": true,
+      "CLAUDE_CONFIG_DIR is the account": true,
+      "GH_TOKEN": true,
+      "HOME": true,
+      "PATH": true,
+      "SSH_AUTH_SOCK": true,
+      "git pinned": true
+    },
+    "event": [
+      {
+        "on": true,
+        "source": "inherited"
+      }
+    ],
+    "sandbox": null,
+    "step": "1 app's Builder: no sandbox, web tools, the operator's env, model keys blanked, recorded",
+    "web_tools": [
+      "WebFetch",
+      "WebSearch"
+    ]
+  },
+  {
+    "calls": [
+      [
+        "Bash",
+        "allow",
+        "continue"
+      ],
+      [
+        "Bash",
+        "allow",
+        "continue"
+      ],
+      [
+        "Bash",
+        "allow",
+        "continue"
+      ],
+      [
+        "Edit",
+        "allow",
+        "continue"
+      ],
+      [
+        "Read",
+        "allow",
+        "continue"
+      ],
+      [
+        "Skill",
+        "allow",
+        "continue"
+      ],
+      [
+        "WebFetch",
+        "allow",
+        "continue"
+      ]
+    ],
+    "questions": [],
+    "step": "2 every call runs unasked; no question row"
+  },
+  {
+    "questions": [
+      [
+        "decision",
+        "answered"
+      ]
+    ],
+    "step": "3 AskUserQuestion still asks the operator"
+  },
+  {
+    "sandbox": true,
+    "spec": false,
+    "step": "4 the Planner: sandboxed, today's env and rules"
+  },
+  {
+    "approval": "on-request",
+    "step": "5 a reviewer keeps read-only and on-request",
+    "thread": "read-only",
+    "turn": "readOnly"
+  },
+  {
+    "composed_push": [
+      "deny",
+      "agents never publish: report to the orchestrator; it calls push_branch"
+    ],
+    "pair_full_access": false,
+    "step": "6 Pair ignores full access; a composed agent never publishes"
+  },
+  {
+    "outside": [
+      "deny",
+      "outside the worktree: denied (yolo: nobody is asked); work inside the worktree"
+    ],
+    "step": "7 lib (full_access: false): today's yolo, sandboxed",
+    "web": "deny"
+  },
+  {
+    "env": {
+      "CODEX_HOME is the account": true,
+      "GH_TOKEN": true,
+      "HOME": true,
+      "SSH_AUTH_SOCK": true,
+      "no model key": true
+    },
+    "step": "8 Codex builder: dangerFullAccess, approvals off, env passed through; connectors keep approvals on",
+    "thread": [
+      "danger-full-access",
+      "never"
+    ],
+    "turn": [
+      {
+        "type": "dangerFullAccess"
+      },
+      "never"
+    ],
+    "with_connectors": "on-request"
+  }
+]

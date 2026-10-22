@@ -43,7 +43,12 @@ from claude_agent_sdk import (
 )
 
 from switchboard import egress_cli  # M4S Task 14
-from switchboard.config import TELEGRAM_TOKEN_ENV, Config, repo_yolo  # Pair Task 20
+from switchboard.config import (  # Pair Task 20
+    TELEGRAM_TOKEN_ENV,
+    Config,
+    repo_full_access,  # fullaccess
+    repo_yolo,
+)
 from switchboard.core import worktrees  # M4S Task 14
 from switchboard.core.agent_setup import (
     claude_env_problem,
@@ -1641,7 +1646,7 @@ def _repo_delivery(
     # refuses it). Was: per platform, advice to set the opt-in, which no
     # longer opens anything.
     net = network_commands(repo.validation)
-    if net:
+    if net and not repo_full_access(config, repo.alias):  # fullaccess: online
         problems.append(
             f"{', '.join(net)} has network: true, which deliveries refuse "
             f"(validation runs offline); fix: {NETWORK_REFUSED}"
@@ -1852,6 +1857,7 @@ def security_checks(
     checks.append(_rule_of_two(config, security, environ, views, stored))
     checks += _yolo_checks(config, stored)
     # end yolo mode
+    checks += full_access_checks(config)  # fullaccess
     checks += connector_checks(config)  # Connectors Task 8
     # M4S final fix D: only for repos with workflows at the default branch.
     if (ci := _ci_secrets(config)) is not None:
@@ -2271,6 +2277,24 @@ def _validation_network(config: Config) -> Check:
     """Spec §5.7: validation runs offline; `network: true` is refused."""
     name = "validation network"
     with_validation = [r for r in config.repos if r.validation is not None]
+    # fullaccess: a full-access repo's validation runs online, unsandboxed
+    online = [r.alias for r in with_validation if repo_full_access(config, r.alias)]
+    with_validation = [r for r in with_validation if r.alias not in online]
+    if online:
+        offline = _validation_network_offline(with_validation)
+        note = (
+            f"full access (online, unsandboxed, your environment): "
+            f"{', '.join(online)}"
+        )
+        detail = f"{offline.detail}; {note}" if with_validation else note
+        return Check(name, offline.ok, detail, warn=offline.warn)
+    return _validation_network_offline(with_validation)
+
+
+def _validation_network_offline(with_validation: list[Any]) -> Check:
+    """`_validation_network` for the repos that validate offline."""
+    name = "validation network"
+    # end fullaccess
     net = [(r.alias, network_commands(r.validation)) for r in with_validation]
     listed = [f"{alias} ({', '.join(names)})" for alias, names in net if names]
     old = [
@@ -2740,6 +2764,13 @@ def _git_config_guard(config: Config) -> Check:
                 )  # fmt: skip
             if refusal is None:
                 continue
+            # fullaccess: the gate only warns there (but what git cannot use)
+            if repo_full_access(config, repo.alias) and refusal.kind not in (
+                worktrees.STILL_REFUSED
+            ):
+                warns.append(f"{repo.alias} (full access, warns only): {refusal}")
+                continue
+            # end fullaccess
             (warns if refusal.kind == "unrecorded" else fails).append(str(refusal))
     finally:
         db.conn.close()
@@ -3168,6 +3199,43 @@ def stored_grants(config: Config) -> list[Any]:
         db.conn.close()
     now = iso(utcnow())
     return [g for g in rows if g.live(now)]
+
+
+# fullaccess
+FULL_ACCESS_WARN = (
+    "full_access {alias}: no sandbox, full network, your environment (SSH "
+    "agent and gh login included); agents could push outside Core; set "
+    "full_access: false in repos.yaml to turn off"
+)
+FULL_ACCESS_IGNORED = (
+    "full_access ignored (server mode): worker_user is set, so runs keep the "
+    "worker users, the sandbox and the egress namespaces"
+)
+
+
+def full_access_checks(config: Config) -> list[Check]:
+    """One WARN per full-access repo (laptop), naming the risk and the off
+    switch; on a server one line saying the key is ignored (only when
+    switchboard.yaml or a repo asks for it)."""
+    s = config.settings
+    if s.worker_user:
+        asked = s.full_access or any(r.full_access for r in config.repos)
+        if not asked:
+            return []
+        return [Check("full_access", True, FULL_ACCESS_IGNORED, warn=True)]
+    return [
+        Check(
+            f"full_access {r.alias}",
+            True,
+            FULL_ACCESS_WARN.format(alias=r.alias),
+            warn=True,
+        )
+        for r in config.repos
+        if repo_full_access(config, r.alias)
+    ]
+
+
+# end fullaccess
 
 
 def _yolo_checks(config: Config, stored: Sequence[Any] | None = None) -> list[Check]:

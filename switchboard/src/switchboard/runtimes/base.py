@@ -143,10 +143,23 @@ class RunSpec:
     # worker tools (worker_tools.compose_tools_for). None for every other run.
     compose: "AgentCeiling | None" = None
     # end 031 Task 6
+    # fullaccess: the run's repo is full access (config.repo_full_access) and
+    # this is a build run: no Bash sandbox, full network, the operator's env,
+    # nothing asked but AskUserQuestion and connector writes (runtimes/
+    # policy.decide, claude.py, codex.py). Never a Pair run, a read-only
+    # role or a helper, however the spec was built.
+    full_access: bool = False
+    # end fullaccess
 
     def __post_init__(self) -> None:
         if self.yolo and self.pair_role is not None:
             object.__setattr__(self, "yolo", False)
+        # fullaccess
+        if self.full_access and (
+            self.pair_role is not None or self.capability != "build" or self.helper
+        ):
+            object.__setattr__(self, "full_access", False)
+        # end fullaccess
         # Connectors Task 5: never a Pair run's or a helper's
         if self.connectors and (self.pair_role is not None or self.helper):
             object.__setattr__(self, "connectors", ())

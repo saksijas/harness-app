@@ -14,6 +14,8 @@ from switchboard.config import (  # Pair Task 20: repo_yolo
     AccountConfig,
     Config,
     RepoConfig,
+    full_access_source,  # fullaccess
+    repo_full_access,  # fullaccess
     repo_yolo,
 )
 from switchboard.core import account_state as st
@@ -185,6 +187,9 @@ WORKFLOW_OWNED_MESSAGE = "this task is driven by its delivery workflow"
 STOP_REASON_CLOSE = "close"
 # w1b I3: the run event holding a step run's launch prompt (`text`).
 STEP_PROMPT_EVENT = "run.step_prompt"
+# fullaccess: a full-access run's one record, at its start ({on, source})
+FULL_ACCESS_EVENT = "run.runtime.full_access"
+# end fullaccess
 TURN_SOURCE_EVENT = "run.turn_source"  # Pair Task 4: who sent a turn's message
 
 
@@ -963,6 +968,14 @@ class RunManager:
             if connectors
             else (),
             # end Connectors Task 5
+            # fullaccess: a build run of a full-access repo (laptop only);
+            # never Pair, Scout or a helper (RunSpec also forces it off for a
+            # read-only role)
+            full_access=repo_full_access(self.config, task.repo)
+            and pair_role is None
+            and not helper
+            and not scout_run,
+            # end fullaccess
         )
 
     # Connectors Task 5
@@ -1762,12 +1775,18 @@ class RunManager:
         # end 031 Task 6
         run = self.core.get_run(run.id)
         try:
+            # fullaccess: one record at run start that the run had it
+            spec = self._spec(run, resuming=bool(resume))
+            if spec.full_access:
+                self.core.record_event(
+                    "run", run.id, FULL_ACCESS_EVENT, on=True,
+                    source=full_access_source(self.config, task.repo),
+                )  # fmt: skip
             if resume:
-                await self.runtimes[runtime].resume(
-                    self._spec(run, resuming=True), text
-                )
+                await self.runtimes[runtime].resume(spec, text)
             else:
-                await self.runtimes[runtime].start(self._spec(run), text)
+                await self.runtimes[runtime].start(spec, text)
+            # end fullaccess
         # M4S Task 11: a refusal (egress; Task 12's mcp) keeps its own kind.
         except RunRefused as exc:
             await self.failed(run.id, exc.error_kind, str(exc))

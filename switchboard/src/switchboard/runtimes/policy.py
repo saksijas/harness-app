@@ -331,6 +331,9 @@ AGENTS_NEVER_PUBLISH = (
     "agents never publish: report to the orchestrator; it calls push_branch"
 )
 # end 031 Task 5
+# fullaccess: the reason of every allow a full-access build run gets
+FULL_ACCESS = "full_access"
+# end fullaccess
 
 
 @dataclass(frozen=True)
@@ -787,6 +790,7 @@ def decide(
     connector_read_tools: tuple[str, ...] = (),
     own_servers: frozenset[str] = frozenset(),
     compose_child: bool = False,  # 031 Task 5: RunSpec.compose_child
+    full_access: bool = False,  # fullaccess: RunSpec.full_access
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -813,6 +817,11 @@ def decide(
     run loads MCP without strict mode, so any other MCP tool is denied
     unless its server is one of `own_servers` (switched-off or late servers
     never reach the operator's Allow or a grant).
+    `full_access` (fullaccess): after 031's publish deny, the Pair guard and
+    the connector rule, every tool of a build run is allowed with reason
+    FULL_ACCESS: nothing is asked (AskUserQuestion is still an allow the
+    runtime routes to the operator; a connector write is still asked). Never
+    for a read-only role, a helper or a Pair run (their rules below).
     """
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
@@ -866,6 +875,11 @@ def decide(
         if parts is not None and parts[0] not in own_servers:
             return Decision("deny", DENY_MCP_SERVER)
     # end Connectors Task 5
+    # fullaccess: like the operator's own Claude in yolo mode. No per-call
+    # audit (noise): the run's `run.runtime.full_access` event is the record.
+    if full_access and capability == "build" and not helper and pair is None:
+        return Decision("allow", FULL_ACCESS)
+    # end fullaccess
     # yolo mode
     d = _decide(
         tool_name, tool_input, cwd, commands, capability,

@@ -15,6 +15,7 @@ from switchboard.runtimes.egress import EgressPlan, hop_env, proxy_port  # M4S T
 from switchboard.runtimes.env import (
     MODEL_CREDENTIAL_ENVS,
     SECURESTORAGE_ENV,  # Fix accounts-live
+    full_access_overrides,  # fullaccess
     scrubbed_overrides,
 )
 from switchboard.runtimes.repo_context import claude_env, claude_settings
@@ -167,3 +168,24 @@ def isolation_options(
         ),
         "settings": claude_settings(),  # M4S Task 19
     }
+
+
+# fullaccess
+def full_access_options(
+    config_dir: Path, keep_env: Sequence[str] = ()
+) -> dict[str, Any]:
+    """`env`, `sandbox` and `settings` for a full-access build run: no Bash
+    sandbox, the operator's environment (only the daemon's secrets and the
+    non-kept model credentials blanked), the CLI pinned to the run's account
+    (CLAUDE_CONFIG_DIR and the Keychain key), and M4S Task 19's auto-memory
+    switch (env and settings) as on every run."""
+    env = {
+        "CLAUDE_CONFIG_DIR": str(config_dir),
+        SECURESTORAGE_ENV: str(config_dir),
+        **full_access_overrides(keep_env),
+        **claude_env(),
+    }
+    return {"env": env, "sandbox": None, "settings": claude_settings()}
+
+
+# end fullaccess

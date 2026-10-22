@@ -58,6 +58,22 @@ ROUTINE_ON = (
     "credentials and anything the operator must decide."
 )
 ROUTINE_OFF = "Use AskUserQuestion for anything you need to ask."
+# fullaccess: one more rule line on a full-access build or fix run's prompt
+# (config.repo_full_access); the templates are unchanged.
+FULL_ACCESS_LINE = (
+    "You have full access: no sandbox, full network, the operator's tools "
+    "(docker, pnpm, …). Install what you need. Do not push or open PRs: Core "
+    "publishes after review."
+)
+
+
+def _routine_fa(routine: bool, full_access: bool) -> str:
+    """The `$routine` rule line, then the full-access line when it applies."""
+    text = _routine(routine)
+    return f"{text}\n- {FULL_ACCESS_LINE}" if full_access else text
+
+
+# end fullaccess
 
 FIXUP_KINDS = {
     "dirty": (
@@ -482,6 +498,7 @@ def build_prompt(
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
     repo_instructions: str | None = None,  # M4S Task 19
+    full_access: bool = False,  # fullaccess
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     # M4S Task 19: the qa skill no longer loads as a skill; its SKILL.md
@@ -504,7 +521,7 @@ def build_prompt(
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
             "qa": qa,
-            "routine": _routine(routine),
+            "routine": _routine_fa(routine, full_access),  # fullaccess
         },
         _repo(  # M4S Task 19
             _note(
@@ -533,6 +550,7 @@ def fixup_prompt(
     operator_note: str | None = None,
     pushed: bool | None = None,
     repo_instructions: str | None = None,  # M4S Task 19
+    full_access: bool = False,  # fullaccess
 ) -> Composed:
     """`pushed` (Core's decision: the task branch is already on GitHub) picks
     the `conflicts` instruction: rebase when False, merge when True. It is
@@ -556,7 +574,7 @@ def fixup_prompt(
             "target_ref": _check(target_ref, REF_RE, "target_ref"),
             "target_sha": _check(target_sha, SHA_RE, "target_sha"),
             "out_dir": out_dir_rel(step_id),
-            "routine": _routine(routine),
+            "routine": _routine_fa(routine, full_access),  # fullaccess
         },
         _repo(  # M4S Task 19
             _note(
@@ -580,6 +598,7 @@ def correction_prompt(
     operator_note: str | None = None,
     changed: Collection[str] | None = None,
     repo_instructions: str | None = None,  # M4S Task 19
+    full_access: bool = False,  # fullaccess
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     if source not in CORRECTION_SOURCES:
@@ -602,7 +621,7 @@ def correction_prompt(
             "cap": str(int(cap)),
             "packet_ids": _bullets(refs),
             "addressed_example": example,
-            "routine": _routine(routine),
+            "routine": _routine_fa(routine, full_access),  # fullaccess
         },
         _repo(  # M4S Task 19
             _note(

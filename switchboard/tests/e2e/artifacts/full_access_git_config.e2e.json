@@ -1,0 +1,35 @@
+[
+  {
+    "doctor": [
+      true,
+      true
+    ],
+    "notices": [
+      [
+        "repo.git_config_warned",
+        "interrupt"
+      ]
+    ],
+    "runs": [
+      "running"
+    ],
+    "step": "1 app (full access): a changed .git/config warns once, the runs start, doctor WARNs",
+    "warned": [
+      {
+        "alias": "app",
+        "kind": "changed"
+      }
+    ]
+  },
+  {
+    "doctor": false,
+    "refused": true,
+    "runs": [],
+    "step": "2 lib (full_access: false): the change is refused, doctor FAILs"
+  },
+  {
+    "refused": true,
+    "runs": [],
+    "step": "3 app: a symlinked .git/config (unusable) still refuses"
+  }
+]

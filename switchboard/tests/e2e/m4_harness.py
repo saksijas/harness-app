@@ -557,6 +557,10 @@ class World:
             # edit_repo(yolo=True) turn it back on)
             "yolo": False,
             # end Pair Task 20
+            # fullaccess: full access is on by default in code; these worlds
+            # pin the floor (fa_harness.FullAccessWorld takes the pin out)
+            "full_access": False,
+            # end fullaccess
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),

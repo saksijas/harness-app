@@ -39,6 +39,7 @@ Failure modes written down before the code:
 
 import asyncio
 import dataclasses
+import os
 from pathlib import Path
 
 import yaml
@@ -52,7 +53,12 @@ from switchboard.config import (
 )
 from switchboard.core.runs import RunManager
 from switchboard.runtimes import codex as codex_rt
-from switchboard.runtimes.policy import AGENTS_NEVER_PUBLISH, DENY_EDIT, DENY_YOLO_OUTSIDE
+from switchboard.runtimes.policy import (
+    AGENTS_NEVER_PUBLISH,
+    DENY_EDIT,
+    DENY_YOLO_OUTSIDE,
+)
+from switchboard.workflow.prompting import FULL_ACCESS_LINE
 from tests.e2e.fa_harness import (
     GH_TOKEN,
     MODEL_KEY,
@@ -73,7 +79,7 @@ COMPOSED = "Composed build agent on app"
 
 def write_config(tmp_path: Path, settings: dict, repos: list[dict]):
     cfg = tmp_path / "cfg"
-    cfg.mkdir()
+    cfg.mkdir(parents=True)
     base = {
         "db_path": str(tmp_path / "sb.db"),
         "worktree_root": str(tmp_path / "wt"),
@@ -168,7 +174,7 @@ def test_full_access(tmp_path, monkeypatch) -> None:
             "SSH_AUTH_SOCK": env.get("SSH_AUTH_SOCK") == SSH_SOCK,
             "GH_TOKEN": env.get("GH_TOKEN") == GH_TOKEN,
             "HOME": env.get("HOME") == str(Path.home()),
-            "PATH": env.get("PATH") == __import__("os").environ["PATH"],
+            "PATH": env.get("PATH") == os.environ["PATH"],
             "ANTHROPIC_API_KEY blanked": env.get("ANTHROPIC_API_KEY") == "",
             "CLAUDE_CONFIG_DIR is the account": env.get("CLAUDE_CONFIG_DIR")
             == str(account),
@@ -182,6 +188,8 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         assert w.run_events(b["id"], "run.runtime.full_access") == [
             {"on": True, "source": "inherited"}
         ]
+        prompt = w.claude_client(b["id"]).queries[0]
+        assert FULL_ACCESS_LINE in prompt
         w.record(
             "1 app's Builder: no sandbox, web tools, the operator's env, model "
             "keys blanked, recorded",
@@ -189,6 +197,7 @@ def test_full_access(tmp_path, monkeypatch) -> None:
             web_tools=sorted({"WebFetch", "WebSearch"} & set(options.tools)),
             env=facts,
             event=w.run_events(b["id"], "run.runtime.full_access"),
+            brief_line=FULL_ACCESS_LINE in prompt,
         )
 
         # 2. nothing is asked: docker, curl, an escape flag, outside edits,
@@ -244,8 +253,12 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         assert p_spec.full_access is False
         assert w.run_events(prun["id"], "run.runtime.full_access") == []
         assert p_opts.env.get("SSH_AUTH_SOCK") == ""  # blanked, as today
-        w.record("4 the Planner: sandboxed, today's env and rules",
-                 sandbox=p_opts.sandbox["enabled"], spec=p_spec.full_access)  # fmt: skip
+        assert FULL_ACCESS_LINE not in w.claude_client(prun["id"]).queries[0]
+        w.record(
+            "4 the Planner: sandboxed, today's env and rules",
+            sandbox=p_opts.sandbox["enabled"],
+            spec=p_spec.full_access,
+        )
 
         # 5. a Codex reviewer on app: read-only, approvals on-request
         rv = w.start_on("Codex reviewer on app", "app", runtime="codex", mode="review")
@@ -288,7 +301,9 @@ def test_full_access(tmp_path, monkeypatch) -> None:
                  outside=outcome(outside), web=web.behavior)  # fmt: skip
 
         # 8. Codex builder on app: dangerFullAccess, approvals off, the env
-        # passed through; with connectors, approvals stay on
+        # passed through; with connectors, approvals stay on (the reviewer
+        # gives its one Codex account back first)
+        w.call(w.manager.stop, rv["id"])
         cx = w.start_on("Codex builder on app", "app", runtime="codex")
         w.wait(lambda: len(codex_received(log, "turn/start")) == 2, "app's turn")
         thread = codex_received(log, "thread/start")[-1]

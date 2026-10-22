@@ -581,6 +581,7 @@ async def world(
             tailscale_login="me@example.com",
             max_concurrent_runs=4,
             dashboard_dir=tmp_path / "no-dashboard",
+            full_access=False,  # fullaccess: these deliveries pin the floor
         ),
         accounts=[
             AccountConfig(

@@ -6,7 +6,13 @@ import os  # M3c Task 6 fixes
 import re  # M4 Task 1
 import stat  # M4 final security review (I4)
 import warnings  # P1 Task 3
-from collections.abc import Collection, Mapping, MutableMapping
+from collections.abc import (  # fullaccess: Callable
+    Callable,
+    Collection,
+    Mapping,
+    MutableMapping,
+)
+from functools import partial  # fullaccess
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Self
 
@@ -811,6 +817,13 @@ class RepoConfig(BaseModel):
     yolo: bool | None = None
     # end Pair Task 20
     # end yolo mode
+    # fullaccess: this repo's build runs (Deliver builder and fix steps,
+    # manual build tasks, composed build agents) and its validation run
+    # with no sandbox, full network and the operator's environment. None
+    # inherits switchboard.yaml `full_access` (on by default); a server
+    # (worker_user) ignores it (`repo_full_access`).
+    full_access: bool | None = None
+    # end fullaccess
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
@@ -1184,6 +1197,11 @@ class Settings(BaseModel):
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True
     # end Pair Task 20
+    # fullaccess: the global full-access default every repo inherits unless
+    # its repos.yaml entry sets `full_access` (config.repo_full_access).
+    # Laptop only: with worker_user set it is ignored.
+    full_access: bool = True
+    # end fullaccess
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1713,7 +1731,9 @@ class Config(BaseModel):
             warn_ignored_repo_keys(entries, path)  # M4 Task 1 fixes
             current = {r.alias: r for r in self.repos}
             fresh = [r for r in merged if current.get(r.alias) != r]
-            warn_network_validation(fresh, path)  # M4S Task 9
+            warn_network_validation(  # M4S Task 9; fullaccess: per repo
+                fresh, path, partial(_repo_full_access_of, self.settings)
+            )
             candidate = self.model_copy(update={"repos": merged})
             # M4 Task 1 fixes: model_copy skips the model validators; the
             # rule startup enforces is checked on the candidate list here.
@@ -1825,7 +1845,11 @@ def warn_ignored_repo_keys(entries: object, source: Path) -> None:
 
 
 # M4S Task 9
-def warn_network_validation(repos: list["RepoConfig"], source: Path) -> None:
+def warn_network_validation(
+    repos: list["RepoConfig"],
+    source: Path,
+    full_access: Callable[["RepoConfig"], bool] | None = None,  # fullaccess
+) -> None:
     """Validation is always offline (spec §5.7). A config that still asks for
     the network loads (the daemon starts, doctor can list it), but each such
     repo gets one warning naming its `network: true` commands and the fix
@@ -1838,6 +1862,11 @@ def warn_network_validation(repos: list["RepoConfig"], source: Path) -> None:
     for repo in repos:
         if repo.validation is None:
             continue
+        # fullaccess: a full-access repo's validation runs online (no
+        # warning); `full_access` reads the entry against switchboard.yaml
+        if full_access is not None and full_access(repo):
+            continue
+        # end fullaccess
         if names := network_commands(repo.validation):
             log.warning(
                 "%s: repo %r: validation commands %s ask for the network, so "
@@ -1984,6 +2013,47 @@ def repo_yolo(config: "Config", alias: str) -> bool:
 # end Pair Task 20
 
 
+# fullaccess
+FullAccessSource = Literal["repo", "inherited", "server"]
+
+
+def repo_full_access(config: "Config", alias: str | None) -> bool:
+    """Full-access mode for the repo's build runs and validation: False
+    whenever `worker_user` is set (a server keeps its isolation) or the
+    alias is unknown (fail closed), else the repo's `full_access` when its
+    repos.yaml entry sets it, else switchboard.yaml's (on by default)."""
+    if config.settings.worker_user:
+        return False
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return False
+    if repo.full_access is not None:
+        return repo.full_access
+    return config.settings.full_access
+
+
+def full_access_source(config: "Config", alias: str) -> FullAccessSource:
+    """Where the repo's full-access value comes from (doctor, the UI):
+    "server" (ignored there), "repo" (its repos.yaml entry), "inherited"."""
+    if config.settings.worker_user:
+        return "server"
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is not None and repo.full_access is not None:
+        return "repo"
+    return "inherited"
+
+
+def _repo_full_access_of(settings: "Settings", repo: "RepoConfig") -> bool:
+    """`repo_full_access` for one entry against `settings` (the load-time
+    warning reads entries before a Config holds them)."""
+    if settings.worker_user:
+        return False
+    return repo.full_access if repo.full_access is not None else settings.full_access
+
+
+# end fullaccess
+
+
 def load_config(config_dir: Path, *, settings_text: str | None = None) -> Config:
     # config changes: `settings_text` stands in for switchboard.yaml's text
     # (a change from chat, validated by this same loader before it is written)
@@ -2023,7 +2093,9 @@ def load_config(config_dir: Path, *, settings_text: str | None = None) -> Config
         repos=repo_entries,
     )
     warn_ignored_repo_keys(repo_entries, repos_path)  # M4 Task 1 fixes
-    warn_network_validation(config.repos, repos_path)  # M4S Task 9
+    warn_network_validation(  # M4S Task 9; fullaccess: per repo
+        config.repos, repos_path, partial(_repo_full_access_of, settings)
+    )
     config._remember_dir(config_dir, repos_sig)
     return config
 

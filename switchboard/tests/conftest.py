@@ -28,6 +28,7 @@ def config(tmp_path: Path) -> Config:
             # tests (test_recovery, e2e/test_deliver_noise).
             auto_retry_crash=False,
             yolo=False,  # Pair Task 20: these tests pin the asks
+            full_access=False,  # fullaccess: these tests pin the floor
         ),
         accounts=[
             AccountConfig(

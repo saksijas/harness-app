@@ -3,7 +3,6 @@
 
 import argparse
 import asyncio
-import difflib  # M4S Task 13
 import json  # M4S Task 12
 import sys
 from collections.abc import Callable  # M4S Task 13
@@ -394,60 +393,20 @@ def trust_git_config(
             "nothing was recorded"
         )
         return 2
-    state = worktrees.read_config_state(repo)
-    if state.unusable is not None:
-        err(
-            f"{state.unusable}; fix: put back a plain .git/config file, then run "
-            "this again (nothing was recorded)"
-        )
+    # fullaccess: the review is worktrees.git_config_review (the
+    # orchestrator's trust_git_config reads the same); the output is as before
+    review = worktrees.git_config_review(config, core, alias)
+    if review.problem is not None:
+        err(review.problem)
         return 1
-    if state.data is None or state.sha256 is None:
-        err(f"{state.path} does not exist: nothing to trust (nothing was recorded)")
-        return 1
-    if state.extra is not None:
-        refusal = worktrees._refusal(repo, state, state.extra[0])
-        err(f"{refusal} (nothing was recorded)")
-        return 1
-    row = worktrees.guard_row(core, alias)
-    if row is not None and row.sha256 == state.sha256:
-        out(
-            f"{state.path} matches what Switchboard recorded ({row.recorded_by}, "
-            f"{row.recorded_at}): nothing to do"
-        )
+    if review.up_to_date:
+        out(review.message)
         return 0
-    now = state.data.decode(errors="replace")
-    old = worktrees.trusted_copy(config, row.sha256) if row is not None else None
-    if row is None:
-        out(f"no .git/config is recorded for {alias} yet; {state.path} now:")
-        out(now)
-    elif old is None:
-        out(
-            f"{state.path} changed since Switchboard recorded it "
-            f"({row.recorded_by}, {row.recorded_at}); no saved copy matches the "
-            "recorded hash, so here is the whole file now:"
-        )
-        out(now)
-    else:
-        out(
-            f"{state.path} changed since Switchboard recorded it "
-            f"({row.recorded_by}, {row.recorded_at}):"
-        )
-        diff = difflib.unified_diff(
-            old.decode(errors="replace").splitlines(keepends=True),
-            now.splitlines(keepends=True),
-            fromfile=f"trusted ({row.recorded_by}, {row.recorded_at})",
-            tofile="now",
-        )
-        out("".join(line if line.endswith("\n") else line + "\n" for line in diff))
-    # M4's remote-config refusals (M4 final security review M7) stay: a
-    # trusted file is not a whitelist for keys that steer fetch and push.
-    from switchboard.workflow import gitops
-
-    if problem := gitops.remote_config_problem(repo):
-        out(
-            "note: trusting it does not lift this; fetch and push still refuse: "
-            + problem
-        )
+    for line in (*review.lines, *review.notes):
+        out(line)
+    assert review.sha256 is not None and review.data is not None
+    path = repo.path.absolute() / ".git" / "config"
+    # end fullaccess
     if not yes:
         try:
             answer = ask(
@@ -460,16 +419,16 @@ def trust_git_config(
             out("not trusted: nothing was recorded")
             return 1
     again = worktrees.read_config_state(repo)
-    if again.sha256 != state.sha256 or again.unusable or again.extra:
+    if again.sha256 != review.sha256 or again.unusable or again.extra:
         err(
-            f"{state.path} changed while you were reviewing it: nothing was "
+            f"{path} changed while you were reviewing it: nothing was "
             "recorded; run the command again"
         )
         return 1
-    worktrees.record_git_config(core, alias, state.sha256, "operator")
-    worktrees.save_trusted_copy(config, state.data)
+    worktrees.record_git_config(core, alias, review.sha256, "operator")
+    worktrees.save_trusted_copy(config, review.data)
     out(
-        f"trusted {state.path} for {alias} (sha256 {state.sha256[:12]}); a step "
+        f"trusted {path} for {alias} (sha256 {review.sha256[:12]}); a step "
         "or start the guard refused can be retried now"
     )
     return 0
