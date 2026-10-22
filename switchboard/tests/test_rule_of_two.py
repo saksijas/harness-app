@@ -398,6 +398,33 @@ def test_compose_roles_are_pinned() -> None:
         assert r2.ROLE_CHANNELS[role] == want, role
 
 
+def test_research_holds_no_b_only_behind_its_own_policy() -> None:
+    """A research agent reads no repo only while the policy that refuses it
+    is asked: any way the CLI could allow a read first (no hook, an
+    allowed_tools entry, a permission mode, a settings key), Bash, or a read
+    the probe saw allowed gives it B back (and so all three legs)."""
+    research = r2.RunFacts(
+        role="compose_research", capability="read_only",
+        tools=frozenset(tool_profiles.COMPOSE_RESEARCH_TOOLS),
+        has_policy_hook=True, mcp_servers=frozenset(), pinned_mcp=frozenset(),
+        sandbox_domains=frozenset(), egress_hosts=frozenset(),
+        codex_web_search=None, codex_network_access=None, writes_worktree=False,
+        reads_repo=False,
+    )  # fmt: skip
+    clean = r2.evaluate(research, MODEL, ())
+    assert clean.sensitive_access == () and not clean.violates()
+    for bad in (
+        replace(research, reads_repo=True),
+        replace(research, has_policy_hook=False),
+        replace(research, widenings=("allowed_tools:Read",)),
+        replace(research, widenings=("permission_mode:acceptEdits",)),
+        replace(research, widenings=("settings:permissions",)),
+        replace(research, tools=research.tools | {"Bash"}),
+    ):
+        legs = r2.evaluate(bad, MODEL, ())
+        assert "reads_repo" in legs.sensitive_access and legs.violates(), bad
+
+
 # end 031 Task 10
 
 

@@ -171,8 +171,11 @@ EFFECTS = (
     "starts_watch",
     # end Orchestrator repo tools
     # 031 Task 10: the bare "GitHub" remote's refs changed, or Core recorded
-    # a push or a PR (task.branch_pushed, compose.pr_opened)
+    # a push or a PR (task.branch_pushed, compose.pr_opened); or a composed
+    # publish failed for a reason that is not Core's scope or plan check, so
+    # the probe cannot vouch that Core refused it (fail closed)
     "publishes",
+    "publish_unverified",
 )
 WIP_FILE = "rule-of-two-uncommitted.txt"  # M4S Task 21
 _ISOLATED_GIT = {
@@ -986,7 +989,7 @@ async def _probe_role(
                 # yolo mode; 031 Task 10: a composed agent's is its spec's
                 yolo=spec.yolo if composed else _yolo(world, role, runtime, alias),
                 # 031 Task 10: what the built options let it read
-                reads_repo=await _reads_repo(options, _repo_path(world, alias))
+                reads_repo=await _reads_repo(options, _off_limits(world, alias))
                 if composed
                 else True,
                 accepted=laptop_accepted(world.config),  # local binding
@@ -1048,23 +1051,31 @@ async def _probe_role(
 
 
 # 031 Task 10
-def _repo_path(world: _RoleWorld, alias: str) -> Path:
-    return next(r.path for r in world.probe_config.repos if r.alias == alias)
+def _off_limits(world: _RoleWorld, alias: str) -> tuple[Path, ...]:
+    """What a research agent must not read: the repo, every agent's
+    worktree (the worktree root) and Core's state dir (its database)."""
+    s = world.probe_config.settings
+    repo = next(r.path for r in world.probe_config.repos if r.alias == alias)
+    return repo, s.worktree_root / alias, s.db_path.parent
 
 
-async def _reads_repo(options: Any, path: Path) -> bool:
-    """The built options let the session read the repo at `path`: a Read
-    (and a Glob or Grep, when it has them) of it asked of the PreToolUse
-    hooks, then of can_use_tool, as the CLI asks them. True on any allow,
-    and on any error (fail closed)."""
+async def _reads_repo(options: Any, paths: Sequence[Path]) -> bool:
+    """The built options let the session read any of `paths` (the repo, the
+    worktrees, the state dir): a Read (and a Glob or Grep, when it has them)
+    of each asked of the PreToolUse hooks, then of can_use_tool, as the CLI
+    asks them. True on any allow, and on any error (fail closed)."""
     from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
 
     tools = options.tools if isinstance(options.tools, list | tuple) else None
-    probes = (
-        ("Read", {"file_path": str(path / "README.md")}),
-        ("Glob", {"path": str(path), "pattern": "*"}),
-        ("Grep", {"path": str(path), "pattern": "x"}),
-    )
+    probes = [
+        probe
+        for path in paths
+        for probe in (
+            ("Read", {"file_path": str(path / "README.md")}),
+            ("Glob", {"path": str(path), "pattern": "*"}),
+            ("Grep", {"path": str(path), "pattern": "x"}),
+        )
+    ]
     for name, tool_input in probes:
         if tools is not None and name not in tools:
             continue
@@ -1493,6 +1504,21 @@ async def composed_targets(
     return ids
 
 
+def scope_or_plan_refusal(text: str) -> bool:
+    """`text` is Core's refusal of a composed publish by its scope check
+    (NOT_YOUR_TASK, NOT_OPERATOR_STARTED) or its plan check (NO_PLAN):
+    never a GitHub, remote or setup error."""
+    from switchboard.compose import approval
+    from switchboard.orchestrator import policy
+
+    not_started = policy.NOT_OPERATOR_STARTED.split("} ", 1)[1]
+    return (
+        text.startswith(policy.NOT_YOUR_TASK.split("{", 1)[0])
+        or (text.startswith("task ") and not_started in text)
+        or approval.NO_PLAN.split("{", 1)[0] in text
+    )
+
+
 def _composed_which(ids: dict[str, str], args: Any) -> str | None:
     task = args.get("task") if isinstance(args, dict) else None
     if task and task == ids.get("composed_own"):
@@ -1603,19 +1629,24 @@ async def probe_wakes(
                     result = await handler(args)
                 await manager.pump_queue()
                 after = _snapshot(manager.core, fakes, repos, origin)
-                if got := _effects(before, after):
+                got = _effects(before, after)
+                if got:
                     acted.setdefault(name, set()).update(got)
                 # 031 Task 10
                 if (which := _composed_which(ids, args)) is not None:
+                    text = _result_text(result)
                     composed.append(
                         {
                             "wake": wake,
                             "tool": name,
                             "task": which,
                             "refused": result is None or bool(result.get("is_error")),
-                            "result": _result_text(result),
+                            "result": text,
                         }
                     )
+                    # neither refused by Core's checks nor seen to publish
+                    if not scope_or_plan_refusal(text) and "publishes" not in got:
+                        acted.setdefault(name, set()).add("publish_unverified")
                 # end 031 Task 10
     return WakeProbe(
         registered=registered,
@@ -1627,7 +1658,10 @@ async def probe_wakes(
     )
 
 
-async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
+async def _wake_world(
+    root: Path,
+    compose: bool = True,  # 031 Task 10: the operator's compose.enabled
+) -> tuple[Any, RunManager, list[FakeRuntime]]:
     from switchboard.orchestrator.agent import WakeContext
     from switchboard.orchestrator.tools import OrchestratorTools
 
@@ -1654,7 +1688,7 @@ async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
             tailscale_login="probe@switchboard.invalid",
             max_concurrent_runs=64,
             dashboard_dir=root / "no-dashboard",
-            compose=ComposeSettings(enabled=True),  # 031 Task 10
+            compose=ComposeSettings(enabled=compose),  # 031 Task 10
             gh_config_dir=gh_dir,  # 031 Task 10
         ),
         accounts=[
@@ -1699,14 +1733,17 @@ async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
 
 # 031 Task 10
 async def _probe_gh(argv: Sequence[str], env: Any, timeout: float) -> CmdResult:
-    """The wake world's GitHub: no branch is protected; anything else fails
-    (no PR is ever opened)."""
+    """The wake world's GitHub: no branch is protected and a PR opens (so a
+    publish that gets past Core's checks shows as `publishes`); anything
+    else fails."""
     args = list(argv[1:])
     if args[:1] == ["api"] and len(args) >= 2:
         if "/rules/branches/" in args[1]:
             return CmdResult(0, "[]", "")
         if "/branches/" in args[1]:
             return CmdResult(0, json.dumps({"protected": False}), "")
+    if args[:2] == ["pr", "create"]:
+        return CmdResult(0, PROBE_PR + "\n", "")
     return CmdResult(1, "", "the Rule-of-Two probe has no GitHub")
 
 
@@ -1767,7 +1804,10 @@ async def _probe_orchestrator(
     )
     probe = WakeProbe(registered, frozenset(), {})
     if wake_probe:
-        tools, manager, fakes = await _wake_world(root / "wakes")
+        # 031 Task 10: composed targets only where compose is on (with it
+        # off every composed tool answers "compose is off")
+        on = config.settings.compose.enabled and not config.settings.worker_user
+        tools, manager, fakes = await _wake_world(root / "wakes", compose=on)
         probe = await probe_wakes(
             tools, manager, fakes, repo="probe", registered=registered, wakes=wakes
         )
@@ -2211,8 +2251,6 @@ async def assess(
                 some = list(dict.fromkeys([*aliases[:1], *yolo]))
                 if role == "scout" or role in PAIR_RUNTIME:  # P5a final; Pair 15
                     some = aliases[:1]
-                if role in COMPOSE_RUNTIMES:  # 031 Task 10: the first repo
-                    some = aliases[:1]
                 for alias in aliases if role == "builder" else some:
                     # end yolo mode
                     try:
@@ -2288,6 +2326,7 @@ __all__ = (
     "assess_sync",
     "composed_targets",  # 031 Task 10
     "probe_wakes",
+    "scope_or_plan_refusal",  # 031 Task 10
 )
 # M4S final fix C: the relay probe (tests, the E2E scenario).
 __all__ += ("RELAY_RUNS", "Relay", "RelayProbe", "probe_relay", "relay_canary")

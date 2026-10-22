@@ -208,6 +208,13 @@ def _composed(core: Core, task: Any, wf: Any, now: datetime) -> dict[str, Any]:
     }
 
 
+def _composed_child(core: Core, task_id: str) -> bool:
+    row = core.conn.execute(
+        "SELECT 1 FROM compose_agents WHERE agent_id = ?", (task_id,)
+    ).fetchone()
+    return row is not None
+
+
 def _composed_overview(core: Core, now: datetime) -> dict[str, Any]:
     from switchboard.compose import records as compose_records
     from switchboard.workflow import records
@@ -263,6 +270,8 @@ def _overview(core: Core, now: datetime) -> dict[str, Any]:
             }
         )
     runs = [r for r in core.list_runs(statuses=OPEN_RUN_STATUSES) if r.step_id is None]
+    # 031 Task 10: a composed task's agents are listed under `composed`
+    runs = [r for r in runs if not _composed_child(core, r.task_id)]
     return {
         "deliveries": deliveries,
         "deliveries_total": len(wfs),

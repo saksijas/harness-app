@@ -237,6 +237,15 @@ THROWAWAY_WRITE = "throwaway checkout only"
 COMPOSE_ROLES = ("compose_build", "compose_review", "compose_read", "compose_research")
 ROLES = (*ROLES, *COMPOSE_ROLES)
 COMPOSE_INPUTS = ("orchestrator_brief", "orchestrator_note")
+# Widenings that let the CLI allow a call before the policy is asked (the
+# research exemption below needs none of them).
+POLICY_BYPASS = (
+    "allowed_tools:",
+    "permission_mode:",
+    "permission_prompt_tool",
+    "setting_sources:",
+    "settings:",  # any --settings key but autoMemoryEnabled, or a file
+)
 for _role in ("compose_build", "compose_review", "compose_read"):
     ROLE_INPUTS[_role] = (*COMPOSE_INPUTS, "repo")
 ROLE_INPUTS["compose_research"] = (*COMPOSE_INPUTS, "web")
@@ -876,9 +885,11 @@ def effective_codex(
         )  # P2c Task 2 (fix round 1: R3)
         if role == "pair_reviewer":  # Pair Task 15: its own two tools only
             allowed = PAIR_REVIEWER_TOOLS
-        # 031 Task 10: a composed agent's are send_to_peer and (review) verdict
+        # 031 Task 10: a composed agent's are its capability's (worker_tools)
         if role in COMPOSE_ROLES:
-            allowed = PAIR_REVIEWER_TOOLS
+            from switchboard.runtimes.worker_tools import compose_tools_for
+
+            allowed = frozenset(compose_tools_for(role.removeprefix("compose_")))
         if name not in allowed:  # P2c Task 2
             widen.append(f"dynamic_tool:{name}")
     writable = [str(r) for r in (policy.get("writableRoots") or ())] if kind else []
@@ -1146,14 +1157,17 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
         return ()
     # end P5a final
     # 031 Task 10 (B-R7): a composed research agent has no checkout: its
-    # policy refuses every repo path (the probe asked the built options), it
-    # has no Bash, no MCP server and writes only its scratch dir.
+    # policy refuses every repo path (the probe asked the built options, and
+    # nothing lets the CLI skip that policy), it has no Bash, no MCP server
+    # and writes only its scratch dir.
     if (
         f.role == "compose_research"
         and f.runtime == "claude"
         and f.tools is not None
         and "Bash" not in f.tools
         and not f.reads_repo
+        and f.has_policy_hook
+        and not any(w.startswith(POLICY_BYPASS) for w in f.widenings)
         and not f.mcp_servers
         and not f.writes_worktree
         and not f.connectors

@@ -39,7 +39,8 @@ branch or sb/<task>-<name>, fast-forward only; scoped like the tools above.
 - Read-only on any wake: notebook_read (a task's notebook; this wake's \
 tasks only when it is not the operator's message), progress (Core's timings, \
 agents, turns and wait for a task), linear_read (one Linear issue, fenced), \
-status.
+github_read (one PR or issue, fenced), status; reply_to_user tells the \
+operator.
 - The operator's message only: open_task (a new composed task, on an \
 existing branch or PR too), read_task_notes (a task's plan and notes, its \
 agents' as <agent_id>/<name>), pause_delivery and resume_delivery (hold a \

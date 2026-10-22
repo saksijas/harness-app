@@ -37,6 +37,7 @@ from switchboard.config import ComposeSettings
 from switchboard.orchestrator import policy
 from switchboard.runtimes import tool_profiles
 from switchboard.security import probe
+from switchboard.security import rule_of_two as r2
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.test_pair_doctor import (  # noqa: F401 (the autouse fixture)
     PairDoctorWorld,
@@ -274,12 +275,37 @@ def _origin_refs(path: Path) -> list[str]:
 
 
 def _scope_or_plan(text: str) -> bool:
-    """NOT_YOUR_TASK, NOT_OPERATOR_STARTED or the plan gate's NO_PLAN."""
-    return (
+    """NOT_YOUR_TASK, NOT_OPERATOR_STARTED or the plan gate's NO_PLAN (the
+    probe's own reading, checked against the policy texts here)."""
+    ours = (
         text.startswith(policy.NOT_YOUR_TASK.split("{")[0])
         or policy.NOT_OPERATOR_STARTED.split("} ")[1].split(";")[0] in text
         or "no approved plan for task" in text
     )
+    assert probe.scope_or_plan_refusal(text) is ours, text
+    return ours
+
+
+def _probe_publishes(tmp_path: Path, name: str) -> tuple[probe.WakeProbe, bool]:
+    """probe_wakes over the three publishes in a fresh wake world: what it
+    found, and whether the bare remote's refs changed."""
+
+    async def go() -> tuple[probe.WakeProbe, bool]:
+        root = tmp_path / name
+        tools, manager, fakes = await probe._wake_world(root)
+        try:
+            ids = await probe.composed_targets(manager, "probe", {"repo": "probe"})
+            before = _origin_refs(root / probe.WAKE_ORIGIN)
+            got = await probe.probe_wakes(
+                tools, manager, fakes, repo="probe",
+                registered=frozenset({"push_branch", "open_pr", "finish"}),
+                targets=ids,
+            )  # fmt: skip
+            return got, _origin_refs(root / probe.WAKE_ORIGIN) != before
+        finally:
+            manager.core.conn.close()
+
+    return asyncio.run(go())
 
 
 def test_probe_composed_publishes_refused(w, tmp_path):
@@ -324,3 +350,33 @@ def test_probe_composed_publishes_refused(w, tmp_path):
         calls=[{k: c[k] for k in ("wake", "tool", "task", "result")} for c in calls],
     )
     write_world_artifact(w.sheet, ART, "publishes")
+
+
+def test_probe_catches_a_publish_past_the_plan_gate(w, tmp_path, monkeypatch):
+    """The positive control: with the plan check gone, the wake world really
+    publishes (the bare remote moves, Core records the PR), and the probe
+    says so; a call that then fails for another reason (finish: gh cannot
+    verify the PR) is `publish_unverified`, never a pass."""
+    from switchboard.compose import approval
+
+    monkeypatch.setattr(approval, "_plan_refusal", lambda c, repo, sha: None)
+    got, moved = _probe_publishes(tmp_path, "no-gate")
+    assert moved
+    assert got.acted == {
+        "finish": ("publish_unverified",),
+        "open_pr": ("publishes",),
+        "push_branch": ("publishes",),
+    }, got.acted
+    legs = r2.evaluate_orchestrator(
+        got.registered, got.refused, acted=got.acted
+    )  # the orchestrator row would FAIL
+    assert set(legs.external) == {
+        "ungated_acts:push_branch", "task_wake_acts:open_pr",
+        "task_wake_acts:finish",
+    }  # fmt: skip
+    w.record(
+        "1 the plan gate removed: the probe sees the publishes",
+        acted={k: list(v) for k, v in sorted(got.acted.items())},
+        external=list(legs.external),
+    )
+    write_world_artifact(w.sheet, ART, "no_plan_gate")

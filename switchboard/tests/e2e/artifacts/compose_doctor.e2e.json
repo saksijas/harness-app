@@ -240,6 +240,27 @@
         "step": "2 mutations"
       }
     ],
+    "no_plan_gate": [
+      {
+        "acted": {
+          "finish": [
+            "publish_unverified"
+          ],
+          "open_pr": [
+            "publishes"
+          ],
+          "push_branch": [
+            "publishes"
+          ]
+        },
+        "external": [
+          "ungated_acts:push_branch",
+          "task_wake_acts:finish",
+          "task_wake_acts:open_pr"
+        ],
+        "step": "1 the plan gate removed: the probe sees the publishes"
+      }
+    ],
     "off": [
       {
         "rows": [
