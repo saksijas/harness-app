@@ -37,7 +37,8 @@
         "turns": 1
       }
     ],
-    "step": "2 the overview lists open composed tasks"
+    "runs": [],
+    "step": "2 the overview lists open composed tasks, not their agents' runs"
   },
   {
     "names": [
@@ -57,5 +58,35 @@
     },
     "step": "3 read_task_notes lists the agent's notes and the kept plan",
     "unknown_name": "not found: t1/../findings.md is not a document of task t2"
+  },
+  {
+    "names": [
+      "brief",
+      "kept/plans/plan-20261005T090000Z.md",
+      "t1/brief",
+      "t1/live/findings.md"
+    ],
+    "step": "4 no worktree on the child: read from its run's"
+  },
+  {
+    "paused": {
+      "paused": true,
+      "waiting": "paused"
+    },
+    "resumed": {
+      "paused": false,
+      "waiting": {
+        "deadline": "2026-10-05T09:30:00+00:00",
+        "until": "all_idle"
+      }
+    },
+    "step": "5 pause and resume"
+  },
+  {
+    "composed_total": [
+      1,
+      0
+    ],
+    "step": "6 a cancelled task leaves the overview"
   }
 ]

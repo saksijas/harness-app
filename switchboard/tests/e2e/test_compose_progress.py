@@ -6,18 +6,22 @@ Failure modes, written down before the code:
    or answers as a delivery with an ETA a composed task cannot have;
 2. an agent is missing, or its run's seconds and turns are another run's
    (or not None while it is queued);
-3. `turns`, `turn_cap` or `waiting` (the armed wait, "paused" or None) is
+3. `turns`, `turn_cap`, `paused` or `waiting` (the armed wait, "paused"
+   while paused, the wait again once resumed, or None) is
    wrong, or the answer carries a summary or other worker text (the tool is
    ungated: Core's facts only);
-4. the overview omits an open composed task, or lists a finished one;
+4. the overview omits an open composed task, lists a finished one, or
+   lists a composed agent's run among the manual runs;
 5. `read_task_notes` does not list an agent's live notes as
    `<agent_id>/live/<name>`, lists them twice, goes deeper than one level,
-   or reads a name it did not list;
+   or reads a name it did not list, or loses an agent's live notes when
+   only its run knows its worktree;
 6. the plan Task 3 kept (`kept/plans/<name>`) is not listed;
 7. a note is returned unfenced (it is an agent's text).
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -75,7 +79,15 @@ def test_progress_and_notes_of_a_composed_task(w, a):
     [listed] = [c for c in o["composed"] if c["task_id"] == t]
     assert o["composed_total"] >= 1, o
     assert listed["agents_live"] == 1 and listed["turn_cap"] == records.MAX_TURNS
-    w.record("2 the overview lists open composed tasks", composed=o["composed"])
+    # the agent's own run is live, and listed under `composed`, never `runs`
+    run = w.call(w.core.get_run, w.call(records.agent, w.core, agent).run_id)
+    assert run.status in ("running", "waiting", "idle"), run.status
+    assert agent not in {r["task_id"] for r in o["runs"]}, o["runs"]
+    w.record(
+        "2 the overview lists open composed tasks, not their agents' runs",
+        composed=o["composed"],
+        runs=[r["task_id"] for r in o["runs"]],
+    )
 
     # 5-7: the task's notes, its agent's one level down, the kept plan
     docs = call(w, "read_task_notes", {"task_id": t})
@@ -98,7 +110,56 @@ def test_progress_and_notes_of_a_composed_task(w, a):
         read=read,
         unknown_name=missing["result"],
     )
+
+    # 8: a child with no worktree on record: its notes come from its run's
+    w.call(_forget_worktree, w, agent)
+    assert w.call(w.core.get_task, agent).worktree is None
+    assert run.worktree and Path(run.worktree).is_dir(), run.worktree
+    names = [d["name"] for d in call(w, "read_task_notes", {"task_id": t})["docs"]]
+    assert names.count(name) == 1, names
+    again = call(w, "read_task_notes", {"task_id": t, "name": name})
+    assert FINDINGS.strip() in again["text"], again
+    w.record("4 no worktree on the child: read from its run's", names=names)
+
+    # 9: paused, then resumed (the real tools, on the operator's message)
+    got = w.brain_call("pause_delivery", {"task_id": t})
+    assert not got["is_error"], got
+    paused = call(w, "progress", {"task_id": t})
+    assert paused["paused"] is True and paused["waiting"] == "paused", paused
+    got = w.brain_call("resume_delivery", {"task_id": t})
+    assert not got["is_error"], got
+    resumed = call(w, "progress", {"task_id": t})
+    wait = w.call(records.armed_wait, w.core, t)
+    assert wait is not None and resumed["paused"] is False, resumed
+    assert resumed["waiting"] == {"until": wait.until, "deadline": wait.deadline}
+    w.record(
+        "5 pause and resume",
+        paused={k: paused[k] for k in ("paused", "waiting")},
+        resumed={k: resumed[k] for k in ("paused", "waiting")},
+    )
+
+    # 10: a finished task leaves the overview
+    before = call(w, "progress", {})["composed_total"]
+    got = w.brain_user_wake(
+        f"cancel {t}", calls=[("finish", {"task": t, "outcome": "cancelled"})]
+    )
+    assert not got["is_error"], got
+    after = call(w, "progress", {})
+    assert t not in {c["task_id"] for c in after["composed"]}, after["composed"]
+    assert after["composed_total"] == before - 1, (before, after)
+    w.record(
+        "6 a cancelled task leaves the overview",
+        composed_total=[before, after["composed_total"]],
+    )
     w.write_artifact("compose_progress")
+
+
+def _forget_worktree(w: ComposeWorld, agent_id: str) -> None:
+    """The child task's worktree column cleared (the run keeps its own)."""
+    with w.core.tx():
+        w.core.conn.execute(
+            "UPDATE tasks SET worktree = NULL WHERE id = ?", (agent_id,)
+        )
 
 
 def test_a_queued_agent_has_no_run_facts(w, a):

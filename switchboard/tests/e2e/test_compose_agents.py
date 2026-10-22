@@ -36,6 +36,7 @@ capacity one in its own world), so a failure names its scenario.
 import asyncio
 import contextlib
 import json
+import os  # 031 Task 10
 import threading
 import traceback
 from collections.abc import Iterator
@@ -157,6 +158,11 @@ def _research_claude(w, s, t, a) -> bool:
         and not s.repo_paths_readable
         and s.cwd_branch is None
         and s.compose.network is True
+        # 031 Task 10: no checkout, so no read-only git pin; the CLI's own
+        # git still reads no global or system config
+        and s.claude_env.get("GIT_CONFIG_GLOBAL") == os.devnull
+        and s.claude_env.get("GIT_CONFIG_NOSYSTEM") == "1"
+        # end 031 Task 10
     )
 
 
