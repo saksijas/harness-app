@@ -1166,9 +1166,12 @@ class ComposeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    # Linear, GitHub issues and Improve admit composed tasks (Task 13 reads
-    # it, B-R22); until then they start Deliver.
+    # 031 Task 13 (B-R22): with `enabled`, a labelled Linear or GitHub issue,
+    # the operator's Start or pick (start=true) and an Improve Start admit a
+    # composed task with one compose.resume wake; a draft pick (start=false)
+    # stays a Deliver draft. Off: they all start Deliver, as before.
     intake: bool = False
+    # end 031 Task 13
 
 
 # end 031 Task 1

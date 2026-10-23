@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from switchboard.compose import records as compose_records  # 031 Task 13
 from switchboard.config import GitHubIssuesSettings
 from switchboard.core.service import Core, NotFound
 from switchboard.workflow import body, records
@@ -92,9 +93,11 @@ def _pr(core: Core, wf_id: str) -> dict | None:
         for op in records.ops_of(core, wf_id)
         if op.kind == "pr" and op.state == "succeeded" and isinstance(op.receipt, dict)
     ]
-    if not ops:
+    # 031 Task 13 (R5): a composed task's PR is its finish(pr), not a pr op
+    r = ops[-1].receipt if ops else compose_records.pr_receipt(core, wf_id)
+    if r is None:
         return None
-    r = ops[-1].receipt
+    # end 031 Task 13
     number, url = r.get("number"), r.get("url")
     if (
         not isinstance(number, int)

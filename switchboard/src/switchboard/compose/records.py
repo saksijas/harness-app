@@ -236,3 +236,30 @@ def open_composed(core: Core) -> list[ComposedTask]:
         " ORDER BY c.task_id"
     )
     return [ComposedTask.from_row(r) for r in rows]
+
+
+# 031 Task 13 (R5): a composed task's PR as the intake write-back reads it
+def pr_receipt(core: Core, workflow_id: str) -> dict[str, Any] | None:
+    """The finished PR of the composed task of `workflow_id`, shaped as
+    Deliver's `pr` op receipt (number, url, draft, not_approved, base_ref);
+    None unless its workflow is composed and it finished with a PR. The
+    write-back checks the number and URL as it checks a receipt's."""
+    row = core.conn.execute(
+        "SELECT c.pr_number, c.pr_url, w.base_ref FROM composed_tasks c"
+        " JOIN workflows w ON w.id = c.workflow_id"
+        " WHERE c.workflow_id = ? AND w.kind = 'composed'"
+        " AND c.finished_outcome = 'pr'",
+        (workflow_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "number": row["pr_number"],
+        "url": row["pr_url"],
+        "draft": False,
+        "not_approved": False,
+        "base_ref": row["base_ref"],
+    }
+
+
+# end 031 Task 13
