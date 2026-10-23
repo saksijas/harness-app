@@ -1,0 +1,207 @@
+{
+  "changed-test": {
+    "exit": 0,
+    "lines": [
+      "tests/test_clock.py: changed",
+      "tests/test_core_pkg.py: helper:tests/test_clock.py",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "cwd-relative": {
+    "exit": 0,
+    "lines": [
+      "tests/test_clock.py: changed",
+      "tests/test_core_pkg.py: helper:tests/test_clock.py",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "deleted": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_legacy.py: imports:switchboard.flow.legacy",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "docs-only": {
+    "exit": 0,
+    "lines": [
+      "tests/test_docs.py: mentions:README.md",
+      "selected: 1 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "docs-unmentioned": {
+    "exit": 0,
+    "lines": [
+      "selected: 0 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "dynamic-edge": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_runner.py: dynamic:switchboard.workflow.engine",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "escalation": {
+    "exit": 3,
+    "lines": [
+      "escalated: switchboard/tests/conftest.py: the full suite runs on CI"
+    ]
+  },
+  "fake-by-path": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_b_world.py: mentions:fake_tool.py",
+      "selected: 1 test files",
+      "web: build, playwright.n1.config.ts",
+      "escalated: no"
+    ]
+  },
+  "from-pkg-import-mod": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_store.py: imports:switchboard.core.store",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "helper-through-helper": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_b_world.py: helper:tests/e2e/a_harness.py",
+      "tests/e2e/test_m4_harness_smoke.py: helper:tests/e2e/a_harness.py",
+      "selected: 2 test files",
+      "web: build, playwright.n1.config.ts",
+      "escalated: no"
+    ]
+  },
+  "nested-conftest": {
+    "exit": 3,
+    "lines": [
+      "escalated: switchboard/tests/fakes/conftest.py: the full suite runs on CI"
+    ]
+  },
+  "no-base": {
+    "exit": 2,
+    "lines": [
+      "base not found: main, origin/main"
+    ]
+  },
+  "origin-main-fallback": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_new_name.py: imports:switchboard.flow.new_name",
+      "tests/test_old.py: imports:switchboard.flow.old_name",
+      "selected: 3 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "orphan-md": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_b_world.py: package-data:orphan-v1.md",
+      "tests/e2e/test_m4_harness_smoke.py: package-data:orphan-v1.md",
+      "tests/test_engine.py: package-data:orphan-v1.md",
+      "tests/test_legacy.py: package-data:orphan-v1.md",
+      "tests/test_new_name.py: package-data:orphan-v1.md",
+      "tests/test_old.py: package-data:orphan-v1.md",
+      "tests/test_steps.py: package-data:orphan-v1.md",
+      "selected: 7 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "package-init": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_clock.py: imports:switchboard.core",
+      "tests/test_core_pkg.py: imports:switchboard.core",
+      "tests/test_store.py: imports:switchboard.core",
+      "selected: 4 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "prompt-md": {
+    "exit": 0,
+    "lines": [
+      "tests/test_engine.py: package-data:plan-v1.md",
+      "tests/test_prompting.py: package-data:plan-v1.md",
+      "selected: 2 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "rename": {
+    "exit": 0,
+    "lines": [
+      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/test_new_name.py: imports:switchboard.flow.new_name",
+      "tests/test_old.py: imports:switchboard.flow.old_name",
+      "selected: 3 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "untracked": {
+    "exit": 0,
+    "lines": [
+      "tests/test_new.py: changed",
+      "selected: 1 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  },
+  "web-component": {
+    "exit": 0,
+    "lines": [
+      "selected: 0 test files",
+      "web: tsc, vitest",
+      "escalated: no"
+    ]
+  },
+  "web-server": {
+    "exit": 0,
+    "lines": [
+      "selected: 0 test files",
+      "web: build, playwright.n1.config.ts",
+      "escalated: no"
+    ]
+  },
+  "web-spec": {
+    "exit": 0,
+    "lines": [
+      "selected: 0 test files",
+      "web: build, playwright.n1.config.ts",
+      "escalated: no"
+    ]
+  },
+  "workflow-file": {
+    "exit": 0,
+    "lines": [
+      "tests/test_ci.py: mentions:ci.yml",
+      "selected: 1 test files",
+      "web: none",
+      "escalated: no"
+    ]
+  }
+}

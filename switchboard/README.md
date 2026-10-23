@@ -1977,8 +1977,78 @@ laptop) and what remains open are in deploy/README.md, "Accepted risks (M4S)".
 
 ## Tests
 
+<!-- CI touched tier -->
+While developing, run the touched tier from `switchboard/`, never the full suite:
+
 ```bash
-uv run pytest -q          # unit and end-to-end tests
+uv run python -m switchboard.devtools.testsel touched            # touched tests, ruff, web checks
+uv run python -m switchboard.devtools.testsel touched --dry-run  # what it would run, and why
+```
+
+It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
+adds the staged, unstaged and untracked files; `--changed F...` names the files instead
+(paths from the git root, else from the current directory). It runs pytest on the selected files, then `ruff check .`, then
+the web plan (`--no-web` skips it), and prints one summary line with the wall time. Exit
+codes: 0 passed; otherwise the first failing step's code; 2 for a usage error, a missing
+base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: the
+full suite runs on CI).
+
+What a changed file selects:
+- a test file: itself, and the tests that import it;
+- a `tests/` helper: every test that imports it, also through other helpers, and the
+  tests (or the users of a helper) naming its file, such as a fake started by path;
+- a `src/switchboard/` module: its importers (for a package `__init__`, the importers of
+  anything under it), the importers of the modules that load it with `importlib`
+  (`DYNAMIC_EDGES`), and the world smoke tests;
+- package data (prompts, templates, JSON): the tests naming the file, the importers of
+  the modules naming it, else the importers of its package;
+- anything else (docs, workflows, golden files): the tests naming the file;
+- `web-ui/`: tsc and vitest for app files; one build and the matching Playwright config
+  for a spec, a Playwright config, or a `tests/e2e/*_server.py` world (or a helper it
+  imports);
+- escalation (exit 3): `pyproject.toml`, `uv.lock`, any `tests/**/conftest.py`,
+  `tests/__init__.py`, `tests/e2e/__init__.py`, `tests/e2e/m4_harness.py`,
+  `web-ui/package.json`, `web-ui/pnpm-lock.yaml`.
+
+E2E artifacts are still committed: regenerate the ones your change touches with
+`SWITCHBOARD_UPDATE_ARTIFACTS=1`.
+
+### CI
+
+`.github/workflows/ci.yml` is the full gate. It runs on every pull request and every push
+to `main`, on Linux only (`ubuntu-latest`; macOS-only tests skip themselves), and a new
+push cancels the stale run. Jobs:
+- `ruff`: `uv run ruff check .`;
+- `pytest`: 8 shards, each running the files from
+  `python -m switchboard.devtools.testsel shard --index I --total 8` (every collectable
+  test file once, split by size, `tests/e2e/` weighted 3x), without
+  `tests/test_mockup_render_chrome.py::test_a_real_browser` (it needs a real Chrome);
+- `web`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `vitest run`, `pnpm run build`;
+- `playwright`: every `web-ui/playwright*.config.ts`, in four groups, on that build.
+
+The pytest and Playwright jobs fail when a test leaves the checkout changed (`git status
+--porcelain`; the screenshots in `web-ui/e2e/screens/` are exempt: committed, never
+compared). Nothing is retried. To change the shard count, edit the `shard` matrix and
+`--total` together; `tests/test_ci_workflow.py` checks that they agree and that every
+Playwright config is in a group.
+
+### Validation command
+
+For the operator's `validators/harness-app.sh` (the sandbox has no network):
+
+```bash
+cd "$WORKTREE/switchboard"
+UV_OFFLINE=1 uv run --locked python -m switchboard.devtools.testsel touched --base main --no-web
+```
+
+`--no-web` is needed unless the validator provides `web-ui/node_modules`. Exit 3 fails
+validation by design: the operator retries after CI passes. In `repos.yaml`, the
+`validation.commands` entry keeps `cwd: switchboard`, and `timeout_seconds` drops to 600.
+
+### Full suite and live tests
+
+```bash
+uv run pytest -q          # full suite (CI runs this; not for development)
 uv run ruff check .
 SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # real Claude session, uses your subscription
 SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \
@@ -1987,6 +2057,7 @@ SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \
 SWITCHBOARD_LIVE_CONFIG=<laptop config dir> uv run pytest -m live \
   tests/live/test_home_confinement_live.py   # real sandboxed `cat` of $HOME (one model turn)
 ```
+<!-- end CI touched tier -->
 
 `tests/fakes/` holds the scripted fake Codex app-server (a real subprocess speaking the
 protocol) used by the Codex runtime tests and the M3a flow.

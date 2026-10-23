@@ -37,7 +37,9 @@ Review contract (adapted from Harness fif-2):
    against the Builder's description.
 5. Validation evidence is Core's: the `receipts` data section lists the commands Switchboard
    ran on this exact commit. Do not approve while a required receipt is missing or failed,
-   and state it in `contract_checks`. If you run tests yourself, say which in a note.
+   and state it in `contract_checks`. If you run tests yourself, run only the checks the
+   repository's instructions name for development, never a suite they leave to CI, and say
+   which in a note.
 6. Find every material issue in this first review and return one consolidated correction
    set. Defer unrelated enhancements explicitly, as `notes`, never as packets. You may
    propose additions to the repository's review checklist in `notes`.
