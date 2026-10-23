@@ -20,6 +20,7 @@ from switchboard.config import SECRET_ENVS, TELEGRAM_TOKEN_ENV, SandboxConfig
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
+from switchboard.runtimes.policy import CORE_PUBLISHES  # agents gh
 
 
 class FakeClient:
@@ -221,21 +222,26 @@ async def test_close_from_pump_does_not_cancel_failure_handling(tmp_path):
 async def test_permission_callback(tmp_path):
     _rt, rec, client = await start(tmp_path)
     can_use = client.options.can_use_tool
-    ctx = ToolPermissionContext(tool_use_id="tu_1", title="Run git push")
+    ctx = ToolPermissionContext(tool_use_id="tu_1", title="Run make deploy")
     allowed = await can_use("Bash", {"command": "uv run pytest"}, ctx)
     assert isinstance(allowed, PermissionResultAllow)
     assert rec.events == []  # auto-allowed: no question
-    rec.answer = {"allow": False, "message": "no pushing"}
-    denied = await can_use("Bash", {"command": "git push"}, ctx)
-    assert isinstance(denied, PermissionResultDeny) and denied.message == "no pushing"
+    rec.answer = {"allow": False, "message": "no deploying"}
+    denied = await can_use("Bash", {"command": "make deploy"}, ctx)
+    assert isinstance(denied, PermissionResultDeny) and denied.message == "no deploying"
     assert rec.events[-1][:2] == ("question", "permission")
     rec.answer = {"allow": True}
-    ok = await can_use("Bash", {"command": "git push"}, ctx)
+    ok = await can_use("Bash", {"command": "make deploy"}, ctx)
     assert isinstance(ok, PermissionResultAllow)
     rec.answer = {}
-    default = await can_use("Bash", {"command": "git push"}, ctx)
+    default = await can_use("Bash", {"command": "make deploy"}, ctx)
     assert isinstance(default, PermissionResultDeny)
     assert default.message == "Denied by operator"
+    # agents gh: a push is never the operator's question: Core publishes
+    asked = len(rec.events)
+    push = await can_use("Bash", {"command": "git push"}, ctx)
+    assert isinstance(push, PermissionResultDeny) and push.message == CORE_PUBLISHES
+    assert len(rec.events) == asked
 
 
 async def test_ask_user_question(tmp_path):
@@ -263,7 +269,7 @@ async def test_question_on_closed_run_denies_with_interrupt(tmp_path):
     _rt, rec, client = await start(tmp_path)
     rec.raises = RunClosed("r_1")
     res = await client.options.can_use_tool(
-        "Bash", {"command": "git push"}, ToolPermissionContext(tool_use_id="t")
+        "Bash", {"command": "make deploy"}, ToolPermissionContext(tool_use_id="t")
     )
     assert isinstance(res, PermissionResultDeny)
     assert res.message == "Run was stopped" and res.interrupt is True
@@ -274,7 +280,7 @@ async def test_waiter_cancelled_denies_but_real_cancellation_propagates(tmp_path
     ctx = ToolPermissionContext(tool_use_id="t")
     # RunManager cancels the question waiter: our task is not itself cancelled.
     rec.raises = asyncio.CancelledError()
-    res = await client.options.can_use_tool("Bash", {"command": "git push"}, ctx)
+    res = await client.options.can_use_tool("Bash", {"command": "make deploy"}, ctx)
     assert isinstance(res, PermissionResultDeny) and res.interrupt is True
 
     # The task itself being cancelled must not be swallowed.
@@ -286,7 +292,7 @@ async def test_waiter_cancelled_denies_but_real_cancellation_propagates(tmp_path
 
     rec.question = blocking
     task = asyncio.create_task(
-        client.options.can_use_tool("Bash", {"command": "git push"}, ctx)
+        client.options.can_use_tool("Bash", {"command": "make deploy"}, ctx)
     )
     await started.wait()
     task.cancel()

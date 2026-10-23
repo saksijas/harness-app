@@ -810,6 +810,7 @@ def _thread_mutation(
 
 # --- token reads ------------------------------------------------------------------
 
+_GH_DIR_VAR = re.compile(r"\$\{?GH_CONFIG_DIR\b")
 _AUTH_TOKEN = re.compile(r"(?<![\w-])auth\s+token(?![\w-])")
 _AUTH_STATUS = re.compile(r"(?<![\w-])auth\s+status(?![\w-])([^;&|\n]*)")
 
@@ -838,7 +839,8 @@ def reads_secret(command: Any, gh: "GhAccess") -> bool:
     for text in _secret_texts(gh):
         if re.search(re.escape(text.casefold()) + r"(?![\w.-])", low):
             return True
-    if "gh_config_dir" in low or "hosts.yml" in low or "hosts.yaml" in low:
+    # the variable's expansion (the bare name is fine: source code says it)
+    if _GH_DIR_VAR.search(command) or "hosts.yml" in low or "hosts.yaml" in low:
         return True
     if _AUTH_TOKEN.search(low) or "--show-token" in low:
         return True
