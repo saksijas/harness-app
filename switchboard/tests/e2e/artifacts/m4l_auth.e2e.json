@@ -110,6 +110,7 @@
           "scratch_dirs",
           "session_id",
           "skills",
+          "skip_permissions",
           "tools",
           "yolo"
         ],

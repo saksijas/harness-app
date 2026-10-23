@@ -1731,14 +1731,16 @@ builder, fix, reviewer, stack reviewer, manual runs, helpers, Scout, Pair, compo
 agents and eval instances. The global key also starts **the orchestrator's** sessions
 that way. Codex is untouched (it keeps its yolo and full-access approval settings).
 
-Under it **nothing is asked and Switchboard denies nothing**: edits and reads outside
-the worktree, writes to `.git` and `.claude`, a composed agent's `git push` and `gh pr`,
-a `Skill` call while the worktree's skills changed, `dangerouslyDisableSandbox` and
+Under it **nothing is asked and Switchboard denies almost nothing**: edits and reads
+outside the worktree, writes to `.git` and `.claude`, a `Skill` call while the worktree's skills changed, `dangerouslyDisableSandbox` and
 excluded commands, the Pair guards, and the orchestrator's read confinement (it may Read
 any file the daemon user can). Two things still reach you: `AskUserQuestion` (a
 decision) and **connector writes** (each waits for your Allow; the orchestrator's write on
 your own message runs and is logged with it, `operator_ask.acted`). Helpers, Scout, Pair
-and composed agents still have no one to ask, so their `AskUserQuestion` stays denied.
+and composed agents still have no one to ask, so their `AskUserQuestion` stays denied. Publishing
+and the gh rules stay too ([GitHub for agents](#github-for-agents)): `git push`, `gh pr
+create|ready|merge` and gh token reads are still denied, and gh writes still pass the gh
+guard; they come before skip-permissions.
 
 What stays: each run's Bash sandbox (or none, under [full access](#full-access-mode)),
 the egress allowlist, the closed tool list, strict MCP, no setting sources, the

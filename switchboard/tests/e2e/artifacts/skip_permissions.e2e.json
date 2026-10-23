@@ -24,8 +24,8 @@
           "deny",
           "agents never ask the operator: ask the orchestrator through send_to_peer"
         ],
-        "push": "allow",
-        "step": "1 composed build and read agents: bypassPermissions; the push is no longer denied; AskUserQuestion still is"
+        "push": "deny",
+        "step": "1 composed build and read agents: bypassPermissions; the push is still denied (agents gh); AskUserQuestion still is"
       },
       {
         "named": [
@@ -404,8 +404,8 @@
           ]
         ],
         "composed_push": [
-          "continue",
-          "allow"
+          "deny",
+          "deny"
         ],
         "reviewer_edit": "allow",
         "step": "2 no Switchboard denial survives; nothing asked"
