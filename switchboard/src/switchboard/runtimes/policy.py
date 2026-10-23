@@ -337,6 +337,21 @@ FULL_ACCESS = "full_access"
 # skip permissions: the reason of every allow a skip-permissions run gets
 SKIP_PERMISSIONS = "skip_permissions"
 # end skip permissions
+# agents gh: every non-Pair run's publish is Core's (core/agent_gh.py); the
+# gh guard's answers (runtimes/gh_guard) and the token-read deny
+CORE_PUBLISHES = (
+    "Core publishes: it pushes this task's branch and opens or merges its PR, "
+    "with its secret scan and fast-forward rules. Commit your work and finish; "
+    "do not push, force-push, create or merge PRs yourself. (A line that only "
+    "looks like one is refused too: run git without GIT_*/GH_* variables, -c "
+    "options or a shell string.)"
+)
+GH_SECRET = (
+    "The GitHub login is Core's: use gh commands; never read its config or token."
+)
+GH_READ = "gh:read"  # Decision.reason of an allowed whole-line gh read
+GH_WRITE = "gh:write"  # of an allowed gh write: Core confirms it first
+# end agents gh
 
 
 @dataclass(frozen=True)
@@ -817,6 +832,7 @@ def decide(
     compose_child: bool = False,  # 031 Task 5: RunSpec.compose_child
     full_access: bool = False,  # fullaccess: RunSpec.full_access
     skip_permissions: bool = False,  # skip permissions: RunSpec.skip_permissions
+    gh: Any = None,  # agents gh: RunSpec.gh (core/agent_gh.GhAccess)
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -848,19 +864,22 @@ def decide(
     FULL_ACCESS: nothing is asked (AskUserQuestion is still an allow the
     runtime routes to the operator; a connector write is still asked). Never
     for a read-only role, a helper or a Pair run (their rules below).
-    `skip_permissions` (skip permissions): first, before every rule below,
-    any role: every call is allowed with reason SKIP_PERMISSIONS, except
+    `skip_permissions` (skip permissions): right after the publish denies,
+    the token-read deny and the gh guard (agents gh, operator ruling
+    2026-10-23: never widened), before every other rule, any role: every
+    call is allowed with reason SKIP_PERMISSIONS, except
     AskUserQuestion (today's rules: an allow the runtime routes to the
     operator, or the no-one-to-ask deny of Pair, helper, composed and Scout
     runs) and a connector run's MCP tools (connector_rule: a write is still
     asked; a switched-off connector or a server Switchboard did not pass is
     still denied, the connectors' own wall).
+    `gh` (agents gh): the run's GhAccess. Right after 031's publish deny and
+    before every rule that could allow (full access, the compose never-ask
+    rule, grants, yolo): every non-Pair run's publish is denied
+    (CORE_PUBLISHES); with `gh`, a read of the gh login is denied
+    (GH_SECRET) and the gh guard answers its lines (GH_READ, GH_WRITE: the
+    runtime asks Core to confirm the write, RuntimeCallbacks.gh_write_check).
     """
-    # skip permissions
-    if skip_permissions and tool_name != "AskUserQuestion":
-        rule = _connector_wall(tool_name, connectors, connector_read_tools, own_servers)
-        return rule or Decision("allow", SKIP_PERMISSIONS)
-    # end skip permissions
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (
@@ -871,6 +890,38 @@ def decide(
     ):
         return Decision("deny", AGENTS_NEVER_PUBLISH)
     # end 031 Task 5
+    # agents gh: Core publishes for every run but a Pair author (its own
+    # guard) and a composed agent (031's deny above)
+    if (
+        pair is None
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+        and publishes(tool_input.get("command"), cwd, scratch=scratch)
+    ):
+        return Decision("deny", CORE_PUBLISHES)
+    if gh is not None and pair is None and isinstance(tool_input, dict):
+        from switchboard.runtimes import gh_guard
+
+        command = tool_input.get("command") if tool_name == "Bash" else None
+        if gh_guard.tool_reads_secret(tool_name, tool_input, gh, cwd) or (
+            tool_name == "Bash" and gh_guard.reads_secret(command, gh)
+        ):
+            return Decision("deny", GH_SECRET)
+        if tool_name == "Bash":
+            got = gh_guard.check(command, gh, cwd, scratch)
+            if got.verdict == "deny":
+                return Decision("deny", got.reason)
+            if got.verdict == "allow":
+                return Decision("allow", GH_WRITE if got.write else GH_READ)
+    # end agents gh
+    # skip permissions; agents gh (operator ruling, 2026-10-23): after 031's
+    # publish deny, Core's publish deny, the token-read deny and the gh guard
+    # above, which skip_permissions never widens
+    # skip permissions
+    if skip_permissions and tool_name != "AskUserQuestion":
+        rule = _connector_wall(tool_name, connectors, connector_read_tools, own_servers)
+        return rule or Decision("allow", SKIP_PERMISSIONS)
+    # end skip permissions
     # 031 Task 6 (F11): a composed agent with no Pair context (read, review
     # and research on Claude) never asks the operator either; a build agent
     # has `pair` and keeps the Pair outcome below.

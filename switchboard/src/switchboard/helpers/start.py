@@ -384,6 +384,14 @@ async def _prompt(manager: Any, row: HelperRow, child: Task) -> str:
         )
 
     assert row.seen_sha is not None
+    # agents gh: the helper's gh line, the answer its RunSpec gets (read)
+    from switchboard.core import agent_gh
+
+    access = agent_gh.access_for(
+        manager.core, manager.config, child, capability="read_only", helper=True,
+        runtime=str(runtime),
+    )  # fmt: skip
+    # end agents gh
     return prompting.helper_prompt(
         row.kind,
         title=agent_title(manager.core.get_task(row.parent_task_id)),
@@ -393,6 +401,7 @@ async def _prompt(manager: Any, row: HelperRow, child: Task) -> str:
         brief=row.brief,
         result_cap=manager.config.settings.helpers.result_cap_chars,
         repo_instructions=await asyncio.to_thread(read),
+        gh=prompting.gh_line(access, runtime=str(runtime)),  # agents gh
     ).text
 
 

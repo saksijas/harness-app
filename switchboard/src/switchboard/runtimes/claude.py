@@ -64,8 +64,10 @@ from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     AGENTS_NEVER_PUBLISH,  # 031 Task 5
+    CORE_PUBLISHES,  # agents gh
     DENY_PAIR_OUTSIDE,
     DENY_PAIR_UNSANDBOXED,
+    GH_WRITE,  # agents gh
     GRANT_ALLOWED,
     PAIR_PUSH,
     Decision,
@@ -214,6 +216,24 @@ def _scratch(spec: RunSpec, session_id: str | None) -> tuple[Path, ...]:
 # end Pair Task 7
 
 
+# agents gh (was Pair Task 8's block in ClaudeRuntime.isolation)
+def _grant_gh(
+    options: dict[str, Any], env: Mapping[str, str], allow_read: Sequence[Path]
+) -> None:
+    """A gh login for the run: `env` merged after the scrub, and the gh dir
+    re-allowed inside the sandbox's denyRead (no sandbox: env only)."""
+    options["env"] = {**options["env"], **env}
+    if options["sandbox"] is not None:
+        fs = options["sandbox"].setdefault("filesystem", {})
+        allow = fs.setdefault("allowRead", [])
+        for d in dict.fromkeys(str(p) for p in allow_read):
+            if d not in allow:
+                allow.append(d)
+
+
+# end agents gh
+
+
 # M4S Task 6
 def _capability_hooks(
     spec: RunSpec,
@@ -262,6 +282,7 @@ def _capability_hooks(
             compose_child=spec.compose_child,  # 031 Task 5
             full_access=spec.full_access,  # fullaccess
             skip_permissions=spec.skip_permissions,  # skip permissions
+            gh=spec.gh,  # agents gh
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -274,7 +295,11 @@ def _capability_hooks(
             d = Decision("ask", "skip permissions: routed to the operator")
         # end skip permissions
         # 031 Task 5: the deny ends the call here (can_use_tool never runs)
-        if publish_refused is not None and d.reason == AGENTS_NEVER_PUBLISH:
+        # agents gh: Core's publish deny too
+        if publish_refused is not None and d.reason in (
+            AGENTS_NEVER_PUBLISH,
+            CORE_PUBLISHES,
+        ):
             tool_input = data.get("tool_input")
             await publish_refused(tool_input if isinstance(tool_input, dict) else {})
         # end 031 Task 5
@@ -288,6 +313,11 @@ def _capability_hooks(
         ):
             d = Decision("ask", "Pair: decided by can_use_tool")
         # end Pair Task 7
+        # agents gh: an allowed gh write goes to `can_use_tool` the same way,
+        # which asks Core to confirm it (never the operator)
+        if d.kind == "allow" and d.reason == GH_WRITE:
+            d = Decision("ask", "gh write: confirmed by Core in can_use_tool")
+        # end agents gh
         if d.kind == "allow":
             return {}
         return {
@@ -391,10 +421,13 @@ class ClaudeRuntime:
         git_dir: Path | None,
         egress: EgressPlan | None = None,  # M4S Task 11
         pair_role: str | None = None,  # Pair Task 8
+        gh: Any = None,  # agents gh: RunSpec.gh (core/agent_gh.GhAccess)
     ) -> dict[str, Any]:
         """`env` and `sandbox` options for a run on the account at config_dir
         (M4S Task 11: with the run's egress plan, its sandbox domains, proxy
-        port and hop env; without one, exactly the pre-M4S options)."""
+        port and hop env; without one, exactly the pre-M4S options).
+        agents gh: with `gh`, its credential's env (after the scrub) and its
+        allowRead, the shape Pair Task 8 gives the Pair author."""
         options = isolation_options(
             config_dir,
             self.sandbox,
@@ -408,15 +441,15 @@ class ClaudeRuntime:
         # its own `git push` and `gh pr`. Every other role (builders included)
         # keeps the gh config dir in denyRead and out of its env.
         if pair_role == "author" and self.gh_config_dir is not None:
-            gh = self.gh_config_dir
-            options["env"] = {**options["env"], "GH_CONFIG_DIR": str(gh)}
-            if options["sandbox"] is not None:
-                fs = options["sandbox"].setdefault("filesystem", {})
-                allow = fs.setdefault("allowRead", [])
-                for d in dict.fromkeys((str(gh), str(gh.resolve()))):
-                    if d not in allow:
-                        allow.append(d)
+            d = self.gh_config_dir
+            _grant_gh(options, {"GH_CONFIG_DIR": str(d)}, (d, d.resolve()))
         # end Pair Task 8
+        # agents gh: every other role with gh: its credential (never a Pair
+        # run's: RunSpec forces gh off there)
+        elif gh is not None:
+            cred = gh.credential
+            _grant_gh(options, cred.env(), cred.allow_read())
+        # end agents gh
         return options
 
     def has_session(self, run_id: str) -> bool:
@@ -518,7 +551,9 @@ class ClaudeRuntime:
         # fullaccess: no egress plan and no sandbox; the operator's env
         if spec.full_access:
             isolation = full_access_options(
-                spec.config_dir, self.model_key_envs.get(spec.config_dir, ())
+                spec.config_dir,
+                self.model_key_envs.get(spec.config_dir, ()),
+                spec.gh.credential.env() if spec.gh is not None else None,  # agents gh
             )
         else:
             egress = await egress_for_run(self.egress, self.callbacks, spec)
@@ -529,6 +564,7 @@ class ClaudeRuntime:
                 # Pair Task 8; 031 Task 10: never a composed agent's GitHub
                 # login (R-A: Core publishes)
                 None if spec.compose_child else spec.pair_role,
+                **({"gh": spec.gh} if spec.gh is not None else {}),  # agents gh
             )
         # end fullaccess
         # end M4S Task 11
@@ -724,7 +760,8 @@ class ClaudeRuntime:
             **extra,
         )
         # 031 Task 5: a composed agent's hook records its publish refusals
-        if spec.compose_child:
+        # agents gh: and a gh run's (Core publishes)
+        if spec.compose_child or spec.gh is not None:
             options.hooks = _capability_hooks(
                 spec, allow_git, own,
                 publish_refused=partial(self._publish_refused, spec),
@@ -968,6 +1005,22 @@ class ClaudeRuntime:
 
     # end 031 Task 5
 
+    # agents gh
+    async def _gh_write_check(
+        self, spec: RunSpec, tool_input: dict[str, Any]
+    ) -> str | None:
+        """RunManager.gh_write_check: the deny reason, or None to allow.
+        Fails closed."""
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")
+            return await self.callbacks.gh_write_check(spec.run_id, command)
+        except Exception:
+            log.exception("gh write check of %s failed", spec.run_id)
+            return "gh write denied: Core could not confirm it; try again"
+
+    # end agents gh
+
     async def _can_use_tool(
         self,
         spec: RunSpec,
@@ -1028,11 +1081,23 @@ class ClaudeRuntime:
             compose_child=spec.compose_child,  # 031 Task 5
             full_access=spec.full_access,  # fullaccess
             skip_permissions=spec.skip_permissions,  # skip permissions
+            gh=spec.gh,  # agents gh
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
-        if decision.kind == "deny" and decision.reason == AGENTS_NEVER_PUBLISH:
+        if decision.kind == "deny" and decision.reason in (
+            AGENTS_NEVER_PUBLISH,
+            CORE_PUBLISHES,  # agents gh
+        ):
             await self._publish_refused(spec, tool_input)
         # end 031 Task 5
+        # agents gh: Core confirms an allowed gh write first (the thread or
+        # run is the task's own PR's); never the operator's question
+        if decision.kind == "allow" and decision.reason == GH_WRITE:
+            refused = await self._gh_write_check(spec, tool_input)
+            if refused:
+                return PermissionResultDeny(message=refused)
+            return PermissionResultAllow()
+        # end agents gh
         # Pair Task 7: the scan before every allowed push (spec §4.3).
         if decision.kind == "allow" and decision.reason == PAIR_PUSH:
             refused = await self._push_scan(spec)

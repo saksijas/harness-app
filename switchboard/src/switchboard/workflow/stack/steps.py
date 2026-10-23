@@ -240,6 +240,22 @@ class StackSteps(AgentSteps):
 
     # end M4S Task 19
 
+    # agents gh
+    def _gh_text(self, view: Any, persona: Any) -> str | None:
+        """A stack review's gh line: read level (core/agent_gh), the same
+        answer its run's RunSpec gets; None without gh."""
+        from switchboard.core import agent_gh
+        from switchboard.workflow import prompting
+
+        runtime = str(persona.runtime)
+        access = agent_gh.access_for(
+            self.core, self.engine.config, view.task, capability="read_only",
+            runtime=runtime,
+        )  # fmt: skip
+        return prompting.gh_line(access, runtime=runtime)
+
+    # end agents gh
+
     def launch_for(
         self,
         view: WorkflowView,
@@ -258,6 +274,7 @@ class StackSteps(AgentSteps):
         persona_id = wf.personas[kinds.PERSONA_SLOTS[step.kind]]
         persona = persona_store.get_persona(core, persona_id)
         routine = self.routine(view, step, str(persona.runtime))  # False (S4)
+        gh = self._gh_text(view, persona)  # agents gh
         binding = step.input["binding"]  # Task 6's binding_for, unchanged
         if step.kind == "review_pr":
             pos = step.input["position"]
@@ -273,6 +290,7 @@ class StackSteps(AgentSteps):
                 max_body=self.settings.stack_review.max_body_excerpt,
                 routine=routine,
                 repo_instructions=repo_text,  # M4S Task 19
+                gh=gh,  # agents gh
             )
         elif step.kind == "review_combined":
             if delta is None:
@@ -288,6 +306,7 @@ class StackSteps(AgentSteps):
                 findings=srec.findings_of(core, snap.id),
                 routine=routine,
                 repo_instructions=repo_text,  # M4S Task 19
+                gh=gh,  # agents gh
             )
         else:
             raise ValueError(f"{step.kind} is not a stack review step")

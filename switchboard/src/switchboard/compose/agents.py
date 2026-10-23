@@ -183,14 +183,15 @@ async def spawn(
     return records.agent(core, child)
 
 
-def prompt_for(core: Core, agent: Agent) -> str:
+def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
-    as `orchestrator_note` (in the order they were sent)."""
+    as `orchestrator_note` (in the order they were sent). `gh` (agents gh):
+    the run's gh line (workflow/prompting.gh_line), after the rules."""
     child = core.get_task(agent.agent_id)
     parts = [
         f"# Agent {agent.agent_id} ({agent.capability}) of task {agent.task_id}",
-        f"{ROLE_TEXT[agent.capability]} {RULES}",
+        f"{ROLE_TEXT[agent.capability]} {RULES}" + (f" {gh}" if gh else ""),
         fence(BRIEF_LABEL, child.body or ""),
     ]
     for event in core.events_for("task", agent.agent_id):

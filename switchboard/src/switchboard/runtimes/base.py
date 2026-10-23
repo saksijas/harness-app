@@ -1,3 +1,4 @@
+import dataclasses  # agents gh
 from dataclasses import dataclass, field  # M4R Task 1: field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol  # 031 Task 6
@@ -7,6 +8,7 @@ from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
 # 031 Task 6: typing only (compose imports core, which imports runtimes)
 if TYPE_CHECKING:
     from switchboard.compose.ceiling import AgentCeiling
+    from switchboard.core.agent_gh import GhAccess  # agents gh
 # end 031 Task 6
 
 # Cancel message for a question() call whose request the agent withdrew (Codex
@@ -157,6 +159,14 @@ class RunSpec:
     # the operator. Every role, Pair and composed agents too; Codex ignores it.
     skip_permissions: bool = False
     # end skip permissions
+    # agents gh: the run's gh (core/agent_gh.access_for): `read` or `act`,
+    # its credential and its own PR. Never a Pair run's; `read` at most for
+    # a helper or a read-only role, however the spec was built (fail
+    # closed). `gh_fallback`: C0's switch took gh away from a full-access
+    # Codex builder: no daemon login, the token names blanked.
+    gh: "GhAccess | None" = None
+    gh_fallback: bool = False
+    # end agents gh
 
     def __post_init__(self) -> None:
         if self.yolo and self.pair_role is not None:
@@ -177,6 +187,17 @@ class RunSpec:
             object.__setattr__(self, "connectors", ())
             object.__setattr__(self, "connector_read_tools", ())
         # end 031 Task 6
+        # agents gh
+        if self.gh is not None and self.pair_role is not None:
+            object.__setattr__(self, "gh", None)
+        if (
+            self.gh is not None
+            and self.gh.level != "read"
+            and (self.capability != "build" or self.helper)
+        ):
+            read = dataclasses.replace(self.gh, level="read", own_pr=None)
+            object.__setattr__(self, "gh", read)
+        # end agents gh
 
     # end Pair Task 20
 
@@ -263,6 +284,15 @@ class RuntimeCallbacks(Protocol):
         raise NotImplementedError
 
     # end Pair Task 1
+
+    # agents gh: Core's check of an allowed gh write (RunManager): the run's
+    # access read again, the guard again, then the thread or workflow run
+    # confirmed with the daemon's login. None allows; else the deny reason.
+    # A callbacks object that does not override it refuses every write.
+    async def gh_write_check(self, run_id: str, command: str) -> str | None:
+        return "Core cannot check GitHub writes here"
+
+    # end agents gh
 
 
 class WorkerRuntime(Protocol):

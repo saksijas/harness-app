@@ -973,3 +973,22 @@ def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
         "gh api may only GET, or POST a comment to"
         f" repos/{ctx.repo_slug}/issues/<n>/comments"
     )
+
+
+# agents gh: the helpers runtimes/gh_guard shares, under public names (the
+# same objects: the Pair verdicts do not change).
+heredoc_messages = _heredoc_messages
+holes_placed = _holes_placed
+parse_options = _options
+names_git = _names_git
+program = _program
+inside = _inside
+COMMON_OPTIONS = _COMMON
+BODY_OPTIONS = _BODY
+API_VALUED = _API_VALUED
+API_BOOL = _API_BOOL
+API_FIELDS = _API_FIELDS
+INTERPRETERS = _INTERPRETERS
+TEXT_PROGRAMS = _TEXT_PROGRAMS
+VALUED, BOOL = _V, _B
+# end agents gh

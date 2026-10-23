@@ -1,0 +1,162 @@
+[
+  {
+    "builder": [
+      "act",
+      null
+    ],
+    "builder_env": {
+      "GH_CONFIG_DIR is gh_config_dir": true,
+      "GH_TOKEN blank": true,
+      "GITHUB_TOKEN blank": true,
+      "sandboxed": false
+    },
+    "planner": [
+      "read",
+      null
+    ],
+    "planner_env": {
+      "GH_CONFIG_DIR is gh_config_dir": true,
+      "GH_TOKEN blank": true,
+      "GITHUB_TOKEN blank": true,
+      "GitHub hosts": [
+        "github.com",
+        "api.github.com",
+        "results-receiver.actions.githubusercontent.com"
+      ],
+      "allowRead has the gh dir": true,
+      "denyRead has the gh dir": true,
+      "no blob wildcard": true,
+      "no prompts": true,
+      "sandboxed": true
+    },
+    "registered": [
+      "octo/app",
+      "octo/lib"
+    ],
+    "step": "1 app's delivery: the planner reads, the builder acts (no PR yet); the daemon's login, operator tokens blanked"
+  },
+  {
+    "builder": [
+      "act",
+      "octo/app#7"
+    ],
+    "events": [
+      {
+        "level": "act",
+        "login_source": "gh_config_dir",
+        "own_pr": null
+      }
+    ],
+    "step": "2 the own PR is read at every open; the access is on the timeline"
+  },
+  {
+    "roles": {
+      "Codex reviewer on app": {
+        "gh": [
+          "read",
+          null
+        ],
+        "process env": {
+          "GH_CONFIG_DIR": false,
+          "GH_TOKEN": false
+        }
+      },
+      "Composed read agent on app": {
+        "compose_child": true,
+        "env": {
+          "GH_CONFIG_DIR is gh_config_dir": true,
+          "GH_TOKEN blank": true,
+          "GITHUB_TOKEN blank": true,
+          "GitHub hosts": [
+            "github.com",
+            "api.github.com",
+            "results-receiver.actions.githubusercontent.com"
+          ],
+          "allowRead has the gh dir": true,
+          "denyRead has the gh dir": true,
+          "no blob wildcard": true,
+          "no prompts": true,
+          "sandboxed": true
+        },
+        "gh": [
+          "read",
+          null
+        ],
+        "helper": false
+      },
+      "Helper on app": {
+        "compose_child": false,
+        "env": {
+          "GH_CONFIG_DIR is gh_config_dir": true,
+          "GH_TOKEN blank": true,
+          "GITHUB_TOKEN blank": true,
+          "GitHub hosts": [
+            "github.com",
+            "api.github.com",
+            "results-receiver.actions.githubusercontent.com"
+          ],
+          "allowRead has the gh dir": true,
+          "denyRead has the gh dir": true,
+          "no blob wildcard": true,
+          "no prompts": true,
+          "sandboxed": true
+        },
+        "gh": [
+          "read",
+          null
+        ],
+        "helper": true
+      }
+    },
+    "step": "3 helper, composed read agent and Codex reviewer: read"
+  },
+  {
+    "gh": [
+      "read",
+      null
+    ],
+    "step": "4 a code-mode helper: read only"
+  },
+  {
+    "gh": [
+      null,
+      null
+    ],
+    "step": "5 a Pair author: no agents gh"
+  },
+  {
+    "lib": {
+      "builder": {
+        "GH_CONFIG_DIR is gh_config_dir": false,
+        "GH_TOKEN blank": true,
+        "GITHUB_TOKEN blank": true,
+        "GitHub hosts": [],
+        "allowRead has the gh dir": false,
+        "denyRead has the gh dir": true,
+        "no blob wildcard": true,
+        "no prompts": false,
+        "sandboxed": true
+      },
+      "planner": {
+        "GH_CONFIG_DIR is gh_config_dir": false,
+        "GH_TOKEN blank": true,
+        "GITHUB_TOKEN blank": true,
+        "GitHub hosts": [],
+        "allowRead has the gh dir": false,
+        "denyRead has the gh dir": true,
+        "no blob wildcard": true,
+        "no prompts": false,
+        "sandboxed": true
+      }
+    },
+    "step": "6 lib: no gh, today's env and sandbox"
+  },
+  {
+    "access": [
+      "server build",
+      "server read",
+      "no gh_config_dir"
+    ],
+    "step": "7 a server, or no gh_config_dir: no gh"
+  }
+]
