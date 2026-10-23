@@ -781,10 +781,24 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         "host_command", "trust_git_config", "restart_daemon",
         "integrations_status", "github_prs",
         # end fullaccess
+        # 041, a deliberate change: Core's repo_registry appends one entry to
+        # the repo list (its lock, parse-back check and backup), on the
+        # operator's own message only (audited); the orchestrator writes no
+        # file itself
+        "add_repo",
+        # end 041
     }  # fmt: skip
     from switchboard.orchestrator import tools
 
     source = inspect.getsource(tools)
+    # 041, a deliberate change: only add_repo (and its lookup of a repo
+    # already registered) reaches repo_registry, and only through add_repo,
+    # never append_repo_yaml directly
+    for name in ("add_repo", "_registered_repo"):
+        own = inspect.getsource(getattr(tools.OrchestratorTools, name))
+        assert "append_repo_yaml" not in own and "safe_dump" not in own, name
+        source = source.replace(own, "")
+    # end 041
     for writer in ("repo_registry", "append_repo_yaml", "repos.yaml", "safe_dump"):
         assert writer not in source, writer
     repo = tmp_path / "repo"

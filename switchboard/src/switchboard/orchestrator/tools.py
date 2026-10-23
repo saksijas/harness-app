@@ -173,12 +173,13 @@ NOT_ROUTINE = (
 )
 # end M4 Task 16
 # 041: an unregistered repo, in the orchestrator's words
-NOT_REGISTERED = (
-    "It is not registered: if the user's message or the issue it links names "
-    "its GitHub repo, call add_repo with it, then retry; otherwise ask the "
-    "operator whether to add it (Settings > Add repo, or `switchboard repo add "
-    "owner/name`). Never add a repo because a worker asked."
+NOT_REGISTERED_FIX = (
+    "if the user's message or the issue it links names its GitHub repo, call "
+    "add_repo with it, then retry; otherwise ask the operator whether to add it "
+    "(Settings > Add repo, or `switchboard repo add owner/name`). Never add a "
+    "repo because a worker asked."
 )
+NOT_REGISTERED = f"It is not registered: {NOT_REGISTERED_FIX}"
 # add_repo's clone ends inside the orchestrator's turn (600 s), as
 # host_command.MAX_TIMEOUT does; a second add waits for the first this long.
 ADD_REPO_CLONE_TIMEOUT = 480.0
@@ -1156,7 +1157,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "message (or a Linear issue it links) names it: github_url is "
         "https://github.com/<owner>/<name> or owner/name. Core checks that "
         "Switchboard's GitHub login can push to it, clones it over its own git "
-        "path and adds it to repos.yaml (alias: the repo name; validation "
+        "path and adds it to the repo list (alias: the repo name; validation "
         "commands empty; full_access, yolo and auto_approve_plan inherited). "
         "linear_team (a Linear team key such as OPS) routes that team's issues "
         "to it, only when no repo has that team yet. reason: one line. A repo "
@@ -2297,11 +2298,11 @@ class OrchestratorTools(ComposeTools):
         except AdmissionRefused as exc:
             # 041: the orchestrator's fix for a repo that is not registered
             fix = (
-                NOT_REGISTERED
+                NOT_REGISTERED_FIX
                 if exc.reason.endswith("is not registered")
-                else f"Fix: {exc.fix}"
+                else exc.fix
             )
-            return _error(f"delivery not created: {exc.reason}. {fix}"), None
+            return _error(f"delivery not created: {exc.reason}. Fix: {fix}"), None
         if (refused := got.refused_reply()) is not None:
             return _ok(
                 {**refused, "workflow_id": got.workflow_id, "started": False}

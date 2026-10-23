@@ -183,6 +183,7 @@
           "Write switchboard.yaml": false
         },
         "orchestrator_tools": [
+          "add_repo",
           "amend_delivery",
           "answer_question",
           "ask_operator",
