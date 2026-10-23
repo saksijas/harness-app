@@ -456,7 +456,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 031 Task 6, a deliberate change: + spawn_agent, message_agent, stop_agent.
     # 031 Task 7, a deliberate change: + wait_for.
     # fullaccess, a deliberate change: + five tools last.
-    assert names[-32:-30] == ("create_stack_review", "rerun_stack_review")
+    # 041, a deliberate change: + add_repo last.
+    assert names[-33:-31] == ("create_stack_review", "rerun_stack_review")
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

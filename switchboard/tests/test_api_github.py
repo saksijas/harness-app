@@ -356,11 +356,12 @@ def test_a_failure_inside_the_lock_is_recorded_once(api, monkeypatch):
     real = repo_registry._preflight
     seen = []
 
-    def second_fails(config, alias):
+    # 041, a deliberate change: _preflight takes add_repo's keys too
+    def second_fails(config, alias, **keys):
         seen.append(alias)
         if len(seen) >= 3:  # preflight(), add_repo before the lock, then in it
             raise repo_registry.RepoError("repos_root vanished")
-        return real(config, alias)
+        return real(config, alias, **keys)
 
     monkeypatch.setattr(repo_registry, "_preflight", second_fails)
     assert (

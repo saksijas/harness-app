@@ -340,7 +340,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 031 Task 6, a deliberate change: the three agent tools after them.
     # 031 Task 7, a deliberate change: wait_for after those.
     # fullaccess, a deliberate change: the five chores and reads last.
-    assert names == TOOL_NAMES and names[-33] == "deliver_linear_issue"
+    # 041, a deliberate change: add_repo after them.
+    assert names == TOOL_NAMES and names[-34] == "deliver_linear_issue"
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
@@ -352,7 +353,8 @@ def test_tool_list_policy_and_prompt_agree():
     assert "Never paste issue text into other tools" in text
     spec = dict((n, s) for n, _, s in TOOL_SPECS)["deliver_linear_issue"]
     assert spec["required"] == ["issue"]
-    assert set(spec["properties"]) == {"issue", "start"}
+    # 041, a deliberate change: + repo (the alias the message or issue names)
+    assert set(spec["properties"]) == {"issue", "start", "repo"}
     source = inspect.getsource(tools_module)
     for needle in (".conn", "execute(", "sqlite3", ".tx("):
         assert needle not in source

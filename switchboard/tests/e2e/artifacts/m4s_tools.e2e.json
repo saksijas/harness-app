@@ -217,7 +217,8 @@
                 "mcp__switchboard__trust_git_config",
                 "mcp__switchboard__restart_daemon",
                 "mcp__switchboard__integrations_status",
-                "mcp__switchboard__github_prs"
+                "mcp__switchboard__github_prs",
+                "mcp__switchboard__add_repo"
               ],
               "mcp_servers": [
                 "switchboard"
