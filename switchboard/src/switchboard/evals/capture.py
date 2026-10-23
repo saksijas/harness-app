@@ -196,3 +196,53 @@ class EvalCapture(PublishStep):
             detail=detail[:1000],
             actions=["manual", "cancel"],
         )
+
+
+# 031 Task 12: a composed task's capture (F21). `compose.publish`'s
+# ComposeCapture runs every local check of a B push, `open_pr` and
+# `finish(pr)`, then writes this instead of reaching GitHub: the same
+# `capture.json` schema as `EvalCapture`'s, so the scorer reads it unchanged
+# (no candidate: `candidate_id`, `candidate_seq` null; never a not-approved
+# draft), plus the pushes it recorded and, once `open_pr` ran, the PR
+# request. Same writes as above: the bundle first, each file renamed into
+# place.
+def write_composed(
+    capture_dir: Path,
+    task_id: str,
+    *,
+    workflow_id: str,
+    repo: RepoConfig,
+    branch: str,
+    base_sha: str,
+    head_sha: str,
+    target_sha: str,
+    pushes: list[dict[str, Any]],
+    pr: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """`<capture_dir>/<task_id>/capture.json` (and `base..head` as the
+    bundle). Blocking; the record written."""
+    folder = capture_dir / task_id
+    folder.mkdir(parents=True, exist_ok=True)
+    bundled = _bundle(repo, task_id, base_sha, head_sha, folder / BUNDLE)
+    record = {
+        "schema": SCHEMA,
+        "task_id": task_id,
+        "workflow_id": workflow_id,
+        "repo": repo.alias,
+        "clone_path": str(repo.path),
+        "branch": branch,
+        "candidate_id": None,
+        "candidate_seq": None,
+        "head_sha": head_sha,
+        "base_sha": base_sha,
+        "target_sha": target_sha,
+        "bundle": BUNDLE if bundled else None,
+        "not_approved": False,
+        "pushes": pushes,
+        "pr": pr,
+    }
+    _write_json(folder / "capture.json", record)
+    return record
+
+
+# end 031 Task 12

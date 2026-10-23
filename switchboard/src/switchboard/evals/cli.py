@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any  # 031 Task 12
 
 from switchboard.config import Config, add_config_argument
 from switchboard.evals import freeze, outcomes, taskset
@@ -102,6 +103,18 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     ct.add_argument("run")
     ct.add_argument("--against", metavar="RUN|last", default="last")
     # end P3 Task 6
+    # 031 Task 12: B's runs, and the gate B must pass against Deliver
+    rn.add_argument(
+        "--workflow", choices=["deliver", "b"], default=None,
+        help="deliver (default) or b: composed tasks, the orchestrator driving; "
+        "a --resume keeps its run's own",
+    )  # fmt: skip
+    gt = cmds.add_parser(
+        "gate", help="whether a --workflow b run passes against a Deliver run"
+    )
+    gt.add_argument("run", metavar="B_RUN")
+    gt.add_argument("--against", metavar="DELIVER_RUN", required=True)
+    # end 031 Task 12
     for p in cmds.choices.values():
         add_config_argument(p)
 
@@ -121,6 +134,8 @@ def run(args: argparse.Namespace, config: Config) -> int:
     # end P3 Task 2
     if args.eval_command == "run":  # P3 Task 5
         return _run(args, config)
+    if args.eval_command == "gate":  # 031 Task 12
+        return gate_main(eval_dir(config), args.run, args.against)
     if args.eval_command in ("report", "list", "cite"):  # P3 Task 6
         from switchboard.evals import compare_cli
 
@@ -262,6 +277,7 @@ def _run(args: argparse.Namespace, config: Config) -> int:
         repeat=args.repeat, parallel=args.parallel, max_usd=args.max_usd,
         exclusive=args.exclusive, yes=args.yes, resume=args.resume,
         kind=args.kind,  # P3 Task 7
+        workflow=args.workflow,  # 031 Task 12
     )  # fmt: skip
     b = runner.default_boundaries(config)
     try:
@@ -278,3 +294,26 @@ def _run(args: argparse.Namespace, config: Config) -> int:
 
 
 # end P3 Task 5
+
+
+# 031 Task 12
+def gate_main(
+    eval_dir: Path, b_run: str, deliver_run: str, out: Any = None, err: Any = None
+) -> int:
+    """`eval gate`: the three rows and PASS (0) or FAIL (1); 2 when the runs
+    cannot be gated."""
+    from switchboard.evals import gate
+
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    try:
+        result = gate.gate_b(eval_dir, b_run, deliver_run)
+    except gate.GateError as exc:
+        print(f"error: {' '.join(str(exc).split())}", file=err)
+        return 2
+    for line in gate.render(result):
+        print(line, file=out)
+    return 0 if result.passed else 1
+
+
+# end 031 Task 12

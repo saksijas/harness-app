@@ -1,0 +1,67 @@
+[
+  {
+    "agents": [
+      [
+        "stopped",
+        "cancelled"
+      ]
+    ],
+    "brain_calls": [
+      [
+        "spawn_agent",
+        false
+      ],
+      [
+        "request_plan_approval",
+        false
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "open_pr",
+        true
+      ],
+      [
+        "finish",
+        true
+      ]
+    ],
+    "row": {
+      "accept": [],
+      "attempt_id": "b-pass.1",
+      "contaminated": false,
+      "cost_complete": true,
+      "cost_usd": 0.0,
+      "counted": true,
+      "cycles_used": 0,
+      "failure_kind": null,
+      "fixups": 0,
+      "format": 1,
+      "interrupts": 2,
+      "operator_ask_publishes": 0,
+      "operator_questions": 0,
+      "outcome": "not_delivered:gated",
+      "plan_revisions": 0,
+      "rebuilds": 0,
+      "restarts": 0,
+      "review_verdict": null,
+      "runtimes": [
+        "claude"
+      ],
+      "score": {
+        "delivery": "gated",
+        "outcome": "not_delivered:gated",
+        "source": null
+      },
+      "stalls": 0,
+      "stop": "gated",
+      "task_digest": "dig1",
+      "tokens": 0,
+      "workflow": "b",
+      "workflow_status": "cancelled"
+    },
+    "step": "ci_question deny: gated"
+  }
+]

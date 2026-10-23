@@ -1,0 +1,111 @@
+[
+  {
+    "lines": [
+      "eval run: 1 attempts (1 tasks x 1, split dev), --max-usd 1.00 --workflow b",
+      "no earlier run to estimate from"
+    ],
+    "step": "eval run --workflow b: the plan"
+  },
+  {
+    "brain_calls": [
+      [
+        "spawn_agent",
+        false
+      ],
+      [
+        "request_plan_approval",
+        false
+      ],
+      [
+        "push_branch",
+        false
+      ],
+      [
+        "open_pr",
+        false
+      ],
+      [
+        "finish",
+        false
+      ]
+    ],
+    "github_calls": [],
+    "interrupt_items": [
+      "compose.plan_ready",
+      "pr.ready"
+    ],
+    "row": {
+      "accept": [
+        {
+          "exit_code": 0,
+          "name": "accept-1",
+          "status": "passed",
+          "timed_out": false
+        }
+      ],
+      "attempt_id": "b-pass.1",
+      "contaminated": false,
+      "cost_complete": true,
+      "cost_usd": 0.0,
+      "counted": true,
+      "cycles_used": 0,
+      "failure_kind": null,
+      "fixups": 0,
+      "format": 1,
+      "interrupts": 1,
+      "operator_ask_publishes": 0,
+      "operator_questions": 0,
+      "outcome": "passed",
+      "plan_revisions": 0,
+      "rebuilds": 0,
+      "restarts": 0,
+      "review_verdict": null,
+      "runtimes": [
+        "claude"
+      ],
+      "score": {
+        "delivery": null,
+        "outcome": "passed",
+        "source": "bundle"
+      },
+      "stalls": 0,
+      "stop": null,
+      "task_digest": "dig1",
+      "tokens": 0,
+      "workflow": "b",
+      "workflow_status": "delivered"
+    },
+    "step": "the B row"
+  },
+  {
+    "branch": "sb/t1",
+    "head": "sha1",
+    "pr": {
+      "draft": false,
+      "head_sha": "sha1",
+      "title": "Add mul",
+      "url": "eval-capture:t1"
+    },
+    "pushes": [
+      {
+        "branch": "sb/t1",
+        "head_sha": "sha1",
+        "source_task": "t2"
+      }
+    ],
+    "scored": "sha1",
+    "step": "the capture"
+  },
+  {
+    "exit_code": 0,
+    "out": [
+      "gate: B gate-b against Deliver gate-d, 10 paired tasks (10 attempts)",
+      "success rate  B 1.00  Deliver 1.00  (B >= Deliver)  ok",
+      "median cost   B $1.09  Deliver $1.00  (B <= Deliver x 1.10 = $1.10)  ok",
+      "interrupts    B 1.00  Deliver 1.00  (B <= Deliver, per attempt)  ok",
+      "note: B's cost is its agents' runs; the orchestrator's own turns are not counted yet",
+      "PASS"
+    ],
+    "step": "eval gate b --against d"
+  }
+]

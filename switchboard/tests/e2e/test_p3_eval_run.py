@@ -269,6 +269,7 @@ def _facts(row: dict) -> dict:
         "fixups", "rebuilds", "plan_revisions", "restarts", "stalls",
         "tokens", "cost_usd", "cost_complete", "models", "runtimes",
         "review_verdict", "accept", "reason", "task_digest", "format", "warmed",
+        "interrupts",  # 031 Task 12
     )  # fmt: skip
     out = {k: row[k] for k in keep if k in row}
     out["contamination"] = [

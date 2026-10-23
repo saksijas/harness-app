@@ -29,6 +29,11 @@ What a run was measured with, in parts:
   attempt's `warmed` flag is a fact of its result row, not of the
   fingerprint.
 
+- `workflow` (031 Task 12): `"b"` for an `eval run --workflow b`; absent
+  for Deliver, so a Deliver run's fingerprint and comparison key are what
+  they were (a missing part reads as `deliver`), and a B run never compares
+  or resumes as a Deliver one.
+
 `personas` and `models` are filled as the attempts run (`EvalRun`).
 
 **Comparison key.** The fingerprint minus its timestamps (`created_at`,
@@ -187,10 +192,34 @@ def build(
     task_locks: Mapping[str, str | None],
     versions: Callable[[], dict[str, str | None]] = runtime_versions,
     package: Path = PACKAGE,
+    workflow: str = "deliver",  # 031 Task 12
 ) -> dict[str, Any]:
     """The fingerprint before any attempt ran (`prompts_digest.personas`
     and `runtimes.models` are filled as attempts run). `task_locks`: task id
     -> `score.task_lock_sha256`."""
+    # 031 Task 12: the part only for B (see the module docstring)
+    extra = {"workflow": workflow} if workflow != "deliver" else {}
+    fp = _build(
+        config, es, budget=budget, budget_overrides=budget_overrides,
+        created_at=created_at, tool_versions=tool_versions,
+        task_locks=task_locks, versions=versions, package=package,
+    )  # fmt: skip
+    return {**fp, **extra}
+    # end 031 Task 12
+
+
+def _build(
+    config: Config,
+    es: EvalSet,
+    *,
+    budget: BudgetSettings,
+    budget_overrides: Mapping[str, BudgetSettings],
+    created_at: str,
+    tool_versions: Mapping[str, str | None],
+    task_locks: Mapping[str, str | None],
+    versions: Callable[[], dict[str, str | None]],
+    package: Path,
+) -> dict[str, Any]:
     workflow = package / "workflow"
     return {
         "format": FORMAT,

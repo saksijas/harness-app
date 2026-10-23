@@ -1261,6 +1261,38 @@ With `intake` off (the default), or `enabled` off, every source starts Deliver e
 as before.
 <!-- end 031 Task 13 -->
 
+<!-- 031 Task 12 -->
+**The eval gate (`eval run --workflow b`, `eval gate`).** B replaces Deliver only after
+it passes a gate against Deliver on a frozen, harvested set (`switchboard/evals/set.yaml`,
+at least 10 held-out tasks; HOW-IT-WORKS §4c). `compose.enabled` needs no change for it:
+the eval copy turns compose on inside its own instance.
+
+```
+switchboard eval run --workflow b --split held_out --repeat 2 --yes   # composed tasks
+switchboard eval run --split held_out --repeat 2 --yes                # Deliver (the default)
+switchboard eval gate B_RUN --against DELIVER_RUN                     # PASS 0, FAIL 1, refused 2
+```
+
+`--workflow b` runs each delivery task as a composed task whose pushes and PR are captured
+in the attempt's state directory, never sent to GitHub. Every row (both workflows) gains
+`interrupts`: the times the attempt interrupted you, without `pr.ready` and `pr.merged`.
+`eval gate` passes when B's success rate is at least Deliver's, its median cost at most
+Deliver's x 1.10 and its mean interrupts at most Deliver's, over the same tasks and
+repeats; it refuses runs that do not pair (another set, split or repeat count, a run not
+finished, fewer than 10 paired tasks, a Deliver run from before `interrupts`).
+
+A task's `answers` may now set `ci_question` (B only): `allow` (the default; `approve`
+also works) or `deny` (`refuse`), the eval operator's answer to the CI question of a push
+that touches agent or CI files. Deny ends the attempt `gated`. Deliver's
+`agent_config_gate` keeps its own default, refuse.
+
+```yaml
+answers:
+  agent_config_gate: refuse   # Deliver: approve | refuse (default refuse)
+  ci_question: allow          # B: allow | deny (default allow)
+```
+<!-- end 031 Task 12 -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1570,7 +1602,7 @@ switchboard report TASK                             # what one task did, in 12 l
 switchboard digest [--since T] [--until T] [--format text|md]  # what happened since a moment (Phase 1)
 switchboard helpers [--task TASK]                   # helper agents and their requests (Phase 2c)
 switchboard improve bucket show|edit|sync | ingest SOURCE  # the learning loop's bucket list and pasted ideas (Phase 5a)
-switchboard eval check|freeze|refreeze|harvest|accept|run|report|list|cite|outcomes ...  # evals (Phase 3; `eval run` spends quota)
+switchboard eval check|freeze|refreeze|harvest|accept|run|report|list|cite|outcomes|gate ...  # evals (Phase 3; `eval run` spends quota; 031 Task 12: `run --workflow b`, `gate`)
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```

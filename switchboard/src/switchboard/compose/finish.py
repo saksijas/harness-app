@@ -115,23 +115,29 @@ async def _finish_pr(
     task_id = c.task_id
     if not pr_url:
         raise ValueError("pr_url is required with outcome pr")
-    try:
-        _, number = gh_reads.parse_pr_url(pr_url)
-    except ValueError:
-        raise Refused(f"{pr_url[:200]!r} is not a pull request link") from None
-    if c.pr_number is not None and number != c.pr_number:
-        raise Refused(
-            f"not finished: task {task_id}'s PR is #{c.pr_number}; finish with it"
+    # 031 Task 12: an eval instance's PR is its capture's (F21): the same
+    # checks against it, no GitHub read
+    if publish.capture_for(core) is not None:
+        tip, check = await publish.captured_pr(core, config, wake, c, pr_url)
+    else:
+        try:
+            _, number = gh_reads.parse_pr_url(pr_url)
+        except ValueError:
+            raise Refused(f"{pr_url[:200]!r} is not a pull request link") from None
+        if c.pr_number is not None and number != c.pr_number:
+            raise Refused(
+                f"not finished: task {task_id}'s PR is #{c.pr_number}; finish with it"
+            )
+        repo = publish._repo(config, core, task_id)
+        branch = str(c.branch)
+        auth, tip = await publish.checked_tip(
+            core, config, wake, task_id, repo, branch, action="finish"
         )
-    repo = publish._repo(config, core, task_id)
-    branch = str(c.branch)
-    auth, tip = await publish.checked_tip(
-        core, config, wake, task_id, repo, branch, action="finish"
-    )
-    check = await pr_verify.verify_pr(
-        gh_reads.GhReads(auth, runner), repo_slug=str(repo.github), branch=branch,
-        head_sha=tip, pr_url=pr_url, draft=False,
-    )  # fmt: skip
+        check = await pr_verify.verify_pr(
+            gh_reads.GhReads(auth, runner), repo_slug=str(repo.github),
+            branch=branch, head_sha=tip, pr_url=pr_url, draft=False,
+        )  # fmt: skip
+    # end 031 Task 12
     if not check.ok:
         raise Refused(f"not finished: {check.problem}")
     task = core.get_task(task_id)
