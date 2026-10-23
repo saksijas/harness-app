@@ -1388,6 +1388,7 @@ def codex_probe(
         probe_spec, compose=spec.compose, compose_child=spec.compose_child,
         capability=spec.capability, pair_role=spec.pair_role, pair=spec.pair,
         yolo=spec.yolo, tools=spec.tools, connectors=spec.connectors,
+        gh=spec.gh, gh_fallback=spec.gh_fallback,  # agents gh
     )  # fmt: skip
 
     async def go() -> None:
@@ -1402,6 +1403,7 @@ def codex_probe(
     return SimpleNamespace(
         start=start, turn=turns[0] if turns else {}, replies=replies,
         questions=cb.kinds("question"),
+        messages=[e[1] for e in cb.kinds("message")],  # agents gh
     )  # fmt: skip
 
 

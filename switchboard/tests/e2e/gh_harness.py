@@ -11,7 +11,9 @@ scripted app-server, the real RunManager; `app` full access by default and
   (`RunManager._is_helper_child`), so its spec is a helper's;
 - `compose_titles`: a task with such a title gets a composed read agent's
   spec (`compose_child`; its gh is still `RunManager._spec`'s answer, the
-  one `_compose_spec` gives a read agent);
+  one `_compose_spec` gives a read agent). A shortcut for the guard
+  tables only: real composed agents (spawn_agent, `_compose_spec`, their
+  prompts and Codex approvals) are tested in test_agents_gh_compose.py;
 - `own_pr(task_id, number)`: the task's delivery adopts PR #number (the
   target-PR kv row, `workflow/targets.target_pr`), read at the next open;
 - the fake gh's `agent_writes` state (threads and workflow runs Core looks
