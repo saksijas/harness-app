@@ -345,6 +345,7 @@ def test_default_config_registers_the_improve_jobs():
     schedule.ImproveJobs(None, None, config).register(runner)
     assert set(runner._jobs) == {
         "improve_miner", "improve_scout", "improve_ux", "improve_bucket",
+        "improve_asks",  # asks Task 2
     }  # fmt: skip
 
 

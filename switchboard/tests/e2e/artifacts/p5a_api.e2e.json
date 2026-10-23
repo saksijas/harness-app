@@ -3,7 +3,8 @@
     "helpers": [
       "miner",
       "scout",
-      "ux"
+      "ux",
+      "asks"
     ],
     "sources": [
       "miner",
