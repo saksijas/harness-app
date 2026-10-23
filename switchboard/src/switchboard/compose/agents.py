@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import shutil
+from dataclasses import dataclass  # 031 Task 6 fix
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,7 +30,8 @@ from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
 from switchboard.config import Config
 from switchboard.core import account_state as st
-from switchboard.core.models import Run
+from switchboard.core import capacity  # 031 Task 6 fix
+from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
 from switchboard.runtimes import worker_tools
@@ -379,3 +381,91 @@ class ComposeAgentHandler:
         return True
 
     # end 031 Task 7
+
+
+# 031 Task 6 fix (found by Task 11's invariant world): an idle run holds no
+# run slot, so starting its next turn (a message, a resume) is a start like
+# any other. With no free slot or its account at max_runs, what was sent
+# waits, held in Core, and RunManager.pump_queue sends it once there is room
+# (oldest first), as a queued spawn waits (B-R24). The agent shows `queued`.
+HELD_EVENT = "compose.agent_held"  # on the agent: run_id, message, mode, source
+HELD_DONE_EVENT = "compose.agent_held_done"  # on the agent: held, how
+HELD_LINE = (
+    "Agent {id} is idle and there is no run slot or account room for its next "
+    "turn: the message waits for one"
+)
+
+
+@dataclass(frozen=True)
+class Held:
+    event_id: int
+    agent_id: str
+    run_id: str
+    message: str
+    mode: Literal["queue", "interrupt"]
+    source: str
+
+
+def room_for(core: Core, config: Config, run: Run) -> bool:
+    """A turn of `run` may start now: a free run slot (max_concurrent_runs)
+    and its account under its max_runs, by capacity's own count."""
+    if not capacity.has_global_slot(core, config.settings.max_concurrent_runs):
+        return False
+    account = next((a for a in config.accounts if a.alias == run.account), None)
+    if account is None:
+        return True
+    marks = ", ".join("?" for _ in ACTIVE_RUN_STATUSES)
+    row = core.conn.execute(
+        f"SELECT COUNT(*) AS n FROM runs WHERE account = ? AND status IN ({marks})",
+        (run.account, *ACTIVE_RUN_STATUSES),
+    ).fetchone()
+    return int(row["n"]) < account.max_runs
+
+
+def hold_tx(
+    core: Core, agent: Agent, run_id: str, message: str, mode: str, source: str
+) -> None:
+    """Inside core.tx(): `message` waits for room to start `run_id`'s turn;
+    the agent is `queued`, with a Core line."""
+    core._event(
+        "task", agent.agent_id, HELD_EVENT, run_id=run_id, message=message,
+        mode=mode, source=source,
+    )  # fmt: skip
+    records.set_agent_state_tx(core, agent.agent_id, "queued")
+    notebook.core_line_tx(core, agent.task_id, HELD_LINE.format(id=agent.agent_id))
+
+
+def held(core: Core) -> list[Held]:
+    """Every held message not sent or dropped yet, oldest first."""
+    rows = core.conn.execute(
+        "SELECT e.id, e.subject_id, e.data_json FROM events e WHERE e.kind = ?"
+        " AND NOT EXISTS (SELECT 1 FROM events d WHERE d.subject_type = 'task'"
+        " AND d.subject_id = e.subject_id AND d.kind = ?"
+        " AND json_extract(d.data_json, '$.held') = e.id) ORDER BY e.id",
+        (HELD_EVENT, HELD_DONE_EVENT),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = json.loads(r["data_json"])
+        out.append(
+            Held(
+                event_id=int(r["id"]),
+                agent_id=r["subject_id"],
+                run_id=d["run_id"],
+                message=d["message"],
+                mode=d.get("mode", "queue"),
+                source=d.get("source", "orchestrator"),
+            )
+        )
+    return out
+
+
+def held_done_tx(core: Core, h: Held, how: Literal["sent", "dropped"]) -> None:
+    """Inside core.tx(): the held message is sent now, or dropped (its run
+    or agent ended)."""
+    core._event("task", h.agent_id, HELD_DONE_EVENT, held=h.event_id, how=how)
+    if how == "sent" and records.agent(core, h.agent_id).state == "queued":
+        records.set_agent_state_tx(core, h.agent_id, "running")
+
+
+# end 031 Task 6 fix

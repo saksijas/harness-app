@@ -431,7 +431,11 @@ checkout_ref?}`** starts an agent: a child task of the composed task (`parent_id
 title `<capability>: <title>`), run by Core like any task, with a brief of at most
 8000 characters. **`message_agent {agent_id, text, mode?}`** sends it a note: `queue`
 (the default) after its turn, `interrupt` stops the turn first; a queued agent gets
-the note with its first prompt. **`stop_agent {agent_id}`** stops its run (or takes it
+the note with its first prompt. <!-- 031 Task 6 fix -->A note to an idle agent starts
+its next turn only when a run slot is free and its account is under `max_runs`;
+otherwise the note waits in Core (the agent shows `queued`, even across a restart),
+and Core sends it once there is room, oldest first, as a queued spawn waits.<!-- end 031 Task 6 fix -->
+**`stop_agent {agent_id}`** stops its run (or takes it
 off the queue) and closes its child task; its commits stay on its branch. Each agent
 runs inside a **ceiling** that Core builds from its capability (`compose/ceiling.py`),
 never from a persona:

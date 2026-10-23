@@ -28,6 +28,12 @@ Failure modes, written down before the code:
 17. git run on the daemon's event loop by a spawn, or at all by a spec of
     an agent whose start commit is stored.
 
+031 Task 6 fix (found by Task 11's invariant world), also before the code:
+18. a message to an idle agent starts its turn with no free run slot or with
+    its account at max_runs (an idle run holds no slot, so another agent
+    took it); a held message is lost (at a restart too), sent twice, or
+    sent out of turn while there is still no room.
+
 `test_compose_agents` runs every scenario in one world and writes
 `compose_agents.e2e.json`; the other tests run one scenario each (the
 capacity one in its own world), so a failure names its scenario.
@@ -768,3 +774,61 @@ def test_compose_agents(w):
     t11 = w.open_composed("Fails", "Fails, tested")
     w.record("11 a failed start ends the agent", **start_failure_facts(w, t11))
     w.write_artifact("compose_agents")
+
+
+# 031 Task 6 fix: a message to an idle agent waits for a run slot and for its
+# account's max_runs, as a spawn does (B-R24); it never starts a turn past them
+@pytest.fixture
+def w_one_slot(tmp_path, monkeypatch):
+    world = ComposeWorld(tmp_path, monkeypatch)
+    world.config_capacity(
+        max_concurrent_runs=4, accounts={"claude": [("c1", 1)], "codex": [("x1", 3)]}
+    )
+    world.start()
+    yield world
+    world.stop()
+
+
+def test_a_message_to_an_idle_agent_waits_for_a_slot(w_one_slot):
+    w = w_one_slot
+    t = w.open_composed("Add login", "g")
+    first = w.spawn(t, "read", "claude")
+    w.agents.idle(first, "read it")  # its run is idle: c1 is free again
+    second = w.spawn(t, "read", "claude")
+    assert w.agent_state(second) == "running"
+    assert w.run_counts().per_account == {"c1": 1}
+    got = w.tool_call("message_agent", {"agent_id": first, "text": "Read more"})
+    assert not got["is_error"], got
+    assert json.loads(got["result"])["state"] == "queued", got  # it waits
+    assert w.run_counts().per_account == {"c1": 1}
+    assert w.call(w.core.get_run, w.agent(first).run_id).status == "idle"
+    assert not any("Read more" in x for x in w.sent_texts(first))
+    held = w.events(kind=compose_agents.HELD_EVENT)
+    assert [e["subject_id"] for e in held] == [first]
+    assert "Read more" in held[0]["message"], held
+    run = w.agent(first).run_id
+    w.restart()  # the held message is Core's, not the daemon's memory
+    w.settle()
+    assert w.agent_state(first) == "queued"
+    assert w.run_counts().per_account == {"c1": 1}
+    w.agents.idle(second, "done")  # c1 frees: the held message goes now
+    assert w.agent_state(first) == "running"
+    assert w.run_counts().per_account == {"c1": 1}
+    told = told_to(w, run)  # the new daemon reopens its session with it
+    assert len(told) == 1 and told[0].startswith("<<<DATA orchestrator_note"), told
+    w.agents.idle(first, "read more")  # nothing held any more: sent once
+    w.call(w.manager.pump_queue)
+    assert len(told_to(w, run)) == 1
+    done = w.events(kind=compose_agents.HELD_DONE_EVENT)
+    assert [e["how"] for e in done] == ["sent"]
+
+
+def told_to(w: ComposeWorld, run_id: str) -> list[str]:
+    """What reached the run's runtime holding "Read more": sent into its
+    session, or the prompt that reopened it."""
+    sent = [t for r, t, _ in w.fake("claude").sent if r == run_id]
+    opened = [p["prompt"] for p in w.prompt_log if p["run_id"] == run_id]
+    return [x for x in [*sent, *opened] if "Read more" in x]
+
+
+# end 031 Task 6 fix
