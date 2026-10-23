@@ -286,6 +286,15 @@ class LinearIntake:
     def s(self) -> LinearSettings:
         return self.config.settings.linear
 
+    # 041: "pick up any task": with auto_start on and require_own_label off,
+    # the poller also takes open issues assigned to the operator that have no
+    # label (Linear only; GitHub issues still need theirs).
+    @property
+    def take_assigned(self) -> bool:
+        return self.s.auto_start and not self.s.require_own_label
+
+    # end 041
+
     @property
     def notify(self) -> Callable[[str], None] | None:
         if self._notify_override is not None:
@@ -558,7 +567,10 @@ class LinearIntake:
         for n in range(MAX_PAGES):
             try:
                 page = await client.discover(
-                    label=self.s.label, since=p.since, after=p.after
+                    label=self.s.label,
+                    since=p.since,
+                    after=p.after,
+                    assigned_only=self.take_assigned,  # 041
                 )
             except LinearRejected:
                 if not (resumed and n == 0):
@@ -585,8 +597,14 @@ class LinearIntake:
     ) -> None:
         old = records.get_issue(self.core, node.id)
         with self.core.tx():
+            # 041: the filter guarantees the assignee; the label only without
+            # take_assigned
             row = records.upsert_issue_tx(
-                self.core, node, assigned_to_me=True, labelled=True, now=self.core.now()
+                self.core,
+                node,
+                assigned_to_me=True,
+                labelled=node.has_label(self.s.label),
+                now=self.core.now(),
             )
         if row.task_id is not None or node.id in self._seen:
             return  # delivered, or already handled in this poll
@@ -612,7 +630,11 @@ class LinearIntake:
         # M4L final fixes (2): waiting_slot rows first on their own limit;
         # only rows that can auto-admit (filtered in SQL: no task, assigned
         # and labelled; an unlabelled manual pick never auto-admits).
-        for row in records.reconsider_rows(self.core, limit=RECONSIDER_LIMIT):
+        for row in records.reconsider_rows(
+            self.core,
+            limit=RECONSIDER_LIMIT,
+            need_label=not self.take_assigned,  # 041
+        ):
             if row.issue_id in self._seen:
                 continue
             self._seen.add(row.issue_id)
@@ -676,6 +698,7 @@ class LinearIntake:
         via: str = "linear-label",
         start: bool = True,
         message_id: str | None = None,
+        repo: str | None = None,  # 041: the operator's wake names the repo
     ) -> intake.Admitted | None:
         """Route, check the slot, fetch, check who asked, admit. `auto`: the
         poller (refusals are recorded and notified, never raised); otherwise
@@ -689,7 +712,12 @@ class LinearIntake:
             if not auto:
                 raise LinearConflict(f"{ident} was already delivered as task {task_id}")
             return None
-        routed = brief.route(node, self.config.repos)
+        # 041: a named repo may have been added earlier in this turn
+        # (add_repo writes repos.yaml; this is the same Config object)
+        if repo is not None:
+            self.config.reload_repos()
+        routed = brief.route_named(node, self.config.repos, repo)
+        # end 041
         if routed.repo is None:
             return self._unroutable(row, routed, auto)
         if open_count(self.core) >= self.s.max_open:
@@ -724,9 +752,10 @@ class LinearIntake:
                     row, "closed", reason=f"{ident} is {s.state_name} in Linear"
                 )
                 return None
-            if not (assigned and labelled):
+            # 041: unlabelled too with take_assigned
+            if not assigned or not (labelled or self.take_assigned):
                 return None  # discovery will see it again if it comes back
-        routed = brief.route(s, self.config.repos)
+        routed = brief.route_named(s, self.config.repos, repo)  # 041
         if routed.repo is None:
             return self._unroutable(row, routed, auto)
         mine = brief.label_added_by_me(detail, viewer_id=viewer.id, label=self.s.label)
@@ -801,7 +830,12 @@ class LinearIntake:
                 ) from None
             return None
         entry, actor = _label_entry(detail, self.s.label)
-        evidence = {"label_added_by_me": mine, "history_entry": entry, "actor": actor}
+        evidence = {
+            "label_added_by_me": mine,
+            "history_entry": entry,
+            "actor": actor,
+            "routed": "team" if repo is None else "named",  # 041
+        }
         if not auto:
             upsert()
         with self.core.tx():
@@ -949,7 +983,7 @@ class LinearIntake:
                 )
             if s.state_type in CLOSED_TYPES:
                 why = f"{s.identifier} is {brief._short(s.state_name, 80)} in Linear"
-            elif not labelled:
+            elif not labelled and not self.take_assigned:  # 041
                 why = f"the `{self.s.label}` label was removed"
             elif not assigned:
                 why = "unassigned in Linear"
@@ -1066,12 +1100,20 @@ class LinearIntake:
         by: str,
         via: str,
         message_id: str | None = None,
+        repo: str | None = None,  # 041
     ) -> intake.Admitted:
         """The manual pick (spec §5.3): an identifier, UUID or issue URL of
         the key's workspace. Label and assignee are not required; routing,
-        the slot and M4's admission are."""
+        the slot and M4's admission are. 041: `repo` (an alias the
+        operator's wake names) replaces the team's routing."""
         return await self._pick(
-            ref, start=start, by=by, via=via, message_id=message_id, parse=True
+            ref,
+            start=start,
+            by=by,
+            via=via,
+            message_id=message_id,
+            parse=True,
+            repo=repo,
         )
 
     async def _pick(
@@ -1083,6 +1125,7 @@ class LinearIntake:
         via: str,
         parse: bool,
         message_id: str | None = None,
+        repo: str | None = None,  # 041
     ) -> intake.Admitted:
         async with self.poll_lock:
             key = auth.read_key(self.config)
@@ -1098,7 +1141,7 @@ class LinearIntake:
                 raise LinearPickRefused(AUTH_REJECTED, LOGIN) from None
             try:
                 return await self._pick_with(
-                    client, ref, start, by, via, parse, message_id
+                    client, ref, start, by, via, parse, message_id, repo
                 )
             except LinearAuthError:
                 # M4L final fixes (19): confirmed like a poll's, and then
@@ -1133,6 +1176,7 @@ class LinearIntake:
         via: str,
         parse: bool,
         message_id: str | None,
+        repo: str | None = None,  # 041
     ) -> intake.Admitted:
         viewer = await client.viewer()
         ident = ref
@@ -1175,6 +1219,7 @@ class LinearIntake:
             via=via,
             start=start,
             message_id=message_id,
+            repo=repo,  # 041
         )
         assert adm is not None  # not auto: every refusal raised
         return adm

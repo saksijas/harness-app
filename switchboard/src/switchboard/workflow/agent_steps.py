@@ -24,7 +24,12 @@ import os
 from pathlib import Path
 from typing import Any
 
-from switchboard.config import RepoConfig, repo_full_access  # fullaccess
+from switchboard.config import (
+    RepoConfig,
+    auto_approve_plan_source,  # 041
+    repo_auto_approve_plan,  # 041
+    repo_full_access,  # fullaccess
+)
 from switchboard.core import (  # M4R Task 9: stalls
     attachments,  # attachments Task 4
     caps,  # M4R Task 12
@@ -1406,11 +1411,19 @@ class AgentSteps:
 
     async def raise_gate(self, view: WorkflowView, step: Step) -> None:
         """Ask the operator to approve the latest plan version (always; D2).
-        Once per gate step: a pending question makes `decide` wait."""
+        Once per gate step: a pending question makes `decide` wait.
+        041: unless the repo's `auto_approve_plan` is on: then the latest
+        plan is approved here, with no question (`_auto_approve`)."""
         core, wf, task = self.core, view.workflow, view.task
         plan = records.latest_plan(core, wf.id)
         if plan is None:
             raise InvariantBroken("the plan gate has no accepted plan to show")
+        # 041
+        if repo_auto_approve_plan(self.engine.config, task.repo):
+            self._auto_approve(view, step, plan)
+            self.engine.kick(wf.id)
+            return
+        # end 041
         body = plan.body or {}
         gate = {
             "gate": "plan",
@@ -1432,3 +1445,28 @@ class AgentSteps:
                 core, wf_id=wf.id, step_id=step.id, kind="approval", body=gate
             )
         await self.engine.notify_workflow_question(wf.id)
+
+    # 041
+    def _auto_approve(self, view: WorkflowView, step: Step, plan: Any) -> None:
+        """What the operator's Approve does (engine.apply_plan_tx), in one
+        transaction, with no question: `approved_plan_id` set (so Linear and
+        GitHub still hear "plan approved"), the gate closed, the build
+        step next, and `workflow.plan_auto_approved` recorded."""
+        core, wf = self.core, view.workflow
+        source = auto_approve_plan_source(self.engine.config, view.task.repo)
+        with core.tx():
+            if not transitions.cas_step_tx(
+                core, step.id, ("pending", "running"), "running"
+            ):
+                raise Conflict(f"gate step {step.id} is not open")
+            transitions.set_approved_plan_tx(core, wf.id, plan.id)
+            transitions.close_and_next_tx(
+                core, step.id, "succeeded", "build", input={"plan_output_id": plan.id}
+            )
+            core._event(
+                "workflow", wf.id, "workflow.plan_auto_approved",
+                plan_output_id=plan.id, plan_sha256=plan.sha256,
+                version=plan.version, source=source,
+            )  # fmt: skip
+
+    # end 041

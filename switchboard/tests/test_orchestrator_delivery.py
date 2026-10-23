@@ -816,6 +816,9 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "integrations_status": {},
         "github_prs": {"repo": "app"},
         # end fullaccess
+        # 041, a deliberate change: add_repo is refused too.
+        "add_repo": {"github_url": "octo/other"},
+        # end 041
     }
 
 

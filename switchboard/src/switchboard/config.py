@@ -832,6 +832,11 @@ class RepoConfig(BaseModel):
     # `skip_permissions` (on by default; `repo_skip_permissions`).
     skip_permissions: bool | None = None
     # end skip permissions
+    # 041: the Deliver plan gate approves the latest plan without asking
+    # (the operator still merges every PR). None inherits switchboard.yaml
+    # `auto_approve_plan` (off by default; `repo_auto_approve_plan`).
+    auto_approve_plan: bool | None = None
+    # end 041
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
@@ -1229,6 +1234,10 @@ class Settings(BaseModel):
     # also the orchestrator's own session. Laptop and server alike.
     skip_permissions: bool = True
     # end skip permissions
+    # 041: the default every repo inherits unless its repos.yaml entry sets
+    # `auto_approve_plan` (config.repo_auto_approve_plan). Off by default.
+    auto_approve_plan: bool = False
+    # end 041
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -2047,6 +2056,34 @@ def repo_yolo(config: "Config", alias: str) -> bool:
 
 
 # end Pair Task 20
+
+
+# 041
+def repo_auto_approve_plan(config: "Config", alias: str | None) -> bool:
+    """The repo's `auto_approve_plan` when its repos.yaml entry sets it, else
+    switchboard.yaml's (off by default). False for an unknown alias (fail
+    closed: the operator is asked)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return False
+    if repo.auto_approve_plan is not None:
+        return repo.auto_approve_plan
+    return config.settings.auto_approve_plan
+
+
+AutoApproveSource = Literal["repo", "inherited"]
+
+
+def auto_approve_plan_source(config: "Config", alias: str) -> AutoApproveSource:
+    """Where the repo's value comes from (doctor, the event): its repos.yaml
+    entry, or switchboard.yaml."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is not None and repo.auto_approve_plan is not None:
+        return "repo"
+    return "inherited"
+
+
+# end 041
 
 
 # fullaccess

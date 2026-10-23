@@ -117,7 +117,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # 031 Task 6, a deliberate change: + spawn_agent, message_agent, stop_agent.
     # 031 Task 7, a deliberate change: + wait_for.
     # fullaccess, a deliberate change: + the chores and the two reads.
-    assert len(TOOL_SPECS) == 45  # M4 Task 16: + the three delivery tools
+    # 041, a deliberate change: + add_repo.
+    assert len(TOOL_SPECS) == 46  # M4 Task 16: + the three delivery tools
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

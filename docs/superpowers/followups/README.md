@@ -19,7 +19,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | --- | --- | --- | --- | --- |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2c (2a, 2b and 2e shipped) | M | 2c shipping in the Phase 2c PR |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 041, 042, 013, 016 salvage, 002a | S to L | 015, 041 and 013 ready; CC4, CC8, 028, 029, 030, 042 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8, 028, 029, 030, 042 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -211,8 +211,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
 | [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
 | [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | idea | S | Pair |
-| [041](#041--a-linear-link-or-a-request-builds-on-any-repo-without-blockers) | A Linear link or a request builds on any repo, without blockers | ready | M | none |
-| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos | idea | S | 041 |
+| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos | idea | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -629,41 +628,13 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 
 ---
 
-### 041 — A Linear link or a request builds on any repo, without blockers
-
-**Status:** ready. **Size:** M. **Added:** 2026-10-22, by the operator.
-
-**Problem.** "I send the orchestrator a Linear link or a plain request, it takes the repo and builds on it, or it picks up any task by itself. No stupid questions, no sandbox walls." Today four things stop that:
-
-1. **The orchestrator cannot add a repo.** Work needs a `repos.yaml` entry, `repo add` is CLI-only, and `change_config` never touches `repos.yaml`. A link to an unregistered repo stops there.
-2. **Linear routing needs a team mapping.** `route()` (`switchboard/src/switchboard/linear/brief.py`) refuses "team X is not mapped to a repo" unless a repo has `linear_team` set.
-3. **Every plan waits for the operator's tap.** The plan gate is the operator's alone.
-4. **The sandbox walls builds.** `sandbox.network_allowed_domains` is empty by default (package installs fail), web tools are off, anything outside the worktree is denied, and the orchestrator is never in yolo.
-
-**What done looks like:**
-- **`add_repo(github_url)`**: a closed orchestrator tool. Core clones over its own git path, writes the `repos.yaml` entry (alias from the repo name, `yolo` inherited), and audits it. On the operator's own message only.
-- **`deliver_linear_issue(issue, repo=)`** and the same for a plain request: when the team is unmapped, the orchestrator names the repo (from the issue's links or the operator's message), calling `add_repo` first if needed. Optionally it records `linear_team` on that repo so the next issue routes by itself.
-- **Plan auto-approve per repo** (`auto_approve_plan: true` in `repos.yaml`, inherited from `switchboard.yaml`). The operator still merges every PR.
-- **Sandbox off switch:** `sandbox.mode: open` (network unrestricted, web tools on, reads outside the worktree allowed) for planner and builder runs, in addition to today's default. Doctor WARNs while it is on.
-- **Pick up any task:** with `auto_start: true` and `require_own_label: false`, also take issues assigned to the operator, not only labelled ones.
-
-**The floor that stays** (it never blocks a build): workers get no GitHub or Linear token, the secrets scan on everything that leaves, no force-push, nothing pushed to the default branch, the hook guard.
-
-**Open questions:**
-- **Decided (operator, 2026-10-22):** sandbox open applies to planner and builder runs only; validation and review stay offline.
-- Tension with [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) and [033](#033--learn-the-operators-preferences-then-earn-autonomy) ("prove before autonomy"): the operator chose to ship this ahead of them.
-
-**E2E:** a scenario world where a Linear issue from an unmapped team on an unregistered repo, sent as one chat message, ends in exactly one PR with no question raised; plus one where a sandbox-open build installs a package.
-
----
-
 ### 042 — Grovekeeper code graph for unfamiliar repos
 
 **Status:** idea. **Size:** S. **Added:** 2026-10-22. **Source:** [rshrpe/grovekeeper](https://github.com/rshrpe/grovekeeper).
 
 **What it is.** A wrapper around Graphify: one structural code graph per git worktree (no LLM, `GRAPHIFY_BACKEND=none`), rebuilt under a lock whenever a content fingerprint changes, served through an MCP server to Claude Code and Codex. It also keeps an Obsidian project memory behind explicit approvals.
 
-**Fit.** Our worktree-per-task model matches its graph-per-worktree. After [041](#041--a-linear-link-or-a-request-builds-on-any-repo-without-blockers)'s `add_repo`, planner and builder could query the graph instead of grepping a repo they have never seen.
+**Fit.** Our worktree-per-task model matches its graph-per-worktree. After 041's `add_repo` (shipped), planner and builder could query the graph instead of grepping a repo they have never seen.
 
 **How to use it:** graph mode only, set by Core on `add_repo` (`harness.knowledgeMode graph` in the repo's git config) so it never asks; the MCP server pinned per repo (`repo mcp-pin`).
 
@@ -1399,3 +1370,5 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **Orchestrator control:** shipped (orchestrator control PR). On your own message the orchestrator steers and interrupts a delivery's Planner or Builder, pauses and resumes deliveries, cancels work that has a question waiting (the question is dismissed, never answered), continues an existing branch or PR, reads any task's plan and notes, reports real step timings, and amends a delivery after approval. Plan approval and every permission, decision and failure question stay yours. [HOW-IT-WORKS](../../../HOW-IT-WORKS.md#5-questions-gates-and-the-orchestrator).
 
 - **Phase 5a, the learning loop (stage A):** built (PR #65). The operator's bucket list, Scout and pasted ideas, the transcript Miner (the mining part of CC3), cheap labelling, the UX reviewer (axe only for now), double-confirmed prompt proposals, the spare-quota schedule with a weekly dollar cap, and the Improve page at Settings → Improve. It is the early slice of 003 and 009. [Plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md). CC6 and the 004 catalogue are still to come; leftovers are 024.
+
+- **041 Any repo, no blockers:** shipped (the 041 PR). On the operator's own message the orchestrator's `add_repo` clones and registers a GitHub repo the daemon's login can push to (push rights checked first, `validation: {commands: []}`, `linear_team` on a new entry only, audited with the message); `deliver_linear_issue(repo=)` delivers an issue of an unmapped team in the repo the issue or the message names; `auto_approve_plan` (off by default, per repo, inherited from switchboard.yaml) approves the plan gate without a question; and with `require_own_label: false` the Linear poller also takes assigned issues with no label. The sandbox switch shipped as full-access mode (#104). [HOW-IT-WORKS](../../../HOW-IT-WORKS.md).

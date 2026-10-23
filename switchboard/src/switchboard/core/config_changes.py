@@ -175,6 +175,9 @@ SENSITIVE = (*SENSITIVE, "skip_permissions")
 # fullaccess accounts: the fallback relaxes reviewer independence
 SENSITIVE = (*SENSITIVE, "account_fallback")
 # end fullaccess accounts
+# 041: plans approved without the operator's tap: flagged, never denied
+SENSITIVE = (*SENSITIVE, "auto_approve_plan")
+# end 041
 
 
 class ChangeError(ValueError):

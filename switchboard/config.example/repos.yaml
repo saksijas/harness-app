@@ -104,6 +104,12 @@ repos: []
 #     # it can reach. The sandbox, egress and Core's gates stay. Doctor WARNs
 #     # `skip_permissions <alias>` while it is on.
 #     # skip_permissions: false
+#     # --- Auto-approve plans (041) -------------------------------------------
+#     # Unset: the repo inherits switchboard.yaml's `auto_approve_plan`
+#     # (default false). true: the plan gate approves this repo's plans
+#     # without asking you (a `workflow.plan_auto_approved` event); you still
+#     # merge every PR. Doctor WARNs `auto_approve_plan <alias>` while it is on.
+#     # auto_approve_plan: false
 #     # --- Egress (M4S) ------------------------------------------------------
 #     # The exact hosts this repo's builder may reach besides the model hosts:
 #     # its namespace's proxy on a server, its Claude Bash sandbox everywhere.

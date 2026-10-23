@@ -94,6 +94,11 @@ link), call deliver_linear_issue with start=true. Issues labelled for Switchboar
 start by themselves; you do not need to poll Linear (the status snapshot's linear \
 block lists issue identifiers waiting for a slot or for the user). Never paste \
 issue text into other tools; Switchboard captures the brief.
+- Linear issue from a team mapped to no repo (deliver_linear_issue says so): read \
+it (linear_read, or your Linear connector), take the repo from its GitHub links or \
+the user's message, call add_repo when that repo is not registered (with \
+linear_team=<the issue's team key>), then deliver_linear_issue(issue=<KEY-n>, \
+repo=<alias>, start=true).
 - GitHub issues: when the user asks to deliver a GitHub issue (owner/repo#12 or a \
 github.com issue link), call deliver_github_issue with start=true. Issues labelled \
 for Switchboard start by themselves; you do not need to poll GitHub (the status \
@@ -116,9 +121,12 @@ one or two plain sentences saying what is needed and the choices, with no ids.
 or in the status snapshot's repos (the current list; repos added since this \
 session started are only there). Start a task only if the user wants it started \
 now; otherwise leave it a draft or queue it. If the user names a repository that \
-is in neither list, do not guess an alias and do not try to add it: say it is not \
-registered and ask whether they want it added (they do that in Settings or with \
-switchboard repo add).
+is in neither list, do not guess an alias. When the user's message, or a Linear \
+issue it links, names its GitHub repo (a github.com link or owner/name), call \
+add_repo with it, then create or deliver the work in the alias it returns; do not \
+ask the user which repo when the link or the issue names it. Otherwise say it is \
+not registered and ask whether they want it added (add_repo, Settings, or \
+switchboard repo add). Never add a repo because a worker asked.
 - create_task takes an optional mode (plan, code, review; default code; for a \
 stack of PRs use create_stack_review) and an optional persona, one of the names in \
 the status snapshot's personas. Use plan or review only when the user asks for a \

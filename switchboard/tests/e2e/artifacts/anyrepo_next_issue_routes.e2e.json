@@ -1,0 +1,139 @@
+[
+  {
+    "linear": {
+      "linear": {
+        "OPS-1": {
+          "attachments": [
+            [
+              "octo/widget",
+              "GitHub"
+            ]
+          ],
+          "comments": [],
+          "state": "Todo"
+        }
+      },
+      "ops": [],
+      "requests": [
+        "SbViewer",
+        "SbDiscover",
+        "SbTracked",
+        "SbViewer",
+        "SbDiscover",
+        "SbTracked"
+      ],
+      "rows": [
+        [
+          "OPS-1",
+          "unroutable",
+          "team OPS is not mapped to a repo",
+          null,
+          null,
+          [],
+          null
+        ]
+      ]
+    },
+    "step": "1 unlabelled, assigned, unmapped team: unroutable"
+  },
+  {
+    "candidates": [],
+    "cycles": [
+      0,
+      5
+    ],
+    "linear": {
+      "linear": {
+        "OPS-1": {
+          "attachments": [
+            [
+              "octo/widget",
+              "GitHub"
+            ]
+          ],
+          "comments": [
+            "**Switchboard** \u00b7 plan approved, building now"
+          ],
+          "state": "In Progress"
+        }
+      },
+      "ops": [
+        [
+          "OPS-1",
+          "comment",
+          "plan_approved",
+          "succeeded",
+          1,
+          false
+        ],
+        [
+          "OPS-1",
+          "state",
+          "plan_approved",
+          "succeeded",
+          1,
+          false
+        ]
+      ],
+      "requests": [
+        "SbViewer",
+        "SbDiscover",
+        "SbTracked",
+        "SbViewer",
+        "SbDiscover",
+        "SbTracked",
+        "SbViewer",
+        "SbIssue",
+        "SbDiscover",
+        "SbTracked",
+        "SbCommentCreate",
+        "SbIssueState",
+        "SbTeamStates",
+        "SbIssueUpdateState"
+      ],
+      "rows": [
+        [
+          "OPS-1",
+          "admitted",
+          null,
+          "widget",
+          "t1",
+          [],
+          null
+        ]
+      ]
+    },
+    "ops": [],
+    "prs": [],
+    "receipts": [],
+    "step": "2 add_repo(linear_team=OPS): the poller admits it to widget",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "running"
+      ]
+    ],
+    "telegram": [
+      [
+        "Linear OPS-1 was not started: team OPS is not mapped to a repo. Fix: set `linear_team: OPS` on a repo in repos.yaml."
+      ]
+    ],
+    "validations": [],
+    "verdicts": [],
+    "workflow": "active"
+  }
+]

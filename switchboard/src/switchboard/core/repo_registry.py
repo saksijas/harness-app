@@ -55,7 +55,12 @@ from typing import Any
 import yaml
 
 from switchboard.activity import redact
-from switchboard.config import Config, RepoConfig
+from switchboard.config import (
+    LINEAR_TEAM_RE,  # 041
+    Config,
+    RepoConfig,
+    ValidationConfig,  # 041
+)
 from switchboard.core import repo_guard, worktrees
 from switchboard.core.github import GH_BASE_ENVS, GitHubAuth, Runner, run_cmd
 from switchboard.core.service import Core
@@ -112,6 +117,9 @@ class AddResult:
     repo: RepoConfig
     # Commands only root can run (chattr +i), printed by `repo add`.
     root_steps: tuple[str, ...]
+    # 041: what was left out of the entry, and why (a linear_team that is
+    # not a team key or another repo's).
+    notes: tuple[str, ...] = ()
 
 
 # --- validation (no process, no filesystem change) --------------------------
@@ -125,6 +133,29 @@ def parse_slug(text: str) -> tuple[str, str]:
     if m is None or m[2] in (".", ".."):
         raise RepoError(f"not a GitHub repo name: {text!r} (want owner/name)")
     return m[1], m[2]
+
+
+# 041: the orchestrator's add_repo takes a link or a slug.
+_GITHUB_URL = re.compile(r"https://github\.com/([^/?#\s]+)/([^/?#\s]+)(?:[/?#]\S*)?")
+
+
+def parse_github_ref(text: str) -> str:
+    """`https://github.com/owner/name[.git][/...]` or `owner/name` -> the
+    slug `owner/name`; RepoError for any other host or form."""
+    s = text.strip()
+    if m := _GITHUB_URL.fullmatch(s):
+        owner, name = parse_slug(f"{m[1]}/{m[2]}")
+    elif "://" in s or "@" in s or ":" in s:
+        raise RepoError(
+            f"not a GitHub repo: {s[:200]!r}. Only https://github.com/<owner>/<name> "
+            "links or owner/name are added"
+        )
+    else:
+        owner, name = parse_slug(s)
+    return f"{owner}/{name}"
+
+
+# end 041
 
 
 def check_alias(alias: str) -> str:
@@ -195,8 +226,8 @@ _REPOS_EMPTY_FLOW = re.compile(
 _FIRST_ITEM = re.compile(r"^repos:[^\n]*\n(?:[ \t]*(?:#[^\n]*)?\n)*( *)- ", re.M)
 
 
-def _entry(repo: RepoConfig) -> dict[str, str]:
-    entry = {
+def _entry(repo: RepoConfig) -> dict[str, Any]:
+    entry: dict[str, Any] = {
         "alias": repo.alias,
         "path": str(repo.path),
         "default_branch": repo.default_branch,
@@ -206,7 +237,24 @@ def _entry(repo: RepoConfig) -> dict[str, str]:
     if repo.github:
         entry["github"] = repo.github
     # end M4 Task 12
+    # 041: the orchestrator's add_repo writes these two; `repo add` neither.
+    if repo.linear_team is not None:
+        entry["linear_team"] = repo.linear_team
+    if repo.validation is not None:
+        _empty_validation(repo)
+        entry["validation"] = {"commands": []}
+    # end 041
     return entry
+
+
+# 041
+def _empty_validation(repo: RepoConfig) -> None:
+    """The only validation block an add writes is `commands: []`."""
+    if repo.validation != ValidationConfig():
+        raise RepoError("an added repo's validation block is written empty only")
+
+
+# end 041
 
 
 def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
@@ -267,6 +315,13 @@ def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
     if repo.github:
         new += f"{indent}  github: {q(repo.github)}\n"
     # end M4 Task 12
+    # 041
+    if repo.linear_team is not None:
+        new += f"{indent}  linear_team: {q(repo.linear_team)}\n"
+    if repo.validation is not None:
+        _empty_validation(repo)
+        new += f"{indent}  validation:\n{indent}    commands: []\n"
+    # end 041
     try:
         check = yaml.safe_load(new)
     except yaml.YAMLError:
@@ -477,7 +532,13 @@ def _same_path(a: Path, b: Path) -> bool:
     return False
 
 
-def _preflight(config: Config, alias: str) -> tuple[Path, str | None]:
+def _preflight(
+    config: Config,
+    alias: str,
+    *,
+    linear_team: str | None = None,  # 041
+    empty_validation: bool = False,  # 041
+) -> tuple[Path, str | None]:
     """Every check that needs no process: (target path, server group)."""
     s = config.settings
     root = s.repos_root
@@ -551,13 +612,20 @@ def _preflight(config: Config, alias: str) -> tuple[Path, str | None]:
     _appended_bytes(
         yaml_path,
         _read_yaml_bytes(yaml_path),
-        RepoConfig(alias=alias, path=path, default_branch="main"),
+        # 041: with the keys the entry will carry
+        RepoConfig(
+            alias=alias,
+            path=path,
+            default_branch="main",
+            linear_team=linear_team,
+            validation=ValidationConfig() if empty_validation else None,
+        ),
     )
     return path, group
 
 
 @contextlib.asynccontextmanager
-async def _registry_lock(config: Config) -> Any:
+async def _registry_lock(config: Config, wait: float = LOCK_WAIT) -> Any:
     loop = asyncio.get_running_loop()
     lock = _locks.get(loop)
     if lock is None:
@@ -567,7 +635,7 @@ async def _registry_lock(config: Config) -> Any:
         lp.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lp, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            deadline = time.monotonic() + LOCK_WAIT
+            deadline = time.monotonic() + wait
             while True:
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -627,18 +695,53 @@ async def add_repo(
     runner: Runner = run_cmd,
     environ: Mapping[str, str] | None = None,
     progress: AddProgress | None = None,
+    # 041: the orchestrator's add_repo (inside its turn): a team to route,
+    # `validation: {commands: []}`, a shorter clone and lock wait.
+    linear_team: str | None = None,
+    empty_validation: bool = False,
+    clone_timeout: float = CLONE_TIMEOUT,
+    lock_wait: float | None = None,
+    # end 041
 ) -> AddResult:
     owner, name = parse_slug(slug)
     alias = check_alias(alias) if alias is not None else _default_alias(name)
     if default_branch is not None:
         check_branch(default_branch)
     full = f"{owner}/{name}"
-    _preflight(config, alias)
+    # 041: a team key that is not one is left out (with a note), never written
+    notes: list[str] = []
+    if linear_team is not None and not LINEAR_TEAM_RE.match(linear_team):
+        notes.append(
+            f"linear_team {linear_team[:40]!r} is not a Linear team key "
+            "(letters and digits, at most 10); the repo was added without it"
+        )
+        linear_team = None
+    # end 041
+    _preflight(
+        config, alias, linear_team=linear_team, empty_validation=empty_validation
+    )
 
     in_use = aliases_in_use(core) if core is not None else None
-    async with _registry_lock(config):
+    async with _registry_lock(config, LOCK_WAIT if lock_wait is None else lock_wait):
         config.reload_repos(in_use=in_use)
-        path, group = _preflight(config, alias)  # again: the file may have changed
+        # 041: a team another repo routes stays its own (checked under the
+        # lock, on the list just re-read)
+        if linear_team is not None and (
+            taken := next(
+                (r.alias for r in config.repos if r.linear_team == linear_team), None
+            )
+        ):
+            notes.append(
+                f"Linear team {linear_team} already routes to {taken!r}; {alias} "
+                "was added without linear_team (set it in repos.yaml to move the "
+                "team)"
+            )
+            linear_team = None
+        # end 041
+        # again: the file may have changed
+        path, group = _preflight(
+            config, alias, linear_team=linear_team, empty_validation=empty_validation
+        )
         if core is not None:
             # M3c final review: the same repo under a second alias, checked
             # under the lock, so the CLI refuses it too and of a CLI and an
@@ -680,9 +783,9 @@ async def add_repo(
             ["clone", "--", f"https://github.com/{full}.git", str(staging)]
         )
         try:
-            res = await runner(argv, auth.env(base), CLONE_TIMEOUT)
+            res = await runner(argv, auth.env(base), clone_timeout)
             if res.timed_out:
-                raise failed(f"clone of {full} timed out after {CLONE_TIMEOUT:g}s")
+                raise failed(f"clone of {full} timed out after {clone_timeout:g}s")
             if res.code != 0:
                 lines = [
                     ln
@@ -704,7 +807,14 @@ async def add_repo(
             where = path
             # M4 Task 12: `github:` is the slug that was cloned.
             repo = RepoConfig(
-                alias=alias, path=path, default_branch=branch, github=full
+                alias=alias,
+                path=path,
+                default_branch=branch,
+                github=full,
+                # 041
+                linear_team=linear_team,
+                validation=ValidationConfig() if empty_validation else None,
+                # end 041
             )
             # end M4 Task 12
             # Not in a thread: a cancellation must not land while the file is
@@ -742,7 +852,7 @@ async def add_repo(
             branch=branch,
             root_steps=list(steps),
         )
-        return AddResult(repo, tuple(steps))
+        return AddResult(repo, tuple(steps), tuple(notes))  # 041: notes
 
 
 # M3c Task 10: the API validates before it answers 202 and starts the clone

@@ -111,13 +111,19 @@ class Workspace:
     labels: tuple[str, ...]  # label names matching the configured label
 
 
-def discover_filter(label: str, since: str | None) -> dict:
-    """The only discovery filter Switchboard sends (spec §1.1, §2.2)."""
+def discover_filter(
+    label: str, since: str | None, *, assigned_only: bool = False
+) -> dict:
+    """The only discovery filter Switchboard sends (spec §1.1, §2.2).
+    041: `assigned_only` drops the label clause (every open issue assigned to
+    the key's user: linear.require_own_label false)."""
     f: dict[str, Any] = {
         "assignee": {"isMe": {"eq": True}},
         "labels": {"some": {"name": {"eqIgnoreCase": label}}},
         "state": {"type": {"nin": ["completed", "canceled"]}},
     }
+    if assigned_only:
+        del f["labels"]
     if since is not None:
         f["updatedAt"] = {"gt": since}
     return f
@@ -222,11 +228,15 @@ class LinearClient:
         return _parse(_viewer, data)
 
     async def discover(
-        self, *, label: str, since: str | None, after: str | None
+        self,
+        *,
+        label: str,
+        since: str | None,
+        after: str | None,
+        assigned_only: bool = False,  # 041
     ) -> Page:
-        data = await self.execute(
-            "SbDiscover", {"filter": discover_filter(label, since), "after": after}
-        )
+        f = discover_filter(label, since, assigned_only=assigned_only)
+        data = await self.execute("SbDiscover", {"filter": f, "after": after})
         return _parse(_page, data)
 
     async def issue(self, ref: str) -> IssueDetail:

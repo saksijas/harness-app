@@ -1,0 +1,78 @@
+[
+  {
+    "error": "octo/stranger was not added: Switchboard's GitHub login cannot push to it, and Switchboard only builds repos it can push to. Nothing was cloned. Fix: give that login write access, or fork the repo and send the fork",
+    "repos_root": [
+      "app"
+    ],
+    "step": "a no push rights: refused"
+  },
+  {
+    "refused": [
+      [
+        "events",
+        "add_repo runs only during a wake caused by a user message (this wake: events); leave it as it is and tell the user, who can start it from chat or the dashboard"
+      ],
+      [
+        "routine_question",
+        "add_repo is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question run here. Anything else waits for the user's own message."
+      ],
+      [
+        "run_idle",
+        "add_repo runs only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
+      ]
+    ],
+    "step": "b non-user wakes: refused"
+  },
+  {
+    "refused": [
+      [
+        "https://gitlab.com/octo/widget",
+        "add_repo: not a GitHub repo: 'https://gitlab.com/octo/widget'. Only https://github.com/<owner>/<name> links or owner/name are added"
+      ],
+      [
+        "https://github.com.evil.example/octo/widget",
+        "add_repo: not a GitHub repo: 'https://github.com.evil.example/octo/widget'. Only https://github.com/<owner>/<name> links or owner/name are added"
+      ],
+      [
+        "git@github.com:octo/widget.git",
+        "add_repo: not a GitHub repo: 'git@github.com:octo/widget.git'. Only https://github.com/<owner>/<name> links or owner/name are added"
+      ]
+    ],
+    "step": "e not a GitHub repo: refused"
+  },
+  {
+    "entry": {
+      "alias": "widget",
+      "default_branch": "main",
+      "github": "octo/widget",
+      "path": "<tmp>/repos/widget",
+      "validation": {
+        "commands": []
+      }
+    },
+    "result": {
+      "added": true,
+      "alias": "widget",
+      "default_branch": "main",
+      "github": "octo/widget",
+      "linear_team": null,
+      "note": "Linear team ENG already routes to 'app'; widget was added without linear_team (set it in repos.yaml to move the team)",
+      "path": "<tmp>/repos/widget",
+      "root_steps": []
+    },
+    "step": "d linear_team taken: added without it"
+  },
+  {
+    "result": {
+      "added": false,
+      "alias": "widget",
+      "default_branch": "main",
+      "github": "octo/widget",
+      "linear_team": null,
+      "note": "already registered; nothing was changed",
+      "path": "<tmp>/repos/widget",
+      "root_steps": []
+    },
+    "step": "c already registered: added false"
+  }
+]

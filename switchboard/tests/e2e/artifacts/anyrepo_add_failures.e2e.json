@@ -1,0 +1,77 @@
+[
+  {
+    "error": "add_repo could not add octo/widget: clone failed for octo/widget: <git's error>; repos.yaml was not changed. Retry, or ask the operator to run `switchboard repo add octo/widget`",
+    "events": [
+      "repo.add_requested",
+      "repo.clone_started",
+      "repo.add_failed"
+    ],
+    "leftovers": [],
+    "step": "1a the clone fails: refused, nothing registered"
+  },
+  {
+    "error": "add_repo could not add octo/widget: clone of octo/widget timed out after 480s (kept at <tmp>/repos/widget.failed-<stamp>); repos.yaml was not changed. Retry, or ask the operator to run `switchboard repo add octo/widget`",
+    "events": [
+      "repo.add_requested",
+      "repo.clone_started",
+      "repo.add_failed",
+      "repo.add_requested",
+      "repo.clone_started",
+      "repo.add_failed"
+    ],
+    "leftovers": [
+      "widget.failed-<stamp>"
+    ],
+    "step": "1b the clone times out: kept aside, nothing registered",
+    "timeouts": [
+      480.0
+    ]
+  },
+  {
+    "events": [
+      "repo.add_requested",
+      "repo.clone_started",
+      "repo.add_failed",
+      "repo.add_requested",
+      "repo.clone_started",
+      "repo.add_failed",
+      "repo.add_requested",
+      "repo.clone_started",
+      "repo.added"
+    ],
+    "result": {
+      "added": true,
+      "alias": "widget",
+      "default_branch": "main",
+      "github": "octo/widget",
+      "linear_team": null,
+      "note": null,
+      "path": "<tmp>/repos/widget",
+      "root_steps": []
+    },
+    "step": "1c retried: added"
+  },
+  {
+    "error": "add_repo could not add acme/widget: alias 'widget' is already registered in <tmp>/cfg/repos.yaml. Do not retry: the alias is the repo name and it is taken. Ask the operator to run `switchboard repo add acme/widget --alias <another name>`",
+    "step": "4 alias taken by another repo: the --alias fix"
+  },
+  {
+    "events": [
+      "repo.clone_started",
+      "repo.added",
+      "repo.add_requested",
+      "repo.add_refused"
+    ],
+    "result": {
+      "added": false,
+      "alias": "gadget",
+      "default_branch": "main",
+      "github": "octo/gadget",
+      "linear_team": null,
+      "note": "already registered; nothing was changed",
+      "path": "<tmp>/repos/gadget",
+      "root_steps": []
+    },
+    "step": "2 the CLI added it first: added false, cloned once"
+  }
+]

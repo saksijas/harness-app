@@ -470,3 +470,36 @@ def linear_connector_listed(config: Config) -> bool:
 
 
 # end fullaccess
+
+
+# 041: `add_repo` registers only a repo the daemon's GitHub login can push to
+# (GitHub's `permissions.push`, read through the issues API's REPO_JQ call).
+async def push_rights(config: Config, slug: str, runner: Runner | None = None) -> None:
+    """None when Switchboard's login can push to `slug`; Refused otherwise
+    (no push rights, GitHub off, or GitHub could not tell)."""
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    try:
+        meta = await IssuesApi(auth, runner or run_cmd).repo_meta(slug)
+    except (ReadError, RateLimited) as exc:
+        if isinstance(exc, RateLimited):
+            why = _gh_problem(exc)
+        else:
+            why = {
+                "not_found": "GitHub has no such repository (or Switchboard's "
+                "login cannot see it)",
+                "auth": "Switchboard's gh login is not valid. Fix: switchboard "
+                "github login",
+                "timeout": "GitHub did not answer in time; try again later",
+            }.get(exc.kind, f"GitHub could not be read ({exc.kind}); try again later")
+        raise Refused(f"{slug} was not added: {why}") from None
+    if not meta.can_push:
+        raise Refused(
+            f"{slug} was not added: Switchboard's GitHub login cannot push to it, "
+            "and Switchboard only builds repos it can push to. Nothing was cloned. "
+            "Fix: give that login write access, or fork the repo and send the fork"
+        )
+
+
+# end 041

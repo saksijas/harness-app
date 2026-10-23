@@ -41,7 +41,8 @@ REPOS = [
 ]
 # The chat's system prompt for REPOS at 6ef78b59 (031 Task 10's base). A
 # deliberate change of the chat prompt updates this hash in the same commit.
-CHAT_PROMPT_SHA256 = "4186d9355c62a21d2d89e6f73fdbc8728d607dc0b2d41e84b906da2a7900e3da"
+# 041, a deliberate change: the add_repo rule and the unmapped-team Linear rule.
+CHAT_PROMPT_SHA256 = "c4eec4bde1edbdf3eb5db4174f77175e8b576949f356489b598664fc9ba5fe30"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip
