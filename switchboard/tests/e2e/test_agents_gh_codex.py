@@ -300,7 +300,7 @@ def hook_table(tmp_path: Path, gh_dir: Path) -> dict[str, list]:
         "gh pr create": "gh pr create --fill",
         "cat <gh dir>/hosts.yml": f"cat {gh_dir}/hosts.yml",
         "gh pr view 5": ["gh", "pr", "view", "5"],
-        "gh pr comment 7 (own)": "gh pr comment 7 -b 'on it'",
+        "gh pr comment 7 (own)": "gh pr comment 7 -R octo/app -b 'on it'",
         "gh pr comment 8": "gh pr comment 8 -b x",
     }
     out = {}

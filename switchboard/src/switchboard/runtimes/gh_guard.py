@@ -483,14 +483,30 @@ def _check_gh(
                 f"{what}: --body-file must be a file inside the task's worktree or"
                 " the run's scratch dir"
             )
+    pinned_form = f"`{what} {pr.number} -R {pr.slug} ...`"
     if len(pos) != 1 or not _is_own(pos[0], gh):
         return _deny(
             f"{what} may only change this task's own PR #{pr.number} (name it:"
-            f" `{what} {pr.number}`), not {' '.join(pos) or 'the current branch'}"
+            f" {pinned_form}), not {' '.join(pos) or 'the current branch'}"
+        )
+    # correction p2: gh picks the repo of a bare number or branch from the
+    # shell's cwd (its remotes, gh-resolved, set-default), which can move:
+    # the line must name the own repo itself (-R <slug>, or the PR's URL)
+    named = [repo_opt, *(v for n, v in opts if n in ("-R", "--repo"))]
+    pinned = any(
+        v is not None and v.casefold() == pr.slug.casefold() for v in named
+    ) or _URL_PR.fullmatch(pos[0]) is not None
+    if not pinned:
+        return _deny(
+            f"{what}: name this task's repo, not just the PR: {pinned_form} (or"
+            f" the URL https://github.com/{pr.slug}/pull/{pr.number})"
         )
     return GhVerdict(
         "allow", what, write=True, what=what, target=f"{pr.slug}#{pr.number}"
     )
+
+
+_URL_PR = re.compile(r"https://github\.com/[^/]+/[^/]+/pull/\d+/?")
 
 
 def _is_own(ref: str, gh: "GhAccess") -> bool:
@@ -697,6 +713,14 @@ def _graphql(
         return _deny("gh api graphql takes no -X")
     query: str | None = None
     variables: dict[str, str] = {}
+    # correction p1: gh applies every -f before every -F, so for a key given
+    # twice the value Core would read is not the one gh sends: never allowed
+    keys = [value.partition("=")[0] for _, value in fields]
+    if dupes := sorted({k for k in keys if keys.count(k) > 1}):
+        return _deny(
+            f"gh api graphql: field {dupes[0]!r} is given more than once; give"
+            " each field once"
+        )
     for name, value in fields:
         key, _, val = value.partition("=")
         if key == "query":

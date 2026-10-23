@@ -87,8 +87,10 @@ GH_READ_LINE = (
 )
 GH_ACT_LINE = (
     "On this task's own PR #{n} you may comment, edit its title, body and "
-    "labels, reply to and resolve review threads, and re-run its CI. Never "
-    "push, create or merge PRs: Core publishes."
+    "labels, reply to and resolve review threads, and re-run its CI; always "
+    "name its repo (`gh pr comment {n} -R {slug} --body ...`, `gh pr edit {n} "
+    "-R {slug} --add-label ...`). Never push, create or merge PRs: Core "
+    "publishes."
 )
 GH_NO_PR_LINE = (
     "This task has no PR yet; Core opens it after review. Never push, create "
@@ -117,7 +119,9 @@ def gh_line(gh: Any, *, runtime: str = "claude", fallback: bool = False) -> str 
     if gh.level == "act":
         pr = gh.own_pr
         text += " " + (
-            GH_ACT_LINE.format(n=int(pr.number)) if pr is not None else GH_NO_PR_LINE
+            GH_ACT_LINE.format(n=int(pr.number), slug=_check(pr.slug, _SLUG_RE, "slug"))
+            if pr is not None
+            else GH_NO_PR_LINE
         )
     if runtime == "codex":
         text += " " + GH_CODEX_NOTE

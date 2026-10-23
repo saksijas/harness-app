@@ -46,6 +46,13 @@
     "step": "1-2 Core confirms threads and runs with the daemon's login"
   },
   {
+    "step": "1b a thread id given twice: denied, nothing looked up",
+    "twice": [
+      "deny",
+      "gh guard: gh api graphql: field 'threadId' is given more than once; give each field once"
+    ]
+  },
+  {
     "error": [
       "deny",
       "Core could not confirm the thread PRRT_own with GitHub; try again"
@@ -59,7 +66,7 @@
   {
     "stale": [
       "deny",
-      "gh guard: gh pr comment may only change this task's own PR #9 (name it: `gh pr comment 9`), not 7"
+      "gh guard: gh pr comment may only change this task's own PR #9 (name it: `gh pr comment 9 -R octo/app ...`), not 7"
     ],
     "step": "4 Core reads the own PR again for every write"
   },

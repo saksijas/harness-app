@@ -90,7 +90,7 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
             "rerun another branch's run": call("gh run rerun 101"),
             "rerun another repo's run": call("gh run rerun 102"),
             "rerun an unknown run": call("gh run rerun 103"),
-            "comment on own PR": call("gh pr comment 7 -b 'on it'"),
+            "comment on own PR": call("gh pr comment 7 -R octo/app -b 'on it'"),
         }
         allowed = {k for k, (b, _) in rows.items() if b == "allow"}
         assert allowed == {
@@ -109,6 +109,25 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
         w.record("1-2 Core confirms threads and runs with the daemon's login",
                  rows=rows, lookups=len(lookups))  # fmt: skip
 
+        # 1b (correction p1): the thread id given twice (Core would check
+        # PRRT_own, gh would send PRRT_other: -F applies after -f): denied
+        # by the guard, no lookup, no allowed write recorded
+        before = len(w.run_events(builder, agent_gh.WRITE_EVENT))
+        calls_before = len(w.gh_calls())
+        query = (
+            "mutation($threadId: ID!) { resolveReviewThread(input:"
+            " {threadId: $threadId}) { thread { id } } }"
+        )
+        twice = call(
+            f"gh api graphql -f query={shlex.quote(query)}"
+            " -F threadId=PRRT_other -f threadId=PRRT_own"
+        )
+        assert twice[0] == "deny" and "more than once" in twice[1], twice
+        assert len(w.gh_calls()) == calls_before
+        assert len(w.run_events(builder, agent_gh.WRITE_EVENT)) == before
+        w.record("1b a thread id given twice: denied, nothing looked up",
+                 twice=twice)  # fmt: skip
+
         # 3: GitHub errors and timeouts deny
         w.set_gh(agent_fail="error")
         error = call(resolve("PRRT_own"))
@@ -123,7 +142,7 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
         # 4: the own PR moved since the session opened (Core adopted #9):
         # the session's guard still says #7, Core's fresh read denies
         w.own_pr(f["task"], 9)
-        stale = call("gh pr comment 7 -b 'still here'")
+        stale = call("gh pr comment 7 -R octo/app -b 'still here'")
         assert stale[0] == "deny" and "#9" in stale[1], stale
         w.own_pr(f["task"], 7)
         w.record("4 Core reads the own PR again for every write", stale=stale)
@@ -136,7 +155,7 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
         w.record("5 no PR yet: denied", got=[got.behavior, got.message])
 
         # 6: the record, redacted (a token in the command and in event data)
-        leaked = call(f"gh pr comment 7 -b 'oops {SECRET_TOKEN}'")
+        leaked = call(f"gh pr comment 7 -R octo/app -b 'oops {SECRET_TOKEN}'")
         assert leaked[0] == "allow"
         events = w.run_events(builder, agent_gh.WRITE_EVENT)
         summary = [[e["what"], e["target"], e["verdict"]] for e in events]

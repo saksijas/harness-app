@@ -265,6 +265,28 @@
     "step": "1 a read-level run's gh writes are denied"
   },
   {
+    "duplicated": {
+      "gh api graphql -f query='mutation($t: ID!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: \"done\"}) { comment { id } } }' -f t=PRRT_own -F t=PRRT_other": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh api graphql -f query='mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id } } }' -F threadId=PRRT_other -f threadId=PRRT_own": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh api graphql -f query='mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id } } }' -f threadId=PRRT_own -F query='query { viewer { login } }'": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh api graphql -f query='mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id } } }' -f threadId=PRRT_own -f threadId=PRRT_other": [
+        "deny",
+        "deny",
+        "gh guard"
+      ]
+    },
     "outside": {
       "gh api -X POST repos/octo/app/issues/7/comments -f body=x -f title=y": [
         "deny",
@@ -343,18 +365,22 @@
         "ask",
         ""
       ],
-      "gh pr comment 7 -b 'on it'": [
+      "gh pr comment 7 -R octo/app -b 'on it'": [
         "allow",
         "ask",
         ""
       ],
-      "gh pr edit 7 --title 'Queue 409' --add-label bug": [
+      "gh pr edit https://github.com/octo/app/pull/7 --title 'Queue 409' --add-label bug": [
         "allow",
         "ask",
         ""
       ]
     },
-    "step": "2 the builder writes only its own PR"
+    "step": "2 the builder writes only its own PR",
+    "unpinned": {
+      "gh pr comment 7 -b x": "gh guard: gh pr comment: name this task's repo, not just the PR: `gh pr comment 7 -R octo/app ...` (or the URL https://github.com/octo/app/pull/7)",
+      "gh pr edit <own branch> --add-label x": "gh guard: gh pr edit: name this task's repo, not just the PR: `gh pr edit 7 -R octo/app ...` (or the URL https://github.com/octo/app/pull/7)"
+    }
   },
   {
     "rows": {

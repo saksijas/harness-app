@@ -78,7 +78,8 @@ def test_agents_gh_prompts_live(tmp_path, monkeypatch) -> None:
             on_gate=lambda gate: w.own_pr(w.workflow()["task_id"], 7),
         )  # fmt: skip
         b2 = w.claude_client(f2["build_run"]["id"]).queries[0]
-        own = p.GH_ACT_LINE.format(n=7)
+        own = p.GH_ACT_LINE.format(n=7, slug="octo/app")
+        assert "gh pr comment 7 -R octo/app" in own  # correction p2: pinned
         assert has_line(b2, own) and p.GH_NO_PR_LINE not in b2
         w.record("2 a builder with its own PR: the line names #7",
                  builder=has_line(b2, own))  # fmt: skip
@@ -145,7 +146,7 @@ def test_agents_gh_prompts_composed() -> None:
     none_yet = p.gh_line(access("act"))
     codex = p.gh_line(access("read"), runtime="codex")
     assert read == READ
-    assert act == f"{READ} {p.GH_ACT_LINE.format(n=7)}"
+    assert act == f"{READ} {p.GH_ACT_LINE.format(n=7, slug="octo/app")}"
     assert none_yet == f"{READ} {p.GH_NO_PR_LINE}"
     assert codex == f"{READ} {p.GH_CODEX_NOTE}"
     assert p.gh_line(None) is None

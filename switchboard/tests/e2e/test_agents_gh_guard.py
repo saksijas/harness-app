@@ -112,6 +112,25 @@ BUILDER_OUTSIDE = [
     "gh pr comment 7 -b x; gh pr comment 7 -b y",
     "gh run rerun 12 --job x",
 ]
+# 2 (correction p1): a thread id given twice, once for Core's check and
+# once for gh (gh applies every -F after every -f): denied, whatever the order
+_RESOLVE_VAR = (
+    "mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId})"
+    " { thread { id } } }"
+)
+_REPLY_VAR = (
+    "mutation($t: ID!) { addPullRequestReviewThreadReply(input:"
+    ' {pullRequestReviewThreadId: $t, body: "done"}) { comment { id } } }'
+)
+DUPLICATED = [
+    f"gh api graphql -f query={shlex.quote(_RESOLVE_VAR)}"
+    " -F threadId=PRRT_other -f threadId=PRRT_own",
+    f"gh api graphql -f query={shlex.quote(_REPLY_VAR)} -f t=PRRT_own -F t=PRRT_other",
+    f"gh api graphql -f query={shlex.quote(_RESOLVE_VAR)}"
+    " -f threadId=PRRT_own -f threadId=PRRT_other",
+    f"gh api graphql -f query={shlex.quote(_RESOLVE_VAR)} -f threadId=PRRT_own"
+    " -F query='query { viewer { login } }'",
+]
 # 3. publishing, on every run
 PUBLISHES = [
     "git push",
@@ -285,12 +304,14 @@ def test_agents_gh_guard(tmp_path, monkeypatch) -> None:
             assert {why for _, _, why in got.values()} == {"gh guard"}
         w.record("1 a read-level run's gh writes are denied", rows=writes)
 
-        # 2. the builder writes its own PR only
+        # 2. the builder writes its own PR only (correction p2: pinned to its
+        # repo, `-R octo/app` or the PR's URL)
         own = {
             row: outcome(w, builder, "Bash", {"command": row})
             for row in (
-                "gh pr comment 7 -b 'on it'",
-                "gh pr edit 7 --title 'Queue 409' --add-label bug",
+                "gh pr comment 7 -R octo/app -b 'on it'",
+                "gh pr edit https://github.com/octo/app/pull/7 --title 'Queue 409'"
+                " --add-label bug",
                 "gh api -X POST repos/octo/app/pulls/7/comments/3/replies -f body=ok",
                 "gh api -X POST repos/octo/app/issues/7/comments -f body=ok",
             )
@@ -300,8 +321,23 @@ def test_agents_gh_guard(tmp_path, monkeypatch) -> None:
             assert [behavior, hook] == ["allow", "ask"], (row, behavior, hook)
         outside = table(w, builder, BUILDER_OUTSIDE)
         all_denied(outside)
+        # p2: a bare number or branch is not pinned to a repo (gh would pick
+        # one from the shell's cwd): denied, with the pinned form to use
+        branch = w.branch_of(f["task"])
+        unpinned = {}
+        for row in ("gh pr comment 7 -b x", f"gh pr edit {branch} --add-label x"):
+            got = w.can_use_tool(builder, "Bash", {"command": row})
+            hook = w.hook(builder, "Bash", {"command": row})
+            assert got.behavior == "deny" and hook == "deny", (row, got, hook)
+            assert "-R octo/app" in got.message, got.message
+            unpinned[row.replace(branch, "<own branch>")] = got.message
+        # p1: a thread id given twice is denied before Core looks anything up
+        duplicated = table(w, builder, DUPLICATED)
+        all_denied(duplicated)
+        assert not [c for c in w.gh_calls() if "PRRT_" in " ".join(c)], w.gh_calls()
         assert w.questions(builder) == []
-        w.record("2 the builder writes only its own PR", own=own, outside=outside)
+        w.record("2 the builder writes only its own PR", own=own, outside=outside,
+                 unpinned=unpinned, duplicated=duplicated)  # fmt: skip
 
         # 3. publishing is Core's, on every run (lib too: no gh, sandboxed)
         lib = w.start_on("Builder on lib", "lib")["id"]
