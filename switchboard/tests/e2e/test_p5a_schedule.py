@@ -33,7 +33,8 @@ H = timedelta(hours=1)
 
 
 def unlabelled(w):
-    return [r["fingerprint"] for r in w.call(store.unlabelled_miner, w.core.conn, 50)]
+    rows = w.call(store.unlabelled, w.core.conn, ("miner",), 50)  # asks Task 1
+    return [r["fingerprint"] for r in rows]
 
 
 def last(w):

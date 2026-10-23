@@ -709,6 +709,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/improve/findings/{finding_id}/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant Finding */
+        post: operations["grant_finding_api_improve_findings__finding_id__grant_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/improve/findings/{finding_id}/start": {
         parameters: {
             query?: never;
@@ -3000,6 +3017,7 @@ export interface components {
             kind: string;
             /** Needs Confirmation */
             needs_confirmation: boolean;
+            offer?: components["schemas"]["IdeaOfferOut"] | null;
             /** Source */
             source: string;
             /** State */
@@ -3223,6 +3241,15 @@ export interface components {
             login: string | null;
             /** Signed In */
             signed_in: boolean;
+        };
+        /** GrantIdeaOut */
+        GrantIdeaOut: {
+            /** Answered */
+            answered: string[];
+            /** Grant Id */
+            grant_id: string;
+            /** Text */
+            text: string;
         };
         /** GrantIn */
         GrantIn: {
@@ -3475,6 +3502,17 @@ export interface components {
             started_at: string;
             /** Step Id */
             step_id: string | null;
+        };
+        /** IdeaOfferOut */
+        IdeaOfferOut: {
+            /** Kinds */
+            kinds: string[];
+            /** Label */
+            label: string;
+            /** Repo */
+            repo: string;
+            /** Role */
+            role: string;
         };
         /** ImproveHelperOut */
         ImproveHelperOut: {
@@ -7274,6 +7312,53 @@ export interface operations {
                 content?: never;
             };
             /** @description not dismissable now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_finding_api_improve_findings__finding_id__grant_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantIdeaOut"];
+                };
+            };
+            /** @description no such idea */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description this idea makes no grant now: the reason */
             409: {
                 headers: {
                     [name: string]: unknown;

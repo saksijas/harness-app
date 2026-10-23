@@ -18,6 +18,7 @@ TITLE_MAX = 80
 UNMEASURED = ("prompt", "instructions")
 CONFIRM_TEXT = "This change isn't measured yet (Phase 3 evals). Start anyway?"
 DIGEST_KEY = "improve.digest."
+GRANT_ONLY = "this idea is a grant: use Make this grant"  # asks Task 4
 
 
 class NeedsConfirmation(Exception):
@@ -131,6 +132,12 @@ async def start_finding(
     (`starting`) before the first await, so concurrent starts make one
     delivery; a refused start puts it back."""
     row = _row(core, finding_id)
+    # asks Task 4: a grant idea is applied by Make this grant, never built
+    from switchboard.improve.asks import stored_offer
+
+    if stored_offer(row) is not None:
+        raise FindingError(GRANT_ONLY)
+    # end asks Task 4
     prev = row["state"]
     if prev == "started" and _dead(_delivery(core, row)):
         pass  # a failed or cancelled delivery: start again with a fresh draft

@@ -782,6 +782,39 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 031 Task 1
+    # asks Task 1: `asks` (sb/improve/asks.py) joins improve_findings.source.
+    # A CHECK list cannot be altered in SQLite: the table is rebuilt with the
+    # same columns and its rows copied. No table references it.
+    (
+        26,
+        (
+            "CREATE TABLE improve_findings_new(id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL"
+            " CHECK(source IN ('scout','miner','ux','bucket','paste','agent',"
+            "'asks')),"
+            " kind TEXT NOT NULL CHECK(kind IN ('script','doc','ui','copy',"
+            "'rule','prompt','instructions','idea')),"
+            " fingerprint TEXT NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " summary TEXT NOT NULL, detail_md TEXT NOT NULL,"
+            " evidence_json TEXT NOT NULL DEFAULT '{}', est_usd_saved REAL,"
+            " est_minutes_saved REAL,"
+            " state TEXT NOT NULL CHECK(state IN ('new','starting','started',"
+            "'dismissed','done')),"
+            " task_id TEXT REFERENCES tasks(id),"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "INSERT INTO improve_findings_new (id, source, kind, fingerprint,"
+            " title, summary, detail_md, evidence_json, est_usd_saved,"
+            " est_minutes_saved, state, task_id, created_at, updated_at)"
+            " SELECT id, source, kind, fingerprint, title, summary, detail_md,"
+            " evidence_json, est_usd_saved, est_minutes_saved, state, task_id,"
+            " created_at, updated_at FROM improve_findings",
+            "DROP TABLE improve_findings",
+            "ALTER TABLE improve_findings_new RENAME TO improve_findings",
+            "CREATE INDEX improve_findings_state"
+            " ON improve_findings(state, created_at)",
+        ),
+    ),
+    # end asks Task 1
 ]
 
 

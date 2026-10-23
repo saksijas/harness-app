@@ -8,6 +8,9 @@ Three jobs check often and run a helper only when its `*_every_days` is due:
   are enforced there), then a start when due.
 - `improve_ux`: screenshots and axe are code and always run when due; the
   model judging inside is gated.
+- asks Task 2: `improve_asks` (unless `improve.asks_enabled` is off): the
+  asks check is code and always runs when due; its ideas are labelled by the
+  miner job's `label_new`.
 
 Every model step goes through one gate, `may_spend`: false outside the
 spare-quota window, while a delivery waits, or when it would cross the weekly
@@ -36,7 +39,17 @@ from switchboard.config import ImproveSettings
 from switchboard.core.model_call import ModelClient
 from switchboard.core.service import Core
 from switchboard.core.store import iso
-from switchboard.improve import bucket, label, miner, proposals, scout, spare, store, ux
+from switchboard.improve import (  # asks Task 2: asks
+    asks,
+    bucket,
+    label,
+    miner,
+    proposals,
+    scout,
+    spare,
+    store,
+    ux,
+)
 from switchboard.jobs import spare_quota
 from switchboard.jobs.runner import Job, JobRunner
 
@@ -142,12 +155,17 @@ class ImproveJobs:
     def register(self, runner: JobRunner) -> None:
         if not self.settings.enabled:
             return
-        for name, every, run in (
+        jobs: list[tuple[str, timedelta, Callable[..., Any]]] = [
             ("improve_miner", CHECK_EVERY, self.run_miner),
             ("improve_scout", SCOUT_EVERY, self.run_scout),
             ("improve_ux", CHECK_EVERY, self.run_ux),
             ("improve_bucket", BUCKET_EVERY, self.run_bucket),
-        ):
+        ]
+        # asks Task 2
+        if self.settings.asks_enabled:
+            jobs.append(("improve_asks", CHECK_EVERY, self.run_asks))
+        # end asks Task 2
+        for name, every, run in jobs:
             runner.register(Job(name, every, self._guarded(name, run)))
 
     def _guarded(self, name: str, run: Callable[..., Any]) -> Callable[..., Any]:
@@ -189,6 +207,19 @@ class ImproveJobs:
             proposals.weekly_digest(core)
         except Exception:
             log.exception("improve miner: weekly digest failed")
+
+    # asks Task 2 ---------------------------------------------------------------
+
+    async def run_asks(self, core: Core, now: datetime) -> None:
+        """Code only, so it always runs when due; its ideas are labelled by
+        `run_miner`'s `label_new` (every tick, behind the gate)."""
+        manager = getattr(self.engine, "manager", None)
+        if manager is None or not due(core, "asks", self.settings.asks_every_days, now):
+            return
+        asks.run_asks(core, manager, self.settings, now)
+        _mark_done(core, "asks", now)
+
+    # end asks Task 2
 
     # --- Scout ---------------------------------------------------------------
 

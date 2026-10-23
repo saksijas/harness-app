@@ -1136,6 +1136,14 @@ class ImproveSettings(BaseModel):
     # P5a final: None = the first configured repo (as the bucket list).
     repo: str | None = None
     # end P5a Task 7
+    # asks Task 1: the asks check (sb/improve/asks.py): what agents had to
+    # bring to you, over the last `asks_days`; a pattern seen
+    # `asks_min_count` times becomes an idea.
+    asks_enabled: bool = True
+    asks_every_days: int = Field(default=1, ge=1)
+    asks_days: int = Field(default=14, ge=1, le=90)
+    asks_min_count: int = Field(default=3, ge=2)
+    # end asks Task 1
 
 
 # end P5a Task 1

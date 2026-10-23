@@ -21,11 +21,20 @@ no delivery waits and this week's spend is under the cap. With no account it
 writes nothing at all; any other reason is kept in kv `improve.label.last`
 (`LAST_KEY`) as `skipped: <reason>`. Spend is recorded for every call that was
 made, billed or not.
+
+asks Task 3: the asks check's ideas (sb/improve/asks.py) are a second batch
+of up to 20, in their own call with `prompts/asks-label-v1.md`, each in an
+`ask` fence holding Core's counts and label, the scrubbed command shapes and
+the scrubbed agent samples. The answer is read by the same `parse`; extra
+keys (an "offer", a "grant") are dropped like any other. A grant idea is
+stored labelled by Core, so it is never sent, and `store.apply_label_tx`
+refuses one anyway: model output never makes or changes an offer.
 """
 
 import json
 import logging
 import re
+from collections.abc import Callable  # asks Task 3
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -45,6 +54,13 @@ SYSTEM = (
     "You label patterns from work logs. Answer with the JSON the user message"
     " asks for, nothing else."
 )
+# asks Task 3: the asks check's ideas get their own prompt and system line
+ASKS_PROMPT = Path(__file__).parent / "prompts" / "asks-label-v1.md"
+ASKS_SYSTEM = (
+    "You label repeated requests an AI team had to bring to its operator."
+    " Answer with the JSON the user message asks for, nothing else."
+)
+# end asks Task 3
 BATCH = 20
 MAX_TOKENS = 4000
 KINDS = frozenset({"script", "doc", "ui", "copy", "rule", "prompt", "instructions"})
@@ -85,6 +101,35 @@ def _prompt(rows: list[Any]) -> str:
             )
         )
     return PROMPT.read_text() + "\n" + "\n".join(blocks) + "\n"
+
+
+# asks Task 3
+def _asks_prompt(rows: list[Any]) -> str:
+    """The asks check's ideas: Core's counts and label, the scrubbed command
+    shapes and the scrubbed agent samples, each idea in one `ask` fence."""
+    blocks = []
+    for r in rows:
+        ev = json.loads(r["evidence_json"])
+        heads = "; ".join(
+            f"{h.get('shape', '')} (x{h.get('n', '')})" for h in ev.get("heads") or []
+        )
+        samples = "\n".join(f"- {s}" for s in ev.get("samples") or [])
+        blocks.append(
+            fence(
+                "ask",
+                f"fingerprint: {r['fingerprint']}\n"
+                f"type: {ev.get('cluster', '')}\n"
+                f"count: {ev.get('count', '')}\n"
+                f"tasks: {ev.get('tasks', '')}\n"
+                f"core label: {ev.get('label', '')}\n"
+                f"shapes: {heads}\n"
+                f"samples (the agents' words):\n{samples}",
+            )
+        )
+    return ASKS_PROMPT.read_text() + "\n" + "\n".join(blocks) + "\n"
+
+
+# end asks Task 3
 
 
 def parse(text: str, sent: set[str]) -> list[dict[str, Any]] | None:
@@ -129,13 +174,40 @@ async def label_new(
     *,
     now: datetime,
 ) -> int:
-    """One labelling call for up to 20 unlabelled miner findings; returns how
-    many were labelled."""
-    rows = store.unlabelled_miner(core.conn, BATCH)
+    """One labelling call for up to 20 unlabelled miner findings, then (asks
+    Task 3) one for up to 20 unlabelled asks findings; returns how many were
+    labelled."""
+    rows = store.unlabelled(core.conn, ("miner",), BATCH)  # asks Task 1
+    done = await _label_batch(
+        core, client, settings, rows, prompt=_prompt, system=SYSTEM,
+        source="miner", now=now,
+    )  # fmt: skip
+    # asks Task 3: the asks check's ideas, in their own batch and prompt
+    rows = store.unlabelled(core.conn, ("asks",), BATCH)
+    done += await _label_batch(
+        core, client, settings, rows, prompt=_asks_prompt, system=ASKS_SYSTEM,
+        source="asks", now=now,
+    )  # fmt: skip
+    # end asks Task 3
+    return done
+
+
+async def _label_batch(
+    core: Core,
+    client: LabelClient,
+    settings: ImproveSettings,
+    rows: list[Any],
+    *,
+    prompt: Callable[[list[Any]], str],
+    system: str,
+    source: str,
+    now: datetime,
+) -> int:
+    """One call for `rows` (none: no call), gated and recorded as above."""
     if not rows:
         return 0
-    prompt = _prompt(rows)
-    est = estimate_usd(prompt, 0)
+    text = prompt(rows)
+    est = estimate_usd(text, 0)
     alias = client.account()
     if alias is None:
         return 0  # waits, writes nothing
@@ -145,7 +217,7 @@ async def label_new(
         return 0
     try:
         result = await client.ask(
-            prompt, system=SYSTEM, model=settings.label_model, max_tokens=MAX_TOKENS
+            text, system=system, model=settings.label_model, max_tokens=MAX_TOKENS
         )
     # P5a Task 9: the account was lost between the gate and the call: the
     # call never started, so nothing is billed or written.
@@ -156,13 +228,13 @@ async def label_new(
         log.warning("label call failed: %s", type(exc).__name__)
         with core.tx():  # the call may have been billed
             store.record_spend_tx(
-                core.conn, source="miner", model=settings.label_model, usd=est, now=now
+                core.conn, source=source, model=settings.label_model, usd=est, now=now
             )
         core.set_kv(LAST_KEY, f"failed: {type(exc).__name__}")
         return 0
     with core.tx():
         store.record_spend_tx(
-            core.conn, source="miner", model=settings.label_model,
+            core.conn, source=source, model=settings.label_model,
             usd=result.usage_usd if result.usage_usd > 0 else est, now=now,
         )  # fmt: skip
     labels = parse(result.text, {r["fingerprint"] for r in rows})
