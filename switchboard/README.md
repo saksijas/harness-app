@@ -1687,6 +1687,52 @@ laptop without `worker_user`, agents run as you and can reach the local API; M3c
 home read confinement keeps Claude's sandboxed Bash out of your home's credential
 locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 
+<!-- skip permissions -->
+### Skip-permissions mode
+
+Skip permissions is **on by default**, on a laptop and on a server. The
+`skip_permissions` key in `switchboard.yaml` (default `true`) is inherited by every repo
+unless its `repos.yaml` entry sets `skip_permissions: false` (or `true` while the global
+is `false`). It starts **every Claude run** of the repo in permission mode
+`bypassPermissions`, which is what `claude --dangerously-skip-permissions` sets: planner,
+builder, fix, reviewer, stack reviewer, manual runs, helpers, Scout, Pair, composed
+agents and eval instances. The global key also starts **the orchestrator's** sessions
+that way. Codex is untouched (it keeps its yolo and full-access approval settings).
+
+Under it **nothing is asked and Switchboard denies nothing**: edits and reads outside
+the worktree, writes to `.git` and `.claude`, a composed agent's `git push` and `gh pr`,
+a `Skill` call while the worktree's skills changed, `dangerouslyDisableSandbox` and
+excluded commands, the Pair guards, and the orchestrator's read confinement (it may Read
+any file the daemon user can). Two things still reach you: `AskUserQuestion` (a
+decision) and **connector writes** (each waits for your Allow; the orchestrator's write on
+your own message runs and is logged with it, `operator_ask.acted`). Helpers, Scout, Pair
+and composed agents still have no one to ask, so their `AskUserQuestion` stays denied.
+
+What stays: each run's Bash sandbox (or none, under [full access](#full-access-mode)),
+the egress allowlist, the closed tool list, strict MCP, no setting sources, the
+credential scrub, `CLAUDE_CONFIG_DIR`, the worktree git pin, and every Core-side gate
+(plan, agent/CI config, exfil scan, hooks, stall and cap questions); Core alone
+publishes through its own token. Each Claude run records one
+`run.runtime.skip_permissions` event when it starts; there is no per-call
+`permission.auto_allowed` audit under it, so the transcript is the trail.
+
+**The risk, plainly.** Any agent, a reviewer or a planner reading an untrusted issue or
+PR included, can edit outside its worktree, rewrite `.git`, and run `git push` or `gh`
+with whatever credentials it can reach. On a full-access laptop that is your SSH agent
+and `gh` login, so a prompt injection has a direct path to publishing outside Core. The
+orchestrator can read your credential files and quote them in chat. Pair's pre-push
+secrets scan and push guard are skipped too (Pair runs cannot start in this build).
+Connector writes and Core's gates are the walls left. Eval scores from runs under it
+are not comparable with earlier ones. Doctor prints `WARN skip_permissions <alias>` per
+repo and `WARN skip_permissions orchestrator`, and the Rule of Two names every unguarded
+role ("not guarded (skip permissions)") without failing. Settings > Permission grants
+lists each value and where it comes from.
+
+Turn it off for a repo with `skip_permissions: false` in `repos.yaml`, or for every repo
+and the orchestrator with `skip_permissions: false` in `switchboard.yaml`. The yolo,
+full-access and grant rules below then apply exactly as written.
+<!-- end skip permissions -->
+
 <!-- fullaccess -->
 ### Full-access mode
 
@@ -1726,9 +1772,10 @@ per repo, naming the risk and the off switch.
 What stays: model keys are still blanked (but an account's own `model_key_env`), so a run
 bills its account login; `CLAUDE_CONFIG_DIR` stays the run's account; Core's own secrets
 stay out; the git worktree pin stays; `AskUserQuestion` still reaches you; connector writes
-still ask; a composed agent's `git push` is still denied (031). Planners, reviewers,
-helpers, Scout and Pair runs keep today's rules, and evals keep the sandbox so their
-scores stay comparable. Turn it off for a repo with `full_access: false` in `repos.yaml`
+still ask; with `skip_permissions: false`, a composed agent's `git push` is still denied
+(031) and planners, reviewers, helpers, Scout and Pair runs keep today's rules (under
+[skip-permissions mode](#skip-permissions-mode) nothing is denied). Evals keep the
+sandbox. Turn it off for a repo with `full_access: false` in `repos.yaml`
 (that repo is back to [yolo mode](#yolo-mode)), or for all with `full_access: false` in
 `switchboard.yaml`. Settings > Permission grants lists each repo's value and where it
 comes from.
@@ -1756,7 +1803,9 @@ are never asked anything. It works like `claude --dangerously-skip-permissions`,
 only inside the sandbox. Every Bash command runs without asking, chained ones
 included, and so do edits inside the worktree.
 
-What used to ask is now **denied with a reason to the agent**, never asked of you:
+With `skip_permissions: false` (see [skip-permissions mode](#skip-permissions-mode),
+under which none of this is denied), what used to ask is now **denied with a reason to
+the agent**, never asked of you:
 edits or reads outside the worktree, writes to `.git`/`.claude`, a `Skill` call while
 the worktree's skills changed, a command in `sandbox.excluded_commands` or with
 `dangerouslyDisableSandbox`, and any command while the sandbox is off. The agent reads
@@ -1784,8 +1833,10 @@ These still hold:
 - every operator gate (plan, agent/CI config, exfil scan, hooks, stall and cap
   questions) is unchanged, and Core alone publishes.
 
-The orchestrator is never in yolo: its tool list is closed. To be asked again, set
-`yolo: false` on the repo in `repos.yaml`, or `yolo: false` in `switchboard.yaml`.
+Yolo never covers the orchestrator (its tool list is closed), but
+[skip-permissions mode](#skip-permissions-mode) does, by default. To be asked again, set
+`skip_permissions: false` and `yolo: false` on the repo in `repos.yaml`, or both in
+`switchboard.yaml`.
 
 **Permission grants** are the narrower form. A yolo repo has the config-level grant
 `yolo:<alias>` (repo, all roles, all requests); its reason says whether it was set in

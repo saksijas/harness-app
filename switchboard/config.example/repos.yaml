@@ -72,7 +72,9 @@ repos: []
 #     # gate (plan, CI/agent config, exfil scan, hooks, stall and cap
 #     # questions) is unchanged and Core alone publishes. Codex build runs
 #     # have approvals off (approvalPolicy never) inside their sandbox; Pair
-#     # runs ignore yolo; the orchestrator is never in yolo. Yolo is the
+#     # runs ignore yolo; yolo never covers the orchestrator (skip
+#     # permissions below does). With skip_permissions on (the default),
+#     # nothing here is denied either: set it false for these rules. Yolo is the
 #     # config-level permission grant (app, *, *); narrower grants live in the
 #     # dashboard (Settings > Permission grants), /grants and `switchboard
 #     # grants`. Each call a grant answers is a `permission.auto_allowed` event
@@ -92,6 +94,16 @@ repos: []
 #     # blanked, AskUserQuestion still reaches you and connector writes still
 #     # ask. Doctor WARNs `full_access <alias>` while it is on.
 #     # full_access: false
+#     # --- Skip-permissions mode ---------------------------------------------
+#     # Unset: the repo inherits switchboard.yaml's `skip_permissions` (default
+#     # true). SECURITY: with it on, every Claude run of this repo (every
+#     # role, evals too) starts in bypassPermissions (claude
+#     # --dangerously-skip-permissions): nothing is asked but AskUserQuestion
+#     # and connector writes, and Switchboard denies nothing, so an injected
+#     # agent can edit outside its worktree and push with whatever credentials
+#     # it can reach. The sandbox, egress and Core's gates stay. Doctor WARNs
+#     # `skip_permissions <alias>` while it is on.
+#     # skip_permissions: false
 #     # --- Egress (M4S) ------------------------------------------------------
 #     # The exact hosts this repo's builder may reach besides the model hosts:
 #     # its namespace's proxy on a server, its Claude Bash sandbox everywhere.
