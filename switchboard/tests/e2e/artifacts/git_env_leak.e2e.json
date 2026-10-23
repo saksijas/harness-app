@@ -1,0 +1,51 @@
+[
+  {
+    "left in os.environ": [],
+    "names": [
+      "GIT_DIR",
+      "GIT_WORK_TREE",
+      "GIT_COMMON_DIR",
+      "GIT_INDEX_FILE",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_NAMESPACE",
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_PARAMETERS"
+    ],
+    "prefixes": [
+      "GIT_CONFIG_KEY_",
+      "GIT_CONFIG_VALUE_"
+    ],
+    "step": "0 the names the suite drops at import"
+  },
+  {
+    "before": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n",
+      "refs": "refs/heads/main 3e98f5b3dc9b02af87dc10bfbece0805c309ceae\nrefs/heads/sb/t1 3e98f5b3dc9b02af87dc10bfbece0805c309ceae",
+      "sb/t1 commits": "1",
+      "worktrees": [
+        "wt"
+      ]
+    },
+    "changed": true,
+    "step": "1 control: the pinned git sequence without the conftest writes the shared repo",
+    "what": [
+      "config",
+      "refs",
+      "sb/t1 commits"
+    ]
+  },
+  {
+    "before": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n",
+      "refs": "refs/heads/main 3e98f5b3dc9b02af87dc10bfbece0805c309ceae\nrefs/heads/sb/t1 3e98f5b3dc9b02af87dc10bfbece0805c309ceae",
+      "sb/t1 commits": "1",
+      "worktrees": [
+        "wt"
+      ]
+    },
+    "changed": false,
+    "inner exit": 0,
+    "step": "2 guarded: pytest with tests/conftest.py and the pin; the inner test's git stays in its tmp_path"
+  }
+]
