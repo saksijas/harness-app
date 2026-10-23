@@ -1,0 +1,129 @@
+[
+  {
+    "facts": {
+      "approvals": "on-request",
+      "process env clean": true,
+      "thread GH_CONFIG_DIR": true,
+      "thread GH_TOKEN blank": true,
+      "thread no prompts": true
+    },
+    "step": "1 a Codex reviewer: read, the credential through the thread"
+  },
+  {
+    "asked": [
+      "curl https://example.com"
+    ],
+    "replies": {
+      "and": "decline",
+      "chained": "decline",
+      "hosts": "decline",
+      "jq": "accept",
+      "jq file": "decline",
+      "log tail": "accept",
+      "network": "accept",
+      "not gh": "decline",
+      "redirect": "decline",
+      "stranger": "decline",
+      "tee": "decline",
+      "token": "decline",
+      "view": "accept",
+      "wrapped": "accept",
+      "write": "decline",
+      "xargs": "decline"
+    },
+    "step": "2 a Codex reviewer's escapes: whole-line gh reads only"
+  },
+  {
+    "refused": 4,
+    "replies": {
+      "create": "decline",
+      "force": "decline",
+      "merge": "decline",
+      "push": "decline"
+    },
+    "step": "3 a builder's escaped publish: declined, Core publishes"
+  },
+  {
+    "approval": "on-request",
+    "replies": {
+      "curl": "decline",
+      "redirect": "decline",
+      "view": "accept"
+    },
+    "step": "4 a composed read agent: on-request, gh reads accepted only"
+  },
+  {
+    "builder": {
+      "event": [
+        {
+          "level": null,
+          "login_source": null,
+          "off": "codex hooks unavailable",
+          "own_pr": null
+        }
+      ],
+      "fallback": true,
+      "hooks": false,
+      "process GH_TOKEN": false,
+      "thread GH_CONFIG_DIR": false,
+      "thread GH_TOKEN blank": true
+    },
+    "step": "5 C0's switch on: a full-access Codex builder has no gh"
+  },
+  {
+    "builder": {
+      "context outside the worktree": true,
+      "context written": true,
+      "gh": [
+        "act",
+        null
+      ],
+      "hook runs gh_hook": true,
+      "matcher": "shell",
+      "thread GH_CONFIG_DIR": true
+    },
+    "step": "5b the switch off: the gh hook on the thread"
+  },
+  {
+    "audit": 1,
+    "hook": {
+      "bash -lc git push": [
+        2,
+        "core publishes"
+      ],
+      "cat <gh dir>/hosts.yml": [
+        2,
+        "gh secret"
+      ],
+      "gh pr comment 7 (own)": [
+        0,
+        ""
+      ],
+      "gh pr comment 8": [
+        2,
+        "gh guard"
+      ],
+      "gh pr create": [
+        2,
+        "core publishes"
+      ],
+      "gh pr view 5": [
+        0,
+        ""
+      ],
+      "git push (argv)": [
+        2,
+        "core publishes"
+      ],
+      "git push --force": [
+        2,
+        "core publishes"
+      ],
+      "no context": [
+        2,
+        "gh hook"
+      ]
+    },
+    "step": "6 the gh hook: denies publishes and token reads, allows reads"
+  }
+]

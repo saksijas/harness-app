@@ -38,6 +38,8 @@ def _command(event: Any) -> str | None:
     if isinstance(raw, str):
         return raw
     if isinstance(raw, list) and raw and all(isinstance(a, str) for a in raw):
+        if len(raw) == 1:  # one string holding the whole line
+            return raw[0]
         if len(raw) == 3 and Path(raw[0]).name in ("bash", "sh", "zsh") and raw[
             1
         ] in ("-c", "-lc"):
