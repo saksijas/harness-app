@@ -511,6 +511,10 @@ class RunManager:
         # -> texts): folded into its first prompt, or sent once it opened.
         self._agent_notes: dict[str, list[str]] = {}
         # end 031 Task 6
+        # 031 Task 6 fix: how often `failed` ran per run, so a held message's
+        # send can tell whether its run took the text (_send_held)
+        self._failures: dict[str, int] = {}
+        # end 031 Task 6 fix
         # 031 Task 7: compose/wakes.ComposeWaker (app.build; None: compose off
         # or no orchestrator): a composed child's failures, denied pushes and
         # capacity waits wake the orchestrator instead of asking the operator.
@@ -1997,6 +2001,7 @@ class RunManager:
         waiting: set[str] = set()  # runtimes with no pickable account
         skipped: set[str] = set()  # M4 Task 8: guarded, nothing to start now
         async with self._pump_lock:
+            await self._send_held()  # 031 Task 6 fix: idle agents' turns first
             while (task := self._next_in_turn(waiting, skipped)) is not None:
                 # M4 Task 8: a task its delivery workflow drives starts its
                 # waiting step through the guard (never the default start
@@ -2898,6 +2903,7 @@ class RunManager:
     # end Pair Task 4
 
     async def failed(self, run_id: str, error_kind: str, detail: str) -> None:
+        self._failures[run_id] = self._failures.get(run_id, 0) + 1  # 031 Task 6 fix
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return
@@ -3095,6 +3101,62 @@ class RunManager:
             log.exception("the state of composed run %s was not updated", run_id)
 
     # end 031 Task 7
+
+    # 031 Task 6 fix (compose/agents.py: HELD_EVENT)
+    def _held_for_room(self, run: Run, text: str, mode: str, source: str) -> bool:
+        """`run` is a composed agent's idle run and there is no room for its
+        turn: `text` is held for pump_queue (True). False: send it now."""
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import records as compose_records
+
+        agent = compose_records.agent_for_run(self.core, run.id)
+        if agent is None or compose_agents.room_for(self.core, self.config, run):
+            return False
+        with self.core.tx():
+            compose_agents.hold_tx(self.core, agent, run.id, text, mode, source)
+        return True
+
+    async def _send_held(self) -> None:
+        """Each held message, oldest first, whose run has room now, handed to
+        its run, and only then marked sent (with the agent `running`); one
+        whose run failed to take it (`failed` ran during the send, or send
+        raised) stays held for a later pump. Dropped when its run or agent
+        ended. At least once: a daemon that stops between the hand-over and
+        the mark sends it again after the restart. Never raises."""
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import records as compose_records
+
+        try:
+            waiting = compose_agents.held(self.core)
+        except Exception:
+            log.exception("the held agent messages were not read")
+            return
+        for h in waiting:
+            try:
+                run = self.core.get_run(h.run_id)
+                agent = compose_records.agent(self.core, h.agent_id)
+                if (
+                    run.status in ("done", "stopped", "failed")
+                    or agent.state in compose_records.ENDED_STATES
+                    or agent.run_id != run.id
+                ):
+                    with self.core.tx():
+                        compose_agents.held_done_tx(self.core, h, "dropped")
+                    continue
+                if run.status == "idle" and not compose_agents.room_for(
+                    self.core, self.config, run
+                ):
+                    continue
+                failures = self._failures.get(run.id, 0)
+                await self.send(run.id, h.message, h.mode, source=h.source)
+                if self._failures.get(run.id, 0) != failures:
+                    continue  # its run's failure path has it: still held
+                with self.core.tx():
+                    compose_agents.held_done_tx(self.core, h, "sent")
+            except Exception:
+                log.exception("the held message %s was not sent", h.event_id)
+
+    # end 031 Task 6 fix
 
     async def _crash_retry(self, run: Run, detail: str) -> bool:
         """The first crash of a (task, step): resumed when the run has a
@@ -4280,6 +4342,11 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             raise RunClosed(run_id)
+        # 031 Task 6 fix: a composed agent's idle run starts no turn past a
+        # run slot or its account's max_runs: what was sent waits (B-R24)
+        if run.status == "idle" and self._held_for_room(run, text, mode, source):
+            return
+        # end 031 Task 6 fix
         if run.status == "idle":
             self.core.set_run_status(run_id, "running")
         self._compose_running(run_id)  # 031 Task 7
