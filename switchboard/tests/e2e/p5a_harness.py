@@ -10,7 +10,11 @@ dir and config) plus what the improvement helpers' scenarios need:
   (source, prompt, model) in order;
 - `run_job(name)`: one improvement job (`improve_miner`, `improve_scout`,
   `improve_ux`, `improve_bucket`), synchronously;
-- `findings()` / `spend_rows()`: the improve tables, for artifacts.
+- `findings()` / `spend_rows()`: the improve tables, for artifacts;
+- asks Task 1: `planner_run` / `builder_run` (a delivery's running plan or
+  build run), `ask` / `allowed` (a question raised by the run's FakeRuntime
+  and answered by the operator through the API), `raise_workflow_question`
+  (as an engine raiser stores one) and `rerun` (a job again, due at once).
 
 Ways this harness could make a scenario lie, written down before the code:
 1. a model call nobody scripted gets an invented answer (an empty queue must
@@ -117,7 +121,12 @@ class FakeLabelClient:
     ) -> ModelResult:
         self.systems.append(system)
         self.max_tokens.append(max_tokens)
-        return ModelResult(await self.model.ask("miner", prompt, model=model), 0.02)
+        # asks Task 3: an asks batch takes its answer from the `asks` queue
+        from switchboard.improve import label
+
+        source = "asks" if system == label.ASKS_SYSTEM else "miner"
+        # end asks Task 3
+        return ModelResult(await self.model.ask(source, prompt, model=model), 0.02)
 
 
 # end P5a Task 4
@@ -222,3 +231,73 @@ class ImproveWorld(M4RWorld):
                 return fn(self.core.conn)
 
         return self.call(write)
+
+    # asks Task 1: questions raised and answered through the real paths.
+    def planner_run(self, title: str) -> dict[str, Any]:
+        """A new dashboard delivery, started: its running plan run."""
+        self.wf_id = None
+        self.admit(title, "Make POST /queue answer 409.")
+        plan = self.wait(lambda: self.step("plan", "running"), "the plan run")
+        return self.wait(lambda: self.run_of(plan), "the plan run row")  # type: ignore[no-any-return]
+
+    def builder_run(self, title: str) -> dict[str, Any]:
+        """A new delivery taken to its build step (plan written, the gate
+        approved by the operator): the running build run."""
+        from tests.e2e.m4_harness import Agents, to_build_gated
+
+        self.wf_id = None
+        return to_build_gated(self, Agents(self), title)["build_run"]  # type: ignore[no-any-return]
+
+    def ask(self, run: dict[str, Any], kind: str, body: dict[str, Any]) -> Any:
+        """The run's FakeRuntime raises a question (`RunManager.question`):
+        (the asyncio task that resolves to its answer, the question id)."""
+        from tests.e2e.m4_harness import asked
+
+        return asked(self, run["id"], kind, body)
+
+    def ask_answered(
+        self, run: dict[str, Any], kind: str, body: dict[str, Any], answer: dict
+    ) -> str:
+        """`ask`, then the operator answers it through the API; the run gets
+        the answer. The question id."""
+        from tests.e2e.m4_harness import task_result
+
+        task, qid = self.ask(run, kind, body)
+        r = self.answer(qid, answer)
+        assert r.status_code == 200, r.text
+        task_result(self, task, f"the answer to {qid}")
+        return qid  # type: ignore[no-any-return]
+
+    def allowed(
+        self, run: dict[str, Any], tool: str, tool_input: dict, allow: bool = True
+    ) -> str:
+        """A permission request the operator allows (or denies)."""
+        body = {"tool": tool, "input": tool_input}
+        return self.ask_answered(run, "permission", body, {"allow": allow})
+
+    def raise_workflow_question(self, kind: str, body: dict[str, Any]) -> str:
+        """A workflow question on the current delivery, as an engine raiser
+        stores it (`workflow.questions.raise_tx`)."""
+        from switchboard.workflow import questions
+
+        wf_id = self._wf()
+
+        def write() -> str:
+            with self.core.tx():
+                return questions.raise_tx(
+                    self.core, wf_id=wf_id, step_id=None, kind=kind, body=body
+                )
+
+        return self.call(write)  # type: ignore[no-any-return]
+
+    def rerun(self, name: str = "improve_asks") -> Any:
+        """The job again, its `*_every_days` stamp cleared (due at once)."""
+        self.call(
+            self.core.set_kv, f"improve.{name.removeprefix('improve_')}.done", None
+        )
+        return self.run_job(name)
+
+    def asks_findings(self, state: str | None = None) -> list[dict[str, Any]]:
+        return [f for f in self.findings(state) if f["source"] == "asks"]
+
+    # end asks Task 1

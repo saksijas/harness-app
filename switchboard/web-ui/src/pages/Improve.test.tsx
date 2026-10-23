@@ -230,3 +230,108 @@ describe("Improve (P5a Task 8)", () => {
     expect(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("link", { name: /Improve/ })).toBeInTheDocument();
   });
 });
+
+// asks Task 5: ideas from what agents asked you, and Make this grant.
+// Ways it can fail, written before the page:
+// 1. the group is not first, or a grant idea offers Start (it would build a
+//    delivery instead of granting);
+// 2. Make this grant fires without a confirm, or the confirm hides the scope
+//    (it must name Core's offer label and where to revoke it);
+// 3. a refused grant (409) is swallowed instead of explained.
+describe("Improve: from what agents asked you (asks Task 5)", () => {
+  const OFFER = {
+    label: "Always allow commands for Builder on app",
+    repo: "app",
+    role: "builder",
+    kinds: ["bash"],
+  };
+  const grantIdea = {
+    ...base,
+    id: "imp_g",
+    source: "asks",
+    kind: "idea",
+    title: "You allowed commands for Builder on app 14 times",
+    summary: "Seen 14 times on 3 tasks in the last 14 days.",
+    offer: OFFER,
+  };
+  const askIdea = {
+    ...base,
+    id: "imp_q",
+    source: "asks",
+    kind: "rule",
+    title: "Write down which test file covers each folder",
+    offer: null,
+  };
+  const withAsks = [base, grantIdea, askIdea];
+
+  it("shows the asks group first, with its intro", async () => {
+    open({}, withAsks);
+    await screen.findByText(grantIdea.title);
+    const groups = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(groups).toEqual(["From what agents asked you", "From your past work"]);
+    expect(screen.getByText(/Things you had to allow, decide or finish by hand, more than once\./)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing changes until you tap\./)).toBeInTheDocument();
+  });
+
+  it("a grant idea offers Make this grant and Dismiss, never Start", async () => {
+    open({}, withAsks);
+    const card = (await screen.findByText(grantIdea.title)).closest("article") as HTMLElement;
+    expect(within(card).getByRole("button", { name: /^Make this grant/ })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /^Dismiss/ })).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /^Start/ })).toBeNull();
+    const other = (await screen.findByText(askIdea.title)).closest("article") as HTMLElement;
+    expect(within(other).getByRole("button", { name: /^Start/ })).toBeInTheDocument();
+    expect(within(other).queryByRole("button", { name: /^Make this grant/ })).toBeNull();
+  });
+
+  it("Make this grant confirms the scope first, then grants", async () => {
+    const { calls } = open(
+      {
+        "POST /api/improve/findings/imp_g/grant": () =>
+          json({ grant_id: "gr_1", text: "Bash for Builder runs on app", answered: ["q_1"] }),
+      },
+      withAsks,
+    );
+    const card = (await screen.findByText(grantIdea.title)).closest("article") as HTMLElement;
+    await userEvent.click(within(card).getByRole("button", { name: /^Make this grant/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(new RegExp(OFFER.label))).toBeInTheDocument();
+    expect(within(dialog).getByText(/You can revoke it in Settings → Permission grants\./)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(posts(calls)).toHaveLength(0);
+
+    await userEvent.click(within(card).getByRole("button", { name: /^Make this grant/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Make this grant" }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).toMatchObject({ method: "POST", path: "/api/improve/findings/imp_g/grant" });
+  });
+
+  it("a refused grant says why", async () => {
+    open(
+      {
+        "POST /api/improve/findings/imp_g/grant": () =>
+          json({ detail: "a grant in force already covers these requests" }, 409),
+      },
+      withAsks,
+    );
+    const card = (await screen.findByText(grantIdea.title)).closest("article") as HTMLElement;
+    await userEvent.click(within(card).getByRole("button", { name: /^Make this grant/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Make this grant" }));
+    expect(await screen.findByText(/already covers these requests/)).toBeInTheDocument();
+  });
+
+  it("names the asks check among the helpers", async () => {
+    mockMatchMedia(true);
+    renderApp(<App />, {
+      route: "/settings/improve",
+      routes: {
+        "GET /api/improve": () =>
+          json({ ...page([]), helpers: [...page([]).helpers, { name: "asks", last_run: null }] }),
+        "GET /api/improve/bucket": () => json(BUCKET),
+      },
+    });
+    expect(await screen.findByText("Asks check")).toBeInTheDocument();
+  });
+});
+// end asks Task 5

@@ -792,7 +792,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 
 ### 003 — Self-improvement
 
-**Status:** idea (early slice built in 5a: findings from Scout, the Miner and the UX reviewer, started by the operator). **Added:** 2026-10-05, by the operator.
+**Status:** idea (early slice built in 5a: findings from Scout, the Miner and the UX reviewer, started by the operator; <!-- asks Task 6 -->the code half of "Operator friction" built as the asks check<!-- end asks Task 6 -->). **Added:** 2026-10-05, by the operator.
 
 **The problem.** The operator wants a section where Switchboard improves its own codebase and product, using itself.
 
@@ -801,7 +801,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | Source | Signal | Example proposal |
 | --- | --- | --- |
 | Its own runs | Steps that ran over their usual time, retries, stalls, correction cycles, capacity waits | "Review step averages 3 correction cycles on X repo; the checklist misses Y" |
-| Operator friction | Questions you answered the same way repeatedly, cancels, "take over manually", edits to plans | "You always change Z in plans; make it a planner rule" |
+| Operator friction | Questions you answered the same way repeatedly, cancels, "take over manually", edits to plans | "You always change Z in plans; make it a planner rule" <!-- asks Task 6 -->**Code half built:** the asks check (Improve, "From what agents asked you") counts the permissions you allowed or denied, the gates and failures you ended `manual` or `cancel`, and the questions handed to you; a repeated grantable allow offers Make this grant. Edits to plans are not read yet.<!-- end asks Task 6 --> |
 | Failures | Invariant breaks, internal failures, flaky tests, recovered crashes | "Recovery path P fired 4 times this week" |
 | Reviews | Recurring finding classes in the final reviews (the execution records list them) | "3 of 4 milestones had a sandbox finding; add a standing check" |
 | Research radar | Trends from the research instructions (see [`../research/`](../research/README.md)) | "Tool T is now the common way to do U" |

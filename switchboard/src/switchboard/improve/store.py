@@ -49,7 +49,13 @@ def upsert_finding_tx(
     if row is not None:
         # Pair Task 4 (noise fix 2): a finding still `new` takes the new
         # evidence's sessions; any other state is left as it is.
-        if row["state"] == "new":
+        # asks Task 1: an asks finding merges by question ids instead.
+        if row["state"] == "new" and source == "asks":
+            _merge_asks_tx(
+                conn, row, evidence, now,
+                title=title, summary=summary, detail_md=detail_md,
+            )  # fmt: skip
+        elif row["state"] == "new":
             _merge_sessions_tx(conn, row, evidence, now)
         # end Pair Task 4
         return str(row["id"]), False
@@ -94,6 +100,49 @@ def _merge_sessions_tx(
 
 
 # end Pair Task 4
+
+
+# asks Task 1
+def _merge_asks_tx(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    evidence: dict[str, Any],
+    now: datetime,
+    *,
+    title: str,
+    summary: str,
+    detail_md: str,
+) -> None:
+    """A re-run of the asks check into a `new` asks finding. Each run counts
+    its whole window again, so by question ids, as `_merge_sessions_tx`: no
+    new id, nothing changes; every known id seen too, the run's count; none
+    of them (the window moved on), the sum; a partial overlap, the larger.
+    The labeller's title and summary stay; Core's own (a grant idea, or one
+    not labelled yet) follow the new count. The offer and the label mark are
+    kept as they were."""
+    old = json.loads(row["evidence_json"] or "{}")
+    known = {str(i) for i in old.get("question_ids") or []}
+    incoming = {str(i) for i in evidence.get("question_ids") or []}
+    if incoming <= known:
+        return
+    a, b = int(old.get("count") or 0), int(evidence.get("count") or 0)
+    count = b if incoming >= known else a + b if not incoming & known else max(a, b)
+    keep = {k: old[k] for k in ("labelled", "offer") if k in old}
+    merged = {**evidence, **keep, "count": count}
+    sets, args = (
+        ["evidence_json = ?", "detail_md = ?"],
+        [json.dumps(merged, sort_keys=True), detail_md],
+    )
+    if old.get("offer") or not old.get("labelled"):
+        sets += ["title = ?", "summary = ?"]
+        args += [title, summary]
+    conn.execute(
+        f"UPDATE improve_findings SET {', '.join(sets)}, updated_at = ? WHERE id = ?",
+        (*args, iso(now), row["id"]),
+    )
+
+
+# end asks Task 1
 
 
 def set_state_tx(
@@ -155,14 +204,22 @@ def week_spend(conn: sqlite3.Connection, week: str) -> float:
 
 
 # P5a Task 4
-def unlabelled_miner(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
-    """`new` miner findings the labeller has not labelled yet, oldest first."""
+# asks Task 1: of any of `sources` (was `unlabelled_miner`)
+def unlabelled(
+    conn: sqlite3.Connection, sources: tuple[str, ...], limit: int
+) -> list[sqlite3.Row]:
+    """`new` findings of `sources` the labeller has not labelled yet, oldest
+    first. A grant idea is stored labelled (by Core), so it never shows."""
+    marks = ",".join("?" * len(sources))
     return conn.execute(
-        "SELECT * FROM improve_findings WHERE source = 'miner' AND state = 'new'"
+        f"SELECT * FROM improve_findings WHERE source IN ({marks}) AND state = 'new'"
         " AND json_extract(evidence_json, '$.labelled') IS NULL"
         " ORDER BY created_at, rowid LIMIT ?",
-        (limit,),
+        (*sources, limit),
     ).fetchall()
+
+
+# end asks Task 1
 
 
 def apply_label_tx(
@@ -177,13 +234,15 @@ def apply_label_tx(
 ) -> bool:
     """Set a `new` finding's title, kind, summary and minutes estimate and
     mark it labelled (`evidence.labelled`), so it is not sent again. Nothing
-    else changes; False when the finding is gone or no longer `new`."""
+    else changes; False when the finding is gone or no longer `new`.
+    asks Task 3: never a finding with a grant offer (Core titles those)."""
     _in_tx(conn, "apply_label_tx")
     cur = conn.execute(
         "UPDATE improve_findings SET title = ?, kind = ?, summary = ?,"
         " est_minutes_saved = ?,"
         " evidence_json = json_set(evidence_json, '$.labelled', json('true')),"
-        " updated_at = ? WHERE id = ? AND state = 'new'",
+        " updated_at = ? WHERE id = ? AND state = 'new'"
+        " AND json_extract(evidence_json, '$.offer') IS NULL",  # asks Task 3
         (title, kind, summary, est_minutes_saved, iso(now), finding_id),
     )
     return cur.rowcount == 1

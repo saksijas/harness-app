@@ -5,12 +5,16 @@
 //
 // Everything a helper wrote (titles, summaries, details) is untrusted text. It
 // is rendered as plain text only: never markdown, never HTML.
+//
+// asks Task 5: ideas from what agents had to ask you come first. One with a
+// grant offer (Core's, `idea.offer`) shows Make this grant instead of Start.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import {
   dismissIdea,
   useBucket,
+  useGrantIdea, // asks Task 5
   useImprove,
   usePasteIdeas,
   useSaveBucket,
@@ -25,7 +29,14 @@ import { ago } from "../lib/format";
 import { plainError } from "../lib/plainError";
 import { withUndo } from "../lib/undo";
 
-const SOURCES: { id: string; label: string }[] = [
+const SOURCES: { id: string; label: string; intro?: string }[] = [
+  // asks Task 5: first, as it is about your own time
+  {
+    id: "asks",
+    label: "From what agents asked you",
+    intro: "Things you had to allow, decide or finish by hand, more than once. Nothing changes until you tap.",
+  },
+  // end asks Task 5
   { id: "miner", label: "From your past work" },
   { id: "scout", label: "From the web" },
   { id: "paste", label: "Pasted by you" },
@@ -40,6 +51,7 @@ const HELPERS: Record<string, { label: string; note?: string }> = {
     label: "Dashboard check",
     note: "Right now it files only accessibility problems; the review by a model is not switched on yet.",
   },
+  asks: { label: "Asks check" }, // asks Task 5
 };
 
 function savings(idea: Idea): string | null {
@@ -125,11 +137,13 @@ function BucketList() {
 function IdeaCard({
   idea,
   onStart,
+  onGrant,
   onDismiss,
   busy,
 }: {
   idea: Idea;
   onStart: (idea: Idea) => void;
+  onGrant: (idea: Idea) => void; // asks Task 5
   onDismiss: (idea: Idea) => void;
   busy: boolean;
 }) {
@@ -151,15 +165,29 @@ function IdeaCard({
       )}
       {idea.state === "new" ? (
         <div className="actions">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            aria-label={`Start: ${idea.title}`}
-            onClick={() => onStart(idea)}
-          >
-            {busy ? "Starting…" : "Start"}
-          </button>
+          {/* asks Task 5: a grant idea is applied by your tap, never built */}
+          {idea.offer ? (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              aria-label={`Make this grant: ${idea.title}`}
+              onClick={() => onGrant(idea)}
+            >
+              {busy ? "Granting…" : "Make this grant"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              aria-label={`Start: ${idea.title}`}
+              onClick={() => onStart(idea)}
+            >
+              {busy ? "Starting…" : "Start"}
+            </button>
+          )}
+          {/* end asks Task 5 */}
           <button type="button" disabled={busy} aria-label={`Dismiss: ${idea.title}`} onClick={() => onDismiss(idea)}>
             Dismiss
           </button>
@@ -179,6 +207,7 @@ function IdeaCard({
 function Ideas() {
   const improve = useImprove();
   const start = useStartIdea();
+  const grantIdea = useGrantIdea(); // asks Task 5
   const { confirm, dialog } = useConfirm();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -215,6 +244,29 @@ function Ideas() {
     }
   };
 
+  // asks Task 5: the confirm names Core's offer (its scope), and where to undo it.
+  const onGrant = async (idea: Idea) => {
+    if (!idea.offer) return;
+    setError(null);
+    const yes = await confirm({
+      title: "Make this grant?",
+      consequence: `${idea.offer.label}. Agents will no longer ask you for this. You can revoke it in Settings → Permission grants.`,
+      confirmLabel: "Make this grant",
+      cancelLabel: "Not now",
+    });
+    if (!yes) return;
+    flag(setBusy, idea.id, true);
+    try {
+      await grantIdea.mutateAsync(idea.id);
+      toast.success("Granted. You can revoke it in Settings → Permission grants.");
+    } catch (e) {
+      setError(e);
+    } finally {
+      flag(setBusy, idea.id, false);
+    }
+  };
+  // end asks Task 5
+
   const onDismiss = (idea: Idea) => {
     flag(setHidden, idea.id, true);
     withUndo(
@@ -246,16 +298,23 @@ function Ideas() {
           body="Ideas appear here after the weekly checks run, or you can paste some below."
         />
       )}
-      {SOURCES.map(({ id, label }) => {
+      {SOURCES.map(({ id, label, intro }) => {
         const group = shown.filter((f) => f.source === id);
         if (group.length === 0) return null;
         return (
           <div key={id} className="improve-group">
             <h3>{label}</h3>
+            {intro && <p className="muted small">{intro}</p>}
             <ul className="improve-list">
               {group.map((idea) => (
                 <li key={idea.id}>
-                  <IdeaCard idea={idea} busy={busy.has(idea.id)} onStart={(i) => void onStart(i)} onDismiss={onDismiss} />
+                  <IdeaCard
+                    idea={idea}
+                    busy={busy.has(idea.id)}
+                    onStart={(i) => void onStart(i)}
+                    onGrant={(i) => void onGrant(i)}
+                    onDismiss={onDismiss}
+                  />
                 </li>
               ))}
             </ul>

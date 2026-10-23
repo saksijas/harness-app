@@ -2847,6 +2847,16 @@
             "title": "Needs Confirmation",
             "type": "boolean"
           },
+          "offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaOfferOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -3607,6 +3617,32 @@
           "fix"
         ],
         "title": "GithubStatusOut",
+        "type": "object"
+      },
+      "GrantIdeaOut": {
+        "properties": {
+          "answered": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered",
+            "type": "array"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant_id",
+          "text",
+          "answered"
+        ],
+        "title": "GrantIdeaOut",
         "type": "object"
       },
       "GrantIn": {
@@ -4421,6 +4457,37 @@
           "finished_at"
         ],
         "title": "HookRunOut",
+        "type": "object"
+      },
+      "IdeaOfferOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "repo",
+          "role",
+          "kinds"
+        ],
+        "title": "IdeaOfferOut",
         "type": "object"
       },
       "ImproveHelperOut": {
@@ -13887,6 +13954,67 @@
           }
         },
         "summary": "Dismiss Finding"
+      }
+    },
+    "/api/improve/findings/{finding_id}/grant": {
+      "post": {
+        "operationId": "grant_finding_api_improve_findings__finding_id__grant_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantIdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such idea"
+          },
+          "409": {
+            "description": "this idea makes no grant now: the reason"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grant Finding"
       }
     },
     "/api/improve/findings/{finding_id}/start": {

@@ -939,6 +939,21 @@ export const dismissIdea = (id: string) =>
   unwrap(api.POST("/api/improve/findings/{finding_id}/dismiss", { params: { path: { finding_id: id } } }));
 // end P5a Task 8
 
+// asks Task 5: Make this grant. Only the idea's id is sent: Core recomputes the
+// offer itself. The grants list changes too (Settings → Permission grants).
+export const useGrantIdea = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/api/improve/findings/{finding_id}/grant", { params: { path: { finding_id: id } } })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: improveKeys.page });
+      void client.invalidateQueries({ queryKey: ["grants"] });
+    },
+  });
+};
+// end asks Task 5
+
 // Pair Task 16: the shared task card, and the operator looking at the task
 export const useTaskCard = (taskId: string) =>
   useQuery({

@@ -10,7 +10,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from switchboard.core.runs import RunManager
-from switchboard.improve import bucket, proposals, scout, store  # P5a Tasks 5, 8
+from switchboard.improve import (  # P5a Tasks 5, 8; asks Task 4: asks
+    asks,
+    bucket,
+    proposals,
+    scout,
+    store,
+)
 
 MAX_BYTES = 200_000  # of UTF-8, not characters
 
@@ -43,12 +49,29 @@ class PasteOut(BaseModel):
 
 # P5a Task 8
 SUMMARY_MAX = 200
-HELPERS = ("miner", "scout", "ux")
+HELPERS = ("miner", "scout", "ux", "asks")  # asks Task 4: asks
+
+
+# asks Task 4: Make this grant, Core's own offer (never the client's)
+class IdeaOfferOut(BaseModel):
+    label: str  # "Always allow commands for Builder on app"
+    repo: str
+    role: str
+    kinds: list[str]
+
+
+class GrantIdeaOut(BaseModel):
+    grant_id: str
+    text: str  # the grant in plain words ("Bash for Builder runs on app")
+    answered: list[str]  # the waiting questions it answered
+
+
+# end asks Task 4
 
 
 class FindingOut(BaseModel):
     id: str
-    source: str  # miner | scout | paste | ux | agent
+    source: str  # miner | scout | paste | ux | agent | asks
     kind: str
     title: str  # cleaned plain text, at most 80 characters
     summary: str  # cleaned plain text, at most 200 characters
@@ -59,6 +82,7 @@ class FindingOut(BaseModel):
     task_id: str | None
     needs_confirmation: bool  # prompt and instructions kinds: not measured yet
     confirm_text: str | None
+    offer: IdeaOfferOut | None = None  # asks Task 4: Make this grant instead of Start
 
 
 class SpendOut(BaseModel):
@@ -69,7 +93,7 @@ class SpendOut(BaseModel):
 # P5a x P2c: named apart from web/models.HelperOut (a helper agent row), so
 # the OpenAPI schema keeps one `HelperOut`.
 class ImproveHelperOut(BaseModel):
-    name: str  # miner | scout | ux
+    name: str  # miner | scout | ux | asks
     last_run: datetime | None
 
 
@@ -92,6 +116,24 @@ class StartOut(BaseModel):
 
 def _plain(text: str, limit: int) -> str:
     return " ".join(str(text).split())[:limit]
+
+
+# asks Task 4
+def _offer_out(r: sqlite3.Row) -> IdeaOfferOut | None:
+    """The offer Core stored on an asks idea (only Core writes it)."""
+    offer = asks.stored_offer(r)
+    if offer is None:
+        return None
+    try:
+        return IdeaOfferOut(
+            label=_plain(offer["label"], 200), repo=str(offer["repo"]),
+            role=str(offer["role"]), kinds=[str(k) for k in offer["kinds"]],
+        )  # fmt: skip
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+# end asks Task 4
 
 
 # end P5a Task 8
@@ -141,6 +183,7 @@ def improve_router(manager: RunManager) -> APIRouter:
     def finding_out(r: sqlite3.Row) -> FindingOut:
         kind = r["kind"]
         unmeasured = kind in proposals.UNMEASURED
+        offer = _offer_out(r)  # asks Task 4
         return FindingOut(
             id=r["id"],
             source=r["source"],
@@ -154,6 +197,7 @@ def improve_router(manager: RunManager) -> APIRouter:
             task_id=r["task_id"],
             needs_confirmation=unmeasured,
             confirm_text=proposals.CONFIRM_TEXT if unmeasured else None,
+            offer=offer,  # asks Task 4
         )
 
     @router.get("", response_model=ImproveOut)
@@ -226,5 +270,26 @@ def improve_router(manager: RunManager) -> APIRouter:
         return {"ok": True}
 
     # end P5a Task 8
+
+    # asks Task 4: Make this grant. Core recomputes and re-checks the offer
+    # (asks.check_offer); the request carries nothing but the idea's id.
+    @router.post(
+        "/findings/{finding_id}/grant",
+        response_model=GrantIdeaOut,
+        responses={
+            404: {"description": "no such idea"},
+            409: {"description": "this idea makes no grant now: the reason"},
+        },
+    )
+    async def grant_finding(finding_id: str) -> GrantIdeaOut:
+        try:
+            grant, answered = await asks.make_grant(manager, finding_id)
+        except asks.NoFinding as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except asks.GrantRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return GrantIdeaOut(grant_id=grant.id, text=grant.describe(), answered=answered)
+
+    # end asks Task 4
 
     return router

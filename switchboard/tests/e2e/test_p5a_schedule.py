@@ -33,7 +33,8 @@ H = timedelta(hours=1)
 
 
 def unlabelled(w):
-    return [r["fingerprint"] for r in w.call(store.unlabelled_miner, w.core.conn, 50)]
+    rows = w.call(store.unlabelled, w.core.conn, ("miner",), 50)  # asks Task 1
+    return [r["fingerprint"] for r in rows]
 
 
 def last(w):
@@ -344,6 +345,7 @@ def test_default_config_registers_the_improve_jobs():
     schedule.ImproveJobs(None, None, config).register(runner)
     assert set(runner._jobs) == {
         "improve_miner", "improve_scout", "improve_ux", "improve_bucket",
+        "improve_asks",  # asks Task 2
     }  # fmt: skip
 
 

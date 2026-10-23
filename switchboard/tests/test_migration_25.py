@@ -119,7 +119,8 @@ def conn(tmp_path):
 def test_migration_25_from_24(tmp_path):
     conn = db_at_version(tmp_path, 24)
     insert_task(conn)
-    migrate(conn)
+    # asks Task 1: up to 25 (26 rebuilds improve_findings)
+    migrate(conn, [m for m in migrations.MIGRATIONS if m[0] <= 25])
     assert schema_version(conn) == 25
     assert tables(conn) >= TABLES
     assert "started_by" in columns(conn, "tasks")
