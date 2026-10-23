@@ -962,6 +962,13 @@ class EvalRun:
         s.call(inst.wake_composed, task_id, brief)
         started = self.b.clock()
 
+        async def tend() -> None:
+            """Between the orchestrator's turns only: the check and the
+            first answer in one step of the loop, so no turn starts in
+            between."""
+            if not inst.orchestrator_busy():
+                await op.tend_composed(task_id)
+
         def gated() -> None:
             """The operator denied the CI question: the task ends, as
             Deliver's does when its agent-config gate is refused."""
@@ -984,8 +991,7 @@ class EvalRun:
                 facts["infra"] = over
                 break
             try:
-                if not s.call(inst.orchestrator_busy):  # between turns only
-                    s.call(op.tend_composed, task_id)
+                s.call(tend)
             except ValueError as exc:
                 facts["infra"] = f"the answer policy stopped the attempt: {exc}"
                 break

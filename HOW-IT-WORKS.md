@@ -904,9 +904,15 @@ agent or CI files can pass for B and be `gated` for Deliver.
   most Deliver's x 1.10, and its mean interrupts per attempt are at most Deliver's. It
   exits 0 on PASS and 1 on FAIL. It refuses (exit 2) runs of another set, split or
   `--repeat`, a run that has not finished, the wrong workflow on either side, fewer than
-  10 paired tasks, and a Deliver run from before `interrupts` existed (run it again; it is
-  never read as 0). A B attempt that published on your message is noted under the
-  verdict and does not change it.
+  10 paired tasks, more than 20% of the shared tasks ending `infra` on either side (an
+  attempt the scripted operator could not finish is `infra`, so B's own breakage would
+  otherwise drop out), and a Deliver run from before `interrupts` existed (run it again;
+  it is never read as 0). A B attempt that published on your message, or a paired
+  attempt with an incomplete cost, is noted under the verdict and does not change it.
+  Two limits to read with it, also printed as a note: B's cost is its agents' runs, since
+  the orchestrator's own turns are not recorded as a task's spend yet; and Deliver's eval
+  runs with no orchestrator, so its routine questions reach the scripted operator and
+  count as interrupts, while B's agents never ask.
 - **The gate set.** The gate runs on `switchboard/evals/set.yaml`: at least 10 held-out
   tasks harvested with `eval harvest` from this repo's merged PRs, frozen, with
   `gate_paths` covering both prompt modules (`orchestrator/prompt.py` and

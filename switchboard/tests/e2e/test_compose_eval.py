@@ -596,6 +596,11 @@ def test_b_capture_keeps_the_floor(tmp_path, monkeypatch):
         assert op.stop is None
         cap = d.captured(t)
         assert cap is not None and cap["head_sha"] == ci_sha
+        # one PR per task, as live: a second open_pr is refused
+        pr = ("open_pr", {"task": t, "title": "Add mul", "body": "mul()"})
+        first, second = d.brain_wake(TASK_WAKE, t, [pr, pr])
+        assert not first["is_error"], first
+        assert second["is_error"] and "no second PR" in second["result"], second
         # 4. the task says `ci_question: deny`: a new CI commit is not captured
         commit_files(wt, {CI_FILE: CI_TEXT + "# again\n"}, "ci again", w.clock)
         [again] = d.brain_wake(TASK_WAKE, t, [push])
@@ -705,7 +710,9 @@ def test_gate_refuses_unpaired_or_mismatched_runs(tmp_path):
     3. fewer than 10 paired tasks;
     4. B named as Deliver or Deliver as B;
     5. an old Deliver row without `interrupts` read as 0;
-    6. a run id that does not exist."""
+    6. a run id that does not exist;
+    7. more than 20% of the tasks ending infra on one side (B's breakage
+       dropped from the pairing)."""
     cases = {
         "set": ({}, {"set_digest": "sha256:other"}, "set"),
         "split": ({}, {"split": "dev"}, "split"),
@@ -725,6 +732,18 @@ def test_gate_refuses_unpaired_or_mismatched_runs(tmp_path):
         gate.gate_b(swapped, "b", "b")
     with pytest.raises(gate.GateError, match="no eval run"):
         gate.gate_b(swapped, "b", "nope")
+    # 3 of 13 tasks infra in B (23%): refused, though 10 still pair
+    thirteen = [*TASKS, "t11", "t12", "t13"]
+    infra = {"outcome": "infra", "counted": False}
+    broken = tmp_path / "broken"
+    b_rows = [
+        _row("b", t, 1, "b", **(infra if t in ("t11", "t12", "t13") else {}))
+        for t in thirteen
+    ]
+    write_run(broken, "b", "b", b_rows, tasks=thirteen)
+    write_run(broken, "d", "deliver", tasks=thirteen)
+    with pytest.raises(gate.GateError, match="ended infra"):
+        gate.gate_b(broken, "b", "d")
     code, out, err = _gate_cli(tmp_path / "set")
     assert code == 2 and out == "" and err.startswith("error: "), (out, err)
 

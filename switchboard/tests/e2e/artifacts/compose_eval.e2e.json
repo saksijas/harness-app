@@ -103,6 +103,7 @@
       "success rate  B 1.00  Deliver 1.00  (B >= Deliver)  ok",
       "median cost   B $1.09  Deliver $1.00  (B <= Deliver x 1.10 = $1.10)  ok",
       "interrupts    B 1.00  Deliver 1.00  (B <= Deliver, per attempt)  ok",
+      "note: B's cost is its agents' runs; the orchestrator's own turns are not counted yet",
       "PASS"
     ],
     "step": "eval gate b --against d"

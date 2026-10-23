@@ -310,6 +310,13 @@ async def open_pr(
                 f"this task continues PR #{c.pr_number} ({c.pr_url or 'adopted'}): "
                 "no second PR; finish with that PR"
             )
+        # 031 Task 12: a captured PR has no number; its URL is the record
+        if capture_for(core) is not None and c.pr_url is not None:
+            raise Refused(
+                f"this task continues PR {c.pr_url}: no second PR; finish with "
+                "that PR"
+            )
+        # end 031 Task 12
         repo = _repo(config, core, task_id)
         branch, slug = str(c.branch), str(repo.github)
         auth, tip = await checked_tip(
@@ -666,11 +673,20 @@ async def _capture_push(
     start = await asyncio.to_thread(
         lambda: gitops._sha(gitops._read(repo, "merge-base", m.default_sha, m.source))
     )
-    await asyncio.to_thread(
-        cap.record_push, repo, task.id, workflow_id=str(c.workflow_id),
-        task_branch=str(c.branch), branch=target, head=m.source, base=start,
-        target=m.default_sha, source_task=src.id, commits=m.commits,
-    )  # fmt: skip
+    try:
+        await asyncio.to_thread(
+            cap.record_push, repo, task.id, workflow_id=str(c.workflow_id),
+            task_branch=str(c.branch), branch=target, head=m.source, base=start,
+            target=m.default_sha, source_task=src.id, commits=m.commits,
+        )  # fmt: skip
+    except (OSError, WorktreeError) as exc:  # as a failed push: one reason
+        core.record_task_event(
+            task.id, push_branch.OP_EVENT, state="failed", reason="capture_failed",
+            **facts,
+        )  # fmt: skip
+        raise Refused(
+            f"not pushed: the eval capture could not be written ({str(exc)[:200]})"
+        ) from None
     pr = cap.pr(task.id) if target == c.branch else None
     shown_pr = {"number": None, "url": pr["url"]} if pr else None
     core.record_task_event(

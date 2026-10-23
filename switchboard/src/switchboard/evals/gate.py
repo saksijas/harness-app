@@ -14,11 +14,21 @@ match. Over the paired attempts, B passes when:
 
 It refuses (GateError, nothing judged) when the runs do not pair: another
 set digest, split or repeat count, a run that has not finished, a run of
-the other workflow or kind, fewer than MIN_PAIRED tasks, or a paired row
-without `interrupts` (a run from before the metric: it is never read as 0;
-run that workflow again). A B attempt whose publish the operator's message
-allowed (`operator_ask_publishes`, B-R25) skipped the plan approval, so had
-one interrupt fewer: it is noted under the verdict, and never changes it.
+the other workflow or kind, fewer than MIN_PAIRED tasks, more than
+`compare.MAX_INFRA_SHARE` (20%) of the tasks both runs have ending `infra`
+on either side (an attempt the answer policy could not finish is `infra`,
+so B's own breakage would otherwise drop out of the pairing), or a paired
+row without `interrupts` (a run from before the metric: it is never read
+as 0; run that workflow again). Notes under the verdict, which never change
+it: a B attempt whose publish the operator's message allowed
+(`operator_ask_publishes`, B-R25) skipped the plan approval, so had one
+interrupt fewer; a paired attempt whose cost is incomplete.
+
+Known limits, read with the verdict (the render says them): B's cost is its
+agents' runs (`usage.budget`, children rolled up); the orchestrator's own
+turns are not recorded as any task's spend yet. Deliver's eval runs with
+no orchestrator, so its routine questions reach the eval operator and count
+as interrupts; B's agents never ask (F11).
 """
 
 import statistics
@@ -31,6 +41,11 @@ from switchboard.evals import compare
 COST_BAND = 1.10
 MIN_PAIRED = compare.MIN_PAIRED  # 10
 PRECISION = 6  # dollars, as the rows' cost_usd
+
+
+LIMITS = (
+    "B's cost is its agents' runs; the orchestrator's own turns are not counted yet"
+)
 
 
 class GateError(ValueError):
@@ -94,6 +109,21 @@ def _attempts(run: compare.Run) -> dict[tuple[str, int], dict[str, Any]]:
     }
 
 
+def _infra_share(b: compare.Run, d: compare.Run) -> None:
+    """GateError when more than MAX_INFRA_SHARE of the tasks both runs
+    have (equal digests) ended `infra` in either run (compare's rule)."""
+    rb, rd = compare._task_results(b.rows), compare._task_results(d.rows)
+    both = [t for t in rb.keys() & rd.keys() if rb[t].digest == rd[t].digest]
+    for run, res in ((b, rb), (d, rd)):
+        infra = sum(1 for t in both if res[t].status == "infra")
+        if both and infra / len(both) > compare.MAX_INFRA_SHARE:
+            raise GateError(
+                f"eval run {run.run_id}: {infra} of {len(both)} tasks ended infra "
+                f"(more than {compare.MAX_INFRA_SHARE:.0%}); fix the cause and "
+                "run it again"
+            )
+
+
 def gate_b(eval_dir: Path, b_run: str, deliver_run: str) -> GateResult:
     """B-R23's gate (see the module docstring). GateError when the runs
     cannot be gated."""
@@ -111,6 +141,7 @@ def gate_b(eval_dir: Path, b_run: str, deliver_run: str) -> GateResult:
             f"{len(tasks)} paired tasks: the gate needs at least {MIN_PAIRED} "
             "paired tasks (counted attempts of the same task and repeat in both)"
         )
+    _infra_share(b, d)
     for run, rows in ((b, ab), (d, ad)):
         old = [k for k in keys if "interrupts" not in rows[k]]
         if old:
@@ -157,6 +188,16 @@ def gate_b(eval_dir: Path, b_run: str, deliver_run: str) -> GateResult:
         if int(ab[(t, n)].get("operator_ask_publishes") or 0)
     )  # fmt: skip
     notes = []
+    partial = sorted(
+        f"{t}.{n}" for t, n in keys
+        if ab[(t, n)].get("cost_complete") is False
+        or ad[(t, n)].get("cost_complete") is False
+    )  # fmt: skip
+    if partial:
+        notes.append(
+            f"{len(partial)} paired attempts have an incomplete cost "
+            f"({', '.join(partial)})"
+        )
     if asked:
         notes.append(
             f"{len(asked)} B attempts published on the operator's message, "
@@ -190,5 +231,6 @@ def render(result: GateResult) -> list[str]:
         f"interrupts    B {i[0]:.2f}  Deliver {i[1]:.2f}  "
         f"(B <= Deliver, per attempt)  {ok(i[0] <= i[1])}",
         *(f"note: {n}" for n in result.notes),
+        f"note: {LIMITS}",
         "PASS" if result.passed else "FAIL",
     ]
