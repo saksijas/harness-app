@@ -31,8 +31,12 @@ Failure modes, written down before the code:
 031 Task 6 fix (found by Task 11's invariant world), also before the code:
 18. a message to an idle agent starts its turn with no free run slot or with
     its account at max_runs (an idle run holds no slot, so another agent
-    took it); a held message is lost (at a restart too), sent twice, or
-    sent out of turn while there is still no room.
+    took it); a held message is lost (at a restart too, or when its send
+    fails), marked sent before its run took it, sent out of turn while there
+    is still no room, or sent at all once its agent is stopped; an agent
+    left `running` on an idle run by a failed send. Delivery is at least
+    once: a daemon that stops between the hand-over and the mark sends it
+    again after the restart (correction vd_b4bdc4bdac08/p1).
 
 `test_compose_agents` runs every scenario in one world and writes
 `compose_agents.e2e.json`; the other tests run one scenario each (the
@@ -816,7 +820,7 @@ def test_a_message_to_an_idle_agent_waits_for_a_slot(w_one_slot):
     assert w.run_counts().per_account == {"c1": 1}
     told = told_to(w, run)  # the new daemon reopens its session with it
     assert len(told) == 1 and told[0].startswith("<<<DATA orchestrator_note"), told
-    w.agents.idle(first, "read more")  # nothing held any more: sent once
+    w.agents.idle(first, "read more")  # nothing held any more: not again
     w.call(w.manager.pump_queue)
     assert len(told_to(w, run)) == 1
     done = w.events(kind=compose_agents.HELD_DONE_EVENT)
@@ -830,5 +834,90 @@ def told_to(w: ComposeWorld, run_id: str) -> list[str]:
     opened = [p["prompt"] for p in w.prompt_log if p["run_id"] == run_id]
     return [x for x in [*sent, *opened] if "Read more" in x]
 
+
+# correction vd_b4bdc4bdac08/p1: a held message counts as sent only once its
+# run took it; a failed send keeps it, a stop drops it, a crash right after the
+# hand-over sends it again (at least once, failure mode 18)
+def hold_one(w: ComposeWorld) -> tuple[str, str, str]:
+    """`first` idle with "Read more" held (c1 is busy with `second`): (first,
+    second, first's run)."""
+    t = w.open_composed("Add login", "g")
+    first = w.spawn(t, "read", "claude")
+    w.agents.idle(first, "read it")
+    second = w.spawn(t, "read", "claude")
+    got = w.tool_call("message_agent", {"agent_id": first, "text": "Read more"})
+    assert json.loads(got["result"])["state"] == "queued", got
+    return first, second, w.agent(first).run_id
+
+
+def done_hows(w: ComposeWorld) -> list[str]:
+    return [e["how"] for e in w.events(kind=compose_agents.HELD_DONE_EVENT)]
+
+
+def test_a_held_message_whose_send_fails_stays_held(w_one_slot):
+    w = w_one_slot
+    first, second, run = hold_one(w)
+    fake = w.fake("claude")
+    real, calls = fake.send, []
+
+    async def fails_once(run_id: str, text: str, mode: str) -> None:
+        calls.append(run_id)
+        if len(calls) == 1:
+            raise RuntimeError("the session broke")
+        await real(run_id, text, mode)
+
+    fake.send = fails_once
+    w.agents.idle(second, "done")  # c1 frees: the send is tried, and fails
+    assert calls == [run] and told_to(w, run) == []
+    assert done_hows(w) == []  # never marked sent
+    status = w.call(w.core.get_run, run).status
+    assert not (w.agent_state(first) == "running" and status == "idle"), status
+    w.call(w.manager.pump_queue)  # a later pump: it goes now
+    assert len(told_to(w, run)) == 1
+    assert done_hows(w) == ["sent"] and w.agent_state(first) == "running"
+    assert w.run_counts().per_account == {"c1": 1}
+
+
+def test_a_held_message_is_sent_again_after_a_stop_right_after_its_send(
+    w_one_slot, monkeypatch
+):
+    w = w_one_slot
+    _, second, run = hold_one(w)
+    real = compose_agents.held_done_tx
+
+    def daemon_stops(core, h, how):  # the daemon dies before the mark
+        if how == "sent":
+            raise SystemError("the daemon stopped")
+        real(core, h, how)
+
+    monkeypatch.setattr(compose_agents, "held_done_tx", daemon_stops)
+    w.agents.idle(second, "done")  # handed over, never marked
+    before = told_to(w, run)
+    assert len(before) == 1 and done_hows(w) == []
+    monkeypatch.setattr(compose_agents, "held_done_tx", real)
+    w.restart()  # a new daemon, with new runtimes: their records start empty
+    w.settle()
+    w.call(w.manager.pump_queue)
+    again = told_to(w, run)
+    assert len(before) + len(again) == 2, again  # at least once: sent again
+    assert done_hows(w) == ["sent"]
+    w.call(w.manager.pump_queue)
+    assert told_to(w, run) == again  # and then never again
+
+
+def test_a_stopped_agents_held_message_is_dropped(w_one_slot):
+    w = w_one_slot
+    first, second, run = hold_one(w)
+    before = w.run_counts().per_account
+    stopped = w.tool_call("stop_agent", {"agent_id": first})
+    assert not stopped["is_error"], stopped
+    w.call(w.manager.pump_queue)
+    assert done_hows(w) == ["dropped"] and told_to(w, run) == []
+    assert w.run_counts().per_account == before == {"c1": 1}
+    w.agents.idle(second, "done")  # the next pump: nothing more
+    assert done_hows(w) == ["dropped"] and told_to(w, run) == []
+
+
+# end correction vd_b4bdc4bdac08/p1
 
 # end 031 Task 6 fix

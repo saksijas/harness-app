@@ -434,7 +434,10 @@ title `<capability>: <title>`), run by Core like any task, with a brief of at mo
 the note with its first prompt. <!-- 031 Task 6 fix -->A note to an idle agent starts
 its next turn only when a run slot is free and its account is under `max_runs`;
 otherwise the note waits in Core (the agent shows `queued`, even across a restart),
-and Core sends it once there is room, oldest first, as a queued spawn waits.<!-- end 031 Task 6 fix -->
+and Core sends it once there is room, oldest first, as a queued spawn waits. It counts
+as sent only once the agent's run took it; a failed send keeps it waiting, a stopped
+agent's note is dropped, and a daemon that stops right after the hand-over sends it
+again after the restart (at least once).<!-- end 031 Task 6 fix -->
 **`stop_agent {agent_id}`** stops its run (or takes it
 off the queue) and closes its child task; its commits stay on its branch. Each agent
 runs inside a **ceiling** that Core builds from its capability (`compose/ceiling.py`),

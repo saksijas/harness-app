@@ -511,6 +511,10 @@ class RunManager:
         # -> texts): folded into its first prompt, or sent once it opened.
         self._agent_notes: dict[str, list[str]] = {}
         # end 031 Task 6
+        # 031 Task 6 fix: how often `failed` ran per run, so a held message's
+        # send can tell whether its run took the text (_send_held)
+        self._failures: dict[str, int] = {}
+        # end 031 Task 6 fix
         # 031 Task 7: compose/wakes.ComposeWaker (app.build; None: compose off
         # or no orchestrator): a composed child's failures, denied pushes and
         # capacity waits wake the orchestrator instead of asking the operator.
@@ -2899,6 +2903,7 @@ class RunManager:
     # end Pair Task 4
 
     async def failed(self, run_id: str, error_kind: str, detail: str) -> None:
+        self._failures[run_id] = self._failures.get(run_id, 0) + 1  # 031 Task 6 fix
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return
@@ -3112,8 +3117,12 @@ class RunManager:
         return True
 
     async def _send_held(self) -> None:
-        """Each held message, oldest first, whose run has room now: sent once
-        (dropped when its run or agent ended). Never raises."""
+        """Each held message, oldest first, whose run has room now, handed to
+        its run, and only then marked sent (with the agent `running`); one
+        whose run failed to take it (`failed` ran during the send, or send
+        raised) stays held for a later pump. Dropped when its run or agent
+        ended. At least once: a daemon that stops between the hand-over and
+        the mark sends it again after the restart. Never raises."""
         from switchboard.compose import agents as compose_agents
         from switchboard.compose import records as compose_records
 
@@ -3138,9 +3147,12 @@ class RunManager:
                     self.core, self.config, run
                 ):
                     continue
+                failures = self._failures.get(run.id, 0)
+                await self.send(run.id, h.message, h.mode, source=h.source)
+                if self._failures.get(run.id, 0) != failures:
+                    continue  # its run's failure path has it: still held
                 with self.core.tx():
                     compose_agents.held_done_tx(self.core, h, "sent")
-                await self.send(run.id, h.message, h.mode, source=h.source)
             except Exception:
                 log.exception("the held message %s was not sent", h.event_id)
 
