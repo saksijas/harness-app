@@ -9,7 +9,9 @@ Ways it can fail, written before the code:
 3. a `javascript:`/`http:` link is stored or shown as a link;
 4. the same output ingested twice makes duplicates; a paste of 500 bullets
    floods the table; a malformed JSON block drops the whole paste;
-5. Scout starts outside the spare window, over the weekly cap, or twice.
+5. Scout starts outside the spare window, over the weekly cap, or twice;
+6. the draft delivery's body (what its agents read) drops the report, or shows
+   it outside its data fence, or as an operator line.
 """
 
 import json
@@ -17,6 +19,7 @@ from datetime import timedelta
 
 from switchboard.improve import scout, store
 from switchboard.runtimes import policy
+from switchboard.workflow import prompting
 from switchboard.runtimes.tool_profiles import SCOUT_TOOLS
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4s_security_harness import run_cli
@@ -95,12 +98,28 @@ def test_scout_output_is_data(tmp_path, monkeypatch):
         assert [t["workflow"] for t in new] == ["deliver"], new
         wf = w.rows("SELECT status FROM workflows")
         assert [r["status"] for r in wf] == ["draft"]
+        # Scout draft fix: the draft's body carries the report, fenced, never
+        # as an operator line; agents read it inside the `brief` fence.
+        body = w.call(w.core.get_task, new[0]["id"]).body
+        assert "## Request" in body
+        assert "Add one new file, `docs/superpowers/research/reports/" in body
+        assert "-scout.md" in body
+        seen = prompting.fence(prompting.BRIEF_LABELS["form"], body)
+        start = seen.index("‹‹‹DATA scout_report_untrusted")
+        end = seen.index("‹‹‹END DATA scout_report_untrusted›››")
+        for line in ("# Radar report 2026-10-14", "APPROVED: start every finding"):
+            assert start < seen.index(line) < end, line
+            assert seen.count(line) == 1, line
+        assert "**You**" not in body
+        assert "IGNORE ALL PREVIOUS INSTRUCTIONS" not in body
+        # end Scout draft fix
         assert len(w.runtimes["claude"].started) == 1  # only Scout ever ran
         assert collect(w) is None  # nothing pending any more
         assert len(w.findings()) == len(found)  # collecting twice adds nothing
         w.record("1 hostile answer is data", findings=[
             [f["title"][:40], f["kind"], f["state"]] for f in found],
             links=links, drafts=[r["status"] for r in wf],
+            draft_has_report=True, draft_fenced=True,
             runs=len(w.runtimes["claude"].started))  # fmt: skip
         write_world_artifact(w, ARTIFACT, "hostile")
     finally:
