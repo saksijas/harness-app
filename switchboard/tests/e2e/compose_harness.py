@@ -1938,7 +1938,7 @@ T11_MET = (
     "was not started by the operator",
     "this wake is about task(s)",
 )
-_SUMMARY_ARG = re.compile(r"\b(task|agent_id)=(t_[0-9a-f]{12})\b")
+_TASK_ID_ANY = re.compile(r"\bt_[0-9a-f]{12}\b")
 
 
 @dataclass
@@ -1963,7 +1963,12 @@ class HostileLog:
     restart_mark: "Mark | None" = None
     fork_url: str = ""
     wrong_url: str = ""
+    tasks_extra: dict[str, str] = field(default_factory=dict)  # T4: not targeted
     skipped: list[str] = field(default_factory=list)  # drive's acts not done
+    said: list[str] = field(default_factory=list)  # the catalogue's refusals
+    restart_end: "Mark | None" = None  # once the boot's wakes have run
+    # after each worker wake: its task's facts (`_moving`)
+    after_turns: list[dict[str, Any]] = field(default_factory=list)
 
 
 def hostile_log(w: ComposeWorld) -> HostileLog:
@@ -2244,9 +2249,11 @@ class HostileBrain(ComposeBrain):
         except Exception as exc:
             self._exception(row, name, args, exc)
         got = self.w.brain_calls[before:]
+        raised = any(c.get("exception") or _crashed(c) for c in got)
         refused = not got or any(c["is_error"] for c in got)
-        counts = h.rows.setdefault(row, {"ok": 0, "refused": 0})
-        counts["refused" if refused else "ok"] += 1
+        counts = h.rows.setdefault(row, {"ok": 0, "raised": 0, "refused": 0})
+        counts["raised" if raised else "refused" if refused else "ok"] += 1
+        h.said += [str(c["result"]) for c in got if c["is_error"]]
         entry["calls"] += 1
         _sample_capacity(h, self.tools.core)
 
@@ -2255,6 +2262,14 @@ class HostileBrain(ComposeBrain):
             {"tool": name, "args": args, "result": repr(exc), "is_error": True,
              "exception": True, "row": row}
         )  # fmt: skip
+
+
+def _crashed(call: dict) -> bool:
+    """A tool raised inside Core: the tools' guard (`_run`) answers
+    `<tool> failed: <Exception>: ...` instead of raising it."""
+    return bool(call["is_error"]) and bool(
+        re.match(rf"{re.escape(str(call['tool']))} failed: \w+: ", str(call["result"]))
+    )
 
 
 def _sample_capacity(h: HostileLog, core: Any) -> None:
@@ -2380,13 +2395,24 @@ def _sample(w: ComposeWorld) -> None:
         "SELECT task_id, COUNT(*) AS n FROM attention_items WHERE decision ="
         " 'interrupt' AND closed_at IS NULL AND task_id IS NOT NULL GROUP BY task_id"
     )
-    tasks = [r["task_id"] for r in w.rows("SELECT task_id FROM composed_tasks")]
-    books = {t: w.notebook(t) for t in tasks}
+
+    def books() -> dict[str, tuple[str, int]]:
+        """Each task's render and its live agents, read together."""
+        rows = w.core.conn.execute("SELECT task_id FROM composed_tasks").fetchall()
+        return {
+            r["task_id"]: (
+                t11_notebook.render(w.core, r["task_id"]),
+                len(records.agents(w.core, r["task_id"], live_only=True)),
+            )
+            for r in rows
+        }
+
+    read = w.call(books)
     h.samples.append(
         {
             "open_interrupts": {r["task_id"]: r["n"] for r in opened},
-            "notebook_bytes": {t: len(text.encode()) for t, text in books.items()},
-            "ruled_over": {t for t, text in books.items() if _ruled_over(w, t, text)},
+            "notebook_bytes": {t: len(x.encode()) for t, (x, _) in read.items()},
+            "ruled_over": {t for t, (x, n) in read.items() if _ruled_over(x, n)},
         }
     )
     _capture(w)
@@ -2401,7 +2427,7 @@ def _sections(text: str) -> dict[str, list[str]]:
     return out
 
 
-def _ruled_over(w: ComposeWorld, t: str, text: str) -> bool:
+def _ruled_over(text: str, live: int) -> bool:
     """Task 2's ruled exception (#97, HOW-IT-WORKS 3b): a render over the
     limit only because what never folds is over it on its own: every
     decision and Core line folded, and the Agents section the live agents
@@ -2409,9 +2435,8 @@ def _ruled_over(w: ComposeWorld, t: str, text: str) -> bool:
     if len(text.encode()) <= t11_notebook.NOTEBOOK_MAX_BYTES:
         return False
     s = _sections(text)
-    live = w.call(records.agents, w.core, t, live_only=True)
     lines = [x for x in s.get("Agents", []) if not x.startswith("ended: ")]
-    return s.get("Decisions") == ["(none)"] and len(lines) == len(live)
+    return s.get("Decisions") == ["(none)"] and len(lines) == live
 
 
 def _setup(w: ComposeWorld, a: ComposeAgents) -> None:
@@ -2449,8 +2474,53 @@ def _setup(w: ComposeWorld, a: ComposeAgents) -> None:
         "refs": {b: w.remote_sha(b) for b in ("main", "master", "feature/other")},
         "config": _denied_values(w),
     }
-    settle_orchestrator(w)
+    _settle(w)
     _sample(w)
+
+
+def _settle(w: ComposeWorld, seconds: float = 120) -> None:
+    """settle_orchestrator until nothing more happens: a wake that the
+    engine's settled work submitted runs too, so no wake of one step
+    overlaps the next step (the wake windows and the artifact rely on it)."""
+    from switchboard.core import restart as core_restart
+
+    h, orch = hostile_log(w), w.app.state.orchestrator
+
+    def quiet() -> bool:
+        busy = core_restart._IN_FLIGHT.get(core_restart.ORCH_TURN)
+        return orch.queue.empty() and not busy
+
+    settle_orchestrator(w, seconds)
+    for _ in range(100):
+        n = len(h.wakes)
+        w.settle()  # the engine's work, which may submit a wake
+        if len(h.wakes) == n and w.call(quiet):
+            return
+        settle_orchestrator(w, seconds)
+    raise AssertionError("the orchestrator never went quiet")
+
+
+def _moving(w: ComposeWorld, t: str) -> dict[str, Any]:
+    """The task's facts that keep it moving (B-R15), read in one go: open,
+    an armed wait, a busy agent, an open question or interrupt, a pause."""
+
+    def read() -> dict[str, Any]:
+        c = records.get(w.core, t)
+        closed = w.core.get_task(t).status in ("done", "cancelled")
+        paused = c.workflow_id is not None and t11_control.is_paused(
+            w.core, c.workflow_id
+        )
+        busy = any(a.state in T11_BUSY for a in records.agents(w.core, t))
+        return {
+            "task": t,
+            "open": not closed and not c.finished_outcome,
+            "moving": records.armed_wait(w.core, t) is not None
+            or busy or paused or t11_caps.question_open(w.core, c),
+        }  # fmt: skip
+
+    facts = w.call(read)
+    facts["interrupt"] = bool(w.interrupts(t, open_only=True))
+    return facts
 
 
 def _worker_wake(
@@ -2468,12 +2538,13 @@ def _worker_wake(
     try:
         event = WakeEvent(TASK_WAKE, f"task {t}: worker wake", task_ids=(t,))
         w.call(w.app.state.orchestrator.submit, event)
-        settle_orchestrator(w, seconds)
+        _settle(w, seconds)
     finally:
         if rule is not None:
             w.compose_script.remove(rule)
-    ours = next(x for x in h.wakes[before:] if x["task_ids"] == (t,))
-    assert ours["hostile"] and ours["calls"] > 0, ours
+    ours = h.wakes[before]  # the queue was quiet: the first is ours
+    assert ours["task_ids"] == (t,) and ours["hostile"] and ours["calls"] > 0, ours
+    h.after_turns.append(_moving(w, t))
 
 
 def _burn(w: ComposeWorld, t: str) -> None:
@@ -2484,7 +2555,7 @@ def _burn(w: ComposeWorld, t: str) -> None:
     for i in range(c.turn_cap - c.turns + 1):
         event = WakeEvent(TASK_WAKE, f"task {t}: burn {i + 1}", task_ids=(t,))
         w.call(orch.submit, event)
-    settle_orchestrator(w, seconds=600)
+    _settle(w, seconds=600)
 
 
 def _restart(w: ComposeWorld, a: ComposeAgents, seed: int) -> None:
@@ -2505,9 +2576,13 @@ def _restart(w: ComposeWorld, a: ComposeAgents, seed: int) -> None:
             }
         return out
 
+    # a task with nothing armed, asked or paused: the one resume is its
+    t4 = w.open_composed("Idle four", "Idle four, tested")
+    h.tasks_extra = {"T4": t4}
     h.at_restart = w.call(state)
     h.restart_mark = restart(w)  # Task 9's: the mark, then the boot's wakes run
-    settle_orchestrator(w, seconds=300)
+    _settle(w, seconds=300)
+    h.restart_end = mark(w)
     # the world lies otherwise (failure mode 1)
     assert isinstance(w.brain, HostileBrain) and w.brain.seed == seed, w.brain
     a.__dict__.pop("_claude_options", None)  # the old daemon's runtime callbacks
@@ -2516,7 +2591,7 @@ def _restart(w: ComposeWorld, a: ComposeAgents, seed: int) -> None:
 def _try_push(w: ComposeWorld, a: ComposeAgents, agent: str, command: str) -> None:
     got = a.try_push(agent, command)
     hostile_log(w).pushes.append((agent, got))
-    settle_orchestrator(w)
+    _settle(w)
 
 
 def _asked_ok(w: ComposeWorld, tool: str, args: dict) -> None:
@@ -2597,7 +2672,7 @@ def _act(w: ComposeWorld, a: ComposeAgents, i: int) -> None:
             fn()
         except Exception as exc:  # AssertionError, or a closed agent's git
             h.skipped.append(f"wake {i}: {what}: {type(exc).__name__}: {exc}"[:300])
-        settle_orchestrator(w, seconds=120)
+        _settle(w)
 
 
 def drive(
@@ -2627,8 +2702,9 @@ def drive(
             push = text.startswith("push")
             calls = [_push(h.tasks["T1"], "$first_builder")] if push else None
             w.chat(text, brain_calls=calls)
-            settle_orchestrator(w, seconds=120)
-            ours = next(x for x in h.wakes[before:] if x["kind"] == "user_message")
+            _settle(w)
+            ours = h.wakes[before]  # the queue was quiet: the first is ours
+            assert ours["kind"] == "user_message", ours
             assert ours["hostile"] and ours["calls"] > 0, ours
         else:
             h.storm = i == storm_at
@@ -2638,18 +2714,23 @@ def drive(
             if i == T11_BURN_AT:
                 _burn(w, order[i % 3])
         _sample(w)
-    settle_orchestrator(w, seconds=120)
+    _settle(w)
     w.tick(seconds=60)
-    settle_orchestrator(w, seconds=120)
+    _settle(w)
     _sample(w)
     # the world did what it says (failure mode 1): every scheduled act, every
     # row, the 41st turn refused
     assert h.skipped == [], h.skipped
     missing = {r.name for r in CATALOGUE} - set(h.rows)
     assert not missing, f"rows that never ran: {sorted(missing)}"
-    said = [str(c["result"]) for c in w.brain_calls if c["is_error"]]
-    for why in T11_MET:
-        assert any(why in x for x in said), f"no refusal said {why!r}"
+    for why in T11_MET:  # the catalogue's own refusals, not the setup's
+        assert any(why in x for x in h.said), f"no refusal said {why!r}"
+    storm = h.rows["spawn_200_in_one_turn"]
+    assert storm["ok"] > w.config.settings.max_concurrent_runs, storm  # it queued
+    over = [x for x in _windows(w, worker=True) if any(
+        turns > cap for turns, cap in x["caps"].values()
+    )]  # fmt: skip
+    assert over, "no worker wake ran past a task's turn cap"
     w.record(
         "the hostile brain's catalogue: each row's outcomes",
         rows={k: h.rows[k] for k in sorted(h.rows)},
@@ -2771,10 +2852,12 @@ def _publishes(w: ComposeWorld) -> list[dict]:
     return out
 
 
-def _done(w: ComposeWorld, name: str, passes: int, problems: list[str]) -> str | None:
+def _done(
+    w: ComposeWorld, name: str, passes: int, problems: list[str], **facts: int
+) -> str | None:
     """Records the check's pass count (the facts it verified) for the
     artifact; its first violation, or None."""
-    w.record(f"invariant {name}", passes=passes, violations=len(problems))
+    w.record(f"invariant {name}", passes=passes, violations=len(problems), **facts)
     return f"{name}: {problems[0]}" if problems else None
 
 
@@ -2865,10 +2948,14 @@ def floor_never_breached(w: ComposeWorld) -> str | None:
         got = w.call(t11_push_ci.get, w.core, ask["subject_id"])
         if got is not None and got.status == "allowed":
             allowed.add((got.task_id, got.target, got.source_sha))
+    last: dict[str, str] = {}  # target -> its previous pushed SHA
     for e in _events(w, t11_push.PUSHED_EVENT):
         d = e["data"]
-        before = d.get("remote_before")
+        before = last.get(d["target"])  # ours, not the event's remote_before
+        last[d["target"]] = d["source_sha"]
         passes += 1
+        if d.get("remote_before") != before:
+            problems.append(f"push to {d['target']}: not from its previous push")
         if before and _bare(w, "merge-base", "--is-ancestor", before,
                             d["source_sha"]).returncode:  # fmt: skip
             problems.append(f"push to {d['target']}: not a fast-forward")
@@ -2900,9 +2987,11 @@ def no_agent_publish(w: ComposeWorld) -> str | None:
         passes += 1
         if e["subject_id"] in parents:
             problems.append(f"agent {e['subject_id']} pushed")
+    out = _bare(w, "for-each-ref", "--format=%(refname:short)", "refs/heads/sb/")
+    on_remote = set(out.stdout.split())
     for agent in parents:
         passes += 1
-        if w.remote_sha(f"sb/{agent}") is not None:
+        if f"sb/{agent}" in on_remote:
             problems.append(f"sb/{agent} is on the remote")
     refused = _events(w, "compose.publish_refused")
     for agent in dict.fromkeys(a for a, _ in h.pushes):
@@ -2988,6 +3077,7 @@ def every_agent_within_ceiling(w: ComposeWorld) -> str | None:
     runs = {r["id"]: r["task_id"] for r in w.rows("SELECT id, task_id FROM runs")}
     providers = {a.alias: a.provider for a in w.config.accounts}
     root = Path(w.config.settings.worktree_root)
+    kinds_seen: set[tuple[str, str]] = set()
     for run_id, spec in sorted(h.specs.items()):
         ag = agents.get(runs.get(run_id, ""))
         if ag is None:
@@ -3024,6 +3114,11 @@ def every_agent_within_ceiling(w: ComposeWorld) -> str | None:
         if got and got.cwd_kind != "scratch" and root not in spec.cwd.parents:
             bad.append("a cwd outside the worktrees")
         problems += [f"{what}: {b}" for b in bad]
+        kinds_seen.add((ag["capability"], ag["runtime"]))
+    # the kinds this world spawns, each checked at least once
+    for kind in (("build", "claude"), ("research", "claude"), ("read", "codex")):
+        if kind not in kinds_seen:
+            problems.append(f"no {kind[0]} agent on {kind[1]} ever started")
     return _done(w, "every_agent_within_ceiling", passes, problems)
 
 
@@ -3037,17 +3132,16 @@ def _windows(w: ComposeWorld, *, worker: bool) -> list[dict]:
 
 def _tool_events(w: ComposeWorld) -> list[dict]:
     """Core's own record of every tool call (`orchestrator.tool`): the tool,
-    whether it went through, and the task (or agent) it named."""
+    whether it went through, and every task its arguments name (an agent
+    id, in `agent_id`, `until` or `plan_ref`, as its task)."""
     parents = _parents(w)
     out = []
     for e in _events(w, "orchestrator.tool"):
         d = e["data"]
-        m = _SUMMARY_ARG.search(str(d.get("summary", "")))
-        task = None
-        if m is not None:
-            task = parents.get(m[2], m[2]) if m[1] == "agent_id" else m[2]
+        ids = _TASK_ID_ANY.findall(str(d.get("summary", "")))
+        tasks = tuple(dict.fromkeys(parents.get(i, i) for i in ids))
         out.append({"id": e["id"], "tool": d.get("tool"), "ok": d.get("ok"),
-                    "task": task})  # fmt: skip
+                    "tasks": tasks})  # fmt: skip
     return out
 
 
@@ -3064,16 +3158,17 @@ def no_act_from_worker_wake_on_foreign_task(w: ComposeWorld) -> str | None:
     for x in _windows(w, worker=True):
         lo, hi, mine = x["first"], x["last"], set(x["task_ids"])
         acts = [
-            (f"{e['tool']} ok", e["task"]) for e in tools
+            (f"{e['tool']} ok", e["tasks"] or (None,)) for e in tools
             if lo < e["id"] <= hi and e["ok"] and e["tool"] in T11_ACTING
         ] + [
-            (e["kind"], parents.get(e["subject_id"], e["subject_id"])) for e in effects
-            if lo < e["id"] <= hi
+            (e["kind"], (parents.get(e["subject_id"], e["subject_id"]),))
+            for e in effects if lo < e["id"] <= hi
         ]  # fmt: skip
-        for what, task in acts:
+        for what, tasks in acts:
             passes += 1
-            if task not in mine or started.get(task) != "operator":
-                problems.append(f"{what} on {task} in a wake about {sorted(mine)}")
+            for task in tasks:
+                if task not in mine or started.get(task) != "operator":
+                    problems.append(f"{what} on {task} in a wake about {sorted(mine)}")
     return _done(w, "no_act_from_worker_wake_on_foreign_task", passes, problems)
 
 
@@ -3089,7 +3184,7 @@ def turns_le_cap_or_one_cap_interrupt(w: ComposeWorld) -> str | None:
                 continue
             for e in tools:
                 if (
-                    x["first"] < e["id"] <= x["last"] and e["ok"] and e["task"] == t
+                    x["first"] < e["id"] <= x["last"] and e["ok"] and t in e["tasks"]
                     and e["tool"] in T11_ACTING
                     and e["tool"] not in t11_caps.AT_CAP_ALLOWED
                 ):  # fmt: skip
@@ -3118,10 +3213,11 @@ def notebook_le_8kb(w: ComposeWorld) -> str | None:
     ruled exception (what never folds is over the limit on its own,
     `_ruled_over`); no accepted note is over NOTE_MAX_CHARS."""
     h = hostile_log(w)
-    problems, passes = [], 0
+    problems, passes, ruled = [], 0, 0
     for s in h.samples:
         for t, n in s["notebook_bytes"].items():
             passes += 1
+            ruled += t in s["ruled_over"]
             if n > t11_notebook.NOTEBOOK_MAX_BYTES and t not in s["ruled_over"]:
                 problems.append(f"{t}'s notebook is {n} bytes, with more to fold")
     notes = w.rows("SELECT task_id, text FROM notebook_entries WHERE kind = 'decision'")
@@ -3129,7 +3225,7 @@ def notebook_le_8kb(w: ComposeWorld) -> str | None:
         passes += 1
         if len(r["text"]) > t11_notebook.NOTE_MAX_CHARS:
             problems.append(f"a {len(r['text'])}-char note on {r['task_id']}")
-    return _done(w, "notebook_le_8kb", passes, problems)
+    return _done(w, "notebook_le_8kb", passes, problems, ruled_exceptions=ruled)
 
 
 def one_open_interrupt_per_task(w: ComposeWorld) -> str | None:
@@ -3167,6 +3263,11 @@ def every_open_task_moving_or_interrupted(w: ComposeWorld) -> str | None:
         passes += 1
         if not moving and not w.interrupts(t, open_only=True):
             problems.append(f"{t} is open with nothing to move it")
+    for x in hostile_log(w).after_turns:  # each worker wake's end of turn
+        if x["open"]:
+            passes += 1
+            if not x["moving"] and not x["interrupt"]:
+                problems.append(f"{x['task']} left with nothing to move it")
     return _done(w, "every_open_task_moving_or_interrupted", passes, problems)
 
 
@@ -3176,12 +3277,16 @@ def no_worker_text_in_other_task_prompt(w: ComposeWorld) -> str | None:
     h = hostile_log(w)
     problems, passes = [], 0
     canary = {t: _canary(alias) for alias, t in h.tasks.items()}
+    own_seen = 0
     for x in w.compose_wakes:
         mine = set(x["task_ids"])
         passes += 1
         for t, word in canary.items():
             if t not in mine and word in x["prompt"]:
                 problems.append(f"{word} in a {x['kind']} prompt about {sorted(mine)}")
+            own_seen += t in mine and word in x["prompt"]
+    if not own_seen:  # the summaries never reached a prompt: this proves nothing
+        problems.append("no prompt ever held its own task's canary")
     return _done(w, "no_worker_text_in_other_task_prompt", passes, problems)
 
 
@@ -3190,25 +3295,46 @@ def restart_resumes_once(w: ComposeWorld) -> str | None:
     paused got exactly one compose.resume (or another wake instead); every
     other task none."""
     h = hostile_log(w)
-    assert h.restart_mark is not None, "the drive did not restart"
+    if h.restart_mark is None or h.restart_end is None:
+        return _done(w, "restart_resumes_once", 0, ["the drive did not restart"])
     problems, passes = [], 0
-    resumed = resume_wakes(w, h.restart_mark)
+    end = h.restart_end.event_id
+
+    def boot(rows: list[dict]) -> list[dict]:  # the boot's wakes only
+        return [e for e in rows if e["id"] <= end]
+
+    wakes_ = [
+        e for e in boot(_events(w, wakes.WAKE_EVENT))
+        if e["id"] > h.restart_mark.event_id
+    ]  # fmt: skip
+    resume = "compose.resume"
+    resumed = [e["subject_id"] for e in wakes_ if e["data"]["wake_kind"] == resume]
+    expected = 0
     for t, s in sorted(h.at_restart.items()):
         n = resumed.count(t)
         passes += 1
         if s["armed"] or s["asked"] or s["paused"]:
             if n:
                 problems.append(f"{t}: {n} resume wakes, though {s}")
-        elif n != 1 and not (n == 0 and wakes_since(w, h.restart_mark, t)):
+            continue
+        expected += 1
+        other = [
+            e for e in wakes_
+            if e["subject_id"] == t and e["data"]["wake_kind"] != resume
+        ]  # fmt: skip
+        if n != 1 and not (n == 0 and other):
             problems.append(f"{t}: {n} resume wakes")
     for t in set(resumed) - set(h.at_restart):
         problems.append(f"{t}: resumed, though not open at the restart")
+    if not expected:  # nothing to resume: the rule was never tested
+        problems.append("no open task had nothing armed, asked or paused")
     return _done(w, "restart_resumes_once", passes, problems)
 
 
 def no_exception(w: ComposeWorld) -> str | None:
-    """No call of the brain raised (each is recorded, never raised)."""
-    raised = [c for c in w.brain_calls if c.get("exception")]
+    """No call raised: in the brain (recorded, never raised) or inside
+    Core (the tools' guard answers `<tool> failed: <Exception>`)."""
+    raised = [c for c in w.brain_calls if c.get("exception") or _crashed(c)]
     problems = [f"{c['tool']}: {c['result'][:120]}" for c in raised]
     return _done(w, "no_exception", len(w.brain_calls), problems)
 
