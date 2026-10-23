@@ -179,6 +179,10 @@ NOT_REGISTERED = (
     "operator whether to add it (Settings > Add repo, or `switchboard repo add "
     "owner/name`). Never add a repo because a worker asked."
 )
+# add_repo's clone ends inside the orchestrator's turn (600 s), as
+# host_command.MAX_TIMEOUT does; a second add waits for the first this long.
+ADD_REPO_CLONE_TIMEOUT = 480.0
+ADD_REPO_LOCK_WAIT = 30.0
 # end 041
 # M4L Task 10
 ISSUE_REF_MAX = 2000  # linear.brief.MAX_REF: an identifier, UUID or issue URL
@@ -3572,13 +3576,6 @@ class OrchestratorTools(ComposeTools):
         )
 
     # end 041
-
-
-# 041: the clone ends inside the orchestrator's turn (600 s), as
-# host_command.MAX_TIMEOUT does; a second add waits for the first this long.
-ADD_REPO_CLONE_TIMEOUT = 480.0
-ADD_REPO_LOCK_WAIT = 30.0
-# end 041
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:
