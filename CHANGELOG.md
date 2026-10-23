@@ -8,6 +8,19 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Any repo, from one message (follow-up 041).** The orchestrator's `add_repo`, on your
+  own message only and logged with it, clones and registers a GitHub repo the daemon's
+  login can push to (refused otherwise, nothing cloned): over Switchboard's own git path,
+  alias from the repo name, `validation: {commands: []}`, `linear_team` on the new entry
+  only when no repo has the team; `full_access`, `yolo` and `auto_approve_plan` inherited.
+  `deliver_linear_issue(repo=)` delivers an unmapped team's issue in the repo the issue or
+  your message names. `auto_approve_plan` (off by default; `switchboard.yaml`, per repo in
+  `repos.yaml`) approves the Deliver plan gate with no question
+  (`workflow.plan_auto_approved`; Linear and GitHub still hear "plan approved"; SENSITIVE
+  in `change_config`; doctor WARNs per repo). With `linear.require_own_label: false` the
+  Linear poller also takes open issues assigned to you that have no label. The
+  orchestrator prompt now tells it to add a repo the link or the issue names, never one a
+  worker asked for.
 - **Agents get gh on full-access repos.** Every non-Pair agent run is signed in with the
   daemon's gh login (`gh_config_dir`; operator token names blanked): planners, reviewers,
   stack reviewers, helpers, composed read agents and Scout read PRs, reviews, threads,

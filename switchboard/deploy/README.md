@@ -1105,7 +1105,9 @@ dir>/git/remote.gitconfig` instead of `~/.gitconfig`) get `-c credential.helper=
 `gh auth git-credential` scoped to `https://github.com`, and `core.askPass=` with
 `GIT_ASKPASS` and `SSH_ASKPASS` blanked, so git never asks anything else. The token
 reaches everything your GitHub account can access; the repo list is the allowlist of what
-Switchboard touches, and the orchestrator never registers a repo on its own (it asks you).
+Switchboard touches. <!-- 041 -->The orchestrator adds to it only with `add_repo`, on your
+own message (logged with it), and only a repo the login can push to; otherwise it asks you.
+On a server its tasks wait until root ran the `chattr +i` lines it returns (`root_steps`).<!-- end 041 -->
 
 ### Register a repo
 

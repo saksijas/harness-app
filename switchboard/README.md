@@ -364,7 +364,12 @@ Add repo on the dashboard) clones into `repos_root`, hardens the clone and appen
 the repo list, which the daemon re-reads within about 10 seconds. On a server the list
 lives at `repos_file` (e.g. `/var/lib/switchboard/repos.yaml`) so `/etc/switchboard` stays
 root-owned, and no task starts on a new repo until root ran the two `chattr +i` lines
-that `repo add` and the dashboard print. The orchestrator never registers a repo itself.
+that `repo add` and the dashboard print. <!-- 041 -->The orchestrator registers a repo only
+with `add_repo`, on your own message, when the message or a Linear issue it links names
+the GitHub repo, and only one the daemon's GitHub login can push to: Core clones it over
+its own git path (`<state>/git/remote.gitconfig`), writes `validation: {commands: []}`
+and, on that new entry only, `linear_team` when no repo has the team yet; `full_access`,
+`yolo` and `auto_approve_plan` are inherited. It never adds a repo a worker asked for.<!-- end 041 -->
 
 <!-- M3c github login -->
 **GitHub login.** `switchboard github login --config <dir>` signs the daemon in: it picks
@@ -579,6 +584,11 @@ open issues **assigned to the key's user** that carry the label **`switchboard`*
   **needs you**: a **Start** button on Home and one Telegram notice. With
   `linear.require_own_label: false` any labelled, assigned issue starts (weaker: anyone
   who can label and assign in your workspace starts planning).
+- <!-- 041 -->with `linear.auto_start: true` and `linear.require_own_label: false`, open
+  issues assigned to the key's user **without** the label are taken too (Linear only).
+  An issue of a team mapped to no repo stays unroutable for the poller; in chat,
+  `deliver_linear_issue(repo=<alias>)` (after `add_repo` when needed) delivers it in the
+  repo the issue or your message names.<!-- end 041 -->
 - at most `linear.max_open` (3) Linear deliveries are open at once (draft, active or
   waiting for you); further issues wait for a slot, oldest first, with no task made
   (counted on the Settings card, not listed under *Needs you*).
@@ -1867,6 +1877,20 @@ blanked token names and the redaction keep the token out of transcripts and logs
 Follow-up 036 (a per-task GitHub App token) removes the risk: `core/agent_gh.py`'s
 `GhCredential` is the seam it swaps, with no runtime change.
 <!-- end agents gh -->
+
+<!-- 041 -->
+### Auto-approve plans
+
+`auto_approve_plan` (off by default) in `switchboard.yaml` is inherited by every repo
+unless its `repos.yaml` entry sets it. On, the Deliver plan gate approves the latest plan
+version itself: no question, no Telegram message, `approved_plan_id` set (so Linear and
+GitHub still get "plan approved"), the build next, and a `workflow.plan_auto_approved`
+event. You still merge every PR; the secret scan, no force-push, nothing pushed to the
+default branch and the hook guard all stay. `change_config` flags it SENSITIVE and doctor
+WARNs `auto_approve_plan <alias>` per repo. With full access and
+`linear.require_own_label: false` as well, an issue assigned to you by someone else can
+start a build with no tap of yours. A composed task's plan approval is not covered.
+<!-- end 041 -->
 
 ### Yolo mode
 
