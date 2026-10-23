@@ -97,7 +97,7 @@ TASK = "b-pass"
 # --- the world and the scripted agents and orchestrator -----------------------------
 
 
-def _world(tmp_path, monkeypatch) -> P3World:
+def _world(tmp_path, monkeypatch, answers: dict | None = None) -> P3World:
     w = P3World(tmp_path, monkeypatch)
     w.start()  # the live daemon makes its database, then stops
     w.stop()
@@ -112,6 +112,7 @@ def _world(tmp_path, monkeypatch) -> P3World:
             ],
             "done": "the hidden test passes",
         },
+        answers=answers,
     )
     (d / "accept" / "test_mul.py").unlink()
     (d / "accept" / "tests").mkdir()
@@ -187,11 +188,12 @@ class _On:
 class Script:
     """Every attempt's scripted agents: Deliver's plan, build (C1's solution)
     and review; a composed task's build agent, which commits PLAN and C1's
-    solution once Core armed the task's wait (the end of the operator's
-    turn), then ends its turn."""
+    solution (and `extra` files) once Core armed the task's wait (the end
+    of the operator's turn), then ends its turn."""
 
-    def __init__(self, w: P3World) -> None:
+    def __init__(self, w: P3World, extra: dict[str, str] | None = None) -> None:
         self.w = w
+        self.extra = dict(extra or {})
         self.runtimes: dict = {}
         self.handled: set[str] = set()
         self.brain_factory, self.brains = compose_brains(compose_script)
@@ -240,7 +242,8 @@ class Script:
         for agent_id, run_id, worktree in s.call(ready):
             self.handled.add(run_id)
             commit_files(Path(worktree), {PLAN_PATH: PLAN}, "the plan", self.w.clock)
-            commit_files(Path(worktree), dict(C1_FILES), "add mul()", self.w.clock)
+            files = {**C1_FILES, **self.extra}
+            commit_files(Path(worktree), files, "add mul()", self.w.clock)
             s.call(s.manager.turn_finished, run_id, f"{agent_id}: plan and mul()")
 
 
@@ -773,12 +776,93 @@ def test_deliver_eval_is_unchanged(tmp_path, monkeypatch):
     assert fingerprint.build(config, es, workflow="deliver", **kw) == old
     b = fingerprint.build(config, es, workflow="b", **kw)
     assert fingerprint.changed_parts(old, b) == ["workflow"]
-    # a B run never resumes a Deliver run
-    stopped = dict(run, status="running")
-    ledger.write_json(ledger.run_dir(_eval_dir(w), run_id) / ledger.RUN_JSON, stopped)
-    opts = runner.RunOptions(set_path=w.set_dir, resume=run_id, workflow="b", yes=True)
-    plan = runner.plan_run(config, opts, _eval_dir(w))
-    assert plan.options.workflow == "deliver"  # the stored run's own
+
+
+def _stop(w: P3World, run_id: str) -> bytes:
+    """The run made to look stopped (a crash): `running`; its run.json's
+    bytes."""
+    path = ledger.run_dir(_eval_dir(w), run_id) / ledger.RUN_JSON
+    run = ledger.read_json(path)
+    run.pop("format", None)
+    ledger.write_json(path, dict(run, status="running"))
+    return path.read_bytes()
+
+
+def test_resume_keeps_its_workflow(tmp_path, monkeypatch):
+    """P-4: `--resume` with another `--workflow` refuses and writes nothing;
+    without `--workflow` it resumes the run's own workflow."""
+    w = _world(tmp_path, monkeypatch)
+    _use(monkeypatch, w, Script(w))
+    code, _, err = _eval_run(w, "--yes")
+    assert code == 0, err
+    [d_run] = _runs(w)
+    code, _, err = _eval_run(w, "--workflow", "b", "--yes")
+    assert code == 0, err
+    [b_run] = [r for r in _runs(w) if r != d_run]
+    run_json = {
+        r: ledger.run_dir(_eval_dir(w), r) / ledger.RUN_JSON for r in (d_run, b_run)
+    }
+    ledger_before = (_eval_dir(w) / ledger.LEDGER).read_bytes()
+    refusals = {}
+    for run_id, other in ((d_run, "b"), (b_run, "deliver")):
+        before = _stop(w, run_id)
+        code, out, err = run_cli(
+            "eval", "run", "--resume", run_id, "--workflow", other, "--yes",
+            "--config", str(w.cfg),
+        )  # fmt: skip
+        assert code == 2 and out == "", (out, err)
+        assert err.count("\n") == 1 and f"not {other}" in err, err
+        assert run_json[run_id].read_bytes() == before
+        refusals[other] = err.strip().replace(run_id, "<run>")
+    assert (_eval_dir(w) / ledger.LEDGER).read_bytes() == ledger_before
+    # without --workflow: each resumes as itself (nothing left to run)
+    for run_id, line_end in ((d_run, "--max-usd 1.00"), (b_run, "--workflow b")):
+        code, out, err = run_cli(
+            "eval", "run", "--resume", run_id, "--config", str(w.cfg)
+        )
+        assert code == 2 and "add --yes" in err, (out, err)
+        assert out.splitlines()[0].endswith(line_end), out
+    w.record("resume keeps its workflow", refusals=refusals)
+    w.write_artifact("compose_eval_resume")
+
+
+def test_ci_question_denied_ends_b_gated(tmp_path, monkeypatch):
+    """The task says `ci_question: deny` and its agent commits a CI file: the
+    push asks, the eval operator denies, and the attempt ends `gated` through
+    finish(cancelled), with nothing captured and no GitHub call."""
+    w = _world(tmp_path, monkeypatch, answers={"ci_question": "deny"})
+    script = Script(w, extra={CI_FILE: CI_TEXT})
+    _use(monkeypatch, w, script)
+    started = time.monotonic()
+    code, _, err = _eval_run(w, "--workflow", "b", "--yes")
+    assert code == 0, err
+    assert time.monotonic() - started < 120  # never the wall clock
+    [run_id] = _runs(w)
+    [row] = _rows(w, run_id)
+    assert row["stop"] == "gated" and row["outcome"] == "not_delivered:gated", row
+    assert row["counted"] is True and row["workflow_status"] == "cancelled"
+    assert row["score"]["delivery"] == "gated"
+    [inst] = w.eval_instances
+    [task] = _db(inst, "SELECT t.status FROM tasks t JOIN composed_tasks c"
+                       " ON c.task_id = t.id")  # fmt: skip
+    assert task["status"] == "cancelled"
+    [ended] = _db(inst, "SELECT finished_outcome FROM composed_tasks")
+    assert ended["finished_outcome"] == "cancelled"
+    agents = _db(inst, "SELECT a.state, t.status FROM compose_agents a"
+                       " JOIN tasks t ON t.id = a.agent_id")  # fmt: skip
+    assert [(a["state"], a["status"]) for a in agents] == [("stopped", "cancelled")]
+    asked = _db(inst, "SELECT json_extract(data_json, '$.choice') AS c FROM events"
+                      " WHERE kind = 'push_ci.answered'")  # fmt: skip
+    assert [a["c"] for a in asked] == ["deny"]
+    assert w.captured_pushes() == [] and w.github_calls() == []
+    [brain] = script.brains
+    w.record(
+        "ci_question deny: gated",
+        row=_facts(row),
+        brain_calls=[(c["tool"], c["is_error"]) for c in brain.brain_calls],
+        agents=[(a["state"], a["status"]) for a in agents],
+    )
+    w.write_artifact("compose_eval_gated")
 
 
 def test_review_kind_with_workflow_b_refused(tmp_path, monkeypatch):

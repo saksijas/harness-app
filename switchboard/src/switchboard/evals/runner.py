@@ -95,6 +95,7 @@ task branch's captured head), scored like Deliver's; its row carries
 
 import asyncio
 import contextlib
+import dataclasses  # 031 Task 12
 import fcntl
 import json
 import os
@@ -235,7 +236,9 @@ class RunOptions:
     yes: bool = False
     resume: str | None = None
     kind: str = "delivery"  # P3 Task 7: delivery | review
-    workflow: str = "deliver"  # 031 Task 12: deliver | b
+    # 031 Task 12: deliver | b; None (no --workflow): deliver for a new run,
+    # the stored one for a resume
+    workflow: str | None = None
 
     def stored(self) -> dict[str, Any]:
         return {
@@ -248,7 +251,7 @@ class RunOptions:
             "exclusive": self.exclusive,
             "kind": self.kind,  # P3 Task 7
             # 031 Task 12: only for B; a missing key reads as deliver
-            **({"workflow": self.workflow} if self.workflow != "deliver" else {}),
+            **({"workflow": "b"} if self.workflow == "b" else {}),
         }
 
 
@@ -443,18 +446,28 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         if stored.get("status") == "finished":
             raise RunRefused(f"eval run {run_id} has finished; nothing to resume")
         o = stored["options"]
+        # 031 Task 12: a resume keeps its workflow; asking for another refuses
+        was = o.get("workflow") or "deliver"
+        if opts.workflow is not None and opts.workflow != was:
+            raise RunRefused(
+                f"eval run {run_id} runs workflow {was}, not {opts.workflow}: a "
+                "resume keeps its workflow (drop --workflow, or start a new run)"
+            )
+        # end 031 Task 12
         opts = RunOptions(
             set_path=Path(o["set_path"]), split=o["split"], tasks=o["tasks"],
             repeat=o["repeat"], parallel=o["parallel"], max_usd=o["max_usd"],
             exclusive=o["exclusive"], yes=opts.yes, resume=run_id,
             kind=o.get("kind", "delivery"),  # P3 Task 7
-            workflow=o.get("workflow", "deliver"),  # 031 Task 12
+            workflow=was,  # 031 Task 12
         )  # fmt: skip
     if opts.split not in SPLITS:
         raise RunRefused(f"--split must be one of {', '.join(SPLITS)}")
     if opts.kind not in KINDS:  # P3 Task 7
         raise RunRefused(f"--kind must be one of {', '.join(KINDS)}")
     # 031 Task 12
+    if opts.workflow is None:
+        opts = dataclasses.replace(opts, workflow="deliver")
     if opts.workflow not in WORKFLOWS:
         raise RunRefused(f"--workflow must be one of {', '.join(WORKFLOWS)}")
     if opts.workflow == "b" and opts.kind != "delivery":
@@ -969,20 +982,23 @@ class EvalRun:
             if not inst.orchestrator_busy():
                 await op.tend_composed(task_id)
 
-        def gated() -> None:
-            """The operator denied the CI question: the task ends, as
-            Deliver's does when its agent-config gate is refused."""
-            c = compose_records.get(inst.core, task_id)
-            if c.finished_outcome:
-                return
-            with inst.core.tx():
-                compose_records.update_tx(
-                    inst.core, task_id, finished_outcome="cancelled"
-                )
-                inst.core._event(
-                    "task", task_id, "compose.finished", outcome="cancelled",
-                    by=answers.BY,
+        async def gated() -> None:
+            """The operator denied the CI question: the task ends through
+            `finish(cancelled)`'s own path, as Deliver's does when its
+            agent-config gate is refused. Not the operator's message: a
+            pending compose question refuses it until it is answered (the CI
+            question is not one); a recorded outcome is carried out again."""
+            from switchboard.orchestrator.agent import WakeContext
+            from switchboard.orchestrator.repo_tools import Refused
+
+            assert inst.config is not None
+            try:
+                await compose_finish.finish(
+                    inst.engine, inst.core, inst.config, inst.gh, WakeContext(),
+                    task_id, "cancelled", None,
                 )  # fmt: skip
+            except Refused:
+                await compose_finish.complete(inst.engine, task_id)
 
         while True:
             if self.b.on_poll is not None:
@@ -997,7 +1013,6 @@ class EvalRun:
                 break
             if op.stop == "gated":
                 s.call(gated)
-                s.call(compose_finish.complete, inst.engine, task_id)
             wf = s.call(records.get_workflow, inst.core, s.wf_id)
             if wf.status in records.TERMINAL:
                 break

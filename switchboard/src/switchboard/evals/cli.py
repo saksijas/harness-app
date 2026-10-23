@@ -105,8 +105,9 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     # end P3 Task 6
     # 031 Task 12: B's runs, and the gate B must pass against Deliver
     rn.add_argument(
-        "--workflow", choices=["deliver", "b"], default="deliver",
-        help="deliver (default) or b: composed tasks, the orchestrator driving",
+        "--workflow", choices=["deliver", "b"], default=None,
+        help="deliver (default) or b: composed tasks, the orchestrator driving; "
+        "a --resume keeps its run's own",
     )  # fmt: skip
     gt = cmds.add_parser(
         "gate", help="whether a --workflow b run passes against a Deliver run"
