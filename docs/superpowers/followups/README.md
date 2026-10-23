@@ -521,6 +521,23 @@ That is fine while the operator watches. It is not fine unattended, which is whe
 - a GitHub App installation token per task, scoped to one repo and to `sb/<task>-*` pushes, minted by Core, short-lived, and never the operator's gh login;
 - with it, Pair runs in server mode, and doctor's accepted-risk lines go away.
 
+**The seam (agents gh, 2026-10-23).** Agents on full-access repos now use gh with the
+daemon's login (`gh_config_dir`): `core/agent_gh.py` decides who gets gh (`access_for`)
+and with which credential (`GhCredential`, today `ConfigDirCredential`: `GH_CONFIG_DIR`
+plus the sandbox's `allowRead` of that dir). This follow-up replaces the credential with a
+minted per-task token, scoped to the task's repo; no runtime code changes. It also removes
+the accepted risk doctor lists today ("agents' sandboxes can read the daemon's gh login
+file").
+
+**C0 (Codex hooks, codex-cli 0.159.3, 2026-10-23).** `thread/start` accepts a `hooks`
+table in its config, but neither `hooks/list` nor `config/read` shows it, a user-layer
+hook is listed `untrusted`, and no turn could prove a PreToolUse deny stops a shell
+command (the Codex account was cooling down). So the switch stays on
+(`agent_gh.CODEX_HOOKS_PROVEN = False`): full-access Codex builders get no gh, their
+token names are blanked, and doctor says `codex full-access builders: no gh (codex hooks
+unavailable)`. The hook (`runtimes/gh_hook.py`) and its thread config are built and
+tested; flip the switch after live check L-GH-5 passes.
+
 ---
 
 ### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note

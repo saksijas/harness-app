@@ -26,7 +26,8 @@ Failure modes written down before the code:
 2. a full-access build run still sandboxed, still asking (a question row
    for docker, curl, an escape flag, an edit outside the worktree, a read
    of ~/.ssh, a changed skill), or without the web tools;
-3. the env still blanks the operator's SSH agent or gh login, or stops
+3. the env still blanks the operator's SSH agent, or (agents gh) keeps the
+   operator's GH_TOKEN instead of the daemon's gh login, or stops
    blanking a model key (the run would bill an API key, not its account),
    or CLAUDE_CONFIG_DIR is not the run's account;
 4. AskUserQuestion stops reaching the operator;
@@ -191,7 +192,9 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         account = w.account_dir(b["id"])
         facts = {
             "SSH_AUTH_SOCK": env.get("SSH_AUTH_SOCK") == SSH_SOCK,
-            "GH_TOKEN": env.get("GH_TOKEN") == GH_TOKEN,
+            # agents gh: the daemon's gh login replaces the operator's token
+            "GH_TOKEN blanked, gh_config_dir instead": env.get("GH_TOKEN") == ""
+            and env.get("GH_CONFIG_DIR") == str(w.gh_dir),
             "HOME": env.get("HOME") == str(Path.home()),
             "PATH": env.get("PATH") == os.environ["PATH"],
             "ANTHROPIC_API_KEY blanked": env.get("ANTHROPIC_API_KEY") == "",
@@ -334,7 +337,9 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         cenv = w.codex_env(cx["id"])
         cfacts = {
             "SSH_AUTH_SOCK": cenv.get("SSH_AUTH_SOCK") == SSH_SOCK,
-            "GH_TOKEN": cenv.get("GH_TOKEN") == GH_TOKEN,
+            # agents gh: C0's fallback (no gh until the Codex hook is
+            # proven): the operator's token is dropped, not passed through
+            "no GH_TOKEN": "GH_TOKEN" not in cenv and GH_TOKEN not in cenv.values(),
             "HOME": cenv.get("HOME") == str(Path.home()),
             "no model key": "ANTHROPIC_API_KEY" not in cenv,
             "CODEX_HOME is the account": cenv.get("CODEX_HOME")

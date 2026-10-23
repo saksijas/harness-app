@@ -4,7 +4,7 @@
     "env": {
       "ANTHROPIC_API_KEY blanked": true,
       "CLAUDE_CONFIG_DIR is the account": true,
-      "GH_TOKEN": true,
+      "GH_TOKEN blanked, gh_config_dir instead": true,
       "HOME": true,
       "PATH": true,
       "SSH_AUTH_SOCK": true,
@@ -103,9 +103,9 @@
   {
     "env": {
       "CODEX_HOME is the account": true,
-      "GH_TOKEN": true,
       "HOME": true,
       "SSH_AUTH_SOCK": true,
+      "no GH_TOKEN": true,
       "no model key": true
     },
     "step": "8 Codex builder: dangerFullAccess, approvals off, env passed through; connectors keep approvals on",

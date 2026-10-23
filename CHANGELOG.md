@@ -8,14 +8,29 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Agents get gh on full-access repos.** Every non-Pair agent run is signed in with the
+  daemon's gh login (`gh_config_dir`; operator token names blanked): planners, reviewers,
+  stack reviewers, helpers, composed read agents and Scout read PRs, reviews, threads,
+  issues and CI logs of every registered repo themselves; builders also comment on, edit
+  (title, body, labels), reply to and resolve review threads of, and re-run CI of their
+  task's own PR, after Core confirms the thread or run belongs to it. `git push`, `gh pr
+  create|ready|merge`, merge and ref writes and token reads are denied in every non-Pair
+  agent shell, Claude and Codex, with "Core publishes". Prompts tell agents to read GitHub
+  themselves; doctor's `agents gh` line names the login and the accepted risk (agents'
+  sandboxes can read the gh login file, until 036). A full-access Codex builder gets no gh
+  until its PreToolUse hook is proven live (L-GH-5). Runtime events are redacted before
+  they are stored. Existing behaviour change: a full-access build run no longer sees your
+  `GH_TOKEN` (gh is the daemon's login there). Under skip-permissions mode these denials
+  and the gh guard still apply (they come before it); everything else stays bypassed.
 - **Skip-permissions mode, on by default** (`skip_permissions` in `switchboard.yaml`, per
   repo in `repos.yaml`; laptop and server). Every Claude run of a repo (planner, builder,
   fix, reviewer, stack reviewer, manual, helpers, Scout, Pair, composed agents, eval
   instances) and the orchestrator's sessions start in `bypassPermissions`, what
   `claude --dangerously-skip-permissions` sets. Switchboard's own denials are gone (edits
-  and reads outside the worktree, `.git`/`.claude` writes, a composed agent's push, the
+  and reads outside the worktree, `.git`/`.claude` writes, the
   changed-skill check, `dangerouslyDisableSandbox` and excluded commands, the Pair guards,
-  the orchestrator's read confinement); `AskUserQuestion` and connector writes still reach
+  the orchestrator's read confinement); pushes, PR create/ready/merge, gh token reads and
+  the gh guard stay (agents gh); `AskUserQuestion` and connector writes still reach
   you (the orchestrator's write on your own message runs, logged). The sandbox, egress, the
   closed tool list and Core's gates stay; Codex is untouched. Each run records one
   `run.runtime.skip_permissions` event. Doctor WARNs per repo and for the orchestrator (the

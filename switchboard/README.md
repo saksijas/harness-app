@@ -1780,7 +1780,9 @@ composed build agents) work like your own Claude in yolo mode:
 - no Bash sandbox and no egress allowlist: any command, full network, and the web tools
   (`WebFetch`, `WebSearch`);
 - your environment as it is: `HOME`, `PATH` tools, the default pnpm store, docker, your
-  SSH agent and your `gh` login;
+  SSH agent and your `gh` login (with `gh_config_dir` set, `gh` is signed in as the
+  daemon's login instead and your token names are blanked: see
+  [GitHub for agents](#github-for-agents));
 - nothing is asked: Bash, edits and reads anywhere, changed skills.
 
 Codex build runs get the same: sandbox `dangerFullAccess`, approvals `never` and your
@@ -1828,6 +1830,41 @@ and Read/Glob/Grep on the config, the worktrees and the logs. `integrations_stat
 `github_prs` are read-only and run in any wake. When Linear is off in Switchboard it reads
 issues with its claude.ai Linear connector instead.
 <!-- end fullaccess -->
+
+### GitHub for agents
+<!-- agents gh -->
+On a **full-access repo** (laptop only), every agent run but a Pair run gets `gh`, signed
+in with the daemon's own login (`gh_config_dir`, the one `switchboard github login`
+set up), so agents read GitHub themselves instead of asking you to paste it:
+
+| Level | Who | What |
+|---|---|---|
+| `read` | Planner, Reviewer, Stack Reviewer, helpers, composed read, review and research agents, Scout | `gh pr view/diff/checks/list`, `gh issue view/list`, `gh run view/list` (`--log`, `--log-failed`), `gh repo view`, `gh auth status`, `gh api` GETs under `repos/<registered repo>/…`, and `gh api graphql` queries, for every repo in `repos.yaml` with `github` set |
+| `act` (adds to `read`) | Builder runs (build, fix, correction, fix-up deliveries), never a helper | On the task's **own PR** only: `gh pr comment`, `gh pr edit` (title, body, labels), replies to its review comments, a PR conversation comment, resolving or unresolving its review threads (GraphQL), and `gh run rerun` of its CI. Core confirms with the daemon's login that a thread or a workflow run belongs to that PR before the command runs |
+| never | every non-Pair run, with gh or not | `git push` in any form, `gh pr create\|ready\|merge`, merge and ref writes through `gh api`, any other gh write, and reading the login (`gh auth token`, `gh auth status -t`, the gh dir, `hosts.yml`) |
+
+**Core publishes.** A denied push or PR command is told so ("Core publishes: it pushes
+this task's branch and opens or merges its PR…"); Core's own push and PR stay as they
+were. Each allowed or denied write is recorded (`run.runtime.gh_write`, `agent.gh_write`),
+each run's access too (`run.runtime.gh_access`), and every runtime event's text is
+redacted before it is stored. Prompts say "read it yourself" with the same answer the
+run's spec has, and a builder's names its PR (or says it has none yet).
+
+Codex runs get the login through the thread's shell policy. Their gh commands need
+network, so they escalate; a whole-line gh read (optionally piped into `jq`, `head`,
+`tail` or `grep`) is approved unasked, anything else holding gh is declined. A
+full-access Codex builder would need a PreToolUse hook (it has no approvals): until that
+hook is proven on the pinned codex-cli (live check L-GH-5), it gets no gh and its token
+names are blanked; doctor says so.
+
+Doctor's `agents gh` line names the login agents use and the full-access repos, WARNs
+when `gh_config_dir` is unset, gh is not signed in or no repo is full access, and lists
+the accepted risk: **agents' sandboxes can read the daemon's gh login file** (an
+injected shell could read the token and call the API outside the guard). The guard, the
+blanked token names and the redaction keep the token out of transcripts and logs.
+Follow-up 036 (a per-task GitHub App token) removes the risk: `core/agent_gh.py`'s
+`GhCredential` is the seam it swaps, with no runtime change.
+<!-- end agents gh -->
 
 ### Yolo mode
 
