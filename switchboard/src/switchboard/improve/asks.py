@@ -130,7 +130,9 @@ class Cluster:
     heads: Counter[str] = field(default_factory=Counter)
     samples: list[str] = field(default_factory=list)
 
-    def add(self, q: Question, task_id: str, *, head: str = "", sample: str = "") -> None:
+    def add(
+        self, q: Question, task_id: str, *, head: str = "", sample: str = ""
+    ) -> None:
         self.count += 1
         self.tasks.add(task_id)
         self.question_ids.append(q.id)
@@ -291,8 +293,11 @@ def collect(
     yours = sorted(approvals.YOUR_ANSWERERS)
     marks = ",".join("?" * len(yours))
     clusters: dict[tuple[str, ...], Cluster] = {}
-    for table, build in (("questions", Question.from_row),
-                         ("workflow_questions", Question.from_workflow_row)):  # fmt: skip
+    tables = (
+        ("questions", Question.from_row),
+        ("workflow_questions", Question.from_workflow_row),
+    )
+    for table, build in tables:
         rows = core.conn.execute(
             f"SELECT * FROM {table} WHERE status = 'answered' AND answered_at >= ?"
             f" AND answered_by IN ({marks}) ORDER BY answered_at, rowid",

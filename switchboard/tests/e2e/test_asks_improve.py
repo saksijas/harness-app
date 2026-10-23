@@ -48,6 +48,7 @@ from tests.e2e.p5a_harness import ImproveWorld
 
 ARTIFACT = "asks_improve"
 TESTS = "uv run pytest -q tests"
+GRANT_KEYS = ("repo", "roles", "kinds", "status", "created_by", "text")
 TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
 OTHER_HOME = "/Users/alice/notes/plan.txt"
 
@@ -154,8 +155,9 @@ def test_repeated_allow_offers_a_grant(tmp_path, monkeypatch):
                  detail=r.json()["detail"])  # fmt: skip
 
         # a fourth request waits; the tap grants and answers it
-        task, waiting = w.ask(two, "permission", {"tool": "Bash",
-                                                 "input": {"command": TESTS}})
+        task, waiting = w.ask(
+            two, "permission", {"tool": "Bash", "input": {"command": TESTS}}
+        )
         r = w.api("POST", f"/api/improve/findings/{f['id']}/grant")
         assert r.status_code == 200, r.text
         got = task_result(w, task, "the waiting request")
@@ -164,7 +166,11 @@ def test_repeated_allow_offers_a_grant(tmp_path, monkeypatch):
         assert (q.status, q.answered_by) == ("answered", "grant")
         [g] = grant_rows(w)
         assert (g["repo"], g["roles"], g["kinds"], g["status"], g["created_by"]) == (
-            "app", ["builder"], ["bash"], "active", "operator"
+            "app",
+            ["builder"],
+            ["bash"],
+            "active",
+            "operator",
         )
         assert g["reason"] == f"Improve idea {f['id']}"
         [done] = w.asks_findings()
@@ -177,8 +183,7 @@ def test_repeated_allow_offers_a_grant(tmp_path, monkeypatch):
         w.record(
             "3 Make this grant: one operator grant, the waiting request answered",
             response=r.json(),
-            grant={k: g[k] for k in ("repo", "roles", "kinds", "status",
-                                     "created_by", "text")},  # fmt: skip
+            grant={k: g[k] for k in GRANT_KEYS},
             waiting=[q.status, q.answered_by],
             finding=done["state"],
             event=events[0]["grant_id"] == g["id"],
@@ -233,8 +238,11 @@ def test_threshold_and_who_answered(tmp_path, monkeypatch):
         # escalated routine questions the orchestrator answered (on your message)
         by_orch = []
         for i in range(3):
-            task, qid = w.ask(run, "routine", {"question": f"Which file {i}?",
-                                               "context": "", "options": []})
+            task, qid = w.ask(
+                run,
+                "routine",
+                {"question": f"Which file {i}?", "context": "", "options": []},
+            )
             w.call(routine.escalate_routine, w.manager, qid, "yours", by="orchestrator")
             w.call(routine.answer_routine, w.manager, qid, "tests/x.py",
                    by="orchestrator", operator_asked=True)  # fmt: skip
@@ -262,7 +270,9 @@ def test_threshold_and_who_answered(tmp_path, monkeypatch):
         w.record("3 the third allow makes one idea; a re-run none more",
                  finding=view(w.asks_findings()[0]))  # fmt: skip
 
-        assert w.api("POST", f"/api/improve/findings/{f['id']}/dismiss").status_code == 200
+        assert (
+            w.api("POST", f"/api/improve/findings/{f['id']}/dismiss").status_code == 200
+        )
         w.allowed(run, "Bash", bash)
         w.rerun()
         rows = w.asks_findings()
@@ -291,8 +301,10 @@ def test_no_offer_for_what_no_grant_covers(tmp_path, monkeypatch):
         assert len(rows) == 3
         assert all("offer" not in evidence(r) for r in rows)
         assert all(evidence(r).get("labelled") is None for r in rows)
-        w.record("1 network, web and outside asks: ideas with no offer",
-                 findings=sorted((view(r) for r in rows), key=lambda v: v["title"]))
+        w.record(
+            "1 network, web and outside asks: ideas with no offer",
+            findings=sorted((view(r) for r in rows), key=lambda v: v["title"]),
+        )
 
         open_window(w)
         w.script_model("asks", label_answer(rows, "instructions"))
@@ -386,7 +398,10 @@ def test_manual_takeovers(tmp_path, monkeypatch):
             "SELECT status FROM workflows ORDER BY rowid")]  # fmt: skip
         w.run_job("improve_asks")
         [f] = w.asks_findings()
-        assert f["title"] == "You took over or cancelled 3 tasks on app at the review-cycle cap"
+        assert (
+            f["title"]
+            == "You took over or cancelled 3 tasks on app at the review-cycle cap"
+        )
         assert evidence(f)["cluster"] == "takeover"
         w.record("1 three cap questions ended by hand: one idea",
                  workflows=statuses, finding=view(f))  # fmt: skip
@@ -428,7 +443,9 @@ def test_escalated_decisions_are_fenced(tmp_path, monkeypatch):
             task_result(w, task, "the routine answer")
         w.run_job("improve_asks")
         [f] = w.asks_findings()
-        assert f["title"] == "You answered 3 questions handed to you from Planner on app"
+        assert (
+            f["title"] == "You answered 3 questions handed to you from Planner on app"
+        )
         stored = json.dumps(dict(f))
         assert TOKEN not in stored and "/Users/alice" not in stored
         assert str(Path.home()) not in stored
@@ -527,7 +544,9 @@ def test_grant_revalidates_offer(tmp_path, monkeypatch):
         assert w.api("DELETE", f"/api/grants/{gid}").status_code == 200
 
         # a dismissed idea grants nothing
-        assert w.api("POST", f"/api/improve/findings/{f['id']}/dismiss").status_code == 200
+        assert (
+            w.api("POST", f"/api/improve/findings/{f['id']}/dismiss").status_code == 200
+        )
         dismissed = w.api("POST", url)
         assert dismissed.status_code == 409
         assert [g["status"] for g in grant_rows(w)] == ["revoked"]
@@ -583,9 +602,7 @@ def test_migration_keeps_findings(tmp_path):
         " VALUES ('imp_a', 'asks', 'idea', 'asks:0', 't', 's', 'd', 'new',"
         " 'n', 'n')"
     )
-    indexes = {
-        r["name"] for r in conn.execute("PRAGMA index_list(improve_findings)")
-    }
+    indexes = {r["name"] for r in conn.execute("PRAGMA index_list(improve_findings)")}
     assert "improve_findings_state" in indexes
     conn.close()
     w = types.SimpleNamespace(transcript=types.SimpleNamespace(steps=[{

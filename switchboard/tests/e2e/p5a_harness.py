@@ -292,7 +292,9 @@ class ImproveWorld(M4RWorld):
 
     def rerun(self, name: str = "improve_asks") -> Any:
         """The job again, its `*_every_days` stamp cleared (due at once)."""
-        self.call(self.core.set_kv, f"improve.{name.removeprefix('improve_')}.done", None)
+        self.call(
+            self.core.set_kv, f"improve.{name.removeprefix('improve_')}.done", None
+        )
         return self.run_job(name)
 
     def asks_findings(self, state: str | None = None) -> list[dict[str, Any]]:

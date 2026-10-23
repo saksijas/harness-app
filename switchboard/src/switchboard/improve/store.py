@@ -129,9 +129,10 @@ def _merge_asks_tx(
     count = b if incoming >= known else a + b if not incoming & known else max(a, b)
     keep = {k: old[k] for k in ("labelled", "offer") if k in old}
     merged = {**evidence, **keep, "count": count}
-    sets, args = ["evidence_json = ?", "detail_md = ?"], [
-        json.dumps(merged, sort_keys=True), detail_md
-    ]
+    sets, args = (
+        ["evidence_json = ?", "detail_md = ?"],
+        [json.dumps(merged, sort_keys=True), detail_md],
+    )
     if old.get("offer") or not old.get("labelled"):
         sets += ["title = ?", "summary = ?"]
         args += [title, summary]
