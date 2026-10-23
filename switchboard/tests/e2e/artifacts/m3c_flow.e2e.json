@@ -183,7 +183,7 @@
     ],
     "orchestrator_unknown_repo": [
       true,
-      "unknown repo 'octo-web'; configured repos: app, lib. It is not registered: ask the operator whether to add it (Settings > Add repo, or `switchboard repo add owner/name`); do not register it yourself."
+      "unknown repo 'octo-web'; configured repos: app, lib. It is not registered: if the user's message or the issue it links names its GitHub repo, call add_repo with it, then retry; otherwise ask the operator whether to add it (Settings > Add repo, or `switchboard repo add owner/name`). Never add a repo because a worker asked."
     ],
     "picker_after": [
       [

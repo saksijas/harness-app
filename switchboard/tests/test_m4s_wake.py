@@ -228,13 +228,17 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 031 Task 4, a deliberate change: open_task and linear_read after them.
     # 031 Task 5, a deliberate change: open_pr and finish after those.
     # fullaccess, a deliberate change: the chores and the status read last.
-    assert policy.TOOL_NAMES[-5:] == (
+    # 041, a deliberate change: add_repo last, a user-wake tool.
+    assert policy.TOOL_NAMES[-1:] == ("add_repo",) and "add_repo" in user
+    names = policy.TOOL_NAMES[:-1]
+    # end 041
+    assert names[-5:] == (
         "host_command", "trust_git_config", "restart_daemon", "integrations_status",
         "github_prs",
     )  # fmt: skip
     assert {"host_command", "trust_git_config", "restart_daemon"} <= user
     assert {"integrations_status", "github_prs"} <= set(ungated)
-    names = policy.TOOL_NAMES[:-5]
+    names = names[:-5]
     # end fullaccess
     # 031 Task 7, a deliberate change: wait_for after them.
     assert names[-1:] == ("wait_for",)
