@@ -6,6 +6,52 @@
       "step": "1 cancelled: nothing written back"
     }
   ],
+  "delivered_hooks_replay_after_a_stop_github_issue": [
+    {
+      "findings": [],
+      "intake_delivered": 0,
+      "step": "1 the hooks did not run",
+      "watches": 0
+    },
+    {
+      "findings": [],
+      "intake_delivered": 1,
+      "step": "2 after the next start: replayed once",
+      "watches": 1
+    },
+    {
+      "findings": [],
+      "intake_delivered": 1,
+      "step": "3 another start: nothing more",
+      "watches": 1
+    }
+  ],
+  "delivered_hooks_replay_after_a_stop_improve": [
+    {
+      "findings": [
+        "started"
+      ],
+      "intake_delivered": 0,
+      "step": "1 the hooks did not run",
+      "watches": 0
+    },
+    {
+      "findings": [
+        "done"
+      ],
+      "intake_delivered": 1,
+      "step": "2 after the next start: replayed once",
+      "watches": 1
+    },
+    {
+      "findings": [
+        "done"
+      ],
+      "intake_delivered": 1,
+      "step": "3 another start: nothing more",
+      "watches": 1
+    }
+  ],
   "draft_pick_keeps_deliver_draft": [
     {
       "composed_row": false,
@@ -84,6 +130,29 @@
       "wf_kind": "deliver",
       "wf_status": "active",
       "workflow": "deliver"
+    }
+  ],
+  "improve_task_answered_frees_its_finding": [
+    {
+      "composed_row": true,
+      "finding": "started",
+      "origin": "improve",
+      "sources": [
+        "form"
+      ],
+      "started_by": "operator",
+      "step": "1 finish(answered): the task is done",
+      "task": "t1",
+      "wakes": [
+        "compose.resume"
+      ],
+      "wf_kind": "composed",
+      "wf_status": "completed",
+      "workflow": "composed"
+    },
+    {
+      "finding": "dismissed",
+      "step": "2 the finding can be dismissed"
     }
   ],
   "intake_off_keeps_deliver_compose_off": [
@@ -302,6 +371,15 @@
         ]
       ],
       "step": "4 a second pump: nothing more"
+    }
+  ],
+  "long_issue_body_is_cut_inside_a_closed_fence": [
+    {
+      "cut": true,
+      "forged_neutralised": true,
+      "full_body_kept": true,
+      "goal_chars": 2000,
+      "step": "1 a 5000-character body: cut inside a closed fence"
     }
   ],
   "teammate_label_waits_then_start": [

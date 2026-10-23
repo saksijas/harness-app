@@ -47,8 +47,10 @@ def _delivery(core: Core, row: Any) -> Any:
 
 def _dead(wf: Any) -> bool:
     """The linked delivery is not running: none, a draft (a refused restart
-    left it), cancelled or manual."""
-    return wf is None or wf.status in ("draft", "cancelled", "manual")
+    left it), cancelled or manual. 031 Task 13: or a composed task that
+    finished `answered` (`completed`: no PR, so the finding is not done)."""
+    # 031 Task 13 (vd_b899eb1865bf/p1): "completed"
+    return wf is None or wf.status in ("draft", "cancelled", "manual", "completed")
 
 
 # P5a final (ruling R18)
