@@ -283,6 +283,7 @@ def _capability_hooks(
             full_access=spec.full_access,  # fullaccess
             skip_permissions=spec.skip_permissions,  # skip permissions
             gh=spec.gh,  # agents gh
+            pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -1082,6 +1083,7 @@ class ClaudeRuntime:
             full_access=spec.full_access,  # fullaccess
             skip_permissions=spec.skip_permissions,  # skip permissions
             gh=spec.gh,  # agents gh
+            pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (

@@ -833,6 +833,7 @@ def decide(
     full_access: bool = False,  # fullaccess: RunSpec.full_access
     skip_permissions: bool = False,  # skip permissions: RunSpec.skip_permissions
     gh: Any = None,  # agents gh: RunSpec.gh (core/agent_gh.GhAccess)
+    pair_role: str | None = None,  # agents gh: RunSpec.pair_role
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -894,6 +895,7 @@ def decide(
     # guard) and a composed agent (031's deny above)
     if (
         pair is None
+        and pair_role is None
         and tool_name == "Bash"
         and isinstance(tool_input, dict)
         and publishes(tool_input.get("command"), cwd, scratch=scratch)

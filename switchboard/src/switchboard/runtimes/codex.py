@@ -1766,7 +1766,8 @@ class CodexRuntime:
             # 031 Task 5: a composed agent never publishes (F10)
             # agents gh: and no other non-Pair run does (Core publishes),
             # before any rule that could accept (full network included)
-            if spec.pair is None and _publishes(command, spec):
+            pair_run = spec.pair is not None or spec.pair_role is not None
+            if not pair_run and _publishes(command, spec):
                 assert self.callbacks
                 await self.callbacks.record_runtime_event(
                     spec.run_id, "run.runtime.publish_refused",
