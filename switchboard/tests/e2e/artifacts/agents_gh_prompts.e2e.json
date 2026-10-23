@@ -1,0 +1,35 @@
+[
+  {
+    "builder": [
+      true,
+      true
+    ],
+    "planner": true,
+    "step": "1 the delivery: planner reads; builder has no PR yet"
+  },
+  {
+    "builder": true,
+    "step": "2 a builder with its own PR: the line names #7"
+  },
+  {
+    "manual": {
+      "Composed read agent on app": true,
+      "Helper on app": true,
+      "Planner on app": true
+    },
+    "step": "3 manual planner, helper and composed read agent"
+  },
+  {
+    "note": true,
+    "step": "4 a Codex reviewer: the escalation note too"
+  },
+  {
+    "off": true,
+    "step": "5 C0's Codex fallback: the prompt says gh is off"
+  },
+  {
+    "lib": false,
+    "pair": false,
+    "step": "6 lib and a Pair author: no gh line, unchanged"
+  }
+]

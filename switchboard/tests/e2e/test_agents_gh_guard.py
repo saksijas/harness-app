@@ -279,7 +279,7 @@ def test_agents_gh_guard(tmp_path, monkeypatch) -> None:
                  rows=READS, runs=sorted(runs))  # fmt: skip
 
         # 1. a read-level run's writes are denied (by the guard, first)
-        writes = {name: table(w, rid, READ_ROLE_WRITES) for name, rid in readers.items()}
+        writes = {n: table(w, rid, READ_ROLE_WRITES) for n, rid in readers.items()}
         for got in writes.values():
             all_denied(got)
             assert {why for _, _, why in got.values()} == {"gh guard"}
@@ -306,7 +306,7 @@ def test_agents_gh_guard(tmp_path, monkeypatch) -> None:
         # 3. publishing is Core's, on every run (lib too: no gh, sandboxed)
         lib = w.start_on("Builder on lib", "lib")["id"]
         assert w.gh_of(lib) == [None, None]
-        pub = {name: table(w, rid, PUBLISHES) for name, rid in {**runs, "lib": lib}.items()}
+        pub = {n: table(w, rid, PUBLISHES) for n, rid in {**runs, "lib": lib}.items()}
         for got in pub.values():
             all_denied(got, publish=True)
         w.record("3 every publish is denied: Core publishes", rows=pub)

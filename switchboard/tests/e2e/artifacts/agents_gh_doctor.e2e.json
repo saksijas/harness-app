@@ -1,0 +1,59 @@
+[
+  {
+    "line": [
+      [
+        "agents gh",
+        "ok",
+        "agents use gh as sb-bot (gh_config_dir <tmp>/gh) on full-access repos: app, web; everyone reads, builders act on their own PR; push, PR create and merge stay with Core; accepted risk: agents' sandboxes can read the daemon's gh login file (until 036, a per-task token)"
+      ]
+    ],
+    "step": "1 PASS: the login, the repos, the risk; no token"
+  },
+  {
+    "line": [
+      [
+        "agents gh",
+        "ok",
+        "agents use gh as sb-bot (gh_config_dir <tmp>/gh) on full-access repos: app, web; everyone reads, builders act on their own PR; push, PR create and merge stay with Core; codex full-access builders: no gh (codex hooks unavailable); accepted risk: agents' sandboxes can read the daemon's gh login file (until 036, a per-task token)"
+      ]
+    ],
+    "step": "3 the C0 fallback is stated"
+  },
+  {
+    "step": "2 the WARN variants",
+    "warns": {
+      "no full-access repo": [
+        [
+          "agents gh",
+          "WARN",
+          "off: no full-access repo"
+        ]
+      ],
+      "signed out": [
+        [
+          "agents gh",
+          "WARN",
+          "gh is not signed in for agents (gh_config_dir <tmp>/gh); fix: switchboard github login --config <tmp>/out/cfg"
+        ]
+      ],
+      "unset": [
+        [
+          "agents gh",
+          "WARN",
+          "agents have no gh; fix: switchboard github login"
+        ]
+      ]
+    }
+  },
+  {
+    "line": [],
+    "step": "6 a server: no agents gh line"
+  },
+  {
+    "after": [
+      "github auth",
+      "gh config dir"
+    ],
+    "step": "7 in doctor, after the github block"
+  }
+]

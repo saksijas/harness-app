@@ -141,7 +141,7 @@ def test_agents_gh_codex(tmp_path, monkeypatch) -> None:
         rows = [
             ("view", {"command": "gh pr view 5 --comments"}),
             ("wrapped", {"command": "bash -lc 'gh pr view 5 --comments'"}),
-            ("jq", {"command": "gh api repos/octo/app/pulls/5/reviews | jq '.[].body'"}),
+            ("jq", {"command": "gh api repos/octo/app/pulls/5/reviews | jq .[].body"}),
             ("log tail", {"command": "gh run view 12 --log-failed | tail -200"}),
             ("network", {"command": "gh pr view 5",
                          "networkApprovalContext": {"host": "api.github.com"}}),
@@ -201,7 +201,8 @@ def test_agents_gh_codex(tmp_path, monkeypatch) -> None:
                                 "redirect": "decline"}, comp.replies  # fmt: skip
         assert comp.questions == [] and comp.turn["approvalPolicy"] == "on-request"
         w.record("4 a composed read agent: on-request, gh reads accepted only",
-                 replies=comp.replies, approval=comp.turn["approvalPolicy"])  # fmt: skip
+                 replies=comp.replies,
+                 approval=comp.turn["approvalPolicy"])  # fmt: skip
 
         # 5. the full-access Codex builder: C0's switch is on, no gh
         assert agent_gh.CODEX_HOOKS_PROVEN is False

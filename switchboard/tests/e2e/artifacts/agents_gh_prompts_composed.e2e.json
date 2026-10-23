@@ -1,0 +1,28 @@
+[
+  {
+    "act": "gh is signed in for you (read-only). When the brief, a review or a question names a PR, issue, review, thread or CI run, read it yourself (`gh pr view N --comments`, `gh api repos/octo/app/pulls/N/reviews`, `gh run view ID --log-failed`). Never ask the operator to paste GitHub content. On this task's own PR #7 you may comment, edit its title, body and labels, reply to and resolve review threads, and re-run its CI. Never push, create or merge PRs: Core publishes.",
+    "codex": "gh is signed in for you (read-only). When the brief, a review or a question names a PR, issue, review, thread or CI run, read it yourself (`gh pr view N --comments`, `gh api repos/octo/app/pulls/N/reviews`, `gh run view ID --log-failed`). Never ask the operator to paste GitHub content. gh needs network: run gh commands with escalated permissions; Switchboard approves allowed ones without asking.",
+    "no_pr": "gh is signed in for you (read-only). When the brief, a review or a question names a PR, issue, review, thread or CI run, read it yourself (`gh pr view N --comments`, `gh api repos/octo/app/pulls/N/reviews`, `gh run view ID --log-failed`). Never ask the operator to paste GitHub content. This task has no PR yet; Core opens it after review. Never push, create or merge PRs: Core publishes.",
+    "read": "gh is signed in for you (read-only). When the brief, a review or a question names a PR, issue, review, thread or CI run, read it yourself (`gh pr view N --comments`, `gh api repos/octo/app/pulls/N/reviews`, `gh run view ID --log-failed`). Never ask the operator to paste GitHub content.",
+    "step": "1 the lines"
+  },
+  {
+    "step": "2 every prompt carries the line, unchanged without",
+    "templates": {
+      "build-v1": "act",
+      "composed agent": "read",
+      "correction-v1": "act",
+      "fixup-v1": "act",
+      "followup-v1": "act",
+      "helper-research-v1": "read",
+      "helper-review-v1": "read",
+      "plan-v1": "read",
+      "rereview-v1": "read",
+      "restart-v1": "act",
+      "review-v1": "read",
+      "revision-v1": "read",
+      "stackcombined-v1": "read",
+      "stackpr-v1": "read"
+    }
+  }
+]

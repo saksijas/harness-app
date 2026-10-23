@@ -29,6 +29,7 @@ Ways this harness could make a scenario lie, written down first:
 
 import dataclasses
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,7 @@ from switchboard.core.runs import RunManager
 from switchboard.workflow import records as wrecords
 from switchboard.workflow.targets import TARGET_PR_KV
 from tests.e2e.fa_harness import FullAccessWorld
-from tests.e2e.m4_harness import SLUG
+from tests.e2e.m4_harness import ARTIFACTS, SLUG
 
 LIB_SLUG = "octo/lib"
 SECRET_TOKEN = "gho_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
@@ -117,3 +118,13 @@ class GhWorld(FullAccessWorld):
             return [None, None]
         pr = gh.own_pr
         return [gh.level, None if pr is None else f"{pr.slug}#{pr.number}"]
+
+
+def write_steps_artifact(name: str, steps: list[dict]) -> None:
+    """A world-less scenario's artifact (World.write_artifact's rule)."""
+    path = ARTIFACTS / f"{name}.e2e.json"
+    rendered = json.dumps(steps, sort_keys=True, indent=2) + "\n"
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+        path.write_text(rendered)
+    assert path.exists(), f"{path} missing: run with SWITCHBOARD_UPDATE_ARTIFACTS=1"
+    assert rendered == path.read_text(), f"{name} differs from the committed artifact"
