@@ -23,7 +23,9 @@ A pattern seen `improve.asks_min_count` times becomes a `new` finding (source
 `asks`, kind `idea`, fingerprint `asks:` + 16 hex of the key's sha256). An
 offer a grant in force already covers (a stored grant, a yolo repo, a
 full-access repo's build runs), or on a repo no longer registered, is
-skipped. A re-run merges into a `new` finding (`store._merge_asks_tx`); a
+skipped, and (asks correction 1) a `new` grant idea whose scope became
+covered after it was filed is closed as `done` with `evidence.covered_by`. A
+re-run merges into a `new` finding (`store._merge_asks_tx`); a
 dismissed or done one never comes back.
 
 Titles, summaries and labels are Core's, from counts and its own words. The
@@ -202,14 +204,51 @@ def _offer(manager: "RunManager", q: Question) -> approvals.Offer | None:
         return None
 
 
-def _covered(core: Core, config: Any, offer: approvals.Offer) -> bool:
-    """A grant in force covers every kind of the offer, or the repo runs its
-    builds with full access (nothing is asked there)."""
+def _covered(core: Core, config: Any, offer: approvals.Offer) -> str | None:
+    """What already covers the offer, or None: the grants in force covering
+    every kind of it (their ids, `yolo:<repo>` for a yolo repo), or
+    `full_access:<repo>` when the repo runs its builds with full access
+    (nothing is asked there)."""
     if offer.role == "builder" and repo_full_access(config, offer.repo):
-        return True
-    return all(
-        grants.find(core, config, offer.repo, offer.role, k) for k in offer.kinds
-    )
+        return f"full_access:{offer.repo}"
+    found = [grants.find(core, config, offer.repo, offer.role, k) for k in offer.kinds]
+    if not all(found):
+        return None
+    return ",".join(dict.fromkeys(str(g) for g in found))
+
+
+# asks correction 1 (vd_9cd22877b6a7/p1)
+def _retire_covered_tx(core: Core, config: Any, now: datetime) -> int:
+    """A `new` grant idea whose scope something else now covers (Always allow
+    on a card, a grant made in Settings, a yolo or full-access repo) is done:
+    Make this grant could only be refused. Why is kept as
+    `evidence.covered_by`. Returns how many were retired."""
+    retired = 0
+    for row in store.findings(core.conn, state="new"):
+        offer = stored_offer(row)
+        if offer is None:
+            continue
+        try:
+            scope = approvals.Offer(
+                tuple(str(k) for k in offer["kinds"]), "", str(offer["role"]),
+                str(offer["repo"]),
+            )  # fmt: skip
+        except (KeyError, TypeError):
+            continue
+        why = _covered(core, config, scope)
+        if why is None:
+            continue
+        if store.set_state_tx(core.conn, row["id"], "done", now=now, expect=("new",)):
+            core.conn.execute(
+                "UPDATE improve_findings SET evidence_json ="
+                " json_set(evidence_json, '$.covered_by', ?) WHERE id = ?",
+                (why, row["id"]),
+            )
+            retired += 1
+    return retired
+
+
+# end asks correction 1
 
 
 def _run_question(
@@ -396,7 +435,7 @@ def run_asks(
             if c.count < settings.asks_min_count or c.repo not in aliases:
                 continue
             if c.offer is not None and _covered(core, config, c.offer):
-                continue
+                continue  # a filed one is retired below (asks correction 1)
             patterns += 1
             title = title_of(c)
             ev = evidence_of(c, title)
@@ -407,7 +446,8 @@ def run_asks(
                 evidence=ev, now=now,
             )  # fmt: skip
             created += new
-    core.set_kv(LAST_KEY, f"ok: {patterns} patterns, {created} new")
+        retired = _retire_covered_tx(core, config, now)  # asks correction 1
+    core.set_kv(LAST_KEY, f"ok: {patterns} patterns, {created} new, {retired} covered")
     return created
 
 

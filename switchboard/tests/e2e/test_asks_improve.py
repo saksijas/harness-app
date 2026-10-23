@@ -42,6 +42,7 @@ from switchboard.core.account_state import UsageWindow
 from switchboard.core.store import SCHEMA
 from switchboard.improve import label
 from switchboard.workflow import routine
+from tests.e2e.compose_harness import ComposeWorld, open_ask  # asks correction 1
 from tests.e2e.m4_harness import task_result, write_world_artifact
 from tests.e2e.m4r_harness import fenced, outside_fences
 from tests.e2e.p5a_harness import ImproveWorld
@@ -611,3 +612,160 @@ def test_migration_keeps_findings(tmp_path):
         "index": "improve_findings_state" in indexes,
     }]))  # fmt: skip
     write_world_artifact(w, ARTIFACT, "migration")  # type: ignore[arg-type]
+
+
+# --- asks correction 1 (vd_9cd22877b6a7) ------------------------------------------
+# Ways these can fail, written before the code:
+# 10. a grant idea whose scope is granted some other way after it was filed
+#     (Always allow on a card, Settings) stays `new`, offering Make this
+#     grant that can only be refused;
+# 11. a composed task's ask_operator, a composed task stopped at its turn cap,
+#     or a run's decision question never becomes an idea (a wrong compose
+#     key, action or kind), or an Extend counts as a takeover.
+
+
+def test_covered_after_filing_retires_the_idea(tmp_path, monkeypatch):
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        run = w.planner_run("Ledger (asks covered later)")
+        for _ in range(3):
+            w.allowed(run, "Bash", {"command": TESTS})
+        w.run_job("improve_asks")
+        [f] = w.asks_findings()
+        assert f["state"] == "new" and ideas(w)[f["id"]]["offer"] is not None
+        w.record("1 three allows file a grant idea", finding=view(f))
+
+        # the operator grants the same scope another way (Settings)
+        made = w.api(
+            "POST",
+            "/api/grants",
+            json={"repo": "app", "roles": ["planner"], "kinds": ["bash"]},
+        )
+        assert made.status_code == 201
+        gid = made.json()["grant"]["id"]
+        w.rerun()
+        [f] = w.asks_findings()
+        assert f["state"] == "done" and evidence(f)["covered_by"] == gid
+        assert w.asks_findings("new") == []
+        idea = ideas(w)[f["id"]]
+        assert idea["state"] == "done"  # the page shows "Done.", no button
+        assert len(grant_rows(w)) == 1  # nothing was granted twice
+        w.record(
+            "2 granted elsewhere: the next run retires the idea",
+            state=f["state"],
+            covered_by_the_grant=evidence(f)["covered_by"] == gid,
+            page_state=idea["state"],
+            last=w.call(w.core.get_kv, "improve.asks.last"),
+            grants=len(grant_rows(w)),
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "covered_later")
+
+
+class AsksComposeWorld(ImproveWorld, ComposeWorld):
+    """The P5a world with composed tasks on (031): their questions are raised
+    by the real tools and raisers."""
+
+
+def test_composed_asks_become_an_idea(tmp_path, monkeypatch):
+    w = AsksComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        tasks = [w.open_composed(f"Login {i}", f"Add login {i}") for i in range(3)]
+        for t in tasks:
+            qid = open_ask(w, t)
+            r = w.answer(qid, {"action": "answer", "choice": "OAuth"})
+            assert r.status_code == 200, r.text
+        w.run_job("improve_asks")
+        [f] = w.asks_findings()
+        assert f["title"] == "You answered 3 questions from composed tasks on app"
+        assert evidence(f)["cluster"] == "decision" and evidence(f)["tasks"] == 3
+        assert evidence(f).get("labelled") is None
+        w.record("1 three composed-task questions: one idea", finding=view(f))
+
+        open_window(w)
+        w.script_model("asks", label_answer([f], "doc"))
+        w.run_job("improve_miner")
+        assert [c[0] for c in w.model_calls] == ["asks"]
+        assert "<<<DATA ask:" in w.model_calls[0][1]
+        [f] = w.asks_findings()
+        assert f["kind"] == "doc" and f["title"] == "Fix 0"
+        w.record("2 labelled by the cheap model", kind=f["kind"], title=f["title"])
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "composed_ask")
+
+
+def test_composed_stops_at_the_turn_cap(tmp_path, monkeypatch):
+    from switchboard.compose import questions as compose_questions
+
+    w = AsksComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+
+        def cap(t: str) -> str:
+            def write() -> str:
+                with w.core.tx():
+                    return compose_questions.raise_cap_tx(w.core, t)
+
+            return w.call(write)  # type: ignore[no-any-return]
+
+        answers = ["stop", "stop", "stop", "extend"]
+        for i, action in enumerate(answers):
+            t = w.open_composed(f"Caps {i}", f"Run long {i}")
+            r = w.answer(cap(t), {"action": action})
+            assert r.status_code == 200, r.text
+        w.run_job("improve_asks")
+        [f] = w.asks_findings()
+        assert f["title"] == "You stopped 3 tasks on app at the turn cap"
+        assert evidence(f)["cluster"] == "takeover" and evidence(f)["count"] == 3
+        w.record(
+            "1 three composed tasks stopped at the cap: one idea; Extend not counted",
+            answers=answers,
+            finding=view(f),
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "composed_cap")
+
+
+def test_run_decisions_become_a_startable_idea(tmp_path, monkeypatch):
+    w = ImproveWorld(tmp_path, monkeypatch)
+    w.edit_settings(improve={"repo": "app"})
+    w.start()
+    try:
+        run = w.planner_run("Ledger (asks decisions)")
+        texts = ["Keep the old route?", "Rename the table?", "Split the module?"]
+        for text in texts:
+            w.ask_answered(
+                run, "decision", {"question": text}, {"answers": {text: "yes"}}
+            )
+        w.run_job("improve_asks")
+        [f] = w.asks_findings()
+        assert f["title"] == "You answered 3 decision questions from Planner on app"
+        assert evidence(f)["cluster"] == "decision"
+        assert evidence(f)["samples"] == texts
+        w.record("1 three decisions: one idea", finding=view(f))
+
+        open_window(w)
+        w.script_model("asks", label_answer([f], "rule"))
+        w.run_job("improve_miner")
+        [f] = w.asks_findings()
+        assert f["kind"] == "rule"
+        r = w.api("POST", f"/api/improve/findings/{f['id']}/start", json={})
+        assert r.status_code == 200, r.text
+        task = w.call(w.core.get_task, r.json()["task_id"])
+        assert task.title == "Improve: Fix 0" and "<<<DATA finding" in task.body
+        [f] = w.asks_findings()
+        assert f["state"] == "started"
+        w.record(
+            "2 labelled a rule; Start makes the delivery",
+            kind=f["kind"],
+            title=task.title,
+            state=f["state"],
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "run_decisions")

@@ -1,5 +1,48 @@
 {
   "worlds": {
+    "composed_ask": [
+      {
+        "finding": {
+          "cluster": "decision",
+          "count": 3,
+          "heads": [],
+          "kind": "idea",
+          "labelled": null,
+          "offer": null,
+          "state": "new",
+          "tasks": 3,
+          "title": "You answered 3 questions from composed tasks on app"
+        },
+        "step": "1 three composed-task questions: one idea"
+      },
+      {
+        "kind": "doc",
+        "step": "2 labelled by the cheap model",
+        "title": "Fix 0"
+      }
+    ],
+    "composed_cap": [
+      {
+        "answers": [
+          "stop",
+          "stop",
+          "stop",
+          "extend"
+        ],
+        "finding": {
+          "cluster": "takeover",
+          "count": 3,
+          "heads": [],
+          "kind": "idea",
+          "labelled": null,
+          "offer": null,
+          "state": "new",
+          "tasks": 3,
+          "title": "You stopped 3 tasks on app at the turn cap"
+        },
+        "step": "1 three composed tasks stopped at the cap: one idea; Extend not counted"
+      }
+    ],
     "covered": [
       {
         "findings": 0,
@@ -34,6 +77,42 @@
           "title": "You allowed commands for Planner on app 3 times"
         },
         "step": "3 nothing covers it: the grant idea"
+      }
+    ],
+    "covered_later": [
+      {
+        "finding": {
+          "cluster": "permission",
+          "count": 3,
+          "heads": [
+            {
+              "n": 3,
+              "shape": "uv run pytest -q tests"
+            }
+          ],
+          "kind": "idea",
+          "labelled": true,
+          "offer": {
+            "kinds": [
+              "bash"
+            ],
+            "label": "Always allow commands for Planner on app",
+            "repo": "app",
+            "role": "planner"
+          },
+          "state": "new",
+          "tasks": 1,
+          "title": "You allowed commands for Planner on app 3 times"
+        },
+        "step": "1 three allows file a grant idea"
+      },
+      {
+        "covered_by_the_grant": true,
+        "grants": 1,
+        "last": "ok: 0 patterns, 0 new, 1 covered",
+        "page_state": "done",
+        "state": "done",
+        "step": "2 granted elsewhere: the next run retires the idea"
       }
     ],
     "fenced": [
@@ -172,7 +251,7 @@
           "tasks": 2,
           "title": "You allowed commands for Builder on app 3 times"
         },
-        "last": "ok: 1 patterns, 1 new",
+        "last": "ok: 1 patterns, 1 new, 0 covered",
         "model_calls": 0,
         "page_offer": {
           "kinds": [
@@ -246,6 +325,28 @@
         "step": "1 the tap re-checks the offer"
       }
     ],
+    "run_decisions": [
+      {
+        "finding": {
+          "cluster": "decision",
+          "count": 3,
+          "heads": [],
+          "kind": "idea",
+          "labelled": null,
+          "offer": null,
+          "state": "new",
+          "tasks": 1,
+          "title": "You answered 3 decision questions from Planner on app"
+        },
+        "step": "1 three decisions: one idea"
+      },
+      {
+        "kind": "rule",
+        "state": "started",
+        "step": "2 labelled a rule; Start makes the delivery",
+        "title": "Improve: Fix 0"
+      }
+    ],
     "spare": [
       {
         "capped": "skipped: weekly cap",
@@ -299,7 +400,7 @@
     "threshold": [
       {
         "findings": 0,
-        "last": "ok: 0 patterns, 0 new",
+        "last": "ok: 0 patterns, 0 new, 0 covered",
         "step": "1 two allows: no idea"
       },
       {
