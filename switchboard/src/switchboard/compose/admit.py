@@ -106,7 +106,7 @@ def admit_composed(
             origin=origin,
         )
         # 031 Task 13: the source row dedupe, the slot counts and write-back
-        # read; first, so a duplicate fails before anything else is written
+        # read; a duplicate's IntegrityError rolls the whole admission back
         if brief is not None:
             core.conn.execute(
                 "INSERT INTO task_sources (task_id, source, external_ref,"
