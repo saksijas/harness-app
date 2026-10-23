@@ -467,3 +467,19 @@ sandbox:
 #       # fatal: false
 # Workspace hooks (after_create, before_run, after_run, before_publish,
 # before_remove) are per repo, in repos.yaml.
+#
+# --- Improve (Phase 5a) --------------------------------------------------------
+# Switchboard working on itself with your leftover quota (HOW-IT-WORKS §4d).
+# asks Task 6: the asks check counts what agents had to bring to you
+# (permission requests you allowed or denied, tasks you finished by hand or
+# cancelled at a gate, questions handed to you) over the last asks_days; a
+# pattern seen asks_min_count times becomes an idea under Settings > Improve,
+# "From what agents asked you". It is code only; a repeated permission a grant
+# may cover offers Make this grant, applied only when you tap it.
+# improve:
+#   enabled: true
+#   max_usd_per_week: 5.0
+#   asks_enabled: true
+#   asks_every_days: 1   # how often the check runs
+#   asks_days: 14        # the window it reads, 1..90
+#   asks_min_count: 3    # times a pattern must repeat, 2 or more

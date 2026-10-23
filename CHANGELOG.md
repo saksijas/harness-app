@@ -23,6 +23,21 @@ All notable changes to Switchboard are recorded here. The format follows
   it reaches), the Rule of Two names the unguarded roles without failing, and Settings >
   Permission grants lists each value (`GET /api/grants` `skip_permissions`). Eval scores
   from runs under it are not comparable with earlier ones. Off: `skip_permissions: false`.
+- **Improve learns from what agents had to ask you** (the asks check, `improve.asks_*`). Daily,
+  in code, it counts what you answered yourself over the last 14 days: permission requests you
+  allowed or denied, gates and failures you ended by hand (`manual`) or cancelled, composed tasks
+  you stopped at a cap, and questions handed to you (decisions, escalated routine questions, a
+  composed task's questions). Answers by a grant, the orchestrator or Core never count; connector
+  write approvals are left out. A pattern seen 3 times becomes an idea in the new first group of
+  Settings > Improve, "From what agents asked you", with a Core-written title and scrubbed
+  evidence, and counts in the weekly notice. A permission you keep allowing that a grant may cover
+  offers **Make this grant** (`POST /api/improve/findings/{id}/grant`): Core recomputes the offer
+  from the counted requests and the current config, makes your grant (revocable in Settings >
+  Permission grants), marks the idea done and answers the waiting requests it covers; a second
+  tap makes nothing, and Start refuses a grant idea. The network, web tools, outside the worktree,
+  Codex and connector writes are never offered. Every other asks idea is titled by the cheap
+  labeller on spare quota (`prompts/asks-label-v1.md`, fenced; it can never add an offer) and is
+  started like any idea. Migration 26 rebuilds `improve_findings` to add the `asks` source.
 - **Full-access mode, on by default on a macOS laptop** (opt-in elsewhere; `full_access` in `switchboard.yaml`,
   per repo in `repos.yaml`; ignored while `worker_user` is set). A full-access repo's build
   runs (Deliver builder and fix steps, manual build tasks, composed build agents) run with no
