@@ -26,10 +26,20 @@ through #90's `push_task_branch`. Its checks, in order:
 
 `open_pr` opens the task's one PR from its branch's GitHub tip, after the
 same plan check at that tip.
+
+031 Task 12 (F21): in an eval instance (`EvalInstance` for `--workflow b`
+registers `CAPTURES[core]`), GitHub is the instance's `ComposeCapture`:
+`push_composed` and `push_allowed` run `_push_captured`, every local check
+of a live push in its order, with only the protection read, the push and
+the PR lookup replaced by the capture; `checked_tip` reads the captured
+head; `open_pr` records the PR request; `finish(pr)` verifies against it.
+With no capture registered, nothing here changes.
 """
 
 import asyncio
+import hashlib  # 031 Task 12
 import tempfile
+import threading  # 031 Task 12
 import weakref
 from pathlib import Path
 from typing import Any
@@ -43,8 +53,13 @@ from switchboard.core.worktrees import WorktreeError
 from switchboard.orchestrator import operator_ask, push_branch, push_ci
 from switchboard.orchestrator.repo_tools import GITHUB_OFF, Refused
 from switchboard.prwatch import gh_reads
-from switchboard.workflow import github_pr, gitops
+from switchboard.workflow import (
+    exfil_scan,  # 031 Task 12
+    github_pr,
+    gitops,
+)
 from switchboard.workflow import records as wrecords
+from switchboard.workflow.pr_verify import PrCheck  # 031 Task 12
 
 ANSWER_FIRST = "answer the open question first"
 CLOSED = ("done", "cancelled")
@@ -154,11 +169,20 @@ async def push_composed(
         return await check_push(core, wake, task_id, repo, sha, chk)
 
     try:
-        got = await push_branch.push_task_branch(
-            core, config, core.get_task(task_id), target, operator=operator,
-            runner=runner, source=core.get_task(agent_id), allowed_target=allowed,
-            before_push=before_push,
-        )  # fmt: skip
+        # 031 Task 12: an eval instance captures the push (F21)
+        if (cap := capture_for(core)) is not None:
+            got = await _push_captured(
+                core, config, cap, core.get_task(task_id), target,
+                operator=operator, source=core.get_task(agent_id),
+                allowed_target=allowed, before_push=before_push,
+            )  # fmt: skip
+        else:
+            got = await push_branch.push_task_branch(
+                core, config, core.get_task(task_id), target, operator=operator,
+                runner=runner, source=core.get_task(agent_id),
+                allowed_target=allowed, before_push=before_push,
+            )  # fmt: skip
+        # end 031 Task 12
     except push_branch.Asked as exc:
         return {"status": "asked", "question": exc.ask_id, "message": str(exc)}
     return {**got, "status": "pushed", "warnings": got["findings"]}
@@ -179,6 +203,14 @@ async def push_allowed(
         c = records.get(core, a.task_id)
         branch = str(c.branch)
         allowed = branch if not branch.startswith(push_branch.PREFIX) else None
+        # 031 Task 12: an eval instance captures the push (F21)
+        if (cap := capture_for(core)) is not None:
+            return await _push_captured(
+                core, config, cap, core.get_task(a.task_id), a.target,
+                operator=True, source=core.get_task(str(a.source_task)),
+                allowed_target=allowed, allow=allowing,
+            )  # fmt: skip
+        # end 031 Task 12
         return await push_branch.push_task_branch(
             core, config, core.get_task(a.task_id), a.target, operator=True,
             runner=runner, source=core.get_task(str(a.source_task)),
@@ -215,6 +247,12 @@ async def checked_tip(
     (`approval.publish_gate`, `action`) passed at that tip; Refused when the
     login or the branch is missing or the check refuses. Its git runs under
     the repo's .git/config guard, as a push's does."""
+    # 031 Task 12: in an eval instance the tip is the captured head (F21)
+    if (cap := capture_for(core)) is not None:
+        return await _captured_tip(
+            core, config, cap, wake, task_id, repo, branch, action=action
+        )
+    # end 031 Task 12
     auth = github_auth(config)
     if auth is None:
         raise Refused(GITHUB_OFF)
@@ -277,6 +315,12 @@ async def open_pr(
         auth, tip = await checked_tip(
             core, config, wake, task_id, repo, branch, action="open_pr"
         )
+        # 031 Task 12: an eval instance records the PR request (F21)
+        if (cap := capture_for(core)) is not None:
+            return await _open_captured_pr(
+                core, cap, repo, c, tip, title=title, body=body, draft=draft
+            )
+        # end 031 Task 12
         path = await asyncio.to_thread(_write_body, body)
         try:
             # fullaccess fixes: a restart waits for it (core/restart.in_flight)
@@ -303,3 +347,456 @@ async def open_pr(
                 head_sha=tip, draft=draft,
             )  # fmt: skip
         return {"number": number, "url": url}
+
+
+# 031 Task 12: the eval capture seam (F21; see the module docstring)
+CAPTURE_URL = "eval-capture:{task}"
+
+
+class ComposeCapture:
+    """An eval instance's GitHub for its composed tasks: the head each push
+    left on each (task, branch), and each task's PR request, written to
+    `<capture_dir>/<task>/capture.json` (`evals.capture.write_composed`) at
+    every change. The eval's mirror never moves, so a branch's captured head
+    stands for its GitHub tip, and a PR's head follows its branch as on
+    GitHub. Its writes are blocking (git bundle): call them in a thread."""
+
+    def __init__(self, capture_dir: Path) -> None:
+        self.capture_dir = capture_dir
+        self._heads: dict[tuple[str, str], str] = {}
+        self._pushes: dict[str, list[dict[str, Any]]] = {}
+        self._prs: dict[str, dict[str, Any]] = {}
+        self._targets: dict[str, tuple[str, str]] = {}  # task -> (base, target)
+        self._seq = 0
+        self._lock = threading.Lock()
+
+    def head(self, task_id: str, branch: str) -> str | None:
+        return self._heads.get((task_id, branch))
+
+    def pr(self, task_id: str) -> dict[str, Any] | None:
+        pr = self._prs.get(task_id)
+        return dict(pr) if pr is not None else None
+
+    def record_push(
+        self,
+        repo: RepoConfig,
+        task_id: str,
+        *,
+        workflow_id: str,
+        task_branch: str,
+        branch: str,
+        head: str,
+        base: str,
+        target: str,
+        source_task: str,
+        commits: int,
+    ) -> dict[str, Any]:
+        with self._lock:
+            self._seq += 1
+            self._heads[(task_id, branch)] = head
+            self._targets.setdefault(task_id, (base, target))
+            self._pushes.setdefault(task_id, []).append(
+                {"seq": self._seq, "branch": branch, "head_sha": head,
+                 "source_task": source_task, "commits": commits}
+            )  # fmt: skip
+            pr = self._prs.get(task_id)
+            if pr is not None and pr["branch"] == branch:
+                pr["head_sha"] = head
+            return self._write(repo, task_id, workflow_id, task_branch)
+
+    def record_pr(
+        self,
+        repo: RepoConfig,
+        task_id: str,
+        *,
+        workflow_id: str,
+        branch: str,
+        title: str,
+        body: str,
+        draft: bool,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if task_id not in self._prs:
+                self._prs[task_id] = {
+                    "url": CAPTURE_URL.format(task=task_id),
+                    "number": None,
+                    "branch": branch,
+                    "base": repo.default_branch,
+                    "head_sha": self._heads[(task_id, branch)],
+                    "title": title,
+                    "body_sha256": hashlib.sha256(body.encode()).hexdigest(),
+                    "draft": draft,
+                }
+                self._write(repo, task_id, workflow_id, branch)
+            return dict(self._prs[task_id])
+
+    def _write(
+        self, repo: RepoConfig, task_id: str, workflow_id: str, task_branch: str
+    ) -> dict[str, Any]:
+        """capture.json: the task branch's head (else the last push's)."""
+        from switchboard.evals import capture
+
+        last = self._pushes[task_id][-1]
+        head = self._heads.get((task_id, task_branch))
+        branch = task_branch if head is not None else last["branch"]
+        base, target = self._targets[task_id]
+        return capture.write_composed(
+            self.capture_dir, task_id, workflow_id=workflow_id, repo=repo,
+            branch=branch, base_sha=base, head_sha=head or last["head_sha"],
+            target_sha=target, pushes=list(self._pushes[task_id]),
+            pr=self.pr(task_id),
+        )  # fmt: skip
+
+
+CAPTURES: "weakref.WeakKeyDictionary[Core, ComposeCapture]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def capture_for(core: Core) -> ComposeCapture | None:
+    """The eval capture of this Core's instance; None (always, live)."""
+    return CAPTURES.get(core)
+
+
+def _captured_measure(
+    remote: Any,
+    repo: RepoConfig,
+    task: Any,
+    target: str,
+    source: str,
+    captured: str | None,
+) -> push_branch.Measured:
+    """`push_branch.measure`, the captured head standing for GitHub's target
+    (the default branch is fetched from the mirror). Refused: not a
+    fast-forward of the capture, nothing to push, too many commits.
+    Blocking."""
+    own = f"{push_branch.PREFIX}{task.id}"
+    wt = Path(task.worktree or "")
+    try:
+        dirty: int | None = len(gitops.dirty_paths(repo, wt))
+    except gitops.GitTimeout:
+        dirty = None
+    default_sha = gitops.fetch_target(
+        remote, repo, str(repo.github), repo.default_branch
+    ).target_sha
+    nots = [captured] if captured else [default_sha]
+    gitops.verify_objects(repo, source, "--not", *nots)
+    if captured is not None and not gitops.is_ancestor(repo, captured, source):
+        theirs = push_branch._count(repo, captured, [source])
+        raise Refused(
+            f"not a fast-forward: {target} in the eval capture is at "
+            f"{captured[:12]} and has {push_branch._s(theirs, 'commit')} that "
+            f"{own} lacks. Switchboard never force-pushes; the worker merges or "
+            f"rebases onto {target} and commits, then push again"
+        )
+    commits = push_branch._count(repo, source, nots)
+    if commits == 0:
+        where = (
+            f"{target} in the eval capture already has every commit of {own}"
+            if captured
+            else f"{own} has no commit that {repo.default_branch} lacks"
+        )
+        raise Refused(
+            f"nothing to push: {where} (the worker commits first; uncommitted "
+            "files are never pushed)"
+        )
+    if commits > push_branch.MAX_COMMITS:
+        raise Refused(
+            f"{commits} commits to push: more than the {push_branch.MAX_COMMITS} "
+            "the pre-PR scan reads"
+        )
+    return push_branch.Measured(source, default_sha, captured, commits, dirty)
+
+
+async def _push_captured(
+    core: Core,
+    config: Config,
+    cap: ComposeCapture,
+    task: Any,
+    target_arg: str | None,
+    *,
+    operator: bool,
+    source: Any,
+    allowed_target: str | None,
+    before_push: Any = None,
+    allow: push_ci.Allowing | None = None,
+) -> dict[str, Any]:
+    """`push_branch.push_task_branch` for a composed task, into `cap`: the
+    same checks in the same order (the agent's task and worktree, the
+    target, not another open delivery's branch, under the per-(alias,
+    target) lock and the .git/config guard: the tip, the Allow's SHA, a
+    fast-forward of the captured head, the range and its scan, the floor,
+    `before_push`, the CI question), then the capture written instead of
+    the protection read, the push and the PR lookup. Refused, as live."""
+    if problem := push_branch.task_problem(core, source):
+        raise Refused(problem)
+    try:
+        repo = config.repo(task.repo)
+    except KeyError:
+        raise Refused(f"task {task.id}'s repo {task.repo} is not registered") from None
+    if not repo.github:
+        raise Refused(
+            f"repo {repo.alias} has no github: slug in repos.yaml, so there is "
+            "nowhere to push"
+        )
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    own = f"{push_branch.PREFIX}{task.id}"
+    if allowed_target is not None and target_arg == allowed_target:
+        if allowed_target.casefold() in {
+            repo.default_branch.casefold(), *push_branch.NEVER
+        }:
+            raise Refused(
+                f"{allowed_target[:80]} is {repo.alias}'s default branch: "
+                "never pushed"
+            )
+        try:
+            target = gitops._branch(allowed_target)
+        except ValueError:
+            raise Refused(f"{allowed_target[:80]!r} is not a branch name") from None
+    else:
+        target = push_branch.check_target(target_arg or own, repo)
+    branch = records.get(core, task.id).branch
+    if not operator and target != branch and not target.startswith(f"{own}-"):
+        raise Refused(
+            f"not pushed: from this wake push_branch pushes task {task.id}'s "
+            f"agents only to its branch {branch} or {own}-<name>, not {target}"
+        )
+    if target != own and (
+        wf := push_branch.open_delivery_of(core, target, task.id)
+    ) is not None:
+        raise Refused(
+            f"{target} belongs to delivery {wf.task_id}, which is still open "
+            f"({wf.status}); its publish step owns that branch"
+        )
+    locks = push_branch._LOCKS.setdefault(core, {})
+    lock = locks.setdefault((repo.alias, target.casefold()), asyncio.Lock())
+    async with lock:
+        with worktrees.guard_scope(), restart.in_flight(f"Core pushing {target}"):
+            try:
+                worktrees.hold(
+                    repo, await worktrees.guard_git_config(core, repo, config)
+                )
+                return await _capture_push(
+                    core, config, cap, auth, repo, task, target, operator,
+                    source, before_push, allow,
+                )  # fmt: skip
+            except worktrees.GitConfigRefused as exc:
+                raise Refused(f"not pushed: {exc}"[:600]) from None
+            except (WorktreeError, ValueError) as exc:
+                raise Refused(
+                    f"not pushed: git could not read the branch or the eval "
+                    f"mirror ({str(exc)[:300]})"
+                ) from None
+
+
+async def _capture_push(
+    core: Core,
+    config: Config,
+    cap: ComposeCapture,
+    auth: GitHubAuth,
+    repo: RepoConfig,
+    task: Any,
+    target: str,
+    operator: bool,
+    src: Any,
+    before_push: Any,
+    allow: push_ci.Allowing | None,
+) -> dict[str, Any]:
+    """`push_branch._push`'s checks, in its order; the capture last."""
+    remote = await asyncio.to_thread(
+        gitops.remote_auth, auth, config.settings.db_path.parent
+    )
+    sha = await asyncio.to_thread(push_branch.source_of, repo, src)
+    if allow is not None:
+        if sha != allow.sha:  # the agent committed past the Allow
+            reason = f"superseded by {sha[:12]}"
+            await push_ci.close_if_open(core, allow.ask_id, reason)
+            raise Refused(
+                f"not pushed: {push_branch.PREFIX}{src.id} moved on to "
+                f"{sha[:12]} after commit {allow.sha[:12]} was asked about, so "
+                f"that question closed ({reason}). A push of the new commit "
+                "asks again"
+            )
+        await push_ci.check_open(core, allow)
+    m = await asyncio.to_thread(
+        _captured_measure, remote, repo, src, target, sha, cap.head(task.id, target)
+    )
+    if allow is None:
+        await push_ci.supersede_for(core, task.id, target, m.source, src.id)
+    # no protection read: nothing is protected in the capture
+    chk = await asyncio.to_thread(push_branch.check_range, repo, m)
+    hard = [f for f in chk.findings if push_branch.blocking(f)]
+    if hard:  # the floor: never captured, whoever asks
+        shown = "; ".join(exfil_scan.display(f) for f in hard[: push_branch.SHOWN])
+        raise Refused(
+            "not pushed: the pre-PR scan found a possible secret (or content it "
+            f"could not read) in what the push would upload: {shown}. Remove it "
+            "from the branch's history (amend or rebase; a later commit that "
+            "deletes it still pushes it), then push again"
+        )
+    if not operator and chk.findings:
+        shown = "; ".join(
+            exfil_scan.display(f) for f in chk.findings[: push_branch.SHOWN]
+        )
+        raise Refused(
+            f"not pushed: the pre-PR scan flagged what the push would upload: "
+            f"{shown}. From this wake any finding refuses; the user's own "
+            "message can push it (the findings are then listed in its notice)"
+        )
+    if before_push is not None and (why := await before_push(m.source, chk)):
+        raise Refused(why)
+    if chk.agent or chk.ci:
+        push_branch._ci_gate(
+            core, task, target, m.source, chk, False, allow, source_task=src.id
+        )
+    if allow is not None:
+        await push_ci.record_allow(core, allow)
+    config_paths = [*chk.agent, *chk.ci]
+    findings = [exfil_scan.display(f) for f in chk.findings]
+    facts = {
+        "source_sha": m.source,
+        "target": target,
+        "commits": m.commits,
+        "remote_before": m.remote_sha,
+    }
+    core.record_task_event(task.id, push_branch.OP_EVENT, state="attempted", **facts)
+    c = records.get(core, task.id)
+    start = await asyncio.to_thread(
+        lambda: gitops._sha(gitops._read(repo, "merge-base", m.default_sha, m.source))
+    )
+    await asyncio.to_thread(
+        cap.record_push, repo, task.id, workflow_id=str(c.workflow_id),
+        task_branch=str(c.branch), branch=target, head=m.source, base=start,
+        target=m.default_sha, source_task=src.id, commits=m.commits,
+    )  # fmt: skip
+    pr = cap.pr(task.id) if target == c.branch else None
+    shown_pr = {"number": None, "url": pr["url"]} if pr else None
+    core.record_task_event(
+        task.id, push_branch.PUSHED_EVENT, **facts, created=m.remote_sha is None,
+        adopted=False, uncommitted_ignored=m.dirty, pr=None,
+        config_paths=config_paths, findings=len(findings), captured=True,
+    )  # fmt: skip
+    result = {
+        "task": task.id,
+        "source_branch": f"{push_branch.PREFIX}{src.id}",
+        "target_branch": target,
+        "sha": m.source,
+        "commits": m.commits,
+        "created": m.remote_sha is None,
+        "uncommitted_ignored": m.dirty,
+        "pr": shown_pr,
+        "config_paths": config_paths,
+        "findings": findings,
+        "captured": True,
+    }
+    result["notice"] = push_branch._pushed_notice(
+        core, task, target, m.source, m.commits, None, config_paths, findings,
+        source=src,
+    )  # fmt: skip
+    if m.dirty:
+        result["note"] = (
+            f"{push_branch._s(m.dirty, 'uncommitted or untracked file')} in the "
+            f"worktree {'was' if m.dirty == 1 else 'were'} not pushed (only "
+            "commits travel)"
+        )
+    return result
+
+
+async def _captured_tip(
+    core: Core,
+    config: Config,
+    cap: ComposeCapture,
+    wake: Any,
+    task_id: str,
+    repo: RepoConfig,
+    branch: str,
+    *,
+    action: str,
+) -> tuple[GitHubAuth, str]:
+    """`checked_tip` in an eval instance: the branch's captured head, once
+    the plan check passed at it."""
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    tip = cap.head(task_id, branch)
+    if tip is None:
+        raise Refused(f"{branch} is not captured yet: call push_branch first")
+    with worktrees.guard_scope():
+        try:
+            worktrees.hold(repo, await worktrees.guard_git_config(core, repo, config))
+        except worktrees.GitConfigRefused as exc:
+            raise Refused(str(exc)[:600]) from None
+        why = await approval.publish_gate(
+            core, wake, task_id, action=action, repo=repo, sha=tip
+        )
+    if why:
+        raise Refused(why)
+    return auth, tip
+
+
+async def _open_captured_pr(
+    core: Core,
+    cap: ComposeCapture,
+    repo: RepoConfig,
+    c: records.ComposedTask,
+    tip: str,
+    *,
+    title: str,
+    body: str,
+    draft: bool,
+) -> dict[str, Any]:
+    """The PR request recorded in the capture (a second call gets the same
+    PR, as GitHub's open one); `{"number": None, "url": "eval-capture:<task>"}`."""
+    task_id, branch = c.task_id, str(c.branch)
+    pr = await asyncio.to_thread(
+        cap.record_pr, repo, task_id, workflow_id=str(c.workflow_id),
+        branch=branch, title=title, body=body, draft=draft,
+    )  # fmt: skip
+    with core.tx():
+        records.update_tx(core, task_id, pr_url=pr["url"], pr_number=None)
+        core._event(
+            "task", task_id, "compose.pr_opened", number=None, url=pr["url"],
+            head_sha=tip, draft=pr["draft"], captured=True,
+        )  # fmt: skip
+    return {"number": None, "url": pr["url"]}
+
+
+async def captured_pr(
+    core: Core,
+    config: Config,
+    wake: Any,
+    c: records.ComposedTask,
+    pr_url: str,
+) -> tuple[str, PrCheck]:
+    """`finish(pr)`'s check in an eval instance (`compose/finish.py`): the
+    URL is the task's captured PR, then the plan check at the branch's
+    captured head (`checked_tip`), then `verify_pr`'s facts against the
+    capture: on the task's branch, its head is that tip, not a draft.
+    (tip, PrCheck); Refused before the plan check for another URL."""
+    cap = capture_for(core)
+    assert cap is not None
+    task_id, branch = c.task_id, str(c.branch)
+    pr = cap.pr(task_id)
+    if pr is None or pr["url"] != pr_url:
+        raise Refused(
+            f"{pr_url[:200]!r} is not task {task_id}'s pull request in this eval "
+            "(open_pr first)"
+        )
+    repo = _repo(config, core, task_id)
+    _, tip = await checked_tip(
+        core, config, wake, task_id, repo, branch, action="finish"
+    )
+    pr = cap.pr(task_id) or pr
+    problem = None
+    if pr["branch"] != branch:
+        problem = f"the PR's head branch is {pr['branch']}, not {branch}"
+    elif pr["head_sha"] != tip:
+        problem = f"the PR's head is {pr['head_sha'][:12]}, not {tip[:12]}"
+    elif pr["draft"]:
+        problem = "the PR is a draft"
+    return tip, PrCheck(problem is None, problem, None, tip)
+
+
+# end 031 Task 12

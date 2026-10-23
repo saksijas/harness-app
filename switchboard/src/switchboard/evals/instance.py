@@ -21,6 +21,14 @@ are off. The only intake source it adds is `EvalSource`. Its ports come
 from `eval_port_range`, which never overlaps the live `port_range` (each
 database sees only its own leases).
 
+031 Task 12 (F21, B-R23): `workflow="b"` makes the instance compose: the
+orchestrator on (the real `ClaudeBrain`, or the injected `brain_factory`)
+with `compose.enabled` and `compose.intake` off, and no connectors (an eval
+writes nothing to Linear or Notion); its cwd, attachments and mockups are
+under the state dir like every other path. Its composed tasks' pushes, PR
+and finish land in `compose.publish.CAPTURES[core]` (a `ComposeCapture` on
+`capture_dir`). A Deliver instance is unchanged.
+
 Ruling R5: evals run in laptop mode only for now (a live config with
 `worker_user` or `codex_worker_user` is refused). Ruling R9: in laptop mode
 Codex's sandbox has no read restriction, so the instance runs Claude
@@ -148,6 +156,7 @@ def eval_config(
     state_dir: Path,
     repos: list[RepoConfig],
     budget: BudgetSettings | None = None,
+    workflow: str = "deliver",  # 031 Task 12
 ) -> Config:
     """The eval instance's Config, built from the live one (see the module
     docstring). Blocking: makes the instance's dirs."""
@@ -199,6 +208,14 @@ def eval_config(
     )
     if budget is not None:
         data["budget"] = budget.model_dump()
+    # 031 Task 12: B composes; nothing of it talks to the world
+    if workflow == "b":
+        data.update(
+            orchestrator_enabled=True,
+            compose={**data["compose"], "enabled": True, "intake": False},
+            connectors={**data["connectors"], "claude": [], "codex": []},
+        )
+    # end 031 Task 12
     settings = Settings.model_validate(data)
     # P2b x P3
     # fullaccess: full_access too (a repo's own `true` would beat the global)
@@ -274,8 +291,14 @@ class EvalInstance:
         monotonic: Any | None = None,
         process_probe: Any | None = None,
         environ: MutableMapping[str, str] | None = None,
+        # 031 Task 12
+        workflow: str = "deliver",
+        brain_factory: Any | None = None,
+        # end 031 Task 12
     ) -> None:
         self.live = config
+        self.workflow = workflow  # 031 Task 12
+        self._turns = 0  # 031 Task 12: orchestrator turns running
         self.state_dir = state_dir.absolute()
         self.repos = repos
         self.budget = budget
@@ -287,6 +310,10 @@ class EvalInstance:
             "process_probe": process_probe,
             "environ": os.environ if environ is None else environ,
         }
+        # 031 Task 12: B's orchestrator; None builds the real ClaudeBrain
+        if brain_factory is not None:
+            self._build["brain_factory"] = brain_factory
+        # end 031 Task 12
         self.gh = LoginOnlyGh()
         self.source = EvalSource()
         self.capture_dir = self.state_dir / "captures"
@@ -318,8 +345,9 @@ class EvalInstance:
         if problem := state_dir_problem(self.live, self.state_dir):
             raise ValueError(problem)
         self.config = eval_config(
-            self.live, state_dir=self.state_dir, repos=self.repos, budget=self.budget
-        )
+            self.live, state_dir=self.state_dir, repos=self.repos, budget=self.budget,
+            workflow=self.workflow,  # 031 Task 12
+        )  # fmt: skip
         mirror.write_remote_gitconfig(self.state_dir)
         opened: list[Any] = []
         try:
@@ -337,6 +365,14 @@ class EvalInstance:
         self.core = self.manager.core
         self.engine = self.app.state.engine
         self.engine.runners["publish"] = EvalCapture(self.engine, self.capture_dir)
+        # 031 Task 12: B's publishes are captured too (F21), and its
+        # orchestrator's turns are counted (`orchestrator_busy`)
+        if self.workflow == "b":
+            from switchboard.compose import publish
+
+            publish.CAPTURES[self.core] = publish.ComposeCapture(self.capture_dir)
+            self._count_turns(self.app.state.orchestrator)
+        # end 031 Task 12
         try:
             self.switched_personas = claude_only_personas(self.core)
         except BaseException:
@@ -384,6 +420,64 @@ class EvalInstance:
             via="eval",
             start=True,
         )
+
+    # 031 Task 12
+    def _count_turns(self, orchestrator: Any) -> None:
+        """Wrap the orchestrator's `handle` (one wake's whole turn) so the
+        instance knows when a turn runs."""
+        inner = orchestrator.handle
+
+        async def handle(event: Any) -> None:
+            self._turns += 1
+            try:
+                await inner(event)
+            finally:
+                self._turns -= 1
+
+        orchestrator.handle = handle
+
+    def orchestrator_busy(self) -> bool:
+        """A turn of the orchestrator runs, or a wake waits for one. The eval
+        operator answers only between turns, as the operator reading a
+        question would: an answer inside the turn that asked it would end
+        that turn with nothing open."""
+        orchestrator = self.app.state.orchestrator
+        return self._turns > 0 or not orchestrator.queue.empty()
+
+    async def admit_composed(
+        self,
+        *,
+        title: str,
+        repo: str,
+        brief: str,
+        external_ref: str | None = None,
+    ) -> Any:
+        """A composed task from an eval task's brief (B-R3: the eval
+        operator started it), not started: `wake_composed` composes it."""
+        from switchboard.compose import admit
+
+        captured = self.source.capture(
+            title=title,
+            repo=repo,
+            brief=brief,
+            now=self.core.clock(),
+            external_ref=external_ref,
+        )
+        assert self.config is not None
+        return admit.admit_composed(
+            self.core, self.config, title=title, repo=repo, goal=brief,
+            started_by="operator", origin="eval", brief=captured, via="eval",
+        )  # fmt: skip
+
+    async def wake_composed(self, task_id: str, brief: str) -> str:
+        """The one operator message that composes the task, recorded and
+        handed to the orchestrator as the chat's messages are; its id."""
+        text = f"Compose task {task_id}: {brief}"
+        row = self.core.record_message("user_to_orch", "eval", text)
+        await self.app.state.orchestrator.user_message(text, row.id)
+        return row.id
+
+    # end 031 Task 12
 
 
 def eval_forbidden_paths(instance: EvalInstance) -> list[Path]:

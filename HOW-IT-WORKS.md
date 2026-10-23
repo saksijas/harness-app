@@ -636,6 +636,12 @@ proven by `test_operator_ask.py`. A violation the world finds is fixed in the ta
 that owns the code, never here.
 <!-- end 031 Task 11 -->
 
+<!-- 031 Task 12 -->
+**The gate before B replaces Deliver.** `switchboard eval run --workflow b` runs an
+eval set's tasks as composed tasks, and `switchboard eval gate` compares that run
+with a Deliver run of the same set: [§4c Evals](#4c-evals) says how.
+<!-- end 031 Task 12 -->
+
 ---
 
 ## 4. Stack review
@@ -819,6 +825,7 @@ A **held-out** task is one kept back for milestone checks, so a prompt cannot be
 | `eval list` | Lists finished runs | no |
 | `eval cite RUN [--against RUN\|last]` | Prints the **Eval delta** block for a PR description | no |
 | `eval outcomes [--since 30d]` | For real reviews: findings posted, fixed and dismissed, grouped by prompt fingerprint | no |
+| <!-- 031 Task 12 -->`eval gate B_RUN --against DELIVER_RUN`<!-- end 031 Task 12 --> | Whether a `--workflow b` run passes against a Deliver run: three rows, then PASS (exit 0) or FAIL (exit 1) | no |
 
 Options of `eval run`:
 - `--split dev|held_out|all` (default `dev`), `--tasks ID...`, `--repeat N`.
@@ -826,6 +833,7 @@ Options of `eval run`:
 - `--max-usd` (default 20.00): see Cost below.
 - `--resume RUN`: finish a run that stopped (a crash, a closed laptop). Finished attempts are kept. An attempt that crashed halfway is moved aside and redone, and one that crashes twice is recorded as `infra`. It refuses if the code or config no longer matches what the run started with.
 - `--kind review`: run the review tasks (the default is delivery).
+- <!-- 031 Task 12 -->`--workflow deliver|b` (default `deliver`): `b` runs the delivery tasks as composed tasks (below).<!-- end 031 Task 12 -->
 - `--exclusive`: refuse while the live daemon has active runs. Without it the run goes ahead with a warning, one attempt at a time. `--parallel` is accepted and recorded, but attempts still run one by one.
 
 Nothing starts an eval by itself: there is no schedule, and no background job may run one.
@@ -854,6 +862,59 @@ Tasks are dropped from the pairing, with the reason shown, when they are `infra`
 - A `--resume` of a run that has already reached `--max-usd` does not start anything new. It marks the remaining attempts `not_run` and finishes the run.
 
 **Review checklist.** A PR that touches the set's `gate_paths` (the prompts, personas and harness code listed in `switchboard/evals/set.yaml`) must carry an **Eval delta** block in its description, made by `eval cite RUN`. It names the run, the run it was compared against, the code SHA, the prompt digest, the set digest and the label. The check is a review-checklist item that a person enforces; it is intended to become blocking only after three stable A/A runs (a plan, not something the code does). The same item is in [AGENTS.md](AGENTS.md).
+
+<!-- 031 Task 12 -->
+**Composed tasks in an eval (`--workflow b`).** `eval run --workflow b` runs each
+delivery task as a composed task ([§3b](#3b-composed-tasks-design-b)) instead of a
+Deliver workflow, so B can be measured against Deliver on the same set. Its eval copy of
+Switchboard turns the orchestrator on (the real Claude orchestrator) with
+`compose.enabled` on, `compose.intake` off and no connectors (an eval writes nothing to
+Linear or Notion); its working directory, attachments and mockups are inside the
+attempt's state directory, and Telegram, Linear and the PR watcher stay off as for
+Deliver. Each task is admitted as started by you and composed from one message, "Compose
+task <id>: <brief>". The scripted operator then answers, between the orchestrator's
+turns: it approves the plan, answers an `ask_operator` question with its first option
+(else a fixed text; counted as an operator question), allows the CI question (a task can
+set `answers.ci_question: deny`, which ends it `gated`), extends the turn cap once and
+then stops, and stops at the nothing-running question and at the budget cap. It never
+asks for a publish, so B always takes the plan-approval path. Any other question ends
+the attempt as `infra`. Note the asymmetry you chose: B's CI question is allowed by
+default, while Deliver's agent-config gate is refused by default, so a task that touches
+agent or CI files can pass for B and be `gated` for Deliver.
+- **The capture.** B's publishes reach no GitHub in an eval. Core's push, `open_pr` and
+  `finish(pr)` run every local check they run live, in the same order: the agent's
+  worktree, the target, the fast-forward (over what was last captured on that branch,
+  since the eval's copy of GitHub never moves), the secrets scan and the floor, the plan
+  approval at that exact commit, and the CI question. Only the protection read, the push
+  and the PR lookup are replaced: Core writes the pushed head and the PR request to the
+  attempt's `capture.json` (the same file Deliver's eval publish writes), and the score
+  reads the task branch's captured head from it. Live, nothing changes.
+- **`interrupts`.** Every result row, Deliver's and B's, counts the times the attempt
+  interrupted you: the attention gate's interrupts and the questions it asked you, for
+  the task and its agents' tasks, without `pr.ready` and `pr.merged` (the eval runs no PR
+  watch, so neither workflow can reach them). A happy run counts 1 for either: Deliver's
+  plan approval, or B's. A B row also has `workflow: "b"` and `operator_ask_publishes`
+  (publishes your message allowed, which skip the plan approval; always 0 in an eval).
+  A Deliver run's `run.json` and fingerprint are unchanged; a B run's carry
+  `workflow: b`, so the two never compare or resume as one.
+- **`eval gate B_RUN --against DELIVER_RUN`.** It pairs the attempts of the two runs by
+  task and repeat (counted ones only: infra, contaminated and not-run attempts are left
+  out, and so is a task whose content changed) and prints three rows, then PASS or FAIL.
+  B passes when its success rate is at least Deliver's, its median cost per attempt is at
+  most Deliver's x 1.10, and its mean interrupts per attempt are at most Deliver's. It
+  exits 0 on PASS and 1 on FAIL. It refuses (exit 2) runs of another set, split or
+  `--repeat`, a run that has not finished, the wrong workflow on either side, fewer than
+  10 paired tasks, and a Deliver run from before `interrupts` existed (run it again; it is
+  never read as 0). A B attempt that published on your message is noted under the
+  verdict and does not change it.
+- **The gate set.** The gate runs on `switchboard/evals/set.yaml`: at least 10 held-out
+  tasks harvested with `eval harvest` from this repo's merged PRs, frozen, with
+  `gate_paths` covering both prompt modules (`orchestrator/prompt.py` and
+  `compose/prompt.py`), so a change to either carries an Eval delta block. The live gate
+  (a Deliver and a B run on the held-out split, two repeats each, then `eval gate`) is
+  yours to run; its result is recorded in the follow-ups, and B does not replace Deliver
+  before it says PASS.
+<!-- end 031 Task 12 -->
 
 **What is still the operator's.** Harvesting this repo's real set, approving it with `eval accept`, and the first live baseline (one dev run on `main`, then an A/A rerun) spend quota or need your judgement, so the build did not do them. They are tracked as Phase 0 item **L-P3** in the [follow-ups](docs/superpowers/followups/README.md#l-p3-phase-3-live-checks-the-first-eval-set): done when a baseline exists and the A/A rerun shows "no clear change".
 ## 4d. Improve: Switchboard working on itself

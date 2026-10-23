@@ -34,6 +34,7 @@
         "failure_kind": null,
         "fixups": 0,
         "format": 1,
+        "interrupts": 1,
         "models": [
           "default"
         ],

@@ -142,6 +142,29 @@ class P3World(M4RWorld):
             conn.close()
         return {"mtime_ns": mtime, "rows": rows}
 
+    # 031 Task 12: what an `eval run --workflow b` attempt's instance did
+    @property
+    def eval_instances(self) -> list[Any]:
+        """The eval instances a scenario's poll hook saw, in order."""
+        return self.__dict__.setdefault("_eval_instances", [])
+
+    def watch_instance(self, instance: Any) -> None:
+        if not any(i is instance for i in self.eval_instances):
+            self.eval_instances.append(instance)
+
+    def captured_pushes(self) -> list[dict]:
+        """Every push the instances' compose captures recorded, oldest
+        first (capture.json's `pushes`, per instance in order)."""
+        return [p for inst in self.eval_instances for p in captured_pushes(inst)]
+
+    def github_calls(self) -> list[str]:
+        """Every gh call the instances made but the login check: the
+        engine's runner (`LoginOnlyGh.calls`) and the refusing `gh_cli`'s
+        log."""
+        return [c for inst in self.eval_instances for c in github_calls(inst)]
+
+    # end 031 Task 12
+
 
 # P3 Task 3
 class EvalDriver:
@@ -168,6 +191,10 @@ class EvalDriver:
         *,
         start_sha: str | None = None,
         accept_dirs: tuple[Path, ...] = (),
+        # 031 Task 12: a B instance (compose on, its orchestrator this brain)
+        workflow: str = "deliver",
+        brain_factory: Any = None,
+        # end 031 Task 12
     ) -> None:
         import sys
 
@@ -216,6 +243,8 @@ class EvalDriver:
             monotonic=world.monotonic,
             process_probe=world.probe,
             environ={},
+            workflow=workflow,  # 031 Task 12
+            brain_factory=brain_factory,  # 031 Task 12
         )
         self._portal_cm = start_blocking_portal()
         self.portal = self._portal_cm.__enter__()
@@ -335,6 +364,59 @@ class EvalDriver:
 
     # end P3 Task 4
 
+    # 031 Task 12: a composed task in the B instance, the orchestrator's
+    # wakes with scripted calls (the brain's world from `compose_brains`)
+    def admit_composed(self, title: str, brief: str) -> str:
+        got = self.call(
+            self.instance.admit_composed, title=title, repo="fixture", brief=brief
+        )
+        assert got.error is None, got.error
+        self.wf_id = got.workflow_id
+        return got.task.id
+
+    def brain_wake(
+        self, kind: str, task_id: str, calls: list[tuple[str, dict]]
+    ) -> list[dict]:
+        """One orchestrator wake (`user_message`: the operator's message
+        naming the task; else a task wake about it) in which the brain makes
+        `calls` through the real tools; their records."""
+        from switchboard.orchestrator.agent import WakeEvent
+        from tests.e2e.compose_harness import Rule
+
+        brain = self.instance.app.state.orchestrator.brain.w
+        rule = Rule(lambda v: v.kind == kind and task_id in v.task_ids, calls)
+        before = len(brain.brain_calls)
+        brain.compose_script.append(rule)
+        try:
+            if kind == "user_message":
+                self.call(self.instance.wake_composed, task_id, f"step {before}")
+            else:
+                line = f"task {task_id}: agent wake"
+                event = WakeEvent(kind, line, task_ids=(task_id,))
+                self.call(self.instance.app.state.orchestrator.submit, event)
+            self.wait(
+                lambda: len(brain.brain_calls) >= before + len(calls),
+                f"the {len(calls)} calls of the {kind} wake",
+            )
+            self.wait(
+                lambda: not self.call(self.instance.orchestrator_busy),
+                f"the end of the {kind} turn",
+            )
+        finally:
+            brain.compose_script.remove(rule)
+        self.settle()
+        return brain.brain_calls[before:]
+
+    def captured(self, task_id: str) -> dict | None:
+        from switchboard.evals import capture
+
+        return capture.read_capture(self.instance.capture_dir, task_id)
+
+    def github_calls(self) -> list[str]:
+        return github_calls(self.instance)
+
+    # end 031 Task 12
+
 
 def git_lines(cwd: Path, *args: str) -> list[str]:
     """A test-side git read (no global config) as sorted unique lines."""
@@ -343,3 +425,69 @@ def git_lines(cwd: Path, *args: str) -> list[str]:
 
 
 # end P3 Task 3
+
+
+# 031 Task 12
+class EvalBrainWorld:
+    """What `compose_harness.ComposeBrain` keeps on its world, for a brain
+    inside an eval instance: its script (`compose_script`), every call and
+    wake it made, and the tasks and agents its calls created (`$task`,
+    `$agent:<n>`). One per instance."""
+
+    def __init__(self, script: list[Any]) -> None:
+        self.compose_script = list(script)
+        self.compose_wakes: list[dict[str, Any]] = []
+        self.compose_refs: dict[str, list[str]] = {"tasks": [], "agents": []}
+        self.compose_named: dict[str, str] = {}
+        self.brain_prompts: list[str] = []
+        self.brain_accounts: list[str | None] = []
+        self.brain_calls: list[dict[str, Any]] = []
+        self.wake_task_ids: list[tuple[str, ...]] = []
+        self.brain_opens: list[str | None] = []
+
+    def add_ref(self, refs: str, ident: str) -> None:
+        if ident not in self.compose_refs[refs]:
+            self.compose_refs[refs].append(ident)
+
+
+def compose_brains(script: Any) -> tuple[Any, list[EvalBrainWorld]]:
+    """An eval instance's brain factory (`Boundaries.brain_factory`): each
+    instance's orchestrator is a ComposeBrain calling the real tools, over a
+    fresh EvalBrainWorld with `script()`'s rules; and the worlds, in order."""
+    worlds: list[EvalBrainWorld] = []
+
+    def factory(tools: Any) -> Any:
+        from tests.e2e.compose_harness import ComposeBrain
+
+        bw = EvalBrainWorld(script())
+        worlds.append(bw)
+        return ComposeBrain(tools, bw)  # type: ignore[arg-type]
+
+    return factory, worlds
+
+
+def captured_pushes(instance: Any) -> list[dict]:
+    """The pushes an instance's compose capture recorded, oldest first."""
+    from switchboard.evals import capture
+
+    out: list[dict] = []
+    root = instance.capture_dir
+    if not root.exists():
+        return out
+    for path in sorted(root.glob("*/capture.json")):
+        out += capture.read_capture(root, path.parent.name).get("pushes", [])
+    return sorted(out, key=lambda p: p["seq"])
+
+
+def github_calls(instance: Any) -> list[str]:
+    """The instance's gh calls but the login check (see P3World)."""
+    from switchboard.evals.instance import LOGIN_ARGS
+
+    calls = [" ".join(c) for c in instance.gh.calls if c != LOGIN_ARGS]
+    log = instance.state_dir / "gh-refused.log"
+    if log.exists():
+        calls += log.read_text().splitlines()
+    return calls
+
+
+# end 031 Task 12

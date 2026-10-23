@@ -17,3 +17,8 @@ build/
 
 # Claude Code agent worktrees (local only)
 /.claude/worktrees/
+
+# 031 Task 12: harvested eval candidates and the harvest reports stay local;
+# only accepted tasks (switchboard/evals/tasks/) and set.yaml are committed.
+/switchboard/evals/candidates/
+# end 031 Task 12
