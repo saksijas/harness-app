@@ -1024,7 +1024,9 @@ def publishes(
     scratch: tuple[Path, ...] = (),
 ) -> bool:
     """`command` pushes with git or runs gh pr create|ready|merge (pair_guard's
-    `publishes`), read with the run's pair context or one of its cwd. A line
+    `publishes`), or (agents gh) writes a merge or a ref through gh api
+    (gh_guard.api_publishes), read with the run's pair context or one of its
+    cwd. A line
     the guard denies for another reason (a GIT_* variable, a shell string,
     another program running git, an option it cannot read) counts too when
     it names git or gh and a publishing word: hidden, it is still a publish."""
@@ -1034,6 +1036,11 @@ def publishes(
     ctx = dataclasses.replace(ctx, scratch=(*scratch, *ctx.scratch))
     got = pair_guard.check_command(command, ctx)
     if got.publishes:
+        return True
+    # agents gh: a merge or a ref written through gh api publishes too
+    from switchboard.runtimes import gh_guard
+
+    if gh_guard.api_publishes(command):
         return True
     return (
         got.verdict == "deny"

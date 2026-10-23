@@ -581,6 +581,35 @@ def _check_api(
     )
 
 
+def api_publishes(command: Any) -> bool:
+    """A readable line whose `gh api` part writes to a merge or ref endpoint
+    (`-X PUT .../pulls/N/merge`, a POST to `.../git/refs`, `.../merges`,
+    `.../pulls`): a publish by API (policy.publishes)."""
+    if not isinstance(command, str):
+        return False
+    segments = split_commands(pg.heredoc_messages(command)[0])
+    for seg in segments or ():
+        run = unwrap(seg)
+        words = run[0] if run else []
+        if len(words) < 2 or pg.program(words[0]) != "gh" or "api" not in words[1:3]:
+            continue
+        args = words[words.index("api", 1) + 1 :]
+        allowed = dict.fromkeys(pg.API_VALUED, _V) | dict.fromkeys(pg.API_BOOL, _B)
+        parsed = pg.parse_options(args, allowed)
+        if isinstance(parsed, str) or len(parsed[0]) != 1:
+            continue
+        pos, opts = parsed
+        method = next(
+            ((v or "").upper() for n, v in opts if n in ("-X", "--method")), None
+        )
+        fields = any(n in pg.API_FIELDS or n == "--input" for n, _ in opts)
+        method = method or ("POST" if fields else "GET")
+        m = re.fullmatch(r"/?repos/[^/]+/[^/]+(/[^?]*)?(?:\?.*)?", pos[0])
+        if method != "GET" and m and _PUBLISH_API.match(m[1] or ""):
+            return True
+    return False
+
+
 # --- graphql -----------------------------------------------------------------------
 
 _GQL_PUNCT = "!$&()[]{}:=@|"

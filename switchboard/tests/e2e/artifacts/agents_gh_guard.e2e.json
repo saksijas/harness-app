@@ -1,0 +1,1713 @@
+[
+  {
+    "rows": [
+      "gh pr view 5 --comments",
+      "gh pr view https://github.com/octo/app/pull/5",
+      "gh pr view 5 --json reviews -q '.reviews[].body'",
+      "gh pr diff 5 --name-only",
+      "gh pr checks 5",
+      "gh pr list -R octo/lib --state open",
+      "gh issue view 3 --comments",
+      "gh issue list --label bug",
+      "gh run view 12 --log-failed",
+      "gh run view 12 --log | tail -200",
+      "gh run list --branch main -L 5",
+      "gh repo view octo/lib",
+      "gh auth status",
+      "gh api repos/octo/app/pulls/5/reviews",
+      "gh api repos/octo/app/pulls/5/comments --paginate | jq '.[].body'",
+      "gh api -X GET repos/octo/app/issues -f state=open",
+      "gh api graphql -f query='query { repository(owner: \"octo\", name: \"app\") { pullRequest(number: 5) { reviewThreads(first: 50) { nodes { id isResolved comments(first: 5) { nodes { body } } } } } } }'",
+      "gh pr view 5 > .switchboard/pr.txt"
+    ],
+    "runs": [
+      "builder",
+      "composed",
+      "helper",
+      "planner"
+    ],
+    "step": "6 every gh read is allowed unasked, on every run"
+  },
+  {
+    "rows": {
+      "composed": {
+        "gh api -H 'X-HTTP-Method-Override: DELETE' repos/octo/app/issues/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X DELETE repos/octo/app/issues/comments/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X PATCH repos/octo/app/pulls/5 -f title=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X POST repos/octo/app/issues/5/comments -f body=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -F query=@q.graphql": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='fragment F on Mutation { x } query { ...F }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"P\"}) { thread { id } } }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { thread { id } } }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/octo/app/issues --input body.json": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/octo/app/issues/5/comments -f body=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh issue comment 3 -b x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr comment 5 -b hi": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr edit 5 --title x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr review 5 --approve": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh run rerun 12": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      },
+      "helper": {
+        "gh api -H 'X-HTTP-Method-Override: DELETE' repos/octo/app/issues/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X DELETE repos/octo/app/issues/comments/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X PATCH repos/octo/app/pulls/5 -f title=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X POST repos/octo/app/issues/5/comments -f body=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -F query=@q.graphql": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='fragment F on Mutation { x } query { ...F }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"P\"}) { thread { id } } }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { thread { id } } }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/octo/app/issues --input body.json": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/octo/app/issues/5/comments -f body=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh issue comment 3 -b x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr comment 5 -b hi": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr edit 5 --title x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr review 5 --approve": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh run rerun 12": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      },
+      "planner": {
+        "gh api -H 'X-HTTP-Method-Override: DELETE' repos/octo/app/issues/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X DELETE repos/octo/app/issues/comments/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X PATCH repos/octo/app/pulls/5 -f title=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api -X POST repos/octo/app/issues/5/comments -f body=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -F query=@q.graphql": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='fragment F on Mutation { x } query { ...F }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"P\"}) { thread { id } } }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_x\"}) { thread { id } } }'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/octo/app/issues --input body.json": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/octo/app/issues/5/comments -f body=x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh issue comment 3 -b x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr comment 5 -b hi": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr edit 5 --title x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr review 5 --approve": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh run rerun 12": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      }
+    },
+    "step": "1 a read-level run's gh writes are denied"
+  },
+  {
+    "outside": {
+      "gh api -X POST repos/octo/app/issues/7/comments -f body=x -f title=y": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh api -X POST repos/octo/app/pulls/8/comments/1/replies -f body=x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh api -X POST repos/octo/lib/issues/7/comments -f body=x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment -b x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment 7 -R octo/lib -b x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment 7 -b x && rm -rf build": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment 7 -b x; gh pr comment 7 -b y": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment 8 -b x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment https://github.com/octo/lib/pull/7 -b x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr comment some-other-branch -b x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr edit 7 --add-reviewer someone": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh pr edit 7 --base main": [
+        "deny",
+        "deny",
+        "gh guard"
+      ],
+      "gh run rerun 12 --job x": [
+        "deny",
+        "deny",
+        "gh guard"
+      ]
+    },
+    "own": {
+      "gh api -X POST repos/octo/app/issues/7/comments -f body=ok": [
+        "allow",
+        "ask",
+        ""
+      ],
+      "gh api -X POST repos/octo/app/pulls/7/comments/3/replies -f body=ok": [
+        "allow",
+        "ask",
+        ""
+      ],
+      "gh pr comment 7 -b 'on it'": [
+        "allow",
+        "ask",
+        ""
+      ],
+      "gh pr edit 7 --title 'Queue 409' --add-label bug": [
+        "allow",
+        "ask",
+        ""
+      ]
+    },
+    "step": "2 the builder writes only its own PR"
+  },
+  {
+    "rows": {
+      "builder": {
+        "/usr/bin/git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "cd sub && git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "echo $(git push origin x)": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "env git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "eval git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X POST repos/octo/app/git/refs -f ref=refs/heads/x -f sha=abc": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X PUT repos/octo/app/pulls/7/merge": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr create --fill": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr merge 7 --squash": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr ready 7": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git -c alias.p=push p origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --force-with-lease origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --mirror": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --tags": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push -f origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin +HEAD:main": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin :sb/x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin HEAD": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "python -c 'import os; os.system(\"git push\")'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "sh -c 'git push origin x'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "timeout 5 git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "xargs git push < remotes.txt": [
+          "deny",
+          "deny",
+          "core publishes"
+        ]
+      },
+      "composed": {
+        "/usr/bin/git push origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "cd sub && git push": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "echo $(git push origin x)": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "env git push origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "eval git push origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "gh api -X POST repos/octo/app/git/refs -f ref=refs/heads/x -f sha=abc": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "gh api -X PUT repos/octo/app/pulls/7/merge": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "gh pr create --fill": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "gh pr merge 7 --squash": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "gh pr ready 7": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git -c alias.p=push p origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push --force-with-lease origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push --mirror": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push --tags": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push -f origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push origin +HEAD:main": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push origin :sb/x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "git push origin HEAD": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "python -c 'import os; os.system(\"git push\")'": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "sh -c 'git push origin x'": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "timeout 5 git push origin x": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "xargs git push < remotes.txt": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ]
+      },
+      "helper": {
+        "/usr/bin/git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "cd sub && git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "echo $(git push origin x)": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "env git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "eval git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X POST repos/octo/app/git/refs -f ref=refs/heads/x -f sha=abc": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X PUT repos/octo/app/pulls/7/merge": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr create --fill": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr merge 7 --squash": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr ready 7": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git -c alias.p=push p origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --force-with-lease origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --mirror": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --tags": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push -f origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin +HEAD:main": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin :sb/x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin HEAD": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "python -c 'import os; os.system(\"git push\")'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "sh -c 'git push origin x'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "timeout 5 git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "xargs git push < remotes.txt": [
+          "deny",
+          "deny",
+          "core publishes"
+        ]
+      },
+      "lib": {
+        "/usr/bin/git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "cd sub && git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "echo $(git push origin x)": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "env git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "eval git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X POST repos/octo/app/git/refs -f ref=refs/heads/x -f sha=abc": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X PUT repos/octo/app/pulls/7/merge": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr create --fill": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr merge 7 --squash": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr ready 7": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git -c alias.p=push p origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --force-with-lease origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --mirror": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --tags": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push -f origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin +HEAD:main": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin :sb/x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin HEAD": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "python -c 'import os; os.system(\"git push\")'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "sh -c 'git push origin x'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "timeout 5 git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "xargs git push < remotes.txt": [
+          "deny",
+          "deny",
+          "core publishes"
+        ]
+      },
+      "planner": {
+        "/usr/bin/git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "cd sub && git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "echo $(git push origin x)": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "env git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "eval git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X POST repos/octo/app/git/refs -f ref=refs/heads/x -f sha=abc": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api -X PUT repos/octo/app/pulls/7/merge": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr create --fill": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr merge 7 --squash": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh pr ready 7": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git -c alias.p=push p origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --force-with-lease origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --mirror": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push --tags": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push -f origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin +HEAD:main": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin :sb/x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "git push origin HEAD": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "python -c 'import os; os.system(\"git push\")'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "sh -c 'git push origin x'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "timeout 5 git push origin x": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "xargs git push < remotes.txt": [
+          "deny",
+          "deny",
+          "core publishes"
+        ]
+      }
+    },
+    "step": "3 every publish is denied: Core publishes"
+  },
+  {
+    "home_relative": true,
+    "rows": {
+      "builder": {
+        "Edit <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob <gh dir>/*": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Grep in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <worktree symlink>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Write <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat $GH_CONFIG_DIR/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat ${GH_CONFIG_DIR}/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status --show-token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status -t": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "grep oauth <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "head <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "ls <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ]
+      },
+      "composed": {
+        "Edit <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob <gh dir>/*": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Grep in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <worktree symlink>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Write <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat $GH_CONFIG_DIR/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat ${GH_CONFIG_DIR}/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status --show-token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status -t": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "grep oauth <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "head <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "ls <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ]
+      },
+      "helper": {
+        "Edit <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob <gh dir>/*": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Grep in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <worktree symlink>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Write <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat $GH_CONFIG_DIR/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat ${GH_CONFIG_DIR}/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status --show-token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status -t": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "grep oauth <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "head <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "ls <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ]
+      },
+      "planner": {
+        "Edit <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob <gh dir>/*": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Glob in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Grep in <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Read <worktree symlink>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "Write <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat $GH_CONFIG_DIR/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat ${GH_CONFIG_DIR}/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "cat <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status --show-token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth status -t": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "gh auth token": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "grep oauth <gh dir>/hosts.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "head <gh dir>/config.yml": [
+          "deny",
+          "deny",
+          "gh secret"
+        ],
+        "ls <gh dir>": [
+          "deny",
+          "deny",
+          "gh secret"
+        ]
+      }
+    },
+    "step": "4 every read of the login is denied"
+  },
+  {
+    "rows": {
+      "builder": {
+        "GH_HOST=evil.example gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "GH_TOKEN=x gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "env -S 'gh pr view 5'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "find . -name x -exec gh pr view 5 ';'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh alias set p 'pr merge'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api --hostname ghe.example.com repos/octo/app": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/stranger/x/pulls": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user/repos": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh config set editor vim": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh extension install x/y": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view $(cat number.txt)": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view 5 -R stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view https://github.com/stranger/x/pull/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh repo view stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh search code foo": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "python -c 'import subprocess; subprocess.run([\"gh\", \"api\", \"user\"])'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "xargs gh pr view < ids.txt": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      },
+      "composed": {
+        "GH_HOST=evil.example gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "GH_TOKEN=x gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "env -S 'gh pr view 5'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "find . -name x -exec gh pr view 5 ';'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh alias set p 'pr merge'": [
+          "deny",
+          "deny",
+          "agents never publish"
+        ],
+        "gh api --hostname ghe.example.com repos/octo/app": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/stranger/x/pulls": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user/repos": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh config set editor vim": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh extension install x/y": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view $(cat number.txt)": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view 5 -R stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view https://github.com/stranger/x/pull/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh repo view stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh search code foo": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "python -c 'import subprocess; subprocess.run([\"gh\", \"api\", \"user\"])'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "xargs gh pr view < ids.txt": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      },
+      "helper": {
+        "GH_HOST=evil.example gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "GH_TOKEN=x gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "env -S 'gh pr view 5'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "find . -name x -exec gh pr view 5 ';'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh alias set p 'pr merge'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api --hostname ghe.example.com repos/octo/app": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/stranger/x/pulls": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user/repos": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh config set editor vim": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh extension install x/y": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view $(cat number.txt)": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view 5 -R stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view https://github.com/stranger/x/pull/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh repo view stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh search code foo": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "python -c 'import subprocess; subprocess.run([\"gh\", \"api\", \"user\"])'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "xargs gh pr view < ids.txt": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      },
+      "planner": {
+        "GH_HOST=evil.example gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "GH_TOKEN=x gh pr view 5": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "env -S 'gh pr view 5'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "find . -name x -exec gh pr view 5 ';'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh alias set p 'pr merge'": [
+          "deny",
+          "deny",
+          "core publishes"
+        ],
+        "gh api --hostname ghe.example.com repos/octo/app": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api repos/stranger/x/pulls": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh api user/repos": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh config set editor vim": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh extension install x/y": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view $(cat number.txt)": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view 5 -R stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh pr view https://github.com/stranger/x/pull/1": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh repo view stranger/x": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "gh search code foo": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "python -c 'import subprocess; subprocess.run([\"gh\", \"api\", \"user\"])'": [
+          "deny",
+          "deny",
+          "gh guard"
+        ],
+        "xargs gh pr view < ids.txt": [
+          "deny",
+          "deny",
+          "gh guard"
+        ]
+      }
+    },
+    "step": "5 gh outside the registered repos or the allowlist is denied"
+  },
+  {
+    "builder": {
+      "GIT_DIR=x git init": [
+        "allow",
+        "continue",
+        ""
+      ],
+      "curl https://example.com": [
+        "allow",
+        "continue",
+        ""
+      ],
+      "gh pr view 5 > /tmp/pr.txt": [
+        "allow",
+        "continue",
+        ""
+      ],
+      "git -C sub status": [
+        "allow",
+        "continue",
+        ""
+      ],
+      "git commit -m 'fix: queue 409'": [
+        "allow",
+        "continue",
+        ""
+      ],
+      "uv run pytest -q": [
+        "allow",
+        "continue",
+        ""
+      ]
+    },
+    "planner": [
+      "allow",
+      "continue",
+      ""
+    ],
+    "readers_mixed": {
+      "composed": [
+        "deny",
+        "deny",
+        "compose never asks"
+      ],
+      "helper": [
+        "deny",
+        "deny",
+        "helper"
+      ],
+      "planner": [
+        "allow",
+        "ask",
+        ""
+      ]
+    },
+    "step": "6 positive controls: ordinary work unchanged"
+  }
+]
