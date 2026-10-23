@@ -18,7 +18,10 @@ Failure modes written down before the code:
    call (a notice per guard check instead of per (alias, sha256));
 3. the warn path skips `unusable` (a symlinked config runs git);
 4. doctor still FAILs a full-access repo, or stops failing a refused one;
-5. a `full_access: false` repo stops being refused.
+5. a `full_access: false` repo stops being refused;
+6. (t_20436f1534d6) the leaked-pin hint is missing on a config that sets
+   core.worktree or core.bare = true, shows on an ordinary change, or
+   prints a config value (core.worktree's path).
 """
 
 import json
@@ -29,6 +32,7 @@ from tests.e2e.fa_harness import FullAccessWorld
 
 ARTIFACT = "full_access_git_config"
 NOTICE = "changed since trusted; ask the orchestrator to review and trust it"
+LEAKED_PATH = "/tmp/x"  # t_20436f1534d6
 
 
 def change(path) -> None:
@@ -46,6 +50,19 @@ def warned(w: FullAccessWorld, alias: str) -> list[dict]:
     )
     data = [json.loads(r[0]) for r in rows]
     return [{k: v for k, v in d.items() if k in ("alias", "kind")} for d in data]
+
+
+def causes(w: FullAccessWorld, alias: str) -> list[list]:
+    """t_20436f1534d6: each warning's `cause` and `keys` (None when unset)."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = ?"
+            " AND subject_id = ? AND kind = ? ORDER BY id",
+            (worktrees.GUARD_SUBJECT, alias, worktrees.GIT_CONFIG_WARNED),
+        ).fetchall()
+    )
+    data = [json.loads(r[0]) for r in rows]
+    return [[d.get("cause"), d.get("keys")] for d in data]
 
 
 def notices(w: FullAccessWorld) -> list[list]:
@@ -113,6 +130,40 @@ def test_full_access_git_config(tmp_path, monkeypatch) -> None:
             warned=warned(w, "app"),
             notices=[n[:2] for n in notices(w)],
             doctor=[check.ok, check.warn],
+        )
+
+        # 1b. t_20436f1534d6: a leaked pin's core.worktree and core.bare
+        # warn with the cause and the key names, never the value
+        assert causes(w, "app") == [[None, None]]
+        assert "leaked git pin" not in notices(w)[0][2]
+        with (w.repo_path / ".git" / "config").open("a") as f:
+            f.write(f"[core]\n\tworktree = {LEAKED_PATH}\n\tbare = true\n")
+        leak = start(w, "Builder on app (leaked pin)", "app")
+        assert leak["status"] == 201, leak
+        w.wait(
+            lambda: w.api("GET", f"/api/tasks/{leak['task']}").json()["runs"],
+            "the run on app (leaked pin)",
+        )
+        keys = ["core.bare", "core.worktree"]
+        assert causes(w, "app") == [[None, None], ["leaked_git_pin", keys]]
+        hint = worktrees.LEAKED_PIN_HINT.format(
+            keys=", ".join(keys), trust=worktrees._trust(w.config.repo("app"))
+        )
+        [_, n] = notices(w)
+        assert hint in n[2], n[2]
+        assert LEAKED_PATH not in n[2]
+        check = doctor._git_config_guard(w.config)
+        assert check.ok and check.warn, check
+        assert hint in check.detail, check.detail
+        assert LEAKED_PATH not in check.detail
+        w.record(
+            "1b app: a leaked pin (core.worktree, core.bare = true) warns with"
+            " its cause and key names; notice and doctor carry the hint, no"
+            " value",
+            causes=causes(w, "app"),
+            notice_hint=hint in n[2],
+            doctor_hint=hint in check.detail,
+            value_shown=LEAKED_PATH in n[2] + check.detail,
         )
 
         # 2. lib (full_access: false): refused as today

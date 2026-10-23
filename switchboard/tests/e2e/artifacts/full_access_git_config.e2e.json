@@ -22,6 +22,25 @@
     ]
   },
   {
+    "causes": [
+      [
+        null,
+        null
+      ],
+      [
+        "leaked_git_pin",
+        [
+          "core.bare",
+          "core.worktree"
+        ]
+      ]
+    ],
+    "doctor_hint": true,
+    "notice_hint": true,
+    "step": "1b app: a leaked pin (core.worktree, core.bare = true) warns with its cause and key names; notice and doctor carry the hint, no value",
+    "value_shown": false
+  },
+  {
     "doctor": false,
     "refused": true,
     "runs": [],

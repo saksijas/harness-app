@@ -12,7 +12,7 @@ through.
 
 What stays: model-credential envs blanked (but the account's own
 `model_key_env`), CLAUDE_CONFIG_DIR pinned to the run's account, the git
-worktree pin, AskUserQuestion reaching the operator, connector writes asked,
+config pin, AskUserQuestion reaching the operator, connector writes asked,
 031's AGENTS_NEVER_PUBLISH for composed agents. Planners, reviewers,
 helpers, Scout and Pair runs keep today's rules; a repo with `full_access:
 false` keeps today's yolo; a server (`worker_user`) ignores the key.
