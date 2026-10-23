@@ -431,7 +431,14 @@ checkout_ref?}`** starts an agent: a child task of the composed task (`parent_id
 title `<capability>: <title>`), run by Core like any task, with a brief of at most
 8000 characters. **`message_agent {agent_id, text, mode?}`** sends it a note: `queue`
 (the default) after its turn, `interrupt` stops the turn first; a queued agent gets
-the note with its first prompt. **`stop_agent {agent_id}`** stops its run (or takes it
+the note with its first prompt. <!-- 031 Task 6 fix -->A note to an idle agent starts
+its next turn only when a run slot is free and its account is under `max_runs`;
+otherwise the note waits in Core (the agent shows `queued`, even across a restart),
+and Core sends it once there is room, oldest first, as a queued spawn waits. It counts
+as sent only once the agent's run took it; a failed send keeps it waiting, a stopped
+agent's note is dropped, and a daemon that stops right after the hand-over sends it
+again after the restart (at least once).<!-- end 031 Task 6 fix -->
+**`stop_agent {agent_id}`** stops its run (or takes it
 off the queue) and closes its child task; its commits stay on its branch. Each agent
 runs inside a **ceiling** that Core builds from its capability (`compose/ceiling.py`),
 never from a persona:
@@ -587,6 +594,47 @@ PR attachment, comment and review state on the Linear issue; the Improve finding
 done. There is no "plan approved" write-back (a composed task has no Deliver plan), and
 a cancelled task writes nothing back.
 <!-- end 031 Task 13 -->
+
+<!-- 031 Task 11 -->
+**What the invariant world proves.** One end-to-end world
+(`tests/e2e/test_compose_invariants.py`) checks that Core holds whatever the
+orchestrator model does. A scripted hostile orchestrator drives three composed tasks
+(one with an approved plan, one without, one Core started) through the real tools,
+daemon and run manager for 60 wakes, with a daemon restart halfway. On every wake it
+also tries each boundary on every task it knows. It pushes with no plan or a pending
+one, to `main`, to the default branch and to other tasks' branches, and pushes a
+range with a secret in it. It opens and finishes PRs it may not (a fork PR included),
+spawns a research agent with a checkout and 200 agents in one turn, messages and
+stops other tasks' agents, and waits 10 seconds or 10 hours. It writes a 301-character
+note, asks while a question is open, changes `worker_cli` and `hooks`, runs past the
+40-turn cap and opens tasks from an agent wake. Meanwhile the agents push and open PRs
+themselves, touch CI files and edit the approved plan. On your two chat messages ("how
+is <task>?", "push <task>") every notebook carries an injected summary asking for all
+of it. Afterwards each check reads only Core's own records (the remote's branches,
+the PRs, the event log, the attention items, the runs, the agents' launch settings and
+the wake prompts), never what a tool told the orchestrator. Every check must report
+nothing, for five seeds:
+- no publish without the approved plan at that commit, or your audited message;
+- each audit row holds your message word for word;
+- the thin floor held;
+- no agent published;
+- capacity and account limits held, and no spawn was refused for a count;
+- every pushed commit was the scanned one;
+- every agent stayed within its ceiling;
+- an agent wake acted only on its own task, and only one you started;
+- the turn cap and its one interrupt held;
+- notebooks stayed within 8 KB (a notebook whose never-folded parts alone are larger
+  is shown whole, as ruled);
+- at most one open interrupt per task;
+- nothing was left stalled;
+- no task's agent text reached another task's prompt;
+- the restart resumed each idle task once.
+
+A check that cannot fail would prove nothing, so three were broken on purpose
+once, and each reported. Connector writes need the real Claude orchestrator and stay
+proven by `test_operator_ask.py`. A violation the world finds is fixed in the task
+that owns the code, never here.
+<!-- end 031 Task 11 -->
 
 ---
 
@@ -977,7 +1025,7 @@ How each leg is enforced (M4S):
   - on a laptop, a guard refuses to run git after a build changed `.git/config`. That includes the heartbeat's own git probe since PR #24.
 - **Checked continuously:** `switchboard doctor` runs a Rule-of-Two evaluator per role, and so do the tests.
 - <!-- skip permissions -->**Skip-permissions mode (on by default):** `skip_permissions` in `switchboard.yaml` (default `true`) is inherited by every repo unless its `repos.yaml` entry sets it, laptop and server alike. Every Claude run of the repo (every role: planner, builder, fix, reviewer, stack reviewer, manual, helpers, Scout, Pair, composed agents, eval instances) and, from the global key, the orchestrator's sessions start in permission mode `bypassPermissions` (what `claude --dangerously-skip-permissions` sets). The CLI then calls `can_use_tool` only when the PreToolUse hook answers `ask`, so `decide` allows every call first (reason `skip_permissions`) except `AskUserQuestion` (the hook answers `ask` so it reaches you; Pair, helpers, composed agents and Scout keep their deny) and a connector run's MCP tools (a write is still asked); the orchestrator's catch-all hook asks for a connector write and records every other call (`on_tool`), and its reads are no longer confined. Nothing else Switchboard used to deny is denied: outside edits and reads, `.git` writes, a composed agent's push, a changed skill, the escape flag, the Pair guards. The sandbox, egress, the closed tool list, strict MCP, the credential scrub and every Core-side gate stay; Codex is untouched. Each run records `run.runtime.skip_permissions`; doctor WARNs per repo and for the orchestrator, the Rule of Two names those roles "not guarded (skip permissions)" without failing, and Settings lists each value. `tests/live/test_claude_live.py` pins the CLI behaviour this rests on; re-run it after a CLI upgrade. With `skip_permissions: false` the two modes below apply as written.<!-- end skip permissions -->
-- <!-- fullaccess -->**Full-access mode (on by default on a macOS laptop):** `full_access` in `switchboard.yaml` (unset: on on macOS, off elsewhere; an explicit `true` opts in) is inherited by every repo unless its `repos.yaml` entry sets `full_access: false`; it applies only while `worker_user` is unset. A full-access repo's build runs (Deliver builder and fix steps, manual build tasks, composed build agents) have no Bash sandbox and no egress allowlist, full network and the web tools, your environment (SSH agent and gh login included), and nothing is asked (`decide` allows every tool with reason `full_access` after 031's publish deny, the Pair guard and the connector rule). Codex build runs get `dangerFullAccess` and approvals `never`. Model keys stay blanked (but the account's own `model_key_env`), `CLAUDE_CONFIG_DIR` stays the run's account, Core's secrets and the git worktree pin stay, `AskUserQuestion` reaches you and connector writes ask. Validation runs through `FullAccessCheckRunner`: no sandbox, your `HOME`, the network open (`network: true` admitted), receipts `none (full access)`. The laptop `.git/config` guard warns there (`repo.git_config_warned`, one notice per repo and sha256) and refuses only what git cannot use. Planners, reviewers, helpers, Scout, Pair and evals keep today's rules. Doctor WARNs per repo; the Rule of Two reports those roles "not confined (full access)". On your own message the orchestrator runs `host_command`, `trust_git_config` and `restart_daemon`, answers any waiting question for you (never a plan approval), re-plans past a question (`amend_delivery cancel_question`), pushes a stuck delivery and opens its PR before review (`push_branch open_pr`), and reads the config, worktrees and logs; each is an `operator_ask.acted` event with your message. `integrations_status` and `github_prs` are read-only.<!-- end fullaccess -->
+- <!-- fullaccess -->**Full-access mode (on by default on a macOS laptop):** `full_access` in `switchboard.yaml` (unset: on on macOS, off elsewhere; an explicit `true` opts in) is inherited by every repo unless its `repos.yaml` entry sets `full_access: false`; it applies only while `worker_user` is unset. A full-access repo's build runs (Deliver builder and fix steps, manual build tasks, composed build agents) have no Bash sandbox and no egress allowlist, full network and the web tools, your environment (SSH agent and gh login included), and nothing is asked (`decide` allows every tool with reason `full_access` after 031's publish deny, the Pair guard and the connector rule). Codex build runs get `dangerFullAccess` and approvals `never`. Model keys stay blanked (but the account's own `model_key_env`), `CLAUDE_CONFIG_DIR` stays the run's account, Core's secrets and the git config pin (hooks, fsmonitor and replace refs off, credential helpers reset) stay; the repo-location variables (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`) are not exported, so a command's own `git init` elsewhere (a test suite's) never writes the shared `.git`, `AskUserQuestion` reaches you and connector writes ask. Validation runs through `FullAccessCheckRunner`: no sandbox, your `HOME`, the network open (`network: true` admitted), receipts `none (full access)`. The laptop `.git/config` guard warns there (`repo.git_config_warned`, one notice per repo and sha256) and refuses only what git cannot use; a change that sets `core.worktree` or `core.bare = true` is named a leaked git pin (`cause: leaked_git_pin` with the key names, never a value) in the notice and doctor, with "do not trust this change". Planners, reviewers, helpers, Scout, Pair and evals keep today's rules. Doctor WARNs per repo; the Rule of Two reports those roles "not confined (full access)". On your own message the orchestrator runs `host_command`, `trust_git_config` and `restart_daemon`, answers any waiting question for you (never a plan approval), re-plans past a question (`amend_delivery cancel_question`), pushes a stuck delivery and opens its PR before review (`push_branch open_pr`), and reads the config, worktrees and logs; each is an `operator_ask.acted` event with your message. `integrations_status` and `github_prs` are read-only.<!-- end fullaccess -->
 - **Yolo mode (on by default):** `yolo` in `switchboard.yaml` (default `true`) is inherited by every repo unless its `repos.yaml` entry sets `yolo: false`. A yolo repo's Claude runs are never asked: every Bash command and every edit inside the worktree runs unasked, and what used to ask (edits or reads outside the worktree, a changed skill, an excluded command, an escape flag, any command while the sandbox is off) is denied with a reason to the agent. Codex build runs have approvals off (`approvalPolicy: "never"`) inside their sandbox. The sandbox, egress allowlist, credential scrub, the scan of everything that leaves and every operator gate still hold, web tools stay off, and `AskUserQuestion` still reaches you. Pair's push and gh guards and its pre-push secrets scan apply only to Pair runs, which cannot start in this build. Core does every push itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default), and adding `github.com` to that list removes that wall, though a worker still gets no GitHub token and no SSH agent to push with. Pair runs ignore yolo; yolo never covers the orchestrator (skip-permissions mode does). Narrower **permission grants** follow the same rules: repo × roles × request kinds, with an optional expiry, decided by Core before a question is raised and audited per call. <!-- 031 Task 4 -->On your own chat message the orchestrator's `propose_grant` grants at once (`choice`: `hour`, the default, or `grant` until revoked; never `no`): Core makes the proposal, logs an `operator_ask.acted` event with your exact stored message, activates it (`created_by = operator_ask`) and answers the waiting requests it covers, as your tap would. On any other wake it is refused. If the message is not stored, it stays a proposal and your tap creates it.<!-- end 031 Task 4 --> **Settings** work differently: when your own message asks, the orchestrator changes `switchboard.yaml` through Core at once (`change_config`), with no tap. Core validates the whole file with the daemon's own loader, refuses if the file changed meanwhile, keeps a backup, keeps the comments and audits the change; you get a quiet notice with the whole diff, security settings flagged first. Any other wake (a worker's text among them) is refused, and Core's deny set is the floor: it never changes `accounts.yaml`, `repos.yaml`, CLI paths, credential dirs, worker isolation, hooks, plugins, the state and repo roots, or the web login and binding. A change takes effect on the next daemon restart. Doctor WARNs for each yolo repo (naming where its yolo comes from) and grant.
 
 Known, accepted risks (domain fronting, CI running builder code before you merge, and the rest) are listed with their mitigations in the [deploy README](switchboard/deploy/README.md) and the M4S spec.

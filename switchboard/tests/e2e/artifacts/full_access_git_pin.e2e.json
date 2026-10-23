@@ -1,0 +1,88 @@
+[
+  {
+    "location": [],
+    "pairs": [
+      [
+        "core.fsmonitor",
+        "false"
+      ],
+      [
+        "core.hooksPath",
+        "/dev/null"
+      ],
+      [
+        "core.useReplaceRefs",
+        "false"
+      ],
+      [
+        "core.commitGraph",
+        "false"
+      ],
+      [
+        "credential.helper",
+        ""
+      ]
+    ],
+    "step": "1 app's Claude builder: the config pin, no location variable",
+    "widenings": []
+  },
+  {
+    "branch_is_runs": true,
+    "common_dir_is_repos": true,
+    "fresh_commits": "1",
+    "shared_unchanged": true,
+    "step": "2 git init/config/commit elsewhere leaves app's .git alone; git in the worktree resolves the run's branch and the real common dir"
+  },
+  {
+    "policy_pairs": [
+      [
+        "core.fsmonitor",
+        "false"
+      ],
+      [
+        "core.hooksPath",
+        "/dev/null"
+      ],
+      [
+        "core.useReplaceRefs",
+        "false"
+      ],
+      [
+        "core.commitGraph",
+        "false"
+      ],
+      [
+        "credential.helper",
+        ""
+      ]
+    ],
+    "policy_set": [],
+    "server_env": [],
+    "step": "3 app's Codex builder: the app-server env and the shell policy carry the config pin, no location variable"
+  },
+  {
+    "lib": [
+      "GIT_DIR",
+      "GIT_COMMON_DIR",
+      "GIT_WORK_TREE"
+    ],
+    "pair_author": [
+      "GIT_DIR",
+      "GIT_COMMON_DIR",
+      "GIT_WORK_TREE"
+    ],
+    "planner": [
+      "GIT_DIR",
+      "GIT_COMMON_DIR",
+      "GIT_WORK_TREE"
+    ],
+    "step": "4 lib's builder, a Pair author and app's Planner keep the whole pin"
+  },
+  {
+    "pin_problem": true,
+    "refused": true,
+    "same_nested_refusal": true,
+    "same_pin_refusal": true,
+    "step": "5 the refusals hold with full access: worktreeConfig refuses the start (pin_problem, no CLI); a nested repository refuses the same"
+  }
+]

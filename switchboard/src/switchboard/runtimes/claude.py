@@ -537,9 +537,14 @@ class ClaudeRuntime:
             # The CLI's own startup git and the agent's git commands stay on
             # the repo's real .git (M3b re-review A2); raises (the run fails
             # with the reason) when that cannot hold.
+            # t_20436f1534d6: a full-access run gets the config pin only
+            # (build_git_env says why)
             git_env = await asyncio.to_thread(
-                worktrees.build_git_env, spec.git_dir, spec.cwd
+                partial(worktrees.build_git_env, full_access=spec.full_access),
+                spec.git_dir,
+                spec.cwd,
             )
+            # end t_20436f1534d6
             isolation["env"] = {**isolation["env"], **git_env}
             # Pair Task 8: after the empty `credential.helper` that clears the
             # operator's helpers (last wins), the author's own: gh, signed in

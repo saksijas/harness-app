@@ -147,6 +147,22 @@ All notable changes to Switchboard are recorded here. The format follows
   [Connectors](HOW-IT-WORKS.md#connectors) and the deploy guide's
   [upgrade note](switchboard/deploy/README.md#upgrading-for-connectors).
 
+### Fixed
+
+- A builder's test run no longer corrupts the shared repository. Full-access build runs
+  (Claude and Codex) keep the git config pin (hooks, fsmonitor and replace refs off,
+  credential helpers reset) but no longer export `GIT_DIR`, `GIT_COMMON_DIR` or
+  `GIT_WORK_TREE`, so a test's `git init`/`git config`/`git commit` in a temp dir stays
+  there instead of writing `core.worktree`, `core.bare`, branches and commits into the shared
+  `.git`. Sandboxed build runs, Pair authors and read-only runs keep the whole pin. The
+  test suite (`tests/conftest.py`) drops any inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_CONFIG_*`
+  before a test runs, as `testsel touched` and CI already did. When the `.git/config` guard
+  sees `core.worktree` or `core.bare = true` in a changed file, its warning and doctor say
+  it looks like a leaked git pin and not to trust the change (key names only, never values).
+- Scout's draft "Add Scout radar report" delivery now carries the report; its Request
+  section was empty. A brief with no transcript now shows its request in the task body (the
+  report stays inside its `scout_report_untrusted` fence, never as an operator line).
+
 ## [1.1.0] - 2026-10-15
 
 PRs #30 to #62, merged 2026-10-06 to 2026-10-15 (#52 never reached main); database schema 20.

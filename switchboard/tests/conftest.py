@@ -1,3 +1,19 @@
+# ruff: noqa: E402 (the git env guard runs before the imports)
+# git env guard (t_20436f1534d6): a runner's git pin (a build run's GIT_DIR,
+# GIT_COMMON_DIR, GIT_WORK_TREE, injected GIT_CONFIG_* pairs) would send
+# every test's `git init`/`config`/`commit` in its tmp_path into the
+# runner's repository. CI never sets them; drop them before any test module
+# is imported or any fixture runs git. Once, here: a test's own
+# monkeypatch.setenv("GIT_DIR", ...) still works.
+import os
+
+from switchboard.devtools.testsel import scrub_git_env
+
+SCRUBBED_AT_START = tuple(sorted(set(os.environ) - set(scrub_git_env(os.environ))))
+for _name in SCRUBBED_AT_START:
+    del os.environ[_name]
+# end git env guard (t_20436f1534d6)
+
 from pathlib import Path
 from types import SimpleNamespace
 

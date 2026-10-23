@@ -517,7 +517,9 @@ def _config_env(pairs: tuple[tuple[str, str], ...]) -> dict[str, str]:
     return env
 
 
-def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
+def build_git_env(
+    git_dir: Path | None, worktree: Path, *, full_access: bool = False
+) -> dict[str, str]:
     """The git pin for a build run's CLI in `worktree` (M3b re-review A2).
 
     The Claude CLI (and the Codex app-server) runs `git status`/`git log`
@@ -534,6 +536,15 @@ def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
     Returns {} when `git_dir` is not a repository (no `config` file: tests
     and fakes); a real repo's .git/config is immutable on the host, so a
     worker cannot make its repo look like that. Blocking.
+
+    t_20436f1534d6: with `full_access` (a full-access build run) only the
+    config pairs: every command inherits the env, and a test suite's own
+    `git init`/`git config`/`git commit` in a temp dir followed GIT_DIR /
+    GIT_WORK_TREE into the shared .git (core.worktree, core.bare, refs). The
+    location pin keeps a sandboxed agent from steering the CLI's unsandboxed
+    startup git; a full-access agent already runs unsandboxed as the
+    operator, so there it protects nothing. git finds the worktree from its
+    own `.git` file. The refusals below still apply.
     """
     if git_dir is None or not (git_dir / "config").is_file():
         return {}
@@ -551,6 +562,10 @@ def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
     if problem := nested_repo_problem(git_dir, worktree):
         raise WorktreeError(f"[switchboard] refused to start a build run: {problem}")
     # end M4S Task 20
+    # t_20436f1534d6
+    if full_access:
+        return _config_env(BUILD_GIT_CONFIG)
+    # end t_20436f1534d6
     env = {
         "GIT_DIR": str(_admin_for(git_dir, worktree) or git_dir),
         "GIT_COMMON_DIR": str(git_dir),
@@ -1163,7 +1178,9 @@ CANON_VERSION = b"switchboard-git-config-canon-v1"
 _BRANCH_HARMLESS = frozenset({"remote", "merge", "pushremote", "vscode-merge-base"})
 _REMOTE_KEPT_AS_NAME = frozenset({"url", "fetch"})
 MAX_CANON_CACHE = 256
-_CANON_CACHE: dict[str, str] = {}  # sha256 of the bytes -> canonical sha256
+# sha256 of the bytes -> (canonical sha256, leaked_keys) (t_20436f1534d6: the
+# leaked keys come from the same parse)
+_CANON_CACHE: dict[str, tuple[str, tuple[str, ...]]] = {}
 
 
 def canonical_entries(data: bytes) -> list[bytes]:
@@ -1216,20 +1233,60 @@ def canonical_entries(data: bytes) -> list[bytes]:
 def canonical_sha256(data: bytes) -> str:
     """The guard's hash of a .git/config's bytes (see canonical_entries).
     Cached by the bytes' own sha256. Blocking (one git call per new file)."""
+    return canonical_state(data)[0]
+
+
+def canonical_state(data: bytes) -> tuple[str, tuple[str, ...]]:
+    """(canonical_sha256, leaked_keys) from one parse of the bytes (cached as
+    canonical_sha256 is). Blocking (one git call per new file)."""
     raw = hashlib.sha256(data).hexdigest()
     if (hit := _CANON_CACHE.get(raw)) is not None:
         return hit
     digest = hashlib.sha256(CANON_VERSION)
-    for entry in canonical_entries(data):
+    entries = canonical_entries(data)
+    for entry in entries:
         digest.update(b"\0" + entry)
-    canon = digest.hexdigest()
+    got = (digest.hexdigest(), leaked_keys(entries))  # t_20436f1534d6
     if len(_CANON_CACHE) >= MAX_CANON_CACHE:
         _CANON_CACHE.clear()
-    _CANON_CACHE[raw] = canon
-    return canon
+    _CANON_CACHE[raw] = got
+    return got
 
 
 # end M4S final fix D
+
+
+# t_20436f1534d6: what a leaked build-run pin writes. A test or command that
+# ran `git init` elsewhere with a build run's GIT_DIR / GIT_WORK_TREE set
+# wrote core.worktree (and often core.bare = true) into the shared config.
+_TRUE = frozenset({"true", "yes", "on", "1"})
+
+
+def leaked_keys(entries: list[bytes]) -> tuple[str, ...]:
+    """The key names (never values) among canonical_entries that look like
+    a leaked git pin: core.worktree, and core.bare when true."""
+    keys = set()
+    for entry in entries:
+        name, sep, value = entry.partition(b"\n")
+        if name == b"core.worktree":
+            keys.add("core.worktree")
+        # a key with no `=` is true
+        elif name == b"core.bare" and (
+            not sep or value.decode(errors="replace").lower() in _TRUE
+        ):
+            keys.add("core.bare")
+    return tuple(sorted(keys))
+
+
+LEAKED_PIN_HINT = (
+    "It sets {keys}: this looks like a leaked git pin (a test or command "
+    "that ran git elsewhere with a build run's GIT_DIR / GIT_WORK_TREE wrote "
+    "into this repository), so do not trust this change: unset those keys "
+    "(and check for stray branches and worktrees), then run {trust}."
+)
+
+
+# end t_20436f1534d6
 
 
 @dataclass(frozen=True)
@@ -1243,6 +1300,7 @@ class ConfigState:
     unusable: str | None = None
     extra: tuple[str, str] | None = None
     canonical: str | None = None  # M4S final fix D: canonical_sha256(data)
+    leaked: tuple[str, ...] = ()  # t_20436f1534d6: leaked_keys, same parse
 
     @property
     def sha256(self) -> str | None:
@@ -1269,21 +1327,25 @@ def read_config_state(repo: RepoConfig) -> ConfigState:
     if includes is None:
         return ConfigState(path, None, unusable=f"git cannot read {path}")
     # M4S final fix D: the canonical hash, from the bytes just read.
+    # t_20436f1534d6: and the leaked-pin keys, from the same parse
     try:
-        canon = canonical_sha256(data)
+        canon, leaked = canonical_state(data)
     except WorktreeError:
         return ConfigState(path, None, unusable=f"git cannot read {path}")
     if includes:
         keys = ", ".join(sorted(set(includes)))[:200]
-        return ConfigState(path, data, extra=("includes", keys), canonical=canon)
+        return ConfigState(
+            path, data, extra=("includes", keys), canonical=canon, leaked=leaked
+        )
     if worktree_config_enabled(git_dir):
         return ConfigState(
             path,
             data,
             extra=("worktree_config", "extensions.worktreeConfig"),
             canonical=canon,
+            leaked=leaked,
         )
-    return ConfigState(path, data, canonical=canon)
+    return ConfigState(path, data, canonical=canon, leaked=leaked)
     # end M4S final fix D
 
 
@@ -1297,7 +1359,7 @@ def _refusal(repo: RepoConfig, state: ConfigState, kind: str, when: str = "") ->
     if kind == "changed":  # M4S spec §8, verbatim
         # M4S final fix D (product review P2): the operator's own git can
         # change it too (keys it only bookkeeps are not counted).
-        return (
+        text = (
             "the repository's .git/config changed since Switchboard recorded it "
             "(you or a build run changed it; a build run may have written a "
             "filter or hook setting); review it with "
@@ -1305,6 +1367,13 @@ def _refusal(repo: RepoConfig, state: ConfigState, kind: str, when: str = "") ->
             f"{_trust(repo)}"
         )
         # end M4S final fix D
+        # t_20436f1534d6: name the likely cause (read with the file)
+        if state.leaked:
+            keys = ", ".join(state.leaked)
+            hint = LEAKED_PIN_HINT.format(keys=keys, trust=_trust(repo))
+            text = f"{text}. {hint}"
+        return text
+        # end t_20436f1534d6
     if kind == "unusable":
         return (
             f"{state.unusable}: Switchboard runs no git and starts no agent on "
@@ -1551,7 +1620,10 @@ async def guard_git_config(
     except GitConfigRefused as exc:
         if not warn_only or exc.kind in STILL_REFUSED or state.sha256 is None:
             raise
-        warn_git_config(core, repo, exc.kind, state.sha256)
+        # t_20436f1534d6: a changed file that looks like a leaked git pin
+        leaked = state.leaked if exc.kind == "changed" else ()
+        warn_git_config(core, repo, exc.kind, state.sha256, leaked)
+        # end t_20436f1534d6
         return state.sha256
     # end fullaccess
 
@@ -1689,11 +1761,18 @@ def bind_notice_poster(core: "Core", poster: Callable[[str], None] | None) -> No
         _NOTICE_POSTERS[core] = poster
 
 
-def warn_git_config(core: "Core", repo: RepoConfig, kind: str, sha: str) -> bool:
+def warn_git_config(
+    core: "Core",
+    repo: RepoConfig,
+    kind: str,
+    sha: str,
+    leaked: tuple[str, ...] = (),  # t_20436f1534d6: ConfigState.leaked
+) -> bool:
     """`repo.git_config_warned` {alias, kind, sha256} and one notice, once per
     (alias, the file's canonical `sha`): the guard runs before every git
     call, so a repeat is not news. True when this call recorded it. Event
-    loop only (SQLite)."""
+    loop only (SQLite). t_20436f1534d6: with `leaked` key names the event
+    adds {cause: "leaked_git_pin", keys} and the notice LEAKED_PIN_HINT."""
     from switchboard import attention_store
     from switchboard.attention import Event
 
@@ -1701,12 +1780,19 @@ def warn_git_config(core: "Core", repo: RepoConfig, kind: str, sha: str) -> bool
     if attention_store.item_for_key(core, key) is not None:
         return False
     text = WARNED_TEXT.format(alias=repo.alias, what=_WHAT.get(kind, kind))
+    # t_20436f1534d6
+    cause: dict[str, object] = {}
+    if leaked:
+        cause = {"cause": "leaked_git_pin", "keys": list(leaked)}
+        hint = LEAKED_PIN_HINT.format(keys=", ".join(leaked), trust=_trust(repo))
+        text = f"{text} {hint}"
+    # end t_20436f1534d6
     with core.tx():
         if attention_store.item_for_key(core, key) is not None:
             return False
         core._event(
             GUARD_SUBJECT, repo.alias, GIT_CONFIG_WARNED,
-            alias=repo.alias, kind=kind, sha256=sha,
+            alias=repo.alias, kind=kind, sha256=sha, **cause,
         )  # fmt: skip
         notice = core._record_message_tx("core_to_user", "web", text, kind="notice")
         attention_store.record_tx(
