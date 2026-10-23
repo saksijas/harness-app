@@ -132,6 +132,12 @@ All notable changes to Switchboard are recorded here. The format follows
   [Connectors](HOW-IT-WORKS.md#connectors) and the deploy guide's
   [upgrade note](switchboard/deploy/README.md#upgrading-for-connectors).
 
+### Fixed
+
+- Scout's draft "Add Scout radar report" delivery now carries the report; its Request
+  section was empty. A brief with no transcript now shows its request in the task body (the
+  report stays inside its `scout_report_untrusted` fence, never as an operator line).
+
 ## [1.1.0] - 2026-10-15
 
 PRs #30 to #62, merged 2026-10-06 to 2026-10-15 (#52 never reached main); database schema 20.

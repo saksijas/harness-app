@@ -328,8 +328,11 @@ class Brief:
         # P2 Task 6: a fix delivery's request is Core's text with the review
         # comments fenced inside it; it has no transcript.
         # P2c Task 5: a proposal's (`helper`) likewise.
-        elif self.source in ("pr_watch", "helper"):  # P2c Task 5: helper
+        # Scout draft fix: a brief built without a transcript (Scout's draft)
+        # would otherwise drop its request.
+        elif self.source in ("pr_watch", "helper") or not self.transcript:
             parts += ["## Request", "", self.request, ""]
+        # end Scout draft fix
         # end P2 Task 6
         else:
             parts += ["## Request", ""]

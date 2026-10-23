@@ -25,6 +25,8 @@
     ],
     "hostile": [
       {
+        "draft_fenced": true,
+        "draft_has_report": true,
         "drafts": [
           "draft"
         ],
