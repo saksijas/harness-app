@@ -90,6 +90,8 @@
           "effort",
           "env",
           "full_access",
+          "gh",
+          "gh_fallback",
           "git_dir",
           "helper",
           "helper_tool",
