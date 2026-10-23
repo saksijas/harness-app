@@ -131,6 +131,7 @@ class PairDoctorWorld:
                 gh_config_dir=gh_dir,
                 gh_cli=self.gh,
                 full_access=False,  # fullaccess: these pin the confined verdicts
+                skip_permissions=False,  # skip permissions: and the guarded ones
             ),
             accounts=[
                 AccountConfig(

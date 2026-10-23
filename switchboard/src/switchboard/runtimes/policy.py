@@ -334,6 +334,9 @@ AGENTS_NEVER_PUBLISH = (
 # fullaccess: the reason of every allow a full-access build run gets
 FULL_ACCESS = "full_access"
 # end fullaccess
+# skip permissions: the reason of every allow a skip-permissions run gets
+SKIP_PERMISSIONS = "skip_permissions"
+# end skip permissions
 
 
 @dataclass(frozen=True)
@@ -728,6 +731,28 @@ def connector_rule(
     return Decision("ask", ASK_CONNECTOR_WRITE)
 
 
+def _connector_wall(
+    tool_name: str,
+    connectors: tuple[str, ...],
+    read_tools: tuple[str, ...],
+    own_servers: frozenset[str],
+) -> Decision | None:
+    """A connector run's MCP rules (decide): `connector_rule`, then a deny
+    for a switched-off connector or a server Switchboard did not pass; None
+    for every other tool and on a run with no connectors."""
+    if not connectors:
+        return None
+    rule = connector_rule(tool_name, connectors, read_tools)
+    if rule is not None:
+        return rule
+    if connector_rules.is_connector_tool(tool_name):
+        return Decision("deny", DENY_CONNECTOR)
+    parts = connector_rules.split(tool_name)
+    if parts is not None and parts[0] not in own_servers:
+        return Decision("deny", DENY_MCP_SERVER)
+    return None
+
+
 # end Connectors Task 5
 
 
@@ -791,6 +816,7 @@ def decide(
     own_servers: frozenset[str] = frozenset(),
     compose_child: bool = False,  # 031 Task 5: RunSpec.compose_child
     full_access: bool = False,  # fullaccess: RunSpec.full_access
+    skip_permissions: bool = False,  # skip permissions: RunSpec.skip_permissions
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -822,7 +848,19 @@ def decide(
     FULL_ACCESS: nothing is asked (AskUserQuestion is still an allow the
     runtime routes to the operator; a connector write is still asked). Never
     for a read-only role, a helper or a Pair run (their rules below).
+    `skip_permissions` (skip permissions): first, before every rule below,
+    any role: every call is allowed with reason SKIP_PERMISSIONS, except
+    AskUserQuestion (today's rules: an allow the runtime routes to the
+    operator, or the no-one-to-ask deny of Pair, helper, composed and Scout
+    runs) and a connector run's MCP tools (connector_rule: a write is still
+    asked; a switched-off connector or a server Switchboard did not pass is
+    still denied, the connectors' own wall).
     """
+    # skip permissions
+    if skip_permissions and tool_name != "AskUserQuestion":
+        rule = _connector_wall(tool_name, connectors, connector_read_tools, own_servers)
+        return rule or Decision("allow", SKIP_PERMISSIONS)
+    # end skip permissions
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (
@@ -865,15 +903,9 @@ def decide(
         return Decision("allow")
     # end Pair Task 6
     # Connectors Task 5: after the Pair guard, before every other rule
-    if connectors:
-        rule = connector_rule(tool_name, connectors, connector_read_tools)
-        if rule is not None:
-            return rule
-        if connector_rules.is_connector_tool(tool_name):
-            return Decision("deny", DENY_CONNECTOR)
-        parts = connector_rules.split(tool_name)
-        if parts is not None and parts[0] not in own_servers:
-            return Decision("deny", DENY_MCP_SERVER)
+    rule = _connector_wall(tool_name, connectors, connector_read_tools, own_servers)
+    if rule is not None:
+        return rule
     # end Connectors Task 5
     # fullaccess: like the operator's own Claude in yolo mode. No per-call
     # audit (noise): the run's `run.runtime.full_access` event is the record.

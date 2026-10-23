@@ -566,6 +566,10 @@ class World:
             # pin the floor (fa_harness.FullAccessWorld takes the pin out)
             "full_access": False,
             # end fullaccess
+            # skip permissions: on by default in code; these worlds pin the
+            # guarded path (test_skip_permissions takes the pin out)
+            "skip_permissions": False,
+            # end skip permissions
             "account_fallback": self.account_fallback,  # fullaccess accounts
             "delivery": {
                 "max_correction_cycles": 5,

@@ -1,0 +1,485 @@
+{
+  "worlds": {
+    "composed": [
+      {
+        "agents": {
+          "build": [
+            "build",
+            [
+              "bypassPermissions",
+              "bypassPermissions"
+            ],
+            1
+          ],
+          "read": [
+            "read_only",
+            [
+              "bypassPermissions",
+              "bypassPermissions"
+            ],
+            1
+          ]
+        },
+        "ask": [
+          "deny",
+          "agents never ask the operator: ask the orchestrator through send_to_peer"
+        ],
+        "push": "allow",
+        "step": "1 composed build and read agents: bypassPermissions; the push is no longer denied; AskUserQuestion still is"
+      },
+      {
+        "named": [
+          "compose_build/claude on app",
+          "compose_read/claude on app",
+          "compose_research/claude on app",
+          "compose_review/claude on app"
+        ],
+        "ok": true,
+        "step": "2 the Rule of Two stays ok and names the composed roles"
+      }
+    ],
+    "config": [
+      {
+        "global_off": [
+          [
+            "app",
+            false,
+            "inherited"
+          ],
+          [
+            "lib",
+            false,
+            "repo"
+          ],
+          [
+            "web",
+            true,
+            "repo"
+          ]
+        ],
+        "global_on": [
+          [
+            "app",
+            true,
+            "inherited"
+          ],
+          [
+            "lib",
+            false,
+            "repo"
+          ],
+          [
+            "web",
+            true,
+            "repo"
+          ]
+        ],
+        "step": "1 per repo: inherits the global, the repo's own value wins"
+      },
+      {
+        "off": [
+          "skip_permissions web"
+        ],
+        "on": {
+          "skip_permissions app": "skip_permissions app: every Claude run of this repo (every role, evals too) starts in bypassPermissions (claude --dangerously-skip-permissions): nothing is asked but AskUserQuestion and connector writes, and Switchboard denies nothing; an injected agent can edit outside its worktree and push with whatever credentials it can reach; set skip_permissions: false in repos.yaml to turn off",
+          "skip_permissions orchestrator": "skip_permissions orchestrator: the orchestrator's sessions (they may Read any file you can) start in bypassPermissions (claude --dangerously-skip-permissions): nothing is asked but AskUserQuestion and connector writes, and Switchboard denies nothing; an injected agent can edit outside its worktree and push with whatever credentials it can reach; set skip_permissions: false in switchboard.yaml to turn off",
+          "skip_permissions web": "skip_permissions web: every Claude run of this repo (every role, evals too) starts in bypassPermissions (claude --dangerously-skip-permissions): nothing is asked but AskUserQuestion and connector writes, and Switchboard denies nothing; an injected agent can edit outside its worktree and push with whatever credentials it can reach; set skip_permissions: false in repos.yaml to turn off"
+        },
+        "step": "2 doctor WARNs name the risk and the off switch"
+      },
+      {
+        "eval": [
+          true,
+          [
+            true,
+            false,
+            true
+          ]
+        ],
+        "step": "3 an eval instance keeps skip_permissions"
+      },
+      {
+        "not_guarded": [
+          "planner/claude on platform",
+          "builder/claude on platform",
+          "reviewer/claude on platform",
+          "stack_reviewer/claude on platform",
+          "scout/claude on platform",
+          "pair_author/claude on platform",
+          "orchestrator/claude"
+        ],
+        "ok": true,
+        "rows": [
+          [
+            "planner",
+            "claude",
+            true
+          ],
+          [
+            "planner",
+            "codex",
+            false
+          ],
+          [
+            "builder",
+            "claude",
+            true
+          ],
+          [
+            "builder",
+            "codex",
+            false
+          ],
+          [
+            "reviewer",
+            "claude",
+            true
+          ],
+          [
+            "reviewer",
+            "codex",
+            false
+          ],
+          [
+            "stack_reviewer",
+            "claude",
+            true
+          ],
+          [
+            "stack_reviewer",
+            "codex",
+            false
+          ],
+          [
+            "validation",
+            "check",
+            false
+          ],
+          [
+            "scout",
+            "claude",
+            true
+          ],
+          [
+            "pair_author",
+            "claude",
+            true
+          ],
+          [
+            "pair_reviewer",
+            "codex",
+            false
+          ],
+          [
+            "compose_build",
+            "claude",
+            true
+          ],
+          [
+            "compose_build",
+            "codex",
+            false
+          ],
+          [
+            "compose_review",
+            "claude",
+            true
+          ],
+          [
+            "compose_review",
+            "codex",
+            false
+          ],
+          [
+            "compose_read",
+            "claude",
+            true
+          ],
+          [
+            "compose_read",
+            "codex",
+            false
+          ],
+          [
+            "compose_research",
+            "claude",
+            true
+          ],
+          [
+            "orchestrator",
+            "claude",
+            false
+          ]
+        ],
+        "step": "4 the Rule of Two stays ok and names the unguarded roles"
+      }
+    ],
+    "orchestrator": [
+      {
+        "acted": "connector_write",
+        "calls": [
+          [
+            "Read",
+            "PermissionResultAllow",
+            "hook"
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            "PermissionResultAllow",
+            "can_use_tool"
+          ]
+        ],
+        "step": "1 the operator's message: Read anywhere (recorded), the write runs on their message, audited",
+        "timeline": [
+          [
+            "Read",
+            true
+          ],
+          [
+            "mcp__claude_ai_Linear__create_issue",
+            true
+          ]
+        ]
+      },
+      {
+        "approvals": [
+          "denied"
+        ],
+        "call": [
+          "mcp__claude_ai_Linear__create_issue",
+          "PermissionResultDeny",
+          "can_use_tool"
+        ],
+        "step": "2 an agent wake: the orchestrator's own write asks Allow"
+      },
+      {
+        "answer": "PermissionResultDeny",
+        "card": "connector_write",
+        "hook": "ask",
+        "other_call": "continue",
+        "step": "3 a worker's connector write: hook ask, an approval card"
+      }
+    ],
+    "workers": [
+      {
+        "events": {
+          "builder (delivery)": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "composed": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "helper": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "manual": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "pair author": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "planner": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "planner (delivery)": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "reviewer": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ],
+          "scout": [
+            {
+              "on": true,
+              "source": "inherited"
+            }
+          ]
+        },
+        "modes": {
+          "builder (delivery)": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "composed": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "helper": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "manual": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "pair author": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "planner": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "planner (delivery)": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "reviewer": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ],
+          "scout": [
+            "bypassPermissions",
+            "bypassPermissions"
+          ]
+        },
+        "sandbox": true,
+        "step": "1 every Claude role on app: bypassPermissions, one event each",
+        "tools": [
+          "AskUserQuestion",
+          "Bash",
+          "BashOutput",
+          "Edit",
+          "Glob",
+          "Grep",
+          "KillShell",
+          "LS",
+          "MultiEdit",
+          "NotebookEdit",
+          "Read",
+          "Skill",
+          "TodoWrite",
+          "Write"
+        ]
+      },
+      {
+        "builder": [
+          [
+            "Edit",
+            "continue",
+            "allow"
+          ],
+          [
+            "Write",
+            "continue",
+            "allow"
+          ],
+          [
+            "Read",
+            "continue",
+            "allow"
+          ],
+          [
+            "Bash",
+            "continue",
+            "allow"
+          ],
+          [
+            "Skill",
+            "continue",
+            "allow"
+          ]
+        ],
+        "composed_push": [
+          "continue",
+          "allow"
+        ],
+        "reviewer_edit": "allow",
+        "step": "2 no Switchboard denial survives; nothing asked"
+      },
+      {
+        "answer": {
+          "Which queue?": "b"
+        },
+        "builder": [
+          [
+            "decision",
+            "answered"
+          ]
+        ],
+        "denied": {
+          "composed": "deny",
+          "helper": "deny",
+          "pair author": "deny",
+          "scout": "deny"
+        },
+        "step": "3 AskUserQuestion still reaches the operator; no-one-to-ask roles keep their deny"
+      },
+      {
+        "decisions": {
+          "composed push": [
+            "deny",
+            "agents never publish: report to the orchestrator; it calls push_branch"
+          ],
+          "escape": [
+            "deny",
+            "this command would run outside the Bash sandbox: denied (yolo: nobody is asked); drop the escape flag or the excluded program"
+          ],
+          "outside": [
+            "deny",
+            "outside the worktree: denied (yolo: nobody is asked); work inside the worktree"
+          ]
+        },
+        "modes": {
+          "composed": [
+            "default",
+            "default"
+          ],
+          "manual": [
+            "default",
+            "default"
+          ]
+        },
+        "step": "4 lib (skip_permissions: false): default mode, today's yolo"
+      },
+      {
+        "rows": [
+          {
+            "on": true,
+            "source": "global",
+            "target": "orchestrator"
+          },
+          {
+            "on": true,
+            "source": "inherited",
+            "target": "app"
+          },
+          {
+            "on": false,
+            "source": "repo",
+            "target": "lib"
+          },
+          {
+            "on": true,
+            "source": "repo",
+            "target": "web"
+          }
+        ],
+        "step": "5 GET /api/grants lists skip_permissions"
+      }
+    ]
+  }
+}

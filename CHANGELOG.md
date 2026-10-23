@@ -8,6 +8,21 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Skip-permissions mode, on by default** (`skip_permissions` in `switchboard.yaml`, per
+  repo in `repos.yaml`; laptop and server). Every Claude run of a repo (planner, builder,
+  fix, reviewer, stack reviewer, manual, helpers, Scout, Pair, composed agents, eval
+  instances) and the orchestrator's sessions start in `bypassPermissions`, what
+  `claude --dangerously-skip-permissions` sets. Switchboard's own denials are gone (edits
+  and reads outside the worktree, `.git`/`.claude` writes, a composed agent's push, the
+  changed-skill check, `dangerouslyDisableSandbox` and excluded commands, the Pair guards,
+  the orchestrator's read confinement); `AskUserQuestion` and connector writes still reach
+  you (the orchestrator's write on your own message runs, logged). The sandbox, egress, the
+  closed tool list and Core's gates stay; Codex is untouched. Each run records one
+  `run.runtime.skip_permissions` event. Doctor WARNs per repo and for the orchestrator (the
+  risk: an injected agent can edit outside its worktree and push with whatever credentials
+  it reaches), the Rule of Two names the unguarded roles without failing, and Settings >
+  Permission grants lists each value (`GET /api/grants` `skip_permissions`). Eval scores
+  from runs under it are not comparable with earlier ones. Off: `skip_permissions: false`.
 - **Full-access mode, on by default on a macOS laptop** (opt-in elsewhere; `full_access` in `switchboard.yaml`,
   per repo in `repos.yaml`; ignored while `worker_user` is set). A full-access repo's build
   runs (Deliver builder and fix steps, manual build tasks, composed build agents) run with no

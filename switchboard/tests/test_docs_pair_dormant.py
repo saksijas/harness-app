@@ -48,7 +48,7 @@ def test_how_it_works_pair_section_says_dormant():
 @pytest.mark.parametrize(
     ("doc", "start", "end"),
     [
-        (README, "These still hold:", "The orchestrator is never in yolo"),
+        (README, "These still hold:", "Yolo never covers the orchestrator"),
         (HOW, "- **Yolo mode (on by default):**", "Narrower **permission grants**"),
     ],
     ids=["readme", "how-it-works"],

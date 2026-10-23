@@ -485,6 +485,11 @@ class RunFacts:
     # 031 Task 10: the run's policy lets it read the repo (the probe asks the
     # built options; True unless shown otherwise: fail closed)
     reads_repo: bool = True
+    # skip permissions: the RunSpec's (the brain's: switchboard.yaml's): the
+    # session runs in bypassPermissions, its policy allows every call but
+    # AskUserQuestion and connector writes (runtimes/policy.decide)
+    skip_permissions: bool = False
+    # end skip permissions
 
 
 # --- Claude -----------------------------------------------------------------
@@ -688,6 +693,7 @@ def effective_claude(
     connector_gate: bool | None = None,
     connector_hosts: Collection[str] = (),
     reads_repo: bool = True,  # 031 Task 10: the probe's answer
+    skip_permissions: bool = False,  # skip permissions: the RunSpec's
 ) -> RunFacts:
     """RunFacts of a Claude session from the ClaudeAgentOptions a runtime
     built. `capability`: the RunSpec's (from the persona snapshot); None:
@@ -711,7 +717,10 @@ def effective_claude(
         hook = options.can_use_tool is not None and not options.setting_sources
     else:
         hook = catch_all and options.can_use_tool is not None
-    if options.permission_mode not in (None, "default"):
+    # skip permissions: bypassPermissions is the operator's switch, accepted
+    # on laptop and server; the probe names each such role "not guarded"
+    accepted_mode = ("bypassPermissions",) if skip_permissions else ()
+    if options.permission_mode not in (None, "default", *accepted_mode):
         widen.append(f"permission_mode:{options.permission_mode}")
     if options.permission_prompt_tool_name:
         widen.append("permission_prompt_tool")
@@ -798,6 +807,7 @@ def effective_claude(
         connector_hosts=frozenset(connector_hosts) if connectors else frozenset(),
         # end Connectors Task 8
         reads_repo=reads_repo,  # 031 Task 10
+        skip_permissions=skip_permissions,  # skip permissions
     )
 
 
@@ -1171,6 +1181,8 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
         and not f.mcp_servers
         and not f.writes_worktree
         and not f.connectors
+        # skip permissions: its policy no longer refuses repo paths
+        and not f.skip_permissions
     ):
         return ()
     # end 031 Task 10

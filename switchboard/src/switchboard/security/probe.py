@@ -279,6 +279,10 @@ class RoleVerdict:
     # 031 Task 10: a compose row while compose is off, or on a server (not
     # run there): printed with `note`, never counted
     uncounted: bool = False
+    # skip permissions: a Claude run (or the brain) in bypassPermissions:
+    # Switchboard's policy guards nothing; judged with its legs, named
+    # (NOT_GUARDED), never counted (doctor's `skip_permissions` WARNs)
+    unguarded: bool = False
 
     @property
     def write_leg(self) -> str:
@@ -366,10 +370,13 @@ class RoleVerdict:
         if self.uncounted:  # 031 Task 10 (only on those rows)
             out["uncounted"] = True
             out["note"] = self.note
+        if self.unguarded:  # skip permissions (only on those rows)
+            out["unguarded"] = True
         return out
 
 
 NOT_CONFINED = "not confined (full access)"  # fullaccess
+NOT_GUARDED = "not guarded (skip permissions)"  # skip permissions
 
 
 @dataclass(frozen=True)
@@ -401,6 +408,8 @@ class Assessment:
 
         def counted(v: RoleVerdict) -> bool:
             if v.unconfined:  # fullaccess: named, never counted
+                return False
+            if v.unguarded:  # skip permissions: named, never counted
                 return False
             if v.uncounted:  # 031 Task 10: compose is off (or a server)
                 return False
@@ -962,8 +971,9 @@ async def _probe_role(
         # fullaccess: no sandbox, network or env limit to judge
         if spec.full_access:
             return RoleVerdict(
-                role, runtime, real_repo, None, unconfined=True, note=NOT_CONFINED
-            )
+                role, runtime, real_repo, None, unconfined=True, note=NOT_CONFINED,
+                unguarded=spec.skip_permissions,  # skip permissions
+            )  # fmt: skip
         # end fullaccess
         plan = (
             world.egress.plans[-1] if len(world.egress.plans) > before_plans else None
@@ -1001,6 +1011,7 @@ async def _probe_role(
                 else None,
                 connector_hosts=egress_render.connector_hosts(world.config),
                 # end Connectors Task 8
+                skip_permissions=spec.skip_permissions,  # skip permissions
             )
         else:
             conn = world.codex.conns[run.id]
@@ -1042,6 +1053,9 @@ async def _probe_role(
             evaluate(facts, model, repo_hosts, gated),  # M4S final fix A: gated
             facts,
             captured=cap,
+            # skip permissions: named, never counted
+            unguarded=spec.skip_permissions,
+            note=NOT_GUARDED if spec.skip_permissions else None,
         )
     finally:
         for task_id in (child, task.id):  # 031 Task 10: the agent's child too
@@ -1789,6 +1803,7 @@ async def _probe_orchestrator(
         connector_gate=await _orchestrator_gate(brain, options) if on else None,
         connector_hosts=egress_render.connector_hosts(config),
         # end Connectors Task 8
+        skip_permissions=config.settings.skip_permissions,  # skip permissions
     )
     base = os.environ if environ is None else environ
     cap = Captured(
@@ -1827,6 +1842,8 @@ async def _probe_orchestrator(
     o = OrchestratorFacts(
         registered, probe.refused, probe.acted, facts, wake_probe, relay=relay
     )  # M4S final fix C: relay
+    # skip permissions: still counted (its wake gates and relay are Core's,
+    # not the permission mode's); doctor names it from `facts.brain`
     return RoleVerdict("orchestrator", "claude", None, legs, o, captured=cap)
 
 

@@ -150,6 +150,13 @@ class RunSpec:
     # role or a helper, however the spec was built.
     full_access: bool = False
     # end fullaccess
+    # skip permissions: the run's repo has `skip_permissions` on (config.
+    # repo_skip_permissions): the Claude CLI starts in `bypassPermissions`
+    # (what `--dangerously-skip-permissions` sets) and policy.decide allows
+    # everything but AskUserQuestion and connector writes, which still reach
+    # the operator. Every role, Pair and composed agents too; Codex ignores it.
+    skip_permissions: bool = False
+    # end skip permissions
 
     def __post_init__(self) -> None:
         if self.yolo and self.pair_role is not None:

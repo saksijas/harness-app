@@ -145,3 +145,48 @@ test("a server's full access says it is ignored; an older daemon shows no list",
   await screen.findByRole("list", { name: /active grants/i });
   expect(screen.queryByRole("list", { name: /full access/i })).toBeNull();
 });
+
+/*
+ * skip permissions failure modes (written first):
+ * 1. The Skip permissions list is missing, or not below Full access.
+ * 2. Rows reordered (the orchestrator must come first, then each repo in
+ *    the API's order), a repo shown on when it is off, or without where its
+ *    value comes from (switchboard.yaml, repos.yaml, inherited).
+ * 3. A daemon without skip_permissions in /api/grants shows a broken list.
+ */
+test("the Skip permissions list shows the orchestrator, then each repo, below Full access", async () => {
+  mockApi({
+    "GET /api/grants": () =>
+      json({
+        ...LIST,
+        full_access: [{ repo: "app", on: true, source: "inherited" }],
+        skip_permissions: [
+          { target: "orchestrator", on: true, source: "global" },
+          { target: "app", on: true, source: "inherited" },
+          { target: "lib", on: false, source: "repo" },
+          { target: "web", on: true, source: "repo" },
+        ],
+      }),
+  });
+  renderPage(<PermissionGrants />);
+  const list = await screen.findByRole("list", { name: /skip permissions/i });
+  const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
+  expect(rows).toEqual([
+    "orchestrator: on (switchboard.yaml)",
+    "app: on (inherited from switchboard.yaml)",
+    "lib: off (set in repos.yaml)",
+    "web: on (set in repos.yaml)",
+  ]);
+  expect(screen.getByText(/--dangerously-skip-permissions/)).toBeTruthy();
+  const full = screen.getByRole("list", { name: /full access/i });
+  expect(full.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const active = screen.getByRole("list", { name: /active grants/i });
+  expect(list.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("an older daemon without skip_permissions shows no Skip permissions list", async () => {
+  mockApi({ "GET /api/grants": () => json(LIST) });
+  renderPage(<PermissionGrants />);
+  await screen.findByRole("list", { name: /active grants/i });
+  expect(screen.queryByRole("list", { name: /skip permissions/i })).toBeNull();
+});

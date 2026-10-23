@@ -196,6 +196,9 @@ def eval_config(
         # comparable across hosts and over time
         full_access=False,
         # end fullaccess
+        # skip permissions: not overridden (the operator's choice: eval runs
+        # inherit `skip_permissions`, on by default), so scores from before
+        # the switch are not comparable with scores under it
     )
     if budget is not None:
         data["budget"] = budget.model_dump()

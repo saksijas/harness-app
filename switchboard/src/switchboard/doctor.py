@@ -47,6 +47,7 @@ from switchboard.config import (  # Pair Task 20
     TELEGRAM_TOKEN_ENV,
     Config,
     repo_full_access,  # fullaccess
+    repo_skip_permissions,  # skip permissions
     repo_yolo,
 )
 from switchboard.core import worktrees  # M4S Task 14
@@ -1858,6 +1859,7 @@ def security_checks(
     checks += _yolo_checks(config, stored)
     # end yolo mode
     checks += full_access_checks(config)  # fullaccess
+    checks += skip_permissions_checks(config)  # skip permissions
     checks += connector_checks(config)  # Connectors Task 8
     # M4S final fix D: only for repos with workflows at the default branch.
     if (ci := _ci_secrets(config)) is not None:
@@ -3041,6 +3043,7 @@ def _rule_of_two(
             for v in report.verdicts
             if not v.dormant  # Pair Task 15: named in their own part
             and not getattr(v, "unconfined", False)  # fullaccess: own part
+            and not getattr(v, "unguarded", False)  # skip permissions: own part
             and not getattr(v, "uncounted", False)  # 031 Task 10: own part
         )
     ) or "none"  # fullaccess: every role may be a full-access one
@@ -3071,6 +3074,7 @@ def _rule_of_two(
     if unconfined:
         laptop += f"; not confined (full access): {', '.join(unconfined)}"
     # end fullaccess
+    laptop += _unguarded_text(report)  # skip permissions
     laptop += dormant  # Pair Task 15
     laptop += _uncounted_text(report)  # 031 Task 10
     return Check(
@@ -3078,6 +3082,29 @@ def _rule_of_two(
         "no role holds all three legs (untrusted input, sensitive access, "
         f"external) over the options the runtimes build: {roles}{laptop}",
     )  # fmt: skip
+
+
+# skip permissions: named, never a FAIL (the WARNs name the risk); the
+# orchestrator is still counted (its wake gates are Core's) and named here
+def _unguarded_text(report: Any) -> str:
+    rows = [
+        f"{v.role}/{v.runtime} on {v.repo}"
+        for v in report.verdicts
+        if getattr(v, "unguarded", False)
+        and not getattr(v, "uncounted", False)  # named under "not counted"
+    ]
+    rows += [
+        f"{v.role}/{v.runtime}"
+        for v in report.verdicts
+        if v.role == "orchestrator"
+        and getattr(getattr(v.facts, "brain", None), "skip_permissions", False)
+    ]
+    if not rows:
+        return ""
+    return f"; not guarded (skip permissions): {', '.join(rows)}"
+
+
+# end skip permissions
 
 
 # 031 Task 10: the composed agents' rows while compose is off (judged and
@@ -3262,6 +3289,54 @@ def full_access_checks(config: Config) -> list[Check]:
 
 
 # end fullaccess
+
+
+# skip permissions
+SKIP_PERMISSIONS_WARN = (
+    "skip_permissions {target}: {who} in bypassPermissions (claude "
+    "--dangerously-skip-permissions): nothing is asked but AskUserQuestion "
+    "and connector writes, and Switchboard denies nothing; an injected agent "
+    "can edit outside its worktree and push with whatever credentials it "
+    "can reach; {off} to turn off"
+)
+
+
+def skip_permissions_checks(config: Config) -> list[Check]:
+    """One WARN per repo whose Claude runs skip permissions, and one for the
+    orchestrator when switchboard.yaml's key is on: the risk and the off
+    switch."""
+    out = [
+        Check(
+            f"skip_permissions {r.alias}",
+            True,
+            SKIP_PERMISSIONS_WARN.format(
+                target=r.alias,
+                who="every Claude run of this repo (every role, evals too) starts",
+                off="set skip_permissions: false in repos.yaml",
+            ),
+            warn=True,
+        )
+        for r in config.repos
+        if repo_skip_permissions(config, r.alias)
+    ]
+    if config.settings.skip_permissions:
+        out.append(
+            Check(
+                "skip_permissions orchestrator",
+                True,
+                SKIP_PERMISSIONS_WARN.format(
+                    target="orchestrator",
+                    who="the orchestrator's sessions (they may Read any file "
+                    "you can) start",
+                    off="set skip_permissions: false in switchboard.yaml",
+                ),
+                warn=True,
+            )
+        )
+    return out
+
+
+# end skip permissions
 
 
 def _yolo_checks(config: Config, stored: Sequence[Any] | None = None) -> list[Check]:
