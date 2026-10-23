@@ -3562,6 +3562,15 @@ class OrchestratorTools(ComposeTools):
                 return self._repo_reply(
                     existing, False, (), "already registered; nothing was changed"
                 )
+            if exc.conflict:
+                # the alias or its folder belongs to something else: a retry
+                # meets the same conflict, so the fix is another alias
+                return _error(
+                    f"add_repo could not add {slug}: {str(exc)[:600]}. Do not "
+                    "retry: the alias is the repo name and it is taken. Ask the "
+                    f"operator to run `switchboard repo add {slug} --alias "
+                    "<another name>`"
+                )
             return _error(
                 f"add_repo could not add {slug}: {str(exc)[:600]}. Retry, or ask "
                 f"the operator to run `switchboard repo add {slug}`"

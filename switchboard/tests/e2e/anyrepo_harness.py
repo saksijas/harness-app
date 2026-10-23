@@ -167,3 +167,28 @@ def ok(call: dict) -> dict:
 def err(call: dict) -> str:
     assert call["is_error"], call
     return call["result"]
+
+
+# --- correction cycle 1: failures and a competing add ---------------------
+
+
+def cli_reaches_github(w: LinearWorld) -> None:
+    """`switchboard repo add` (and the dashboard) clone through the daemon
+    user's own global git config, which M4's world points at a decoy. This
+    points it at the "GitHub" remotes, so the CLI can add a repo here."""
+    (w.tmp / "home" / ".gitconfig").write_text(
+        f'[url "file://{w.remotes}/"]\n\tinsteadOf = https://github.com/\n'
+    )
+
+
+def cli_repo_add(w: LinearWorld, slug: str) -> int:
+    """`switchboard repo add <slug>` in-process, on the world's config (its
+    own event loop and database connection, as a second process would)."""
+    from switchboard.cli import main
+
+    return main(["repo", "add", slug, "--config", str(w.cfg)])
+
+
+def repo_kinds(w: LinearWorld, alias: str) -> list[str]:
+    """The kinds of the `repo` events of `alias`, oldest first."""
+    return [e["kind"] for e in w.call(w.core.events_for, "repo", alias)]

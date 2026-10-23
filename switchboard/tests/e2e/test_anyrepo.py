@@ -46,13 +46,27 @@ auto_approve_plan
 15. It is not flagged SENSITIVE in change_config, or doctor does not WARN.
 """
 
+import asyncio
+import re
 from pathlib import Path
 
 from switchboard import doctor
-from switchboard.core import config_changes
-from switchboard.orchestrator import policy
+from switchboard.core import config_changes, repo_registry
+from switchboard.core.github import CmdResult
+from switchboard.orchestrator import policy, repo_tools
+from switchboard.orchestrator import tools as orch_tools
+from switchboard.workflow import records
 from tests.e2e import m4_harness
-from tests.e2e.anyrepo_harness import WIDGET, AnyRepoWorld, err, ok
+from tests.e2e.anyrepo_harness import (
+    WIDGET,
+    AnyRepoWorld,
+    cli_reaches_github,
+    cli_repo_add,
+    err,
+    ok,
+    repo_kinds,
+    seed_remote,
+)
 from tests.e2e.m4_harness import global_config_ls_remote, wf_events
 from tests.e2e.m4l_harness import build, op_rows, review, wait_status
 from tests.fakes.fake_linear import ME
@@ -392,3 +406,231 @@ def _auto_approve_scope(w: AnyRepoWorld) -> None:
     assert "nope" in why and "add_repo" in why
     assert _tasks(w) == tasks and w.linear_rows() == []
     w.record("2 deliver_linear_issue(repo=nope): refused", error=why)
+
+
+# --- 5. add_repo's failures and a competing add (correction cycle 1) -------
+# Ways it can fail: a failed or timed-out clone leaves a half-registered
+# repo (an entry, a clone at the alias path), records its failure twice, or
+# sends no usable advice; the 480 s cap is not what reaches the clone; a
+# repo added by the CLI meanwhile is cloned a second time or reported as an
+# error; an alias taken by another repo gets "retry" (which fails the same
+# way).
+
+ADD = [("add_repo", {"github_url": "https://github.com/octo/widget"})]
+_STAMP = re.compile(r"\.(failed|cloning)-\d{8}T\d{6}Z.*$")
+
+
+_KEPT = re.compile(r"\.failed-\d{8}T\d{6}Z")
+_GIT_SAYS = re.compile(r"(clone failed for [^:]+: ).*?(; repos\.yaml)")
+
+
+def _said(error: str) -> str:
+    """An error as an artifact holds it: git's own stderr (its wording is
+    git's version) and the kept clone's time stamp replaced."""
+    return _KEPT.sub(".failed-<stamp>", _GIT_SAYS.sub(r"\1<git's error>\2", error))
+
+
+def _leftovers(w: AnyRepoWorld, alias: str) -> list[str]:
+    """`<alias>.*` names under repos_root, their time stamps cut."""
+    return sorted(
+        _STAMP.sub(r".\1-<stamp>", n)
+        for n in w.under_repos_root()
+        if n.startswith(f"{alias}.")
+    )
+
+
+def test_anyrepo_add_failures(tmp_path: Path, monkeypatch) -> None:
+    w = AnyRepoWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        _add_failures(w, monkeypatch)
+    finally:
+        w.stop()
+    w.write_artifact("anyrepo_add_failures")
+
+
+def _add_failures(w: AnyRepoWorld, monkeypatch) -> None:
+    before = w.repos_yaml()
+    attempt = ["repo.add_requested", "repo.clone_started", "repo.add_failed"]
+
+    # (1a) GitHub unreachable: git fails the clone
+    away = w.widget_bare.with_name("widget.git.away")
+    w.widget_bare.rename(away)
+    _, [got] = w.say("add https://github.com/octo/widget (unreachable)", ADD)
+    why = err(got)
+    assert "clone failed for octo/widget" in why, why
+    assert "switchboard repo add octo/widget" in why and "Retry" in why
+    assert w.repos_yaml() == before and w.entry("widget") is None
+    assert repo_kinds(w, "widget") == attempt  # one add_failed, never two
+    assert not (w.repos_root / "widget").exists()
+    first = _leftovers(w, "widget")
+    assert not [n for n in first if ".cloning-" in n]
+    w.record("1a the clone fails: refused, nothing registered", error=_said(why),
+             events=repo_kinds(w, "widget"), leftovers=first)  # fmt: skip
+    away.rename(w.widget_bare)
+
+    # (1b) the clone times out: the 480 s cap reached git, the partial clone
+    # is kept aside, nothing registered (the runner is the external boundary)
+    timeouts: list[float] = []
+
+    async def stalled(argv, env, timeout):  # type: ignore[no-untyped-def]
+        timeouts.append(timeout)
+        staging = Path(argv[-1])
+        (staging / ".git").mkdir(parents=True)
+        (staging / "half.txt").write_text("partial\n")
+        return CmdResult(-9, "", "", timed_out=True)
+
+    real_add = repo_registry.add_repo
+
+    async def add_stalling(*a, **k):  # type: ignore[no-untyped-def]
+        return await real_add(*a, runner=stalled, **k)
+
+    monkeypatch.setattr(repo_registry, "add_repo", add_stalling)
+    _, [got] = w.say("add https://github.com/octo/widget (slow)", ADD)
+    monkeypatch.setattr(repo_registry, "add_repo", real_add)
+    why = err(got)
+    assert timeouts == [orch_tools.ADD_REPO_CLONE_TIMEOUT] == [480.0]  # (3)
+    assert "timed out after 480s" in why and "switchboard repo add octo/widget" in why
+    assert w.repos_yaml() == before and w.entry("widget") is None
+    assert repo_kinds(w, "widget") == attempt * 2
+    assert w.events("repo.added", "widget") == []
+    kept = [n for n in w.under_repos_root() if n.startswith("widget.failed-")]
+    assert len(kept) == len(first) + 1
+    assert any((w.repos_root / n / "half.txt").exists() for n in kept)
+    assert not (w.repos_root / "widget").exists()
+    w.record("1b the clone times out: kept aside, nothing registered",
+             error=_said(why), timeouts=timeouts, events=repo_kinds(w, "widget"),
+             leftovers=_leftovers(w, "widget"))  # fmt: skip
+
+    # (1c) the advice holds: the same call again registers it
+    _, [got] = w.say("add https://github.com/octo/widget (again)", ADD)
+    added = ok(got)
+    assert added["added"] is True and added["alias"] == "widget"
+    assert len(w.events("repo.added", "widget")) == 1
+    after = w.repos_yaml()
+    w.record("1c retried: added", result=added,
+             events=repo_kinds(w, "widget"))  # fmt: skip
+
+    # (4) the alias is another repo's: no retry advice, the --alias fix
+    clones = len(w.events("repo.clone_started"))
+    _, [got] = w.say(
+        "add https://github.com/acme/widget",
+        [("add_repo", {"github_url": "https://github.com/acme/widget"})],
+    )
+    why = err(got)
+    assert "Do not retry" in why and "Retry," not in why
+    assert "switchboard repo add acme/widget --alias" in why
+    assert w.repos_yaml() == after and len(w.events("repo.clone_started")) == clones
+    w.record("4 alias taken by another repo: the --alias fix", error=why)
+
+    # (2) the CLI registers the same repo first (between add_repo's own
+    # check and its lock): added=false with that alias, cloned once
+    seed_remote(w, "octo/gadget")
+    cli_reaches_github(w)
+    cli: list[int] = []
+    real_push = repo_tools.push_rights
+
+    async def cli_first(config, slug, runner=None):  # type: ignore[no-untyped-def]
+        await real_push(config, slug, runner=runner)
+        cli.append(await asyncio.to_thread(cli_repo_add, w, slug))
+
+    monkeypatch.setattr(repo_tools, "push_rights", cli_first)
+    _, [got] = w.say(
+        "add https://github.com/octo/gadget",
+        [("add_repo", {"github_url": "octo/gadget"})],
+    )
+    monkeypatch.setattr(repo_tools, "push_rights", real_push)
+    raced = ok(got)
+    assert cli == [0]
+    assert raced["added"] is False and raced["alias"] == "gadget"
+    assert raced["github"] == "octo/gadget"
+    assert len(w.events("repo.clone_started", "gadget")) == 1
+    assert len(w.events("repo.added", "gadget")) == 1
+    assert [r for r in _yaml_aliases(w) if r == "gadget"] == ["gadget"]
+    assert _leftovers(w, "gadget") == []
+    w.record("2 the CLI added it first: added false, cloned once",
+             result=raced, events=repo_kinds(w, "gadget"))  # fmt: skip
+
+
+def _yaml_aliases(w: AnyRepoWorld) -> list[str]:
+    import yaml
+
+    return [r["alias"] for r in yaml.safe_load(w.repos_yaml())["repos"]]
+
+
+# --- 6. a re-plan is auto-approved too (correction cycle 1) ----------------
+# Ways it can fail: version 2 waits at a gate question; approved_plan_id
+# stays on version 1 and the build runs the old plan; the Linear "plan
+# approved" write-back is posted a second time.
+
+
+def test_anyrepo_auto_approve_revision(tmp_path: Path, monkeypatch) -> None:
+    w = AnyRepoWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        _auto_approve_revision(w)
+    finally:
+        w.stop()
+    w.write_artifact("anyrepo_auto_approve_revision")
+
+
+def _auto_approve_revision(w: AnyRepoWorld) -> None:
+    issue = _ops_issue(w, "Widget: answer 409 for a locked queue")
+    w.say(
+        f"build {issue.url}",
+        [
+            ("add_repo", ADD_WIDGET),
+            ("deliver_linear_issue",
+             {"issue": "OPS-1", "repo": "widget", "start": True}),
+        ],
+    )  # fmt: skip
+    [[task_id, _]] = _tasks(w)
+    seen: set[str] = set()
+    _, prun = m4_harness.open_run(w, "plan", seen)
+    w.agents.plan(prun)
+    w.agents.finish(prun)
+    _, brun1 = m4_harness.open_run(w, "build", seen)
+    v1 = w.call(records.latest_plan, w.core, w.workflow()["id"])
+    assert v1.version == 1 and w.workflow()["approved_plan_id"] == v1.id
+    w.pump()
+    assert w.linear_fake.comment_heads(issue.id) == [PLAN_HEAD]
+    w.checkpoint("1 version 1 auto-approved, building")
+
+    note = "Also log every refused queue call."
+    _, [amend] = w.say(
+        "replan the widget delivery: also log it",
+        [("amend_delivery", {"task_id": task_id, "note": note, "then": "replan"})],
+    )
+    assert ok(amend)["replans_used"] == 1
+    assert w.call(w.core.get_run, brun1["id"]).status == "stopped"
+    rev = w.wait(lambda: w.step("plan", "running", "revision"), "the re-plan", 60)
+    assert rev["input"]["feedback"] == note
+    rrun = w.wait(lambda: w.run_of(rev), "the re-plan run row")
+    w.agents.plan(
+        rrun,
+        md="# Plan v2\n\n1. Change the route.\n2. Log refusals.\n3. Test it.\n",
+        summary="Answer 409 for a locked task and log each refusal.",
+    )
+    w.agents.finish(rrun)
+    bstep2, _ = m4_harness.open_run(w, "build", seen)  # no gate question
+
+    v2 = w.call(records.latest_plan, w.core, w.workflow()["id"])
+    assert v2.version == 2 and v2.id != v1.id
+    auto = wf_events(w, "workflow.plan_auto_approved")
+    assert [(e["version"], e["plan_output_id"]) for e in auto] == [
+        (1, v1.id),
+        (2, v2.id),
+    ]
+    assert w.workflow()["approved_plan_id"] == v2.id
+    assert bstep2["input"]["plan_output_id"] == v2.id  # builds version 2
+    assert w.task_questions(task_id) == 0 and w.question_messages() == 0
+    assert w.question() is None
+    w.pump()
+    milestones = [[o["kind"], o["milestone"]] for o in op_rows(w)]
+    assert milestones.count(["comment", "plan_approved"]) == 1  # not re-posted
+    assert w.linear_fake.comment_heads(issue.id) == [PLAN_HEAD]
+    w.checkpoint(
+        "2 the re-plan's version 2 auto-approved with no question, building",
+        auto_approved=[_stable(e) for e in auto],
+        build_input_plan=bstep2["input"]["plan_output_id"],
+    )
