@@ -1725,8 +1725,12 @@ per repo, naming the risk and the off switch.
 
 What stays: model keys are still blanked (but an account's own `model_key_env`), so a run
 bills its account login; `CLAUDE_CONFIG_DIR` stays the run's account; Core's own secrets
-stay out; the git worktree pin stays; `AskUserQuestion` still reaches you; connector writes
-still ask; a composed agent's `git push` is still denied (031). Planners, reviewers,
+stay out; the git config pin stays (hooks, fsmonitor and replace refs off, credential
+helpers reset), but the repo-location variables (`GIT_DIR`, `GIT_COMMON_DIR`,
+`GIT_WORK_TREE`) are not exported, so a command's own `git init` elsewhere (a test suite's)
+never writes the shared `.git`, and the `.git/config` warning names a leaked pin
+(`core.worktree`, `core.bare = true`) when it sees one; `AskUserQuestion` still reaches
+you; connector writes still ask; a composed agent's `git push` is still denied (031). Planners, reviewers,
 helpers, Scout and Pair runs keep today's rules, and evals keep the sandbox so their
 scores stay comparable. Turn it off for a repo with `full_access: false` in `repos.yaml`
 (that repo is back to [yolo mode](#yolo-mode)), or for all with `full_access: false` in

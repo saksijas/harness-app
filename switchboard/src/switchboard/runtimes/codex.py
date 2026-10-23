@@ -1187,9 +1187,14 @@ class CodexRuntime:
         # through the thread's shell_environment_policy too (pin_env_policy),
         # whatever the operator's or the repo's policy would drop.
         if spec.capability == "build":
+            # t_20436f1534d6: a full-access run gets the config pin only
+            # (build_git_env says why); pin_env_policy then sets only that
             git_env = await asyncio.to_thread(
-                worktrees.build_git_env, spec.git_dir, spec.cwd
+                partial(worktrees.build_git_env, full_access=full_access(spec)),
+                spec.git_dir,
+                spec.cwd,
             )
+            # end t_20436f1534d6
         else:
             git_env = await asyncio.to_thread(self._readonly_git_env, spec)
         # M4S Task 11: the run's egress namespace must be installed and

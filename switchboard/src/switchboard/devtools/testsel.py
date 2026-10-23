@@ -52,6 +52,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -155,6 +156,24 @@ _REPO_VARS = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_NAMESPACE",
 )
+# t_20436f1534d6: what a test step (and tests/conftest.py, at import) drops
+# from the environment it inherits: the repository variables and a runner's
+# injected config. One list, shared with the conftest guard.
+INHERITED_GIT_VARS = (*_REPO_VARS, "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+INHERITED_GIT_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+
+
+def scrub_git_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """`environ` without INHERITED_GIT_VARS and the INHERITED_GIT_PREFIXES
+    names."""
+    return {
+        k: v
+        for k, v in environ.items()
+        if k not in INHERITED_GIT_VARS and not k.startswith(INHERITED_GIT_PREFIXES)
+    }
+
+
+# end t_20436f1534d6
 
 
 def _git_env(root: Path) -> dict[str, str]:
@@ -554,13 +573,7 @@ def _step_env() -> dict[str, str]:
     (a worktree runner's) would point their git calls at this checkout, and a
     runner's injected config (GIT_CONFIG_COUNT/KEY_n/VALUE_n, e.g.
     core.fsmonitor=false) defeats the tests that plant one on purpose."""
-    return {
-        k: v
-        for k, v in os.environ.items()
-        if k not in _REPO_VARS
-        and k not in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
-        and not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
-    }
+    return scrub_git_env(os.environ)  # t_20436f1534d6
 
 
 def _run(argv: list[str], cwd: Path) -> int:
