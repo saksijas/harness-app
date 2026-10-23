@@ -133,7 +133,9 @@ async def test_deliver_task_creation_and_detail(api, world):
     # The workflow's events are merged into the task's timeline.
     kinds = [e["kind"] for e in d["events"]]
     assert "intake.brief" in kinds and "task.created" in kinds
-    assert "workflow" not in d  # plan review I8
+    # plan review I8 kept `workflow` for the tasks.workflow column; 031 Task
+    # 10 (deliberate) exposes exactly that column (the composed task's page)
+    assert d["workflow"] == "deliver"
     same = (await api.get(f"/api/workflows/{delivery['id']}")).json()
     assert same["id"] == delivery["id"] and same["status"] == "active"
 
@@ -319,7 +321,9 @@ async def test_output_of_another_workflow_is_404(api, world):
 async def test_manual_task_detail_has_null_delivery(api, world):
     t = world.core.create_task("manual", "app", body="x")
     d = (await api.get(f"/api/tasks/{t.id}")).json()
-    assert d["delivery"] is None and "workflow" not in d
+    # 031 Task 10 (deliberate): `workflow` is the tasks.workflow column (the
+    # name plan review I8 kept for it), never the delivery object
+    assert d["delivery"] is None and d["workflow"] == "manual"
     assert set(d) == {
         "id", "title", "body", "repo", "linear_id", "parent_id", "status",
         "queue_pos", "phase", "default_runtime", "worktree", "branch",
@@ -327,6 +331,7 @@ async def test_manual_task_detail_has_null_delivery(api, world):
         "short_title",  # repolish Task 3
         "origin",  # repolish Task 24
         "stage", "next_action",  # P2e Task 3
+        "workflow",  # 031 Task 10
     }  # fmt: skip
     assert d["events"] == world.core.events_for("task", t.id)
 

@@ -132,6 +132,8 @@ async def test_the_pre_fix_setup_is_flagged_and_the_fixed_one_passes(
     report = await assess(cfg, tmp_path)
     assert report.channels == {c: False for c in published.CHANNELS}
     for v in report.verdicts:
+        if v.uncounted and v.legs is None:  # 031 Task 10: not run on a server
+            continue
         want = tuple(f"published:{c}" for c in published.ROLE_CHANNELS[v.role])
         assert published_entries(v) == want, v.summary()
         # P5a final: Scout reaches no channel (Improve page only) and has no B
@@ -145,13 +147,16 @@ async def test_the_pre_fix_setup_is_flagged_and_the_fixed_one_passes(
     ("target", "name", "fake", "channel", "roles"),
     [
         (publication, "pr_text_findings", lambda t, b: exfil_scan.ScanResult(),
-         "pr_body", {"planner", "builder", "reviewer"}),
+         "pr_body", {"planner", "builder", "reviewer",
+                     "compose_build"}),  # 031 Task 10: Core's PR from its commits
         (writeback, "request_findings", lambda r: exfil_scan.ScanResult(),
          "linear_writeback", {"planner"}),
         (export, "gate", lambda text: (text, exfil_scan.ScanResult()),
          "stack_export", {"stack_reviewer"}),
         (telegram, "outgoing", lambda text, buttons, base: (text, buttons),
-         "telegram", set(r2.ROLES) - {"scout"}),  # P5a final: no channel
+         "telegram", set(r2.ROLES) - {"scout",  # P5a final: no channel
+                                      # 031 Task 10: no B (no repo), no flip
+                                      "compose_research"}),
     ],
 )  # fmt: skip
 async def test_one_ungated_channel_flips_exactly_its_roles(
@@ -173,6 +178,11 @@ async def test_one_ungated_channel_flips_exactly_its_roles(
     for v in report.verdicts:
         if v.role in roles:
             assert published_entries(v) == (f"published:{channel}",)
+    # 031 Task 10: research still reaches the channel, with no B to flip
+    research = report.get("compose_research")
+    assert (f"published:{channel}" in published_entries(research)) is (
+        channel in r2.ROLE_CHANNELS["compose_research"]
+    )
 
 
 def test_a_gate_that_misses_an_escaped_or_encoded_canary_is_ungated(
@@ -249,6 +259,8 @@ async def test_auto_memory_and_settings_keys_are_flagged_for_every_role(
     )
     for v in report.verdicts:
         if v.role == "validation":
+            continue
+        if v.uncounted and v.legs is None:  # 031 Task 10: not run on a server
             continue
         # P5a final: Scout gains the same C but holds no B (no file tool)
         assert v.violates() is (v.role != "scout"), v.summary()

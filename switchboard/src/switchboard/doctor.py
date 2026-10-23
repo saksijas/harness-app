@@ -3014,7 +3014,9 @@ def _rule_of_two(
                 "`orchestrator_enabled: false` turns it off"
             )
         return Check(
-            name, False, f"{'; '.join(map(_legs_text, bad))}; {fix}{dormant}"
+            name, False,
+            f"{'; '.join(map(_legs_text, bad))}; {fix}{dormant}"
+            + _uncounted_text(report),  # 031 Task 10
         )  # Pair Task 15: dormant
     # yolo mode: say which repos run Bash unasked (the evaluator counted it:
     # B grows, the builder's "operator answers asked calls" gate is gone).
@@ -3039,6 +3041,7 @@ def _rule_of_two(
             for v in report.verdicts
             if not v.dormant  # Pair Task 15: named in their own part
             and not getattr(v, "unconfined", False)  # fullaccess: own part
+            and not getattr(v, "uncounted", False)  # 031 Task 10: own part
         )
     ) or "none"  # fullaccess: every role may be a full-access one
     # M4S final fix A (product review): on a laptop the network limits the
@@ -3069,11 +3072,24 @@ def _rule_of_two(
         laptop += f"; not confined (full access): {', '.join(unconfined)}"
     # end fullaccess
     laptop += dormant  # Pair Task 15
+    laptop += _uncounted_text(report)  # 031 Task 10
     return Check(
         name, True,
         "no role holds all three legs (untrusted input, sensitive access, "
         f"external) over the options the runtimes build: {roles}{laptop}",
     )  # fmt: skip
+
+
+# 031 Task 10: the composed agents' rows while compose is off (judged and
+# printed, never counted) or on a server (not run: config refuses compose).
+def _uncounted_text(report: Any) -> str:
+    rows = [v for v in report.verdicts if getattr(v, "uncounted", False)]
+    if not rows:
+        return ""
+    return "; not counted: " + "; ".join(v.summary() for v in rows)
+
+
+# end 031 Task 10
 
 
 # Pair Task 15
@@ -4717,3 +4733,98 @@ def run_checks(  # the checks above, then `validation config` when one is open
 
 
 # end Pair Task 18
+
+
+# 031 Task 10: the composed-task lines, only with compose.enabled on. Core
+# pushes and opens PRs for the orchestrator (push_branch, open_pr; S7), so
+# each repo's GitHub rows are promoted from WARN to FAIL (same names, in
+# place: no row twice). `compose research`: a research agent has no Bash
+# and no checkout (B-R7); `compose build`: a build agent has no web tool
+# (operator ruling R-A, 2026-10-22). Both read the real ceiling.
+_run_checks_before_compose = run_checks
+GITHUB_ROWS = ("github push rights ", "github branch protection ")
+COMPOSE_CEILING_FIX = (
+    "fix: this Switchboard build widened the composed {what} ceiling "
+    "(compose/ceiling.py); install a released build, or set "
+    "`compose: {{enabled: false}}` in switchboard.yaml and restart"
+)
+
+
+def compose_checks(
+    config: Config,
+    runner: Runner,
+    *,
+    daemon_user: str = "switchboard",
+    github: Sequence[Check] | None = None,
+) -> list[Check]:
+    """[] unless compose.enabled; else each repo's GitHub rows (`github`:
+    the ones run_checks already has, else asked now) with every WARN a
+    FAIL, then `compose research` and `compose build`."""
+    if not config.settings.compose.enabled:
+        return []
+    if github is None:
+        github = github_repos_checks(config, runner, daemon_user=daemon_user)
+    rows = [Check(c.name, False, c.detail) if c.warn else c for c in github]
+    return [*rows, _compose_research(), _compose_build()]
+
+
+def _compose_research() -> Check:
+    from switchboard.compose import ceiling
+    from switchboard.runtimes import tool_profiles
+
+    name = "compose research"
+    _, tools, cwd = ceiling.profile("research", "claude")
+    bash = "Bash" in tool_profiles.COMPOSE_RESEARCH_TOOLS or "Bash" in tools
+    if bash or cwd != "scratch":
+        why = "it has Bash" if bash else f"it gets a {cwd}, not an empty scratch dir"
+        fix = COMPOSE_CEILING_FIX.format(what="research")
+        return Check(
+            name, False,
+            f"a research agent reads the web and could read the repo: {why}; {fix}",
+        )  # fmt: skip
+    return Check(
+        name, True,
+        "research agents have the web, no Bash and no checkout (an empty "
+        f"scratch dir): {', '.join(tools)}",
+    )  # fmt: skip
+
+
+def _compose_build() -> Check:
+    from switchboard.compose import ceiling
+    from switchboard.runtimes import tool_profiles
+
+    name = "compose build"
+    _, tools, _ = ceiling.profile("build", "claude")
+    web = sorted(
+        tool_profiles.WEB_TOOLS
+        & {*tool_profiles.COMPOSE_BUILD_TOOLS, *tools}
+    )
+    if web:
+        fix = COMPOSE_CEILING_FIX.format(what="build")
+        return Check(
+            name, False,
+            f"a build agent has web tools ({', '.join(web)}) beside the repo "
+            f"and its worktree; {fix}",
+        )  # fmt: skip
+    return Check(
+        name, True,
+        "build agents have no web tool, no GitHub login and no author hosts; "
+        "Core pushes and opens PRs (push_branch, open_pr)",
+    )  # fmt: skip
+
+
+def run_checks(  # the checks above, the GitHub rows promoted while composing
+    config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
+) -> list[Check]:
+    checks = _run_checks_before_compose(config, environ, runner, **kwargs)
+    github = [c for c in checks if c.name.startswith(GITHUB_ROWS)]
+    extra = compose_checks(
+        config, runner,
+        daemon_user=kwargs.get("daemon_user", "switchboard"), github=github,
+    )  # fmt: skip
+    promoted = {c.name: c for c in extra}
+    out = [promoted.pop(c.name, c) for c in checks]
+    return out + list(promoted.values())
+
+
+# end 031 Task 10

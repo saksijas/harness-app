@@ -189,3 +189,8 @@ PAIR_REVIEWER_TOOLS: tuple[str, ...] = ()
 # a composed agent's ask is a deny).
 COMPOSE_RESEARCH_TOOLS = ("WebSearch", "WebFetch", "Read", "Write", "TodoWrite")
 # end 031 Task 6
+# 031 Task 10 (operator ruling R-A, 2026-10-22): a composed build agent is
+# the Pair author without the web tools (research agents read the web; Core
+# publishes), so it holds at most two legs.
+COMPOSE_BUILD_TOOLS = tuple(t for t in PAIR_AUTHOR_TOOLS if t not in WEB_TOOLS)
+# end 031 Task 10

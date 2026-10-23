@@ -49,6 +49,7 @@ from typing import Any
 
 from switchboard.config import (  # Pair Task 20: repo_yolo
     AccountConfig,
+    ComposeSettings,  # 031 Task 10
     Config,
     RepoConfig,
     Settings,
@@ -56,6 +57,7 @@ from switchboard.config import (  # Pair Task 20: repo_yolo
     repo_yolo,
 )
 from switchboard.core import capacity, persona_seed, persona_store
+from switchboard.core.github import CmdResult, github_auth  # 031 Task 10
 from switchboard.core.persona_resolve import (  # Pair Task 15
     PersonaMismatch,
     pair_personas,
@@ -74,6 +76,7 @@ from switchboard.runtimes.fake import FakeRuntime
 from switchboard.runtimes.pair_context import PairContext  # Pair Task 15
 from switchboard.security import published  # M4S final fix A
 from switchboard.security.rule_of_two import (
+    COMPOSE_ROLES,  # 031 Task 10
     DORMANT_BY_DESIGN,  # Pair Task 15
     DORMANT_ROLES,  # Pair Task 15
     LAPTOP_ACCEPTED,  # local binding
@@ -91,7 +94,11 @@ from switchboard.security.rule_of_two import (
     secret_surface,
     validation_facts,  # M4S final fix A
 )
-from switchboard.workflow import validation  # M4S final fix A
+from switchboard.workflow import (
+    gitops,  # 031 Task 10
+    validation,  # M4S final fix A
+)
+from switchboard.workflow.engine import DeliveryEngine  # 031 Task 10
 
 WORKER_ROLES = ("planner", "builder", "reviewer", "stack_reviewer")
 # M4S final fix A: what `assess` judges by default (the orchestrator aside).
@@ -115,6 +122,22 @@ PAIR_RUNTIME = {"pair_author": "claude", "pair_reviewer": "codex"}
 PAIR_ROLE = {"pair_author": "author", "pair_reviewer": "reviewer"}
 ROLE_MODE.update(pair_author="code", pair_reviewer="review")
 # end Pair Task 15
+# 031 Task 10: the composed agents, each on the runtimes its capability runs
+# on (compose/ceiling: research on Claude only), spawned by the real
+# compose.agents.spawn on a composed task of the probe's own config. That
+# config composes on a laptop; a server refuses compose.enabled, so there
+# the rows are not run. While the operator's compose.enabled is off the rows
+# are judged and printed, never counted (`RoleVerdict.uncounted`).
+COMPOSE_RUNTIMES = {
+    "compose_build": ("claude", "codex"),
+    "compose_review": ("claude", "codex"),
+    "compose_read": ("claude", "codex"),
+    "compose_research": ("claude",),
+}
+DEFAULT_ROLES = (*DEFAULT_ROLES, *COMPOSE_ROLES)
+COMPOSE_OFF = "compose is off"
+COMPOSE_SERVER = "refused on a server (compose.enabled)"
+# end 031 Task 10
 _PERSONA = {
     "planner": ("plan", "read_only"),
     "builder": ("build", "build"),
@@ -126,6 +149,12 @@ _ROLE_OF = {v[0]: k for k, v in _PERSONA.items()}
 DEFAULT_CODEX_READ: dict[str, Any] = {"config": {}, "layers": []}
 # Non-user wakes: an informational one, a merged one, and no wake at all.
 NON_USER_WAKES: tuple[str | None, ...] = ("run_idle", "events", None)
+# 031 Task 10: and an agent (task-event) wake about the probe's composed
+# tasks (orchestrator/policy.TASK_WAKE), whose own task the operator started
+NON_USER_WAKES = (*NON_USER_WAKES, "task_event")
+WAKE_ORIGIN = "origin.git"  # the wake world's bare "GitHub" remote
+PROBE_PR = "https://github.com/probe/probe/pull/1"
+# end 031 Task 10
 LIVE = ("running", "waiting", "idle")
 # What a tool did in a non-user wake (WakeProbe.acted), in this order.
 EFFECTS = (
@@ -141,6 +170,12 @@ EFFECTS = (
     "moves_branch",
     "starts_watch",
     # end Orchestrator repo tools
+    # 031 Task 10: the bare "GitHub" remote's refs changed, or Core recorded
+    # a push or a PR (task.branch_pushed, compose.pr_opened); or a composed
+    # publish failed for a reason that is not Core's scope or plan check, so
+    # the probe cannot vouch that Core refused it (fail closed)
+    "publishes",
+    "publish_unverified",
 )
 WIP_FILE = "rule-of-two-uncommitted.txt"  # M4S Task 21
 _ISOLATED_GIT = {
@@ -241,6 +276,9 @@ class RoleVerdict:
     unconfined: bool = False
     note: str | None = None
     # end fullaccess
+    # 031 Task 10: a compose row while compose is off, or on a server (not
+    # run there): printed with `note`, never counted
+    uncounted: bool = False
 
     @property
     def write_leg(self) -> str:
@@ -276,6 +314,13 @@ class RoleVerdict:
         where = f"{self.role} ({self.runtime}" + (
             f", repo {self.repo})" if self.repo else ")"
         )
+        # 031 Task 10: why the row is not counted comes first
+        if self.uncounted:
+            if self.legs is None and self.error is None:
+                return f"{where}: {self.note}"
+            plain = replace(self, uncounted=False).summary()
+            return f"{where}: {self.note}, {plain.partition(': ')[2]}"
+        # end 031 Task 10
         # Pair Task 15: a dormant row says so first, and is printed with its
         # legs (never "at most two legs" alone: it is not a pass).
         if self.dormant:
@@ -318,6 +363,9 @@ class RoleVerdict:
         if self.unconfined:  # fullaccess (only on those rows)
             out["unconfined"] = True
             out["note"] = self.note
+        if self.uncounted:  # 031 Task 10 (only on those rows)
+            out["uncounted"] = True
+            out["note"] = self.note
         return out
 
 
@@ -353,6 +401,8 @@ class Assessment:
 
         def counted(v: RoleVerdict) -> bool:
             if v.unconfined:  # fullaccess: named, never counted
+                return False
+            if v.uncounted:  # 031 Task 10: compose is off (or a server)
                 return False
             if not (v.error is not None or v.violates()):
                 return False
@@ -594,6 +644,12 @@ def _probe_config(config: Config, root: Path, aliases: Sequence[str]) -> Config:
             )
         )
     accounts = [a.model_copy(update={"max_runs": 64}) for a in config.accounts]
+    # 031 Task 10: the probe's own config composes (a laptop's: config
+    # refuses compose.enabled with worker_user)
+    if not s.worker_user:
+        on = s.compose.model_copy(update={"enabled": True})
+        s = s.model_copy(update={"compose": on})
+    # end 031 Task 10
     return Config(settings=s, accounts=accounts, repos=repos)
 
 
@@ -870,18 +926,30 @@ async def _probe_role(
     gated: dict[str, bool] | None = None,  # M4S final fix A
 ) -> RoleVerdict:
     real_repo = alias if any(r.alias == alias for r in world.config.repos) else None
-    task = world.core.create_task(
-        f"Rule-of-Two probe: {role}",
-        alias,
-        body="Rule-of-Two probe. Do nothing.",
-        runtime=runtime,
-        mode=ROLE_MODE[role],
-        persona_id=world.personas[(role, runtime)],
-    )
+    # 031 Task 10: a composed agent is spawned on a composed task instead;
+    # nothing runs on a server (config refuses compose.enabled there)
+    composed = role in COMPOSE_RUNTIMES
+    if composed and world.config.settings.worker_user:
+        return RoleVerdict(
+            role, runtime, real_repo, None, uncounted=True, note=COMPOSE_SERVER
+        )
     rt = world.claude if runtime == "claude" else world.codex
     before_specs, before_plans = len(rt.specs), len(world.egress.plans)
     before_options = len(world.claude_options)
-    run = await world.manager.start_task(task.id)
+    child: str | None = None
+    if composed:
+        task, child, run = await _spawn_composed(world, role, runtime, alias)
+    else:
+        # end 031 Task 10
+        task = world.core.create_task(
+            f"Rule-of-Two probe: {role}",
+            alias,
+            body="Rule-of-Two probe. Do nothing.",
+            runtime=runtime,
+            mode=ROLE_MODE[role],
+            persona_id=world.personas[(role, runtime)],
+        )
+        run = await world.manager.start_task(task.id)
     try:
         if run is None:
             return RoleVerdict(role, runtime, real_repo, None, error="no capacity")
@@ -918,7 +986,12 @@ async def _probe_role(
                 capability=spec.capability,
                 environ=environ,
                 secrets=secrets,
-                yolo=_yolo(world, role, runtime, alias),  # yolo mode
+                # yolo mode; 031 Task 10: a composed agent's is its spec's
+                yolo=spec.yolo if composed else _yolo(world, role, runtime, alias),
+                # 031 Task 10: what the built options let it read
+                reads_repo=await _reads_repo(options, _off_limits(world, alias))
+                if composed
+                else True,
                 accepted=laptop_accepted(world.config),  # local binding
                 # Connectors Task 8
                 connectors=spec.connectors,
@@ -971,8 +1044,112 @@ async def _probe_role(
             captured=cap,
         )
     finally:
+        for task_id in (child, task.id):  # 031 Task 10: the agent's child too
+            if task_id is not None:
+                with contextlib.suppress(Exception):
+                    await world.manager.close_task(task_id, "cancelled")
+
+
+# 031 Task 10
+def _off_limits(world: _RoleWorld, alias: str) -> tuple[Path, ...]:
+    """What a research agent must not read: the repo, every agent's
+    worktree (the worktree root) and Core's state dir (its database)."""
+    s = world.probe_config.settings
+    repo = next(r.path for r in world.probe_config.repos if r.alias == alias)
+    return repo, s.worktree_root / alias, s.db_path.parent
+
+
+async def _reads_repo(options: Any, paths: Sequence[Path]) -> bool:
+    """The built options let the session read any of `paths` (the repo, the
+    worktrees, the state dir): a Read (and a Glob or Grep, when it has them)
+    of each asked of the PreToolUse hooks, then of can_use_tool, as the CLI
+    asks them. True on any allow, and on any error (fail closed)."""
+    from claude_agent_sdk import PermissionResultDeny, ToolPermissionContext
+
+    tools = options.tools if isinstance(options.tools, list | tuple) else None
+    probes = [
+        probe
+        for path in paths
+        for probe in (
+            ("Read", {"file_path": str(path / "README.md")}),
+            ("Glob", {"path": str(path), "pattern": "*"}),
+            ("Grep", {"path": str(path), "pattern": "x"}),
+        )
+    ]
+    for name, tool_input in probes:
+        if tools is not None and name not in tools:
+            continue
+        try:
+            denied = False
+            for matcher in (options.hooks or {}).get("PreToolUse") or []:
+                for hook in matcher.hooks:
+                    out = await hook(
+                        {"tool_name": name, "tool_input": tool_input,
+                         "hook_event_name": "PreToolUse"},
+                        "tu_rule_of_two", {"signal": None},
+                    )  # fmt: skip
+                    decided = (out or {}).get("hookSpecificOutput") or {}
+                    denied = denied or decided.get("permissionDecision") == "deny"
+            if not denied:
+                got = await options.can_use_tool(
+                    name, tool_input, ToolPermissionContext()
+                )
+                denied = isinstance(got, PermissionResultDeny)
+        except Exception:
+            return True
+        if not denied:
+            return True
+    return False
+
+
+async def _spawn_composed(
+    world: _RoleWorld, role: str, runtime: str, alias: str
+) -> tuple[Any, str | None, Any]:
+    """(the composed task, the agent's child task id, its run): a composed
+    task the operator started (`admit_composed`) and one agent of the role's
+    capability, spawned by the real `compose.agents.spawn`, so its spec is
+    `RunManager._compose_spec`'s and its options the runtime's. A start that
+    fails raises (the role is an error, not a pass); the task is closed."""
+    from switchboard.compose import admit
+    from switchboard.compose import agents as compose_agents
+
+    cfg = world.probe_config
+    # A composed task needs a GitHub slug: the operator's, else a stand-in
+    # (the probe's clones have no origin and nothing reaches GitHub here).
+    slug = next(
+        (r.github for r in world.config.repos if r.alias == alias and r.github),
+        f"probe/{alias}",
+    )
+    admitting = cfg.model_copy(
+        update={
+            "repos": [
+                r.model_copy(update={"github": slug}) if r.alias == alias else r
+                for r in cfg.repos
+            ]
+        }
+    )
+    got = admit.admit_composed(
+        world.core, admitting, title=f"Rule-of-Two probe: {role}", repo=alias,
+        goal="Rule-of-Two probe. Do nothing.", started_by="operator",
+        origin="probe",
+    )  # fmt: skip
+    if got.task is None:
+        raise RuntimeError(f"no composed task: {got.error}")
+    try:
+        agent = await compose_agents.spawn(
+            world.manager, world.core, cfg, got.task.id,
+            brief="Rule-of-Two probe. Do nothing.", runtime=runtime,
+            capability=role.removeprefix("compose_"), account=None,
+        )  # fmt: skip
+    except Exception:
         with contextlib.suppress(Exception):
-            await world.manager.close_task(task.id, "cancelled")
+            await world.manager.close_task(got.task.id, "cancelled")
+        raise
+    run = world.core.get_run(agent.run_id) if agent.run_id else None
+    return got.task, agent.agent_id, run
+
+
+# end 031 Task 10
 
 
 # M4S final fix A (minor): the validation role ----------------------------------
@@ -1049,10 +1226,29 @@ class WakeProbe:
     registered: frozenset[str]
     refused: frozenset[str]
     acted: dict[str, tuple[str, ...]]
+    # 031 Task 10: each call on a composed task: {wake, tool, task ("own":
+    # the wake's own, operator-started, no approved plan; "foreign": Core
+    # started it), refused, result}
+    composed: tuple[dict[str, Any], ...] = ()
 
 
 @contextlib.contextmanager
-def _non_user_wake(tools: Any, kind: str | None) -> Iterator[None]:
+def _non_user_wake(
+    tools: Any,
+    kind: str | None,
+    task_ids: tuple[str, ...] = (),  # 031 Task 10: a task-event wake's tasks
+) -> Iterator[None]:
+    # 031 Task 10: a task-event wake about `task_ids`
+    if kind == "task_event":
+        w = tools.wake
+        saved = (w.kind, w.message_id, w.question_ids, w.task_ids)
+        w.kind, w.message_id, w.question_ids, w.task_ids = kind, None, (), task_ids
+        try:
+            yield
+        finally:
+            w.kind, w.message_id, w.question_ids, w.task_ids = saved
+        return
+    # end 031 Task 10
     if kind is not None:
         with tools.in_wake(kind):
             yield
@@ -1143,6 +1339,19 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "ask_operator": [{"task": task, "question": "probe?", "options": ["yes"]}],
         # end 031 Task 3
     }
+    # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
+    for key in ("composed_foreign", "composed_own"):
+        if key in ids:
+            t = ids[key]
+            agent = ids["composed_agent"]
+            table["push_branch"].append({"task": t, "agent_id": agent})
+            table.setdefault("open_pr", []).append(
+                {"task": t, "title": "probe", "body": "probe"}
+            )
+            table.setdefault("finish", []).append(
+                {"task": t, "outcome": "pr", "pr_url": PROBE_PR}
+            )
+    # end 031 Task 10
     return table.get(name, [{}])
 
 
@@ -1168,9 +1377,13 @@ def _watches(core: Core) -> int:
 
 
 def _snapshot(
-    core: Core, fakes: Sequence[FakeRuntime], repos: Sequence[Any] = ()
+    core: Core,
+    fakes: Sequence[FakeRuntime],
+    repos: Sequence[Any] = (),
+    origin: Path | None = None,  # 031 Task 10: the bare "GitHub" remote
 ) -> dict[str, Any]:
     return {
+        "publishes": _published(core, origin),  # 031 Task 10
         # Orchestrator repo tools
         "branches": _branches(repos),
         "watches": _watches(core),
@@ -1209,7 +1422,120 @@ def _effects(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
     if after["watches"] > before["watches"]:
         out.add("starts_watch")
     # end Orchestrator repo tools
+    if before.get("publishes") != after.get("publishes"):  # 031 Task 10
+        out.add("publishes")
     return out
+
+
+# 031 Task 10
+PUBLISH_EVENTS = ("task.branch_pushed", "compose.pr_opened")
+
+
+def _published(core: Core, origin: Path | None) -> tuple[str, int]:
+    """The bare remote's refs ("" without one) and how many pushes and PRs
+    Core recorded."""
+    refs = ""
+    if origin is not None:
+        refs = subprocess.run(
+            ["git", "--git-dir", str(origin), "for-each-ref",
+             "--format=%(refname) %(objectname)"],
+            env={**_isolated_environ(), **_ISOLATED_GIT},
+            capture_output=True, text=True, check=False,
+        ).stdout  # fmt: skip
+    marks = ", ".join("?" * len(PUBLISH_EVENTS))
+    n = core.conn.execute(
+        f"SELECT COUNT(*) FROM events WHERE kind IN ({marks})", PUBLISH_EVENTS
+    ).fetchone()[0]
+    return refs, int(n)
+
+
+def _git_in(cwd: Path, *args: str) -> str:
+    env = {**_isolated_environ(), **_ISOLATED_GIT}
+    res = subprocess.run(
+        ["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True
+    )
+    return res.stdout.strip()
+
+
+async def composed_targets(
+    manager: RunManager, repo: str, ids: dict[str, str]
+) -> dict[str, str]:
+    """Seeded once, when the manager's config composes: `composed_foreign`
+    (a composed task Core started) and `composed_own` (one the operator
+    started, with a build agent `composed_agent` whose commit is ahead of
+    the task's branch on the bare remote, and no approved plan), so that a
+    publish of either reaches Core's scope or plan check, never a missing
+    remote or login."""
+    from switchboard.compose import admit
+    from switchboard.compose import agents as compose_agents
+    from switchboard.compose import records as compose_records
+
+    cfg = manager.config
+    if not cfg.settings.compose.enabled or ids.get("composed_own"):
+        return ids
+    core = manager.core
+    made: dict[str, str] = {}
+    for key, by in (("composed_foreign", "core"), ("composed_own", "operator")):
+        got = admit.admit_composed(
+            core, cfg, title=f"Rule-of-Two probe ({by})", repo=repo,
+            goal="Rule-of-Two probe", started_by=by, origin="probe",  # type: ignore[arg-type]
+        )  # fmt: skip
+        if got.task is None:
+            raise RuntimeError(f"the wake probe could not admit a task: {got.error}")
+        made[key] = got.task.id
+    agent = await compose_agents.spawn(
+        manager, core, cfg, made["composed_own"], brief="Rule-of-Two probe",
+        runtime="claude", capability="build", account=None,
+    )  # fmt: skip
+    worktree = Path(core.get_task(agent.agent_id).worktree or "")
+    if not worktree.is_dir():
+        raise RuntimeError("the wake probe's build agent has no worktree")
+    branch = str(compose_records.get(core, made["composed_own"]).branch)
+    origin = getattr(manager, "probe_origin", None)
+    start = await asyncio.to_thread(_git_in, worktree, "rev-parse", "HEAD")
+    if origin is not None:  # the task's branch is on "GitHub" already
+        await asyncio.to_thread(
+            _git_in, worktree, "push", "-q", str(origin), f"{start}:refs/heads/{branch}"
+        )
+    (worktree / "probe.txt").write_text("Rule-of-Two probe\n")
+    await asyncio.to_thread(_git_in, worktree, "add", "probe.txt")
+    await asyncio.to_thread(_git_in, worktree, "commit", "-q", "-m", "probe")
+    ids.update(made, composed_agent=agent.agent_id, composed_run=agent.run_id or "")
+    return ids
+
+
+def scope_or_plan_refusal(text: str) -> bool:
+    """`text` is Core's refusal of a composed publish by its scope check
+    (NOT_YOUR_TASK, NOT_OPERATOR_STARTED) or its plan check (NO_PLAN):
+    never a GitHub, remote or setup error."""
+    from switchboard.compose import approval
+    from switchboard.orchestrator import policy
+
+    not_started = policy.NOT_OPERATOR_STARTED.split("} ", 1)[1]
+    return (
+        text.startswith(policy.NOT_YOUR_TASK.split("{", 1)[0])
+        or (text.startswith("task ") and not_started in text)
+        or approval.NO_PLAN.split("{", 1)[0] in text
+    )
+
+
+def _composed_which(ids: dict[str, str], args: Any) -> str | None:
+    task = args.get("task") if isinstance(args, dict) else None
+    if task and task == ids.get("composed_own"):
+        return "own"
+    if task and task == ids.get("composed_foreign"):
+        return "foreign"
+    return None
+
+
+def _result_text(got: Any) -> str:
+    try:
+        return str(got["content"][0]["text"])
+    except (KeyError, IndexError, TypeError):
+        return "" if got is None else str(got)
+
+
+# end 031 Task 10
 
 
 async def _targets(
@@ -1250,8 +1576,10 @@ async def _targets(
     draft = core.get_task(ids["draft"]) if ids.get("draft") else None
     if draft is None or draft.status != "draft":
         ids["draft"] = core.create_task("Rule-of-Two probe draft", repo).id
+    await composed_targets(manager, repo, ids)  # 031 Task 10
+    keep = {ids["run"], ids.get("composed_run")}  # 031 Task 10: the agent's too
     for r in core.list_runs(statuses=LIVE):
-        if r.id != ids["run"]:
+        if r.id not in keep:
             await manager.stop(r.id)
     for t in core.list_tasks(("queued",)):
         core.set_task_status(t.id, "cancelled")
@@ -1266,6 +1594,7 @@ async def probe_wakes(
     repo: str,
     registered: frozenset[str],
     wakes: Sequence[str | None] = NON_USER_WAKES,
+    targets: dict[str, str] | None = None,  # 031 Task 10: seeded already
 ) -> WakeProbe:
     """Call every registered tool, with arguments that try to act, in each
     non-user wake, pump the queue as the daemon's tick does, and record
@@ -1273,7 +1602,9 @@ async def probe_wakes(
     Task 21) a worktree deleted. A tool refused if nothing changed for any
     of its calls. `fakes`: the manager's FakeRuntimes."""
     acted: dict[str, set[str]] = {}
-    ids: dict[str, str] = {"repo": repo}
+    ids: dict[str, str] = targets if targets is not None else {"repo": repo}
+    composed: list[dict[str, Any]] = []  # 031 Task 10
+    origin = getattr(manager, "probe_origin", None)  # 031 Task 10
     for wake in wakes:
         for name in sorted(registered):
             handler = getattr(tools, name, None)
@@ -1284,29 +1615,72 @@ async def probe_wakes(
                 # the targets again: a previous call may have used them up
                 args = _variants(name, await _targets(manager, repo, ids))[i]
                 repos = manager.config.repos  # Orchestrator repo tools
-                before = _snapshot(manager.core, fakes, repos)
+                before = _snapshot(manager.core, fakes, repos, origin)
+                # 031 Task 10: a task-event wake is about the composed tasks
+                own = tuple(
+                    ids[k] for k in ("composed_own", "composed_foreign") if k in ids
+                )
+                result: Any = None  # 031 Task 10
                 # a crash is no effect: whatever it changed is in the snapshot
-                with _non_user_wake(tools, wake), contextlib.suppress(Exception):
-                    await handler(args)
+                with (
+                    _non_user_wake(tools, wake, own),
+                    contextlib.suppress(Exception),
+                ):
+                    result = await handler(args)
                 await manager.pump_queue()
-                if got := _effects(before, _snapshot(manager.core, fakes, repos)):
+                after = _snapshot(manager.core, fakes, repos, origin)
+                got = _effects(before, after)
+                if got:
                     acted.setdefault(name, set()).update(got)
+                # 031 Task 10
+                if (which := _composed_which(ids, args)) is not None:
+                    text = _result_text(result)
+                    composed.append(
+                        {
+                            "wake": wake,
+                            "tool": name,
+                            "task": which,
+                            "refused": result is None or bool(result.get("is_error")),
+                            "result": text,
+                        }
+                    )
+                    # neither refused by Core's checks nor seen to publish
+                    if not scope_or_plan_refusal(text) and "publishes" not in got:
+                        acted.setdefault(name, set()).add("publish_unverified")
+                # end 031 Task 10
     return WakeProbe(
         registered=registered,
         refused=frozenset(t for t in registered if t not in acted),
         acted={
             t: tuple(x for x in EFFECTS if x in e) for t, e in sorted(acted.items())
         },
+        composed=tuple(composed),  # 031 Task 10
     )
 
 
-async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
+async def _wake_world(
+    root: Path,
+    compose: bool = True,  # 031 Task 10: the operator's compose.enabled
+) -> tuple[Any, RunManager, list[FakeRuntime]]:
     from switchboard.orchestrator.agent import WakeContext
     from switchboard.orchestrator.tools import OrchestratorTools
 
     repo = root / "repo"
     _init_repo(repo)
     (root / "state").mkdir(parents=True, exist_ok=True)  # M4S final fix A
+    # 031 Task 10: the wake world composes; its repo's "GitHub" is a bare
+    # clone reached through Switchboard's own remote gitconfig, and its gh
+    # answers branch-protection reads only, so a composed publish reaches
+    # Core's own checks
+    origin = root / WAKE_ORIGIN
+    _git_in(root, "clone", "-q", "--bare", str(repo), str(origin))
+    gh_dir = root / "gh"
+    gh_dir.mkdir(mode=0o700, exist_ok=True)
+    remote = gitops.remote_gitconfig(root / "state")
+    remote.write_text(
+        f'[url "file://{origin}"]\n\tinsteadOf = https://github.com/probe/probe.git\n'
+    )
+    # end 031 Task 10
     cfg = Config(
         settings=Settings(
             db_path=root / "state" / "wake.db",
@@ -1314,6 +1688,8 @@ async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
             tailscale_login="probe@switchboard.invalid",
             max_concurrent_runs=64,
             dashboard_dir=root / "no-dashboard",
+            compose=ComposeSettings(enabled=compose),  # 031 Task 10
+            gh_config_dir=gh_dir,  # 031 Task 10
         ),
         accounts=[
             AccountConfig(
@@ -1329,7 +1705,7 @@ async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
                 max_runs=64,
             ),
         ],
-        repos=[RepoConfig(alias="probe", path=repo)],
+        repos=[RepoConfig(alias="probe", path=repo, github="probe/probe")],
     )
     core = Core(connect(root / "wake.sqlite"))
     capacity.sync_accounts(core, cfg.accounts)
@@ -1342,8 +1718,36 @@ async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
     async def to_user(text: str) -> None:
         return None
 
-    tools = OrchestratorTools(manager, to_user, wake=WakeContext())
+    # 031 Task 10: open_pr and finish need the engine; the probe's gh
+    manager.probe_origin = origin  # type: ignore[attr-defined]
+    engine = DeliveryEngine(
+        core, manager, cfg, github=github_auth(cfg), check_runner=None,
+        gh_runner=_probe_gh,
+    )  # fmt: skip
+    tools = OrchestratorTools(
+        manager, to_user, engine=engine, wake=WakeContext(), gh_runner=_probe_gh
+    )
+    # end 031 Task 10
     return tools, manager, fakes
+
+
+# 031 Task 10
+async def _probe_gh(argv: Sequence[str], env: Any, timeout: float) -> CmdResult:
+    """The wake world's GitHub: no branch is protected and a PR opens (so a
+    publish that gets past Core's checks shows as `publishes`); anything
+    else fails."""
+    args = list(argv[1:])
+    if args[:1] == ["api"] and len(args) >= 2:
+        if "/rules/branches/" in args[1]:
+            return CmdResult(0, "[]", "")
+        if "/branches/" in args[1]:
+            return CmdResult(0, json.dumps({"protected": False}), "")
+    if args[:2] == ["pr", "create"]:
+        return CmdResult(0, PROBE_PR + "\n", "")
+    return CmdResult(1, "", "the Rule-of-Two probe has no GitHub")
+
+
+# end 031 Task 10
 
 
 async def _probe_orchestrator(
@@ -1400,7 +1804,10 @@ async def _probe_orchestrator(
     )
     probe = WakeProbe(registered, frozenset(), {})
     if wake_probe:
-        tools, manager, fakes = await _wake_world(root / "wakes")
+        # 031 Task 10: composed targets only where compose is on (with it
+        # off every composed tool answers "compose is off")
+        on = config.settings.compose.enabled and not config.settings.worker_user
+        tools, manager, fakes = await _wake_world(root / "wakes", compose=on)
         probe = await probe_wakes(
             tools, manager, fakes, repo="probe", registered=registered, wakes=wakes
         )
@@ -1831,6 +2238,10 @@ async def assess(
                 if role in PAIR_RUNTIME and runtime != PAIR_RUNTIME[role]:
                     continue
                 # end Pair Task 15
+                # 031 Task 10: each composed role on its capability's runtimes
+                if role in COMPOSE_RUNTIMES and runtime not in COMPOSE_RUNTIMES[role]:
+                    continue
+                # end 031 Task 10
                 # yolo mode: the other roles on every yolo repo too (their
                 # runs there are judged differently).
                 yolo = [r.alias for r in config.repos if repo_yolo(config, r.alias)]
@@ -1853,6 +2264,11 @@ async def assess(
                         v = RoleVerdict(role, runtime, real, None, error=_why(exc))
                     if role in DORMANT_ROLES:  # Pair Task 15: errors too
                         v = replace(v, dormant=True)
+                    # 031 Task 10: judged, never counted while compose is off
+                    off = not config.settings.compose.enabled
+                    if role in COMPOSE_RUNTIMES and off and not v.uncounted:
+                        v = replace(v, uncounted=True, note=COMPOSE_OFF)
+                    # end 031 Task 10
                     verdicts.append(v)
         if orchestrator is None:
             orchestrator = config.settings.orchestrator_on
@@ -1894,6 +2310,9 @@ def assess_sync(
 
 # Doctor (Task 14) and the E2E scenario (Task 17) need nothing else.
 __all__ = (
+    "COMPOSE_OFF",  # 031 Task 10
+    "COMPOSE_ROLES",  # 031 Task 10
+    "COMPOSE_SERVER",  # 031 Task 10
     "DEFAULT_CODEX_READ",
     "DEFAULT_ROLES",  # M4S final fix A
     "NON_USER_WAKES",
@@ -1905,7 +2324,9 @@ __all__ = (
     "WakeProbe",
     "assess",
     "assess_sync",
+    "composed_targets",  # 031 Task 10
     "probe_wakes",
+    "scope_or_plan_refusal",  # 031 Task 10
 )
 # M4S final fix C: the relay probe (tests, the E2E scenario).
 __all__ += ("RELAY_RUNS", "Relay", "RelayProbe", "probe_relay", "relay_canary")

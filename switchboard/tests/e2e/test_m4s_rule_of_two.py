@@ -141,6 +141,8 @@ def externals(report: probe.Assessment) -> dict[str, tuple[str, ...]]:
         assert v.error is None, v.summary()
         if v.dormant:  # Pair Task 15: the mutations judge the live roles
             continue
+        if v.legs is None and v.uncounted:  # 031 Task 10: not run (server)
+            continue
         out[key(v)] = v.legs.external
     return out
 
@@ -155,6 +157,21 @@ def check_clean(report: probe.Assessment) -> None:
             assert v.dormant and v.violates() and v not in report.violations()
             continue
         # end Pair Task 15
+        # 031 Task 10: the composed rows are judged while compose is off (not
+        # counted) and not run on a server (config refuses compose there).
+        # Research reads the web (A) and its web tools are its C, with no
+        # checkout and no Bash (no B): at most two legs.
+        if v.role in COMPOSE_ROLES:
+            assert v.uncounted and v not in report.violations(), v.summary()
+            if v.legs is None:
+                assert v.note == probe.COMPOSE_SERVER, v.summary()
+                continue
+            assert v.note == probe.COMPOSE_OFF and not v.violates(), v.summary()
+            if v.role == "compose_research":
+                assert v.legs.sensitive_access == (), v.summary()
+                assert v.legs.external == ("tool:WebFetch", "tool:WebSearch")
+                continue
+        # end 031 Task 10
         # P5a final (ruling R15): Scout reads web pages with no file tool (no
         # B); its web tools are the operator's choice (I4), so no C either.
         if v.role == "scout":
@@ -190,6 +207,18 @@ def flipped(
     return out
 
 
+# 031 Task 10: the composed agents' rows, in the probe's order
+COMPOSE_ROLES = probe.COMPOSE_ROLES
+COMPOSE_KEYS = (
+    "compose_build/claude",
+    "compose_build/codex",
+    "compose_review/claude",
+    "compose_review/codex",
+    "compose_read/claude",
+    "compose_read/codex",
+    "compose_research/claude",
+)
+# end 031 Task 10
 CODEX_ROLES = (
     "planner/codex",
     "builder/codex",
@@ -233,6 +262,7 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
         "scout/claude",  # P5a final (deliberate): Scout is judged too
         "pair_author/claude",  # Pair Task 15 (deliberate): dormant rows
         "pair_reviewer/codex",  # Pair Task 15
+        *COMPOSE_KEYS,  # 031 Task 10 (deliberate): not run on a server
         "orchestrator/claude",
     ]
     base = externals(report)
@@ -248,6 +278,8 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
                 "network_off": vf.network_off,
                 "network_refused": vf.network_refused,
             }
+            continue
+        if v.facts is None:  # 031 Task 10: a composed row not run (server)
             continue
         f = v.facts.brain if v.role == "orchestrator" else v.facts
         facts[key(v)] = {

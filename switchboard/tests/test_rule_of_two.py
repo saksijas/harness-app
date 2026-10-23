@@ -299,7 +299,46 @@ def _role_labels() -> dict[str, set[str]]:
     )
     for role in out:
         out[role] |= _labels(follow)  # every step's output follow-up
+    # 031 Task 10: a composed agent's first prompt and the orchestrator's
+    # later messages (compose/agents.prompt_for, agents.message)
+    for role in r2.COMPOSE_ROLES:
+        out[role] = _compose_labels(role.removeprefix("compose_"))
+    # end 031 Task 10
     return out
+
+
+# 031 Task 10
+def _compose_labels(capability: str) -> set[str]:
+    """The labels `prompt_for` emits for an agent of `capability` with a
+    message queued before its run, plus `message`'s own fence."""
+    import tempfile
+
+    from switchboard.compose import agents as compose_agents
+    from switchboard.compose import records as compose_records
+    from switchboard.core.service import Core
+    from switchboard.core.store import connect
+
+    with tempfile.TemporaryDirectory() as tmp:
+        core = Core(connect(Path(tmp) / "sb.sqlite"))
+        try:
+            parent = core.create_task("Parent", "app", body="goal")
+            child = core.create_task(f"{capability}: Parent", "app", body="brief")
+            with core.tx():
+                compose_records.insert_agent_tx(
+                    core, agent_id=child.id, task_id=parent.id,
+                    capability=capability, runtime="claude", state="queued",
+                    brief_digest="0" * 64,
+                )  # fmt: skip
+            core.record_task_event(child.id, compose_agents.NOTE_EVENT, text="n")
+            agent = compose_records.agent(core, child.id)
+            text = compose_agents.prompt_for(core, agent)
+        finally:
+            core.conn.close()
+    sent = p.fence(compose_agents.NOTE_LABEL, "n")  # agents.message's fence
+    return set(LABEL_RE.findall(text)) | set(LABEL_RE.findall(sent))
+
+
+# end 031 Task 10
 
 
 def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
@@ -308,13 +347,20 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
         listed = set(ROLE_INPUTS[role]) - r2.UNFENCED_INPUTS
         nested = set(r2.NESTED_INPUTS.get(role, ()))  # R14: not top-level fences
         assert (emitted - r2.TRUSTED_LABELS) | nested == listed, role
-        if role != "stack_reviewer":  # stack prompts carry no operator note
+        # stack prompts carry no operator note; 031 Task 10: nor does a
+        # composed agent's (the orchestrator's words reach it, untrusted)
+        if role != "stack_reviewer" and role not in r2.COMPOSE_ROLES:
             assert emitted & r2.TRUSTED_LABELS  # the operator's own: trusted
     for role, inputs in ROLE_INPUTS.items():
         assert inputs and len(set(inputs)) == len(inputs), role
         if role == "scout":  # P5a final: web pages only, no file tool (no B)
             assert inputs == ("web_pages",)
             continue
+        # 031 Task 10: research has no checkout at all (B-R7)
+        if role == "compose_research":
+            assert "repo" not in inputs and "web" in inputs, inputs
+            continue
+        # end 031 Task 10
         assert "repo" in inputs, role  # read access is the strict reading
     # Pair Task 15: the dormant Pair author's list is the plan's verbatim one,
     # which names the operator's note too (over-counting A only).
@@ -324,6 +370,62 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
     # end Pair Task 15
     # the brief's label for an unknown source is the untrusted one
     assert "brief_untrusted" in ROLE_INPUTS["builder"]
+
+
+# 031 Task 10
+def test_compose_roles_are_pinned() -> None:
+    """The four composed roles are assessed; what the orchestrator writes to
+    an agent is untrusted (it may quote another agent's fenced words); each
+    role has its human gates and channels (an unknown role would reach every
+    channel)."""
+    assert r2.COMPOSE_ROLES == (
+        "compose_build", "compose_review", "compose_read", "compose_research",
+    )  # fmt: skip
+    assert set(r2.COMPOSE_ROLES) <= set(r2.ROLES)
+    for label in ("orchestrator_brief", "orchestrator_note"):
+        assert label not in r2.TRUSTED_LABELS and label not in r2.UNFENCED_INPUTS
+    for role in ("compose_build", "compose_review", "compose_read"):
+        assert ROLE_INPUTS[role] == ("orchestrator_brief", "orchestrator_note", "repo")
+    assert ROLE_INPUTS["compose_research"] == (
+        "orchestrator_brief", "orchestrator_note", "web",
+    )  # fmt: skip
+    assert r2.HUMAN_GATES["compose_build"] == (
+        "plan_approval_or_operator_ask", "operator_allow_ci_config",
+    )  # fmt: skip
+    for role in r2.COMPOSE_ROLES:
+        assert role in r2.HUMAN_GATES, role
+        want = ("pr_body", "telegram") if role == "compose_build" else ("telegram",)
+        assert r2.ROLE_CHANNELS[role] == want, role
+
+
+def test_research_holds_no_b_only_behind_its_own_policy() -> None:
+    """A research agent reads no repo only while the policy that refuses it
+    is asked: any way the CLI could allow a read first (no hook, an
+    allowed_tools entry, a permission mode, a settings key), Bash, or a read
+    the probe saw allowed gives it B back (and so all three legs)."""
+    research = r2.RunFacts(
+        role="compose_research", capability="read_only",
+        tools=frozenset(tool_profiles.COMPOSE_RESEARCH_TOOLS),
+        has_policy_hook=True, mcp_servers=frozenset(), pinned_mcp=frozenset(),
+        sandbox_domains=frozenset(), egress_hosts=frozenset(),
+        codex_web_search=None, codex_network_access=None, writes_worktree=False,
+        reads_repo=False,
+    )  # fmt: skip
+    clean = r2.evaluate(research, MODEL, ())
+    assert clean.sensitive_access == () and not clean.violates()
+    for bad in (
+        replace(research, reads_repo=True),
+        replace(research, has_policy_hook=False),
+        replace(research, widenings=("allowed_tools:Read",)),
+        replace(research, widenings=("permission_mode:acceptEdits",)),
+        replace(research, widenings=("settings:permissions",)),
+        replace(research, tools=research.tools | {"Bash"}),
+    ):
+        legs = r2.evaluate(bad, MODEL, ())
+        assert "reads_repo" in legs.sensitive_access and legs.violates(), bad
+
+
+# end 031 Task 10
 
 
 def test_every_brief_and_helper_label_is_a_role_input() -> None:
@@ -740,6 +842,16 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
         ("pair_author", "claude", "platform"),
         ("pair_reviewer", "codex", "platform"),
         # end Pair Task 15
+        # 031 Task 10 (deliberate): the composed agents, judged with compose
+        # off in this config ("compose is off": never counted)
+        ("compose_build", "claude", "platform"),
+        ("compose_build", "codex", "platform"),
+        ("compose_review", "claude", "platform"),
+        ("compose_review", "codex", "platform"),
+        ("compose_read", "claude", "platform"),
+        ("compose_read", "codex", "platform"),
+        ("compose_research", "claude", "platform"),
+        # end 031 Task 10
         ("orchestrator", "claude", None),
     ]
     assert first.table() == second.table()
@@ -840,9 +952,16 @@ async def test_tracker_tokens_never_reach_a_worker(
     # whose launch env and argv are in `captured` (checked below).
     # P5a final (deliberate change; was 10): plus Scout (Claude only).
     # Pair Task 15 (deliberate change; was 11): plus the two dormant Pair rows.
-    assert len(report.verdicts) == 13
+    # 031 Task 10 (deliberate change; was 13): plus the seven composed rows.
+    assert len(report.verdicts) == 20
     for v in report.verdicts:
         assert v.error is None, v.summary()
+        # 031 Task 10: on a server the composed rows are not run (config
+        # refuses compose.enabled there): nothing was built, nothing to scan
+        if v.uncounted and v.legs is None:
+            assert server and v.captured is None, v.summary()
+            continue
+        # end 031 Task 10
         # Pair Task 15: the dormant author holds its gh login by design (its
         # GH_CONFIG_DIR); no tracker token reaches it (the checks below).
         external = v.legs.external

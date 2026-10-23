@@ -5,7 +5,7 @@ than its capability allows, whatever a persona or the orchestrator says.
 
 | capability, runtime | pair_role | tools                  | cwd      |
 |---------------------|-----------|------------------------|----------|
-| build, claude       | author    | PAIR_AUTHOR_TOOLS      | worktree |
+| build, claude       | author    | COMPOSE_BUILD_TOOLS    | worktree |
 | build, codex        | None      | (Codex: workspaceWrite, no network) | worktree |
 | review, codex       | reviewer  | (Codex: the reviewer sandbox)       | checkout |
 | review/read, claude | None      | READ_ONLY_TOOLS        | checkout |
@@ -14,6 +14,10 @@ than its capability allows, whatever a persona or the orchestrator says.
 
 Research runs on Claude only, with no checkout at all ("no repo", so the
 Rule of Two holds). No agent can publish (B-R5) or load a connector (B-R33).
+031 Task 10 (operator ruling R-A): a Claude build agent keeps the Pair
+author's guards and the parent's PairContext (`pair_role="author"`) but not
+its web tools (COMPOSE_BUILD_TOOLS), author hosts or GitHub login (the
+runtimes drop both for `RunSpec.compose_child`).
 """
 
 import asyncio
@@ -28,8 +32,8 @@ from switchboard.core import worktrees
 from switchboard.core.models import Task
 from switchboard.core.service import Core
 from switchboard.runtimes.tool_profiles import (
+    COMPOSE_BUILD_TOOLS,  # 031 Task 10 (was PAIR_AUTHOR_TOOLS)
     COMPOSE_RESEARCH_TOOLS,
-    PAIR_AUTHOR_TOOLS,
     READ_ONLY_TOOLS,
 )
 
@@ -132,6 +136,35 @@ async def resolve_start(
     return await asyncio.to_thread(_start_from, repo, ref, branch, head)
 
 
+# 031 Task 10: the table above as code (no IO), read by ceiling_for and by
+# doctor's `compose research` and `compose build` lines.
+def profile(
+    capability: str, runtime: str
+) -> tuple[
+    Literal["author", "reviewer"] | None,
+    tuple[str, ...],
+    Literal["worktree", "checkout", "scratch"],
+]:
+    """(pair_role, Claude tools, cwd kind) of an agent of `capability` on
+    `runtime` (checked by `check` first)."""
+    check(capability, runtime)
+    if capability == "build":
+        if runtime == "claude":
+            # the author's guards, not its web tools (R-A)
+            return "author", COMPOSE_BUILD_TOOLS, "worktree"
+        return None, (), "worktree"
+    if capability == "research":
+        return None, COMPOSE_RESEARCH_TOOLS, "scratch"
+    if capability == "review" and runtime == "codex":
+        return "reviewer", (), "checkout"
+    if runtime == "claude":  # review or read
+        return None, READ_ONLY_TOOLS, "checkout"
+    return None, (), "checkout"
+
+
+# end 031 Task 10
+
+
 def ceiling_for(
     core: Core,
     config: Config,
@@ -162,19 +195,7 @@ def ceiling_for(
         else:
             repo, branch_, head = _start_inputs(config, core, task, checkout_ref)
             start = _start_from(repo, checkout_ref, branch_, head)
-    pair_role: Literal["author", "reviewer"] | None = None
-    tools: tuple[str, ...] = ()
-    cwd_kind: Literal["worktree", "checkout", "scratch"] = "checkout"
-    if capability == "build":
-        cwd_kind = "worktree"
-        if runtime == "claude":
-            pair_role, tools = "author", PAIR_AUTHOR_TOOLS
-    elif capability == "research":
-        cwd_kind, tools = "scratch", COMPOSE_RESEARCH_TOOLS
-    elif capability == "review" and runtime == "codex":
-        pair_role = "reviewer"
-    elif runtime == "claude":  # review or read
-        tools = READ_ONLY_TOOLS
+    pair_role, tools, cwd_kind = profile(capability, runtime)  # 031 Task 10
     return AgentCeiling(
         capability=capability,
         runtime=runtime,

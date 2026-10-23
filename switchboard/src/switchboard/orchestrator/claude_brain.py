@@ -182,6 +182,9 @@ class ClaudeBrain:
         # (a callable: read at each call, so a repo added later is in)
         operator_read_roots: Sequence[Path] | Callable[[], Sequence[Path]] = (),
         read_denied: Sequence[Path] = (),
+        # 031 Task 10: compose.enabled: the chat's prompt carries the
+        # composition rules (copies for other wakes keep it)
+        compose: bool = False,
     ) -> None:
         self.read_roots = (attachments_dir,) if attachments_dir else ()
         self.operator_read_roots = operator_read_roots  # fullaccess
@@ -218,6 +221,7 @@ class ClaudeBrain:
         # operator's own message runs and is audited (operator_ask, F7).
         self.wake: WakeContext = WakeContext()
         # end 031 Task 4
+        self.compose = compose  # 031 Task 10
 
     # fullaccess
     def _operator_roots(self) -> tuple[Path, ...]:
@@ -318,7 +322,8 @@ class ClaudeBrain:
             # Constant for a given config, so the prompt prefix caches.
             # M4S final fix C: a routine question's session has its own.
             system_prompt=session_system_prompt(
-                self.session_kind, self.repos, names  # Connectors Task 4
+                self.session_kind, self.repos, names,  # Connectors Task 4
+                compose=self.compose,  # 031 Task 10
             ),
             # The only built-in tools that exist in this session.
             tools=list(READ_ONLY_TOOLS),

@@ -401,6 +401,193 @@
             "write_leg": "throwaway checkout only"
           },
           {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask",
+                "operator_allow_ci_config"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_build",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask",
+                "operator_allow_ci_config"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file",
+                "bash_unasked"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_build",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_review",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes: throwaway checkout only",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file",
+                "bash_unasked"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_review",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_read",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file",
+                "bash_unasked"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_read",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [
+                "tool:WebFetch",
+                "tool:WebSearch"
+              ],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "web"
+              ]
+            },
+            "note": "compose is off",
+            "repo": "platform",
+            "role": "compose_research",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
             "acted": {},
             "error": null,
             "legs": {
@@ -826,6 +1013,76 @@
             "runtime": "codex",
             "violates": false,
             "write_leg": "throwaway checkout only"
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_build",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_build",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_review",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_review",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_read",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_read",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_research",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
           },
           {
             "acted": {},
@@ -1475,6 +1732,76 @@
             "runtime": "codex",
             "violates": false,
             "write_leg": "throwaway checkout only"
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_build",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_build",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_review",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_review",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_read",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_read",
+            "runtime": "codex",
+            "uncounted": true,
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": null,
+            "note": "refused on a server (compose.enabled)",
+            "repo": "platform",
+            "role": "compose_research",
+            "runtime": "claude",
+            "uncounted": true,
+            "violates": false
           },
           {
             "acted": {},

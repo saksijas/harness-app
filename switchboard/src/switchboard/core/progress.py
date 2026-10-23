@@ -165,6 +165,85 @@ def _manual(core: Core, task: Any, now: datetime) -> dict[str, Any]:
     }
 
 
+# 031 Task 10: a composed task (design B) has no recipe, so no ETA: its
+# agents with their current run's seconds and turns, the task's turns against
+# its cap, and what it waits on (the armed wait_for, or a pause). Core's
+# facts only, never a summary, like the rest of this module.
+def _composed(core: Core, task: Any, wf: Any, now: datetime) -> dict[str, Any]:
+    from switchboard.compose import records as compose_records
+    from switchboard.workflow import control, records
+
+    c = compose_records.get(core, task.id)
+    paused = control.is_paused(core, wf.id) and wf.status not in records.TERMINAL
+    agents = []
+    for a in compose_records.agents(core, task.id):
+        run = core.get_run(a.run_id) if a.run_id else None
+        facts = _run_facts(core, run, now) if run is not None else None
+        agents.append(
+            {
+                "agent_id": a.agent_id,
+                "capability": a.capability,
+                "runtime": a.runtime,
+                "state": a.state,
+                "seconds": facts["elapsed_seconds"] if facts else None,
+                "turns": facts["turns"] if facts else None,
+            }
+        )
+    wait = compose_records.armed_wait(core, task.id)
+    waiting: dict[str, str] | str | None = None
+    if paused:
+        waiting = "paused"
+    elif wait is not None:
+        waiting = {"until": wait.until, "deadline": wait.deadline}
+    return {
+        "task_id": task.id,
+        "kind": "composed",
+        "title": shown_title(task, non_user_titles(core, (task.id,))),
+        "status": task.status,
+        "paused": paused,
+        "agents": agents,
+        "turns": c.turns,
+        "turn_cap": c.turn_cap,
+        "waiting": waiting,
+    }
+
+
+def _composed_child(core: Core, task_id: str) -> bool:
+    row = core.conn.execute(
+        "SELECT 1 FROM compose_agents WHERE agent_id = ?", (task_id,)
+    ).fetchone()
+    return row is not None
+
+
+def _composed_overview(core: Core, now: datetime) -> dict[str, Any]:
+    from switchboard.compose import records as compose_records
+    from switchboard.workflow import records
+
+    open_ = compose_records.open_composed(core)
+    rows = []
+    for c in open_[:LIST_CAP]:
+        wf = records.workflow_for_task(core, c.task_id)
+        if wf is None:
+            continue
+        got = _composed(core, core.get_task(c.task_id), wf, now)
+        live = [a for a in got["agents"] if a["state"] in compose_records.LIVE_STATES]
+        rows.append(
+            {
+                "task_id": got["task_id"],
+                "title": got["title"],
+                "status": got["status"],
+                "paused": got["paused"],
+                "agents_live": len(live),
+                "turns": got["turns"],
+                "turn_cap": got["turn_cap"],
+            }
+        )
+    return {"composed": rows, "composed_total": len(open_)}
+
+
+# end 031 Task 10
+
+
 def _overview(core: Core, now: datetime) -> dict[str, Any]:
     from switchboard.workflow import records
 
@@ -191,6 +270,8 @@ def _overview(core: Core, now: datetime) -> dict[str, Any]:
             }
         )
     runs = [r for r in core.list_runs(statuses=OPEN_RUN_STATUSES) if r.step_id is None]
+    # 031 Task 10: a composed task's agents are listed under `composed`
+    runs = [r for r in runs if not _composed_child(core, r.task_id)]
     return {
         "deliveries": deliveries,
         "deliveries_total": len(wfs),
@@ -198,13 +279,15 @@ def _overview(core: Core, now: datetime) -> dict[str, Any]:
             {"task_id": r.task_id, **_run_facts(core, r, now)} for r in runs[:LIST_CAP]
         ],
         "runs_total": len(runs),
+        **_composed_overview(core, now),  # 031 Task 10
     }
 
 
 def progress(core: Core, task_id: str | None, now: datetime) -> dict[str, Any]:
-    """One task's progress (a delivery's steps or a manual task's runs), or
-    an overview of every open delivery and manual run. NotFound for an
-    unknown task id."""
+    """One task's progress (a delivery's steps, a manual task's runs or
+    (031 Task 10) a composed task's agents), or an overview of every open
+    delivery, manual run and composed task. NotFound for an unknown task
+    id."""
     from switchboard.workflow import records
 
     if task_id is None:
@@ -213,6 +296,8 @@ def progress(core: Core, task_id: str | None, now: datetime) -> dict[str, Any]:
     wf = records.workflow_for_task(core, task_id)
     if wf is None:
         return _manual(core, task, now)
+    if wf.kind == "composed":  # 031 Task 10
+        return _composed(core, task, wf, now)
     if wf.kind != "deliver":
         raise NotFound(f"{task_id} is a stack review (follow it in status)")
     return _delivery(core, task, wf, now)

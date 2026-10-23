@@ -83,6 +83,10 @@ class TaskOut(BaseModel):
     mode: str
     persona_id: str | None
     origin: str | None = None  # repolish Task 24
+    # 031 Task 10: tasks.workflow (core/models.WORKFLOW_KINDS: manual,
+    # deliver, review_stack, composed), from task_out's asdict(task)
+    workflow: str = "manual"
+    # end 031 Task 10
     # P2e Task 3: always set (sb/web/task_stage.task_out builds every TaskOut)
     stage: StageOut
     next_action: NextActionOut

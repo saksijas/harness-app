@@ -118,6 +118,7 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             operator_read_roots=lambda: orch_policy.operator_read_roots(config),
             read_denied=orch_policy.operator_read_denied(config),
             # end fullaccess
+            compose=s.compose.enabled,  # 031 Task 10
         )
 
     return factory

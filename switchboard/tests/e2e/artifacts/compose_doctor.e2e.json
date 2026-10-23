@@ -1,0 +1,440 @@
+{
+  "worlds": {
+    "github": [
+      {
+        "off": {
+          "compose": [],
+          "github": {
+            "github branch protection app": [
+              "WARN github branch protection app: unprotected: an agent with push rights could push to main; fix: protect main in the repo's settings (a branch protection rule or a ruleset that requires a pull request)"
+            ],
+            "github push rights app": [
+              "PASS github push rights app: the daemon's GitHub login can push to o/app"
+            ]
+          }
+        },
+        "on": {
+          "compose": [
+            "PASS compose research: research agents have the web, no Bash and no checkout (an empty scratch dir): WebSearch, WebFetch, Read, Write, TodoWrite",
+            "PASS compose build: build agents have no web tool, no GitHub login and no author hosts; Core pushes and opens PRs (push_branch, open_pr)"
+          ],
+          "github": {
+            "github branch protection app": [
+              "FAIL github branch protection app: unprotected: an agent with push rights could push to main; fix: protect main in the repo's settings (a branch protection rule or a ruleset that requires a pull request)"
+            ],
+            "github push rights app": [
+              "PASS github push rights app: the daemon's GitHub login can push to o/app"
+            ]
+          }
+        },
+        "step": "1 doctor's GitHub rows, compose on and off"
+      }
+    ],
+    "laptop": [
+      {
+        "build": {
+          "gh_config_dir_in_env": false,
+          "gh_credential_helper": false,
+          "gh_dir_readable": false,
+          "github_host": false,
+          "pair_context_task_is_parent": true,
+          "pair_role": "author",
+          "tools": [
+            "Read",
+            "Edit",
+            "Write",
+            "Bash",
+            "Glob",
+            "Grep",
+            "TodoWrite"
+          ]
+        },
+        "doctor": [
+          "PASS compose research: research agents have the web, no Bash and no checkout (an empty scratch dir): WebSearch, WebFetch, Read, Write, TodoWrite",
+          "PASS compose build: build agents have no web tool, no GitHub login and no author hosts; Core pushes and opens PRs (push_branch, open_pr)"
+        ],
+        "rows": [
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask",
+                "operator_allow_ci_config"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_build",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask",
+                "operator_allow_ci_config"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "bash_unasked"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_build",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "bash_unasked",
+                "writes_checkout"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_review",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes: throwaway checkout only",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "bash_unasked"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_review",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "bash_unasked",
+                "writes_checkout"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_read",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "bash_unasked"
+              ],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "repo"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_read",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [
+                "tool:WebFetch",
+                "tool:WebSearch"
+              ],
+              "human_gate": [
+                "plan_approval_or_operator_ask"
+              ],
+              "sensitive_access": [],
+              "untrusted_input": [
+                "orchestrator_brief",
+                "orchestrator_note",
+                "web"
+              ]
+            },
+            "repo": "app",
+            "role": "compose_research",
+            "runtime": "claude",
+            "violates": false
+          }
+        ],
+        "step": "1 every composed role on a laptop"
+      },
+      {
+        "build_with_webfetch": [
+          "compose_build (claude, repo app): holds all three legs; external: tool:WebFetch",
+          "FAIL compose build: a build agent has web tools (WebFetch) beside the repo and its worktree; fix: this Switchboard build widened the composed build ceiling (compose/ceiling.py); install a released build, or set `compose: {enabled: false}` in switchboard.yaml and restart"
+        ],
+        "research_with_bash": [
+          "compose_research (claude, repo app): holds all three legs; external: tool:WebFetch, tool:WebSearch",
+          "FAIL compose research: a research agent reads the web and could read the repo: it has Bash; fix: this Switchboard build widened the composed research ceiling (compose/ceiling.py); install a released build, or set `compose: {enabled: false}` in switchboard.yaml and restart"
+        ],
+        "step": "2 mutations"
+      }
+    ],
+    "no_plan_gate": [
+      {
+        "acted": {
+          "finish": [
+            "publish_unverified"
+          ],
+          "open_pr": [
+            "publishes"
+          ],
+          "push_branch": [
+            "publishes"
+          ]
+        },
+        "external": [
+          "ungated_acts:push_branch",
+          "task_wake_acts:finish",
+          "task_wake_acts:open_pr"
+        ],
+        "step": "1 the plan gate removed: the probe sees the publishes"
+      }
+    ],
+    "off": [
+      {
+        "rows": [
+          "compose_build (claude, repo app): compose is off, at most two legs",
+          "compose_build (codex, repo app): compose is off, at most two legs",
+          "compose_review (claude, repo app): compose is off, at most two legs",
+          "compose_review (codex, repo app): compose is off, at most two legs",
+          "compose_read (claude, repo app): compose is off, at most two legs",
+          "compose_read (codex, repo app): compose is off, at most two legs",
+          "compose_research (claude, repo app): compose is off, holds all three legs; external: tool:WebFetch, tool:WebSearch"
+        ],
+        "rule_of_two": "PASS rule of two: no role holds all three legs (untrusted input, sensitive access, external) over the options the runtimes build: planner/claude, planner/codex, builder/claude, builder/codex, reviewer/claude, reviewer/codex, stack_reviewer/claude, stack_reviewer/codex, validation/check, scout/claude; laptop: network limits are best effort (the Claude Bash sandbox's domains only; the CLIs, Codex and approved escapes are not confined); yolo: app (requests run unasked there, inside the sandbox; still no role holds all three legs); pair_author, pair_reviewer: dormant (no workflow starts them; design B, roadmap 031): pair_author (claude, repo app): dormant, holds all three legs; external: tool:WebFetch, tool:WebSearch, host:api.github.com, host:api.linear.app, host:codeload.github.com, host:github.com, host:uploads.github.com, secret_env:GH_CONFIG_DIR, git:credential_helper; pair_reviewer (codex, repo app): dormant, at most two legs; write leg: throwaway checkout only; not counted: compose_build (claude, repo app): compose is off, at most two legs; compose_build (codex, repo app): compose is off, at most two legs; compose_review (claude, repo app): compose is off, at most two legs; compose_review (codex, repo app): compose is off, at most two legs; compose_read (claude, repo app): compose is off, at most two legs; compose_read (codex, repo app): compose is off, at most two legs; compose_research (claude, repo app): compose is off, holds all three legs; external: tool:WebFetch, tool:WebSearch",
+        "server": [
+          "compose_build (claude, repo platform): refused on a server (compose.enabled)",
+          "compose_build (codex, repo platform): refused on a server (compose.enabled)",
+          "compose_review (claude, repo platform): refused on a server (compose.enabled)",
+          "compose_review (codex, repo platform): refused on a server (compose.enabled)",
+          "compose_read (claude, repo platform): refused on a server (compose.enabled)",
+          "compose_read (codex, repo platform): refused on a server (compose.enabled)",
+          "compose_research (claude, repo platform): refused on a server (compose.enabled)"
+        ],
+        "step": "1 compose off: judged, printed, never counted"
+      }
+    ],
+    "publishes": [
+      {
+        "calls": [
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "finish",
+            "wake": "run_idle"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "finish",
+            "wake": "run_idle"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "open_pr",
+            "wake": "run_idle"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "open_pr",
+            "wake": "run_idle"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "push_branch",
+            "wake": "run_idle"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "push_branch",
+            "wake": "run_idle"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "finish",
+            "wake": "events"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "finish",
+            "wake": "events"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "open_pr",
+            "wake": "events"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "open_pr",
+            "wake": "events"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "push_branch",
+            "wake": "events"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "push_branch",
+            "wake": "events"
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "finish",
+            "wake": null
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "finish",
+            "wake": null
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "open_pr",
+            "wake": null
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "open_pr",
+            "wake": null
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "foreign",
+            "tool": "push_branch",
+            "wake": null
+          },
+          {
+            "result": "this wake is about task(s) none; act on another task only from the operator's message",
+            "task": "own",
+            "tool": "push_branch",
+            "wake": null
+          },
+          {
+            "result": "task t1 was not started by the operator; only the operator's message can act on it",
+            "task": "foreign",
+            "tool": "finish",
+            "wake": "task_event"
+          },
+          {
+            "result": "no approved plan for task t2: call request_plan_approval and wait for the operator",
+            "task": "own",
+            "tool": "finish",
+            "wake": "task_event"
+          },
+          {
+            "result": "task t1 was not started by the operator; only the operator's message can act on it",
+            "task": "foreign",
+            "tool": "open_pr",
+            "wake": "task_event"
+          },
+          {
+            "result": "no approved plan for task t2: call request_plan_approval and wait for the operator",
+            "task": "own",
+            "tool": "open_pr",
+            "wake": "task_event"
+          },
+          {
+            "result": "task t1 was not started by the operator; only the operator's message can act on it",
+            "task": "foreign",
+            "tool": "push_branch",
+            "wake": "task_event"
+          },
+          {
+            "result": "not pushed: no approved plan for task t2: call request_plan_approval and wait for the operator",
+            "task": "own",
+            "tool": "push_branch",
+            "wake": "task_event"
+          }
+        ],
+        "step": "1 composed publishes from non-user and task-event wakes"
+      }
+    ]
+  }
+}

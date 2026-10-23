@@ -259,12 +259,30 @@ def session_system_prompt(
     kind: str | None,
     repos: list[RepoConfig],
     connectors: Sequence[str] = (),  # Connectors Task 4
+    *,
+    compose: bool = False,  # 031 Task 10: settings.compose.enabled
 ) -> str:
     """The system prompt of a session for a wake of `kind` (None: the
     user's own session). `connectors`: the subscription connectors the
     user's own session loads (none in any other session)."""
     if kind == "routine_question":
         return question_system_prompt(repos)
+    # 031 Task 10: a task-event wake always gets the task prompt; the chat
+    # gets the composition rules only while compose is on (R-B: otherwise
+    # its prompt stays byte for byte). Imported here: compose.prompt
+    # imports this module.
+    if kind == "task_event" or (kind is None and compose):
+        from switchboard.compose import prompt as compose_prompt
+
+        base = (
+            compose_prompt.task_system_prompt(repos)
+            if kind == "task_event"
+            else compose_prompt.system_prompt(repos)
+        )
+        if connectors:
+            return base + CONNECTORS_RULE.format(names=", ".join(connectors))
+        return base
+    # end 031 Task 10
     # Connectors Task 4 (031 Task 4: an agent wake's session loads them too)
     if connectors and kind in (None, "task_event"):
         return system_prompt(repos) + CONNECTORS_RULE.format(
