@@ -85,6 +85,16 @@ P2b Task 2 (GitHub issues; the module is github_issues/api.py):
   timeout_after_post}. timeout_after_post appends the comment, then times out.
 - Still forbidden (recorded in `forbidden`): `issue close|edit`, label writes,
   PATCH/DELETE, any POST that is not the comment POST with issues_write on.
+agents gh (core/agent_gh.verify_write and agents' own writes), opt-in with
+`"agent_writes": true` (every older world is unchanged):
+- `api graphql ... -f id=<thread>` answers the node lookup from
+  `threads["<id>"]` = {"slug", "number"} (an unknown id: `node: null`);
+- `api repos/<slug>/actions/runs/<id>` answers from `runs["<id>"]` =
+  {"head_branch", "full_name"} (unknown: 404);
+- `pr comment|edit`, `run rerun` and the replies / issue-comment POSTs are
+  recorded in `agent_calls` and answer `{}`;
+- `agent_fail`: "error" (exit 1, a token-looking line on stderr) or
+  "timeout" (sleeps 120 s) for the two lookups.
 P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
 - State key `merged_prs["<slug>"]` = [{number, title, body, author, mergeCommit:
   {"oid"}, baseRefName, files: [{"path"}], mergedAt}]. `pr list --repo
@@ -841,6 +851,63 @@ def push_branch_api(state: dict, argv: list[str]) -> int | None:
 # end Orchestrator push_branch
 
 
+# agents gh
+def agent_writes(state: dict, argv: list[str]) -> int | None:
+    cmd = argv[:2]
+    lookup = cmd == ["api", "graphql"] or (
+        cmd[:1] == ["api"]
+        and len(argv) > 1
+        and re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/\d+", argv[1]) is not None
+    )
+    if lookup and state.get("agent_fail") == "error":
+        return error()
+    if lookup and state.get("agent_fail") == "timeout":
+        time.sleep(120)
+        return 1
+    if cmd == ["api", "graphql"]:
+        fields = [argv[i + 1] for i, a in enumerate(argv) if a in ("-f", "-F")]
+        ident = next((f[3:] for f in fields if f.startswith("id=")), None)
+        row = (state.get("threads") or {}).get(ident or "")
+        node = None
+        if row is not None:
+            node = {
+                "__typename": "PullRequestReviewThread",
+                "pullRequest": {
+                    "number": row["number"],
+                    "repository": {"nameWithOwner": row["slug"]},
+                },
+            }
+        print(json.dumps({"data": {"node": node}}))
+        return 0
+    if lookup:
+        run_id = argv[1].rsplit("/", 1)[1]
+        row = (state.get("runs") or {}).get(run_id)
+        if row is None:
+            print("HTTP 404: Not Found", file=sys.stderr)
+            return 1
+        print(
+            json.dumps(
+                {"id": int(run_id), "head_branch": row["head_branch"],
+                 "repository": {"full_name": row["full_name"]}}
+            )
+        )  # fmt: skip
+        return 0
+    writes = cmd in (["pr", "comment"], ["pr", "edit"], ["run", "rerun"]) or (
+        cmd[:1] == ["api"]
+        and api_method(argv) == "POST"
+        and any(re.search(r"/(?:replies|comments)$", a) for a in argv[1:])
+    )
+    if writes:
+        state.setdefault("agent_calls", []).append(argv)
+        save(state)
+        print("{}")
+        return 0
+    return None
+
+
+# end agents gh
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -850,6 +917,11 @@ def main(argv: list[str]) -> int:
         state.setdefault("prs", [])
         save(state)
         cmd = argv[:2]
+        # agents gh
+        code = agent_writes(state, argv) if state.get("agent_writes") else None
+        if code is not None:
+            return code
+        # end agents gh
         # M4b Task 4
         if forbidden(state, argv):
             state.setdefault("forbidden", []).append(argv)

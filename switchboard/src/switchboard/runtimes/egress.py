@@ -64,6 +64,19 @@ PAIR_AUTHOR_HOSTS = (
     "api.linear.app",
 )
 # end Pair Task 8
+# agents gh: what a run with gh (RunSpec.gh, laptop only) reaches besides its
+# own hosts: the API and the Actions log download. Confirmed live on
+# 2026-10-23 (`GH_DEBUG=api gh run view <id> --log-failed`, gh 2.74.2): the
+# logs endpoint on api.github.com redirects to results-receiver; nothing
+# further. Named hosts only: never a `*.blob.core.windows.net` wildcard (an
+# exfil channel). A missing host makes --log-failed fail in the sandbox,
+# visibly.
+AGENT_GH_HOSTS = (
+    "github.com",
+    "api.github.com",
+    "results-receiver.actions.githubusercontent.com",
+)
+# end agents gh
 
 
 class EgressNotReady(RunRefused):
@@ -102,6 +115,7 @@ def plan_for(
     *,
     pair_role: str | None = None,  # Pair Task 8
     connectors: bool = False,  # Connectors Task 7
+    gh: bool = False,  # agents gh: the run has gh (RunSpec.gh)
 ) -> EgressPlan:
     """The egress of a run of `capability` on `repo` (None: no repo). Only
     `build` is a builder: anything else is read-only (fail closed, as
@@ -111,7 +125,9 @@ def plan_for(
     connectors: on a server it runs in `sb-mcp` unless it is a delivery
     repo's build run (its `sb-b-<alias>` holds the connector hosts too).
     Nothing changes on a laptop: the CLI makes the connector calls, not the
-    Bash sandbox."""
+    Bash sandbox. `gh` (agents gh): AGENT_GH_HOSTS join the laptop's (and
+    mode off's) sandbox domains; a server never has gh (full access is
+    laptop-only), so nothing changes there."""
     s = config.settings
     builder = capability == "build"
     extras = tuple(s.sandbox.network_allowed_domains)
@@ -121,6 +137,8 @@ def plan_for(
     # server until its per-task namespaces exist (config.py).
     pair = PAIR_AUTHOR_HOSTS if pair_role == "author" else ()
     # end Pair Task 8
+    if gh and not s.worker_user:  # agents gh
+        pair = tuple(dict.fromkeys((*pair, *AGENT_GH_HOSTS)))
     if s.egress.mode == "off":  # laptop only (config load refuses it on servers)
         both = tuple(dict.fromkeys((*extras, *pair)))  # Pair Task 8
         return _plan("off", None, both, both)
@@ -223,6 +241,7 @@ class RunEgress:
         repo_alias: str | None,
         pair_role: str | None = None,  # Pair Task 8
         connectors: bool = False,  # Connectors Task 7
+        gh: bool = False,  # agents gh
     ) -> EgressPlan:
         repo = None
         if repo_alias is not None:
@@ -230,8 +249,11 @@ class RunEgress:
             repo = next((r for r in self.config.repos if r.alias == repo_alias), None)
         # Connectors Task 7: a connector run (never a Pair run, RunManager)
         if connectors:
-            return plan_for(capability, repo, self.config, connectors=True)
+            kw = {"gh": True} if gh else {}  # agents gh
+            return plan_for(capability, repo, self.config, connectors=True, **kw)
         # end Connectors Task 7
+        if gh:  # agents gh: only then the keyword (patched plan_for)
+            return plan_for(capability, repo, self.config, gh=True)
         if pair_role is None:  # every pre-Pair caller (and patched plan_for)
             return plan_for(capability, repo, self.config)
         return plan_for(capability, repo, self.config, pair_role=pair_role)
@@ -250,7 +272,10 @@ async def egress_for_run(
     if egress is None:
         return None
     if spec.connectors:  # Connectors Task 7
-        plan = egress.plan(spec.capability, spec.repo_alias, connectors=True)
+        kw = {"gh": True} if spec.gh is not None else {}  # agents gh
+        plan = egress.plan(spec.capability, spec.repo_alias, connectors=True, **kw)
+    elif spec.gh is not None:  # agents gh (never a Pair run: RunSpec)
+        plan = egress.plan(spec.capability, spec.repo_alias, gh=True)
     else:
         plan = egress.plan(  # the event loop's
             spec.capability,

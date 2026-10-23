@@ -8,16 +8,18 @@ permission mode `bypassPermissions`: what `claude
 --dangerously-skip-permissions` sets. Under it the CLI calls `can_use_tool`
 only when the PreToolUse hook says `ask` (tests/live/test_claude_live.py
 pins that on the bundled CLI), so Switchboard's own denials are gone (edits
-and reads outside the worktree, `.git` writes, a composed agent's push, the
+and reads outside the worktree, `.git` writes, the
 sandbox escape flag, a changed skill, the orchestrator's read confinement)
 while AskUserQuestion and connector writes still come back `ask` and reach
-the operator. The sandbox, the closed tool list and Core's gates stay.
+the operator. The sandbox, the closed tool list and Core's gates stay, and
+(agents gh, operator ruling 2026-10-23) so do the publish denies, the gh
+token-read deny and the gh guard: they come before skip_permissions.
 
 Failure modes written down before the code:
 1. the flag is missing from a role (orchestrator, Scout, Pair, compose
    child, helper, eval instance), or present on an off repo;
 2. a Switchboard denial survives under skip: edit outside the worktree,
-   write to .git/config, a composed agent's `git push`, a
+   write to .git/config, a
    `dangerouslyDisableSandbox` command, a changed skill;
 3. AskUserQuestion stops reaching the operator (the CLI auto-allows it
    under bypass unless the hook says `ask`);
@@ -382,7 +384,10 @@ def test_skip_permissions_workers(tmp_path, monkeypatch) -> None:
         composed = runs["composed"]["id"]
         c_push = [w.hook(composed, "Bash", push),
                   w.can_use_tool(composed, "Bash", push).behavior]  # fmt: skip
-        assert c_push == ["continue", "allow"]
+        # agents gh (operator ruling 2026-10-23): a push stays denied under
+        # skip_permissions; the publish denies come before it
+        assert c_push == ["deny", "deny"]
+        assert w.can_use_tool(composed, "Bash", push).message == AGENTS_NEVER_PUBLISH
         # a read-only role too: an edit outside .switchboard, any command
         r_id = runs["reviewer"]["id"]
         r_edit = w.can_use_tool(r_id, "Write", {"file_path": str(wt / "x.py")})
@@ -483,13 +488,15 @@ def test_skip_permissions_composed_agents(tmp_path, monkeypatch) -> None:
             ]
             assert [e["source"] for e in events] == ["inherited"], label
             seen[label] = [spec.capability, mode_of(options), len(events)]
-        assert w.agents.try_push(build, "git push origin HEAD") == "allow"
+        # agents gh (operator ruling 2026-10-23): the push is still denied
+        assert w.agents.try_push(build, "git push origin HEAD") == "deny"
+        assert w.agents.last_denial(build) == AGENTS_NEVER_PUBLISH
         options = w.agents._options(read)
         hook = connectors_e2e_hook(w, options, "AskUserQuestion", {"questions": []})
         assert hook == ["deny", DENY_COMPOSE_ASK]
         w.record("1 composed build and read agents: bypassPermissions; the push"
-                 " is no longer denied; AskUserQuestion still is",
-                 agents=seen, push="allow", ask=hook)  # fmt: skip
+                 " is still denied (agents gh); AskUserQuestion still is",
+                 agents=seen, push="deny", ask=hook)  # fmt: skip
 
         # doctor: ok, compose_research named (its exemption honestly fails)
         line = doctor._rule_of_two(w.config, doctor.SecurityHost(), None, {}, ())

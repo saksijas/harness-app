@@ -1,0 +1,165 @@
+[
+  {
+    "lookups": 9,
+    "rows": {
+      "comment on own PR": [
+        "allow",
+        ""
+      ],
+      "reply on own thread": [
+        "allow",
+        ""
+      ],
+      "rerun an unknown run": [
+        "deny",
+        "Core could not confirm the run 103 with GitHub; try again"
+      ],
+      "rerun another branch's run": [
+        "deny",
+        "workflow run 101 ran on main, not on this task's own PR's branch sb/t1"
+      ],
+      "rerun another repo's run": [
+        "deny",
+        "workflow run 102 is not a run of this task's own PR octo/app#7"
+      ],
+      "rerun own run": [
+        "allow",
+        ""
+      ],
+      "resolve an unknown thread": [
+        "deny",
+        "Core could not confirm review thread PRRT_nope belongs to PR #7; try again"
+      ],
+      "resolve another PR's thread": [
+        "deny",
+        "review thread PRRT_other is on octo/app#8, not this task's own PR octo/app#7"
+      ],
+      "resolve another repo's thread": [
+        "deny",
+        "review thread PRRT_lib is on octo/lib#7, not this task's own PR octo/app#7"
+      ],
+      "resolve own thread": [
+        "allow",
+        ""
+      ]
+    },
+    "step": "1-2 Core confirms threads and runs with the daemon's login"
+  },
+  {
+    "step": "1b a thread id given twice: denied, nothing looked up",
+    "twice": [
+      "deny",
+      "gh guard: gh api graphql: field 'threadId' is given more than once; give each field once"
+    ]
+  },
+  {
+    "error": [
+      "deny",
+      "Core could not confirm the thread PRRT_own with GitHub; try again"
+    ],
+    "step": "3 an error or a timeout denies",
+    "timeout": [
+      "deny",
+      "Core could not confirm the run 100 with GitHub; try again"
+    ]
+  },
+  {
+    "stale": [
+      "deny",
+      "gh guard: gh pr comment may only change this task's own PR #9 (name it: `gh pr comment 9 -R octo/app ...`), not 7"
+    ],
+    "step": "4 Core reads the own PR again for every write"
+  },
+  {
+    "got": [
+      "deny",
+      "gh guard: gh pr comment: this task has no PR yet; Core opens it after review"
+    ],
+    "step": "5 no PR yet: denied"
+  },
+  {
+    "step": "6 every write recorded on the run and the task; tokens redacted",
+    "task_events": 14,
+    "tool_result": {
+      "nested": {
+        "lines": [
+          "oauth_token: ***"
+        ]
+      },
+      "output": "hosts.yml says ***",
+      "tool_id": "t1"
+    },
+    "writes": [
+      [
+        "gh api graphql resolveReviewThread",
+        "thread PRRT_own",
+        "allowed"
+      ],
+      [
+        "gh api graphql addPullRequestReviewThreadReply",
+        "thread PRRT_own",
+        "allowed"
+      ],
+      [
+        "gh api graphql resolveReviewThread",
+        "thread PRRT_other",
+        "denied"
+      ],
+      [
+        "gh api graphql resolveReviewThread",
+        "thread PRRT_lib",
+        "denied"
+      ],
+      [
+        "gh api graphql resolveReviewThread",
+        "thread PRRT_nope",
+        "denied"
+      ],
+      [
+        "gh run rerun",
+        "run 100",
+        "allowed"
+      ],
+      [
+        "gh run rerun",
+        "run 101",
+        "denied"
+      ],
+      [
+        "gh run rerun",
+        "run 102",
+        "denied"
+      ],
+      [
+        "gh run rerun",
+        "run 103",
+        "denied"
+      ],
+      [
+        "gh pr comment",
+        "octo/app#7",
+        "allowed"
+      ],
+      [
+        "gh api graphql resolveReviewThread",
+        "thread PRRT_own",
+        "denied"
+      ],
+      [
+        "gh run rerun",
+        "run 100",
+        "denied"
+      ],
+      [
+        "gh write",
+        "",
+        "denied"
+      ],
+      [
+        "gh pr comment",
+        "octo/app#7",
+        "allowed"
+      ]
+    ]
+  }
+]

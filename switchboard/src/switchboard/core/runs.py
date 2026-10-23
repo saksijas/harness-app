@@ -346,12 +346,32 @@ _LAST_START_SQL = (
 # end M3c Task 5 fixes
 
 
+# agents gh
+def _redacted(value: Any) -> Any:
+    """`value` with every string in it through activity.redact (dicts and
+    lists walked; keys kept)."""
+    from switchboard.activity import redact
+
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {k: _redacted(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redacted(v) for v in value]
+    return value
+
+
+# end agents gh
+
+
 def _reason_rows(refusals: tuple[capacity.Refusal, ...]) -> list[dict[str, str]]:
     """Refusals as event data (M3c Task 5)."""
     return [{"alias": r.alias, "reason": r.reason} for r in refusals]
 
 
-def build_prompt(task: Task, capability: str = "build") -> str:
+def build_prompt(task: Task, capability: str = "build", gh: str | None = None) -> str:
+    """A manual run's prompt. `gh` (agents gh): the run's gh line
+    (workflow/prompting.gh_line), Core's last paragraph."""
     parts = [f"# Task: {agent_title(task)}"]  # M4L Task 6 (ruling D2)
     if task.linear_id:
         parts.append(f"Linear issue: {task.linear_id}")
@@ -389,6 +409,8 @@ def build_prompt(task: Task, capability: str = "build") -> str:
             "Commit your work with clear messages. Ask with AskUserQuestion when a "
             "product decision is needed. When finished, summarize what you changed."
         )
+    if gh:  # agents gh
+        parts.append(gh)
     return "\n\n".join(parts)
 
 
@@ -764,6 +786,11 @@ class RunManager:
                 scratch=(cwd / ".switchboard",),
             )
         research = ceiling.cwd_kind == "scratch"  # no repo at all
+        capability = "build" if ceiling.capability == "build" else "read_only"
+        gh, gh_fallback = self._gh_of(  # agents gh
+            parent, capability, run.runtime, pair_role=ceiling.pair_role,
+            compose_ceiling=ceiling,
+        )  # fmt: skip
         return RunSpec(
             run_id=run.id,
             cwd=cwd,
@@ -773,7 +800,7 @@ class RunManager:
             auto_allow_commands=() if research else tuple(repo.auto_allow_commands),
             git_dir=None if research else repo.path / ".git",
             runtime=run.runtime,
-            capability="build" if ceiling.capability == "build" else "read_only",
+            capability=capability,  # agents gh: computed above
             env=workspace_env.identity_env(
                 workspace_env.identity_for(
                     self.core, run.task_id, repo_root=repo.path, worktree=cwd
@@ -790,6 +817,8 @@ class RunManager:
             # skip permissions: a composed agent too (Claude only)
             skip_permissions=run.runtime == "claude"
             and repo_skip_permissions(self.config, parent.repo),
+            gh=gh,  # agents gh
+            gh_fallback=gh_fallback,  # agents gh
         )
 
     async def _agent_workspace(
@@ -916,6 +945,11 @@ class RunManager:
         # Connectors Task 5: an opted-in repo's planner and builder only
         connectors = self._connectors_for(run, repo, snap, helper, scout_run, pair_role)
         # end Connectors Task 5
+        # agents gh: read at every open (the own PR is the current one)
+        gh, gh_fallback = self._gh_of(
+            task, snap.capability, run.runtime, helper=helper, pair_role=pair_role
+        )
+        # end agents gh
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
@@ -1010,7 +1044,111 @@ class RunManager:
             # skip permissions: every Claude run of the repo, every role
             skip_permissions=run.runtime == "claude"
             and repo_skip_permissions(self.config, task.repo),
+            gh=gh,  # agents gh
+            gh_fallback=gh_fallback,  # agents gh
         )
+
+    # agents gh
+    def _gh_of(
+        self,
+        task: Task,
+        capability: str,
+        runtime: str,
+        *,
+        helper: bool = False,
+        pair_role: str | None = None,
+        compose_ceiling: Any = None,
+    ) -> tuple[Any, bool]:
+        """(the run's GhAccess or None, C0's Codex fallback): core/agent_gh,
+        the one answer the run's spec and its prompt line share."""
+        from switchboard.core import agent_gh
+
+        kw: dict[str, Any] = dict(
+            capability=capability, helper=helper, pair_role=pair_role,
+            compose_ceiling=compose_ceiling, runtime=runtime,
+        )  # fmt: skip
+        return (
+            agent_gh.access_for(self.core, self.config, task, **kw),
+            agent_gh.codex_fallback(self.config, task, **kw),
+        )
+
+    def _gh_prompt_line(self, spec: RunSpec) -> str | None:
+        """The prompt line of a run's spec (workflow/prompting.gh_line)."""
+        from switchboard.workflow import prompting
+
+        return prompting.gh_line(
+            spec.gh, runtime=spec.runtime, fallback=spec.gh_fallback
+        )
+
+    def _open_spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
+        """The spec a session opens with; its gh is recorded on the run's
+        timeline (ACCESS_EVENT), once per open, as FULL_ACCESS_EVENT is."""
+        from switchboard.core import agent_gh
+
+        spec = self._spec(run, resuming=resuming)
+        if spec.gh is not None:
+            self.core.record_event(
+                "run", run.id, agent_gh.ACCESS_EVENT, **spec.gh.event_data()
+            )
+        elif spec.gh_fallback:
+            self.core.record_event(
+                "run", run.id, agent_gh.ACCESS_EVENT, level=None,
+                login_source=None, own_pr=None, off=agent_gh.CODEX_FALLBACK,
+            )  # fmt: skip
+        return spec
+
+    async def gh_write_check(self, run_id: str, command: str) -> str | None:
+        """RuntimeCallbacks: Core's check of an allowed gh write. The run's
+        access is read again (its own PR now), the guard runs again, then
+        the thread or workflow run is confirmed with the daemon's login (in
+        the event loop, gh in a subprocess). None allows; anything else is
+        the deny reason. Each answer is recorded (`run.runtime.gh_write` on
+        the run, `agent.gh_write` on the task), redacted and capped."""
+        from switchboard.activity import redact
+        from switchboard.core import agent_gh
+        from switchboard.runtimes import gh_guard
+
+        what, target, reason = "gh write", "", None
+        try:
+            run = self.core.get_run(run_id)
+            task = self.core.get_task(run.task_id)
+            spec = self._spec(run)
+            access = spec.gh
+            if access is None or access.level != "act":
+                reason = "this run may not write to GitHub"
+            else:
+                cwd = spec.cwd
+                got = gh_guard.check(command, access, cwd, (cwd / ".switchboard",))
+                what, target = got.what or what, got.target
+                if got.verdict != "allow" or not got.write:
+                    reason = got.reason or "not an allowed GitHub write"
+                elif got.check is not None:
+                    reason = await agent_gh.verify_write(
+                        self.config, access, got.check
+                    )
+        except Exception as exc:
+            log.exception("gh write check of %s failed", run_id)
+            reason = f"Core could not confirm the write ({type(exc).__name__})"
+            task = None
+        verdict = "allowed" if reason is None else "denied"
+        data = {
+            "what": what,
+            "target": target,
+            "verdict": verdict,
+            "command": redact(str(command))[:200],
+            **({"reason": redact(reason)[:300]} if reason else {}),
+        }
+        await self.record_runtime_event(run_id, agent_gh.WRITE_EVENT, data)
+        if task is not None:
+            try:
+                self.core.record_event(
+                    "task", task.id, agent_gh.TASK_WRITE_EVENT, run_id=run_id, **data
+                )
+            except Exception:
+                log.exception("could not record agent.gh_write for %s", run_id)
+        return reason
+
+    # end agents gh
 
     # Connectors Task 5
     def _connector_role(self, run: Run, snap: PersonaSnapshot) -> bool:
@@ -1265,7 +1403,9 @@ class RunManager:
                     self.config,
                 )
                 # end M4S Task 13
-                await runtime.resume(self._spec(run, resuming=True), text)
+                await runtime.resume(
+                    self._open_spec(run, resuming=True), text  # agents gh
+                )
             finally:
                 if (left := self._opening.pop(run.id) - 1) > 0:
                     self._opening[run.id] = left
@@ -1813,11 +1953,12 @@ class RunManager:
         # handoff prompt (never --resume of a session the account lacks).
         resume: str | None = None
         text = prompt or build_prompt(task, snap.capability)
+        core_text = None if prompt else text  # agents gh: a gh line joins it
         # 031 Task 6: Core's role text, the brief and the queued notes
         if agent is not None:
             from switchboard.compose.agents import prompt_for
 
-            text = prompt_for(self.core, agent)
+            text = core_text = prompt_for(self.core, agent)
         # end 031 Task 6
         if launch is not None:
             text = launch.prompt
@@ -1855,7 +1996,19 @@ class RunManager:
         run = self.core.get_run(run.id)
         try:
             # fullaccess: one record at run start that the run had it
-            spec = self._spec(run, resuming=bool(resume))
+            spec = self._open_spec(run, resuming=bool(resume))  # agents gh
+            # agents gh: a manual run's or a composed agent's prompt gets the
+            # spec's gh line (a step's prompt has its own, composed before)
+            if launch is None and core_text and (line := self._gh_prompt_line(spec)):
+                if agent is not None:
+                    from switchboard.compose.agents import prompt_for as agent_prompt
+
+                    lined = agent_prompt(self.core, agent, line)
+                else:
+                    lined = build_prompt(task, snap.capability, line)
+                if text.startswith(core_text):
+                    text = lined + text[len(core_text) :]
+            # end agents gh
             if spec.full_access:
                 self.core.record_event(
                     "run", run.id, FULL_ACCESS_EVENT, on=True,
@@ -2301,6 +2454,9 @@ class RunManager:
             tool_id = data.get("tool_id")
             if event_kind == "run.runtime.tool_result" and isinstance(tool_id, str):
                 data = {**data, "tool_id": tool_id[:200]}
+            # agents gh: no token reaches the timeline (Claude and Codex tool
+            # results, gh output alike): every string value redacted
+            data = _redacted(data)
             self.core.record_event("run", run_id, event_kind, **data)
         except Exception:
             log.exception("could not record %s for %s", event_kind, run_id)

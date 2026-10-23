@@ -58,12 +58,16 @@ from typing import Any, Literal
 
 from switchboard.config import Config
 from switchboard.core import (
+    agent_gh,  # agents gh
     mcp_pins,  # M4S Task 12
     worktrees,
 )
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes import connectors as connector_rules  # Connectors T6
-from switchboard.runtimes import worker_tools  # M4 Task 13b
+from switchboard.runtimes import (
+    gh_guard,  # agents gh
+    worker_tools,  # M4 Task 13b
+)
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.codex_rpc import (
     METHOD_NOT_FOUND,
@@ -84,7 +88,9 @@ from switchboard.runtimes.env import (
 )
 from switchboard.runtimes.policy import (
     AGENTS_NEVER_PUBLISH,  # 031 Task 5
+    CORE_PUBLISHES,  # agents gh
     DENY_COMPOSE_ASK,  # 031 Task 6
+    GH_SECRET,  # agents gh
     is_auto_allowed,
     is_path_in_artifacts,
     publishes,  # 031 Task 5
@@ -140,9 +146,12 @@ def approval_for(spec: RunSpec) -> str:
     Connectors Task 6: a connector run keeps on-request too, so Codex asks
     before every app tool call (yolo never skips a connector write); its
     other escapes are still declined unasked (`_on_request`, `_decide`).
-    031 Task 6 (F11): a composed agent never asks the operator: never."""
+    031 Task 6 (F11): a composed agent never asks the operator: never.
+    agents gh: unless it has gh: on-request, so its gh escapes reach
+    `_on_request`, which accepts only the guard's allows (the rest is the
+    compose refusal, never asked)."""
     if spec.compose_child:  # 031 Task 6
-        return APPROVAL_YOLO
+        return APPROVAL if spec.gh is not None else APPROVAL_YOLO  # agents gh
     # fullaccess: a full-access build run has approvals off too (connectors
     # keep on-request, as above)
     if full_access(spec) and not spec.connectors:
@@ -509,6 +518,43 @@ def _publishes(command: str, spec: RunSpec) -> bool:
 # end 031 Task 5
 
 
+# agents gh: the PreToolUse hook of a full-access Codex builder with gh (it
+# has no approval to decide on). Only while core/agent_gh.CODEX_HOOKS_PROVEN
+# (C0); the context file sits in the run's account dir, never the worktree.
+GH_HOOK_MODULE = "switchboard.runtimes.gh_hook"
+
+
+def gh_hook_context(spec: RunSpec) -> Path:
+    return spec.config_dir / "switchboard-gh" / f"{spec.run_id}.json"
+
+
+def gh_hook_config(ctx: Path) -> dict[str, Any]:
+    """The thread `config.hooks` (codex-cli 0.159.3, the shape
+    core/agent_setup parses)."""
+    import sys
+
+    command = " ".join(
+        shlex.quote(a) for a in (sys.executable, "-I", "-m", GH_HOOK_MODULE, str(ctx))
+    )
+    return {
+        "PreToolUse": [
+            {"matcher": "shell", "hooks": [{"type": "command", "command": command}]}
+        ]
+    }
+
+
+def _gh_escape(command: str, spec: RunSpec) -> gh_guard.GhVerdict:
+    """The guard's strict answer for a Codex escape (the command without its
+    `bash -lc '...'` wrapper)."""
+    assert spec.gh is not None
+    inner = gh_guard.unwrap_codex(command)
+    scratch = (*spec.scratch_dirs, spec.cwd / ".switchboard")
+    return gh_guard.check(inner, spec.gh, spec.cwd, scratch, strict=True)
+
+
+# end agents gh
+
+
 @dataclass
 class _Session:
     spec: RunSpec
@@ -531,6 +577,12 @@ class _Session:
     # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
     signals: SessionSignals = field(default_factory=SessionSignals)
     # end M4R Task 3
+
+
+def kind_of(params: dict[str, Any]) -> str:
+    """A command approval's `kind` (M3: `writeStdin` is input to a running
+    terminal, never a new command line)."""
+    return str(params.get("kind") or "command")
 
 
 def error_kind(error: dict[str, Any] | None) -> str:
@@ -658,6 +710,42 @@ class CodexRuntime:
         session = self._sessions.pop(run_id, None)
         if session is not None:
             await session.conn.close()
+            await self._fold_hook_audit(session.spec)  # agents gh
+
+    # agents gh
+    @staticmethod
+    def _write_hook_context(spec: RunSpec) -> None:
+        assert spec.gh is not None
+        ctx = gh_hook_context(spec)
+        ctx.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        data = {**spec.gh.to_json(), "cwd": str(spec.cwd)}
+        tmp = ctx.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.chmod(0o600)
+        tmp.replace(ctx)
+
+    async def _fold_hook_audit(self, spec: RunSpec) -> None:
+        """The hook's audit lines (`<ctx>.audit`), recorded as
+        `run.runtime.gh_write` when the session ends. Never raises."""
+        if spec.gh is None or self.callbacks is None:
+            return
+        audit = gh_hook_context(spec).with_suffix(".audit")
+        try:
+            lines = audit.read_text().splitlines() if audit.exists() else []
+            audit.unlink(missing_ok=True)
+        except OSError:
+            return
+        for line in lines:
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                await self.callbacks.record_runtime_event(
+                    spec.run_id, agent_gh.WRITE_EVENT, data
+                )
+
+    # end agents gh
 
     # --- session ---------------------------------------------------------
 
@@ -769,6 +857,15 @@ class CodexRuntime:
         project = {n for kind, n, _ in _layer_servers(result) if kind == "project"}
         turned_off = {n: "project" if n in project else "account" for n in servers}
         # end M4S Task 12
+        # agents gh: the credential reaches the commands through the thread,
+        # never the app-server's own env
+        if spec.gh is not None:
+            git_env = {**git_env, **spec.gh.credential.env()}
+        elif spec.gh_fallback:  # C0: no login, the token names blanked
+            git_env = {**git_env, **{n: "" for n in agent_gh.TOKEN_ENVS}}
+        if spec.gh is not None and full_access(spec) and agent_gh.CODEX_HOOKS_PROVEN:
+            config["hooks"] = gh_hook_config(gh_hook_context(spec))
+        # end agents gh
         if git_env:
             config["shell_environment_policy"] = pin_env_policy(result, git_env)
         return ({"config": config} if config else {}), turned_off, result
@@ -1207,6 +1304,12 @@ class CodexRuntime:
         egress = None if fa else await egress_for_run(self.egress, self.callbacks, spec)
         base = (self.full_access_env_for if fa else self.env_for)(spec.config_dir)
         # end fullaccess
+        # agents gh: no operator token in a gh run's (or C0 fallback's) env
+        if spec.gh is not None or spec.gh_fallback:
+            base = {k: v for k, v in base.items() if k not in agent_gh.TOKEN_ENVS}
+        if spec.gh is not None and fa and agent_gh.CODEX_HOOKS_PROVEN:
+            await asyncio.to_thread(self._write_hook_context, spec)
+        # end agents gh
         tmp = worktrees.private_tmp(spec.cwd, spec.git_dir)
         # TMPDIR only: TMP and TEMP are not in the env allowlist.
         env = {
@@ -1574,6 +1677,51 @@ class CodexRuntime:
                 raise
             return None
 
+    # agents gh
+    async def _gh_approval(
+        self, session: _Session, command: str
+    ) -> dict[str, Any] | None:
+        """The answer to a gh escape: accept a whole-line allow (a write
+        once Core confirms it), decline a token read or any other line that
+        holds gh, None for a line without gh (today's rules)."""
+        spec, cb = session.spec, self.callbacks
+        assert cb is not None and spec.gh is not None
+        inner = gh_guard.unwrap_codex(command)
+        if gh_guard.reads_secret(inner, spec.gh):
+            await cb.message(spec.run_id, f"[switchboard] declined: {GH_SECRET}")
+            return {"decision": "decline"}
+        got = _gh_escape(command, spec)
+        if got.verdict == "allow":
+            if not got.write:
+                return {"decision": "accept"}
+            refused = await self._gh_write_check(spec, inner)
+            if refused is None:
+                return {"decision": "accept"}
+            await cb.message(spec.run_id, f"[switchboard] declined: {refused}")
+            return {"decision": "decline"}
+        if got.verdict == "deny":
+            await cb.message(spec.run_id, f"[switchboard] declined: {got.reason}")
+            return {"decision": "decline"}
+        if got.gh_seen:
+            await cb.message(
+                spec.run_id,
+                "[switchboard] declined: a gh command runs outside the sandbox"
+                " only as a line of its own (optionally piped into jq, head,"
+                " tail or grep), with no redirection or other command",
+            )
+            return {"decision": "decline"}
+        return None
+
+    async def _gh_write_check(self, spec: RunSpec, command: str) -> str | None:
+        try:
+            assert self.callbacks is not None
+            return await self.callbacks.gh_write_check(spec.run_id, command)
+        except Exception:
+            log.exception("gh write check of %s failed", spec.run_id)
+            return "gh write denied: Core could not confirm it; try again"
+
+    # end agents gh
+
     async def _decide(self, session: _Session, auto: bool, body: dict[str, Any]) -> str:
         """accept / decline / cancel for a command or file-change approval."""
         # P2c Task 3 fix round 1 (ruling R5): a helper writes nothing (not
@@ -1615,10 +1763,34 @@ class CodexRuntime:
         if method == "item/commandExecution/requestApproval":
             command = str(params.get("command") or "")
             cwd = params.get("cwd")
+            # 031 Task 5: a composed agent never publishes (F10)
+            # agents gh: and no other non-Pair run does (Core publishes),
+            # before any rule that could accept (full network included)
+            pair_run = spec.pair is not None or spec.pair_role is not None
+            if not pair_run and _publishes(command, spec):
+                assert self.callbacks
+                await self.callbacks.record_runtime_event(
+                    spec.run_id, "run.runtime.publish_refused",
+                    {"command": command[:200]},
+                )  # fmt: skip
+                note = AGENTS_NEVER_PUBLISH if spec.compose_child else CORE_PUBLISHES
+                await self.callbacks.message(spec.run_id, f"[switchboard] {note}")
+                return {"decision": "decline"}
+            # end 031 Task 5
             # fullaccess: full network (never a composed agent: full_access)
             if params.get("networkApprovalContext") and full_access(spec):
                 return {"decision": "accept"}
             # end fullaccess
+            # agents gh: a whole-line gh read (or an allowed write Core
+            # confirms) runs outside the sandbox unasked, its network request
+            # too; any other line that holds gh, and a read of the login, is
+            # declined unasked
+            got = None
+            if spec.gh is not None and kind_of(params) == "command":
+                got = await self._gh_approval(session, command)
+            if got is not None:
+                return got
+            # end agents gh
             if params.get("networkApprovalContext"):
                 # Network stays off in M3a: never auto-allowed, never asked.
                 assert self.callbacks
@@ -1628,18 +1800,6 @@ class CodexRuntime:
                     "(network is off for workers)",
                 )
                 return {"decision": "decline"}
-            # 031 Task 5: a composed agent never publishes (F10)
-            if spec.compose_child and _publishes(command, spec):
-                assert self.callbacks
-                await self.callbacks.record_runtime_event(
-                    spec.run_id, "run.runtime.publish_refused",
-                    {"command": command[:200]},
-                )  # fmt: skip
-                await self.callbacks.message(
-                    spec.run_id, f"[switchboard] {AGENTS_NEVER_PUBLISH}"
-                )
-                return {"decision": "decline"}
-            # end 031 Task 5
             # Pair Task 8: the reviewer's escape is declined, never asked.
             if spec.pair_role == "reviewer":
                 assert self.callbacks

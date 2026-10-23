@@ -64,6 +64,15 @@ def _routine(routine: bool) -> str:
     return ROUTINE_OFF
 
 
+# agents gh: the gh line after the routine line (none: unchanged)
+def _gh_rules(routine: bool, gh: str | None) -> str:
+    text = _routine(routine)
+    return f"{text}\n- {gh}" if gh else text
+
+
+# end agents gh
+
+
 def _checked_binding(binding: Mapping[str, Any]) -> dict[str, Any]:
     if set(binding) != set(BINDING_KEYS):
         raise ValueError(f"binding must have exactly {', '.join(BINDING_KEYS)}")
@@ -196,6 +205,7 @@ def pr_review_prompt(
     max_body: int,
     routine: bool = False,
     repo_instructions: str | None = None,  # M4S Task 19
+    gh: str | None = None,  # agents gh: prompting.gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     b = _checked_binding(binding)
@@ -234,7 +244,7 @@ def pr_review_prompt(
             "counts": _counts(pr.commits_total, pr.files_total),
             "stack_table": render_stack_table(prs, pr.number),
             "binding": render_binding(b),
-            "routine": _routine(routine),
+            "routine": _gh_rules(routine, gh),  # agents gh
         },
         data,
     )
@@ -251,6 +261,7 @@ def combined_review_prompt(
     findings: Sequence[FindingRow],
     routine: bool = False,
     repo_instructions: str | None = None,  # M4S Task 19
+    gh: str | None = None,  # agents gh: prompting.gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     if not prs:
@@ -290,7 +301,7 @@ def combined_review_prompt(
             "counts": _counts(sum(p.commits_total for p in order), total),
             "stack_table": render_stack_table(order, None),
             "binding": render_binding(b),
-            "routine": _routine(routine),
+            "routine": _gh_rules(routine, gh),  # agents gh
         },
         data,
     )

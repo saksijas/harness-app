@@ -221,6 +221,32 @@ class AgentSteps:
             raise InvariantBroken(f"verdict {verdict_id} does not exist")
         return Verdict.from_row(row)
 
+    # agents gh
+    def gh_text(
+        self, view: WorkflowView, step: Step, runtime: str | None = None
+    ) -> str | None:
+        """The step prompt's gh line (prompting.gh_line): the same
+        core/agent_gh.access_for answer the step run's RunSpec gets (its
+        persona's capability in the step's mode); None without gh."""
+        from switchboard.core import agent_gh, persona_resolve
+
+        persona_id = view.workflow.personas[PERSONA_SLOT[step.kind]]
+        persona = persona_store.get_persona(self.core, persona_id)
+        runtime = runtime or str(persona.runtime)
+        cap = persona_resolve.effective_capability(
+            STEP_MODE[step.kind], persona.capability
+        )
+        config = self.engine.config
+        access = agent_gh.access_for(
+            self.core, config, view.task, capability=cap, runtime=runtime
+        )
+        fallback = agent_gh.codex_fallback(
+            config, view.task, capability=cap, runtime=runtime
+        )
+        return prompting.gh_line(access, runtime=runtime, fallback=fallback)
+
+    # end agents gh
+
     def routine(self, view: WorkflowView, step: Step, runtime: str) -> bool:
         """Whether the prompt mentions `ask_orchestrator`: Claude always; Codex
         only with `delivery.codex_routine_tool` on and the dynamic tool
@@ -509,6 +535,7 @@ class AgentSteps:
         persona_id = wf.personas[PERSONA_SLOT[step.kind]]
         persona = persona_store.get_persona(self.core, persona_id)
         routine = self.routine(view, step, str(persona.runtime))
+        gh = self.gh_text(view, step, str(persona.runtime))  # agents gh
         purpose = step.purpose
         if purpose == "retry":
             purpose = step.input.get("purpose_of_retry") or "initial"
@@ -525,7 +552,9 @@ class AgentSteps:
         if step.kind == "plan":
             if purpose == "revision":
                 # M4S Task 19: repo_text
-                composed = self._revision_prompt(view, step, routine, note, repo_text)
+                composed = self._revision_prompt(
+                    view, step, routine, note, repo_text, gh=gh  # agents gh
+                )
                 prev = self._last_run(wf.id, "plan")
             else:
                 composed = prompting.plan_prompt(
@@ -538,18 +567,22 @@ class AgentSteps:
                     operator_note=note,
                     brief_source=self._brief_source(view),  # M4L Task 6
                     repo_instructions=repo_text,  # M4S Task 19
+                    gh=gh,  # agents gh
                 )
         elif step.kind == "build":
             branch = wf.branch
             # M4S Task 19: repo_text
-            composed = self._build_prompt(view, step, purpose, routine, note, repo_text)
+            composed = self._build_prompt(
+                view, step, purpose, routine, note, repo_text, gh=gh  # agents gh
+            )
             if step.purpose != "initial":  # correction, fixup, rebuild, retry
                 prev = self._last_run(wf.id, "build")
         elif step.kind == "review":
             exclude = self.engine.builder_accounts(wf.id)  # never resumed
             composed = self._review_prompt(  # M4S Task 19: repo_text
-                view, step, routine, note, checklist, delta, repo_text
-            )
+                view, step, routine, note, checklist, delta, repo_text,
+                gh=gh,  # agents gh
+            )  # fmt: skip
         else:
             raise ValueError(f"{step.kind} is not an agent step")
         handoff = None
@@ -591,6 +624,7 @@ class AgentSteps:
         routine: bool,
         note: str | None,
         repo_text: str | None = None,  # M4S Task 19
+        gh: str | None = None,  # agents gh
     ) -> Composed:
         prev_id = step.input.get("previous_plan_id")
         prev = records.get_output(self.core, prev_id) if prev_id else None
@@ -604,6 +638,7 @@ class AgentSteps:
             operator_note=note,
             brief_source=self._brief_source(view),  # M4L Task 6
             repo_instructions=repo_text,  # M4S Task 19
+            gh=gh,  # agents gh
         )
 
     def _build_prompt(
@@ -614,6 +649,7 @@ class AgentSteps:
         routine: bool,
         note: str | None,
         repo_text: str | None = None,  # M4S Task 19
+        gh: str | None = None,  # agents gh
     ) -> Composed:
         wf = view.workflow  # M4L Task 6: the title comes from self._title(view)
         # fullaccess: the build and fix prompts say so on a full-access repo
@@ -634,6 +670,7 @@ class AgentSteps:
                 changed=self._changed_paths(wf.id),
                 repo_instructions=repo_text,  # M4S Task 19
                 full_access=fa,  # fullaccess
+                gh=gh,  # agents gh
             )
         if purpose in ("fixup", "rebuild"):
             fx = step.input["fixup"]
@@ -650,6 +687,7 @@ class AgentSteps:
                 pushed=self._pushed(wf.id, fx) if fx["kind"] == "conflicts" else None,
                 repo_instructions=repo_text,  # M4S Task 19
                 full_access=fa,  # fullaccess
+                gh=gh,  # agents gh
             )
         plan = self._plan_output(view, step)
         return prompting.build_prompt(
@@ -665,6 +703,7 @@ class AgentSteps:
             brief_source=self._brief_source(view),  # M4L Task 6
             repo_instructions=repo_text,  # M4S Task 19
             full_access=fa,  # fullaccess
+            gh=gh,  # agents gh
         )
 
     def _review_prompt(
@@ -676,6 +715,7 @@ class AgentSteps:
         checklist: str | None,
         delta: list[str] | None,
         repo_text: str | None = None,  # M4S Task 19
+        gh: str | None = None,  # agents gh
     ) -> Composed:
         binding = {**step.input["binding"], "step_id": step.id}
         vid = step.input.get("validation_id")
@@ -703,6 +743,7 @@ class AgentSteps:
                 routine=routine,
                 operator_note=note,
                 repo_instructions=repo_text,  # M4S Task 19
+                gh=gh,  # agents gh
             )
         plan = self._plan_output(view, step)
         return prompting.review_prompt(
@@ -717,6 +758,7 @@ class AgentSteps:
             operator_note=note,
             brief_source=self._brief_source(view),  # M4L Task 6
             repo_instructions=repo_text,  # M4S Task 19
+            gh=gh,  # agents gh
         )
 
     def _answered_set(
@@ -1279,6 +1321,19 @@ class AgentSteps:
             actions=list(DEFAULT_FAILURE_ACTIONS),
         )
 
+    # agents gh
+    def _followup_gh(self, view: WorkflowView, step: Step, run: Run) -> str | None:
+        """The follow-up's gh line; a stack review step (no persona slot
+        here) and any lookup error: none."""
+        if step.kind not in PERSONA_SLOT:
+            return None
+        try:
+            return self.gh_text(view, step, run.runtime)
+        except (KeyError, ValueError):
+            return None
+
+    # end agents gh
+
     async def reject(
         self,
         view: WorkflowView,
@@ -1312,8 +1367,9 @@ class AgentSteps:
                 for name in schemas.FILES[got.kind]
             ]
             text = prompting.followup_prompt(
-                step_id=step.id, expected=expected, problems=problems
-            ).text
+                step_id=step.id, expected=expected, problems=problems,
+                gh=self._followup_gh(view, step, run),  # agents gh
+            ).text  # fmt: skip
             await self.engine.manager.send(run.id, text, source="switchboard")
             return
         await self.engine.manager.close_session(run.id)

@@ -136,7 +136,7 @@ SCRIPTS = {
                         "cmd_after_interrupt",
                         "item/commandExecution/requestApproval",
                         itemId="c4",
-                        command="git push",
+                        command="make clean",  # agents gh: a push is Core's
                         cwd="$cwd",
                     ),
                     say("Skipped the deploy"),
@@ -335,7 +335,7 @@ def test_m3a_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             lambda: [q for q in inbox() if q["id"] != old_q["id"]],
             "approval after the interrupt",
         )[0]
-        assert new_q["body"]["input"]["command"] == "git push"
+        assert new_q["body"]["input"]["command"] == "make clean"
         old_status = api(client, "GET", f"/api/questions/{old_q['id']}").json()
         answered = api(
             client,

@@ -1047,6 +1047,11 @@ LAPTOP_CODEX_GH_RISK = (
     "no read-deny list; in server mode the gh dir is 0700, owned by the "
     "daemon user"
 )
+# agents gh: the accepted risk of core/agent_gh (until follow-up 036)
+AGENTS_GH_RISK = (
+    "accepted risk: agents' sandboxes can read the daemon's gh login file "
+    "(until 036, a per-task token)"
+)
 
 
 def github_checks(
@@ -1156,6 +1161,63 @@ def _github(
 
 
 # end M3c Task 8
+
+
+# agents gh
+def agents_gh_checks(
+    config: Config, runner: Runner, *, daemon_user: str = "switchboard"
+) -> list[Check]:
+    """`agents gh` (laptop; a server never gives agents gh, so no line):
+    the login agents use on full-access repos, asked with the same argv as
+    `github auth`; WARN when gh_config_dir is unset, gh is not signed in or
+    no repo is full access. Never prints gh's output, only the login."""
+    from switchboard.core import agent_gh
+    from switchboard.core.github_setup import login_fix, parse_status
+
+    s = config.settings
+    name = "agents gh"
+    if s.worker_user:
+        return []
+    if s.gh_config_dir is None:
+        return [
+            Check(
+                name, True, "agents have no gh; fix: switchboard github login",
+                warn=True,
+            )
+        ]  # fmt: skip
+    aliases = [
+        r.alias for r in config.repos if r.github and repo_full_access(config, r.alias)
+    ]
+    if not aliases:
+        return [Check(name, True, "off: no full-access repo", warn=True)]
+    gh, cfg = str(s.gh_cli or "gh"), str(s.gh_config_dir)
+    unset = [arg for n in GH_TOKEN_NAMES for arg in ("-u", n)]
+    res = runner(
+        ["env", *unset, f"GH_CONFIG_DIR={cfg}", gh, "auth", "status",
+         "--hostname", "github.com"]
+    )  # fmt: skip
+    login, _ = parse_status(f"{res.stdout}\n{res.stderr}")
+    if res.returncode != 0 or login is None:
+        hint = None if config.config_dir is None else str(config.config_dir.absolute())
+        fix = login_fix(config, daemon_user, hint)
+        return [
+            Check(
+                name, True,
+                f"gh is not signed in for agents (gh_config_dir {cfg}); fix: {fix}",
+                warn=True,
+            )
+        ]  # fmt: skip
+    detail = (
+        f"agents use gh as {login} (gh_config_dir {cfg}) on full-access repos: "
+        f"{', '.join(aliases)}; everyone reads, builders act on their own PR; "
+        "push, PR create and merge stay with Core"
+    )
+    if not agent_gh.CODEX_HOOKS_PROVEN and _has_codex(config):
+        detail += f"; codex full-access builders: no gh ({agent_gh.CODEX_FALLBACK})"
+    return [Check(name, True, f"{detail}; {AGENTS_GH_RISK}")]
+
+
+# end agents gh
 
 
 # Pair Task 15 (ruling S7): each repo with `github` set, asked through the
@@ -3456,6 +3518,7 @@ def run_checks(
         _sdk_process(),
     ]
     checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
+    checks += agents_gh_checks(config, runner, daemon_user=daemon_user)  # agents gh
     # Pair Task 15
     checks += github_repos_checks(config, runner, daemon_user=daemon_user)
     # end Pair Task 15

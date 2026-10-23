@@ -1,0 +1,129 @@
+[
+  {
+    "access": {
+      "build/claude": [],
+      "read/claude": [
+        {
+          "level": "read",
+          "own_pr": null
+        }
+      ],
+      "read/codex": [
+        {
+          "level": "read",
+          "own_pr": null
+        }
+      ],
+      "research/claude": [
+        {
+          "level": "read",
+          "own_pr": null
+        }
+      ]
+    },
+    "claude": {
+      "build/claude": {
+        "GH_CONFIG_DIR is gh_config_dir": false,
+        "GH_TOKEN blank": true,
+        "GitHub hosts": [],
+        "allowRead has the gh dir": false
+      },
+      "read/claude": {
+        "GH_CONFIG_DIR is gh_config_dir": true,
+        "GH_TOKEN blank": true,
+        "GitHub hosts": [
+          "github.com",
+          "api.github.com",
+          "results-receiver.actions.githubusercontent.com"
+        ],
+        "allowRead has the gh dir": true
+      },
+      "research/claude": {
+        "GH_CONFIG_DIR is gh_config_dir": true,
+        "GH_TOKEN blank": true,
+        "GitHub hosts": [
+          "github.com",
+          "api.github.com",
+          "results-receiver.actions.githubusercontent.com"
+        ],
+        "allowRead has the gh dir": true
+      }
+    },
+    "levels": {
+      "build/claude": [
+        null,
+        null
+      ],
+      "read/claude": [
+        "read",
+        null
+      ],
+      "read/codex": [
+        "read",
+        null
+      ],
+      "research/claude": [
+        "read",
+        null
+      ]
+    },
+    "step": "1-2 real composed agents: read and research read; build has none"
+  },
+  {
+    "lines": {
+      "build/claude": [
+        false,
+        false
+      ],
+      "read/claude": [
+        true,
+        false
+      ],
+      "read/codex": [
+        true,
+        true
+      ],
+      "research/claude": [
+        true,
+        false
+      ]
+    },
+    "step": "4 the gh line in the composed agents' first prompts"
+  },
+  {
+    "rows": {
+      "gh pr comment 5 -b x": "deny",
+      "gh pr view 5 --comments": "allow",
+      "git push origin x": "deny"
+    },
+    "step": "6 a composed Claude read agent's real hook"
+  },
+  {
+    "approval": "on-request",
+    "asked": 0,
+    "replies": {
+      "make": "decline",
+      "view": "accept"
+    },
+    "step": "5 a composed Codex read agent: on-request, gh read accepted"
+  },
+  {
+    "lib": {
+      "read/claude": [
+        [
+          null,
+          null
+        ],
+        false
+      ],
+      "read/codex": [
+        [
+          null,
+          null
+        ],
+        false
+      ]
+    },
+    "step": "3 composed agents on lib: no gh"
+  }
+]

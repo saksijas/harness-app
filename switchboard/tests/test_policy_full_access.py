@@ -22,6 +22,7 @@ from switchboard.runtimes.pair_context import PairContext
 from switchboard.runtimes.policy import (
     AGENTS_NEVER_PUBLISH,
     ASK_CONNECTOR_WRITE,
+    CORE_PUBLISHES,
     DENY_EDIT,
     DENY_HELPER_EDIT,
     DENY_MCP_SERVER,
@@ -88,9 +89,10 @@ def test_composed_agent_never_publishes(tmp_path) -> None:
         assert (d.kind, d.reason) == ("deny", AGENTS_NEVER_PUBLISH), cmd
     ok = fa("Bash", {"command": "pnpm install"}, tmp_path, compose_child=True)
     assert (ok.kind, ok.reason) == ("allow", FULL_ACCESS)
-    # a plain (non-composed) full-access builder's push is the accepted risk
+    # agents gh: a plain (non-composed) full-access builder's push is
+    # Core's too now (was the accepted risk)
     push = fa("Bash", {"command": "git push origin x"}, tmp_path)
-    assert push.kind == "allow"
+    assert (push.kind, push.reason) == ("deny", CORE_PUBLISHES)
 
 
 def test_connector_writes_still_ask(tmp_path) -> None:

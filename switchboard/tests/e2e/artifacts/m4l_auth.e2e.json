@@ -90,6 +90,8 @@
           "effort",
           "env",
           "full_access",
+          "gh",
+          "gh_fallback",
           "git_dir",
           "helper",
           "helper_tool",
@@ -108,6 +110,7 @@
           "scratch_dirs",
           "session_id",
           "skills",
+          "skip_permissions",
           "tools",
           "yolo"
         ],

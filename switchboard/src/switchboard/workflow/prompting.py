@@ -74,6 +74,76 @@ def _routine_fa(routine: bool, full_access: bool) -> str:
 
 
 # end fullaccess
+# agents gh: the rule line of a run with gh (core/agent_gh.access_for, the
+# same answer the run's RunSpec gets, so a prompt never promises gh the run
+# lacks). `gh_line` renders it; `_rules` puts it after the routine and
+# full-access lines; a run without gh gets exactly the text it had.
+GH_READ_LINE = (
+    "gh is signed in for you (read-only). When the brief, a review or a "
+    "question names a PR, issue, review, thread or CI run, read it yourself "
+    "(`gh pr view N --comments`, `gh api repos/{slug}/pulls/N/reviews`, "
+    "`gh run view ID --log-failed`). Never ask the operator to paste GitHub "
+    "content."
+)
+GH_ACT_LINE = (
+    "On this task's own PR #{n} you may comment, edit its title, body and "
+    "labels, reply to and resolve review threads, and re-run its CI; always "
+    "name its repo (`gh pr comment {n} -R {slug} --body ...`, `gh pr edit {n} "
+    "-R {slug} --add-label ...`). Never push, create or merge PRs: Core "
+    "publishes."
+)
+GH_NO_PR_LINE = (
+    "This task has no PR yet; Core opens it after review. Never push, create "
+    "or merge PRs: Core publishes."
+)
+GH_CODEX_NOTE = (
+    "gh needs network: run gh commands with escalated permissions; "
+    "Switchboard approves allowed ones without asking."
+)
+GH_CODEX_OFF_LINE = (
+    "gh is not available on this run (Codex hooks are not proven yet); read "
+    "GitHub content from the brief, and never push, create or merge PRs: Core "
+    "publishes."
+)
+_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$")
+
+
+def gh_line(gh: Any, *, runtime: str = "claude", fallback: bool = False) -> str | None:
+    """The gh rule line for a run's GhAccess (None: no line), with the
+    Codex escalation note on Codex; `fallback` (C0's switch): the line
+    saying gh is unavailable."""
+    if gh is None:
+        return GH_CODEX_OFF_LINE if fallback else None
+    slug = _check(gh.repo_slug, _SLUG_RE, "repo slug")
+    text = GH_READ_LINE.format(slug=slug)
+    if gh.level == "act":
+        pr = gh.own_pr
+        text += " " + (
+            GH_ACT_LINE.format(n=int(pr.number), slug=_check(pr.slug, _SLUG_RE, "slug"))
+            if pr is not None
+            else GH_NO_PR_LINE
+        )
+    if runtime == "codex":
+        text += " " + GH_CODEX_NOTE
+    return text
+
+
+def _rules(routine: bool, full_access: bool, gh: str | None) -> str:
+    """`_routine_fa`, then the gh line when the run has one."""
+    text = _routine_fa(routine, full_access)
+    return f"{text}\n- {gh}" if gh else text
+
+
+def _with_rule(composed: "Composed", gh: str | None, before: str) -> "Composed":
+    """A template without a `$routine` slot (helpers, the follow-up): the gh
+    line inserted right before its `before` line (the data rule)."""
+    if not gh or before not in composed.text:
+        return composed
+    text = composed.text.replace(before, f"{gh}\n{before}", 1)
+    return Composed(text, composed.template, composed.template_sha256)
+
+
+# end agents gh
 
 FIXUP_KINDS = {
     "dirty": (
@@ -431,6 +501,7 @@ def plan_prompt(
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
     repo_instructions: str | None = None,  # M4S Task 19
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     return compose(
@@ -441,7 +512,7 @@ def plan_prompt(
             "task_id": _check(task_id, ID_RE, "task_id"),
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
-            "routine": _routine(routine),
+            "routine": _rules(routine, False, gh),  # agents gh
         },
         _repo(  # M4S Task 19
             _note([brief_fence(brief_md, brief_source)], operator_note),  # M4L T6
@@ -461,6 +532,7 @@ def revision_prompt(
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
     repo_instructions: str | None = None,  # M4S Task 19
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     return compose(
@@ -469,7 +541,7 @@ def revision_prompt(
             "title": _source_title(title, brief_source),  # M4L Task 6
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
-            "routine": _routine(routine),
+            "routine": _rules(routine, False, gh),  # agents gh
         },
         _repo(  # M4S Task 19
             _note(
@@ -499,6 +571,7 @@ def build_prompt(
     brief_source: str = "conversation",  # M4L Task 6
     repo_instructions: str | None = None,  # M4S Task 19
     full_access: bool = False,  # fullaccess
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     # M4S Task 19: the qa skill no longer loads as a skill; its SKILL.md
@@ -521,7 +594,7 @@ def build_prompt(
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
             "qa": qa,
-            "routine": _routine_fa(routine, full_access),  # fullaccess
+            "routine": _rules(routine, full_access, gh),  # fullaccess; agents gh
         },
         _repo(  # M4S Task 19
             _note(
@@ -551,6 +624,7 @@ def fixup_prompt(
     pushed: bool | None = None,
     repo_instructions: str | None = None,  # M4S Task 19
     full_access: bool = False,  # fullaccess
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     """`pushed` (Core's decision: the task branch is already on GitHub) picks
     the `conflicts` instruction: rebase when False, merge when True. It is
@@ -574,7 +648,7 @@ def fixup_prompt(
             "target_ref": _check(target_ref, REF_RE, "target_ref"),
             "target_sha": _check(target_sha, SHA_RE, "target_sha"),
             "out_dir": out_dir_rel(step_id),
-            "routine": _routine_fa(routine, full_access),  # fullaccess
+            "routine": _rules(routine, full_access, gh),  # fullaccess; agents gh
         },
         _repo(  # M4S Task 19
             _note(
@@ -599,6 +673,7 @@ def correction_prompt(
     changed: Collection[str] | None = None,
     repo_instructions: str | None = None,  # M4S Task 19
     full_access: bool = False,  # fullaccess
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     if source not in CORRECTION_SOURCES:
@@ -621,7 +696,7 @@ def correction_prompt(
             "cap": str(int(cap)),
             "packet_ids": _bullets(refs),
             "addressed_example": example,
-            "routine": _routine_fa(routine, full_access),  # fullaccess
+            "routine": _rules(routine, full_access, gh),  # fullaccess; agents gh
         },
         _repo(  # M4S Task 19
             _note(
@@ -666,6 +741,7 @@ def review_prompt(
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
     repo_instructions: str | None = None,  # M4S Task 19
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     b = _binding(binding, _check(step_id, ID_RE, "step_id"))
     return compose(
@@ -673,7 +749,7 @@ def review_prompt(
         {
             **b,
             "out_dir": out_dir_rel(step_id),
-            "routine": _routine(routine),
+            "routine": _rules(routine, False, gh),  # agents gh
         },
         _repo(  # M4S Task 19
             _note(
@@ -702,6 +778,7 @@ def rereview_prompt(
     routine: bool,
     operator_note: str | None = None,
     repo_instructions: str | None = None,  # M4S Task 19
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     b = _binding(binding, _check(step_id, ID_RE, "step_id"))
     if delta_kind not in DELTA_KINDS:
@@ -721,7 +798,7 @@ def rereview_prompt(
         {
             **b,
             "out_dir": out_dir_rel(step_id),
-            "routine": _routine(routine),
+            "routine": _rules(routine, False, gh),  # agents gh
             "packet_ids": _bullets(refs),
             "resolved_example": example,
             "delta_range": _check(delta_range, RANGE_RE, "delta range"),
@@ -732,7 +809,11 @@ def rereview_prompt(
 
 
 def followup_prompt(
-    *, step_id: str, expected: list[str], problems: list[str]
+    *,
+    step_id: str,
+    expected: list[str],
+    problems: list[str],
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     out_dir = out_dir_rel(step_id)
@@ -743,7 +824,7 @@ def followup_prompt(
             or "\n" in path
         ):
             raise ValueError(f"expected path {path!r} is outside {out_dir}/")
-    return compose(
+    composed = compose(
         "followup-v1",
         {
             "step_id": step_id,
@@ -752,6 +833,8 @@ def followup_prompt(
         },
         [("problems", _bullets(problems))],
     )
+    # agents gh: a paragraph before the data rule
+    return _with_rule(composed, gh and f"{gh}\n", "Everything after these")
 
 
 # M4R Task 6
@@ -1030,6 +1113,7 @@ def helper_prompt(
     brief: str,
     result_cap: int,
     repo_instructions: str | None = None,
+    gh: str | None = None,  # agents gh: gh_line
 ) -> Composed:
     """A `review` or `research` helper's prompt: Core's rules (its slots Core
     values: the parent's flattened title, the child task, the commit it
@@ -1037,7 +1121,7 @@ def helper_prompt(
     repository's instructions fenced (none: no section)."""
     if kind not in HELPER_TEMPLATES:
         raise ValueError(f"no helper prompt for kind {kind!r}")
-    return compose(
+    composed = compose(
         HELPER_TEMPLATES[kind],
         {
             "title": _title(title),
@@ -1048,6 +1132,8 @@ def helper_prompt(
         },
         _repo([(HELPER_BRIEF_LABEL, brief)], repo_instructions),
     )
+    # agents gh: one more rule, before the data rule
+    return _with_rule(composed, gh and f"- {gh}", "- Everything after these")
 
 
 def helper_review_prompt(**kw: Any) -> Composed:

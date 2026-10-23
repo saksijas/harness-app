@@ -782,6 +782,12 @@ Operator-only steps. Nothing here is a code task; each line ends in a `switchboa
 - [ ] L-ATT.1 on the first real task of the week; L-ATT.2 to .5 as they come up.
 - [ ] L-LOOK.1 to .6, phone and desktop.
 - [ ] L-YOLO.1, .2 and .4.
+- [ ] L-GH (agents get gh, 2026-10-23), on the laptop:
+  - L-GH-1: a real planner reads a real PR's reviews and threads (`gh api graphql` query) in jo-loans or harness-app.
+  - L-GH-2: a builder replies to and resolves a thread on its own PR, and is refused on another PR.
+  - L-GH-3: `gh run view --log-failed` works from a sandboxed reviewer (proves the log hosts in `AGENT_GH_HOSTS`).
+  - L-GH-4: `git push` in a builder is refused with the Core-publishes message.
+  - L-GH-5 (once the Codex account is back): a Codex full-access builder's hook denies `git push`; only then set `agent_gh.CODEX_HOOKS_PROVEN = True`.
 
 **Day 7**
 - [ ] `switchboard attention report --days 7`. Record L-ATT.6 (pass at 5 or fewer a day; a fail note names the top kind and the suspects).

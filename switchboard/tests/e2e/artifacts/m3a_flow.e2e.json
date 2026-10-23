@@ -61,7 +61,7 @@
   },
   {
     "late_reply_to_resolved_request": false,
-    "new_question_command": "git push",
+    "new_question_command": "make clean",
     "old_question": "cancelled",
     "replies": {
       "cmd_after_interrupt": "decline",
