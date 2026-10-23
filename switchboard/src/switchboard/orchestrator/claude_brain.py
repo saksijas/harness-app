@@ -13,6 +13,7 @@ from claude_agent_sdk import (
     CanUseToolShadowedWarning,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookMatcher,  # skip permissions
     McpSdkServerConfig,
     PermissionResultAllow,
     PermissionResultDeny,
@@ -66,6 +67,12 @@ REFUSED_EVENT = "orchestrator.connectors_refused"
 # names nothing but switchboard tools, so any other shadowing still surfaces.
 _P = re.escape(MCP_PREFIX)
 _INTENDED_SHADOWING = rf"can_use_tool will not be invoked for: {_P}\w+(, {_P}\w+)*\. "
+# skip permissions: under bypassPermissions the SDK warns that can_use_tool
+# is never called; a PreToolUse `ask` still calls it (tests/live pins it).
+BYPASS_SHADOWING = (
+    "can_use_tool will not be invoked: permission_mode 'bypassPermissions'"
+)
+# end skip permissions
 
 
 # Private SDK attributes from a ClaudeSDKClient to its CLI process; see
@@ -185,7 +192,12 @@ class ClaudeBrain:
         # 031 Task 10: compose.enabled: the chat's prompt carries the
         # composition rules (copies for other wakes keep it)
         compose: bool = False,
+        # skip permissions: switchboard.yaml `skip_permissions`: the session
+        # starts in bypassPermissions; reads go anywhere, a connector write
+        # still asks (or runs on the operator's own message)
+        skip_permissions: bool = False,
     ) -> None:
+        self.skip_permissions = skip_permissions  # skip permissions
         self.read_roots = (attachments_dir,) if attachments_dir else ()
         self.operator_read_roots = operator_read_roots  # fullaccess
         self.read_denied = tuple(read_denied)  # fullaccess
@@ -341,7 +353,13 @@ class ClaudeBrain:
             # No filesystem settings: their allow rules would shadow can_use_tool.
             # M4S Task 19: and auto-memory is off (isolation_options).
             setting_sources=[],
-            permission_mode="default",
+            # skip permissions: what `--dangerously-skip-permissions` sets;
+            # the hook below is then the only gate before a call runs
+            permission_mode="bypassPermissions"
+            if self.skip_permissions
+            else "default",
+            hooks=self._hooks(),
+            # end skip permissions
             can_use_tool=self._can_use_tool,
             resume=session_id,
         )
@@ -361,6 +379,9 @@ class ClaudeBrain:
                 "ignore",
                 message=_INTENDED_SHADOWING,
                 category=CanUseToolShadowedWarning,
+            )
+            warnings.filterwarnings(  # skip permissions
+                "ignore", message=BYPASS_SHADOWING, category=CanUseToolShadowedWarning
             )
             client = self.client_factory(options=self.options(session_id))
             # Stored before connecting: a connect cancelled by the wake timeout
@@ -476,6 +497,72 @@ class ClaudeBrain:
         # A cancelled disconnect skips the SDK's own terminate/kill escalation.
         await _kill_cli(process, self.kill_grace)
 
+    # skip permissions
+    def _hidden(self, tool_name: str) -> bool:
+        """M4S final fix C's second wall: a switchboard tool a non-user
+        wake's session is not shown (disallowed_tools hides it first)."""
+        return (
+            self.session_kind is not None
+            and tool_name.startswith(MCP_PREFIX)
+            and tool_name not in self._visible()
+        )
+
+    def _hooks(self) -> dict[str, list[HookMatcher]] | None:
+        if not self.skip_permissions:
+            return None
+        return {"PreToolUse": [HookMatcher(matcher=None, hooks=[self._pre_tool_use])]}
+
+    def _record(
+        self, tool_name: str, tool_input: dict[str, Any], allowed: bool
+    ) -> None:
+        """`on_tool` for one built-in or connector call; never raises."""
+        if self.on_tool is None:
+            return
+        try:
+            # Connectors Task 4: a connector call's input is recorded as its
+            # sha256 only (it may be workspace text).
+            summary = (
+                "input sha256 " + connector_approvals.input_sha256(tool_input)[:12]
+                if connector_rules.is_connector_tool(tool_name)
+                else summarize_tool(tool_name, tool_input)
+            )
+            self.on_tool(tool_name[:100], summary, allowed)
+        except Exception:
+            log.exception("could not record orchestrator tool %s", tool_name)
+
+    async def _pre_tool_use(
+        self, input_data: Any, tool_use_id: str | None, context: Any
+    ) -> dict[str, Any]:
+        """Under skip permissions, the gate the CLI still consults: a
+        connector write comes back `ask` (the CLI then calls `_can_use_tool`,
+        which runs it on the operator's message or asks Allow); a hidden
+        switchboard tool is denied; everything else runs, recorded here (a
+        switchboard tool records itself in OrchestratorTools)."""
+        data = input_data if isinstance(input_data, dict) else {}
+        name = str(data.get("tool_name", ""))
+        raw = data.get("tool_input")
+        tool_input = raw if isinstance(raw, dict) else {}
+        try:
+            kind = (
+                orch_policy.connector_decision(name, self.connectors)
+                if self.connectors_on()
+                else None
+            )
+            hidden = self._hidden(name)
+        except Exception:
+            log.exception("orchestrator hook failed for %s; asked", name)
+            kind, hidden = "write", False  # fail closed: _can_use_tool decides
+        if kind == "write":
+            return _hook_output("ask", "a connector write: the operator decides")
+        if hidden:
+            self._record(name, tool_input, False)
+            return _hook_output("deny", DENIED)
+        if not name.startswith(MCP_PREFIX):
+            self._record(name, tool_input, True)
+        return {}
+
+    # end skip permissions
+
     async def _can_use_tool(
         self,
         tool_name: str,
@@ -484,7 +571,8 @@ class ClaudeBrain:
     ) -> PermissionResultAllow | PermissionResultDeny:
         kind = None  # Connectors Task 4
         try:
-            allowed = orchestrator_allows(
+            # skip permissions: reads anywhere (no confinement)
+            allowed = self.skip_permissions or orchestrator_allows(
                 tool_name,
                 tool_input,
                 [r.path for r in self.repos],
@@ -503,10 +591,7 @@ class ClaudeBrain:
             # M4S final fix C: in a non-user wake's session, a switchboard
             # tool it is not shown (disallowed_tools hides it; this is the
             # second wall). The user's own session is unchanged.
-            hidden = tool_name.startswith(MCP_PREFIX) and (
-                tool_name not in self._visible()
-            )
-            if self.session_kind is not None and hidden:
+            if self._hidden(tool_name):
                 allowed = False
         except Exception:
             log.exception("orchestrator policy failed for %s; denied", tool_name)
@@ -522,22 +607,23 @@ class ClaudeBrain:
                 await self._approve(tool_name, tool_input)
             )
         # end Connectors Task 4
-        if self.on_tool is not None:
-            try:
-                # Connectors Task 4: a connector call's input is recorded as
-                # its sha256 only (it may be workspace text).
-                summary = (
-                    "input sha256 "
-                    + connector_approvals.input_sha256(tool_input)[:12]
-                    if connector_rules.is_connector_tool(tool_name)
-                    else summarize_tool(tool_name, tool_input)
-                )
-                # end Connectors Task 4
-                self.on_tool(tool_name[:100], summary, allowed)
-            except Exception:
-                log.exception("could not record orchestrator tool %s", tool_name)
+        self._record(tool_name, tool_input, allowed)
         if allowed:
             return PermissionResultAllow()
         if kind == "write":  # Connectors Task 4
             return PermissionResultDeny(message=CONNECTOR_DENIED)
         return PermissionResultDeny(message=DENIED)
+
+
+# skip permissions
+def _hook_output(kind: str, reason: str) -> dict[str, Any]:
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": kind,
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
+# end skip permissions

@@ -88,6 +88,38 @@ function FullAccessList({ rows }: { rows: FullAccess[] }) {
 }
 // end fullaccess
 
+// skip permissions: the orchestrator's and each repo's skip-permissions mode
+// (Claude runs start with --dangerously-skip-permissions), styled like Full
+// access; the switch stays in switchboard.yaml / repos.yaml.
+type SkipPermissions = components["schemas"]["SkipPermissionsOut"];
+const SKIP_SOURCE: Record<SkipPermissions["source"], string> = {
+  global: "switchboard.yaml",
+  repo: "set in repos.yaml",
+  inherited: "inherited from switchboard.yaml",
+};
+
+function SkipPermissionsList({ rows }: { rows: SkipPermissions[] }) {
+  return (
+    <>
+      <h3 className="small">Skip permissions</h3>
+      <p className="muted small">
+        Claude runs of these repos start with <code>--dangerously-skip-permissions</code>: nothing
+        is asked and Switchboard denies nothing (edits outside the worktree and git push included).
+        AskUserQuestion and connector writes still reach you. Turn it off with{" "}
+        <code>skip_permissions: false</code>.
+      </p>
+      <ul aria-label="Skip permissions">
+        {rows.map((r) => (
+          <li key={r.target}>
+            {`${r.target}: ${r.on ? "on" : "off"} (${SKIP_SOURCE[r.source]})`}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+// end skip permissions
+
 function until(g: Grant): string {
   return g.expires_at ? ` until ${new Date(g.expires_at).toLocaleString()}` : "";
 }
@@ -118,6 +150,10 @@ export function PermissionGrants() {
       {/* fullaccess: above the grants (an older daemon sends none) */}
       {data && (data.full_access ?? []).length > 0 && (
         <FullAccessList rows={data.full_access ?? []} />
+      )}
+      {/* skip permissions: below Full access (an older daemon sends none) */}
+      {data && (data.skip_permissions ?? []).length > 0 && (
+        <SkipPermissionsList rows={data.skip_permissions ?? []} />
       )}
       {data && data.active.length === 0 && (
         <p className="muted">No grants: every request asks you.</p>

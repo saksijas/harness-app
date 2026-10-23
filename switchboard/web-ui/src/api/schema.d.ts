@@ -3284,6 +3284,11 @@ export interface components {
             repos: string[];
             /** Roles */
             roles: string[];
+            /**
+             * Skip Permissions
+             * @default []
+             */
+            skip_permissions: components["schemas"]["SkipPermissionsOut"][];
         };
         /** GraphNodeOut */
         GraphNodeOut: {
@@ -4786,6 +4791,18 @@ export interface components {
             tools?: string[];
             /** Warnings */
             warnings: string[];
+        };
+        /** SkipPermissionsOut */
+        SkipPermissionsOut: {
+            /** On */
+            on: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "global" | "repo" | "inherited";
+            /** Target */
+            target: string;
         };
         /** SnoozeIn */
         SnoozeIn: {

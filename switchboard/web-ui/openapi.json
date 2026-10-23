@@ -3794,6 +3794,14 @@
             },
             "title": "Roles",
             "type": "array"
+          },
+          "skip_permissions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SkipPermissionsOut"
+            },
+            "title": "Skip Permissions",
+            "type": "array"
           }
         },
         "required": [
@@ -8514,6 +8522,34 @@
           "repo"
         ],
         "title": "SetupOut",
+        "type": "object"
+      },
+      "SkipPermissionsOut": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "global",
+              "repo",
+              "inherited"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "on",
+          "source"
+        ],
+        "title": "SkipPermissionsOut",
         "type": "object"
       },
       "SnoozeIn": {

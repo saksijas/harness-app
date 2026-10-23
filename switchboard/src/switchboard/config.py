@@ -825,6 +825,13 @@ class RepoConfig(BaseModel):
     # (worker_user) ignores it (`repo_full_access`).
     full_access: bool | None = None
     # end fullaccess
+    # skip permissions: every Claude run of this repo starts in
+    # `bypassPermissions` (`claude --dangerously-skip-permissions`): nothing
+    # is asked but AskUserQuestion and connector writes, and Switchboard
+    # denies nothing (runtimes/policy.decide). None inherits switchboard.yaml
+    # `skip_permissions` (on by default; `repo_skip_permissions`).
+    skip_permissions: bool | None = None
+    # end skip permissions
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
@@ -1209,6 +1216,11 @@ class Settings(BaseModel):
     full_access: bool | None = None
     # end fullaccess fixes
     # end fullaccess
+    # skip permissions: the global default every repo inherits unless its
+    # repos.yaml entry sets `skip_permissions` (config.repo_skip_permissions);
+    # also the orchestrator's own session. Laptop and server alike.
+    skip_permissions: bool = True
+    # end skip permissions
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -2086,6 +2098,34 @@ def _repo_full_access_of(settings: "Settings", repo: "RepoConfig") -> bool:
 
 
 # end fullaccess
+
+
+# skip permissions
+SkipPermissionsSource = Literal["repo", "inherited"]
+
+
+def repo_skip_permissions(config: "Config", alias: str | None) -> bool:
+    """Skip-permissions mode for the repo's Claude runs: the repo's
+    `skip_permissions` when its repos.yaml entry sets it, else
+    switchboard.yaml's (on by default); False for an unknown alias (fail
+    closed, like `repo_full_access`)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return False
+    if repo.skip_permissions is not None:
+        return repo.skip_permissions
+    return config.settings.skip_permissions
+
+
+def skip_permissions_source(config: "Config", alias: str) -> SkipPermissionsSource:
+    """Where the repo's skip-permissions value comes from (doctor, the UI)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is not None and repo.skip_permissions is not None:
+        return "repo"
+    return "inherited"
+
+
+# end skip permissions
 
 
 def load_config(config_dir: Path, *, settings_text: str | None = None) -> Config:

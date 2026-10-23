@@ -16,7 +16,9 @@ from switchboard.config import (  # Pair Task 20: repo_yolo
     RepoConfig,
     full_access_source,  # fullaccess
     repo_full_access,  # fullaccess
+    repo_skip_permissions,  # skip permissions
     repo_yolo,
+    skip_permissions_source,  # skip permissions
 )
 from switchboard.core import account_state as st
 from switchboard.core import (  # M4R Task 8: hook_guard
@@ -195,6 +197,9 @@ STEP_PROMPT_EVENT = "run.step_prompt"
 # fullaccess: a full-access run's one record, at its start ({on, source})
 FULL_ACCESS_EVENT = "run.runtime.full_access"
 # end fullaccess
+# skip permissions: a skip-permissions run's one record, at its start
+SKIP_PERMISSIONS_EVENT = "run.runtime.skip_permissions"
+# end skip permissions
 TURN_SOURCE_EVENT = "run.turn_source"  # Pair Task 4: who sent a turn's message
 # fullaccess accounts: a step run that fell back (another runtime, or the
 # builder's account for a review): what it wanted, what it got and why
@@ -778,6 +783,9 @@ class RunManager:
             connectors=(),
             compose=ceiling,
             compose_child=True,
+            # skip permissions: a composed agent too (Claude only)
+            skip_permissions=run.runtime == "claude"
+            and repo_skip_permissions(self.config, parent.repo),
         )
 
     async def _agent_workspace(
@@ -995,6 +1003,9 @@ class RunManager:
             and not helper
             and not scout_run,
             # end fullaccess
+            # skip permissions: every Claude run of the repo, every role
+            skip_permissions=run.runtime == "claude"
+            and repo_skip_permissions(self.config, task.repo),
         )
 
     # Connectors Task 5
@@ -1846,6 +1857,13 @@ class RunManager:
                     "run", run.id, FULL_ACCESS_EVENT, on=True,
                     source=full_access_source(self.config, task.repo),
                 )  # fmt: skip
+            # skip permissions: likewise, no per-call audit after it
+            if spec.skip_permissions:
+                self.core.record_event(
+                    "run", run.id, SKIP_PERMISSIONS_EVENT, on=True,
+                    source=skip_permissions_source(self.config, task.repo),
+                )  # fmt: skip
+            # end skip permissions
             if resume:
                 await self.runtimes[runtime].resume(spec, text)
             else:

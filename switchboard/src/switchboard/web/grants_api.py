@@ -14,7 +14,12 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from switchboard.config import full_access_source, repo_full_access  # fullaccess
+from switchboard.config import (
+    full_access_source,  # fullaccess
+    repo_full_access,  # fullaccess
+    repo_skip_permissions,  # skip permissions
+    skip_permissions_source,  # skip permissions
+)
 from switchboard.core import grants
 from switchboard.core.runs import RunManager
 
@@ -55,6 +60,17 @@ class FullAccessOut(BaseModel):
 # end fullaccess
 
 
+# skip permissions: the orchestrator's (switchboard.yaml, "global") and each
+# repo's skip-permissions mode; the switch stays in the config files.
+class SkipPermissionsOut(BaseModel):
+    target: str  # "orchestrator" or a repo alias
+    on: bool
+    source: Literal["global", "repo", "inherited"]
+
+
+# end skip permissions
+
+
 class GrantsOut(BaseModel):
     active: list[GrantOut]
     proposed: list[GrantOut]
@@ -62,6 +78,7 @@ class GrantsOut(BaseModel):
     kinds: list[str]
     repos: list[str]
     full_access: list[FullAccessOut] = []  # fullaccess
+    skip_permissions: list[SkipPermissionsOut] = []  # skip permissions
 
 
 class AnswerIn(BaseModel):
@@ -95,6 +112,23 @@ def listing(manager: RunManager) -> GrantsOut:
             for r in config.repos
         ],
         # end fullaccess
+        # skip permissions: the orchestrator first, then each repo
+        skip_permissions=[
+            SkipPermissionsOut(
+                target="orchestrator",
+                on=config.settings.skip_permissions,
+                source="global",
+            ),
+            *(
+                SkipPermissionsOut(
+                    target=r.alias,
+                    on=repo_skip_permissions(config, r.alias),
+                    source=skip_permissions_source(config, r.alias),
+                )
+                for r in config.repos
+            ),
+        ],
+        # end skip permissions
     )
 
 

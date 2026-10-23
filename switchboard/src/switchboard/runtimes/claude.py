@@ -4,6 +4,7 @@ import logging
 import os  # M4R final fix S-B
 import signal  # M4R final fix S-B
 import sys  # M4R final fix S-B
+import warnings  # skip permissions
 from collections.abc import (  # M4S Task 19: Mapping
     Awaitable,  # 031 Task 5
     Callable,
@@ -17,6 +18,7 @@ from typing import Any, Literal
 
 from claude_agent_sdk import (
     AssistantMessage,
+    CanUseToolShadowedWarning,  # skip permissions
     ClaudeAgentOptions,
     ClaudeSDKClient,
     HookMatcher,
@@ -82,6 +84,11 @@ from switchboard.runtimes.tool_profiles import (  # M4S Task 5; P5a final: WEB_T
 )
 
 log = logging.getLogger(__name__)
+# skip permissions (orchestrator/claude_brain spells the same text)
+BYPASS_SHADOWING = (
+    "can_use_tool will not be invoked: permission_mode 'bypassPermissions'"
+)
+# end skip permissions
 
 
 @dataclass
@@ -254,7 +261,18 @@ def _capability_hooks(
             # end Connectors Task 5
             compose_child=spec.compose_child,  # 031 Task 5
             full_access=spec.full_access,  # fullaccess
+            skip_permissions=spec.skip_permissions,  # skip permissions
         )
+        # skip permissions: under bypassPermissions the CLI calls
+        # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
+        # back `ask` to reach the operator (a connector write already does).
+        if (
+            spec.skip_permissions
+            and d.kind == "allow"
+            and data.get("tool_name") == "AskUserQuestion"
+        ):
+            d = Decision("ask", "skip permissions: routed to the operator")
+        # end skip permissions
         # 031 Task 5: the deny ends the call here (can_use_tool never runs)
         if publish_refused is not None and d.reason == AGENTS_NEVER_PUBLISH:
             tool_input = data.get("tool_input")
@@ -661,7 +679,9 @@ class ClaudeRuntime:
             **isolation,
             model=spec.model,
             resume=resume,
-            permission_mode="default",
+            # skip permissions: what `--dangerously-skip-permissions` sets;
+            # the hook's `ask` still reaches can_use_tool (tests/live pins it)
+            permission_mode="bypassPermissions" if spec.skip_permissions else "default",
             # M4S Task 19: no setting source at all (was ["project"]): the
             # checkout's CLAUDE.md, rules, skills and settings (env,
             # permissions, hooks) never load; the repo's instructions arrive
@@ -705,8 +725,15 @@ class ClaudeRuntime:
                 publish_refused=partial(self._publish_refused, spec),
             )  # fmt: skip
         # end 031 Task 5
-        client = self.client_factory(options=options)
-        await client.connect()
+        # skip permissions: the SDK warns that bypassPermissions shadows
+        # can_use_tool; the hook's `ask` still reaches it (tests/live)
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message=BYPASS_SHADOWING, category=CanUseToolShadowedWarning
+            )
+            client = self.client_factory(options=options)
+            await client.connect()
+        # end skip permissions
         # M4R final fix S-B: the group the CLI leads, read once it is up.
         pgid: int | None = None
         if self.own_session:
@@ -995,6 +1022,7 @@ class ClaudeRuntime:
             # end Connectors Task 5
             compose_child=spec.compose_child,  # 031 Task 5
             full_access=spec.full_access,  # fullaccess
+            skip_permissions=spec.skip_permissions,  # skip permissions
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason == AGENTS_NEVER_PUBLISH:

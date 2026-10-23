@@ -88,6 +88,8 @@ def make_config(tmp_path: Path, *, server: bool, allow_mcp: bool = False) -> Con
         "sandbox": SandboxConfig(),
         "yolo": False,  # Pair Task 20: these tests pin the non-yolo verdicts
         "full_access": False,  # fullaccess: these tests pin the confined verdicts
+        # skip permissions: and the guarded ones (test_skip_permissions)
+        "skip_permissions": False,
     }
     if server:
         settings.update(

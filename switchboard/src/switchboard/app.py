@@ -119,6 +119,7 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             read_denied=orch_policy.operator_read_denied(config),
             # end fullaccess
             compose=s.compose.enabled,  # 031 Task 10
+            skip_permissions=s.skip_permissions,  # skip permissions
         )
 
     return factory
