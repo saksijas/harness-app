@@ -182,6 +182,11 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {
     "host_command", "trust_git_config", "restart_daemon",
 }  # fmt: skip
 # end fullaccess
+# 041: Core clones and registers a GitHub repo the daemon can push to, on the
+# operator's own message only (audited with it: operator_ask.record).
+TOOL_NAMES = (*TOOL_NAMES, "add_repo")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"add_repo"}
+# end 041
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

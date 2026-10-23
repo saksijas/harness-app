@@ -592,16 +592,23 @@ class FakeLinear:
 
     def _discover(self, v: dict) -> dict:
         f = v["filter"]
-        if not isinstance(f, dict) or not {"assignee", "labels", "state"} <= set(f):
+        # 041: `labels` is left out when the poller takes every assigned issue
+        if not isinstance(f, dict) or not {"assignee", "state"} <= set(f):
             raise _GqlError("GRAPHQL_VALIDATION_FAILED", "filter")
         if set(f) - {"assignee", "labels", "state", "updatedAt"}:
             raise _GqlError("GRAPHQL_VALIDATION_FAILED", "unknown filter key")
-        label = f["labels"].get("some", {}).get("name", {}).get("eqIgnoreCase")
+        label = None
+        if "labels" in f:
+            label = f["labels"].get("some", {}).get("name", {}).get("eqIgnoreCase")
+            if (
+                f["labels"] != {"some": {"name": {"eqIgnoreCase": label}}}
+                or not isinstance(label, str)
+            ):
+                raise _GqlError("GRAPHQL_VALIDATION_FAILED", "filter shape")
+        # end 041
         nin = f["state"].get("type", {}).get("nin")
         if (
             f["assignee"] != {"isMe": {"eq": True}}
-            or f["labels"] != {"some": {"name": {"eqIgnoreCase": label}}}
-            or not isinstance(label, str)
             or f["state"] != {"type": {"nin": nin}}
             or not isinstance(nin, list)
         ):
@@ -617,9 +624,12 @@ class FakeLinear:
             i
             for i in self.issues.values()
             if i["assignee"] == me
-            and any(
-                self._label_name(lid).casefold() == label.casefold()
-                for lid in i["labels"]
+            and (
+                label is None  # 041
+                or any(
+                    self._label_name(lid).casefold() == label.casefold()
+                    for lid in i["labels"]
+                )
             )
             and self._state_by_id(i)["type"] not in nin
             and (since is None or i["updatedAt"] > since)

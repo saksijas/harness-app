@@ -46,6 +46,8 @@ from switchboard import egress_cli  # M4S Task 14
 from switchboard.config import (  # Pair Task 20
     TELEGRAM_TOKEN_ENV,
     Config,
+    auto_approve_plan_source,  # 041
+    repo_auto_approve_plan,  # 041
     repo_full_access,  # fullaccess
     repo_skip_permissions,  # skip permissions
     repo_yolo,
@@ -1922,6 +1924,7 @@ def security_checks(
     # end yolo mode
     checks += full_access_checks(config)  # fullaccess
     checks += skip_permissions_checks(config)  # skip permissions
+    checks += auto_approve_plan_checks(config)  # 041
     checks += connector_checks(config)  # Connectors Task 8
     # M4S final fix D: only for repos with workflows at the default branch.
     if (ci := _ci_secrets(config)) is not None:
@@ -3314,6 +3317,36 @@ def stored_grants(config: Config) -> list[Any]:
         db.conn.close()
     now = iso(utcnow())
     return [g for g in rows if g.live(now)]
+
+
+# 041
+AUTO_APPROVE_WARN = (
+    "plans of {alias} are approved without you ({source}); you still merge "
+    "every PR. Fix: set auto_approve_plan: false on {alias} in repos.yaml, or "
+    "in switchboard.yaml"
+)
+
+
+def auto_approve_plan_checks(config: Config) -> list[Check]:
+    """One WARN per repo whose Deliver plan gate approves by itself."""
+    return [
+        Check(
+            f"auto_approve_plan {r.alias}",
+            True,
+            AUTO_APPROVE_WARN.format(
+                alias=r.alias,
+                source="set in repos.yaml"
+                if auto_approve_plan_source(config, r.alias) == "repo"
+                else "from switchboard.yaml",
+            ),
+            warn=True,
+        )
+        for r in config.repos
+        if repo_auto_approve_plan(config, r.alias)
+    ]
+
+
+# end 041
 
 
 # fullaccess

@@ -155,12 +155,17 @@ def list_issues(
 
 
 # M4L final fixes (2), (15)
-def reconsider_rows(core: Core, *, limit: int) -> list[LinearIssueRow]:
+def reconsider_rows(
+    core: Core, *, limit: int, need_label: bool = True
+) -> list[LinearIssueRow]:
     """Rows the poller re-considers: only ones that can auto-admit (no task,
     assigned and labelled, in SQL). `waiting_slot` first, oldest first, on
     their own `limit`; then up to `limit` of the others (`new`, `refused`,
-    `unroutable`), so neither can crowd the waiting ones out."""
-    can = "task_id IS NULL AND assigned_to_me = 1 AND labelled = 1"
+    `unroutable`), so neither can crowd the waiting ones out. 041:
+    `need_label` False (the poller takes assigned issues) drops the label."""
+    can = "task_id IS NULL AND assigned_to_me = 1"
+    if need_label:
+        can += " AND labelled = 1"
     waiting = core.conn.execute(
         f"SELECT * FROM linear_issues WHERE {can} AND intake = 'waiting_slot'"
         " ORDER BY first_seen_at, rowid LIMIT ?",

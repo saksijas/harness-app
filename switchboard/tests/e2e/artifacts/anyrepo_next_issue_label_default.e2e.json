@@ -1,0 +1,25 @@
+[
+  {
+    "linear": {
+      "linear": {
+        "OPS-1": {
+          "attachments": [
+            [
+              "octo/widget",
+              "GitHub"
+            ]
+          ],
+          "comments": [],
+          "state": "Todo"
+        }
+      },
+      "ops": [],
+      "requests": [
+        "SbViewer",
+        "SbDiscover"
+      ],
+      "rows": []
+    },
+    "step": "require_own_label: true: an unlabelled issue is not taken"
+  }
+]

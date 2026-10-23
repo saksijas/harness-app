@@ -96,7 +96,10 @@ class AnyRepoWorld(LinearWorld):
 
     def events(self, kind: str, subject_id: str | None = None) -> list[dict]:
         def read() -> list[dict]:
-            sql = "SELECT subject_type, subject_id, data_json FROM events WHERE kind = ?"
+            sql = (
+                "SELECT subject_type, subject_id, data_json FROM events"
+                " WHERE kind = ?"
+            )
             args: tuple = (kind,)
             if subject_id is not None:
                 sql += " AND subject_id = ?"

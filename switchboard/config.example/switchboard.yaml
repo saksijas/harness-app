@@ -25,6 +25,12 @@ stall_minutes: 20
 # worktree, git push included). SECURITY: see "Skip-permissions mode" in
 # README.md; false brings back the yolo and full-access rules.
 # skip_permissions: true
+# Auto-approve plans (041), the default every repo inherits unless repos.yaml
+# sets `auto_approve_plan` on it. Off by default. On: the Deliver plan gate
+# approves the latest plan without asking you (Linear and GitHub still hear
+# "plan approved"); you still merge every PR. SECURITY: with full access too,
+# a build starts with no tap of yours; doctor WARNs per repo while it is on.
+# auto_approve_plan: false
 claude_model: claude-opus-5-5
 # On the host the API listens on this owner-only Unix socket. Remove it to
 # listen on bind_host:bind_port instead (local runs, or the deploy fallback).

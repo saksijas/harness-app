@@ -143,6 +143,26 @@ def route(issue: IssueSummary, repos: Sequence[RepoConfig]) -> Routed:
     )
 
 
+# 041
+def route_named(
+    issue: IssueSummary, repos: Sequence[RepoConfig], repo: str | None
+) -> Routed:
+    """`route`, unless the operator's wake names the repo (`repo`, an alias):
+    then that repo, whatever the team maps to. An alias that is not
+    registered is refused with the add_repo fix. The poller never names one."""
+    if repo is None:
+        return route(issue, repos)
+    if any(r.alias == repo for r in repos):
+        return Routed(repo, None, None)
+    why = f"repo {_short(repo, 60)} is not registered"
+    return Routed(
+        None, why, "call add_repo with its GitHub URL first", agent_reason=why
+    )
+
+
+# end 041
+
+
 # --- label provenance ----------------------------------------------------------
 
 

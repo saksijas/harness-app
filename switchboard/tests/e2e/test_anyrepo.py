@@ -84,6 +84,17 @@ def _in_wake(w: AnyRepoWorld, kind: str, tool: str, args: dict) -> dict:
     return {"is_error": bool(got.get("is_error")), "result": got["content"][0]["text"]}
 
 
+def _stable(data: dict) -> dict:
+    """An event's or a gate's fields an artifact may hold: no time, and the
+    plan's sha256 (a hash of a plan output naming its random step id) only
+    as its length."""
+    out = {k: v for k, v in data.items() if k != "at"}
+    if "plan_sha256" in out:
+        assert len(out["plan_sha256"]) == 64
+        out["plan_sha256"] = "<64 hex>"
+    return out
+
+
 def _tasks(w: AnyRepoWorld) -> list[list[str]]:
     rows = w.call(
         lambda: w.core.conn.execute(
@@ -157,7 +168,7 @@ def _linear_unmapped(w: AnyRepoWorld) -> None:
     w.agents.plan(prun)
     w.agents.finish(prun)
     auto = wf_events(w, "workflow.plan_auto_approved")
-    assert len(auto) == 1 and auto[0]["data"]["source"] == "inherited"
+    assert len(auto) == 1 and auto[0]["source"] == "inherited"
     build(w, seen)
     review(w, seen)
     wait_status(w, "delivered")
@@ -165,7 +176,9 @@ def _linear_unmapped(w: AnyRepoWorld) -> None:
 
     assert w.task_questions(task_id) == 0
     assert w.question_messages() == 0
-    assert not any("approve" in t.casefold() for t in w.telegram_texts())
+    # Telegram heard only the PR (no plan gate, no question)
+    [sent] = w.telegram_texts()
+    assert sent.startswith("PR opened for OPS-1"), sent
     [pr] = w.prs()
     assert pr["repo"] == WIDGET and pr["base"] == "main"
     assert pr["head"].startswith("sb/") and pr["head"] != "main"
@@ -175,18 +188,23 @@ def _linear_unmapped(w: AnyRepoWorld) -> None:
     milestones = [[o["kind"], o["milestone"]] for o in op_rows(w)]
     assert milestones.count(["comment", "plan_approved"]) == 1
     assert milestones.count(["comment", "pr_opened"]) == 1
+    # the plan comment as the outbox renders it after the build ("plan
+    # approved"; at the gate it says "building now")
     assert w.linear_fake.comment_heads(issue.id) == [
-        PLAN_HEAD,
+        "**Switchboard** · plan approved",
         f"**Switchboard** · pull request opened: {pr['url']}",
     ]
     warns = doctor.auto_approve_plan_checks(w.config)
-    assert [c.name for c in warns] == ["auto_approve_plan app", "auto_approve_plan widget"]
+    assert [c.name for c in warns] == [
+        "auto_approve_plan app",
+        "auto_approve_plan widget",
+    ]
     assert all(c.ok and c.warn for c in warns)
     w.checkpoint(
         "2 delivered: one PR on octo/widget, no question",
         pr=[pr["number"], pr["repo"], pr["head"], pr["base"], pr["isDraft"]],
         questions=w.task_questions(task_id),
-        auto_approved=[e["data"] for e in auto],
+        auto_approved=[_stable(e) for e in auto],
         doctor=[[c.name, c.warn, c.detail] for c in warns],
     )
 
@@ -358,7 +376,10 @@ def _auto_approve_scope(w: AnyRepoWorld) -> None:
     gate = w.wait(w.question, "the plan gate")
     assert gate["body"]["gate"] == "plan"
     assert wf_events(w, "workflow.plan_auto_approved") == []
-    w.record("1 app has auto_approve_plan: false: the gate is asked", gate=gate["body"])
+    w.record(
+        "1 app has auto_approve_plan: false: the gate is asked",
+        gate=_stable(gate["body"]),
+    )
 
     # an unknown alias: refused with the add_repo fix, nothing admitted (mode 10)
     _ops_issue(w, "Widget: count queued tasks")

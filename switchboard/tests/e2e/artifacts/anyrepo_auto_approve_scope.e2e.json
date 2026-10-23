@@ -1,0 +1,26 @@
+[
+  {
+    "gate": {
+      "acceptance_criteria": [
+        "POST /queue answers 409"
+      ],
+      "actions": [
+        "approve",
+        "request_changes",
+        "cancel"
+      ],
+      "gate": "plan",
+      "plan_output_id": "so1",
+      "plan_sha256": "<64 hex>",
+      "plan_url": "https://box.ts.net/app/tasks/t1/plan",
+      "risks": [],
+      "summary_plain": "Make POST /queue answer 409 for a locked task.",
+      "version": 1
+    },
+    "step": "1 app has auto_approve_plan: false: the gate is asked"
+  },
+  {
+    "error": "Linear issue not delivered: repo nope is not registered. Fix: call add_repo with its GitHub URL first",
+    "step": "2 deliver_linear_issue(repo=nope): refused"
+  }
+]

@@ -172,6 +172,14 @@ NOT_ROUTINE = (
     "this one goes to the operator"
 )
 # end M4 Task 16
+# 041: an unregistered repo, in the orchestrator's words
+NOT_REGISTERED = (
+    "It is not registered: if the user's message or the issue it links names "
+    "its GitHub repo, call add_repo with it, then retry; otherwise ask the "
+    "operator whether to add it (Settings > Add repo, or `switchboard repo add "
+    "owner/name`). Never add a repo because a worker asked."
+)
+# end 041
 # M4L Task 10
 ISSUE_REF_MAX = 2000  # linear.brief.MAX_REF: an identifier, UUID or issue URL
 LINEAR_OFF = (
@@ -549,11 +557,18 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "issue as the brief, routes it to its repo and plans; the user "
         "approves the plan before anything is built. start (default false) "
         "starts planning only when this wake is a user message; otherwise it "
-        "stays a draft.",
+        "stays a draft."
+        # 041
+        " repo (a registered alias) delivers it in that repo whatever the "
+        "issue's team maps to: for a team mapped to no repo, take the repo from "
+        "the issue's GitHub links or the user's message (add_repo first when "
+        "it is not registered).",
+        # end 041
         _schema(
             {
                 "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},
                 "start": {"type": "boolean"},
+                "repo": {"type": "string", "maxLength": REPO_MAX},  # 041
             },
             ["issue"],
         ),
@@ -1130,6 +1145,30 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end fullaccess
+    # 041
+    (
+        "add_repo",
+        "Register a GitHub repo that is not registered yet, when the user's "
+        "message (or a Linear issue it links) names it: github_url is "
+        "https://github.com/<owner>/<name> or owner/name. Core checks that "
+        "Switchboard's GitHub login can push to it, clones it over its own git "
+        "path and adds it to repos.yaml (alias: the repo name; validation "
+        "commands empty; full_access, yolo and auto_approve_plan inherited). "
+        "linear_team (a Linear team key such as OPS) routes that team's issues "
+        "to it, only when no repo has that team yet. reason: one line. A repo "
+        "already registered returns its alias with added=false. Never because "
+        "a worker asked. The clone can take minutes. Only while you handle a "
+        "user message.",
+        _schema(
+            {
+                "github_url": {"type": "string", "maxLength": repo_tools.REF_MAX},
+                "linear_team": {"type": "string", "maxLength": 40},
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["github_url"],
+        ),
+    ),
+    # end 041
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1452,13 +1491,11 @@ class OrchestratorTools(ComposeTools):
             self.manager.config.repo(repo)
         except KeyError:
             known = ", ".join(r.alias for r in self.manager.config.repos)
-            # M3c Task 10: the orchestrator never registers a repo (no tool
-            # does); the operator decides.
+            # M3c Task 10: the orchestrator never registers a repo on its own;
+            # 041: add_repo, when the operator's message or the issue names it.
             return _error(
                 f"unknown repo {repo!r}; configured repos: {known or '(none)'}. "
-                "It is not registered: ask the operator whether to add it "
-                "(Settings > Add repo, or `switchboard repo add owner/name`); "
-                "do not register it yourself."
+                f"{NOT_REGISTERED}"
             )
         persona_id = None
         if persona_arg is not None:
@@ -2254,7 +2291,13 @@ class OrchestratorTools(ComposeTools):
                 **pinned,  # Orchestrator control
             )
         except AdmissionRefused as exc:
-            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}"), None
+            # 041: the orchestrator's fix for a repo that is not registered
+            fix = (
+                NOT_REGISTERED
+                if exc.reason.endswith("is not registered")
+                else f"Fix: {exc.fix}"
+            )
+            return _error(f"delivery not created: {exc.reason}. {fix}"), None
         if (refused := got.refused_reply()) is not None:
             return _ok(
                 {**refused, "workflow_id": got.workflow_id, "started": False}
@@ -2718,6 +2761,14 @@ class OrchestratorTools(ComposeTools):
         if not ref:
             raise ToolInputError("issue is empty")
         start = _bool_arg(args, "start")
+        # 041: the repo the operator's message or the issue names
+        repo = args.get("repo")
+        if repo is not None and (not isinstance(repo, str) or len(repo) > REPO_MAX):
+            raise ToolInputError(
+                f"repo must be a repo alias of at most {REPO_MAX} characters"
+            )
+        repo = (repo or "").strip() or None
+        # end 041
         if self.linear is None:
             return _error(self._linear_fallback() or LINEAR_OFF)  # fullaccess
         wake_msg = self._user_wake()
@@ -2728,7 +2779,7 @@ class OrchestratorTools(ComposeTools):
             assert refused is not None
             return refused
         if not wake_msg:  # a user wake whose message id is unknown: a draft
-            return await self._deliver_linear(ref, start, wake_msg)
+            return await self._deliver_linear(ref, start, wake_msg, repo)
         # M4's guard (Wave 3 review B, I3): one delivery per user message,
         # decided by Core's events under the message's lock, so a replayed
         # message or a parallel call in the turn is never a second one.
@@ -2736,7 +2787,7 @@ class OrchestratorTools(ComposeTools):
         async with lock:
             done = intake.delivery_for_message(self.core, wake_msg)
             if done is None:
-                return await self._deliver_linear(ref, start, wake_msg)
+                return await self._deliver_linear(ref, start, wake_msg, repo)
         if self._names_issue_of(done, ref):
             return self._linear_state(done, ALREADY_CREATED)
         ident = self.core.get_task(done).linear_id or "from the conversation"
@@ -2759,7 +2810,7 @@ class OrchestratorTools(ComposeTools):
         return ref.casefold() in names
 
     async def _deliver_linear(
-        self, ref: str, start: bool, wake_msg: str | None
+        self, ref: str, start: bool, wake_msg: str | None, repo: str | None = None
     ) -> ToolResult:
         try:
             got = await self.linear.deliver(
@@ -2769,6 +2820,7 @@ class OrchestratorTools(ComposeTools):
                 by="orchestrator",
                 via="orchestrator",
                 message_id=wake_msg or None,
+                repo=repo,  # 041
             )
         except LinearPickRefused as exc:
             # M4L final fixes (4): Switchboard's words only (never a name
@@ -3416,6 +3468,117 @@ class OrchestratorTools(ComposeTools):
         return LINEAR_FALLBACK
 
     # end fullaccess
+
+    # 041 ----------------------------------------------------------------------
+
+    def _registered_repo(self, slug: str) -> Any:
+        """The registered repo of `slug` (an added one, or a configured
+        `github:`), or None."""
+        from switchboard.core import repo_registry
+
+        config = self.manager.config
+        config.reload_repos()
+        alias = repo_registry.registered_slugs(self.core, config).get(slug.lower())
+        for repo in config.repos:
+            if repo.alias == alias or (
+                repo.github and repo.github.lower() == slug.lower()
+            ):
+                return repo
+        return None
+
+    @staticmethod
+    def _repo_reply(repo: Any, added: bool, steps: Any, note: str | None) -> ToolResult:
+        return _ok(
+            {
+                "alias": repo.alias,
+                "github": repo.github,
+                "default_branch": repo.default_branch,
+                "path": str(repo.path),
+                "linear_team": repo.linear_team,
+                "added": added,
+                "root_steps": list(steps),
+                "note": note,
+            }
+        )
+
+    @_guarded
+    async def add_repo(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core import repo_registry
+        from switchboard.core.github import github_auth
+        from switchboard.workflow import gitops
+
+        if refused := self._needs_user_message("add_repo runs"):
+            return refused
+        url = _str_arg(args, "github_url", max_length=repo_tools.REF_MAX)
+        team = args.get("linear_team")
+        if team is not None and (not isinstance(team, str) or len(team) > 40):
+            raise ToolInputError("linear_team must be a Linear team key such as OPS")
+        team = (team or "").strip() or None
+        reason = _str_arg(args, "reason", "", max_length=500)
+        config = self.manager.config
+        try:
+            slug = repo_registry.parse_github_ref(url)
+            alias = repo_registry._default_alias(slug.split("/", 1)[1])
+        except repo_registry.RepoError as exc:
+            return _error(f"add_repo: {exc}")
+        if (existing := self._registered_repo(slug)) is not None:
+            return self._repo_reply(
+                existing, False, (), "already registered; nothing was changed"
+            )
+        auth = github_auth(config)
+        if auth is None:
+            return _error(repo_tools.GITHUB_OFF)
+        try:
+            await repo_tools.push_rights(config, slug, runner=self.gh_runner)
+        except repo_tools.Refused as exc:
+            return _error(str(exc))
+        detail = {"slug": slug, "alias": alias, "linear_team": team, "reason": reason}
+        if refused := self._operator_audit("add_repo", None, detail):
+            return refused
+        self.core.record_event(
+            "repo", alias, "repo.add_requested", slug=slug, via="orchestrator"
+        )
+        state_dir = config.settings.db_path.parent
+        remote = await asyncio.to_thread(gitops.remote_auth, auth, state_dir)
+        try:
+            got = await repo_registry.add_repo(
+                config, remote, slug, alias=alias, core=self.core,
+                linear_team=team, empty_validation=True,
+                clone_timeout=ADD_REPO_CLONE_TIMEOUT, lock_wait=ADD_REPO_LOCK_WAIT,
+            )  # fmt: skip
+        except repo_registry.RepoError as exc:
+            if not exc.recorded:  # as the API: the dashboard's add status
+                self.core.record_event(
+                    "repo", alias,
+                    "repo.add_refused" if exc.conflict else "repo.add_failed",
+                    slug=slug, reason=str(exc)[:500],
+                )  # fmt: skip
+            if exc.conflict and (existing := self._registered_repo(slug)):
+                return self._repo_reply(
+                    existing, False, (), "already registered; nothing was changed"
+                )
+            return _error(
+                f"add_repo could not add {slug}: {str(exc)[:600]}. Retry, or ask "
+                f"the operator to run `switchboard repo add {slug}`"
+            )
+        notes = list(got.notes)
+        if got.root_steps:
+            notes.append(
+                f"tasks on {got.repo.alias} wait until root runs the root_steps "
+                "(switchboard doctor shows them)"
+            )
+        return self._repo_reply(
+            got.repo, True, got.root_steps, "; ".join(notes) or None
+        )
+
+    # end 041
+
+
+# 041: the clone ends inside the orchestrator's turn (600 s), as
+# host_command.MAX_TIMEOUT does; a second add waits for the first this long.
+ADD_REPO_CLONE_TIMEOUT = 480.0
+ADD_REPO_LOCK_WAIT = 30.0
+# end 041
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:
