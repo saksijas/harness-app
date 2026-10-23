@@ -1178,7 +1178,9 @@ CANON_VERSION = b"switchboard-git-config-canon-v1"
 _BRANCH_HARMLESS = frozenset({"remote", "merge", "pushremote", "vscode-merge-base"})
 _REMOTE_KEPT_AS_NAME = frozenset({"url", "fetch"})
 MAX_CANON_CACHE = 256
-_CANON_CACHE: dict[str, str] = {}  # sha256 of the bytes -> canonical sha256
+# sha256 of the bytes -> (canonical sha256, leaked_keys) (t_20436f1534d6: the
+# leaked keys come from the same parse)
+_CANON_CACHE: dict[str, tuple[str, tuple[str, ...]]] = {}
 
 
 def canonical_entries(data: bytes) -> list[bytes]:
@@ -1231,6 +1233,12 @@ def canonical_entries(data: bytes) -> list[bytes]:
 def canonical_sha256(data: bytes) -> str:
     """The guard's hash of a .git/config's bytes (see canonical_entries).
     Cached by the bytes' own sha256. Blocking (one git call per new file)."""
+    return canonical_state(data)[0]
+
+
+def canonical_state(data: bytes) -> tuple[str, tuple[str, ...]]:
+    """(canonical_sha256, leaked_keys) from one parse of the bytes (cached as
+    canonical_sha256 is). Blocking (one git call per new file)."""
     raw = hashlib.sha256(data).hexdigest()
     if (hit := _CANON_CACHE.get(raw)) is not None:
         return hit
@@ -1238,13 +1246,11 @@ def canonical_sha256(data: bytes) -> str:
     entries = canonical_entries(data)
     for entry in entries:
         digest.update(b"\0" + entry)
-    canon = digest.hexdigest()
+    got = (digest.hexdigest(), leaked_keys(entries))  # t_20436f1534d6
     if len(_CANON_CACHE) >= MAX_CANON_CACHE:
         _CANON_CACHE.clear()
-        _LEAKED_CACHE.clear()  # t_20436f1534d6
-    _CANON_CACHE[raw] = canon
-    _LEAKED_CACHE[raw] = _leaked_keys(entries)  # t_20436f1534d6
-    return canon
+    _CANON_CACHE[raw] = got
+    return got
 
 
 # end M4S final fix D
@@ -1253,11 +1259,12 @@ def canonical_sha256(data: bytes) -> str:
 # t_20436f1534d6: what a leaked build-run pin writes. A test or command that
 # ran `git init` elsewhere with a build run's GIT_DIR / GIT_WORK_TREE set
 # wrote core.worktree (and often core.bare = true) into the shared config.
-_LEAKED_CACHE: dict[str, tuple[str, ...]] = {}  # sha256 of the bytes -> keys
 _TRUE = frozenset({"true", "yes", "on", "1"})
 
 
-def _leaked_keys(entries: list[bytes]) -> tuple[str, ...]:
+def leaked_keys(entries: list[bytes]) -> tuple[str, ...]:
+    """The key names (never values) among canonical_entries that look like
+    a leaked git pin: core.worktree, and core.bare when true."""
     keys = set()
     for entry in entries:
         name, sep, value = entry.partition(b"\n")
@@ -1269,20 +1276,6 @@ def _leaked_keys(entries: list[bytes]) -> tuple[str, ...]:
         ):
             keys.add("core.bare")
     return tuple(sorted(keys))
-
-
-def leaked_pin_keys(data: bytes) -> tuple[str, ...]:
-    """The key names (never values) in a .git/config's bytes that look like
-    a leaked git pin: core.worktree, and core.bare when true. () when git
-    cannot parse the file. Cached with canonical_sha256 (the guard has
-    always hashed the bytes first). Blocking on a cache miss."""
-    raw = hashlib.sha256(data).hexdigest()
-    if (hit := _LEAKED_CACHE.get(raw)) is not None:
-        return hit
-    try:
-        return _leaked_keys(canonical_entries(data))
-    except WorktreeError:
-        return ()
 
 
 LEAKED_PIN_HINT = (
@@ -1307,6 +1300,7 @@ class ConfigState:
     unusable: str | None = None
     extra: tuple[str, str] | None = None
     canonical: str | None = None  # M4S final fix D: canonical_sha256(data)
+    leaked: tuple[str, ...] = ()  # t_20436f1534d6: leaked_keys, same parse
 
     @property
     def sha256(self) -> str | None:
@@ -1333,21 +1327,25 @@ def read_config_state(repo: RepoConfig) -> ConfigState:
     if includes is None:
         return ConfigState(path, None, unusable=f"git cannot read {path}")
     # M4S final fix D: the canonical hash, from the bytes just read.
+    # t_20436f1534d6: and the leaked-pin keys, from the same parse
     try:
-        canon = canonical_sha256(data)
+        canon, leaked = canonical_state(data)
     except WorktreeError:
         return ConfigState(path, None, unusable=f"git cannot read {path}")
     if includes:
         keys = ", ".join(sorted(set(includes)))[:200]
-        return ConfigState(path, data, extra=("includes", keys), canonical=canon)
+        return ConfigState(
+            path, data, extra=("includes", keys), canonical=canon, leaked=leaked
+        )
     if worktree_config_enabled(git_dir):
         return ConfigState(
             path,
             data,
             extra=("worktree_config", "extensions.worktreeConfig"),
             canonical=canon,
+            leaked=leaked,
         )
-    return ConfigState(path, data, canonical=canon)
+    return ConfigState(path, data, canonical=canon, leaked=leaked)
     # end M4S final fix D
 
 
@@ -1369,10 +1367,10 @@ def _refusal(repo: RepoConfig, state: ConfigState, kind: str, when: str = "") ->
             f"{_trust(repo)}"
         )
         # end M4S final fix D
-        # t_20436f1534d6: name the likely cause
-        leaked = leaked_pin_keys(state.data) if state.data is not None else ()
-        if leaked:
-            hint = LEAKED_PIN_HINT.format(keys=", ".join(leaked), trust=_trust(repo))
+        # t_20436f1534d6: name the likely cause (read with the file)
+        if state.leaked:
+            keys = ", ".join(state.leaked)
+            hint = LEAKED_PIN_HINT.format(keys=keys, trust=_trust(repo))
             text = f"{text}. {hint}"
         return text
         # end t_20436f1534d6
@@ -1623,9 +1621,7 @@ async def guard_git_config(
         if not warn_only or exc.kind in STILL_REFUSED or state.sha256 is None:
             raise
         # t_20436f1534d6: a changed file that looks like a leaked git pin
-        leaked: tuple[str, ...] = ()
-        if exc.kind == "changed" and state.data is not None:
-            leaked = await asyncio.to_thread(leaked_pin_keys, state.data)
+        leaked = state.leaked if exc.kind == "changed" else ()
         warn_git_config(core, repo, exc.kind, state.sha256, leaked)
         # end t_20436f1534d6
         return state.sha256
@@ -1770,7 +1766,7 @@ def warn_git_config(
     repo: RepoConfig,
     kind: str,
     sha: str,
-    leaked: tuple[str, ...] = (),  # t_20436f1534d6: leaked_pin_keys
+    leaked: tuple[str, ...] = (),  # t_20436f1534d6: ConfigState.leaked
 ) -> bool:
     """`repo.git_config_warned` {alias, kind, sha256} and one notice, once per
     (alias, the file's canonical `sha`): the guard runs before every git
