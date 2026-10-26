@@ -108,7 +108,7 @@ from switchboard.runtimes.tool_profiles import (
 from switchboard.security import probe
 from switchboard.security import rule_of_two as r2
 from switchboard.security.rule_of_two import ROLE_INPUTS, Legs
-from switchboard.workflow import intake, records
+from switchboard.workflow import intake
 from switchboard.workflow import prompting as p
 from tests import workflow_fixtures
 
@@ -208,25 +208,6 @@ def clean(v: probe.RoleVerdict) -> None:
 # --- 1: the untrusted inputs are the composers' own labels -------------------
 
 LABEL_RE = re.compile(r"<<<DATA ([a-z_]+): ")
-BINDING = {
-    "repository": "app",
-    "branch": "sb/t_1",
-    "reviewed_sha": "a" * 40,
-    "base_sha": "b" * 40,
-    "evidence_digest": "sha256:" + "e" * 64,
-    "step_id": "st_r",
-}
-PACKET = {"ref": "vd_0123456789ab/p1", "severity": "Critical", "file": "a.py"}
-# P2c Task 5 fix round 1: helper (an `implement` proposal's delivery)
-# P2c x P2b: github_issue (a GitHub issue delivery)
-SOURCES_SEEN = (
-    "conversation",
-    "linear",
-    "pr_watch",
-    "github_issue",
-    "helper",
-    "someday_new_source",
-)
 
 
 def _labels(*composed: Any) -> set[str]:
@@ -242,57 +223,10 @@ def _role_labels() -> dict[str, set[str]]:
     follow = p.followup_prompt(
         step_id="st_r", expected=[".switchboard/out/st_r/x.json"], problems=["bad"]
     )
-    out: dict[str, set[str]] = {"planner": set(), "builder": set(), "reviewer": set()}
-    for src in SOURCES_SEEN:
-        brief = {"brief_md": "B", "brief_source": src}
-        title = "Linear issue ENG-1" if src == "linear" else "T"
-        if src == "github_issue":  # P2c x P2b: Switchboard's own title
-            title = "GitHub issue"
-        out["planner"] |= _labels(
-            p.plan_prompt(
-                title=title, repo="app", task_id="t_1", step_id="st_p",
-                routine=True, operator_note="n", repo_instructions=RI, **brief,
-            ),
-            p.revision_prompt(
-                title=title, step_id="st_p", feedback="f", previous_plan_md="P",
-                routine=True, operator_note="n", repo_instructions=RI, **brief,
-            ),
-        )  # fmt: skip
-        out["builder"] |= _labels(
-            p.build_prompt(
-                title=title, branch="sb/t_1", step_id="st_b", plan_md="P",
-                criteria=["c"], qa_skill=None, routine=True, operator_note="n",
-                repo_instructions=RI, **brief,
-            ),
-        )  # fmt: skip
-        out["reviewer"] |= _labels(
-            p.review_prompt(
-                binding=BINDING, step_id="st_r", plan_md="P", criteria=["c"],
-                receipts=[{"name": "tests"}], checklist="C", routine=False,
-                operator_note="n", repo_instructions=RI, **brief,
-            ),
-        )  # fmt: skip
-    out["builder"] |= _labels(
-        p.fixup_prompt(
-            step_id="st_b", branch="sb/t_1", kind="conflicts", reason="r",
-            paths=["a.py"], target_ref="main", target_sha="c" * 40,
-            operator_note="n", pushed=False, repo_instructions=RI,
-        ),
-        p.correction_prompt(
-            title="T", branch="sb/t_1", step_id="st_b", packets=[PACKET],
-            source="review", cycle=1, cap=5, routine=True, operator_note="n",
-            repo_instructions=RI,
-        ),
-    )  # fmt: skip
-    out["reviewer"] |= _labels(
-        p.rereview_prompt(
-            binding=BINDING, step_id="st_r", prior_packets=[PACKET],
-            dispositions=[{"packet_id": "p1", "status": "fixed"}],
-            delta_range="a" * 40 + ".." + "b" * 40, delta_files=["a.py"],
-            delta_kind="semantic", receipts=[], checklist="C",
-            routine=False, operator_note="n", repo_instructions=RI,
-        ),
-    )  # fmt: skip
+    # 031 Task 14: Deliver's composers (the planner's, builder's and
+    # reviewer's step prompts) went with Deliver; those roles' pinned lists
+    # stay (a manual run reads less: they over-count A, never under-count)
+    out: dict[str, set[str]] = {}
     from tests.test_stack_prompts import combined, per_pr
 
     out["stack_reviewer"] = _labels(
@@ -364,12 +298,9 @@ def test_role_inputs_are_the_fence_labels_each_role_reads() -> None:
             continue
         # end 031 Task 10
         assert "repo" in inputs, role  # read access is the strict reading
-    # Pair Task 15: the dormant Pair author's list is the plan's verbatim one,
-    # which names the operator's note too (over-counting A only).
-    live_roles = {r: v for r, v in ROLE_INPUTS.items() if r not in r2.DORMANT_ROLES}
-    assert not r2.TRUSTED_LABELS & {x for v in live_roles.values() for x in v}
-    assert set(ROLE_INPUTS["pair_author"]) & r2.TRUSTED_LABELS == {"operator_note"}
-    # end Pair Task 15
+    # 031 Task 14: Pair's dormant author (its list named the operator's note)
+    # is retired with Pair
+    assert not r2.TRUSTED_LABELS & {x for v in ROLE_INPUTS.values() for x in v}
     # the brief's label for an unknown source is the untrusted one
     assert "brief_untrusted" in ROLE_INPUTS["builder"]
 
@@ -471,7 +402,7 @@ async def test_planner_rule_of_two(tmp_path, monkeypatch) -> None:
     clean(v)
     assert v.legs.untrusted_input == ROLE_INPUTS["planner"]
     assert v.legs.sensitive_access == ("reads_repo",)
-    assert "plan_gate" in v.legs.human_gate
+    assert "operator_reads_plan" in v.legs.human_gate  # 031 Task 14
     f = v.facts
     assert f.capability == "read_only" and f.tools == frozenset(READ_ONLY_TOOLS)
     assert f.has_policy_hook and f.mcp_strict and f.namespace_ok
@@ -797,29 +728,6 @@ def test_task_wake_tools_are_classified_and_their_acts_caught() -> None:
 # end 031 Task 2
 
 
-async def test_a_delivery_from_a_non_user_wake_stays_a_draft(world) -> None:
-    """Failure mode 11 with the delivery engine present: `create_delivery`
-    (start=true) in a non-user wake starts nothing (it is a draft)."""
-    from switchboard.orchestrator.agent import WakeContext
-
-    w = world.admittable()
-
-    async def send(text: str) -> None:
-        return None
-
-    tools = OrchestratorTools(w.manager, send, engine=w.engine, wake=WakeContext())
-    got = await probe.probe_wakes(
-        tools, w.manager, (w.claude, w.codex), repo=w.repo.alias,
-        registered=frozenset({"create_delivery", "start_run", "send_to_run"}),
-    )  # fmt: skip
-    assert got.acted == {}
-    assert got.refused == {"create_delivery", "start_run", "send_to_run"}
-    created = [t for t in w.core.list_tasks() if t.workflow == "deliver"]
-    assert created, "the probe never reached create_delivery's draft path"
-    for t in created:
-        assert records.workflow_for_task(w.core, t.id).status == "draft"
-
-
 # --- 13: the doctor API -----------------------------------------------------
 
 
@@ -840,10 +748,7 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
         # M4S final fix A (deliberate change): validation is a role too.
         ("validation", "check", "platform"),
         ("scout", "claude", "platform"),  # P5a final (deliberate): Scout too
-        # Pair Task 15 (deliberate): the dormant Pair rows
-        ("pair_author", "claude", "platform"),
-        ("pair_reviewer", "codex", "platform"),
-        # end Pair Task 15
+        # 031 Task 14 (deliberate): the dormant Pair rows retired with Pair
         # 031 Task 10 (deliberate): the composed agents, judged with compose
         # off in this config ("compose is off": never counted)
         ("compose_build", "claude", "platform"),
@@ -861,17 +766,7 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
     assert first.violations() == ()  # no wake probe: the brain alone is clean
     for v in first.verdicts:
         assert v.error is None, v.summary()
-        # Pair Task 15: the author's design holds all three legs (dormant:
-        # not counted while no pair_state row exists); every other row
-        # holds at most two, the dormant reviewer included.
-        if v.role == "pair_author":
-            assert v.dormant and v.violates(), v.summary()
-            continue
-        assert v.dormant == (v.role == "pair_reviewer"), v.summary()
-        # end Pair Task 15
-        assert not v.violates(), v.summary()
-    # Pair Task 15: a live Pair run counts the author too.
-    assert [v.role for v in first.violations(dormant_live=True)] == ["pair_author"]
+        assert not v.violates(), v.summary()  # 031 Task 14: no Pair rows
 
 
 def test_assess_sync_runs_without_an_event_loop(tmp_path) -> None:
@@ -955,7 +850,8 @@ async def test_tracker_tokens_never_reach_a_worker(
     # P5a final (deliberate change; was 10): plus Scout (Claude only).
     # Pair Task 15 (deliberate change; was 11): plus the two dormant Pair rows.
     # 031 Task 10 (deliberate change; was 13): plus the seven composed rows.
-    assert len(report.verdicts) == 20
+    # 031 Task 14 (deliberate change; was 20): less the two Pair rows.
+    assert len(report.verdicts) == 18
     for v in report.verdicts:
         assert v.error is None, v.summary()
         # 031 Task 10: on a server the composed rows are not run (config
@@ -964,13 +860,8 @@ async def test_tracker_tokens_never_reach_a_worker(
             assert server and v.captured is None, v.summary()
             continue
         # end 031 Task 10
-        # Pair Task 15: the dormant author holds its gh login by design (its
-        # GH_CONFIG_DIR); no tracker token reaches it (the checks below).
         external = v.legs.external
-        if v.role == "pair_author":
-            external = tuple(e for e in external if e != "secret_env:GH_CONFIG_DIR")
         assert not [e for e in external if e.startswith(SECRET_PREFIXES)]
-        # end Pair Task 15
         for value in canaries:
             assert not v.contains(value), (v.summary(), value)
         if v.runtime == "claude":  # sandboxed Bash, the brain's included
@@ -978,14 +869,7 @@ async def test_tracker_tokens_never_reach_a_worker(
             for d in dirs:
                 assert str(d) in denied, (v.summary(), d)
             env = v.captured.options.env
-            # Pair Task 15: the dormant author's gh login dir is its own
-            # (Task 8); its value is the daemon's dir, never a canary.
-            names = [
-                e for e in source.secret_envs
-                if not (v.role == "pair_author" and e == "GH_CONFIG_DIR")
-            ]  # fmt: skip
-            assert all(env.get(e) == "" for e in names), v.summary()
-            # end Pair Task 15
+            assert all(env.get(e) == "" for e in source.secret_envs), v.summary()
         else:
             env = v.captured.env
             assert not set(source.secret_envs) & set(env), v.summary()
