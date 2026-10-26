@@ -195,18 +195,6 @@ def reconsider_rows(core: Core, *, limit: int) -> list[GhIssueRow]:
     return [GhIssueRow.from_row(r) for r in out]
 
 
-def drafts_to_retry(core: Core) -> list[GhIssueRow]:
-    """Admitted rows whose start failed after the task existed (a reason is
-    recorded) and whose workflow is still a draft: every one, oldest first."""
-    rows = core.conn.execute(
-        "SELECT gi.* FROM gh_issues gi JOIN workflows w ON w.task_id = gi.task_id"
-        " WHERE gi.intake = 'admitted' AND gi.task_id IS NOT NULL"
-        " AND gi.reason IS NOT NULL AND w.status = 'draft'"
-        " ORDER BY gi.first_seen_at, gi.rowid"
-    )
-    return [GhIssueRow.from_row(r) for r in rows]
-
-
 def orphans(core: Core) -> list[str]:
     """Node ids of rows M4 admitted (a `task_sources` row) that were never
     linked: a crash between M4's transaction and `link_task_tx`."""

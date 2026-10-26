@@ -6,13 +6,13 @@ operator, in repos with `github_issues: true`, into M4 deliveries:
 
 - one poll: the gh login, then re-consideration of waiting rows (oldest
   first: a freed slot goes to the oldest), discovery per enabled repo since
-  its cursor, the retry of starts that failed after creation, change
-  detection on open deliveries, and the re-check of issues waiting for the
-  operator;
-- admission through M4's `admit_delivery` only, after the slot check and
-  the label provenance check (fail closed: a label someone else added, or
-  label events past 3 pages, need the operator's Start); a second admission
-  of one issue is M4's `task_sources` IntegrityError and is adopted;
+  its cursor, change detection on open tasks, and the re-check of issues
+  waiting for the operator;
+- admission through `compose.admit.admit_brief` only (031 Task 14: a
+  composed task), after the slot check and the label provenance check (fail
+  closed: a label someone else added, or label events past 3 pages, need
+  the operator's Start); a second admission of one issue is the
+  `task_sources` IntegrityError and is adopted;
 - the cursor `kv['github_issues.cursor.<alias>']` is read as `since =
   cursor - 5 min` and written only after that repo's whole pass succeeded,
   to the newest `updated_at` seen (never later than the poll's start);
@@ -369,7 +369,7 @@ class GitHubIssuesIntake:
                 go = await phase(lambda r=repo: self._discover(ctx, r, now))  # type: ignore[misc]
                 if len(errors) > before:
                     repo_errors[repo.alias] = str(errors[-1])[:300]
-            for step in (self._retry_drafts, self._refresh_tracked_in(ctx),
+            for step in (self._refresh_tracked_in(ctx),
                          self._refresh_waiting_in(ctx)):  # fmt: skip
                 if not go:
                     break
@@ -757,28 +757,19 @@ class GitHubIssuesIntake:
             now=self.core.clock(),
         )
         try:
-            # 031 Task 13: with compose.intake, a start admits a composed task
-            # (a draft pick stays Deliver's draft, R1). The operator's act or
-            # their own label is "operator"; another's label is "core" (B-R3)
-            if start and admit.intake_workflow(self.config) == "composed":
-                adm = await admit.admit_intake(
-                    self.engine,
-                    captured,
-                    started_by="operator" if not auto or mine is True else "core",
-                    origin="github_issue",
-                    via=via,
-                    message_id=message_id,
-                )
-            else:
-                adm = await intake.admit_delivery(
-                    self.engine,
-                    captured,
-                    personas=intake.DeliveryPersonas(),
-                    admitted_by="operator" if by == "operator" else "orchestrator",
-                    via=via,
-                    start=start,
-                    message_id=message_id,
-                )
+            # 031 Task 13: a start admits a composed task. The operator's act
+            # or their own label is "operator"; another's label is "core"
+            # (B-R3). 031 Task 14: a draft pick (start=false) is a composed
+            # draft, started by its Start button (Deliver is gone)
+            adm = await admit.admit_brief(
+                self.engine,
+                captured,
+                started_by="operator" if not auto or mine is True else "core",
+                origin="github_issue",
+                via=via,
+                start=start,
+                message_id=message_id,
+            )
             # end 031 Task 13
         except intake.AdmissionRefused as exc:
             if not auto:
@@ -857,21 +848,6 @@ class GitHubIssuesIntake:
             f"GitHub issue {row.label} {says} is waiting for your Start: "
             f"{self.config.settings.base_url}/app/",
         )
-
-    async def _retry_drafts(self) -> None:
-        """Starts that failed after the task existed: retried each poll. A
-        draft made on purpose has no reason and is left alone."""
-        for row in records.drafts_to_retry(self.core):
-            assert row.task_id is not None
-            via = records.admitted_via(self.core, row.node_id) or VIA_LABEL
-            try:
-                await intake.start_delivery(
-                    self.engine, row.task_id, by="operator", via=via
-                )
-            except intake.AdmissionRefused as exc:
-                self._intake(row, "admitted", reason=str(exc))
-                continue
-            self._intake(row, "admitted", reason=None)
 
     # --- change detection ---------------------------------------------------
 

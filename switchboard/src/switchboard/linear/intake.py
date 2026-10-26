@@ -1,14 +1,15 @@
 """The Linear poller (M4L spec §1.3, §2, §4.1, §4.5, §5; plan Task 7).
 
-`LinearIntake` turns labelled, assigned Linear issues into M4 deliveries:
+`LinearIntake` turns labelled, assigned Linear issues into composed tasks
+(031 Task 14: B replaces Deliver):
 
 - one poll: the viewer, then re-consideration of waiting rows (oldest first:
-  slots go to the oldest-labelled issue), discovery since the cursor, the
-  retry of starts that failed after creation, change detection on open
-  deliveries, then the outbox pump;
-- admission through M4's `admit_delivery` only, after routing, the slot
-  check and the label provenance check (fail closed); a second admission of
-  one issue is M4's `task_sources` IntegrityError and is adopted;
+  slots go to the oldest-labelled issue), discovery since the cursor, change
+  detection on open tasks, then the outbox pump;
+- admission through `compose.admit.admit_brief` only, after routing, the
+  slot check and the label provenance check (fail closed); a second
+  admission of one issue is the `task_sources` IntegrityError and is
+  adopted;
 - the cursor (`kv['linear.cursor']`) is written only after a poll that read
   every discovery page and finished, and only to the newest `updatedAt` it
   saw (never a row's position: Linear's sort direction is not relied on);
@@ -383,7 +384,6 @@ class LinearIntake:
                 viewer = await client.viewer()
                 await self._reconsider(client, viewer)
                 p = await self._discover(client, viewer)
-                await self._retry_drafts()
                 await self._refresh_tracked(client, viewer)
                 await self._refresh_waiting(client, viewer)
                 if self.outbox is not None:
@@ -789,28 +789,19 @@ class LinearIntake:
             now=self.core.clock(),
         )
         try:
-            # 031 Task 13: with compose.intake, a start admits a composed task
-            # (a draft pick stays Deliver's draft, R1). The operator's act or
-            # their own label is "operator"; another's label is "core" (B-R3)
-            if start and admit.intake_workflow(self.config) == "composed":
-                adm = await admit.admit_intake(
-                    self.engine,
-                    captured,
-                    started_by="operator" if not auto or mine is True else "core",
-                    origin="linear",
-                    via=via,
-                    message_id=message_id,
-                )
-            else:
-                adm = await intake.admit_delivery(
-                    self.engine,
-                    captured,
-                    personas=intake.DeliveryPersonas(),
-                    admitted_by="operator" if by == "operator" else "orchestrator",
-                    via=via,
-                    start=start,
-                    message_id=message_id,
-                )
+            # 031 Task 13: a start admits a composed task. The operator's act
+            # or their own label is "operator"; another's label is "core"
+            # (B-R3). 031 Task 14: a draft pick (start=false) is a composed
+            # draft, started by its Start button (Deliver is gone)
+            adm = await admit.admit_brief(
+                self.engine,
+                captured,
+                started_by="operator" if not auto or mine is True else "core",
+                origin="linear",
+                via=via,
+                start=start,
+                message_id=message_id,
+            )
             # end 031 Task 13
         except intake.AdmissionRefused as exc:
             if not auto:
@@ -914,25 +905,6 @@ class LinearIntake:
                 "UPDATE linear_issues SET label_added_by_me = ? WHERE issue_id = ?",
                 (None if mine is None else int(mine), issue_id),
             )
-
-    async def _retry_drafts(self) -> None:
-        """Starts that failed after the task existed (spec §5.4): retried
-        each poll. A draft made on purpose has no reason and is left alone."""
-        for row in records.list_issues(self.core, intake=("admitted",)):
-            if row.task_id is None or row.reason is None:
-                continue
-            wf = wrecords.workflow_for_task(self.core, row.task_id)
-            if wf is None or wf.status != "draft":
-                continue
-            via = records.admitted_via(self.core, row.issue_id) or "linear-label"
-            try:
-                await intake.start_delivery(
-                    self.engine, row.task_id, by="operator", via=via
-                )
-            except intake.AdmissionRefused as exc:
-                self._intake(row, "admitted", repo=row.repo, reason=str(exc))
-                continue
-            self._intake(row, "admitted", repo=row.repo, reason=None)
 
     # --- change detection ---------------------------------------------------
 
