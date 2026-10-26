@@ -1188,8 +1188,6 @@ World.prs = _t15_prs  # type: ignore[attr-defined]
 # end M4 Task 15
 
 
-
-
 # M4 Task 16: orchestrator helpers. `brief_of(task_id)` is the stored brief
 # (task_sources), `workflow_of(task_id)` the task's workflow row, and
 # `await raise_workflow_question()` a fresh delivery's plan gate question id
@@ -1841,3 +1839,193 @@ async def stack_world(world: World) -> StackWorld:
 
 
 # end M4b Task 10
+
+
+# 031 Task 14
+# Deliver's recipe went with B, so the generic engine (its loop, questions,
+# step-run starts, capacity waits, retries and closes) is driven through a
+# test kind instead: `RunKind`, registered as `review_stack` by the
+# `run_kind` fixture. Its steps are the real `AgentSteps` base (a real step
+# run through `engine.start_step_run`, the adoption after a crash, the
+# follow-ups), with one checkout per step (or `steps.workspace`, shared) and
+# a read that closes the step to `kind.next[step.kind]`.
+#   kind_wf(world, first_step=)  a `review_stack` task and workflow, admitted
+#                                with `first_step` (None: left a draft)
+RUN_KIND = "tests.workflow_fixtures:RunKind"
+
+
+class RunSteps:
+    """Built lazily: `AgentSteps` imports the engine, and this module is
+    imported by tests that never use a kind."""
+
+    def __new__(cls, engine: Any, kind: "RunKind") -> Any:
+        from switchboard.core.runs import StepLaunch
+        from switchboard.workflow import kinds
+        from switchboard.workflow.agent_steps import AgentSteps, _fresh_detached
+        from switchboard.workflow.prompting import Composed
+
+        class _RunSteps(AgentSteps):
+            def __init__(self) -> None:
+                super().__init__(engine)
+                self.kind = kind
+                self.workspace: Path | None = None
+                self.raise_on_start: Exception | None = None
+
+            async def start(self, view: WorkflowView, step: Step) -> None:
+                kind.calls.append(("start", step.kind))
+                if self.raise_on_start is not None:
+                    raise self.raise_on_start
+                await super().start(view, step)
+
+            async def workspace_for(
+                self, view: WorkflowView, step: Step
+            ) -> tuple[str, Path]:
+                sha = view.workflow.start_sha
+                if self.workspace is not None:  # shared: a plain directory
+                    path = self.workspace
+                    path.mkdir(parents=True, exist_ok=True)
+                    for ws in records.live_workspaces(self.core, view.task.id):
+                        if Path(ws.path) == path:
+                            return ws.id, path
+                else:  # a real detached checkout, as a stack step's
+                    root = Path(self.settings.worktree_root) / view.task.id
+                    path = await asyncio.to_thread(
+                        _fresh_detached, self.repo(view), root, step.id, sha,
+                        git_config=None,
+                    )  # fmt: skip
+                return self._register(view.task.id, "review", path, sha, None), path
+
+            def launch_for(
+                self, view: WorkflowView, step: Step, ws_path: Path, **_: Any
+            ) -> tuple[Any, Any]:
+                wf = view.workflow
+                text = f"do the {step.kind}"
+                launch = StepLaunch(
+                    step_id=step.id,
+                    persona_id=wf.personas[kinds.PERSONA_SLOTS[step.kind]],
+                    mode="review",  # the world's Reviewer persona
+                    workspace=ws_path,
+                    branch=None,
+                    prompt=text,
+                    exclude_accounts=kind.exclude,
+                )
+                return launch, Composed(text, "test-v1", "0" * 64)
+
+            async def read(self, view: WorkflowView, step: Step) -> None:
+                kind.calls.append(("read", step.kind))
+                if kind.on_read is not None:
+                    await kind.on_read(view, step)
+                    return
+                run = records.run_for_step(self.core, step.id)
+                assert run is not None
+                with self.core.tx():
+                    self.complete_tx(
+                        view, step, run, outcome="succeeded",
+                        next_kind=kind.next.get(step.kind),
+                    )  # fmt: skip
+
+        return _RunSteps()
+
+
+class RunKind:
+    """A workflow kind for engine tests: the stack kind's decide table over
+    any step kind, with a scripted read and recorded calls."""
+
+    name = "review_stack"
+
+    def __init__(self, engine: Any) -> None:
+        self.engine = engine
+        self.calls: list[tuple] = []
+        self.next: dict[str, str | None] = {}
+        self.exclude: frozenset[str] = frozenset()
+        self.on_read: Any = None  # async (view, step): instead of closing it
+        self.recover_error: Exception | None = None
+        self.action: Any = None  # step -> Action: overrides the table
+        self.steps = RunSteps(engine, self)
+
+    def decide(self, view: WorkflowView) -> Any:
+        from switchboard.workflow import engine as e
+
+        s, r = view.open_step, view.run
+        if view.question is not None or view.workflow.status == "waiting_operator":
+            return e.Wait("waiting for the operator")
+        if s is None:
+            last = view.last_step
+            if last is not None and last.state == "failed":
+                return e.RaiseFailure(last.id)
+            return e.Finish("completed")
+        if self.action is not None:
+            return self.action(s)
+        if s.state == "pending":
+            return e.StartAgentStep(s.id)
+        if s.state == "waiting_capacity":
+            return e.Wait("capacity")
+        if r is None:
+            return e.StartAgentStep(s.id)  # the start adopts a run with the step id
+        if r.status in ("idle", "done"):
+            return e.ReadOutput(s.id)
+        if r.status == "stopped":
+            return e.StepRunEnded(s.id, "stopped")
+        if r.status == "failed":
+            return e.Wait("the run's failure question")
+        return e.Wait("working")
+
+    async def raise_gate(self, view: WorkflowView, step: Step) -> None:
+        self.calls.append(("gate", step.kind))
+
+    async def finish(self, view: WorkflowView, status: str) -> None:
+        self.calls.append(("finish", status))
+        transitions.set_status(
+            self.engine.core, view.workflow.id, status, expect=("active",)
+        )
+
+    async def recover(self) -> None:
+        self.calls.append(("recover",))
+        if self.recover_error is not None:
+            raise self.recover_error
+
+
+@pytest.fixture
+def run_kind(world: World, monkeypatch: pytest.MonkeyPatch) -> RunKind:
+    from switchboard.workflow import kinds
+
+    monkeypatch.setitem(kinds.KINDS, "review_stack", RUN_KIND)
+    kind = kinds.kind_for(world.engine, "review_stack")
+    assert isinstance(kind, RunKind)
+    return kind
+
+
+def kind_wf(
+    world: World, *, first_step: str | None = "review_pr", title: str = "stack"
+) -> tuple[str, str, str | None]:
+    """A `review_stack` task and workflow; admitted with `first_step` (None:
+    left a draft). Returns (task_id, wf_id, first step id or None)."""
+    core = world.core
+    task = core.create_task(title, "app", mode="review", workflow="review_stack")
+    reviewer = world.personas["review"]
+    wf = transitions.create_workflow(
+        core,
+        task_id=task.id,
+        personas={"pr": reviewer, "stack": reviewer},
+        cycle_cap=0,
+        branch="",
+        base_ref="",
+        repo_slug="octo/app",
+        kind="review_stack",
+    )
+    if first_step is None:
+        return task.id, wf, None
+    step = transitions.admit(
+        core,
+        wf,
+        by="operator",
+        via="api",
+        start_sha=world.remote_main(),
+        message_id=None,
+        first_step=first_step,
+        first_input={"position": 1, "count": 2},
+    )
+    return task.id, wf, step
+
+
+# end 031 Task 14
