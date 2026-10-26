@@ -12,37 +12,21 @@ Ways it can fail, written down before the code:
    (`test_secondary_rate_limit`);
 4. a 5xx storm fails a delivery or an op, hammers GitHub every tick, or backs
    off beyond 30 min (`test_5xx_storm_backs_off_never_fails_a_delivery`);
-5. a secret the daemon holds reaches a worker, an event, a `gh_issue_ops`
-   row, the log, an API answer, Telegram or a posted comment, for a task from
-   the GitHub issues source (`test_secrets_for_github_issues`).
+5. (031 Task 14: retired. It drove a Deliver task from an issue in server
+   mode; server mode admits no issue task until roadmap 036, and composed
+   agents' secrecy is tests/e2e/test_m4s_secrets.py's.)
 
 Each scenario is one world of `artifacts/p2b_resilience.e2e.json`.
 """
 
 import json
-import logging
 from datetime import datetime, timedelta
 
 from switchboard.github_issues import intake as gi
 from switchboard.github_issues.outbox import GhIssueOutbox, ops_for_task
-from switchboard.workflow import intake
 from tests.e2e.m4_harness import Agents, write_world_artifact
-from tests.e2e.m4s_security_harness import SecurityMixin
-from tests.e2e.p2b_harness import OPERATOR, SLUG, IssuesWorld
-from tests.e2e.test_m4s_secrets import (
-    DRIVEN,
-    Planted,
-    canary,
-    check_run,
-    check_worker_problems,
-    daemon_problems,
-    env_names,
-    sources_covered,
-    start,
-)
-from tests.e2e.test_m4s_secrets import deliver as secrets_deliver
+from tests.e2e.p2b_harness import IssuesWorld
 from tests.e2e.test_p2b_writeback import (
-    KEY,
     approve_plan,
     check_clean,
     comments,
@@ -308,130 +292,18 @@ def test_lost_answer_then_daemon_restart_posts_once(tmp_path, monkeypatch):
 
         w.set_gh(fail=None)
         w.restart()
-        assert [o[1] for o in ops(w, tid)] == ["uncertain"]
+        assert [o[1] for o in ops(w, tid)][:1] == ["uncertain"]
         w.tick(minutes=5)
-        assert len(comments(w)) == 1, comments(w)
+        # 031 Task 14: the restart stops the retired Deliver workflow, so its
+        # `stopped` comment follows; the plan's comment is still posted once.
+        posted = comments(w)
+        assert len(posted) == 2 and "plan approved" in posted[0], posted
         final = ops(w, tid)
-        assert [o[1] for o in final] == ["succeeded"] and final[0][4] is True
+        assert [(o[0], o[1]) for o in final] == [
+            ("plan_approved", "succeeded"), ("stopped", "succeeded"),
+        ] and final[0][4] is True  # fmt: skip
         check_clean(w)
         w.record("2 restart, reconciled: adopted, one comment", ops=final)
         write_world_artifact(w, ARTIFACT, "lost_answer_then_restart")
-    finally:
-        w.stop()
-
-
-# --- secrecy -----------------------------------------------------------------
-
-
-class SecretsIssuesWorld(SecurityMixin, IssuesWorld):
-    """Phase 2b's world (GitHub issues on), server mode, the daemon's own
-    runtimes behind capturing transports (M4S's `SecurityMixin`)."""
-
-
-def test_secrets_for_github_issues(tmp_path, monkeypatch, caplog):
-    """M4S's credential canary machinery (tests/e2e/test_m4s_secrets.py: its
-    planted canaries, `check_run`, `daemon_problems`, the proxy and the
-    check-worker checks) with the `github_issue` source registered: a task
-    from a labelled issue, through planner, builder and reviewer and its
-    write-back comments, finds no canary in a worker's env, options, prompt,
-    launch or sandbox, nor in the database (events, `gh_issue_ops` rows), the
-    log, an API answer, Telegram, or a comment posted to GitHub."""
-    caplog.set_level(logging.DEBUG)
-    w = SecretsIssuesWorld(
-        tmp_path, monkeypatch, server=True, real_environ=True, autopoll=True
-    )
-    a = Agents(w)
-    planted: Planted = start(w, monkeypatch, ("sb-ro", "sb-b-app"))
-    try:
-        source = intake.SOURCES["github_issue"]
-        # The scenario's own guard, with this source added to the driven set.
-        assert set(intake.SOURCES) <= {*DRIVEN, "github_issue"}
-        undriven = "source github_issue: no task from it is driven here"
-        covered = [p for p in sources_covered(w) if p != undriven]
-        assert covered == [], covered
-        assert source.secret_envs and all(n in env_names() for n in source.secret_envs)
-        w.set_gh(issues_write=True)
-        rows: list[dict] = []
-
-        def begin() -> None:
-            w.add_label_event(SLUG, 7, actor=OPERATOR)
-            w.set_issue(
-                SLUG,
-                7,
-                title="Queue answers 409",
-                body="Make POST /queue answer 409 for a locked task.",
-                labels=["switchboard"],
-                assignees=[{"login": OPERATOR}],
-            )
-            w.tick(seconds=30)
-
-        def check(role: str, rid: str) -> None:
-            src = w.call(
-                lambda: w.core.conn.execute(
-                    "SELECT source FROM task_sources ts JOIN runs r"
-                    " ON r.task_id = ts.task_id WHERE r.id = ?",
-                    (rid,),
-                ).fetchone()["source"]
-            )
-            assert src == "github_issue", src
-            rows.append(check_run(w, rid, planted, "github_issue", role))
-
-        secrets_deliver(w, a, begin, check)
-        # Failure paths: a rejected POST (its last_error) and a rejected
-        # login (its notice) must carry no canary either.
-        w.set_gh(fail={"endpoint": "post", "mode": "http_500"})
-        w.tick(seconds=30)
-        w.set_gh(fail={"endpoint": "user", "mode": "auth"})
-        w.tick(minutes=3)
-        errors = w.call(
-            lambda: [
-                r["error"]
-                for r in w.core.conn.execute("SELECT error FROM gh_issue_ops")
-                if r["error"]
-            ]
-        )
-        failure_text = json.dumps([errors, w.notices(), pump_state(w)])
-        assert errors and w.notices(), (errors, w.notices())
-        assert planted.leaks(failure_text) == [], failure_text
-        w.set_gh(fail=None)
-        (w.gh_dir / "hosts.yml").write_text(
-            f"oauth_token: {canary('gh-file')}\n# renewed\n"
-        )
-        w.tick(minutes=10)  # the write-back comments go out
-        posted = comments(w)
-        assert len(posted) == 2, posted
-        n_ops = w.call(
-            lambda: w.core.conn.execute("SELECT COUNT(*) FROM gh_issue_ops").fetchone()[
-                0
-            ]
-        )
-        assert n_ops == 2
-        leaks = [
-            f"a canary in a posted comment: {v}"
-            for c in posted
-            for v in planted.leaks(c)
-        ]
-        # The issues API answers (recorded in w.api_texts, scanned below).
-        for path in ("/api/github-issues", "/api/github-issues/issues"):
-            assert w.api("GET", path).status_code == 200, path
-        issues_answer = w.api("GET", "/api/github-issues/issues").json()
-        assert [i["number"] for i in issues_answer] == [7]
-        surfaces, problems = daemon_problems(w, planted, caplog)
-        cw, cw_problems = check_worker_problems(w, planted)
-        assert leaks + problems + cw_problems == []
-        w.record(
-            "1 a GitHub-issue task: no secret reaches a worker, the database,"
-            " the log, an API answer or a posted comment",
-            planted={"env_names": len(planted.env), "values": len(planted.values)},
-            rows=rows,
-            daemon={"surfaces": surfaces, "clean": True},
-            check_worker={**cw, "clean": True},
-            gh_issue_ops=n_ops,
-            comments=len(posted),
-            canary_in_comments=False,
-            failure_paths_clean=True,
-            issue=KEY,
-        )
-        write_world_artifact(w, ARTIFACT, "secrets")
     finally:
         w.stop()

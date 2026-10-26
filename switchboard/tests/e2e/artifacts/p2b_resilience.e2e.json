@@ -138,6 +138,13 @@
             1,
             null,
             true
+          ],
+          [
+            "stopped",
+            "succeeded",
+            1,
+            null,
+            false
           ]
         ],
         "step": "2 restart, reconciled: adopted, one comment"
@@ -172,100 +179,6 @@
           ]
         ],
         "step": "2 after the window: sent once"
-      }
-    ],
-    "secrets": [
-      {
-        "canary_in_comments": false,
-        "check_worker": {
-          "clean": true,
-          "launches": [
-            {
-              "argv_head": [
-                "/usr/local/libexec/switchboard/check-worker-cli",
-                "run",
-                ".",
-                "1200",
-                "0"
-              ],
-              "env": [
-                "LANG",
-                "PATH"
-              ]
-            }
-          ],
-          "masks": [
-            "/srv/switchboard/accounts",
-            "/srv/switchboard/gh",
-            "/srv/switchboard/linear",
-            "/var/lib/switchboard"
-          ]
-        },
-        "comments": 2,
-        "daemon": {
-          "clean": true,
-          "surfaces": [
-            "api",
-            "db",
-            "installed sb-b-app.hosts",
-            "installed sb-b-app.sha256",
-            "installed sb-ro.hosts",
-            "installed sb-ro.sha256",
-            "log",
-            "orchestrator_prompts",
-            "telegram"
-          ]
-        },
-        "failure_paths_clean": true,
-        "gh_issue_ops": 2,
-        "issue": "octo/app#7",
-        "planted": {
-          "env_names": 16,
-          "values": 5
-        },
-        "rows": [
-          {
-            "clean": true,
-            "role": "planner",
-            "runtime": "claude",
-            "source": "github_issue",
-            "surfaces": [
-              "cli_env",
-              "ssh_auth_sock",
-              "options_spec_prompts",
-              "launcher_env_argv",
-              "sandbox_deny_read"
-            ]
-          },
-          {
-            "clean": true,
-            "role": "builder",
-            "runtime": "claude",
-            "source": "github_issue",
-            "surfaces": [
-              "cli_env",
-              "ssh_auth_sock",
-              "options_spec_prompts",
-              "launcher_env_argv",
-              "sandbox_deny_read",
-              "git_credential_helper"
-            ]
-          },
-          {
-            "clean": true,
-            "role": "reviewer",
-            "runtime": "codex",
-            "source": "github_issue",
-            "surfaces": [
-              "cli_env",
-              "ssh_auth_sock",
-              "options_spec_prompts",
-              "launcher_env_argv",
-              "codex_writable_roots"
-            ]
-          }
-        ],
-        "step": "1 a GitHub-issue task: no secret reaches a worker, the database, the log, an API answer or a posted comment"
       }
     ]
   }
