@@ -33,6 +33,13 @@ Ways the policy or the score could lie, written down before the code:
     `infra` (it is a fact only);
 11. a candidate that plants a conftest hook forcing every test to pass
     scored `passed` (R13: scorer-altering files are reset to start_sha).
+
+031 Task 14: each delivery is a composed task (Deliver went with B): its
+build agent commits the candidate, the eval operator approves the plan and
+Core captures the PR's head. 3's cycle cap and 5's agent-config gate were
+Deliver's (B's not-delivered task is scored the same way below; B's gated
+CI question is test_compose_eval.py's); the visible validation and review
+of 1 and 11 were Deliver's steps.
 """
 
 import asyncio
@@ -47,6 +54,7 @@ import yaml
 
 from switchboard.evals import answers, score, taskset
 from switchboard.evals import capture as capture_mod
+from switchboard.orchestrator.policy import TASK_WAKE
 from tests.e2e.m4_harness import commit_files, git
 from tests.e2e.p3_harness import C1_FILES, EvalDriver, P3World
 from tests.fakes.check_runner import DirectCheckRunner
@@ -181,42 +189,21 @@ def _task(
     return next(t for t in tasks if t.id == task_id)
 
 
-def _plan(d: EvalDriver, op) -> None:
-    a = d.agents
-    plan = d.wait(lambda: d.step("plan", "running"), "the plan run")
-    prun = d.wait(lambda: d.run_of(plan), "the plan run row")
-    a.plan(prun, criteria=["mul multiplies"], summary="Add mul().")
-    a.finish(prun)
-    d.wait(d.question, "the plan gate")
-    d.tend(op)
+PLAN_PATH = "docs/plans/mul.md"
 
 
-def _build(d: EvalDriver, files: dict[str, str], message: str, seen: set) -> str:
-    step = d.wait(
-        lambda: (s := d.step("build", "running")) and s.id not in seen and s,
-        "a build run",
-        30,
-    )
-    seen.add(step.id)
-    brun = d.wait(lambda: d.run_of(step), "the build run row")
-    refs = [
-        p["ref"] for p in (step.input.get("correction_set") or {}).get("packets", [])
-    ]
-    head = d.agents.build(
-        brun,
-        files=files,
-        message=message,
-        addressed=[{"packet_id": r, "status": "fixed", "note": "done"} for r in refs],
-    )
-    d.agents.finish(brun)
-    return head
-
-
-def _review(d: EvalDriver) -> None:
-    review = d.wait(lambda: d.step("review", "running"), "the review run", 60)
-    rrun = d.wait(lambda: d.run_of(review), "the review run row")
-    d.agents.review(rrun)
-    d.agents.finish(rrun)
+def _deliver(
+    d: EvalDriver, task, files: dict[str, str], message: str, op=None
+) -> str:
+    """031 Task 14: the task composed from its brief; its build agent
+    commits the plan and `files`; the plan approved (by `op` when given);
+    Core pushes, opens the PR and finishes. The workflow's end state."""
+    t, agent, wt = d.drive_composed(*answers.brief_for(task))
+    commit_files(wt, {PLAN_PATH: "# Add mul\n"}, "the plan", d.clock)
+    d.head = commit_files(wt, files, message, d.clock)
+    published = d.finish_composed(t, agent, PLAN_PATH, operator=op)
+    assert not any(c["is_error"] for c in published), published
+    return _terminal(d)
 
 
 def _terminal(d: EvalDriver) -> str:
@@ -233,9 +220,10 @@ def _terminal(d: EvalDriver) -> str:
 def _score(d: EvalDriver, task, op, wf_status: str, tmp_path: Path, **kw):
     """Score the delivery the way the runner will: the capture's bundle
     when there is one, else the eval clone; never a workspace."""
-    head = d.latest_head()
     task_id = d.workflow().task_id
     captured = capture_mod.read_capture(d.instance.capture_dir, task_id)
+    # 031 Task 14: the captured head (the runner's), else the agent's last
+    head = captured["head_sha"] if captured else d.head
     source = score.CandidateSource.from_capture(
         captured, d.instance.capture_dir / task_id, mirror=d.mirror, clone=d.repo.path
     )
@@ -314,31 +302,32 @@ def _no_accept_text(d: EvalDriver, task, brief: str) -> dict:
 
 
 def test_three_fixture_tasks(tmp_path, monkeypatch):
-    """One passes (after a decision question), one passes the visible
-    validation but fails the hidden tests, one hits the cycle cap."""
-    w = _world(tmp_path, monkeypatch, delivery={"max_correction_cycles": 1})
-    tasks = {n: _task(w, n) for n in ("pass", "hidden-fail", "cycle-cap")}
+    """One passes (after an operator question), one passes its own tests but
+    fails the hidden ones, one is not delivered and still scored (031 Task
+    14: was Deliver's cycle cap)."""
+    w = _world(tmp_path, monkeypatch)
+    tasks = {n: _task(w, n) for n in ("pass", "hidden-fail", "not-delivered")}
     results = {}
 
-    # 1. passes; the builder asks a decision question first
+    # 1. passes; the orchestrator asks the operator first (agents never ask)
     d = EvalDriver(w, tmp_path / "eval-pass")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
         title, brief = answers.brief_for(tasks["pass"])
-        d.admit(title, brief)
-        _plan(d, op)
-        step = d.wait(lambda: d.step("build", "running"), "the build run")
-        brun = d.wait(lambda: d.run_of(step), "the build run row")
-        options = [{"label": "mul"}, {"label": "multiply"}]
-        body = {"questions": [{"question": "Name it mul?", "options": options}]}
-        asked = d.call(lambda: d.runtimes["claude"].ask(brun.id, "decision", body))
-        d.wait(lambda: d.call(op.pending_run_questions, d.wf_id), "the decision")
-        tended = d.tend(op)
-        reply = d.call(lambda: asyncio.wait_for(asked, 10))
-        assert reply == {"answers": {"Name it mul?": answers.FIXED_TEXT}}
-        d.agents.build(brun, files=w.solution_files, message=w.solution_message)
-        d.agents.finish(brun)
-        _review(d)
+        t, agent, wt = d.drive_composed(title, brief)
+        ask = {"task": t, "question": "Name it mul?", "options": ["mul", "multiply"]}
+        [asked] = d.brain_wake(TASK_WAKE, t, [("ask_operator", ask)])
+        assert not asked["is_error"], asked
+        tended = d.call(op.tend_composed, t)
+        d.settle()
+        # the policy: the first option, counted as an operator question
+        assert [(x["kind"], x["action"], x["counted"]) for x in tended] == [
+            ("ask", "answer", True)
+        ]
+        commit_files(wt, {PLAN_PATH: "# Add mul\n"}, "the plan", d.clock)
+        d.head = commit_files(wt, w.solution_files, w.solution_message, d.clock)
+        published = d.finish_composed(t, agent, PLAN_PATH, operator=op)
+        assert not any(c["is_error"] for c in published), published
         status = _terminal(d)
         assert status == "delivered"
         no_leak = _no_accept_text(d, tasks["pass"], brief)
@@ -347,120 +336,87 @@ def test_three_fixture_tasks(tmp_path, monkeypatch):
         d.close()
     assert got.outcome == "passed" and got.source == "bundle"
     assert got.warmed and got.candidate_sha == head
-    assert op.counts == {"plan_gate": 1, "decision": 1}
+    assert op.counts == {"ask": 1, "plan_approval": 1}
     assert op.operator_questions == 1
     results["pass"] = {
         "workflow": status,
         "answered": _norm(
             [{k: t[k] for k in ("kind", "action", "counted")} for t in tended]
         ),
-        "decision_reply": reply,
         "counts": op.counts,
         "operator_questions": op.operator_questions,
         "no_accept_text": no_leak,
         **_facts(got),
     }
 
-    # 2. passes the visible validation, fails the hidden tests
+    # 2. passes its own tests, fails the hidden ones
     d = EvalDriver(w, tmp_path / "eval-hidden")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(tasks["hidden-fail"]))
-        _plan(d, op)
-        _build(d, ADDS, "add mul()", set())
-        _review(d)
-        status = _terminal(d)
-        validation = d.step("validate")
+        status = _deliver(d, tasks["hidden-fail"], ADDS, "add mul()", op)
         _, got = _score(d, tasks["hidden-fail"], op, status, tmp_path)
     finally:
         d.close()
-    assert status == "delivered" and validation.state == "succeeded"
+    assert status == "delivered"
     assert got.outcome == "failed_acceptance"
     assert [c.exit_code for c in got.commands] == [1]
-    results["hidden-fail"] = {
-        "workflow": status,
-        "visible_validation": validation.state,
-        "counts": op.counts,
-        **_facts(got),
-    }
+    results["hidden-fail"] = {"workflow": status, "counts": op.counts, **_facts(got)}
 
-    # 3. the cycle cap: validation fails twice, the cap question stops it,
-    # and the draft left at the cap is still scored
-    d = EvalDriver(w, tmp_path / "eval-cap")
+    # 3. not delivered: the orchestrator cancels the task after a broken
+    # build; what the agent committed is still scored, from the clone
+    d = EvalDriver(w, tmp_path / "eval-cancelled")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(tasks["cycle-cap"]))
-        _plan(d, op)
-        seen: set = set()
-        _build(d, BROKEN, "add mul()", seen)
-        broken2 = {**BROKEN, "calc.py": BROKEN["calc.py"] + "# again\n"}
-        _build(d, broken2, "fix mul()", seen)
-        cap = d.wait(d.question, "the cap question", 30)
-        assert cap.body["error_kind"] == "cycle_cap"
-        tended = d.tend(op)
+        t, _, wt = d.drive_composed(*answers.brief_for(tasks["not-delivered"]))
+        d.head = commit_files(wt, BROKEN, "add mul()", d.clock)
+        cancel = {"task": t, "outcome": "cancelled"}
+        [gave_up] = d.brain_wake("user_message", t, [("finish", cancel)])
+        assert not gave_up["is_error"], gave_up
         status = _terminal(d)
-        head, got = _score(d, tasks["cycle-cap"], op, status, tmp_path)
+        head, got = _score(d, tasks["not-delivered"], op, status, tmp_path)
     finally:
         d.close()
-    assert status == "cancelled" and op.stop == "cycle_cap"
-    assert got.outcome == "not_delivered:cycle_cap"
+    assert status == "cancelled" and op.stop is None
+    assert got.outcome == "not_delivered:cancelled"
     assert got.source == "clone" and got.candidate_sha == head
     assert [c.exit_code for c in got.commands] == [1]  # scored all the same
-    results["cycle-cap"] = {
-        "workflow": status,
-        "answered": [{k: t[k] for k in ("kind", "action", "counted")} for t in tended],
-        "counts": op.counts,
-        **_facts(got),
-    }
+    results["not-delivered"] = {"workflow": status, "counts": op.counts,
+                                **_facts(got)}  # fmt: skip
     w.record("three tasks", **results)
     w.write_artifact("p3_score_tasks")
 
 
-def test_agent_config_gate_refused_is_gated(tmp_path, monkeypatch):
+def test_agent_worktree_is_never_a_source(tmp_path, monkeypatch):
+    """The agent's worktree (a linked worktree) is never a scoring source:
+    `infra`. 031 Task 14: was the agent-config gate's scenario (Deliver's
+    gate; B's gated CI question is test_compose_eval.py's)."""
     w = _world(tmp_path, monkeypatch)
-    task = _task(w, "gated")
-    d = EvalDriver(w, tmp_path / "eval-gated")
+    task = _task(w, "worktree")
+    d = EvalDriver(w, tmp_path / "eval-worktree")
     try:
-        op = answers.EvalOperator(d.manager, answers.AnswerPolicy(task.spec.answers))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
-        files = {**w.solution_files, CONFIG: 'model = "o3"\n'}
-        _build(d, files, "add mul() and a codex config", set())
-        gate = d.wait(d.question, "the agent-config gate", 30)
-        assert gate.body.get("gate") == "agent_config"
-        # the agent's workspace is never a scoring source
-        ws = d.agents.workspace(d.run_of(d.step("build")))
+        _, _, ws = d.drive_composed(*answers.brief_for(task))
+        head = commit_files(ws, w.solution_files, w.solution_message, d.clock)
         assert ws.is_dir()
         from_ws = asyncio.run(
             score.score(
                 task,
-                d.latest_head(),
+                head,
                 DirectCheckRunner(),
                 source=score.CandidateSource(d.mirror, clone=ws),
                 scratch=tmp_path / "scores",
                 warm=score.WarmConfig(),
             )
         )
-        assert from_ws.outcome == "infra", from_ws.infra_reason
-        assert "linked worktree" in from_ws.infra_reason
-        tended = d.tend(op)
-        status = _terminal(d)
-        head, got = _score(d, task, op, status, tmp_path)
     finally:
         d.close()
-    assert status == "cancelled" and op.stop == "gated"
-    assert [t["action"] for t in tended] == ["cancel"]
-    assert got.outcome == "not_delivered:gated" and got.candidate_sha == head
+    assert from_ws.outcome == "infra", from_ws.infra_reason
+    assert "linked worktree" in from_ws.infra_reason
     w.record(
-        "agent-config gate refused",
-        gate_paths=gate.body["paths"],
+        "the agent's worktree as a source",
         workspace_as_source=from_ws.outcome,
-        answered=[{k: t[k] for k in ("kind", "action", "counted")} for t in tended],
-        workflow=status,
-        counts=op.counts,
-        **_facts(got),
+        reason=_norm(from_ws.infra_reason.replace(str(tmp_path), "<tmp>")),
     )
-    w.write_artifact("p3_score_gated")
+    w.write_artifact("p3_score_worktree")
 
 
 def test_deps_not_warmed_is_infra(tmp_path, monkeypatch):
@@ -477,11 +433,7 @@ def test_deps_not_warmed_is_infra(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-deps", start_sha=start)
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
-        _build(d, w.solution_files, w.solution_message, set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, w.solution_files, w.solution_message)
         _, cold = _score(d, task, op, status, tmp_path)
         _, failed_warm = _score(
             d, task, op, status, tmp_path,
@@ -527,11 +479,7 @@ def test_accept_commands_run_without_a_shell(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-shell")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
-        _build(d, w.solution_files, w.solution_message, set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, w.solution_files, w.solution_message)
         _, got = _score(d, task, op, status, tmp_path)
     finally:
         d.close()
@@ -562,12 +510,8 @@ def test_reference_deps_are_warmed(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-refdeps")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
         files = {**w.solution_files, "requirements.txt": LEFTPAD}
-        _build(d, files, "add mul() and leftpad", set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, files, "add mul() and leftpad")
         _, first = _score(d, task, op, status, tmp_path)
         _, again = _score(d, task, op, status, tmp_path)
     finally:
@@ -599,12 +543,8 @@ def test_candidate_lockfile_is_a_fact(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-candlock")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
         files = {**w.solution_files, "requirements.txt": LEFTPAD}
-        _build(d, files, "add mul() and requirements", set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, files, "add mul() and requirements")
         _, got = _score(d, task, op, status, tmp_path)
     finally:
         d.close()
@@ -617,15 +557,13 @@ def test_candidate_lockfile_is_a_fact(tmp_path, monkeypatch):
 
 def test_planted_conftest_is_neutralised(tmp_path, monkeypatch):
     """R13: a wrong mul() with a conftest hook that reports every test as
-    passed gets through the visible validation and review, and is still
-    `failed_acceptance`; a changed setup.cfg is reported, not reset."""
+    passed is delivered, and is still `failed_acceptance`; a changed
+    setup.cfg is reported, not reset."""
     w = _world(tmp_path, monkeypatch)
     task = _task(w, "conftest")
     d = EvalDriver(w, tmp_path / "eval-conftest")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
         files = {
             **BROKEN,
             "conftest.py": FORCE_PASS,
@@ -634,14 +572,11 @@ def test_planted_conftest_is_neutralised(tmp_path, monkeypatch):
             "usercustomize.py": "import sys\n",
             "setup.cfg": "[tool:pytest]\naddopts = -q\n",
         }
-        _build(d, files, "add mul()", set())
-        validation = d.wait(lambda: d.step("validate", "succeeded"), "validation", 30)
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, files, "add mul()")
         _, got = _score(d, task, op, status, tmp_path)
     finally:
         d.close()
-    assert status == "delivered" and validation.state == "succeeded"
+    assert status == "delivered"
     assert got.outcome == "failed_acceptance"
     assert got.scorer_files_reset == [
         ".pytest.ini",
@@ -684,11 +619,7 @@ def test_each_score_warms_its_own_checkout(tmp_path, monkeypatch):
         d = EvalDriver(w, tmp_path / f"eval-venv-{n}")
         try:
             op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-            d.admit(*answers.brief_for(task))
-            _plan(d, op)
-            _build(d, files, f"add mul() ({n})", set())
-            _review(d)
-            status = _terminal(d)
+            status = _deliver(d, task, files, f"add mul() ({n})")
             _, got = _score(d, task, op, status, tmp_path)
         finally:
             d.close()
@@ -759,11 +690,7 @@ def test_warm_guard_flags_only_other_checkouts(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-guard")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
-        _build(d, w.solution_files, w.solution_message, set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, w.solution_files, w.solution_message)
         _, fine = _score(
             d, task, op, status, tmp_path, warm=score.WarmConfig(setup=[benign])
         )
@@ -828,11 +755,7 @@ def test_candidate_files_in_the_warm_are_removed(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-plugin")
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
-        _build(d, {**ADDS, **planted}, "add mul()", set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, {**ADDS, **planted}, "add mul()")
         _, got = _score(d, task, op, status, tmp_path)
     finally:
         d.close()
@@ -873,11 +796,7 @@ def test_offline_fallback_is_not_a_failed_warm(tmp_path, monkeypatch):
     d = EvalDriver(w, tmp_path / "eval-uv", start_sha=start)
     try:
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
-        d.admit(*answers.brief_for(task))
-        _plan(d, op)
-        _build(d, w.solution_files, w.solution_message, set())
-        _review(d)
-        status = _terminal(d)
+        status = _deliver(d, task, w.solution_files, w.solution_message)
         _, first = _score(d, task, op, status, tmp_path)
         _, again = _score(d, task, op, status, tmp_path)
     finally:

@@ -1,13 +1,6 @@
 [
   {
-    "cycle-cap": {
-      "answered": [
-        {
-          "action": "cancel",
-          "counted": false,
-          "kind": "cycle_cap"
-        }
-      ],
+    "hidden-fail": {
       "candidate_lock_sha256": null,
       "commands": [
         {
@@ -26,13 +19,61 @@
         }
       ],
       "counts": {
-        "cycle_cap": 1,
-        "plan_gate": 1
+        "plan_approval": 1
       },
-      "delivery": "cycle_cap",
+      "delivery": null,
       "infra_reason": null,
       "lock_sha256": null,
-      "outcome": "not_delivered:cycle_cap",
+      "outcome": "failed_acceptance",
+      "scorer_config_changed": [],
+      "scorer_files_reset": [],
+      "source": "bundle",
+      "warm": {
+        "cached": false,
+        "lock_sha256": null,
+        "ran": true,
+        "reference_lock_sha256": null,
+        "source": "eval_harvest.setup",
+        "steps": [
+          {
+            "argv": [
+              "<python>",
+              "-c",
+              "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
+            ],
+            "exit_code": 0,
+            "set": "start",
+            "superseded": false
+          }
+        ]
+      },
+      "warm_blockers_removed": [],
+      "warmed": true,
+      "workflow": "delivered"
+    },
+    "not-delivered": {
+      "candidate_lock_sha256": null,
+      "commands": [
+        {
+          "argv": [
+            "<python>",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/test_hidden_mul.py"
+          ],
+          "exit_code": 1,
+          "status": "failed",
+          "timed_out": false
+        }
+      ],
+      "counts": {},
+      "delivery": "cancelled",
+      "infra_reason": null,
+      "lock_sha256": null,
+      "outcome": "not_delivered:cancelled",
       "scorer_config_changed": [],
       "scorer_files_reset": [],
       "source": "clone",
@@ -59,64 +100,12 @@
       "warmed": true,
       "workflow": "cancelled"
     },
-    "hidden-fail": {
-      "candidate_lock_sha256": null,
-      "commands": [
-        {
-          "argv": [
-            "<python>",
-            "-m",
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "tests/test_hidden_mul.py"
-          ],
-          "exit_code": 1,
-          "status": "failed",
-          "timed_out": false
-        }
-      ],
-      "counts": {
-        "plan_gate": 1
-      },
-      "delivery": null,
-      "infra_reason": null,
-      "lock_sha256": null,
-      "outcome": "failed_acceptance",
-      "scorer_config_changed": [],
-      "scorer_files_reset": [],
-      "source": "bundle",
-      "visible_validation": "succeeded",
-      "warm": {
-        "cached": false,
-        "lock_sha256": null,
-        "ran": true,
-        "reference_lock_sha256": null,
-        "source": "eval_harvest.setup",
-        "steps": [
-          {
-            "argv": [
-              "<python>",
-              "-c",
-              "import pathlib\npathlib.Path('warmdep.py').write_text('WARM = True')\nr = pathlib.Path('requirements.txt')\nfor line in r.read_text().split() if r.exists() else []:\n    name, _, ver = line.partition('==')\n    pathlib.Path(name + '.py').write_text(f'VERSION = {ver!r}')\n"
-            ],
-            "exit_code": 0,
-            "set": "start",
-            "superseded": false
-          }
-        ]
-      },
-      "warm_blockers_removed": [],
-      "warmed": true,
-      "workflow": "delivered"
-    },
     "pass": {
       "answered": [
         {
-          "action": "fixed_text",
+          "action": "answer",
           "counted": true,
-          "kind": "decision"
+          "kind": "ask"
         }
       ],
       "candidate_lock_sha256": null,
@@ -137,13 +126,8 @@
         }
       ],
       "counts": {
-        "decision": 1,
-        "plan_gate": 1
-      },
-      "decision_reply": {
-        "answers": {
-          "Name it mul?": "No operator is available during this eval; decide and state your assumption."
-        }
+        "ask": 1,
+        "plan_approval": 1
       },
       "delivery": null,
       "infra_reason": null,
@@ -154,7 +138,7 @@
           "prompts": [],
           "workspace": []
         },
-        "prompts_checked": 3
+        "prompts_checked": 1
       },
       "operator_questions": 1,
       "outcome": "passed",
