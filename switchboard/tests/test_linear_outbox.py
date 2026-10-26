@@ -186,7 +186,8 @@ async def test_attachment_is_idempotent(outbox_world):
     attachments = w.linear_fake.attachments_on(t.issue_id)
     assert len(attachments) == 1
     url, title, subtitle = attachments[0]
-    assert url == w.world.prs()[0]["url"] and title.startswith("PR #1: ")
+    # 031 Task 14: the history delivery's PR (workflow_fixtures.history_to)
+    assert url == "https://github.com/octo/app/pull/1" and title.startswith("PR #1: ")
     assert subtitle == "Ready for review"
 
 

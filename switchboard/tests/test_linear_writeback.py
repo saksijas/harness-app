@@ -274,7 +274,7 @@ async def test_facts_carry_the_install_secret(world):
     the database (never again), and facts() only reads it."""
     raw = world.core.get_kv(w.INSTALL_SECRET_KEY)
     assert raw is not None and len(bytes.fromhex(raw)) == 32
-    d = world.deliver()
+    d = world.history_delivery()  # 031 Task 14: Deliver's rows are history
     _linear_row(world, d.task_id)
     f = _no_writes(world, lambda: w.facts(world.core, world.config, d.task_id))
     assert f.id_secret == bytes.fromhex(raw)
@@ -440,32 +440,16 @@ def _linear_row(world, task_id: str | None, issue_id: str = "iss-1") -> None:
         )
 
 
+# 031 Task 14: Deliver went with B; its rows are history the write-back
+# still reads (a retired delivery's `stopped`), brought to each state as the
+# engine left them (workflow_fixtures.history_to).
 async def _approved(world, **kw):
-    d = world.deliver(**kw)
-    await world.advance(d.wf_id)
-    world.agent.write_plan(
-        d.first_step_id,
-        summary="Add GET /health.",
+    d = world.history_delivery(**kw)
+    world.history_to(
+        d, at="approved", summary="Add GET /health.",
         criteria=("GET /health answers 200", "it is documented"),
-    )
-    await world.agent.finish(d.first_step_id)
-    q = world.question(d.wf_id)
-    await world.answer(
-        q.id, {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
-    )
+    )  # fmt: skip
     return d
-
-
-async def _publish(world, d, **kw):
-    """From an approved plan to `delivered` through M4's real PublishStep:
-    the publishable candidate supersedes the running build step, whose run is
-    then stopped so it no longer holds the task's workspace."""
-    build = world.open_step(d.wf_id)
-    p = world.publishable(delivery=d, **kw)
-    run = world.run_of(build.id)
-    await world.manager.stop(run.id)
-    await world.settle()
-    return p
 
 
 def _no_writes(world, fn):
@@ -479,28 +463,22 @@ async def test_facts_none_without_linear_row_or_workflow(world):
     manual = world.core.create_task("by hand", "app", body="", mode="code")
     _linear_row(world, manual.id, "iss-m")
     assert w.facts(world.core, world.config, manual.id) is None  # no workflow
-    d = world.deliver()
+    d = world.history_delivery()
     assert w.facts(world.core, world.config, d.task_id) is None  # no Linear row
     assert w.facts(world.core, world.config, "t_nope") is None
 
 
 async def test_facts_reads_m4_rows(world):
-    d = world.deliver(title="Add health")
+    d = world.history_delivery(title="Add health")
     _linear_row(world, d.task_id)
-    await world.advance(d.wf_id)
-    world.agent.write_plan(d.first_step_id)
-    await world.agent.finish(d.first_step_id)
-    # At the plan gate: not approved yet.
+    # Before the plan is approved.
     f = _no_writes(world, lambda: w.facts(world.core, world.config, d.task_id))
     assert f.plan_summary is None and f.criteria == () and f.pr is None
     assert f.issue_id == "iss-1" and f.identifier == "ENG-1"
-    assert f.wf_status == "waiting_operator"
+    assert f.wf_status == "active"
     assert w.desired_ops(f, LinearSettings()) == []
 
-    q = world.question(d.wf_id)
-    await world.answer(
-        q.id, {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
-    )
+    world.history_to(d, at="approved")
     f = _no_writes(world, lambda: w.facts(world.core, world.config, d.task_id))
     assert f.plan_summary == "Add a health endpoint."
     assert f.criteria == ("GET /health answers 200",)
@@ -511,13 +489,12 @@ async def test_facts_reads_m4_rows(world):
         ("state", "plan_approved"),
     ]
 
-    p = await _publish(world, d)
-    await world.advance(p.wf_id)
+    p = world.history_to(d, at="delivered")
     assert records.get_workflow(world.core, d.wf_id).status == "delivered"
     f = _no_writes(world, lambda: w.facts(world.core, world.config, d.task_id))
     assert f.wf_status == "delivered"
     assert f.pr is not None and f.pr["number"] == 1
-    assert f.pr["url"] == world.prs()[0]["url"]
+    assert f.pr["url"] == "https://github.com/octo/app/pull/1"
     assert f.pr["not_approved"] is False and f.unresolved_source is None
     ops = w.desired_ops(f, LinearSettings())
     assert kinds(ops) == [
@@ -542,14 +519,13 @@ async def test_facts_reads_m4_rows(world):
 async def test_facts_not_approved_draft_reads_the_source(world):
     d = await _approved(world)
     _linear_row(world, d.task_id)
-    p = await _publish(world, d, not_approved=True)
+    p = world.history_to(d, at="delivered", not_approved=True)
     step = records.get_step(world.core, p.step_id)
-    with world.core.tx():  # as M4's cap question records it
+    with world.core.tx():  # as M4's cap question recorded it
         world.core.conn.execute(
             "UPDATE workflow_steps SET input_json = ? WHERE id = ?",
             (json.dumps({**step.input, "unresolved_source": "validation"}), step.id),
         )
-    await world.advance(p.wf_id)
     assert records.get_workflow(world.core, d.wf_id).status == "delivered"
     f = w.facts(world.core, world.config, d.task_id)
     assert f.pr["not_approved"] is True and f.pr["draft"] is True

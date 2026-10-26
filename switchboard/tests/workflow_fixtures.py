@@ -1550,7 +1550,9 @@ class OutboxWorld:
             self.set_linear(write_state=False)
         if team not in self.linear_fake.teams:
             self.linear_fake.add_team(team, states)
-        d = w.deliver(title="Add a health endpoint")
+        # 031 Task 14: a history delivery (Deliver went with B), brought to
+        # `at` by its rows, as the engine left them
+        d = w.history_delivery(title="Add a health endpoint")  # type: ignore[attr-defined]
         issue = self.linear_fake.add_issue(
             team, "Add a health endpoint", labels=("switchboard",)
         )
@@ -1574,26 +1576,8 @@ class OutboxWorld:
                     now,
                 ),
             )
-        await w.advance(d.wf_id)
-        w.agent.write_plan(d.first_step_id)
-        await w.agent.finish(d.first_step_id)
-        q = w.question(d.wf_id)
-        assert q is not None
         if at != "gate":
-            await w.answer(
-                q.id, {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
-            )
-        if at == "delivered":
-            # Task 5's note: the publishable candidate supersedes the running
-            # build step, whose run is stopped so it frees the workspace.
-            build = w.open_step(d.wf_id)
-            p = w.publishable(delivery=d, not_approved=not_approved)  # type: ignore[attr-defined]
-            run = w.run_of(build.id) if build is not None else None
-            if run is not None:
-                await w.manager.stop(run.id)
-            await w.settle()
-            await w.advance(p.wf_id)
-            assert records.get_workflow(self.core, d.wf_id).status == "delivered"
+            w.history_to(d, at=at, not_approved=not_approved)  # type: ignore[attr-defined]
         return OutboxDelivery(d.task_id, d.wf_id, issue.id, issue.identifier)
 
     async def cancel(self, t: OutboxDelivery) -> None:
@@ -2085,4 +2069,140 @@ def kind_wf(
     return task.id, wf, step
 
 
+# end 031 Task 14
+
+
+# 031 Task 14
+# `world.history_delivery(title=)` -> Delivery: a Deliver task and workflow
+# as an older daemon left them (the task written raw, the workflow admitted
+# at the remote's main with its plan step), for the readers that still show
+# a delivery's history. Nothing advances it: its kind is not built.
+def _t14_history_delivery(
+    self: World, *, title: str = "Add a health endpoint", status: str = "active"
+) -> Delivery:
+    task_id = history_task(self.core, title=title)
+    wf = transitions.create_workflow(
+        self.core,
+        task_id=task_id,
+        personas=dict(self.personas),
+        cycle_cap=5,
+        branch=f"sb/{task_id}",
+        base_ref="main",
+        repo_slug="octo/app",
+    )
+    first = transitions.admit(
+        self.core, wf, by="operator", via="api", start_sha=self.remote_main(),
+        message_id=None,
+    )  # fmt: skip
+    if status != "active":
+        transitions.set_status(self.core, wf, status, expect=("active",))
+    return Delivery(task_id, wf, first)
+
+
+World.history_delivery = _t14_history_delivery  # type: ignore[attr-defined]
+# end 031 Task 14
+
+
+# 031 Task 14
+# `world.history_to(d, at="approved"|"delivered", not_approved=)`: a history
+# delivery brought to the state its write-back reads, as Deliver's engine
+# left it (raw rows: its accepted plan approved; then a publishable
+# candidate, its publish step closed with a succeeded `pr` op on the fake
+# "GitHub" and the workflow `delivered`, the task done). No engine runs.
+PR_NUMBER = 1  # the fake gh's first PR, as Deliver's publish step got
+
+
+def _t14_history_to(
+    self: World,
+    d: Delivery,
+    *,
+    at: str,
+    not_approved: bool = False,
+    summary: str = "Add a health endpoint.",
+    criteria: tuple[str, ...] = ("GET /health answers 200",),
+) -> Any:
+    """Returns the Publishable for `delivered`, else None."""
+    if at not in ("approved", "delivered"):
+        raise ValueError(f"unknown history state {at!r}")
+    core = self.core
+    if records.get_workflow(core, d.wf_id).approved_plan_id is None:
+        _t14_approve(self, d, summary=summary, criteria=criteria)
+    if at == "approved":
+        return None
+    return _t14_deliver(self, d, not_approved=not_approved)
+
+
+def _t14_approve(
+    self: World, d: Delivery, *, summary: str, criteria: tuple[str, ...]
+) -> None:
+    core = self.core
+    with core.tx():
+        out = transitions.record_output_tx(
+            core, wf_id=d.wf_id, step_id=d.first_step_id, run_id=None,
+            kind="plan", schema="switchboard.plan/1", author="agent",
+            status="accepted",
+            body={"summary_plain": summary, "acceptance_criteria": list(criteria)},
+            text="# Plan\n\n1. Add the route.\n2. Test it.\n",
+            sha256="e" * 64, problems=[], version=1,
+        )  # fmt: skip
+        transitions.close_and_next_tx(
+            core, d.first_step_id, "succeeded", "build", output_id=out
+        )
+        transitions.set_approved_plan_tx(core, d.wf_id, out)
+
+
+def _t14_deliver(self: World, d: Delivery, *, not_approved: bool) -> Any:
+    core = self.core
+    p = _t15_publishable(self, delivery=d, not_approved=not_approved)
+    url = f"https://github.com/octo/app/pull/{PR_NUMBER}"
+    receipt = {
+        "kind": "pr", "number": PR_NUMBER, "url": url, "head_sha": p.head_sha,
+        "draft": not_approved, "adopted": False, "not_approved": not_approved,
+        "base_ref": "main",
+    }  # fmt: skip
+    publish = records.open_step(core, d.wf_id)
+    with core.tx():
+        op = transitions.insert_op_tx(
+            core, wf_id=d.wf_id, candidate_id=p.candidate_id, kind="pr",
+            op_key=f"pr:{d.wf_id}", request={},
+        )  # fmt: skip
+        transitions.cas_op_tx(core, op, ("pending",), "succeeded", receipt=receipt)
+        if publish is not None:
+            transitions.cas_step_tx(core, publish.id, records.OPEN_STATES, "succeeded")
+        transitions.set_status_tx(core, d.wf_id, "delivered", expect=("active",))
+        core._set_task_status_tx(d.task_id, "done")
+    return p
+
+
+World.history_to = _t14_history_to  # type: ignore[attr-defined]
+# end 031 Task 14
+
+
+# 031 Task 14
+# `await composed_pr(world, task_id, number=1)`: a composed task finished
+# with its PR, as `finish(outcome="pr")` records it once the PR verified (the
+# outcome and the PR), carried out by the real `finish.complete` (workflow
+# `delivered`, task done, the intake's write-back kick). Its write-back is
+# the PR milestone: a composed task records no approved plan id.
+async def composed_pr(world: World, task_id: str, number: int = 1) -> str:
+    from switchboard.compose import finish
+    from switchboard.compose import records as compose_records
+
+    url = f"https://github.com/octo/app/pull/{number}"
+    core = world.core
+    with core.tx():
+        compose_records.update_tx(
+            core, task_id, finished_outcome="pr", pr_url=url, pr_number=number
+        )
+    await finish.complete(world.engine, task_id)
+    await world.settle()
+    return url
+
+
+async def _t14_linear_pr_opened(self: Any, task_id: str, number: int = 1) -> str:
+    """LinearWorld: the composed task of a Linear issue opened its PR."""
+    return await composed_pr(self.w, task_id, number)
+
+
+LinearWorld.pr_opened = _t14_linear_pr_opened  # type: ignore[attr-defined]
 # end 031 Task 14
