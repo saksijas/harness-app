@@ -71,7 +71,7 @@ Ways a run could lie or overspend, written down before the code:
    the fingerprint's static parts must match;
 5. a contaminated attempt counted;
 6. a review task run as a delivery: only `kind: delivery` tasks are run
-   (review evals are Task 7's);
+   (031 Task 14: review evals were retired with Deliver);
 7. an attempt that never ends (a question kind the policy has no answer
    for): the policy raises, and the attempt is recorded `infra` with the
    reason instead of hanging;
@@ -89,8 +89,13 @@ its workflow ends or the wall clock runs out. A denied CI question ends the
 task (`gated`), as Deliver's refused agent-config gate does. Its metrics
 are `metrics_composed`'s; its head is the capture's (`ComposeCapture`, the
 task branch's captured head), scored like Deliver's; its row carries
-`workflow: "b"`. A Deliver attempt and its row are unchanged but for the
-`interrupts` metric both carry.
+`workflow: "b"`.
+
+031 Task 14: B replaced Deliver, so every attempt composes (`--workflow b`
+is the only one, and the default); a run stored without `workflow` was a
+Deliver run, which `eval report` and `eval gate` still read, and which
+`--resume` refuses. Review evals (`--kind review`) replayed Deliver's
+review step and were retired with it (D4).
 """
 
 import asyncio
@@ -128,7 +133,6 @@ from switchboard.evals.instance import (
     state_dir_problem,
 )
 from switchboard.evals.metrics import (
-    metrics,
     metrics_composed,  # 031 Task 12
     persona_snapshots,
     run_cwds,
@@ -139,6 +143,20 @@ from switchboard.evals.taskset import EvalSet, SetError, Task, check, load_set
 SPLITS = ("dev", "held_out", "all")
 KINDS = ("delivery", "review")  # P3 Task 7
 WORKFLOWS = ("deliver", "b")  # 031 Task 12
+# 031 Task 14: B replaced Deliver, so B is the one workflow an eval runs;
+# a stored run without `workflow` was a Deliver run (compare and gate read
+# it so). Review evals replayed Deliver's review step: retired with it (D4).
+WORKFLOWS = ("b",)
+RUN_KINDS = ("delivery",)
+DELIVER_RETIRED = (
+    "Deliver was replaced by composed tasks (031 Task 14): eval runs are "
+    "--workflow b"
+)
+REVIEW_RETIRED = (
+    "review evals replayed Deliver's review step and were retired with it "
+    "(031 Task 14)"
+)
+# end 031 Task 14
 DEFAULT_MAX_USD = 20.0
 POLL_SECONDS = 2.0
 LOCK = "run.lock"
@@ -166,7 +184,6 @@ class Session:
     task: Task
     attempt_id: str
     wf_id: str | None = None
-    review: Any = None  # P3 Task 7: a review attempt's `ReviewReplay`
 
     @property
     def core(self) -> Any:
@@ -210,8 +227,6 @@ class Boundaries:
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     versions: Callable[[], dict[str, str | None]] = fingerprint.runtime_versions
     package: Path = fingerprint.PACKAGE
-    # P3 Task 7: the review judge's client, from (eval core, eval config)
-    judge: Callable[[Any, Config], Any] | None = None
     # 031 Task 12: a B instance's orchestrator brain (app.build's
     # BrainFactory; tests: ComposeBrain); None: the real ClaudeBrain
     brain_factory: Callable[[Any], Any] | None = None
@@ -235,8 +250,8 @@ class RunOptions:
     exclusive: bool = False
     yes: bool = False
     resume: str | None = None
-    kind: str = "delivery"  # P3 Task 7: delivery | review
-    # 031 Task 12: deliver | b; None (no --workflow): deliver for a new run,
+    kind: str = "delivery"  # P3 Task 7: delivery (031 Task 14: review retired)
+    # 031 Task 12: b; None (no --workflow): b for a new run (031 Task 14),
     # the stored one for a resume
     workflow: str | None = None
 
@@ -250,8 +265,9 @@ class RunOptions:
             "max_usd": self.max_usd,
             "exclusive": self.exclusive,
             "kind": self.kind,  # P3 Task 7
-            # 031 Task 12: only for B; a missing key reads as deliver
-            **({"workflow": "b"} if self.workflow == "b" else {}),
+            # 031 Task 12: a missing key reads as deliver (031 Task 14: every
+            # new run is b)
+            "workflow": self.workflow or "b",
         }
 
 
@@ -333,7 +349,7 @@ def _last_run(
     set_path: Path | None,
     split: str | None,
     kind: str = "delivery",
-    workflow: str = "deliver",  # 031 Task 12
+    workflow: str = "b",  # 031 Task 12 (031 Task 14: b)
 ) -> str | None:
     """The last finished run of this kind (and workflow) on the same set and
     split, else the last finished run of this kind (and workflow)."""
@@ -367,7 +383,7 @@ def estimate(
     set_path: Path | None = None,
     split: str | None = None,
     kind: str = "delivery",
-    workflow: str = "deliver",  # 031 Task 12
+    workflow: str = "b",  # 031 Task 12 (031 Task 14: b)
 ) -> str:
     """`n` times the medians (cost, wall minutes) of the last finished run,
     preferring one on the same set and split."""
@@ -448,6 +464,12 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         o = stored["options"]
         # 031 Task 12: a resume keeps its workflow; asking for another refuses
         was = o.get("workflow") or "deliver"
+        # 031 Task 14: a Deliver run or a review run cannot be finished
+        if was != "b":
+            raise RunRefused(f"eval run {run_id} ran Deliver. {DELIVER_RETIRED}")
+        if o.get("kind", "delivery") not in RUN_KINDS:
+            raise RunRefused(f"eval run {run_id} is a review run: {REVIEW_RETIRED}")
+        # end 031 Task 14
         if opts.workflow is not None and opts.workflow != was:
             raise RunRefused(
                 f"eval run {run_id} runs workflow {was}, not {opts.workflow}: a "
@@ -465,17 +487,14 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         raise RunRefused(f"--split must be one of {', '.join(SPLITS)}")
     if opts.kind not in KINDS:  # P3 Task 7
         raise RunRefused(f"--kind must be one of {', '.join(KINDS)}")
-    # 031 Task 12
+    # 031 Task 14
+    if opts.kind not in RUN_KINDS:
+        raise RunRefused(f"--kind {opts.kind}: {REVIEW_RETIRED}")
     if opts.workflow is None:
-        opts = dataclasses.replace(opts, workflow="deliver")
+        opts = dataclasses.replace(opts, workflow="b")
     if opts.workflow not in WORKFLOWS:
-        raise RunRefused(f"--workflow must be one of {', '.join(WORKFLOWS)}")
-    if opts.workflow == "b" and opts.kind != "delivery":
-        raise RunRefused(
-            "--workflow b runs delivery tasks only (review evals replay "
-            "Deliver's review step)"
-        )
-    # end 031 Task 12
+        raise RunRefused(f"--workflow {opts.workflow}: {DELIVER_RETIRED}")
+    # end 031 Task 14
     if opts.repeat < 1 or opts.parallel < 1:
         raise RunRefused("--repeat and --parallel must be 1 or more")
     if opts.max_usd <= 0:
@@ -527,9 +546,9 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         ),
     ]
     if reviews:
-        lines.append(  # P3 Task 7: the other kind
-            f"note: {reviews} {other} tasks are not run by eval run"
-            + ("" if opts.kind == "review" else " (use --kind review)")
+        lines.append(  # P3 Task 7: the other kind (031 Task 14: retired)
+            f"note: {reviews} {other} tasks are not run by eval run: "
+            f"{REVIEW_RETIRED}"
         )
     if opts.parallel > 1:
         lines.append(
@@ -800,12 +819,6 @@ class EvalRun:
     def _attempt(self, a: Attempt) -> dict[str, Any]:
         from anyio.from_thread import start_blocking_portal
 
-        # P3 Task 7: a review task replays the review step only
-        if a.task.spec.kind == "review":
-            from switchboard.evals.review.replay import review_attempt
-
-            return review_attempt(self, a)
-        # end P3 Task 7
         state = self.dir / ledger.INSTANCE / a.id
         task, live = a.task, self.config.repo(a.task.spec.repo)
         budget = self.plan.budgets[task.id]
@@ -814,9 +827,7 @@ class EvalRun:
             "repeat": a.repeat, "kind": "delivery", "task_digest": task.digest,
             "split": task.spec.split, "instance": str(state),
         }  # fmt: skip
-        b_run = self.plan.options.workflow == "b"  # 031 Task 12
-        if b_run:
-            base["workflow"] = "b"
+        base["workflow"] = "b"  # 031 Task 12 (031 Task 14: the only one)
         if state.exists():
             self._move_aside(state, a)
         crashes = sum(1 for c in self.run["crashed"] if c["attempt_id"] == a.id)
@@ -844,8 +855,8 @@ class EvalRun:
             process_probe=self.b.process_probe,
             environ=self.b.environ,
             # 031 Task 12
-            workflow=self.plan.options.workflow,
-            brain_factory=self.b.brain_factory if b_run else None,
+            workflow="b",
+            brain_factory=self.b.brain_factory,
             # end 031 Task 12
         )
         tool_log = state / "tool_calls.jsonl"
@@ -856,9 +867,8 @@ class EvalRun:
                 stack.enter_context(portal.wrap_async_context_manager(inst))
             except Exception as exc:
                 return self._infra(base, f"the eval instance did not start: {exc}")
-            # 031 Task 12: B composes the task
-            attend = self._compose if b_run else self._deliver
-            facts = attend(Session(inst, portal, task, a.id), budget, tool_log)
+            # 031 Task 12: B composes the task (031 Task 14: Deliver is gone)
+            facts = self._compose(Session(inst, portal, task, a.id), budget, tool_log)
             # end 031 Task 12
         if "infra" in facts:
             return self._infra({**base, **facts.get("metrics", {})}, facts["infra"])
@@ -896,60 +906,12 @@ class EvalRun:
         return {**base, "outcome": "infra", "counted": False, "infra_reason": reason,
                 "cost_usd": base.get("cost_usd", 0.0)}  # fmt: skip
 
-    def _deliver(
-        self, s: Session, budget: BudgetSettings, tool_log: Path
-    ) -> dict[str, Any]:
-        """Admit, answer until terminal, read the rows. On the portal."""
-        from switchboard.workflow import records
-
-        inst = s.instance
-        for rt in s.call(lambda: list(inst.manager.runtimes.values())):
-            rt.callbacks = ToolLog(rt.callbacks, tool_log)
-        snaps = s.call(persona_snapshots, inst.core, inst.manager)
-        policy = answers.AnswerPolicy(s.task.spec.answers)
-        op = answers.EvalOperator(inst.manager, policy)
-        title, brief = answers.brief_for(s.task)
-        got = s.call(
-            inst.admit, title=title, repo=s.task.spec.repo, brief=brief,
-            external_ref=f"{self.run_id}/{s.attempt_id}",
-        )  # fmt: skip
-        if got.error is not None:
-            return {"infra": f"the delivery was not admitted: {got.error}"}
-        s.wf_id = got.workflow_id
-        facts: dict[str, Any] = {"snapshots": snaps}
-        started = self.b.clock()
-        while True:
-            if self.b.on_poll is not None:
-                self.b.on_poll(s)
-            if (over := self.wall_exceeded(started)) is not None:
-                facts["infra"] = over
-                break
-            try:
-                s.call(op.tend, s.wf_id)
-            except ValueError as exc:
-                facts["infra"] = f"the answer policy stopped the attempt: {exc}"
-                break
-            wf = s.call(records.get_workflow, inst.core, s.wf_id)
-            if wf.status in records.TERMINAL:
-                break
-            self.b.sleep(self.b.poll_seconds)
-        s.settle()
-        facts["metrics"] = s.call(metrics, inst.core, s.wf_id, budget)
-        if "infra" in facts:
-            return facts
-        facts["operator"] = op.to_json()
-        facts["delivery"] = op.not_delivered(facts["metrics"]["workflow_status"])
-        cand = s.call(records.latest_candidate, inst.core, s.wf_id)
-        facts["head"] = cand.head_sha if cand is not None else None
-        facts["eval_task_id"] = got.task.id
-        facts["contamination"] = self._contamination(s, got.task.id, tool_log)
-        return facts
-
     # 031 Task 12
     def _compose(
         self, s: Session, budget: BudgetSettings, tool_log: Path
     ) -> dict[str, Any]:
-        """`_deliver` for a composed task (see the module docstring). On the
+        """One attempt as a composed task (see the module docstring): admit,
+        compose, answer until its workflow ends, read the rows. On the
         portal."""
         from switchboard.compose import finish as compose_finish
         from switchboard.compose import publish
@@ -1174,11 +1136,9 @@ class EvalRun:
 
 def report_md(run: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     """The run's own report: `report.render` with no comparison (P3 Task 7:
-    the registered sections, the review one among them, appear here as in
-    `eval report`)."""
-    # P3 Task 7
+    the registered sections appear here as in `eval report`)."""
+    # P3 Task 7 (031 Task 14: the review section retired with review evals)
     from switchboard.evals import report
-    from switchboard.evals.review import replay  # noqa: F401  (registers)
 
     return report.render(report.Context(run=run, rows=rows, comparison=None))
     # end P3 Task 7
