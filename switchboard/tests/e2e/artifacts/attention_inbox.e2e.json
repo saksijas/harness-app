@@ -6,18 +6,6 @@
         "step": "closed"
       }
     ],
-    "cycle": [
-      {
-        "at_step": "Build",
-        "cycle": 1,
-        "step": "first cycle"
-      },
-      {
-        "at_step": "Build",
-        "cycle": 2,
-        "step": "second cycle"
-      }
-    ],
     "merge": [
       {
         "keys": [

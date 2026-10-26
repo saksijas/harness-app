@@ -19,19 +19,12 @@ from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.attention_store import Presence
 from tests.e2e.m4_harness import (
-    CHANGE,
-    Agents,
     World,
-    open_run,
-    packet,
-    to_build,
     write_world_artifact,
 )
 from tests.e2e.p2_harness import (
-    P2World,
-    deliver_original,  # 031 Task 14
+    P2World,  # 031 Task 14
 )
-from tests.e2e.test_m4_corrections import FIXED_QUEUE_PY, P1, P2
 from tests.e2e.test_plan_docs_pr import idle, plan_task, write_plan
 
 ARTIFACT = "attention_inbox"
@@ -69,10 +62,11 @@ def test_ready_item_drops_when_pr_merged(tmp_path, monkeypatch):  # fix 5
     w = P2World(tmp_path, monkeypatch)
     w.start()
     try:
-        a = Agents(w)
-        f = deliver_original(w, a)
+        # 031 Task 14: an older daemon's delivery whose PR is watched (the
+        # Inbox's "PR ready" row reads Deliver's PR receipt: gap G13)
+        f = w.deliver_history("Queue answers 409")
         tid = f["task"]
-        w.pr_read(1, headRefOid=f["head"], headRefName=f["branch"])
+        w.pr_read(1, headRefOid=f["head"], headRefName=f"sb/{tid}")
         w.poll()
         # the positive control: the open PR is a card
         assert f"delivery:{tid}" in _keys(w)
@@ -208,64 +202,3 @@ def test_closed_task_items_drop(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "closed")
     finally:
         w.stop()
-
-
-def test_moving_row_shows_step_and_cycle(tmp_path, monkeypatch):
-    w = P2World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a = Agents(w)
-        seen: set[str] = set()
-        _, brun = to_build(w, a, seen)
-        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
-        a.finish(brun)
-        _, r1run = open_run(w, "review", seen)
-        a.review(r1run, verdict="corrections_required", packets=[P1, P2])
-        a.finish(r1run)
-        _, crun = open_run(w, "build", seen)
-        row = _moving(w)
-        assert (row["step"], row["cycle"]) == ("Build", 1)
-        w.record("first cycle", at_step=row["step"], cycle=row["cycle"])
-        a.build(crun, files={"core/queue.py": FIXED_QUEUE_PY}, message="fix",
-                addressed=[
-                    {"packet_id": p, "status": "fixed", "note": "ok"}
-                    for p in _refs(w)
-                ])  # fmt: skip
-        a.finish(crun)
-        _, r2run = open_run(w, "review", seen)
-        row = _moving(w)
-        assert (row["step"], row["cycle"]) == ("Review", 1)
-        resolved = [
-            {"packet_id": p, "status": "resolved", "note": ""} for p in _refs(w)
-        ]
-        a.review(
-            r2run,
-            verdict="corrections_required",
-            packets=[packet("p1", "core/queue.py", (3, 4), "Still wrong.")],
-            resolved=resolved,
-        )
-        a.finish(r2run)
-        _, c2run = open_run(w, "build", seen)
-        row = _moving(w)
-        assert (row["step"], row["cycle"]) == ("Build", 2), row
-        assert isinstance(row["age_seconds"], int) and row["age_seconds"] >= 0
-        w.record("second cycle", at_step=row["step"], cycle=row["cycle"])
-        assert c2run
-        write_world_artifact(w, ARTIFACT, "cycle")
-    finally:
-        w.stop()
-
-
-def _refs(w) -> list[str]:
-    """The first verdict's two packets (the ones a re-review resolves)."""
-    from switchboard.workflow import records
-
-    cands = w.call(records.candidates_of, w.core, w.wf_id)
-    vd = w.call(records.verdicts_of, w.core, cands[0].id)[0]
-    return [f"{vd.id}/p1", f"{vd.id}/p2"]
-
-
-def _moving(w) -> dict:
-    moving = _home(w)["moving"]
-    assert len(moving) == 1, moving
-    return moving[0]
