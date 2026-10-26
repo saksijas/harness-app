@@ -190,6 +190,11 @@ All notable changes to Switchboard are recorded here. The format follows
   [Connectors](HOW-IT-WORKS.md#connectors) and the deploy guide's
   [upgrade note](switchboard/deploy/README.md#upgrading-for-connectors).
 
+### Changed
+
+- **CI is manual-only.** `.github/workflows/ci.yml` no longer runs on pull requests or
+  pushes to main; start it with `gh workflow run ci`. The touched tier is unchanged.
+
 ### Fixed
 
 - A builder's test run no longer corrupts the shared repository. Full-access build runs

@@ -2,7 +2,8 @@
 
 `python -m switchboard.devtools.testsel touched` picks the tests a branch
 affects, runs them, then ruff, then the web checks the change needs. The full
-suite is CI's job (.github/workflows/ci.yml); this tier never falls back to it.
+suite is CI's job (.github/workflows/ci.yml, started by hand with `gh workflow
+run ci`); this tier never falls back to it.
 
 The changed set is the union of the branch's commits since its merge-base with
 `--base` (default `main`, else `origin/main`; renames give both paths), the
@@ -34,9 +35,9 @@ Rules, for a changed path (each selected test carries its reasons):
    `tsconfig.json` and other app files give tsc and vitest; a spec, its
    helpers, a Playwright config, or a `tests/` module its server imports give
    that config's Playwright run after one build. `web-ui/src/` alone never
-   selects Playwright: CI runs it.
+   selects Playwright: CI (started by hand) runs it.
 7. `ESCALATE` files (and any `tests/**/conftest.py`) run nothing: exit 3, the
-   full suite runs on CI.
+   full suite runs on CI (started by hand).
 
 Exit codes: 0 passed, the first failing step's code, 2 for a usage or base
 error, 3 when escalated.
