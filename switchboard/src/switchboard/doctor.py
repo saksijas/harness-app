@@ -1925,6 +1925,7 @@ def security_checks(
     checks += full_access_checks(config)  # fullaccess
     checks += skip_permissions_checks(config)  # skip permissions
     checks += auto_approve_plan_checks(config)  # 041
+    checks += pair_checks(config)  # 031 Task 14
     checks += connector_checks(config)  # Connectors Task 8
     # M4S final fix D: only for repos with workflows at the default branch.
     if (ci := _ci_secrets(config)) is not None:
@@ -3053,20 +3054,7 @@ def _rule_of_two(
             f"the Rule-of-Two evaluator could not run ({why}), so no role is "
             "vouched for; fix: report it with this line",
         )  # fmt: skip
-    # Pair Task 15 (ruling S6): the Pair roles are dormant rows, printed
-    # with their legs and never a pass; a pair_state row means one is live.
-    live = _dormant_live(config)
-    bad = report.violations(dormant_live=live)
-    dormant = _dormant_text(report, () if live else bad)
-    if live:
-        rest = "; ".join(_legs_text(v) for v in bad if not v.dormant)
-        return Check(
-            name, False,
-            f"{LIVE_DORMANT}{dormant}" + (f"; {rest}" if rest else "")
-            + "; fix: Pair has no engine in this build: find the workflow "
-            "that wrote the pair_state row and cancel it",
-        )  # fmt: skip
-    # end Pair Task 15
+    bad = report.violations()  # 031 Task 14: Pair's dormant rows retired
     if bad:
         fix = (
             "fix: take away what `external` names (a web tool, an unpinned MCP "
@@ -3082,9 +3070,9 @@ def _rule_of_two(
             )
         return Check(
             name, False,
-            f"{'; '.join(map(_legs_text, bad))}; {fix}{dormant}"
+            f"{'; '.join(map(_legs_text, bad))}; {fix}"
             + _uncounted_text(report),  # 031 Task 10
-        )  # Pair Task 15: dormant
+        )
     # yolo mode: say which repos run Bash unasked (the evaluator counted it:
     # B grows, the builder's "operator answers asked calls" gate is gone).
     # Pair Task 20: inherited from switchboard.yaml too
@@ -3106,8 +3094,7 @@ def _rule_of_two(
         dict.fromkeys(
             f"{v.role}/{v.runtime}"
             for v in report.verdicts
-            if not v.dormant  # Pair Task 15: named in their own part
-            and not getattr(v, "unconfined", False)  # fullaccess: own part
+            if not getattr(v, "unconfined", False)  # fullaccess: own part
             and not getattr(v, "unguarded", False)  # skip permissions: own part
             and not getattr(v, "uncounted", False)  # 031 Task 10: own part
         )
@@ -3140,7 +3127,6 @@ def _rule_of_two(
         laptop += f"; not confined (full access): {', '.join(unconfined)}"
     # end fullaccess
     laptop += _unguarded_text(report)  # skip permissions
-    laptop += dormant  # Pair Task 15
     laptop += _uncounted_text(report)  # 031 Task 10
     return Check(
         name, True,
@@ -3182,47 +3168,6 @@ def _uncounted_text(report: Any) -> str:
 
 
 # end 031 Task 10
-
-
-# Pair Task 15
-LIVE_DORMANT = "a dormant role is live: pair_state has rows; Pair is not built"
-
-
-def _dormant_live(config: Config) -> bool:
-    """rule_of_two.dormant_role_live over the daemon's database, read-only
-    (False without one; an unreadable one is not proof of a live Pair run:
-    the other DB lines report it)."""
-    from switchboard.security.rule_of_two import dormant_role_live
-
-    try:
-        db = _read_only_db(config.settings.db_path)
-    except sqlite3.Error:
-        return False
-    if db is None:
-        return False
-    try:
-        return dormant_role_live(db)
-    except sqlite3.Error:
-        return False
-    finally:
-        db.conn.close()
-
-
-def _dormant_text(report: Any, shown: Sequence[Any] = ()) -> str:
-    """The dormant rows' part of the line: never a pass, never an accepted
-    risk; each row with its legs (but those already `shown` as a
-    violation)."""
-    from switchboard.security.rule_of_two import DORMANT_ROLES, ROLES
-
-    names = ", ".join(r for r in ROLES if r in DORMANT_ROLES)
-    rows = "; ".join(v.summary() for v in report.dormant() if v not in shown)
-    return (
-        f"; {names}: dormant (no workflow starts them; design B, roadmap 031)"
-        + (f": {rows}" if rows else "")
-    )
-
-
-# end Pair Task 15
 
 
 # Connectors Task 8
@@ -3319,6 +3264,19 @@ def stored_grants(config: Config) -> list[Any]:
     return [g for g in rows if g.live(now)]
 
 
+# 031 Task 14: a `pair:` block is ignored (Pair is retired)
+def pair_checks(config: Config) -> list[Check]:
+    """One WARN when switchboard.yaml still has a `pair:` block."""
+    from switchboard.config import PAIR_RETIRED
+
+    if config.settings.pair is None:
+        return []
+    return [Check("pair", True, PAIR_RETIRED, warn=True)]
+
+
+# end 031 Task 14
+
+
 # 041
 AUTO_APPROVE_WARN = (
     "plans of {alias} are approved without you ({source}); you still merge "
@@ -3328,7 +3286,8 @@ AUTO_APPROVE_WARN = (
 
 
 def auto_approve_plan_checks(config: Config) -> list[Check]:
-    """One WARN per repo whose Deliver plan gate approves by itself."""
+    """One WARN per repo whose plans approve by themselves (031 Task 14: a
+    composed task's request_plan_approval)."""
     return [
         Check(
             f"auto_approve_plan {r.alias}",

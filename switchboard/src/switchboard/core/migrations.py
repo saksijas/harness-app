@@ -5,6 +5,8 @@ any existing DB). Every later change is one entry in MIGRATIONS: new tables,
 new nullable/defaulted columns, new indexes. Never edit an applied entry and
 never drop anything. Each migration runs in one BEGIN IMMEDIATE transaction
 together with the version bump, so a crash leaves either all of it or none.
+The exceptions: 26 rebuilds a table to widen a CHECK (its rows copied), and 27
+drops the dormant Pair tables, which never held a row (031 Task 14).
 """
 
 import sqlite3
@@ -815,6 +817,16 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end asks Task 1
+    # 031 Task 14: retires the dormant Pair tables, B-R21; they never held rows
+    # (Core refused pair tasks). No index was made on them.
+    (
+        27,
+        (
+            "DROP TABLE IF EXISTS pair_messages",
+            "DROP TABLE IF EXISTS pair_state",
+        ),
+    ),
+    # end 031 Task 14
 ]
 
 
