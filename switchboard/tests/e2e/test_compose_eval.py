@@ -521,32 +521,6 @@ def interrupt_kinds(inst) -> list[str]:
     return sorted(asked + [r["event_kind"] for r in items])
 
 
-def test_deliver_and_b_count_the_same_kinds(tmp_path, monkeypatch):
-    w = _world(tmp_path, monkeypatch)
-    script = Script(w)
-    _use(monkeypatch, w, script)
-    code, _, err = _eval_run(w, "--yes")
-    assert code == 0, err
-    [d_run] = _runs(w)
-    [d_row] = _rows(w, d_run)
-    code, _, err = _eval_run(w, "--workflow", "b", "--yes")
-    assert code == 0, err
-    [b_run] = [r for r in _runs(w) if r != d_run]
-    [b_row] = _rows(w, b_run)
-    assert d_row["outcome"] == b_row["outcome"] == "passed"
-    assert d_row["interrupts"] == b_row["interrupts"] == 1
-    assert "workflow" not in d_row and b_row["workflow"] == "b"
-    d_inst, b_inst = w.eval_instances
-    d_kinds, b_kinds = interrupt_kinds(d_inst), interrupt_kinds(b_inst)
-    assert "deliver.plan_approval" in d_kinds and "compose.plan_ready" in b_kinds
-    assert "pr.ready" in b_kinds  # there, and not counted
-    w.record(
-        "the same kinds counted",
-        deliver=(d_row["interrupts"], d_kinds),
-        b=(b_row["interrupts"], b_kinds),
-    )
-
-
 def test_b_capture_keeps_the_floor(tmp_path, monkeypatch):
     """Inside an eval instance every check of a live B push runs; only the
     protection read, the push and the PR lookup become the capture."""
@@ -587,7 +561,8 @@ def test_b_capture_keeps_the_floor(tmp_path, monkeypatch):
             d.manager, answers.AnswerPolicy(None), runner=d.instance.gh
         )
         [approved] = d.call(op.tend_composed, t)
-        assert approved["kind"] == "plan_gate" and approved["action"] == "approve"
+        # 031 Task 14: the answer's label is the composed plan's
+        assert approved["kind"] == "plan_approval" and approved["action"] == "approve"
         d.settle()
         commit_files(wt, {CI_FILE: CI_TEXT}, "ci", w.clock)
         ci_sha = git("rev-parse", "HEAD", cwd=wt)
@@ -751,20 +726,20 @@ def test_gate_refuses_unpaired_or_mismatched_runs(tmp_path):
     assert code == 2 and out == "" and err.startswith("error: "), (out, err)
 
 
-def test_deliver_eval_is_unchanged(tmp_path, monkeypatch):
+def test_an_eval_run_without_workflow_runs_b(tmp_path, monkeypatch):
+    """031 Task 14 (was: a Deliver eval is unchanged): B is the one workflow
+    an eval runs; a stored Deliver run's fingerprint still differs from B's
+    in `workflow` alone (compare and gate read old runs so)."""
     w = _world(tmp_path, monkeypatch)
     script = Script(w)
     _use(monkeypatch, w, script)
-    code, out, err = _eval_run(w, "--yes")
+    code, _, err = _eval_run(w, "--yes")
     assert code == 0, err
     [run_id] = _runs(w)
     run = _run_json(w, run_id)
-    assert "workflow" not in run["options"] and "workflow" not in run["fingerprint"]
-    assert not out.splitlines()[0].endswith("--workflow b")
+    assert run["options"]["workflow"] == "b"
     [row] = _rows(w, run_id)
-    assert "workflow" not in row and "operator_ask_publishes" not in row
-    assert row["interrupts"] == 1
-    # the comparison key is the one built before `workflow` existed
+    assert row["workflow"] == "b"
     es = taskset.load_set(w.set_dir)
     config = load_config(w.cfg)
     kw = dict(
@@ -772,9 +747,10 @@ def test_deliver_eval_is_unchanged(tmp_path, monkeypatch):
         tool_versions={}, task_locks={},
         versions=lambda: {"claude_agent_sdk": "test", "claude_cli": "test"},
     )  # fmt: skip
-    old = fingerprint.build(config, es, **kw)
-    assert fingerprint.build(config, es, workflow="deliver", **kw) == old
-    b = fingerprint.build(config, es, workflow="b", **kw)
+    b = fingerprint.build(config, es, **kw)  # B by default
+    assert b == fingerprint.build(config, es, workflow="b", **kw)
+    old = fingerprint.build(config, es, workflow="deliver", **kw)
+    assert "workflow" not in old  # how a stored Deliver run's reads
     assert fingerprint.changed_parts(old, b) == ["workflow"]
 
 
@@ -789,40 +765,37 @@ def _stop(w: P3World, run_id: str) -> bytes:
 
 
 def test_resume_keeps_its_workflow(tmp_path, monkeypatch):
-    """P-4: `--resume` with another `--workflow` refuses and writes nothing;
-    without `--workflow` it resumes the run's own workflow."""
+    """P-4: `--resume` of a stored Deliver run (no `workflow` in its options)
+    refuses and writes nothing (031 Task 14: Deliver is retired); a B run
+    resumes as itself."""
     w = _world(tmp_path, monkeypatch)
     _use(monkeypatch, w, Script(w))
-    code, _, err = _eval_run(w, "--yes")
-    assert code == 0, err
-    [d_run] = _runs(w)
     code, _, err = _eval_run(w, "--workflow", "b", "--yes")
     assert code == 0, err
-    [b_run] = [r for r in _runs(w) if r != d_run]
-    run_json = {
-        r: ledger.run_dir(_eval_dir(w), r) / ledger.RUN_JSON for r in (d_run, b_run)
-    }
+    [b_run] = _runs(w)
+    path = ledger.run_dir(_eval_dir(w), b_run) / ledger.RUN_JSON
     ledger_before = (_eval_dir(w) / ledger.LEDGER).read_bytes()
-    refusals = {}
-    for run_id, other in ((d_run, "b"), (b_run, "deliver")):
-        before = _stop(w, run_id)
-        code, out, err = run_cli(
-            "eval", "run", "--resume", run_id, "--workflow", other, "--yes",
-            "--config", str(w.cfg),
-        )  # fmt: skip
-        assert code == 2 and out == "", (out, err)
-        assert err.count("\n") == 1 and f"not {other}" in err, err
-        assert run_json[run_id].read_bytes() == before
-        refusals[other] = err.strip().replace(run_id, "<run>")
+    before = _stop(w, b_run)
+    stored = json.loads(before)
+    deliver_run = {**stored, "options": {
+        k: v for k, v in stored["options"].items() if k != "workflow"
+    }}  # fmt: skip
+    path.write_text(json.dumps(deliver_run))
+    deliver_bytes = path.read_bytes()
+    code, out, err = run_cli(
+        "eval", "run", "--resume", b_run, "--yes", "--config", str(w.cfg)
+    )
+    assert code == 2 and out == "", (out, err)
+    assert err.count("\n") == 1 and "ran Deliver" in err, err
+    assert path.read_bytes() == deliver_bytes
+    refusal = err.strip().replace(b_run, "<run>")
+    path.write_bytes(before)
     assert (_eval_dir(w) / ledger.LEDGER).read_bytes() == ledger_before
-    # without --workflow: each resumes as itself (nothing left to run)
-    for run_id, line_end in ((d_run, "--max-usd 1.00"), (b_run, "--workflow b")):
-        code, out, err = run_cli(
-            "eval", "run", "--resume", run_id, "--config", str(w.cfg)
-        )
-        assert code == 2 and "add --yes" in err, (out, err)
-        assert out.splitlines()[0].endswith(line_end), out
-    w.record("resume keeps its workflow", refusals=refusals)
+    # the B run resumes as itself (nothing left to run)
+    code, out, err = run_cli("eval", "run", "--resume", b_run, "--config", str(w.cfg))
+    assert code == 2 and "add --yes" in err, (out, err)
+    assert out.splitlines()[0].endswith("--workflow b"), out
+    w.record("resume keeps its workflow", refusals={"deliver": refusal})
     w.write_artifact("compose_eval_resume")
 
 
@@ -865,10 +838,11 @@ def test_ci_question_denied_ends_b_gated(tmp_path, monkeypatch):
     w.write_artifact("compose_eval_gated")
 
 
-def test_review_kind_with_workflow_b_refused(tmp_path, monkeypatch):
+def test_review_kind_is_retired(tmp_path, monkeypatch):
+    """031 Task 14 (D4): review evals replayed Deliver's review step."""
     w = _world(tmp_path, monkeypatch)
     code, _, err = _eval_run(w, "--workflow", "b", "--kind", "review", "--yes")
-    assert code == 2 and "--workflow b" in err, err
+    assert code == 2 and "retired" in err, err
 
 
 def test_answers_ci_question_is_checked(tmp_path, monkeypatch):

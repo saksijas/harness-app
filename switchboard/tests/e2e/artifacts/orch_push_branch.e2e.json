@@ -6,7 +6,6 @@
       "reorder_queue",
       "close_task",
       "reply_to_user",
-      "create_delivery",
       "progress",
       "push_branch"
     ],
@@ -238,9 +237,9 @@
     "step": "10 PR #83 case: refused from run_idle, pushed on request"
   },
   {
-    "case": "sb/<the delivery id, upper case> belongs to delivery t6, which is still open (active); its publish step owns that branch",
-    "own": "not pushed: task t6 is a delivery: its publish step pushes it, and only the operator's own message can have Core push it early",
-    "owned": "sb/t6 belongs to delivery t6, which is still open (active); its publish step owns that branch",
+    "case": "sb/<the delivery id, upper case> belongs to delivery t7, which is still open (active); its publish step owns that branch",
+    "own": "task t6 is a delivery or review: its own publish step pushes its branch (push_branch is for manual tasks)",
+    "owned": "sb/t7 belongs to delivery t7, which is still open (active); its publish step owns that branch",
     "step": "11 deliveries refused"
   },
   {
@@ -261,7 +260,7 @@
     "step": "12 protected target refused; ff-only rules allowed"
   },
   {
-    "error": "task t7 has no worktree on disk (never started, or removed), so there is no committed work to push",
+    "error": "task t8 has no worktree on disk (never started, or removed), so there is no committed work to push",
     "step": "13 missing worktree refused"
   },
   {
