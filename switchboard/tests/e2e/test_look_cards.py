@@ -22,14 +22,9 @@ from switchboard.attention import Event
 from switchboard.attention_store import Presence
 from switchboard.web import cards
 from tests.e2e.m4_harness import (
-    CHANGE,
-    QUEUE_PY,
-    Agents,
     World,
     asked,
-    open_run,
     packet,
-    to_build,
     write_world_artifact,
 )
 from tests.e2e.m4r_harness import M4RWorld
@@ -81,47 +76,43 @@ def _manual(w: World, title: str = "Manual") -> tuple[str, dict]:
 
 
 def test_card_state_follows_the_task(tmp_path, monkeypatch):
+    """031 Task 14: a composed task (a delivery before): working, its
+    question, answered, its PR, merged."""
+    from switchboard.compose import questions as compose_questions
+
     w = P2World(tmp_path, monkeypatch)
     w.start()
     try:
-        a = Agents(w)
-        tid = w.admit("Add login", "Add a login page.")
+        tid = w.composed("Add login")
         c = card(w, tid)
         assert c["state"] == "working" and c["dot"] == "working", c
         assert c["title"] == "Add login" and c["repo"] == "app"
-        w.record("planning", **_facts(c))
-        _, prun = open_run(w, "plan", set())
-        a.plan(prun)
-        a.finish(prun)
-        gate = w.wait(w.question, "the plan gate")
+        w.record("composing", **_facts(c))
+
+        def ask() -> str:
+            with w.core.tx():
+                return compose_questions.raise_ask_tx(
+                    w.core, tid, question="Login with email or SSO?",
+                    options=["email", "SSO"],
+                )  # fmt: skip
+
+        qid = w.call(ask)
+        w.settle()
         c = card(w, tid)
         assert c["state"] == "needs_you" and c["dot"] == "attention", c
-        assert c["primary"]["label"] == "Approve", c["primary"]
-        assert c["primary"]["question_id"] == gate["id"]
+        assert c["primary"]["question_id"] == qid, c["primary"]
         assert c["preview_kind"] == "question" and c["preview"], c
-        w.record("plan gate", **_facts(c))
-        r = w.answer(gate["id"], {"action": "approve"})
+        w.record("question", **_facts(c))
+        r = w.answer(qid, {"action": "answer", "choice": "email"})
         assert r.status_code == 200, r.text
         c = card(w, tid)
-        assert c["state"] == "working", c  # an answered gate leaves Needs you
-        _, brun = open_run(w, "build", {prun["id"]})
-        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
-        a.finish(brun)
-        _, rrun = open_run(w, "review", set())
-        a.review(rrun, verdict="approved")
-        a.finish(rrun)
-        w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-        w.settle()
-        head = w.call(
-            lambda: w.core.conn.execute(
-                "SELECT head_sha FROM candidates ORDER BY rowid DESC LIMIT 1"
-            ).fetchone()["head_sha"]
-        )
+        # answered; nothing runs, so Core asks its idle question next (B)
+        assert c["primary"]["question_id"] != qid, c["primary"]
+        w.record("answered: Core's idle question", **_facts(c))
+        head = w.finish_pr(tid)
         w.pr_read(1, headRefOid=head, headRefName=f"sb/{tid}")
         w.poll()
         c = card(w, tid)
-        assert c["primary"]["action"] == "open_pr", c["primary"]
-        assert c["primary"]["href"] == "https://github.com/octo/app/pull/1"
         w.record("pr ready", **_facts(c))
         w.pr_read(1, state="MERGED", mergedAt="2026-10-05T10:00:00Z")
         w.advance(5)
@@ -180,42 +171,6 @@ def test_pending_question_preview_wins(tmp_path, monkeypatch):
 
 
 # --- 4. the Deliver step and cycle; a manual task has none ----------------------------
-
-
-def test_deliver_card_shows_step_and_cycle(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch, delivery=CAP3)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
-        tid = w.workflow()["task_id"]
-        assert card(w, tid)["step"] == {"label": "Build", "cycle": 0}
-        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
-        a.finish(brun)
-        _, rrun = open_run(w, "review", seen)
-        a.review(rrun, verdict="corrections_required", packets=[P1])
-        a.finish(rrun)
-        cstep, crun = open_run(w, "build", seen)
-        assert card(w, tid)["step"] == {"label": "Build", "cycle": 1}
-        refs = [p["ref"] for p in cstep["input"]["correction_set"]["packets"]]
-        fixed = {"core/queue.py": QUEUE_PY + "\n\nUNLOCKED = 202\n"}
-        addressed = [{"packet_id": r, "status": "fixed", "note": "done"} for r in refs]
-        a.build(crun, files=fixed, message="fix 1", addressed=addressed)
-        a.finish(crun)
-        _, r2run = open_run(w, "review", seen)
-        a.review(r2run, verdict="corrections_required", packets=[P2],
-                 resolved=[{"packet_id": r, "status": "resolved", "note": ""}
-                           for r in refs])  # fmt: skip
-        a.finish(r2run)
-        open_run(w, "build", seen)
-        c = card(w, tid)
-        assert c["step"] == {"label": "Build", "cycle": 2}, c["step"]
-        assert c["state"] == "working"
-        assert [m["action"] for m in c["menu"]] == ["open_task", "stop"]
-        w.record("cycle 2", **_facts(c))
-        write_world_artifact(w, ARTIFACT, "step")
-    finally:
-        w.stop()
 
 
 def test_manual_task_has_no_step(tmp_path, monkeypatch):
@@ -303,25 +258,29 @@ def test_unread_until_the_task_is_opened(tmp_path, monkeypatch):
 
 
 def test_stopped_task_is_needs_you_with_a_red_dot(tmp_path, monkeypatch):
+    """031 Task 14: a manual run that failed (a delivery's build that stalled
+    twice before): its failure question."""
     w = M4RWorld(tmp_path, monkeypatch)
+    w.edit_settings(auto_retry_crash=False)
     w.start()
     try:
-        a, seen = w.agents, set()
-        _, brun = to_build(w, a, seen)
-        tid = w.workflow()["task_id"]
-        a.hang(brun)
-        w.mark()
-        w.tick_until("silent", limit_minutes=25)
-        _, rrun = open_run(w, "build", seen)
-        a.hang(rrun)
-        w.mark()
-        w.tick_until("silent", limit_minutes=25)
-        q = w.wait(w.question, "the stall question")
-        assert q["body"]["error_kind"] == "stalled"
+        r = w.api("POST", "/api/tasks", json={
+            "title": "Queue answers 409", "repo": "app", "mode": "code",
+            "start": True,
+        })  # fmt: skip
+        tid = r.json()["id"]
+        run = w.wait(
+            lambda: next(iter(w.api("GET", f"/api/tasks/{tid}").json()["runs"]), None),
+            "the run",
+        )
+        w.call(w.manager.failed, run["id"], "crash", "boom")
+        w.settle()
+        q = w.wait(lambda: w.call(w.core.pending_question_for, run["id"]), "the q")
+        assert q.kind == "failure"
         c = card(w, tid)
         assert c["state"] == "needs_you" and c["dot"] == "danger", c
         assert c["primary"]["label"] == "Answer"
-        w.record("stalled twice", **_facts(c))
+        w.record("failed", **_facts(c))
         write_world_artifact(w, ARTIFACT, "stopped")
     finally:
         w.stop()
