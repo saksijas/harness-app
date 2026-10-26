@@ -20,8 +20,14 @@ Failure modes written down before the code:
 5. a daemon secret (SWITCHBOARD_TELEGRAM_TOKEN) reaching the command;
 6. a `full_access: false` repo loosened: unsandboxed, or `network: true`
    admitted.
+
+031 Task 14: the commands run through the daemon's `runner_for` and
+`execute` as a test helper's checks do (Deliver's validate step ran them
+before, and its admission refused a `network: true` command on a sandboxed
+repo; Core runs no check for a composed task).
 """
 
+import asyncio
 import http.server
 import os
 import sys
@@ -30,9 +36,8 @@ import threading
 import yaml
 
 from switchboard.config import TELEGRAM_TOKEN_ENV
-from switchboard.workflow import intake, records, validation
+from switchboard.workflow import validation
 from tests.e2e.fa_harness import FullAccessWorld
-from tests.e2e.m4_harness import QUEUE_FILES, Agents, to_build_gated
 
 ARTIFACT = "full_access_validation"
 SECRET = "123456:telegram-secret-for-validation"
@@ -117,53 +122,40 @@ def test_full_access_validation(tmp_path, monkeypatch) -> None:
     )
     w.start()
     try:
-        assert w.engine.check_runner is None
-        # 1. admitted with `network: true`, built, validated unsandboxed
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (full-access validation)")
-        a.build(f["build_run"], files=QUEUE_FILES, message="queue: 409")
-        a.finish(f["build_run"])
-        cand = w.wait(
-            lambda: next(
-                iter(w.call(records.candidates_of, w.core, w.wf_id)), None
-            ),
-            "the candidate",
-        )
-        va = w.wait(
-            lambda: next(
-                (
-                    v
-                    for v in w.call(records.validations_of, w.core, cand.id)
-                    if v.status != "running"
-                ),
-                None,
-            ),
-            "the validation",
-            seconds=60,
-        )
-        receipts = w.call(records.receipts_of, w.core, va.id)
-        rows = [[r.name, r.required, r.network, r.status, r.timed_out]
-                for r in receipts]  # fmt: skip
-        assert va.status == "passed", (va.status, rows)
+        # 1. app's commands, `network: true` included, run unsandboxed
+        runner = validation.runner_for(w.config, repo="app")
+        assert isinstance(runner, validation.FullAccessCheckRunner)
+        repo = w.config.repo("app")
+        assert repo.validation is not None
+        rows, described = [], []
+        for c in repo.validation.commands:
+            cmd = validation.CommandSpec.from_config(c, repo.validation)
+            ran = asyncio.run(
+                validation.execute(
+                    runner.launch(w.repo_path, cmd), cmd.timeout,
+                    tmp_path / f"{cmd.name}.log",
+                )
+            )  # fmt: skip
+            status = "passed" if ran.exit_code == 0 and not ran.timed_out else "failed"
+            rows.append([cmd.name, cmd.required, cmd.network, status, ran.timed_out])
+            described.append(runner.describe())
         assert rows == [
             ["home", True, False, "passed", False],
             ["net", True, True, "passed", False],
             ["slow", False, False, "failed", True],
         ], rows
-        runner = [r.runner for r in receipts]
-        assert {d["sandbox"] for d in runner} == {"none (full access)"}
-        assert all(d["wrapper"] == "none" for d in runner)
+        assert {d["sandbox"] for d in described} == {"none (full access)"}
+        assert all(d["wrapper"] == "none" for d in described)
         home, secret = seen_home.read_text().split("\n")
         assert home == os.environ["HOME"]
         assert secret in ("", "<unset>") and SECRET not in seen_home.read_text()
         pid = int(child_pid.read_text())
         w.wait(lambda: not alive(pid), "the timed-out command's child gone")
         w.record(
-            "1 app (full access): network admitted, no sandbox, the real HOME,"
+            "1 app (full access): network run, no sandbox, the real HOME,"
             " no daemon secret, the timeout's group killed",
-            validation=va.status,
             receipts=rows,
-            sandbox=sorted({d["sandbox"] for d in runner}),
+            sandbox=sorted({d["sandbox"] for d in described}),
             home_is_real=True,
             child_alive=alive(pid),
         )
@@ -177,17 +169,17 @@ def test_full_access_validation(tmp_path, monkeypatch) -> None:
         assert argv0 in (validation.SANDBOX_EXEC, "bwrap"), argv0
         app_argv = app_runner.launch(w.repo_path, cmd).argv
         assert app_argv[0] not in (validation.SANDBOX_EXEC, "bwrap")
-        lib = w.config.repo("lib")
+        # a `network: true` command never runs in the sandbox
+        net = validation.CommandSpec("net", ("true",), ".", 60, True, True)
         try:
-            intake._check_validation(w.engine, lib)
-        except intake.AdmissionRefused as exc:
-            refused = exc.reason
+            lib_runner.launch(w.lib_path, net)
+        except validation.SandboxRefusal as exc:
+            refused = str(exc)
         else:  # pragma: no cover - the assertion below names it
             refused = None
-        assert refused is not None and "ask for the network" in refused
-        intake._check_validation(w.engine, w.config.repo("app"))  # admitted
+        assert refused is not None
         w.record(
-            "2 lib (full_access: false): sandboxed, network: true refused",
+            "2 lib (full_access: false): sandboxed, a network command refused",
             lib_sandboxed=argv0 in (validation.SANDBOX_EXEC, "bwrap"),
             refused=refused,
         )

@@ -4,8 +4,7 @@
       true,
       true
     ],
-    "planner": true,
-    "step": "1 the delivery: planner reads; builder has no PR yet"
+    "step": "1 the builder has no PR yet"
   },
   {
     "builder": true,

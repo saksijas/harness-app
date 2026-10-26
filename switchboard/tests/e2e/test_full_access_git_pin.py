@@ -37,12 +37,10 @@ from switchboard.core import worktrees
 from switchboard.security import rule_of_two
 from tests.e2e.fa_harness import FullAccessWorld, effective_env
 from tests.e2e.m4_harness import (
-    Agents,
     Clock,
     codex_received,
     codex_script,
     git,
-    to_build_gated,
 )
 
 ARTIFACT = "full_access_git_pin"
@@ -115,9 +113,8 @@ def test_full_access_git_pin(tmp_path, monkeypatch) -> None:
         assert expected[-1] == ["credential.helper", ""]
 
         # 1. app's Claude builder: the config pairs, no location variable
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (full access git pin)")
-        b = f["build_run"]
+        # (031 Task 14: its manual run; a delivery's build step before)
+        b = w.start_on("Queue 409 (full access git pin)", "app")
         options = w.claude_client(b["id"]).options
         assert w.manager._spec(w.run_row(b["id"])).full_access is True
         env = dict(options.env or {})
@@ -200,8 +197,9 @@ def test_full_access_git_pin(tmp_path, monkeypatch) -> None:
         assert aenv["GIT_DIR"] == str(agit / "worktrees" / awt.name)
         assert aenv["GIT_COMMON_DIR"] == str(agit)
         assert aenv["GIT_WORK_TREE"] == str(awt.absolute())
-        plan_step = next(s for s in w.steps() if s["kind"] == "plan")
-        p_opts = w.claude_client(w.run_of(plan_step)["id"]).options
+        w.call(w.manager.stop, author["id"])  # its account back
+        planner = w.start_on("Planner on app", "app", mode="plan")
+        p_opts = w.claude_client(planner["id"]).options
         penv = p_opts.env
         pwt = Path(p_opts.cwd).absolute()
         assert penv["GIT_DIR"] == str(agit / "worktrees" / pwt.name)

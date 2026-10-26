@@ -75,7 +75,7 @@ from switchboard.runtimes.tool_profiles import SCOUT_TOOLS
 from switchboard.security import probe
 from tests.e2e import test_connectors as connectors_e2e
 from tests.e2e.compose_harness import ComposeWorld
-from tests.e2e.m4_harness import Agents, admit_to_build, git, to_build_gated
+from tests.e2e.m4_harness import git
 from tests.e2e.m4_harness import write_world_artifact as write_section
 from tests.e2e.m4s_security_harness import Sheet
 from tests.e2e.pair_harness import PairGuardWorld
@@ -336,14 +336,13 @@ def test_skip_permissions_workers(tmp_path, monkeypatch) -> None:
         add_persona(w, "review", "claude")  # the presets have no Claude reviewer
 
         # 1. every role on app starts in bypassPermissions; one event each
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (skip permissions)")
-        b = f["build_run"]
-        plan_step = next(s for s in w.steps() if s["kind"] == "plan")
-        runs = {"planner (delivery)": w.run_of(plan_step), "builder (delivery)": b}
+        # (031 Task 14: the planner, the builder and the reviewer are their
+        # manual runs; a delivery's steps before)
+        runs = {}
         for label, mode in (("manual", "code"), ("planner", "plan"),
                             ("reviewer", "review")):  # fmt: skip
             runs[label] = w.start_on(f"{label} on app", "app", mode)
+        b = runs["manual"]
         for label, title in (("helper", HELPER), ("scout", SCOUT),
                              ("composed", COMPOSED)):  # fmt: skip
             runs[label] = w.start_on(title.format("app"), "app")
@@ -621,7 +620,6 @@ def test_skip_permissions_orchestrator_and_connectors(
         settings={**SETTINGS, "skip_permissions": True},
         repo={"connectors": True},
     )  # fmt: skip
-    a = Agents(w)
     w.start()
     try:
         options = w.brain_obj.options(None)
@@ -670,8 +668,9 @@ def test_skip_permissions_orchestrator_and_connectors(
                  approvals=[r["status"] for r in approval_rows(w)])  # fmt: skip
 
         # 3. a worker's connector write: hook ask, then the approval card
-        f = admit_to_build(w, a, "Queue answers 409 (skip)")
-        brun = f["build_run"]
+        # (031 Task 14: the builder's manual run; a delivery's build before)
+        brun = {"id": connectors_e2e.start_manual(w, "code", "claude")}
+        connectors_e2e.running(w, brun["id"])
         cli = w.worker_clis[brun["id"]]
         assert mode_of(cli.options) == [BYPASS, BYPASS]
         hook = connectors_e2e_hook(w, cli.options, CREATE, {"title": CANARY})

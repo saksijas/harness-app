@@ -83,19 +83,55 @@ class GhWorld(FullAccessWorld):
     # --- own PR and the fake gh -------------------------------------------------
 
     def own_pr(self, task_id: str, number: int) -> None:
-        """The task's delivery adopts PR #number (a target-PR delivery)."""
+        """The task's own PR is #number: a workflow's target PR, or (031 Task
+        14: a manual task, Deliver gone) the PR Core watches for the task,
+        on the task's branch."""
+        from switchboard.prwatch import store as watch_store
 
         def write() -> None:
             wf = wrecords.workflow_for_task(self.core, task_id)
-            assert wf is not None, f"{task_id} has no delivery"
-            self.core.set_kv(TARGET_PR_KV + wf.id, json.dumps({"number": number}))
+            if wf is not None:
+                self.core.set_kv(TARGET_PR_KV + wf.id, json.dumps({"number": number}))
+                return
+            branch = self.core.get_task(task_id).branch or f"sb/{task_id}"
+            with self.core.tx():
+                # the task's PR moves: its other watches are not its own PR
+                self.core.conn.execute(
+                    "DELETE FROM pr_watches WHERE task_id = ? AND number != ?",
+                    (task_id, number),
+                )
+                watch, _ = watch_store.start_watch_tx(
+                    self.core.conn, slug=SLUG, number=number,
+                    url=f"https://github.com/{SLUG}/pull/{number}", task_id=task_id,
+                    origin="manual", now=self.core.clock(),
+                    settings=self.config.settings.pr_watch,
+                )  # fmt: skip
+                self.core.conn.execute(
+                    "UPDATE pr_watches SET head_ref = ? WHERE id = ?",
+                    (branch, watch.id),
+                )
 
         self.call(write)
 
     def branch_of(self, task_id: str) -> str:
         wf = self.call(wrecords.workflow_for_task, self.core, task_id)
-        assert wf is not None
+        if wf is None:  # 031 Task 14: a manual task's own branch
+            return str(self.call(self.core.get_task, task_id).branch)
         return wf.branch
+
+    # 031 Task 14: the Builder's manual run (a delivery's build before)
+    def manual_builder(self, title: str, *, pr: int | None = None) -> tuple[str, str]:
+        """A manual build task on `app`, its own PR #`pr` (if any) watched
+        before its run opens, then started: (the task id, the run id)."""
+        task = self.call(self.core.create_task, title, "app", body="probe", mode="code")
+        if pr is not None:
+            self.own_pr(task.id, pr)  # on its branch-to-be, sb/<task>
+        run = self.call(self.manager.start_task, task.id)
+        assert run is not None, f"{title} did not start"
+        self.settle()
+        return task.id, run.id
+
+    # end 031 Task 14
 
     def agent_writes(self, **state: Any) -> None:
         self.set_gh(agent_writes=True, **state)

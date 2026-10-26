@@ -534,7 +534,7 @@
           "planner/claude/app": {
             "external": [],
             "human_gate": [
-              "plan_gate",
+              "operator_reads_plan",
               "connector_write_approval"
             ],
             "sensitive_access": [
@@ -563,7 +563,7 @@
           "planner/codex/app": {
             "external": [],
             "human_gate": [
-              "plan_gate",
+              "operator_reads_plan",
               "connector_writes_off"
             ],
             "sensitive_access": [
@@ -922,7 +922,7 @@
           "planner/claude/app": {
             "external": [],
             "human_gate": [
-              "plan_gate",
+              "operator_reads_plan",
               "connector_write_approval"
             ],
             "sensitive_access": [
@@ -951,7 +951,7 @@
           "planner/codex/app": {
             "external": [],
             "human_gate": [
-              "plan_gate",
+              "operator_reads_plan",
               "connector_writes_off"
             ],
             "sensitive_access": [
@@ -1116,11 +1116,6 @@
             ],
             "runtime": "claude",
             "strict_mcp_config": true
-          },
-          "reviewer": {
-            "connectors": [],
-            "features.apps": false,
-            "runtime": "codex"
           },
           "stack_reviewer": {
             "connectors": [],

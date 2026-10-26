@@ -33,7 +33,7 @@
       "octo/app",
       "octo/lib"
     ],
-    "step": "1 app's delivery: the planner reads, the builder acts (no PR yet); the daemon's login, operator tokens blanked"
+    "step": "1 app: the planner reads, the builder acts (no PR yet); the daemon's login, operator tokens blanked"
   },
   {
     "builder": [
