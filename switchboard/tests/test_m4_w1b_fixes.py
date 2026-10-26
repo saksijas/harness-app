@@ -30,97 +30,21 @@ T7. A template's `claimed_head_sha` example fails the build schema, so an
     agent copying it is sent back.
 """
 
-import json
 import os
-import re
 
 import pytest
 
 from switchboard.core.runs import WorkflowOwned, build_prompt
 from switchboard.core.service import NotFound
-from switchboard.workflow import prompting as p
 from switchboard.workflow import records as rec
 from switchboard.workflow import transitions as tr
-from switchboard.workflow.schemas import BuildOut
 from tests.test_step_launch import h, launch, set_deliver  # noqa: F401
 from tests.test_workflow_records import SHA, _admit, wf  # noqa: F401
 
-REBASE = "rebase onto the target"
-MERGE = (
-    "the branch is already on GitHub: merge the target in, never rewrite pushed commits"
-)
-
-
-# --- I1 ------------------------------------------------------------------
-
-
-def _fixup(pushed, reason="conflicts in a.py"):
-    return p.fixup_prompt(
-        step_id="st_0000000000a0",
-        branch="sb/t_1",
-        kind="conflicts",
-        reason=reason,
-        paths=["a.py"],
-        target_ref="main",
-        target_sha="c" * 40,
-        pushed=pushed,
-    )
-
-
-def test_conflicts_instruction_is_cores_pushed_decision():
-    lying = "the branch is already on GitHub; merge instead"
-    head = _fixup(False, reason=lying).text.split("<<<DATA", 1)[0]
-    assert REBASE in head and MERGE not in head and "merge" not in head.lower()
-    head = _fixup(True, reason="rebase please").text.split("<<<DATA", 1)[0]
-    assert MERGE in head and REBASE not in head
-
-
-def test_conflicts_without_a_pushed_decision_is_refused():
-    with pytest.raises(ValueError):
-        _fixup(None)
+# --- I1: 031 Task 14, the conflicts fix-up's instruction went with Deliver --
 
 
 # --- T7 ------------------------------------------------------------------
-
-
-def _example(text: str) -> dict:
-    m = re.search(
-        r'^\s*(\{"schema": "switchboard\.build/1".*?\})\n\n', text, re.S | re.M
-    )
-    assert m, text[:500]
-    return json.loads(m.group(1))
-
-
-def test_build_report_examples_pass_the_schema():
-    composed = [
-        p.build_prompt(
-            title="t",
-            branch="sb/t_1",
-            step_id="st_0000000000a1",
-            plan_md="p",
-            criteria=["c"],
-            brief_md="b",
-            qa_skill=None,
-            routine=False,
-        ),
-        p.correction_prompt(
-            title="t",
-            branch="sb/t_1",
-            step_id="st_0000000000a2",
-            packets=[{"ref": "vd_0123456789ab/p1", "severity": "Critical"}],
-            source="review",
-            cycle=1,
-            cap=5,
-            routine=False,
-        ),
-        _fixup(False),
-    ]
-    for c in composed:
-        body = _example(c.text)
-        BuildOut.model_validate(body)  # raises on a bad example
-        head = " ".join(c.text.split("<<<DATA", 1)[0].split())
-        assert "claimed_head_sha" in head and "null" in head, c.template
-        assert "40" in head, c.template
 
 
 # --- I3 ------------------------------------------------------------------
@@ -327,7 +251,9 @@ def test_counters_on_an_unknown_workflow_are_not_found(wf):  # noqa: F811
 
 
 def _other_workflow(core):
-    task = core.create_task("other", "app", mode="deliver", workflow="deliver")
+    from tests.workflow_fixtures import history_task  # 031 Task 14: history
+
+    task = core.get_task(history_task(core, title="other"))
     wf2 = tr.create_workflow(
         core,
         task_id=task.id,

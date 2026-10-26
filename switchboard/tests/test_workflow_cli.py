@@ -47,9 +47,14 @@ from switchboard.runtimes.fake import FakeRuntime
 from switchboard.workflow import executors, transitions
 from switchboard.workflow import records as rec
 from tests import workflow_fixtures
-from tests.test_executors import MISSING, lg_delivery, spy_kicks
+from tests.test_executors import (
+    MISSING,
+    lg_workflow,  # 031 Task 14: was lg_delivery
+    spy_kicks,
+)
 
 world = workflow_fixtures.world
+run_kind = workflow_fixtures.run_kind  # 031 Task 14: the kind Python advances
 
 TARGET = "the daemon picks it up within 10 s"
 
@@ -127,7 +132,7 @@ def one_line(text: str) -> str:
 
 
 async def test_the_repair_moves_a_langgraph_workflow_to_python(world, cfg, capsys):
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     thread_before = snapshot(world)["threads"]
     assert thread_before, "the fixture has no graph thread"
     assert run_cli(cfg, wf, "python") == 0
@@ -159,7 +164,7 @@ def not_the_owner(monkeypatch) -> None:
 async def test_a_refusal_exits_2_with_one_line_and_writes_nothing(
     world, cfg, capsys, monkeypatch, case
 ):
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     args = [wf, "python"]
     expect = ""
     if case == "not_owner":
@@ -169,8 +174,8 @@ async def test_a_refusal_exits_2_with_one_line_and_writes_nothing(
         args = ["wf_nope", "python"]
         expect = "wf_nope"
     elif case == "python":
-        d = world.deliver()
-        args = [d.wf_id, "python"]
+        _, wf_py, _ = workflow_fixtures.kind_wf(world)  # 031 Task 14: on python
+        args = [wf_py, "python"]
         expect = "already"
     else:
         args = [wf, "langgraph"]
@@ -231,7 +236,7 @@ def _graph_threads_line(cfg: Path) -> str:
 async def test_doctor_sees_the_repair_while_the_daemon_holds_the_wal(
     world, cfg, capsys
 ):
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     db = world.config.settings.db_path
     # doctor has seen the workflow on LangGraph (the daemon checkpointed)
     world.core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
@@ -260,7 +265,7 @@ async def test_doctor_sees_the_repair_while_the_daemon_holds_the_wal(
 
 
 async def test_the_repair_command_is_one_way(world, cfg, capsys):
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     assert run_cli(cfg, wf, "python") == 0
     capsys.readouterr()
     assert run_cli(cfg, wf, "python") == 2  # now already on python
@@ -271,7 +276,7 @@ async def test_the_repair_command_is_one_way(world, cfg, capsys):
 
 
 async def test_a_repaired_workflow_is_kicked_once_and_a_parked_one_stays(world):
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     kicked = spy_kicks(world)
     world.engine._executor_waits[wf] = "langgraph"
     assert world.engine.rekick_executor_waits() == []  # still LangGraph: parked
@@ -284,8 +289,8 @@ async def test_a_repaired_workflow_is_kicked_once_and_a_parked_one_stays(world):
 
 
 async def test_a_terminal_or_missing_workflow_is_dropped_without_a_kick(world):
-    done = lg_delivery(world, status="cancelled")
-    parked = lg_delivery(world)
+    done = lg_workflow(world, status="cancelled")
+    parked = lg_workflow(world)
     kicked = spy_kicks(world)
     world.engine._executor_waits.update(
         {done: "langgraph", "wf_gone": "langgraph", parked: "langgraph"}
@@ -296,7 +301,7 @@ async def test_a_terminal_or_missing_workflow_is_dropped_without_a_kick(world):
 
 
 async def test_the_rekick_reads_once_per_entry_and_writes_nothing(world):
-    a, b = lg_delivery(world), lg_delivery(world)
+    a, b = lg_workflow(world), lg_workflow(world)
     transitions.set_executor(world.core, b, to="python", by="operator")
     kicked = spy_kicks(world)
     world.engine._executor_waits.update({a: "langgraph", b: "langgraph"})
@@ -313,10 +318,10 @@ async def test_the_rekick_reads_once_per_entry_and_writes_nothing(world):
 
 
 async def test_a_repair_unparks_a_workflow_the_executor_could_not_run(
-    world, cfg, monkeypatch, capsys
+    world, cfg, monkeypatch, capsys, run_kind
 ):
     monkeypatch.setitem(executors.EXECUTORS, "langgraph", MISSING)
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     step = world.open_step(wf)
     await world.advance(wf)
     assert world.run_of(step.id) is None  # LangGraph unavailable: nothing ran
