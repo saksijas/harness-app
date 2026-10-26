@@ -143,7 +143,6 @@ def _propose(w: HelperWorld, rid: str, brief: str) -> tuple[str, dict]:
 
 def test_proposals(tmp_path, monkeypatch):
     w = HelperWorld(tmp_path, monkeypatch)
-    w.edit_settings(compose={"enabled": True})  # 031 Task 14: composed drafts
     w.start()
     try:
         run = _plain_run(w, "Queue fix")
@@ -410,7 +409,6 @@ def _restates(w: HelperWorld, rid: str) -> list[str]:
 
 def test_proposal_restart(tmp_path, monkeypatch):
     w = HelperWorld(tmp_path, monkeypatch)
-    w.edit_settings(compose={"enabled": True})  # 031 Task 14: composed drafts
     w.start()
     try:
         run = _plain_run(w, "Interrupted proposal")
