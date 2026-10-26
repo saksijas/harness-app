@@ -47,18 +47,10 @@ def test_live_runs_are_busy(tmp_path, config) -> None:
     assert any(a.id in x for x in got) and any(b.id in x for x in got)
 
 
-def test_core_steps_moves_and_host_commands_are_busy(tmp_path, config) -> None:
-    core, manager, r = world(tmp_path, config)
-    core.conn.execute("PRAGMA foreign_keys=OFF")  # a bare step row, no workflow
-    with core.tx():
-        core.conn.execute(
-            "INSERT INTO workflow_steps (id, workflow_id, seq, kind, state,"
-            " input_json, created_at) VALUES ('st_v', 'wf_x', 1, 'validate',"
-            " 'running', '{}', '2026-10-22T00:00:00+00:00')"
-        )
-    assert any("validate" in x for x in r.busy())
-    with core.tx():
-        core.conn.execute("UPDATE workflow_steps SET state = 'done'")
+# 031 Task 14: Deliver's Core steps (validate, freeze, publish) went with
+# it, so the busy check no longer reads workflow steps.
+def test_moves_and_host_commands_are_busy(tmp_path, config) -> None:
+    _core, manager, r = world(tmp_path, config)
     assert r.busy() == []
     manager._moving.add("r_moving")
     assert any("r_moving" in x for x in r.busy())

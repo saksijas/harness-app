@@ -28,7 +28,7 @@ Failure modes, written first:
     `config_kinds` is not a list of known kinds, renders no effect line or
     crashes; stored kinds without `agent` hide the agent line of a path
     whose name is agent configuration;
-(10) the draft-publish gate (publication) records no kinds;
+(10) (031 Task 14: Deliver's draft-publish gate went with it);
 (11) a stack whose PRs touch only CI paths still records config paths (and
     so raises stack_config); a PR touching CLAUDE.md and CI lists the CI
     path;
@@ -46,7 +46,7 @@ import pytest
 from switchboard.channels import render
 from switchboard.core import worktrees
 from switchboard.core.models import Question, Task
-from switchboard.workflow import gitops, publication
+from switchboard.workflow import gitops
 from switchboard.workflow.repo_instructions import CI_GATE_EFFECT, GATE_EFFECT
 from switchboard.workflow.stack import intake as stack_intake
 from switchboard.workflow.stack import snapshot
@@ -310,38 +310,7 @@ def test_stored_kinds_never_hide_an_agent_path():  # (9)
 # --- (10) the draft-publish gate records its kinds ---
 
 
-@pytest.fixture
-def _no_backoff(monkeypatch):
-    async def no_sleep(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(publication.PublishStep, "sleep", staticmethod(no_sleep))
-
-
-@pytest.mark.parametrize(
-    ("files", "kinds"),
-    [
-        ({".travis.yml": "script: make\n"}, [CI]),
-        ({".travis.yml": "script: make\n", "CLAUDE.md": "x\n"}, [AGENT, CI]),
-        ({".claude/settings.json": "{}\n"}, [AGENT]),
-    ],
-)
-async def test_the_draft_publish_gate_records_its_kinds(
-    world, _no_backoff, files, kinds
-):
-    p = world.publishable(
-        not_approved=True,
-        status="corrections_required",
-        verdict="corrections_required",
-        files={**files, "health.py": "ok\n"},
-    )
-    await world.advance(p.wf_id)
-    q = world.question(p.wf_id)
-    assert q is not None and q.body["gate"] == "agent_config"
-    assert q.body["config_kinds"] == kinds
-    effects = [x for x in gate_lines(q) if x in (GATE_EFFECT, CI_GATE_EFFECT)]
-    assert effects == [{AGENT: GATE_EFFECT, CI: CI_GATE_EFFECT}[k] for k in kinds]
-    assert world.prs() == []
+# 031 Task 14: (10), the draft-publish gate, went with Deliver's publication.
 
 
 # --- (11) (12) stack reviews: the reviewing agent's configuration only ---

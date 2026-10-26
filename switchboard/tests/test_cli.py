@@ -127,22 +127,55 @@ def test_repo_add_without_github_set_up_explains_the_fix(tmp_path, monkeypatch, 
 
 # M4 final product: `task add --mode deliver` made a plain task in deliver
 # mode (a manual builder); it is refused, and nothing is written.
-def test_task_add_mode_deliver_is_refused_and_creates_nothing(tmp_path, capsys):
-    cfg_dir = write_config(tmp_path)
+def with_github(cfg_dir, tmp_path):
+    """The repo with its GitHub slug (a composed task needs one)."""
+    (cfg_dir / "repos.yaml").write_text(yaml.safe_dump({"repos": [
+        {"alias": "app", "path": str(tmp_path / "repo"), "github": "octo/app"}]}))
+    return cfg_dir
+
+
+# 031 Task 14: `--mode deliver` was refused (Deliver's admission needed the
+# daemon); it now admits a composed task, its compose.resume wake due.
+def test_task_add_mode_deliver_admits_a_composed_task_with_a_wake_due(
+    tmp_path, capsys
+):
+    from switchboard.compose.wakes import DUE_EVENT
+    from switchboard.workflow import records
+
+    cfg_dir = with_github(write_config(tmp_path), tmp_path)
     argv = ["task", "add", "--config", str(cfg_dir), "--repo", "app",
-            "--title", "Ship it", "--mode", "deliver", "--queue"]  # fmt: skip
+            "--title", "Ship it", "--body", "Add GET /health", "--mode", "deliver"]  # fmt: skip
+    assert main(argv) == 0
+    task_id = capsys.readouterr().out.strip()
+    core = Core(connect(tmp_path / "sb.db"))
+    task = core.get_task(task_id)
+    assert (task.workflow, task.started_by) == ("composed", "operator")
+    assert records.workflow_for_task(core, task_id).kind == "composed"
+    kinds = [e["kind"] for e in core.events_for("task", task_id)]
+    assert DUE_EVENT in kinds
+
+
+def test_task_add_mode_deliver_with_compose_off_is_refused_and_creates_nothing(
+    tmp_path, capsys
+):
+    cfg_dir = with_github(write_config(tmp_path), tmp_path)
+    cfg = yaml.safe_load((cfg_dir / "switchboard.yaml").read_text())
+    cfg["compose"] = {"enabled": False}
+    (cfg_dir / "switchboard.yaml").write_text(yaml.safe_dump(cfg))
+    argv = ["task", "add", "--config", str(cfg_dir), "--repo", "app",
+            "--title", "Ship it", "--mode", "deliver"]  # fmt: skip
     assert main(argv) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "create deliveries from the dashboard or chat" in captured.err
+    assert "compose is off" in captured.err
     assert Core(connect(tmp_path / "sb.db")).list_tasks() == []
 
 
-def test_task_add_help_says_deliver_is_not_a_cli_mode(capsys):
+def test_task_add_help_says_deliver_is_a_composed_task(capsys):
     with pytest.raises(SystemExit):
         main(["task", "add", "--help"])
     out = " ".join(capsys.readouterr().out.split())
-    assert "create deliveries from the dashboard or chat" in out
+    assert "deliver: a composed task the orchestrator builds" in out
 
 
 def test_repo_add_hostile_slug_exits_1(tmp_path, monkeypatch, capsys):

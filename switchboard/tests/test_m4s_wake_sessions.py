@@ -536,7 +536,7 @@ def test_session_tool_lists() -> None:
         "reorder_queue",
         "close_task",
         "reply_to_user",
-        "create_delivery",
+        # 031 Task 14: create_delivery went with Deliver
         "progress",  # Orchestrator control: read-only numbers
         # Orchestrator push_branch, a deliberate change: operator-started
         # tasks only (its own wake rule, OrchestratorTools.push_branch).
@@ -545,7 +545,7 @@ def test_session_tool_lists() -> None:
     for kind in ("question", "task_start_failed", "events"):
         assert policy.session_tools(kind) == other
     assert not set(other) & {"answer_question", "escalate_question"}
-    drafts = {"create_task", "create_delivery"}  # a draft from any wake
+    drafts = {"create_task"}  # a draft from any wake
     assert not set(other) & (policy.USER_WAKE_TOOLS - drafts)
     assert policy.session_tools("user_message") == policy.TOOL_NAMES
 

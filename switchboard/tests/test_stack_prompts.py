@@ -43,6 +43,7 @@ import hashlib
 import re
 from dataclasses import replace
 from importlib import resources
+from pathlib import Path
 
 import pytest
 
@@ -371,13 +372,20 @@ CONTRACT = (
 )
 
 
+DELIVER_REVIEW = (
+    Path(__file__).resolve().parents[2]
+    / "docs" / "reference" / "deliver-prompts" / "review-v1.md"
+)  # fmt: skip
+
+
 def _flat(name: str) -> str:
     return " ".join(prompting.load(name).text.split()).lower()
 
 
 @pytest.mark.parametrize("name", [sp.PR_TEMPLATE, sp.COMBINED_TEMPLATE])
 def test_stack_templates_carry_m4s_review_contract(name):
-    m4 = _flat("review-v1")
+    # 031 Task 14: Deliver's review-v1 is reference now (docs/reference)
+    m4 = " ".join(DELIVER_REVIEW.read_text().split()).lower()
     mine = _flat(name)
     for phrase in CONTRACT:
         assert phrase.lower() in m4, f"review-v1 no longer says {phrase!r}"
