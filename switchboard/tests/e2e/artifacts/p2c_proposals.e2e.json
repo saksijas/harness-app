@@ -14,7 +14,7 @@
           ]
         ],
         "draft": {
-          "brief_fenced": "helper_brief_untrusted",
+          "brief_fenced": "brief_helper_untrusted",
           "parent_is_requester": true,
           "runs": 0,
           "source": "helper",
@@ -51,19 +51,9 @@
           "state": "started"
         },
         "second_start": "That task has already started.",
-        "step": "3 Start starts the draft delivery; a second tap writes nothing",
-        "steps": [
-          "plan"
-        ],
-        "workflow": "active"
-      },
-      {
-        "in_parent_top_runs": false,
-        "parent_tokens_after": 0,
-        "parent_tokens_before": 0,
-        "planner_brief_label": "brief_helper_untrusted",
-        "proposal_tokens": 4000,
-        "step": "3b the started proposal's usage leaves the parent's budget alone"
+        "step": "3 Start starts the draft; a second tap writes nothing",
+        "steps": [],
+        "workflow": "waiting_operator"
       },
       {
         "dismiss_twice": "That proposal was dismissed.",
@@ -102,7 +92,7 @@
           "reason": "parent_stopped",
           "state": "dismissed"
         },
-        "started_delivery": "active",
+        "started_delivery": "waiting_operator",
         "step": "7 the parent stops: its waiting proposal is withdrawn, the draft cancelled; a started one is left alone",
         "tap": "That proposal was withdrawn: the run that asked for it ended."
       },
@@ -112,7 +102,7 @@
           "reason": null,
           "state": "started"
         },
-        "dashboard_workflow": "active",
+        "dashboard_workflow": "waiting_operator",
         "draft": "cancelled",
         "row": {
           "kind": "implement",
