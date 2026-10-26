@@ -95,7 +95,7 @@ def test_scout_output_is_data(tmp_path, monkeypatch):
         )
         tasks = w.rows("SELECT id, mode, workflow FROM tasks")
         new = [t for t in tasks if t["id"] not in {b["id"] for b in before}]
-        assert [t["workflow"] for t in new] == ["deliver"], new
+        assert [t["workflow"] for t in new] == ["composed"], new  # 031 Task 14
         wf = w.rows("SELECT status FROM workflows")
         assert [r["status"] for r in wf] == ["draft"]
         # Scout draft fix: the draft's body carries the report, fenced, never
@@ -417,12 +417,18 @@ def test_scout_answer_to_started_brief(tmp_path, monkeypatch):
         started = w.call(w.core.get_task, r.json()["task_id"])
         assert started.repo == w.config.repos[0].alias  # improve.repo default
         body = started.body
-        fence = body[body.index("<<<DATA finding") :]
+        # 031 Task 14: the composed task's goal fences the captured brief
+        fence = body[body.index("<<<DATA brief") :]
         assert f"Summary: {IDEA_WHY}" in fence and f"Link: {IDEA_LINK}" in fence
-        assert body.index("<<<DATA finding") < body.index(IDEA_LINK)
+        assert body.index("<<<DATA brief") < body.index(IDEA_LINK)
         assert MARK not in body
         w.settle()
-        assert w.brain_prompts == []  # the orchestrator was never woken
+        # 031 Task 14: the started composed task's one compose.resume wake;
+        # Scout's text reaches the orchestrator in none of it
+        assert [p.split(":")[0] for p in w.brain_prompts] == [
+            "[task_event] compose.resume"
+        ]
+        assert all(MARK not in p for p in w.brain_prompts)
 
         # Control: a planner run going idle does wake it (the check can fail).
         from switchboard.core import persona_store

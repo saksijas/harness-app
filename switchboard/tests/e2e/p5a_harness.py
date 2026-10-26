@@ -137,6 +137,8 @@ class ImproveWorld(M4RWorld):
 
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
+        # 031 Task 14: Improve starts composed tasks (B replaced Deliver)
+        self.edit_settings(compose={"enabled": True})
         self.transcripts_dir = tmp_path / "transcripts"
         self.transcripts_dir.mkdir()
         self.model = FakeImproveModel()

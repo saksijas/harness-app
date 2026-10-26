@@ -1,5 +1,9 @@
 """P5a Task 7: from finding to work.
 
+031 Task 14: a finding starts a composed task (Deliver went with B): the
+delivery is that task, `delivered` its finish with a PR, and a refused
+start writes nothing (Deliver kept a draft and started it later).
+
 Ways it can fail, written before the code:
 1. start makes no delivery, or starts one while a finding is already started;
 2. a prompt/instructions finding starts without the second confirmation;
@@ -12,9 +16,10 @@ Ways it can fail, written before the code:
 
 import pytest
 
+from switchboard.compose import admit
 from switchboard.improve import proposals, store
 from switchboard.workflow import records
-from tests.e2e.m4_harness import Agents, commit_build
+from switchboard.workflow.intake import AdmissionRefused
 from tests.e2e.p5a_harness import ImproveWorld
 
 ARTIFACT = "p5a_proposals"
@@ -34,6 +39,39 @@ def state(w, fid):
     return next(r["state"] for r in w.findings() if r["id"] == fid)
 
 
+def finished_with_a_pr(w, task_id: str) -> None:
+    """031 Task 14: the composed task finished with its PR, as `finish(pr)`
+    records it, carried out by the real `finish.complete`."""
+    from switchboard.compose import finish
+    from switchboard.compose import records as compose_records
+
+    async def go() -> None:
+        with w.core.tx():
+            compose_records.update_tx(
+                w.core, task_id, finished_outcome="pr",
+                pr_url="https://github.com/octo/app/pull/7", pr_number=7,
+            )  # fmt: skip
+        await finish.complete(w.engine, task_id)
+
+    w.call(go)
+    w.settle()
+
+
+def refusing(monkeypatch) -> dict:
+    """Starts refused (`fail["on"]`) as an admission refuses, before any
+    write."""
+    real = admit.admit_intake
+    fail = {"on": False}
+
+    async def flaky(*a, **k):
+        if fail["on"]:
+            raise AdmissionRefused("github is down", "try again")
+        return await real(*a, **k)
+
+    monkeypatch.setattr(admit, "admit_intake", flaky)
+    return fail
+
+
 def test_proposals(tmp_path, monkeypatch):
     w = ImproveWorld(tmp_path, monkeypatch)
     w.edit_settings(improve={"repo": "app"})
@@ -50,10 +88,11 @@ def test_proposals(tmp_path, monkeypatch):
         assert task.title == "Improve: " + ("Fix the flaky " + "x" * 200)[:80]
         assert "\n" not in task.title
         wf = records.workflow_for_task(w.core, tid)
-        assert wf.status == "active"
+        assert wf.kind == "composed" and wf.status in ("active", "waiting_operator")
         body = task.body
-        assert "<<<DATA finding" in body and body.index("<<<DATA") < body.index(EVIL)
-        w.record("1 script finding -> delivery", title=task.title, wf=wf.status,
+        # 031 Task 14: the composed task's goal fences the captured brief
+        assert "<<<DATA brief" in body and body.index("<<<DATA") < body.index(EVIL)
+        w.record("1 script finding -> delivery", title=task.title, wf=wf.kind,
                  fenced=True)  # fmt: skip
         with pytest.raises(proposals.FindingError):
             w.call(proposals.start_finding, w.core, w.engine, script)
@@ -74,25 +113,8 @@ def test_proposals(tmp_path, monkeypatch):
         assert again == gone and state(w, gone) == "dismissed"
         w.record("3 dismissed never returns", state=state(w, gone))
 
-        # done when delivered: drive the first delivery to its PR.
-        w.wf_id = wf.id
-        a = Agents(w)
-        plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-        prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-        a.plan(prun, criteria=["it works"])
-        a.finish(prun)
-        gate = w.wait(w.question, "the plan gate")
-        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-        build = w.wait(lambda: w.step("build", "running"), "the build run")
-        brun = w.wait(lambda: w.run_of(build), "the build run row")
-        commit_build(a, brun)
-        a.finish(brun)
-        review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
-        rrun = w.wait(lambda: w.run_of(review), "the review run row")
-        a.review(rrun, verdict="approved")
-        a.finish(rrun)
-        w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-        w.settle()
+        # done when delivered: the first composed task finishes with its PR.
+        finished_with_a_pr(w, tid)
         assert state(w, script) == "done" and state(w, prompt) == "started"
         with pytest.raises(proposals.FindingError):
             w.call(proposals.dismiss, w.core, script, engine=w.engine)
@@ -163,56 +185,37 @@ def test_concurrent_start_and_dismiss(tmp_path, monkeypatch):
 
 
 def test_retry_and_dead_end(tmp_path, monkeypatch):
-    """9 a refused start keeps its draft and a retry reuses it; a cancelled
-    draft is replaced; 10 a started finding whose delivery is cancelled can
-    be dismissed or started again, a live one cannot be dismissed; 11 a new
-    finding's draft is cancelled by dismiss."""
-    from switchboard.workflow import intake
-
+    """9 a refused start writes nothing and leaves the finding new; a retry
+    starts it; 10 a started finding whose task is cancelled can be dismissed
+    or started again, a live one cannot be dismissed; 11 a new finding is
+    dismissed with nothing to cancel."""
     w = ImproveWorld(tmp_path, monkeypatch)
     w.edit_settings(improve={"repo": "app"})
     w.start()
     try:
-        real = intake.start_delivery
-        fail = {"on": True}
-
-        async def flaky(*a, **k):
-            if fail["on"]:
-                raise intake.AdmissionRefused("github is down", "try again")
-            return await real(*a, **k)
-
-        monkeypatch.setattr(intake, "start_delivery", flaky)
+        fail = refusing(monkeypatch)
+        fail["on"] = True
         f1 = add(w, "r1", "script")
-        with pytest.raises(intake.AdmissionRefused):
+        with pytest.raises(AdmissionRefused):
             w.call(proposals.start_finding, w.core, w.engine, f1)
         row = next(r for r in w.findings() if r["id"] == f1)
-        draft = row["task_id"]
-        assert row["state"] == "new" and draft is not None
+        assert row["state"] == "new" and row["task_id"] is None
+        assert count_tasks(w) == 0
         fail["on"] = False
-        assert w.call(proposals.start_finding, w.core, w.engine, f1) == draft
+        first = w.call(proposals.start_finding, w.core, w.engine, f1)
         assert count_tasks(w) == 1 and state(w, f1) == "started"
-        w.record("9a refused start, retry reuses the draft", task_reused=True)
+        w.record("9 refused start writes nothing; the retry starts it",
+                 tasks=count_tasks(w))  # fmt: skip
 
-        fail["on"] = True
         f2 = add(w, "r2", "script")
-        with pytest.raises(intake.AdmissionRefused):
-            w.call(proposals.start_finding, w.core, w.engine, f2)
-        d2 = next(r for r in w.findings() if r["id"] == f2)["task_id"]
-        w.call(w.manager.close_task, d2, "cancelled")
-        w.settle()
-        fail["on"] = False
         t2 = w.call(proposals.start_finding, w.core, w.engine, f2)
-        assert t2 != d2 and state(w, f2) == "started"
-        assert next(r for r in w.findings() if r["id"] == f2)["task_id"] == t2
-        w.record("9b cancelled draft replaced by a fresh one", fresh=True)
-
-        # live delivery: dismiss refused.
+        # live task: dismiss refused.
         with pytest.raises(proposals.FindingError):
             w.call(proposals.dismiss, w.core, f1, engine=w.engine)
-        w.call(w.manager.close_task, draft, "cancelled")
+        w.call(w.manager.close_task, first, "cancelled")
         w.settle()
         again = w.call(proposals.start_finding, w.core, w.engine, f1)
-        assert again != draft and state(w, f1) == "started"
+        assert again != first and state(w, f1) == "started"
         w.call(w.manager.close_task, t2, "cancelled")
         w.settle()
         w.call(proposals.dismiss, w.core, f2, engine=w.engine)
@@ -220,17 +223,10 @@ def test_retry_and_dead_end(tmp_path, monkeypatch):
         w.record("10 dead started finding: restart and dismiss allowed",
                  f1=state(w, f1), f2=state(w, f2))  # fmt: skip
 
-        fail["on"] = True
         f3 = add(w, "r3", "script")
-        with pytest.raises(intake.AdmissionRefused):
-            w.call(proposals.start_finding, w.core, w.engine, f3)
-        d3 = next(r for r in w.findings() if r["id"] == f3)["task_id"]
         w.call(proposals.dismiss, w.core, f3, engine=w.engine)
-        w.settle()
         assert state(w, f3) == "dismissed"
-        assert w.core.get_task(d3).status == "cancelled"
-        w.record("11 dismiss of a new finding cancels its draft",
-                 task=w.core.get_task(d3).status)  # fmt: skip
+        w.record("11 dismiss of a new finding", state=state(w, f3))
     finally:
         w.stop()
     w.write_artifact(ARTIFACT + "_retry")
@@ -259,23 +255,13 @@ def test_digest_restart_and_next_week(tmp_path, monkeypatch):
 
 
 def test_restart_refused_then_retry_and_dismiss(tmp_path, monkeypatch):
-    """13 a dead started finding whose restart is refused keeps a draft; the
-    retry succeeds; 14 dismiss in that state cancels the draft."""
-    from switchboard.workflow import intake
-
+    """13 a dead started finding whose restart is refused stays started with
+    nothing written; the retry succeeds; 14 dismiss in that state."""
     w = ImproveWorld(tmp_path, monkeypatch)
     w.edit_settings(improve={"repo": "app"})
     w.start()
     try:
-        real = intake.start_delivery
-        fail = {"on": False}
-
-        async def flaky(*a, **k):
-            if fail["on"]:
-                raise intake.AdmissionRefused("github is down", "try again")
-            return await real(*a, **k)
-
-        monkeypatch.setattr(intake, "start_delivery", flaky)
+        fail = refusing(monkeypatch)
         fids = [add(w, "s1", "script"), add(w, "s2", "script")]
         firsts = [w.call(proposals.start_finding, w.core, w.engine, f) for f in fids]
         for t in firsts:
@@ -283,13 +269,14 @@ def test_restart_refused_then_retry_and_dismiss(tmp_path, monkeypatch):
         w.settle()
         fail["on"] = True
         for f in fids:
-            with pytest.raises(intake.AdmissionRefused):
+            with pytest.raises(AdmissionRefused):
                 w.call(proposals.start_finding, w.core, w.engine, f)
             assert state(w, f) == "started"
+        assert count_tasks(w) == 2  # nothing written by the refusals
         fail["on"] = False
         again = w.call(proposals.start_finding, w.core, w.engine, fids[0])
         assert again not in firsts and state(w, fids[0]) == "started"
-        assert records.workflow_for_task(w.core, again).status == "active"
+        assert records.workflow_for_task(w.core, again).kind == "composed"
         w.record("13 refused restart then retry succeeds", state=state(w, fids[0]))
 
         w.call(proposals.dismiss, w.core, fids[1], engine=w.engine)
