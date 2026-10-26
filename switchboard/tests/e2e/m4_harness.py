@@ -246,7 +246,6 @@ def first_line_and_urls(text: str, buttons: Any = None) -> list[str]:
 # --- the orchestrator's model ----------------------------------------------------
 
 
-
 class ScriptedBrain:
     """The orchestrator's model: reacts to wake prompts by calling the real
     orchestrator tools. A `[user_message]` wake whose text contains
@@ -1208,8 +1207,6 @@ def wf_events(w: World, kind: str) -> list[dict]:
 # end M4 Task 21
 
 
-
-
 # M4 Task 22
 T22_QUEUE_PY = '''def queue_status(locked: bool) -> int:
     """POST /queue on a runtime-locked task answers 409."""
@@ -1363,8 +1360,6 @@ def write_world_artifact(w: World, name: str, world: str) -> None:
 
 
 # end M4 Task 22
-
-
 
 
 # M4 Task 23
@@ -1727,6 +1722,42 @@ def history_delivered(
     w.wf_id = wf
     w.settle()
     return tid
+
+
+def kind_step(w: World, title: str = "Queue answers 409") -> str:
+    """A workflow whose first step is an agent step run (a delivery's plan or
+    build step before): the test kind (tests/workflow_fixtures RunKind,
+    registered as `review_stack` in this engine), its `review_pr` step
+    admitted at the remote's main and kicked. Its workflow id (`w.wf_id`)."""
+    from switchboard.workflow import transitions
+    from tests.workflow_fixtures import RunKind
+
+    w.engine._kinds["review_stack"] = RunKind(w.engine)
+
+    def write() -> str:
+        core = w.core
+        reviewer = core.conn.execute(
+            "SELECT id FROM personas WHERE role = 'review'"
+            " ORDER BY runtime != 'claude', rowid LIMIT 1"
+        ).fetchone()["id"]  # a Claude reviewer
+        task = core.create_task(title, "app", mode="review", workflow="review_stack")
+        wf = transitions.create_workflow(
+            core, task_id=task.id, personas={"pr": reviewer, "stack": reviewer},
+            cycle_cap=0, branch="", base_ref="", repo_slug="octo/app",
+            kind="review_stack",
+        )  # fmt: skip
+        transitions.admit(
+            core, wf, by="operator", via="api", start_sha=w.remote_sha("main"),
+            message_id=None, first_step="review_pr",
+            first_input={"position": 1, "count": 1},
+        )  # fmt: skip
+        return wf
+
+    wf = w.call(write)
+    w.wf_id = wf
+    w.call(w.engine.kick, wf)
+    w.settle()
+    return wf
 
 
 # end 031 Task 14

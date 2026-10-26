@@ -36,7 +36,7 @@ from switchboard.helpers import store as helper_store
 from switchboard.runtimes import policy
 from switchboard.runtimes.tool_profiles import profile_for
 from switchboard.workflow import gitops
-from tests.e2e.m4_harness import commit_files, git, write_world_artifact
+from tests.e2e.m4_harness import commit_files, git, kind_step, write_world_artifact
 from tests.e2e.p2c_harness import HelperWorld
 
 ARTIFACT = "p2c_helpers"
@@ -726,42 +726,6 @@ def test_helper_failures(tmp_path, monkeypatch):
 # reason line blames a full cap the board does not show.
 
 
-def _step_workflow(w: HelperWorld) -> str:
-    """031 Task 14: a workflow whose first step is an agent step run (a
-    delivery's plan step before): the test kind (tests/workflow_fixtures
-    RunKind, registered as `review_stack` in this engine), its `review_pr`
-    step admitted at the remote's main. Its workflow id."""
-    from switchboard.workflow import transitions
-    from tests.workflow_fixtures import RunKind
-
-    w.engine._kinds["review_stack"] = RunKind(w.engine)
-
-    def write() -> str:
-        core = w.core
-        reviewer = core.conn.execute(
-            "SELECT id FROM personas WHERE role = 'review' ORDER BY rowid LIMIT 1"
-        ).fetchone()["id"]
-        task = core.create_task("Queue answers 409", "app", mode="review",
-                                workflow="review_stack")  # fmt: skip
-        wf = transitions.create_workflow(
-            core, task_id=task.id, personas={"pr": reviewer, "stack": reviewer},
-            cycle_cap=0, branch="", base_ref="", repo_slug="octo/app",
-            kind="review_stack",
-        )  # fmt: skip
-        transitions.admit(
-            core, wf, by="operator", via="api", start_sha=w.remote_sha("main"),
-            message_id=None, first_step="review_pr",
-            first_input={"position": 1, "count": 1},
-        )  # fmt: skip
-        return wf
-
-    wf = w.call(write)
-    w.wf_id = wf
-    w.call(w.engine.kick, wf)
-    w.settle()
-    return wf
-
-
 def test_delivery_step_takes_the_slot_a_waiting_parent_lends(tmp_path, monkeypatch):
     """031 Task 14: the step is the test kind's (a delivery's plan step
     before; a stack review's steps take the same path)."""
@@ -773,7 +737,7 @@ def test_delivery_step_takes_the_slot_a_waiting_parent_lends(tmp_path, monkeypat
         rid = run["id"]
         _commit(w, run)
         # the parent runs: the one slot is taken, the step waits
-        wf_id = _step_workflow(w)
+        wf_id = kind_step(w)
         queued = w.wait(
             lambda: w.step("review_pr", "waiting_capacity"), "the step waiting"
         )

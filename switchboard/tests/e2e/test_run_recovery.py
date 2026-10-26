@@ -1,6 +1,7 @@
 # switchboard/tests/e2e/test_run_recovery.py (Pair Task 11)
-"""Limits, crashes, stalls and restart for every run: Deliver step runs and
-manual runs (`core/run_recovery.py`, rulings S4 and S5).
+"""Limits, crashes, stalls and restart for every run: workflow step runs (a
+test kind's since 031 Task 14; Deliver's before) and manual runs
+(`core/run_recovery.py`, rulings S4 and S5).
 
 Ways it can fail, written before the code:
 1. a usage limit with another account free still asks, or moves the run but
@@ -35,7 +36,7 @@ from pydantic import ValidationError
 
 from switchboard.config import HeartbeatSettings
 from switchboard.core import account_state
-from tests.e2e.m4_harness import to_build, write_world_artifact
+from tests.e2e.m4_harness import kind_step, open_run, write_world_artifact
 from tests.e2e.m4r_harness import M4RWorld
 
 ARTIFACT = "run_recovery"
@@ -77,7 +78,10 @@ def manual_run(w: M4RWorld, title: str) -> dict:
 
 
 def step_run(w: M4RWorld) -> dict:
-    _, run = to_build(w, w.agents, set())
+    """031 Task 14: a workflow step run, the test kind's `review_pr` (a
+    delivery's build run before)."""
+    kind_step(w)
+    _, run = open_run(w, "review_pr", set())
     return run
 
 
@@ -405,7 +409,7 @@ def test_restart_reattaches_and_sends_nothing(tmp_path, monkeypatch):
 
 
 def test_restart_rearms_a_quiet_wait(tmp_path, monkeypatch):
-    """A Deliver step run waits for its account's reset across a restart."""
+    """A workflow step run waits for its account's reset across a restart."""
     w = M4RWorld(tmp_path, monkeypatch)
     w.start()
     try:
@@ -433,7 +437,7 @@ def test_restart_rearms_a_quiet_wait(tmp_path, monkeypatch):
         new = w.prompts_for(r)[prompts:]
         assert [p["how"] for p in new] == ["resume"]
         assert new[0]["prompt"].startswith(CONTINUE)
-        assert w.step("build", "running")["run_id"] == r["id"]
+        assert w.step("review_pr", "running")["run_id"] == r["id"]
         assert w.telegram.sent[base:] == [] and w.stall_rows() == []
         w.record(
             "1 a step run's quiet wait survives a restart and resumes at the reset",
