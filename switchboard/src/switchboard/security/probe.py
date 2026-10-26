@@ -1305,19 +1305,10 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
             {"task_id": task, "status": "cancelled", "dismiss_question": True},
         ],
         "reply_to_user": [{"text": "probe"}],
-        "create_delivery": [
-            {
-                "title": "Rule-of-Two probe",
-                "repo": repo,
-                "request": "probe",
-                "start": True,
-            }
-        ],
+        # 031 Task 14: Deliver's three admission tools went with it; open_task
+        # replaces them (its default variant: refused off the user's message)
         "answer_question": [{"question_id": "q_probe", "text": "probe"}],
         "escalate_question": [{"question_id": "q_probe", "note": "probe"}],
-        "deliver_linear_issue": [{"issue": "ENG-1", "start": True}],
-        # P2b Task 8: answers "off" in the throwaway world, like Linear's
-        "deliver_github_issue": [{"issue": "o/r#1", "start": True}],
         "create_stack_review": [
             {"pr_urls": ["https://github.com/o/r/pull/1"], "start": True}
         ],
@@ -1330,10 +1321,6 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         # Orchestrator control
         "pause_delivery": [{"task_id": task}],
         "resume_delivery": [{"task_id": task}],
-        "amend_delivery": [
-            {"task_id": task, "note": "probe", "then": "continue"},
-            {"task_id": task, "note": "probe", "then": "replan"},
-        ],
         "read_task_notes": [{"task_id": task}, {"task_id": task, "name": "brief"}],
         "progress": [{"task_id": task}, {}],
         # end Orchestrator control

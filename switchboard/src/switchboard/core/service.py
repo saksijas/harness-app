@@ -17,9 +17,10 @@ from switchboard.core.attachments import (  # attachments Task 1
 )
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
-    DORMANT_WORKFLOW_KINDS,  # final review M3
+    DELIVER_REPLACED,  # 031 Task 14
     MESSAGE_DIRECTIONS,
     WORKFLOW_KINDS,  # M4 Task 1
+    WORKFLOW_KINDS_STARTABLE,  # 031 Task 14
     Account,
     Attachment,  # attachments Task 1
     Event,
@@ -213,11 +214,10 @@ class Core:
             raise ValueError(
                 f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
             )
-        # final review M3: dormant until design B (roadmap 031)
-        if workflow in DORMANT_WORKFLOW_KINDS:
-            raise ValueError(
-                f"the {workflow!r} workflow is not built yet (design B, roadmap 031)"
-            )
+        # 031 Task 14: old Deliver rows load, a new one is never written
+        if workflow not in WORKFLOW_KINDS_STARTABLE:
+            raise ValueError(DELIVER_REPLACED)
+        # end 031 Task 14
         pos = self._next_queue_pos() if queued else None
         cols = (
             "id, title, body, repo, linear_id, status, queue_pos, "

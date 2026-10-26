@@ -13,7 +13,6 @@ from pydantic import (  # M4 Task 17: Field; Wave 3 review B: field_validator
     ConfigDict,
     Field,
     computed_field,
-    field_validator,
 )
 
 from switchboard.core.models import short_title as _short_title
@@ -830,37 +829,7 @@ class DeliveryPersonasIn(BaseModel):
     review: str | None = None
 
 
-class PlanEditIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    markdown: str = Field(min_length=1, max_length=200_000)
-    summary_plain: str | None = Field(default=None, max_length=4000)
-
-    # M4 Wave 3 review B (M4): the same bound as an agent's plan.md (MD_CAP
-    # UTF-8 bytes, not characters), never blank, never a NUL; a summary, when
-    # given, is not empty. Validators only: the OpenAPI schema is unchanged.
-    @field_validator("markdown")
-    @classmethod
-    def _markdown(cls, v: str) -> str:
-        from switchboard.workflow.outputs import MD_CAP
-
-        if not v.strip():
-            raise ValueError("the plan is blank")
-        if "\x00" in v:
-            raise ValueError("the plan contains a NUL character")
-        if len(v.encode("utf-8")) > MD_CAP:
-            raise ValueError(f"the plan is over {MD_CAP} bytes (UTF-8)")
-        return v
-
-    @field_validator("summary_plain")
-    @classmethod
-    def _summary(cls, v: str | None) -> str | None:
-        if v is None:
-            return v
-        if len(v) < 1:
-            raise ValueError("summary_plain is empty; leave it out instead")
-        if "\x00" in v:
-            raise ValueError("summary_plain contains a NUL character")
-        return v
+# 031 Task 14: PlanEditIn (the plan gate's edit) went with Deliver.
 
 
 # end M4 Task 17

@@ -1,20 +1,21 @@
-"""The M4 delivery API (Task 17): the task page's delivery timeline, plan
-versions and the operator's plan edit, candidates with their validations and
-verdicts, publication receipts, and starting a draft delivery.
+"""The M4 delivery API (Task 17): the task page's workflow timeline, plan
+versions, candidates with their validations and verdicts, publication
+receipts, and starting a draft. 031 Task 14: B replaced Deliver, so a
+`deliver` workflow is history here (read-only: its plan edit went with the
+plan gate), and the draft started is a composed task's.
 
 Every route is `async def` behind the same Tailscale + same-origin guards as
 the rest of `/api` (the dependencies of the router this one is included in).
 Reads are plain SELECTs on the event-loop thread (`workflow/records.py` row
 shapes, batched so a workflow with many candidates stays a few indexed
-reads). The only writes are the plan edit (one `core.tx()`) and
-`intake.start_delivery`.
+reads). The only write is a composed draft's start
+(`compose.admit.start_draft`).
 
 Rows Tasks 14 and 15 write (candidates, validations, receipts, verdicts,
 publication ops) are read through the Task 1 tables; whatever they have not
 produced yet is simply absent (empty lists, `pr: null`).
 """
 
-import hashlib
 import json
 import re
 from dataclasses import asdict
@@ -34,7 +35,6 @@ from switchboard.web.models import (
     DeliveryOut,
     OutputOut,
     PersonaRefOut,
-    PlanEditIn,
     PlanVersionOut,
     PrOut,
     PublicationOpOut,
@@ -46,7 +46,7 @@ from switchboard.web.models import (
     VerdictRowOut,
 )
 from switchboard.workflow import questions as wq
-from switchboard.workflow import records, transitions
+from switchboard.workflow import records
 from switchboard.workflow.graph import observe  # M5 Task 9
 from switchboard.workflow.records import (
     Candidate,
@@ -510,63 +510,7 @@ def delivered(
 # --- writes ---------------------------------------------------------------------
 
 
-def _next_plan_version_tx(core: Core, wf_id: str) -> int:
-    """MAX(version) + 1 over every plan output of the workflow, read in the
-    caller's transaction (as agent_steps does: a count repeats a version
-    after a gap)."""
-    row = core.conn.execute(
-        "SELECT MAX(o.version) FROM step_outputs o JOIN workflow_steps s"
-        " ON s.id = o.step_id WHERE s.workflow_id = ? AND o.kind = 'plan'",
-        (wf_id,),
-    ).fetchone()
-    return int(row[0] or 0) + 1
-
-
-def edit_plan(core: Core, wf_id: str, markdown: str, summary: str | None) -> str:
-    """Store the operator's plan as a new accepted version attached to the
-    pending gate step (spec §9.2; never answers the gate). Raises
-    HTTPException 409 when no plan gate is pending."""
-    with core.tx():
-        q = records.pending_question(core, wf_id)
-        if q is None or not wq.is_plan_gate(q):
-            raise HTTPException(409, "no plan is waiting for approval")
-        gate = records.open_step(core, wf_id)
-        if gate is None or gate.kind != "plan_gate" or q.step_id != gate.id:
-            raise HTTPException(409, "the plan gate is not open")
-        latest = records.latest_plan(core, wf_id)
-        if latest is None:
-            raise HTTPException(409, "there is no plan to edit")
-        body = dict(latest.body or {})
-        if summary is not None:
-            body["summary_plain"] = summary
-        version = _next_plan_version_tx(core, wf_id)
-        out_id = transitions.record_output_tx(
-            core,
-            wf_id=wf_id,
-            step_id=gate.id,
-            run_id=None,
-            kind="plan",
-            schema=latest.schema,
-            author="operator",
-            status="accepted",
-            body=body,
-            text=markdown,
-            sha256=hashlib.sha256(markdown.encode()).hexdigest(),
-            problems=[],
-            version=version,
-        )
-        # step.output (Task 2) carries no author; this one says who.
-        core._event(
-            "workflow",
-            wf_id,
-            "plan.edited",
-            output_id=out_id,
-            version=version,
-            author="operator",
-            previous_output_id=latest.id,
-            step_id=gate.id,
-        )
-    return out_id
+# 031 Task 14: the operator's plan edit on Deliver's plan gate went with it.
 
 
 # --- the router -----------------------------------------------------------------
@@ -621,18 +565,6 @@ def workflow_router(manager: RunManager, engine: "DeliveryEngine | None") -> API
     async def get_publication(wf_id: str) -> list[PublicationOpOut]:
         workflow(wf_id)
         return [op_out(op) for op in records.ops_of(core, wf_id)]
-
-    @router.put(
-        "/workflows/{wf_id}/plan",
-        responses={409: {"description": "no plan gate is pending"}},
-    )
-    async def put_plan(wf_id: str, body: PlanEditIn) -> OutputOut:
-        """The operator's edit: a new plan version (author operator) on the
-        pending gate. It does not approve; approve it with the gate
-        question's answer naming the new id."""
-        workflow(wf_id)
-        out_id = edit_plan(core, wf_id, body.markdown, body.summary_plain)
-        return output_out(records.get_output(core, out_id))
 
     # 031 Task 14: a composed draft's Start (the URL is the dashboard's own)
     @router.post(

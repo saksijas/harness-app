@@ -22,15 +22,12 @@ TOOL_NAMES = (
     "stop_run",
     "close_task",
     "reply_to_user",
-    # M4 Task 16: deliveries from chat; routine questions only (Core refuses
-    # every other kind, routine.refuse_orchestrator).
-    "create_delivery",
+    # M4 Task 16: routine questions only (Core refuses every other kind,
+    # routine.refuse_orchestrator). 031 Task 14: create_delivery and
+    # deliver_linear_issue went with Deliver (open_task replaces them).
     "answer_question",
     "escalate_question",
     # end M4 Task 16
-    # M4L Task 10: a Linear issue as a delivery (M4's wake rules apply).
-    "deliver_linear_issue",
-    # end M4L Task 10
     # M4b Task 13: read-only stack reviews, from a user message only.
     "create_stack_review",
     "rerun_stack_review",
@@ -47,19 +44,15 @@ TOOL_NAMES = (
     "watch_pr",
     "pr_watch_status",
     # end P2 Task 5
-    # P2b Task 8: a GitHub issue as a delivery (M4's wake rules apply).
-    "deliver_github_issue",
-    # end P2b Task 8
     # Orchestrator repo tools: Core syncs a clone and reads GitHub for the
     # chat (no shell, no gh of its own); pushes stay tasks.
     "sync_repo",
     "github_read",
     # end Orchestrator repo tools
-    # Orchestrator control: pause and resume, amend (a note or a re-plan
-    # whose plan goes to the user's gate), a task's notes, Core's timings.
+    # Orchestrator control: pause and resume (031 Task 14: a composed task;
+    # amend_delivery went with Deliver), a task's notes, Core's timings.
     "pause_delivery",
     "resume_delivery",
-    "amend_delivery",
     "read_task_notes",
     "progress",
     # end Orchestrator control
@@ -117,10 +110,6 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "send_to_run",
         "interrupt_run",
         "stop_run",
-        # M4S Task 21: otherwise only an unqueued draft (never started).
-        "create_delivery",  # starts only from a user message; otherwise a draft
-        "deliver_linear_issue",
-        "deliver_github_issue",  # P2b Task 8
         "create_stack_review",
         "rerun_stack_review",
         # yolo mode: only when the operator asks (a worker's text must not
@@ -139,7 +128,6 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # operator asks.
         "pause_delivery",
         "resume_delivery",
-        "amend_delivery",
         "read_task_notes",
         # end Orchestrator control
     }
@@ -268,7 +256,6 @@ NON_USER_SESSION_TOOLS = (
     "reorder_queue",
     "close_task",
     "reply_to_user",
-    "create_delivery",
     "progress",  # Orchestrator control: real numbers in a run_idle wake
     "push_branch",  # Orchestrator push_branch: operator-started tasks only
 )

@@ -295,7 +295,9 @@ UNFENCED_INPUTS = frozenset(
 TRUSTED_LABELS = frozenset({"operator_note", "operator_feedback"})
 # Recorded only: the human steps a role's output passes.
 HUMAN_GATES: dict[str, tuple[str, ...]] = {
-    "planner": ("plan_gate",),
+    # 031 Task 14: a planner is a manual plan task now (Deliver's plan gate
+    # went with it): the operator reads its plan before anything is built
+    "planner": ("operator_reads_plan",),
     "builder": (
         "operator_answers_asked_calls",
         "operator_allow_ci_config",
