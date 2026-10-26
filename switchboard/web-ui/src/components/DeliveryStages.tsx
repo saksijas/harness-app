@@ -13,7 +13,6 @@ import { useCandidates, useOutput } from "../api/queries";
 import type { Candidate, Delivery, Stage, TaskDetail, Validation, Verdict } from "../api/types";
 import { fullStamp, relativeTime } from "../lib/chatTime";
 import { roleName } from "../lib/status";
-import { PlanGateActions, planGateOf } from "./PlanGateActions";
 import { PrRow, checksText, prStateOf } from "./PrRow";
 import { StageCard } from "./StageCard";
 import { FailedCommand, location } from "./WorkflowTimeline";
@@ -51,20 +50,17 @@ export function DeliveryStages({
   task,
   delivery,
   stage,
-  phone,
 }: {
   task: TaskDetail;
   delivery: Delivery;
   stage: Stage;
-  /** On a phone the gate's buttons are the sticky bar, not the card. */
-  phone: boolean;
 }) {
   const candidates = useCandidates(delivery.id);
   const { validation, verdict } = latest(candidates.data ?? []);
   const state = (k: string) => stage.states[k] ?? "waiting";
   const open = (k: string) => stage.current === k && state(k) !== "skipped";
   const cards: Record<(typeof STAGES)[number], ReactElement> = {
-    plan: <PlanCard key="plan" task={task} delivery={delivery} state={state("plan")} open={open("plan")} phone={phone} />,
+    plan: <PlanCard key="plan" task={task} delivery={delivery} state={state("plan")} open={open("plan")} />,
     build: <BuildCard key="build" delivery={delivery} stage={stage} state={state("build")} open={open("build")} validation={validation} verdict={verdict} />,
     check: <CheckCard key="check" delivery={delivery} state={state("check")} open={open("check")} validation={validation} />,
     review: <ReviewCard key="review" delivery={delivery} state={state("review")} open={open("review")} verdict={verdict} />,
@@ -80,22 +76,18 @@ function PlanCard({
   delivery,
   state,
   open,
-  phone,
 }: {
   task: TaskDetail;
   delivery: Delivery;
   state: string;
   open: boolean;
-  phone: boolean;
 }) {
   const plan = delivery.plans.find((p) => p.id === delivery.latest_plan_id) ?? delivery.plans[delivery.plans.length - 1];
   const approved = delivery.plans.find((p) => p.id === delivery.approved_plan_id);
-  const gate = planGateOf(delivery);
   const output = useOutput(delivery.id, open ? plan?.id : null);
   const criteria = (((output.data?.body ?? {}) as Dict).acceptance_criteria ?? []) as unknown[];
   let summary = waitingWords(state);
-  if (gate && plan) summary = `v${plan.version ?? "?"} waiting for you`;
-  else if (approved) summary = `approved v${approved.version ?? "?"}`;
+  if (approved) summary = `approved v${approved.version ?? "?"}`;
   else if (state === "current") summary = "Planner is writing it";
   else if (state === "failed") summary = "failed";
   const version = plan ? `v${plan.version ?? "?"} by ${plan.author === "agent" ? "Planner" : "you"}` : null;
@@ -120,11 +112,6 @@ function PlanCard({
         <p className="muted">No plan yet.</p>
       )}
       <Waiting delivery={delivery} stage="plan" />
-      {gate && !phone && (
-        <div className="actions" role="group" aria-label="Plan decision">
-          <PlanGateActions taskId={task.id} delivery={delivery} />
-        </div>
-      )}
     </StageCard>
   );
 }

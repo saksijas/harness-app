@@ -6826,34 +6826,6 @@
         "title": "PersonaSpec",
         "type": "object"
       },
-      "PlanEditIn": {
-        "additionalProperties": false,
-        "properties": {
-          "markdown": {
-            "maxLength": 200000,
-            "minLength": 1,
-            "title": "Markdown",
-            "type": "string"
-          },
-          "summary_plain": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary Plain"
-          }
-        },
-        "required": [
-          "markdown"
-        ],
-        "title": "PlanEditIn",
-        "type": "object"
-      },
       "PlanItemOut": {
         "properties": {
           "state": {
@@ -18390,7 +18362,7 @@
     },
     "/api/tasks/{task_id}/start-delivery": {
       "post": {
-        "operationId": "start_delivery_api_tasks__task_id__start_delivery_post",
+        "operationId": "start_draft_api_tasks__task_id__start_delivery_post",
         "parameters": [
           {
             "in": "path",
@@ -18430,13 +18402,13 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "not a draft delivery"
+            "description": "not a draft composed task"
           },
           "422": {
-            "description": "admission refused: reason and fix"
+            "description": "start refused: reason and fix"
           }
         },
-        "summary": "Start Delivery"
+        "summary": "Start Draft"
       }
     },
     "/api/workflows/{wf_id}": {
@@ -18676,75 +18648,6 @@
           }
         },
         "summary": "Get Output"
-      }
-    },
-    "/api/workflows/{wf_id}/plan": {
-      "put": {
-        "description": "The operator's edit: a new plan version (author operator) on the\npending gate. It does not approve; approve it with the gate\nquestion's answer naming the new id.",
-        "operationId": "put_plan_api_workflows__wf_id__plan_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "wf_id",
-            "required": true,
-            "schema": {
-              "title": "Wf Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "tailscale-user-login",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Tailscale-User-Login"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlanEditIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutputOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "409": {
-            "description": "no plan gate is pending"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Put Plan"
       }
     },
     "/api/workflows/{wf_id}/publication": {

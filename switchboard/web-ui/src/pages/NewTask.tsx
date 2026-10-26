@@ -6,18 +6,9 @@ import { TEMPLATES } from "../lib/templates"; // repolish Task 24
 import { keys, usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
 import { githubIssuesOn, useDeliverGitHubIssue, useGitHubIssuesStatus } from "../api/queries"; // P2b Task 10
-import type { CreatedTask, Persona } from "../api/types";
+import type { CreatedTask } from "../api/types";
 import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
-import {
-  DELIVERY_ROLES,
-  type DeliveryRole,
-  MODES,
-  type Mode,
-  READ_ONLY_MODES,
-  modeRole,
-  personasForMode,
-  personasForRole,
-} from "../lib/modes";
+import { MODES, type Mode, READ_ONLY_MODES, modeRole, personasForMode } from "../lib/modes";
 import { ErrorNotice, plainError } from "../components/Notice";
 
 /** Exactly one of these is sent: start and queue are never both true. */
@@ -115,28 +106,10 @@ export function NewTask({
   );
   const noPersona =
     READ_ONLY_MODES.includes(mode) && personas.data !== undefined && choices.length === 0;
-  // M4 Task 19: Deliver takes one persona per role (runtime from each).
+  // 031 Task 14: Deliver mode is a composed task; the orchestrator picks
+  // its agents (and their personas), so the form names none.
   const deliver = mode === "deliver";
   const stack = mode === "review_stack"; // M4b Task 16
-  const [rolePicks, setRolePicks] = useState<Record<DeliveryRole, string | null>>({
-    plan: null,
-    build: null,
-    review: null,
-  });
-  const roleChoices = (role: DeliveryRole) => personasForRole(personas.data ?? [], role);
-  /** The operator's pick, else the role's first available persona. */
-  const rolePersona = (role: DeliveryRole): Persona | undefined => {
-    const list = roleChoices(role);
-    const picked = rolePicks[role];
-    if (picked !== null) return list.find((p) => p.id === picked && p.available);
-    return list.find((p) => p.available);
-  };
-  const deliveryPersonas = Object.fromEntries(
-    DELIVERY_ROLES.flatMap((r) => {
-      const p = rolePersona(r.role);
-      return p ? [[r.role, p.id]] : [];
-    }),
-  );
   const [refused, setRefused] = useState<CreatedTask | null>(null);
   // end M4 Task 19
   // repolish Task 24
@@ -154,14 +127,8 @@ export function NewTask({
             // No runtime: the server derives it from the persona, so a
             // Codex persona never meets a hard-coded "claude".
             mode,
-            // M4 Task 19: a delivery names its three personas instead.
-            ...(deliver
-              ? Object.keys(deliveryPersonas).length > 0
-                ? { personas: deliveryPersonas }
-                : {}
-              : chosen
-                ? { persona_id: chosen.id }
-                : {}),
+            // 031 Task 14: a composed task names no persona.
+            ...(!deliver && chosen ? { persona_id: chosen.id } : {}),
             start: then === "start",
             queue: !deliver && then === "queue",
           },
@@ -309,35 +276,8 @@ export function NewTask({
         {!stack && (
           <>
         {/* end M4b Task 16 */}
-        {/* M4 Task 19: one picker per role; each runtime comes from its persona. */}
-        {deliver &&
-          DELIVERY_ROLES.map(({ role, label }) => {
-            const list = roleChoices(role);
-            const current = rolePersona(role);
-            return (
-              <div key={role}>
-                <label htmlFor={`new-persona-${role}`}>{label}</label>
-                <select
-                  id={`new-persona-${role}`}
-                  value={current?.id ?? ""}
-                  onChange={(event) =>
-                    setRolePicks((picks) => ({ ...picks, [role]: event.target.value }))
-                  }
-                >
-                  {!current && <option value="">No available {role} persona</option>}
-                  {list.map((p) => (
-                    <option key={p.id} value={p.id} disabled={!p.available}>
-                      {p.name} ({p.runtime})
-                      {p.available ? "" : ` - unavailable: ${p.unavailable_reason ?? ""}`}
-                    </option>
-                  ))}
-                </select>
-                {current && (
-                  <p className="muted small">Runs on {RUNTIME_NAME[current.runtime] ?? current.runtime}.</p>
-                )}
-              </div>
-            );
-          })}
+        {/* 031 Task 14: a composed task's agents are the orchestrator's to pick
+            (the mode's help above says so); no persona is named. */}
         {!deliver && (
           <>
         {/* end M4 Task 19 */}
