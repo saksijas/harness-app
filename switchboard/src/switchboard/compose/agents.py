@@ -43,6 +43,8 @@ log = logging.getLogger(__name__)
 PAUSED = "task {id} is paused: resume it first"
 BRIEF_MAX = 8000
 FINISHED = "task {id} is finished: no agent starts on it"
+# 031 Task 14
+DRAFT = "task {id} is a draft: start it first (start_run, or Start on its page)"
 NO_ACCOUNT = "account {alias} cannot run this task"
 AGENT_STOPPED = "agent {id} has stopped"
 REPORTED = "reported to the orchestrator"
@@ -132,6 +134,10 @@ async def spawn(
     parent = core.get_task(task_id)
     if parent.status in publish.CLOSED or c.finished_outcome:
         raise ValueError(FINISHED.format(id=task_id))
+    # 031 Task 14: a draft starts with its Start (start_run, the dashboard)
+    if parent.status == "draft":
+        raise ValueError(DRAFT.format(id=task_id))
+    # end 031 Task 14
     if c.workflow_id is not None and control.is_paused(core, c.workflow_id):
         raise ValueError(PAUSED.format(id=task_id))
     text = _clean(brief)

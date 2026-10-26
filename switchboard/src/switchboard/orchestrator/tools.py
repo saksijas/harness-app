@@ -936,13 +936,23 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "title and its goal (at most 2000 characters). target, optional: "
         "exactly one of pr (alias#N, owner/repo#N or the PR link: continue "
         "that open pull request on its own branch) or branch (an existing "
-        "branch of the repo, never the default one). Returns task_id, branch "
-        "and pr_number. Only while you handle a user message.",
+        "branch of the repo, never the default one). "
+        # 031 Task 14: an issue (041 parity)
+        "issue, instead of title and goal: a Linear issue (ENG-123, its UUID "
+        "or linear.app link), built in repo whatever its team maps to (take "
+        "repo from the issue's GitHub links or the user's message; add_repo "
+        "first when it is not registered), or a GitHub issue (owner/repo#12, "
+        "alias#12 or its link) of a repo that takes issues: Core captures it "
+        "as the goal, fenced, links it, and finishing writes back to it. "
+        # end 031 Task 14
+        "Returns task_id, branch and pr_number (and issue). Only while you "
+        "handle a user message.",
         _schema(
             {
                 "repo": {"type": "string", "maxLength": REPO_MAX},
                 "title": _TITLE,
                 "goal": {"type": "string", "maxLength": 2000},
+                "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},  # 031 T14
                 "target": {
                     "type": "object",
                     "properties": {
@@ -959,7 +969,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "additionalProperties": False,
                 },
             },
-            ["repo", "title", "goal"],
+            ["repo"],  # 031 Task 14: title and goal, or issue
         ),
     ),
     (
