@@ -144,7 +144,8 @@ def test_task_add_mode_deliver_admits_a_composed_task_with_a_wake_due(
 
     cfg_dir = with_github(write_config(tmp_path), tmp_path)
     argv = ["task", "add", "--config", str(cfg_dir), "--repo", "app",
-            "--title", "Ship it", "--body", "Add GET /health", "--mode", "deliver"]  # fmt: skip
+            "--title", "Ship it", "--body", "Add GET /health",
+            "--mode", "deliver"]  # fmt: skip
     assert main(argv) == 0
     task_id = capsys.readouterr().out.strip()
     core = Core(connect(tmp_path / "sb.db"))
