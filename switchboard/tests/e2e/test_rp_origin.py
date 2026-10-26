@@ -6,7 +6,8 @@ Ways it can fail, written before the test:
 2. a draft the operator made on the dashboard is labelled orchestrator (it
    would get a card in the chat);
 3. the orchestrator's draft is not labelled orchestrator;
-4. a delivery is not labelled workflow;
+4. a delivery is not labelled workflow (031 Task 14: a composed task from
+   the dashboard is labelled dashboard);
 5. the overview's drafts and queue do not carry origin like the task detail.
 Skipped: the Linear intake row (RPWorld has no Linear fake; the mapping is
 `origin = "linear"` when the brief's source is linear, covered by reading).
@@ -26,6 +27,7 @@ def _task(w: RPWorld, task_id: str) -> list:
 
 def test_rp_origin(tmp_path, monkeypatch):
     w = RPWorld(tmp_path, monkeypatch)
+    w.edit_settings(compose={"enabled": True})  # 031 Task 14: deliver composes
     w.start()
     try:
         r = w.api("POST", "/api/tasks", json={"title": "Dash draft", "repo": "app"})
@@ -79,7 +81,9 @@ def test_rp_origin(tmp_path, monkeypatch):
     assert d["dashboard draft"][0] == "dashboard"
     assert d["dashboard queued"][0] == "dashboard"
     assert d["orchestrator draft"][0] == "orchestrator"
-    assert d["delivery"][0] == "workflow"
+    # 031 Task 14: mode deliver admits a composed task the operator made on
+    # the dashboard (a Deliver workflow's task was "workflow")
+    assert d["delivery"][0] == "dashboard"
     assert d["before origins"][0] is None
     assert ["Orch draft", "orchestrator"] in out["overview_drafts"]
     assert ["Dash draft", "dashboard"] in out["overview_drafts"]

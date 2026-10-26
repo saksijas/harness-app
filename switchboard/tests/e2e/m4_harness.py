@@ -1610,3 +1610,132 @@ def verdict_write(verdict: str = "approved") -> dict:
 
 
 # end M4 Task 23
+
+
+# 031 Task 14
+# Deliver went with B. `history_delivered(w, title)`: a Deliver task as an
+# older daemon left it delivered, its rows written raw (the plan, build,
+# freeze, validate, review and publish steps; the accepted plan, the
+# candidate, a passed check, an approved verdict, the PR receipt and the
+# `workflow.delivered` event), for the readers that still show a delivery's
+# history: the report, the digest, the Inbox and the dashboard. No engine
+# runs and nothing is pushed. The task id (`w.wf_id` its workflow).
+HISTORY_SHA = ("a" * 40, "b" * 40, "c" * 40)  # head, tree, base
+
+
+def history_delivered(
+    w: World,
+    title: str,
+    *,
+    body: str = "Make POST /queue answer 409 for a locked task.",
+    number: int = 1,
+) -> str:
+    from switchboard.core.store import new_id
+    from switchboard.workflow import transitions
+    from tests.workflow_fixtures import history_task
+
+    head, tree, base = HISTORY_SHA
+
+    def write() -> tuple[str, str]:
+        core = w.core
+        now = core.now()
+        tid = history_task(core, title=title, mode="code", body=body)
+        wf = transitions.create_workflow(
+            core, task_id=tid, personas={}, cycle_cap=5, branch=f"sb/{tid}",
+            base_ref="main", repo_slug="octo/app",
+        )  # fmt: skip
+        plan = transitions.admit(
+            core, wf, by="operator", via="api", start_sha=base, message_id=None
+        )
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+            out = transitions.record_output_tx(
+                core, wf_id=wf, step_id=plan, run_id=None, kind="plan",
+                schema="switchboard.plan/1", author="agent", status="accepted",
+                body={"summary_plain": f"{title}.",
+                      "acceptance_criteria": ["the tests pass"]},
+                text="# Plan\n", sha256="e" * 64, problems=[], version=1,
+            )  # fmt: skip
+            transitions.close_and_next_tx(
+                core, plan, "succeeded", "build", output_id=out
+            )
+            transitions.set_approved_plan_tx(core, wf, out)
+            build = records.open_step(core, wf)
+            assert build is not None
+            transitions.cas_step_tx(core, build.id, ("pending",), "succeeded")
+
+            def closed(kind: str) -> str:
+                sid = transitions.insert_step_tx(core, wf, kind)
+                transitions.cas_step_tx(core, sid, ("pending",), "succeeded")
+                return sid
+
+            freeze = closed("freeze")
+            cid = new_id("cd")
+            core.conn.execute(
+                "INSERT INTO candidates (id, workflow_id, step_id, seq, branch,"
+                " head_sha, tree_sha, base_sha, target_ref, target_sha,"
+                " changed_json, files_changed, insertions, deletions, status,"
+                " created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?,"
+                " 'refs/switchboard/target/main', ?, '[]', 2, 9, 0, 'approved', ?, ?)",
+                (cid, wf, freeze, f"sb/{tid}", head, tree, base, base, now, now),
+            )  # fmt: skip
+            closed("validate")
+            vid = new_id("va")
+            core.conn.execute(
+                "INSERT INTO validations (id, candidate_id, attempt, status,"
+                " config_digest, evidence_digest, started_at, finished_at)"
+                " VALUES (?, ?, 1, 'passed', ?, ?, ?, ?)",
+                (vid, cid, "sha256:" + "c" * 64, "sha256:" + "d" * 64, now, now),
+            )
+            core.conn.execute(
+                "INSERT INTO validation_receipts (id, validation_id, seq, name,"
+                " argv_json, cwd, required, network, status, exit_code, timed_out,"
+                " duration_ms, runner_json, started_at, finished_at)"
+                " VALUES (?, ?, 1, 'unit', ?, '.', 1, 0, 'passed', 0, 0, 81000, '{}',"
+                " ?, ?)",
+                (new_id("rc"), vid, json.dumps(["pytest", "-q"]), now, now),
+            )
+            review = closed("review")
+            oid = new_id("so")
+            core.conn.execute(
+                "INSERT INTO step_outputs (id, step_id, kind, schema, author, status,"
+                " body_json, sha256, created_at) VALUES (?, ?, 'verdict',"
+                " 'switchboard.verdict/1', 'review', 'accepted', '{}', ?, ?)",
+                (oid, review, "f" * 64, now),
+            )
+            core.conn.execute(
+                "INSERT INTO verdicts (id, candidate_id, step_id, output_id, runtime,"
+                " account, persona_id, verdict, reviewed_sha, base_sha,"
+                " evidence_digest, status, packets_json, notes_json, summary_plain,"
+                " created_at) VALUES (?, ?, ?, ?, 'codex', 'codex-a', NULL,"
+                " 'approved', ?, ?, ?, 'accepted', '[]', '[]', 'Looks right.', ?)",
+                (new_id("vd"), cid, review, oid, head, base, "sha256:" + "d" * 64,
+                 now),
+            )  # fmt: skip
+            publish = transitions.insert_step_tx(core, wf, "publish")
+            transitions.cas_step_tx(core, publish, ("pending",), "running")
+            receipt = {
+                "kind": "pr", "number": number,
+                "url": f"https://github.com/octo/app/pull/{number}",
+                "head_sha": head, "draft": False, "adopted": False,
+                "not_approved": False, "base_ref": "main",
+            }  # fmt: skip
+            op = transitions.insert_op_tx(
+                core, wf_id=wf, candidate_id=cid, kind="pr", op_key=f"pr:{wf}",
+                request={},
+            )  # fmt: skip
+            transitions.cas_op_tx(core, op, ("pending",), "succeeded", receipt=receipt)
+            transitions.deliver_tx(
+                core, wf, candidate_id=cid, step_id=publish, receipt=receipt,
+                notice_channel=None, notice="",
+            )  # fmt: skip
+            core._set_task_status_tx(tid, "done")
+        return tid, wf
+
+    tid, wf = w.call(write)
+    w.wf_id = wf
+    w.settle()
+    return tid
+
+
+# end 031 Task 14
