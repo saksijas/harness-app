@@ -22,7 +22,7 @@
   "deleted": {
     "exit": 0,
     "lines": [
-      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/e2e/test_m4b_harness_smoke.py: smoke",
       "tests/test_legacy.py: imports:switchboard.flow.legacy",
       "selected: 2 test files",
       "web: none",
@@ -49,7 +49,7 @@
   "dynamic-edge": {
     "exit": 0,
     "lines": [
-      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/e2e/test_m4b_harness_smoke.py: smoke",
       "tests/test_runner.py: dynamic:switchboard.workflow.engine",
       "selected: 2 test files",
       "web: none",
@@ -74,7 +74,7 @@
   "from-pkg-import-mod": {
     "exit": 0,
     "lines": [
-      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/e2e/test_m4b_harness_smoke.py: smoke",
       "tests/test_store.py: imports:switchboard.core.store",
       "selected: 2 test files",
       "web: none",
@@ -85,7 +85,7 @@
     "exit": 0,
     "lines": [
       "tests/e2e/test_b_world.py: helper:tests/e2e/a_harness.py",
-      "tests/e2e/test_m4_harness_smoke.py: helper:tests/e2e/a_harness.py",
+      "tests/e2e/test_m4b_harness_smoke.py: helper:tests/e2e/a_harness.py",
       "selected: 2 test files",
       "web: build, playwright.n1.config.ts",
       "escalated: no"
@@ -106,7 +106,7 @@
   "origin-main-fallback": {
     "exit": 0,
     "lines": [
-      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/e2e/test_m4b_harness_smoke.py: smoke",
       "tests/test_new_name.py: imports:switchboard.flow.new_name",
       "tests/test_old.py: imports:switchboard.flow.old_name",
       "selected: 3 test files",
@@ -118,7 +118,7 @@
     "exit": 0,
     "lines": [
       "tests/e2e/test_b_world.py: package-data:orphan-v1.md",
-      "tests/e2e/test_m4_harness_smoke.py: package-data:orphan-v1.md",
+      "tests/e2e/test_m4b_harness_smoke.py: package-data:orphan-v1.md",
       "tests/test_engine.py: package-data:orphan-v1.md",
       "tests/test_legacy.py: package-data:orphan-v1.md",
       "tests/test_new_name.py: package-data:orphan-v1.md",
@@ -132,7 +132,7 @@
   "package-init": {
     "exit": 0,
     "lines": [
-      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/e2e/test_m4b_harness_smoke.py: smoke",
       "tests/test_clock.py: imports:switchboard.core",
       "tests/test_core_pkg.py: imports:switchboard.core",
       "tests/test_store.py: imports:switchboard.core",
@@ -154,7 +154,7 @@
   "rename": {
     "exit": 0,
     "lines": [
-      "tests/e2e/test_m4_harness_smoke.py: smoke",
+      "tests/e2e/test_m4b_harness_smoke.py: smoke",
       "tests/test_new_name.py: imports:switchboard.flow.new_name",
       "tests/test_old.py: imports:switchboard.flow.old_name",
       "selected: 3 test files",

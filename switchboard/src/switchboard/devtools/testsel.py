@@ -78,7 +78,9 @@ ESCALATE = frozenset(
 
 SMOKE = tuple(
     f"tests/e2e/test_{name}_harness_smoke.py"
-    for name in ("m4", "m4b", "m4l", "m4r", "m4s", "m5")
+    # 031 Task 14: M4's and M4L's smokes drove Deliver and went with it
+    for name in ("m4b", "m4r", "m4s", "m5")
+    # end 031 Task 14
 )
 
 # `from tests.e2e import x`-style names in strings (`python -m tests.e2e.x`,

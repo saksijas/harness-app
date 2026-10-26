@@ -9,7 +9,7 @@ change.
 
 The ways the selection can fail, one change set each, and the expected
 selection (every src `.py` change also selects the smoke set, here
-`tests/e2e/test_m4_harness_smoke.py`, reason `smoke`):
+`tests/e2e/test_m4b_harness_smoke.py`, reason `smoke`):
 
 1. `changed-test`: a changed test file is missed. `tests/test_clock.py`
    selects itself (`changed`) and `tests/test_core_pkg.py`, which imports it
@@ -22,7 +22,7 @@ selection (every src `.py` change also selects the smoke set, here
    (`imports:switchboard.core`) and smoke.
 4. `helper-through-helper`: a changed helper misses the tests that import it
    through another helper. `tests/e2e/a_harness.py` selects
-   `test_m4_harness_smoke.py` (direct) and `test_b_world.py` (through
+   `test_m4b_harness_smoke.py` (direct) and `test_b_world.py` (through
    `b_harness`), both `helper:tests/e2e/a_harness.py`, and the Playwright
    config `playwright.n1.config.ts` (its server imports `b_harness`).
 5. `prompt-md` / `orphan-md`: a changed prompt `.md` selects nothing.
@@ -202,7 +202,7 @@ TREE: dict[str, str] = {
         "from tests.e2e.b_harness import a_harness\n\n\n"
         "def test_world():\n    assert a_harness\n"
     ),
-    f"{SB}/tests/e2e/test_m4_harness_smoke.py": (
+    f"{SB}/tests/e2e/test_m4b_harness_smoke.py": (
         "from tests.e2e import a_harness\n\n\ndef test_smoke():\n    assert a_harness\n"
     ),
     f"{SB}/web-ui/src/X.tsx": "export const X = 1;\n",
@@ -347,7 +347,7 @@ def test_selection_on_a_frozen_tree(tmp_path: Path, monkeypatch) -> None:
         ARTIFACT.write_text(rendered)
 
     # The docstring's expectations, checked directly as well as by the artifact.
-    smoke = "tests/e2e/test_m4_harness_smoke.py"
+    smoke = "tests/e2e/test_m4b_harness_smoke.py"
     assert selected(results["changed-test"]) == {
         "tests/test_clock.py",
         "tests/test_core_pkg.py",
@@ -480,7 +480,7 @@ def test_selection_on_the_checkout_is_sane() -> None:
 
     smoke = {
         f"tests/e2e/test_{name}_harness_smoke.py"
-        for name in ("m4", "m4b", "m4l", "m4r", "m4s", "m5")
+        for name in ("m4b", "m4r", "m4s", "m5")  # 031 Task 14: m4, m4l went
     }
     beat = files(
         f"{SB}/src/switchboard/core/heartbeat.py", f"{SB}/tests/test_heartbeat.py"
@@ -503,7 +503,8 @@ def test_selection_on_the_checkout_is_sane() -> None:
     docs = files("README.md")
     assert {"tests/test_docs_m4r.py", "tests/test_docs_m5.py"} <= docs
 
-    prompt = files(f"{SB}/src/switchboard/workflow/prompts/build-v1.md")
+    # 031 Task 14: build-v1.md went to docs/reference with Deliver
+    prompt = files(f"{SB}/src/switchboard/workflow/prompts/followup-v1.md")
     assert "tests/test_prompting.py" in prompt
 
     out = module_entry_works(ROOT, f"{SB}/tests/test_heartbeat.py")

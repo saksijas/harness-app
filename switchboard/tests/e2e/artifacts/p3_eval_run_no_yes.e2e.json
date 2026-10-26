@@ -5,7 +5,7 @@
     ],
     "exit_code": 2,
     "out": [
-      "eval run: 4 attempts (4 tasks x 1, split dev), --max-usd 1.00",
+      "eval run: 4 attempts (4 tasks x 1, split dev), --max-usd 1.00 --workflow b",
       "no earlier run to estimate from"
     ],
     "step": "eval run without --yes"
