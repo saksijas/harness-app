@@ -1,7 +1,9 @@
 """The GitHub Actions workflow (.github/workflows/ci.yml) against the checkout.
 
-CI is the full gate, so what it runs must not drift from what exists: the
-pytest shards stay in step with `testsel shard --total`, every
+CI is the full gate, but it runs only when started by hand
+(`workflow_dispatch`, `gh workflow run ci`): the pull_request and push triggers
+are off by the operator's choice. What it runs must still not drift from what
+exists: the pytest shards stay in step with `testsel shard --total`, every
 `web-ui/playwright*.config.ts` on disk is in a Playwright group, the real-Chrome
 test is deselected, lockfiles are frozen, caches are on, every job has a
 timeout, and nothing is retried or allowed to fail.
@@ -42,8 +44,10 @@ def walk(node: Any):
 def test_triggers_concurrency_and_permissions() -> None:
     wf = load()
     on = wf.get("on", wf.get(True))  # YAML 1.1 reads a bare `on` as true
-    assert set(on) == {"pull_request", "push"}
-    assert on["push"]["branches"] == ["main"]
+    assert "pull_request" not in on and "push" not in on, (
+        "CI is manual-only by the operator's choice (t_c3bdd399a743)"
+    )
+    assert set(on) == {"workflow_dispatch"}
     assert wf["concurrency"]["cancel-in-progress"] is True
     assert "github.ref" in wf["concurrency"]["group"]
     assert wf["permissions"] == {"contents": "read"}

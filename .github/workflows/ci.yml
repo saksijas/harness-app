@@ -1,6 +1,8 @@
 # The full gate: every pytest file (8 serial shards), ruff, the web checks and
-# every Playwright config, on every pull request and every push to main.
-# Development runs only the touched tier
+# every Playwright config. It runs only when started by hand (`gh workflow run
+# ci` or the Actions tab): the operator turned off the pull request and main
+# triggers while main is red (task t_c3bdd399a743). Development runs only the
+# touched tier
 # (`uv run python -m switchboard.devtools.testsel touched`, see AGENTS.md).
 # Linux only: macOS-only tests skip themselves. Nothing is retried; a red run on
 # a known flake is reported, not rerun away. tests/test_ci_workflow.py checks
@@ -8,9 +10,7 @@
 name: ci
 
 on:
-  pull_request: {}
-  push:
-    branches: [main]
+  workflow_dispatch: {}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

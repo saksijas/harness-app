@@ -19,9 +19,10 @@ change.
 <!-- CI touched tier -->
 While developing, run `uv run python -m switchboard.devtools.testsel touched` from
 `switchboard/` (the touched tests plus ruff, plus the web checks when `web-ui/` changed;
-`--dry-run` shows the selection and why). Never run the full suite locally; CI
-(`.github/workflows/ci.yml`) is the full gate. Exit 3 means the change is escalated
-(conftest, `m4_harness`, project config): report it and leave the full run to CI. E2E
+`--dry-run` shows the selection and why). Never run the full suite locally; the full
+suite is `.github/workflows/ci.yml`, which runs only by hand (`gh workflow run ci`), not
+on PRs or main. Exit 3 means the change is escalated (conftest, `m4_harness`, project
+config): report it so the operator can start the full run by hand. E2E
 artifacts are still committed; regenerate the ones your change touches with
 `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
 <!-- end CI touched tier -->
@@ -31,7 +32,7 @@ artifacts are still committed; regenerate the ones your change touches with
 - **Run unblocked tasks in parallel:** run every task whose own dependencies have merged at once, each in its own worktree. Overlap milestones when the earlier one's remaining work doesn't touch the same files.
 <!-- CI touched tier -->
 - **Per-agent checks:** the touched tier (includes ruff).
-- **Controller gate:** CI runs the full suite on every PR and on main; the controller does not run it locally.
+- **Controller gate:** CI is manual-only (`gh workflow run ci`); the controller does not run the full suite locally and asks the operator to start `ci` when a change escalates.
 <!-- end CI touched tier -->
 - **Fence shared-file edits** (`# <milestone> Task <n>`) so merges stay mechanical.
 - **Product version:** follow-up 013 builds the same rule into Switchboard itself.

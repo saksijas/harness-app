@@ -2141,7 +2141,7 @@ adds the staged, unstaged and untracked files; `--changed F...` names the files 
 the web plan (`--no-web` skips it), and prints one summary line with the wall time. Exit
 codes: 0 passed; otherwise the first failing step's code; 2 for a usage error, a missing
 base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: the
-full suite runs on CI).
+full suite runs on CI, which someone must start by hand).
 
 What a changed file selects:
 - a test file: itself, and the tests that import it;
@@ -2165,9 +2165,11 @@ E2E artifacts are still committed: regenerate the ones your change touches with
 
 ### CI
 
-`.github/workflows/ci.yml` is the full gate. It runs on every pull request and every push
-to `main`, on Linux only (`ubuntu-latest`; macOS-only tests skip themselves), and a new
-push cancels the stale run. Jobs:
+`.github/workflows/ci.yml` is the full gate. It runs only when started by hand
+(`workflow_dispatch`: `gh workflow run ci --ref <branch>` or the Actions tab); pull
+requests and pushes to `main` do not trigger it. It runs on Linux only (`ubuntu-latest`;
+macOS-only tests skip themselves), and a new run on the same ref cancels the stale one.
+Jobs:
 - `ruff`: `uv run ruff check .`;
 - `pytest`: 8 shards, each running the files from
   `python -m switchboard.devtools.testsel shard --index I --total 8` (every collectable
@@ -2192,7 +2194,8 @@ UV_OFFLINE=1 uv run --locked python -m switchboard.devtools.testsel touched --ba
 ```
 
 `--no-web` is needed unless the validator provides `web-ui/node_modules`. Exit 3 fails
-validation by design: the operator retries after CI passes. In `repos.yaml`, the
+validation by design: the operator starts CI by hand (`gh workflow run ci --ref
+<branch>`) and retries after it passes. In `repos.yaml`, the
 `validation.commands` entry keeps `cwd: switchboard`, and `timeout_seconds` drops to 600.
 
 ### Full suite and live tests
