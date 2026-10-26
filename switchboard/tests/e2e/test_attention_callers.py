@@ -472,7 +472,7 @@ def test_answer_and_cancel_close_their_rows(tmp_path, monkeypatch):
 
 
 def test_merge_closes_the_tasks_rows_and_still_sends_once(tmp_path, monkeypatch):
-    from tests.e2e.test_p2_fixup import deliver_original
+    from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
@@ -533,7 +533,7 @@ def merge_pr(w: P2World, f: dict) -> None:
 
 
 def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkeypatch):
-    from tests.e2e.test_p2_fixup import deliver_original
+    from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
@@ -554,7 +554,7 @@ def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkey
 
 
 def test_without_telegram_a_merge_closes_the_tasks_rows(tmp_path, monkeypatch):
-    from tests.e2e.test_p2_fixup import deliver_original
+    from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = NoTelegramWorld(tmp_path, monkeypatch, orchestrator=False)
     w.start()

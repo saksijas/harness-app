@@ -32,7 +32,7 @@ from switchboard.prwatch import (  # P2 Task 3
     poller,
 )
 from tests.e2e import m4_harness  # P2 Task 7
-from tests.e2e.m4_harness import Agents, Clock, admit_to_review  # P2 Task 3
+from tests.e2e.m4_harness import Clock  # P2 Task 3
 from tests.e2e.m4r_harness import M4RWorld
 
 # P2 Task 3
@@ -96,11 +96,12 @@ class P2World(M4RWorld):
     ) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         # P2 Task 8: `pr_watch` settings written before the daemon starts
+        path = self.cfg / "switchboard.yaml"
+        data = yaml.safe_load(path.read_text())
         if pr_watch:
-            path = self.cfg / "switchboard.yaml"
-            data = yaml.safe_load(path.read_text())
             data["pr_watch"] = {**data.get("pr_watch", {}), **pr_watch}
-            path.write_text(yaml.safe_dump(data))
+        data["compose"] = {"enabled": True}  # 031 Task 14: deliveries compose
+        path.write_text(yaml.safe_dump(data))
         # end P2 Task 8
         self.judge = FakeJudge()
         # P2 Task 3
@@ -173,15 +174,67 @@ class P2World(M4RWorld):
         )
 
     def deliver(self, title: str) -> dict:
-        """A dashboard delivery through review to its PR (fake gh); returns
-        admit_to_review's facts plus the delivered workflow."""
-        a = Agents(self)
-        f = admit_to_review(self, a, title)
-        a.review(f["review_run"], verdict="approved")
-        a.finish(f["review_run"])
-        self.wait(lambda: self.workflow()["status"] == "delivered", "delivered", 60)
+        """031 Task 14: a composed task that finished with its PR #1, as
+        `finish(pr)` records it, carried out by the real `finish.complete`
+        (which watches the PR as a delivery's), its branch `sb/<task>` on
+        the remote as Core pushed it: {task, head}."""
+        from switchboard.compose import admit, finish
+        from switchboard.compose import records as compose_records
+        from tests.e2e.m4_harness import CHANGE, commit_files, git
+
+        async def go() -> str:
+            got = admit.admit_composed(
+                self.core, self.config, title=title, repo="app", goal="g",
+                started_by="operator", origin="dashboard",
+            )  # fmt: skip
+            assert got.error is None and got.task is not None, got.error
+            with self.core.tx():
+                compose_records.update_tx(
+                    self.core, got.task.id, finished_outcome="pr",
+                    pr_url="https://github.com/octo/app/pull/1", pr_number=1,
+                )  # fmt: skip
+            self.wf_id = got.workflow_id
+            await finish.complete(self.engine, got.task.id)
+            return got.task.id
+
+        task = self.call(go)
         self.settle()
-        return f
+        # its branch on the remote and its PR in the gh fake, as Core's push
+        # and open_pr left them
+        branch = f"sb/{task}"
+        git(
+            "fetch", "-q", str(self.bare), "+refs/heads/*:refs/remotes/bare/*",
+            cwd=self.src,
+        )  # fmt: skip
+        git("checkout", "-q", "-B", branch, "bare/main", cwd=self.src)
+        head = commit_files(self.src, CHANGE, "queue: 409", self.clock)
+        git("push", "-q", str(self.bare), f"HEAD:refs/heads/{branch}", cwd=self.src)
+        state = self.gh_state()
+        state.setdefault("prs", []).append(
+            {
+                "number": 1, "url": "https://github.com/octo/app/pull/1",
+                "repo": "octo/app", "state": "OPEN", "isDraft": False,
+                "headRefOid": head, "author": {"login": "sb-bot"}, "head": branch,
+                "base": "main", "title": title, "body": "",
+            }
+        )  # fmt: skip
+        state["next"] = 2
+        self.set_gh(**{k: v for k, v in state.items() if k != "calls"})
+        return {"task": task, "head": head}
+
+    def deliver_history(self, title: str) -> dict:
+        """031 Task 14: a Deliver delivery an older daemon published (its
+        history rows, `history_delivered`: its pushed head is Switchboard's
+        own) and the watch its delivery started: {task, head}."""
+        from tests.e2e.m4_harness import HISTORY_SHA, history_delivered
+
+        task = history_delivered(self, title)
+        self.call(
+            self.engine.watch_pr_of,
+            self.call(self.core.get_task, task),
+            "https://github.com/octo/app/pull/1",
+        )
+        return {"task": task, "head": HISTORY_SHA[0]}
 
     def pr_read(self, number: int, **fields: Any) -> dict:
         """Create or update the fake's `pr_reads["octo/app#<n>"]` row (an
@@ -199,6 +252,7 @@ class P2World(M4RWorld):
             "author": {"login": "sb-bot"},
             "isDraft": False,
             "isCrossRepository": False,  # Pair Task 10
+            "headRepositoryOwner": {"login": "octo"},  # 031 Task 14: a target read
             "mergedAt": None,
             "issue_comments": [],
             "review_comments": [],
@@ -276,3 +330,28 @@ class P2World(M4RWorld):
                 ).fetchall()
             ]
         )
+
+
+# 031 Task 14: test_p2_fixup's helpers, kept for the P2 tests that read a
+# delivered PR's watch (Deliver's fix delivery went: a fix-up is a composed
+# task, tests/e2e/test_compose_replaces_deliver.py)
+def deliver_original(w: P2World, a: Any = None) -> dict:
+    """The original task's PR (#1, by sb-bot), watched: a composed task that
+    finished with it (an M4 delivery before)."""
+    f = w.deliver("Queue answers 409")
+    f["branch"] = f"sb/{f['task']}"
+    return f
+
+
+def refusal(w: P2World, watch_id: str) -> str:
+    """The reason `start_fixup` refuses with (it must refuse)."""
+    import pytest
+
+    from switchboard.prwatch import fixup
+
+    with pytest.raises(fixup.FixupRefused) as err:
+        w.call(fixup.start_fixup, w.engine, watch_id)
+    return err.value.reason
+
+
+# end 031 Task 14

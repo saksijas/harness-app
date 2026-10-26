@@ -34,8 +34,10 @@ Ways this could lie, written down before the code:
 from datetime import timedelta
 
 from tests.e2e.m4_harness import Agents, World, open_run, write_world_artifact
-from tests.e2e.p2_harness import P2World
-from tests.e2e.test_p2_fixup import deliver_original
+from tests.e2e.p2_harness import (
+    P2World,
+    deliver_original,  # 031 Task 14
+)
 from tests.e2e.test_p2_poller import CHECK_FAIL
 
 ARTIFACT = "p2e_home"

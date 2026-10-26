@@ -38,8 +38,10 @@ from tests.e2e.m4_harness import (
 )
 from tests.e2e.m4b_harness import StackWorld
 from tests.e2e.m4r_harness import M4RWorld
-from tests.e2e.p2_harness import P2World
-from tests.e2e.test_p2_fixup import deliver_original
+from tests.e2e.p2_harness import (
+    P2World,
+    deliver_original,  # 031 Task 14
+)
 from tests.e2e.test_p2_poller import CHECK_FAIL
 
 ARTIFACT = "p2e_stage"

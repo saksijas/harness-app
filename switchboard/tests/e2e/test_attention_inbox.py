@@ -27,9 +27,11 @@ from tests.e2e.m4_harness import (
     to_build,
     write_world_artifact,
 )
-from tests.e2e.p2_harness import P2World
+from tests.e2e.p2_harness import (
+    P2World,
+    deliver_original,  # 031 Task 14
+)
 from tests.e2e.test_m4_corrections import FIXED_QUEUE_PY, P1, P2
-from tests.e2e.test_p2_fixup import deliver_original
 from tests.e2e.test_plan_docs_pr import idle, plan_task, write_plan
 
 ARTIFACT = "attention_inbox"
