@@ -27,7 +27,8 @@ Ways the asks check can fail, written before the code:
 7. the labeller runs outside the spare-quota window or over the weekly cap,
    or the code-made ideas wait for it;
 8. a manual takeover or an escalated decision never becomes an idea, or
-   cannot be started;
+   cannot be started (031 Task 14: a takeover is a composed task's turn-cap
+   stop; Deliver's review-cycle cap went with it);
 9. the migration that adds `asks` to the findings table loses a row.
 """
 
@@ -128,17 +129,17 @@ def test_repeated_allow_offers_a_grant(tmp_path, monkeypatch):
         w.run_job("improve_miner")  # the labeller: a grant idea is never sent
         [f] = w.asks_findings()
         ev = evidence(f)
-        assert f["title"] == "You allowed commands for Builder on app 3 times"
+        assert f["title"] == "You allowed commands for manual on app 3 times"
         assert ev["offer"] == {
-            "repo": "app", "role": "builder", "kinds": ["bash"],
-            "label": "Always allow commands for Builder on app",
+            "repo": "app", "role": "manual", "kinds": ["bash"],
+            "label": "Always allow commands for manual on app",
         }  # fmt: skip
         assert ev["labelled"] is True and ev["count"] == 3 and ev["tasks"] == 2
         assert w.model_calls == []
         idea = ideas(w)[f["id"]]
         assert idea["offer"] == {
-            "label": "Always allow commands for Builder on app",
-            "repo": "app", "role": "builder", "kinds": ["bash"],
+            "label": "Always allow commands for manual on app",
+            "repo": "app", "role": "manual", "kinds": ["bash"],
         }  # fmt: skip
         last = w.call(w.core.get_kv, "improve.asks.last")
         w.record(
@@ -168,7 +169,7 @@ def test_repeated_allow_offers_a_grant(tmp_path, monkeypatch):
         [g] = grant_rows(w)
         assert (g["repo"], g["roles"], g["kinds"], g["status"], g["created_by"]) == (
             "app",
-            ["builder"],
+            ["manual"],
             ["bash"],
             "active",
             "operator",
@@ -222,7 +223,7 @@ def test_threshold_and_who_answered(tmp_path, monkeypatch):
         # answered by a grant (made after it was asked), then revoked
         task, by_grant = w.ask(run, "permission", {"tool": "Bash", "input": bash})
         made = w.api("POST", "/api/grants", json={
-            "repo": "app", "roles": ["planner"], "kinds": ["bash"]})  # fmt: skip
+            "repo": "app", "roles": ["manual"], "kinds": ["bash"]})  # fmt: skip
         assert made.status_code == 201 and made.json()["answered_questions"] == [
             by_grant
         ]
@@ -341,7 +342,7 @@ def test_covered_scope_is_skipped(tmp_path, monkeypatch):
         for _ in range(3):
             w.allowed(run, "Bash", {"command": TESTS})
         made = w.api("POST", "/api/grants", json={
-            "repo": "app", "roles": ["planner"], "kinds": ["bash"]})  # fmt: skip
+            "repo": "app", "roles": ["manual"], "kinds": ["bash"]})  # fmt: skip
         assert made.status_code == 201
         w.run_job("improve_asks")
         assert w.asks_findings() == []
@@ -363,7 +364,7 @@ def test_covered_scope_is_skipped(tmp_path, monkeypatch):
     try:
         w.rerun()
         [f] = w.asks_findings()
-        assert evidence(f)["offer"]["role"] == "planner"
+        assert evidence(f)["offer"]["role"] == "manual"
         w.record("3 nothing covers it: the grant idea", finding=view(f))
     finally:
         w.stop()
@@ -371,59 +372,6 @@ def test_covered_scope_is_skipped(tmp_path, monkeypatch):
 
 
 # --- 5 -------------------------------------------------------------------------
-
-
-def cap_body() -> dict:
-    return {
-        "error_kind": "cycle_cap",
-        "detail": "The review-cycle cap was reached with 2 findings open.",
-        "actions": ["manual", "cancel"],
-        "plan": {},
-    }
-
-
-def test_manual_takeovers(tmp_path, monkeypatch):
-    w = ImproveWorld(tmp_path, monkeypatch)
-    w.edit_settings(improve={"repo": "app"})
-    w.start()
-    try:
-        answers = ["manual", "manual", "cancel"]
-        for i, action in enumerate(answers):
-            w.planner_run(f"Queue {i} (asks takeover)")
-            qid = w.raise_workflow_question("failure", cap_body())
-            r = w.answer(qid, {"action": action})
-            assert r.status_code == 200, r.text
-            w.wait(lambda: w.workflow()["status"] in ("manual", "cancelled"),
-                   "the delivery closed")  # fmt: skip
-        statuses = [r["status"] for r in w.rows(
-            "SELECT status FROM workflows ORDER BY rowid")]  # fmt: skip
-        w.run_job("improve_asks")
-        [f] = w.asks_findings()
-        assert (
-            f["title"]
-            == "You took over or cancelled 3 tasks on app at the review-cycle cap"
-        )
-        assert evidence(f)["cluster"] == "takeover"
-        w.record("1 three cap questions ended by hand: one idea",
-                 workflows=statuses, finding=view(f))  # fmt: skip
-
-        open_window(w)
-        w.script_model("asks", label_answer([f], "rule"))
-        w.run_job("improve_miner")
-        [f] = w.asks_findings()
-        assert f["kind"] == "rule" and f["title"] == "Fix 0"
-        r = w.api("POST", f"/api/improve/findings/{f['id']}/start", json={})
-        assert r.status_code == 200, r.text
-        task = w.call(w.core.get_task, r.json()["task_id"])
-        assert task.title == "Improve: Fix 0"
-        assert "<<<DATA finding" in task.body
-        [f] = w.asks_findings()
-        assert f["state"] == "started"
-        w.record("2 labelled a rule; Start makes the delivery",
-                 kind=f["kind"], title=task.title, state=f["state"])  # fmt: skip
-    finally:
-        w.stop()
-    write_world_artifact(w, ARTIFACT, "takeovers")
 
 
 # --- 6 -------------------------------------------------------------------------
@@ -445,7 +393,7 @@ def test_escalated_decisions_are_fenced(tmp_path, monkeypatch):
         w.run_job("improve_asks")
         [f] = w.asks_findings()
         assert (
-            f["title"] == "You answered 3 questions handed to you from Planner on app"
+            f["title"] == "You answered 3 questions handed to you from manual on app"
         )
         stored = json.dumps(dict(f))
         assert TOKEN not in stored and "/Users/alice" not in stored
@@ -537,7 +485,7 @@ def test_grant_revalidates_offer(tmp_path, monkeypatch):
 
         # the scope is covered by now
         made = w.api("POST", "/api/grants", json={
-            "repo": "app", "roles": ["planner"], "kinds": ["bash"]})  # fmt: skip
+            "repo": "app", "roles": ["manual"], "kinds": ["bash"]})  # fmt: skip
         covered = w.api("POST", url)
         assert covered.status_code == 409 and len(grant_rows(w)) == 1
         assert w.asks_findings()[0]["state"] == "new"
@@ -640,7 +588,7 @@ def test_covered_after_filing_retires_the_idea(tmp_path, monkeypatch):
         made = w.api(
             "POST",
             "/api/grants",
-            json={"repo": "app", "roles": ["planner"], "kinds": ["bash"]},
+            json={"repo": "app", "roles": ["manual"], "kinds": ["bash"]},
         )
         assert made.status_code == 201
         gid = made.json()["grant"]["id"]
@@ -744,7 +692,7 @@ def test_run_decisions_become_a_startable_idea(tmp_path, monkeypatch):
             )
         w.run_job("improve_asks")
         [f] = w.asks_findings()
-        assert f["title"] == "You answered 3 decision questions from Planner on app"
+        assert f["title"] == "You answered 3 decision questions from manual on app"
         assert evidence(f)["cluster"] == "decision"
         assert evidence(f)["samples"] == texts
         w.record("1 three decisions: one idea", finding=view(f))
@@ -757,7 +705,8 @@ def test_run_decisions_become_a_startable_idea(tmp_path, monkeypatch):
         r = w.api("POST", f"/api/improve/findings/{f['id']}/start", json={})
         assert r.status_code == 200, r.text
         task = w.call(w.core.get_task, r.json()["task_id"])
-        assert task.title == "Improve: Fix 0" and "<<<DATA finding" in task.body
+        # 031 Task 14: a composed task, its goal the finding as fenced data
+        assert task.title == "Improve: Fix 0" and "follows as data" in task.body
         [f] = w.asks_findings()
         assert f["state"] == "started"
         w.record(

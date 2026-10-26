@@ -245,14 +245,13 @@ def first_line_and_urls(text: str, buttons: Any = None) -> list[str]:
 
 # --- the orchestrator's model ----------------------------------------------------
 
-_MSG_ID = re.compile(r"\[(m_[0-9a-f]{12})\]")
 
 
 class ScriptedBrain:
     """The orchestrator's model: reacts to wake prompts by calling the real
     orchestrator tools. A `[user_message]` wake whose text contains
-    `deliver:` calls `create_delivery` (Task 16) with `from_message_id`
-    parsed from the `[m_…]` prefix and `start: true`; a `routine_question`
+    `deliver:` calls `open_task` (031 Task 14: was Task 16's
+    `create_delivery`); a `routine_question`
     wake answers or escalates per `script["routine"]` (`{substring:
     ("answer", text) | ("escalate", note)}`); anything else does nothing.
     A tool this branch does not have yet is recorded as an error, never
@@ -309,22 +308,14 @@ class ScriptedBrain:
         event = prompt.removeprefix(RETRY_NOTE)
         head = event.split("\n\nStatus snapshot:\n", 1)[0]
         if head.startswith("[user_message]") and "deliver:" in head:
-            m = _MSG_ID.search(head)
             request = head.split("deliver:", 1)[1].strip()
             # attachments Task 4: the wake's file list is not the request.
             request = request.split("\n\nAttachments (", 1)[0]
+            # 031 Task 14: open_task (create_delivery went with Deliver; a
+            # world with compose off gets its refusal, recorded)
             await self.call(
-                "create_delivery",
-                {
-                    "title": request[:80],
-                    "repo": "app",
-                    "request": request,
-                    # attachments correction p3: a scenario may start the
-                    # brief at an earlier message (brain_script["deliver_from"]).
-                    "from_message_id": self.w.brain_script.get("deliver_from")
-                    or (m[1] if m else None),
-                    "start": True,
-                },
+                "open_task",
+                {"title": request[:80], "repo": "app", "goal": request or "deliver"},
             )
         elif head.startswith("[routine_question]"):
             for needle, (action, text) in self.w.brain_script.get(

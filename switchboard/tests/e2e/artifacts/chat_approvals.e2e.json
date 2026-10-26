@@ -25,7 +25,7 @@
             ],
             "outcome": "pending",
             "outcome_line": "",
-            "role_label": "Planner",
+            "role_label": "manual",
             "task_title": "Ledger 009"
           },
           {
@@ -38,21 +38,21 @@
             ],
             "outcome": "pending",
             "outcome_line": "",
-            "role_label": "Planner",
+            "role_label": "manual",
             "task_title": "Readme 010"
           }
         ],
         "chat_group": {
           "kind_label": "reads code",
-          "offer": "Always allow reading code for Planner on app",
+          "offer": "Always allow reading code for manual on app",
           "repo": "app",
-          "role_label": "Planner",
+          "role_label": "manual",
           "size": 2,
-          "title": "2 Planner requests to read code"
+          "title": "2 manual requests to read code"
         },
         "step": "2 one card for both, in Core's words, on the chat and on Telegram",
         "telegram": [
-          "\u2753 2 Planner requests to read code",
+          "\u2753 2 manual requests to read code",
           "Needs: reads code",
           "\u2022 Ledger 009",
           "$ cat docs/ledger.md | head -40",
@@ -68,7 +68,7 @@
             "Review each"
           ],
           [
-            "Always allow reading code for Planner on app"
+            "Always allow reading code for manual on app"
           ]
         ]
       },
@@ -83,8 +83,8 @@
               "$ cat docs/ledger.md | head -40"
             ],
             "outcome": "auto",
-            "outcome_line": "Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for Planner runs on app",
-            "role_label": "Planner",
+            "outcome_line": "Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for manual runs on app",
+            "role_label": "manual",
             "task_title": "Ledger 009"
           },
           {
@@ -96,34 +96,34 @@
               "$ cat README.md"
             ],
             "outcome": "auto",
-            "outcome_line": "Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for Planner runs on app",
-            "role_label": "Planner",
+            "outcome_line": "Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for manual runs on app",
+            "role_label": "manual",
             "task_title": "Readme 010"
           }
         ],
         "chat_groups": [],
         "chat_notice": [
-          "Always allowing reading code (read-only tools and commands inside the worktree) for Planner runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants."
+          "Always allowing reading code (read-only tools and commands inside the worktree) for manual runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants."
         ],
         "grant": [
           "app",
           [
-            "planner"
+            "manual"
           ],
           [
             "read",
             "bash_read"
           ],
           "operator",
-          "reading code (read-only tools and commands inside the worktree) for Planner runs on app"
+          "reading code (read-only tools and commands inside the worktree) for manual runs on app"
         ],
         "planners": [
           "allow",
           "allow"
         ],
         "step": "3 Always allow: one grant, both Planners continue, cards collapse",
-        "telegram_batch_last_line": "\u2713 2 requests: Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for Planner runs on app",
-        "telegram_confirmation": "Always allowing reading code (read-only tools and commands inside the worktree) for Planner runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants."
+        "telegram_batch_last_line": "\u2713 2 requests: Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for manual runs on app",
+        "telegram_confirmation": "Always allowing reading code (read-only tools and commands inside the worktree) for manual runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants."
       },
       {
         "audit": [
@@ -144,7 +144,7 @@
           [
             "uv run pytest -q && ruff check .",
             "runs code (tests, builds)",
-            "Always allow commands for Planner on app"
+            "Always allow commands for manual on app"
           ],
           [
             "curl -s https://x.example/ledger",

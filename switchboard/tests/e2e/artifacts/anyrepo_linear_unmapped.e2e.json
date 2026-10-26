@@ -32,11 +32,10 @@
         false
       ],
       [
-        "deliver_linear_issue",
+        "open_task",
         {
           "issue": "OPS-1",
-          "repo": "widget",
-          "start": true
+          "repo": "widget"
         },
         false
       ]
@@ -47,11 +46,11 @@
       5
     ],
     "delivered": {
+      "branch": "<branch>",
       "issue": "OPS-1",
-      "started": true,
-      "status": "active",
-      "task_id": "t1",
-      "workflow_id": "wf1"
+      "note": "opened; you will be woken to compose it from the issue's goal",
+      "pr_number": null,
+      "task_id": "<task>"
     },
     "entry": {
       "alias": "widget",
@@ -96,233 +95,16 @@
     "ops": [],
     "prs": [],
     "receipts": [],
-    "step": "1 one message: add_repo, then deliver_linear_issue(repo=widget)",
-    "steps": [
-      [
-        1,
-        "plan",
-        "initial",
-        "pending"
-      ]
-    ],
-    "telegram": [],
-    "validations": [],
-    "verdicts": [],
-    "workflow": "active"
-  },
-  {
-    "auto_approved": [
-      {
-        "kind": "workflow.plan_auto_approved",
-        "plan_output_id": "so1",
-        "plan_sha256": "<64 hex>",
-        "source": "inherited",
-        "version": 1
-      }
-    ],
-    "candidates": [
-      [
-        1,
-        "published",
-        "sha1"
-      ]
-    ],
-    "cycles": [
-      0,
-      5
-    ],
-    "doctor": [
-      [
-        "auto_approve_plan app",
-        true,
-        "plans of app are approved without you (from switchboard.yaml); you still merge every PR. Fix: set auto_approve_plan: false on app in repos.yaml, or in switchboard.yaml"
-      ],
-      [
-        "auto_approve_plan widget",
-        true,
-        "plans of widget are approved without you (from switchboard.yaml); you still merge every PR. Fix: set auto_approve_plan: false on widget in repos.yaml, or in switchboard.yaml"
-      ]
-    ],
-    "linear": {
-      "linear": {
-        "OPS-1": {
-          "attachments": [
-            [
-              "octo/widget",
-              "GitHub"
-            ],
-            [
-              "PR #1: Widget: answer 409 for a locked queue",
-              "Ready for review"
-            ]
-          ],
-          "comments": [
-            "**Switchboard** \u00b7 plan approved",
-            "**Switchboard** \u00b7 pull request opened: https://github.com/octo/widget/pull/1"
-          ],
-          "state": "In Review"
-        }
-      },
-      "ops": [
-        [
-          "OPS-1",
-          "comment",
-          "plan_approved",
-          "succeeded",
-          1,
-          false
-        ],
-        [
-          "OPS-1",
-          "state",
-          "plan_approved",
-          "succeeded",
-          1,
-          false
-        ],
-        [
-          "OPS-1",
-          "attachment",
-          "pr_opened",
-          "succeeded",
-          1,
-          false
-        ],
-        [
-          "OPS-1",
-          "comment",
-          "pr_opened",
-          "succeeded",
-          1,
-          false
-        ],
-        [
-          "OPS-1",
-          "state",
-          "pr_opened",
-          "succeeded",
-          1,
-          false
-        ]
-      ],
-      "requests": [
-        "SbViewer",
-        "SbIssue",
-        "SbCommentCreate",
-        "SbIssueState",
-        "SbTeamStates",
-        "SbIssueUpdateState",
-        "SbAttachmentCreate",
-        "SbCommentCreate",
-        "SbIssueState",
-        "SbTeamStates",
-        "SbIssueUpdateState"
-      ],
-      "rows": [
-        [
-          "OPS-1",
-          "admitted",
-          null,
-          "widget",
-          "t1",
-          [],
-          null
-        ]
-      ]
-    },
-    "ops": [
-      [
-        "push",
-        "succeeded",
-        1
-      ],
-      [
-        "pr",
-        "succeeded",
-        1
-      ]
-    ],
-    "pr": [
-      1,
-      "octo/widget",
-      "sb/t1",
-      "main",
-      false
-    ],
-    "prs": [
-      [
-        1,
-        false,
-        "sha1",
-        "sb-bot"
-      ]
-    ],
-    "questions": 0,
-    "receipts": [],
-    "step": "2 delivered: one PR on octo/widget, no question",
-    "steps": [
-      [
-        1,
-        "plan",
-        "initial",
-        "succeeded"
-      ],
-      [
-        2,
-        "plan_gate",
-        "initial",
-        "succeeded"
-      ],
-      [
-        3,
-        "build",
-        "initial",
-        "succeeded"
-      ],
-      [
-        4,
-        "freeze",
-        "initial",
-        "succeeded"
-      ],
-      [
-        5,
-        "validate",
-        "initial",
-        "succeeded"
-      ],
-      [
-        6,
-        "review",
-        "initial",
-        "succeeded"
-      ],
-      [
-        7,
-        "publish",
-        "initial",
-        "succeeded"
-      ]
-    ],
+    "step": "1 one message: add_repo, then open_task(repo=widget, issue=OPS-1)",
+    "steps": [],
     "telegram": [
       [
-        "PR opened for OPS-1: Linear issue OPS-1. 0 check(s) passed, review: approved (0). https://github.com/octo/widget/pull/1",
-        "https://github.com/octo/widget/pull/1"
+        "Nothing running: Widget: answer 409 for a locked queue",
+        "https://box.ts.net/app/tasks/t1"
       ]
     ],
-    "validations": [
-      [
-        1,
-        "passed",
-        "dig1"
-      ]
-    ],
-    "verdicts": [
-      [
-        "approved",
-        "accepted"
-      ]
-    ],
-    "workflow": "delivered"
+    "validations": [],
+    "verdicts": [],
+    "workflow": "waiting_operator"
   }
 ]

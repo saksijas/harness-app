@@ -27,11 +27,8 @@ aliased, content hashes as 12-character prefixes):
 4. POST /api/chat: 11 ids, an unknown id, then the 4 good ids; a sent id
    cannot be sent again or deleted; the conversation lists them;
 5. the wake prompt's attachment lines, and the Read-only policy root;
-6. the delivery's brief and task body;
-7. the plan workspace's copies;
-8. the build worktree's copies, out of `git status`;
-9. a tampered stored file is skipped for the review (`step.attachment_skipped`),
-   then the delivery finishes;
+6-9. (031 Task 14: the delivery's brief, task body and step workspaces,
+   gone with Deliver: gap G14);
 10. a restart replays the message with its attachment lines (and no second
     delivery);
 11. 25 hours on, the next upload sweeps the staged files never sent.
@@ -52,7 +49,7 @@ from switchboard import app as app_module
 from switchboard.core import attachments
 from switchboard.orchestrator.agent import LAST_USER_MSG_KEY
 from switchboard.orchestrator.policy import orchestrator_allows
-from tests.e2e.m4_harness import Agents, World, git
+from tests.e2e.m4_harness import Agents, World
 from tests.e2e.test_m1_flow import H
 
 PNG = bytes.fromhex(
@@ -307,88 +304,9 @@ def _scenario(w: World, a: Agents) -> None:
         claude_brain=wired,
     )
 
-    # 6. the delivery: the brief and the task body carry the attachments.
-    w.wait(
-        lambda: [c for c in w.brain_calls if c["tool"] == "create_delivery"],
-        "the create_delivery call",
-    )
-    brief = w.brief()
-    assert [x["id"] for x in brief["attachments"]] == good
-    tid = w.workflow()["task_id"]
-    body = w.call(w.core.get_task, tid).body
-    rel = {u["id"]: f".switchboard/attachments/{u['id']}-{u['name']}" for u in up}
-    for i in good:
-        assert rel[i] in body
-    w.record(
-        "6 the brief and the task body",
-        brief_attachments=brief["attachments"],
-        body_lines=[
-            line
-            for line in body.splitlines()
-            if "attach" in line.lower() or ".switchboard/attachments/" in line
-        ],
-    )
-
-    # 7. the plan workspace holds identical copies.
-    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-    plan_ws = a.workspace(prun)
-    want = sorted(
-        ([f"{u['id']}-{u['name']}", _sha(d)[:12]]
-         for u, (_, d, _) in zip(up, files, strict=True) if u["id"] in good),
-        key=lambda c: c[0].split("-", 1)[-1],
-    )  # fmt: skip
-    assert ws_copies(plan_ws) == want
-    _, plan_prompt = w.fake("claude").started[-1]
-    assert ".switchboard/attachments/" in plan_prompt
-    a.plan(prun, criteria=["The notes are documented"])
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-    w.record("7 the plan workspace", copies=ws_copies(plan_ws))
-
-    # 8. the build worktree: copies present, never in git status.
-    build = w.wait(lambda: w.step("build", "running"), "the build run")
-    brun = w.wait(lambda: w.run_of(build), "the build run row")
-    build_ws = a.workspace(brun)
-    assert ws_copies(build_ws) == want
-    status = git("status", "--porcelain", "--untracked-files=all", cwd=build_ws)
-    assert "attachments" not in status
-    a.build(brun, files={"docs/notes.md": "# Notes\n"}, message="docs: notes")
-    w.record(
-        "8 the build worktree",
-        copies=ws_copies(build_ws),
-        git_status=status.splitlines(),
-    )
-
-    # 9. a stored file changed behind Core's back: not copied for the review.
-    (root / pdf["id"] / pdf["name"]).write_bytes(b"%PDF-1.4 tampered\n")
-    events_before = len(_skipped(w))
-    a.finish(brun)
-    review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
-    rrun = w.wait(lambda: w.run_of(review), "the review run row")
-    review_ws = a.workspace(rrun)
-    copies = ws_copies(review_ws)
-    assert f"{pdf['id']}-spec.pdf" not in [c[0] for c in copies]
-    assert len(copies) == 3
-    skipped = _skipped(w)[events_before:]
-    assert [(e["attachment_id"], e["step_id"]) for e in skipped] == [
-        (pdf["id"], review["id"])
-    ]
-    _, review_prompt = w.fake("codex").started[-1]
-    assert ".switchboard/attachments/" in review_prompt
-    a.review(rrun, verdict="approved")
-    a.finish(rrun)
-    w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-    w.settle()
-    w.record(
-        "9 a tampered file is skipped; the delivery finishes",
-        copies=copies,
-        skipped=[
-            {k: e[k] for k in ("attachment_id", "reason", "step_id")} for e in skipped
-        ],
-        workflow=w.workflow()["status"],
-    )
+    # (031 Task 14: 6 to 9, the delivery's brief, task body and plan, build
+    # and review workspaces, went with Deliver; a composed agent's worktree
+    # gets no copy: gap G14)
 
     # 10. a restart replays the message with its attachment lines.
     rowid = w.call(w.core.message_rowid, msg_id)
@@ -477,114 +395,6 @@ def send(w: World, text: str, ids: list[str]) -> str:
             "SELECT id FROM messages WHERE direction = 'user_to_orch'"
             " ORDER BY rowid DESC LIMIT 1"
         ).fetchone()["id"]
-    )
-
-
-def test_attachments_limits(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        _limits(w, Agents(w))
-    finally:
-        w.stop()
-    w.write_artifact("attachments_limits")
-
-
-def _limits(w: World, a: Agents) -> None:
-    from switchboard.workflow import intake
-
-    root = w.config.settings.attachments_dir
-
-    # 10. long Unicode names: stored, shortened to fit with the `<id>-` prefix.
-    names = {}
-    uni = []
-    for raw in (CJK, EMOJI):
-        r = upload(w, raw, raw.encode() + b"\n", "text/plain")
-        assert r.status_code == 201, r.text
-        got = r.json()
-        uni.append(got)
-        component = f"{got['id']}-{got['name']}".encode()
-        assert len(got["name"].encode()) <= attachments.NAME_BYTES
-        assert len(component) <= 255
-        assert (root / got["id"] / got["name"]).read_bytes() == raw.encode() + b"\n"
-        names[raw[:3]] = {
-            "name": got["name"],
-            "bytes": len(got["name"].encode()),
-            "workspace_component_bytes": len(component),
-        }
-    assert names[CJK[:3]]["name"].endswith(".txt") and names[EMOJI[:3]]["name"]
-    w.record("10 long Unicode names fit the store and the workspace", names=names)
-
-    # 11. a near-limit conversation: 7 messages of ~4,200 characters with ten
-    # long-named files each, then the delivery request with the two above.
-    first = None
-    sent: list[dict] = []
-    for i in range(7):
-        ids = []
-        for j in range(10):
-            name = f"context-{i}-{j}-" + "x" * 100 + ".txt"
-            r = upload(w, name, f"file {i} {j}\n".encode(), "text/plain")
-            assert r.status_code == 201, r.text
-            ids.append(r.json()["id"])
-            sent.append(r.json())
-        text = f"Message {i}. " + FILLER * 93
-        mid = send(w, text, ids)
-        first = first or mid
-    w.brain_script["deliver_from"] = first
-    send(w, "deliver: document the context files in app", [u["id"] for u in uni])
-    w.wait(
-        lambda: [c for c in w.brain_calls if c["tool"] == "create_delivery"],
-        "the create_delivery call",
-    )
-    brief = w.brief()
-    kept = brief["attachments"]
-    tid = w.workflow()["task_id"]
-    body = w.call(w.core.get_task, tid).body
-    assert len(body) <= intake.BODY_BUDGET
-    assert "(cut: the rest is in the stored brief)" in body  # the prose was cut
-    missing = [x["id"] for x in kept if f"{x['id']}-{x['name']}" not in body]
-    assert missing == []
-    assert len(kept) + brief["attachments_omitted"] == len(sent) + len(uni)
-    assert brief["attachments_omitted"] > 0  # the oldest files did not fit
-    assert {u["id"] for u in uni} <= {x["id"] for x in kept}
-    w.record(
-        "11 every kept file is named in the cut task body",
-        transcript=len(brief["transcript"]),
-        kept=len(kept),
-        omitted=brief["attachments_omitted"],
-        body_within_budget=len(body) <= intake.BODY_BUDGET,
-        manifest_tail=body.splitlines()[-3:],
-    )
-
-    # 10, 11: the copies, with matching hashes, in every agent workspace.
-    want = {f"{x['id']}-{x['name']}": x["sha256"][:12] for x in kept}
-
-    def check(ws: Path) -> dict:
-        got = dict(ws_copies(ws))
-        assert got == want, sorted(set(want) ^ set(got))
-        return {n: got[f"{u['id']}-{n}"] for u in uni for n in [u["name"]]}
-
-    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-    copies = {"plan": check(a.workspace(prun))}
-    a.plan(prun, criteria=["The context files are documented"])
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-    build = w.wait(lambda: w.step("build", "running"), "the build run")
-    brun = w.wait(lambda: w.run_of(build), "the build run row")
-    copies["build"] = check(a.workspace(brun))
-    a.build(brun, files={"docs/context.md": "# Context\n"}, message="docs: context")
-    a.finish(brun)
-    review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
-    rrun = w.wait(lambda: w.run_of(review), "the review run row")
-    copies["review"] = check(a.workspace(rrun))
-    assert _skipped(w) == []
-    w.record(
-        "12 plan, build and review hold every kept file",
-        unicode_copies=copies,
-        files_per_workspace=len(want),
-        skipped=0,
     )
 
 
