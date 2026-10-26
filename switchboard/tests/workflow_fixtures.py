@@ -1619,24 +1619,60 @@ def make_task(
 
 # 031 Task 14
 def history_task(
-    core: Core, *, mode: str = "deliver", title: str = "t", repo: str = "app"
+    core: Core,
+    *,
+    mode: str = "deliver",
+    title: str = "t",
+    repo: str = "app",
+    body: str = "",
+    origin: str | None = None,
+    queued: bool = False,
+    runtime: str = "claude",
+    linear_id: str | None = None,
 ) -> str:
     """A task of a retired workflow kind (Deliver), written raw as an older
-    daemon wrote it, with its `task.created` event: Core refuses to create
-    one now, and its rows must still load."""
+    daemon wrote it (Core._insert_task's row and `task.created` event): Core
+    refuses to create one now, and its rows must still load."""
     task_id = new_id("t")
     with core.tx():
+        pos = core._next_queue_pos() if queued else None
         core.conn.execute(
-            "INSERT INTO tasks (id, title, body, repo, status, phase,"
-            " default_runtime, created_at, mode, workflow) VALUES"
-            " (?, ?, '', ?, 'draft', 'brainstorm', 'claude', ?, ?, 'deliver')",
-            (task_id, title, repo, core.now(), mode),
-        )
+            "INSERT INTO tasks (id, title, body, repo, linear_id, status, queue_pos,"
+            " phase, default_runtime, created_at, mode, persona_id, workflow)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 'brainstorm', ?, ?, ?, NULL, 'deliver')",
+            (task_id, title, body, repo, linear_id, "queued" if queued else "draft",
+             pos, runtime, core.now(), mode),
+        )  # fmt: skip
         core._event(
-            "task", task_id, "task.created", title=title, queued=False,
+            "task", task_id, "task.created", title=title, queued=queued,
             mode=mode, persona_id=None, workflow="deliver",
+            **({"origin": origin} if origin else {}),
         )  # fmt: skip
     return task_id
+
+
+def create_history_task(
+    core: Core,
+    title: str,
+    repo: str,
+    *,
+    body: str = "",
+    mode: str = "code",
+    origin: str | None = None,
+    queued: bool = False,
+    runtime: str = "claude",
+    linear_id: str | None = None,
+    workflow: str = "deliver",
+) -> Any:
+    """`core.create_task(..., workflow="deliver")` as an older daemon ran it
+    (the seeders of the dashboard's worlds): the Task."""
+    assert workflow == "deliver", workflow
+    return core.get_task(
+        history_task(
+            core, mode=mode, title=title, repo=repo, body=body, origin=origin,
+            queued=queued, runtime=runtime, linear_id=linear_id,
+        )
+    )  # fmt: skip
 
 
 # end 031 Task 14

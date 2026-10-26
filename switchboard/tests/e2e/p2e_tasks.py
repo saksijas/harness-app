@@ -27,6 +27,7 @@ from switchboard.core.service import Core
 from switchboard.workflow import records
 from switchboard.workflow.engine import failure_body
 from tests.e2e.m2b_deliveries import AT, _Rows, _sha
+from tests.workflow_fixtures import create_history_task  # 031 Task 14
 
 BRIEF = "Add a CSV export.\n**Bold** <img src=x onerror=alert(1)> stays text."
 FAR = "2099-01-01T00:00:00+00:00"
@@ -135,7 +136,7 @@ def seed(core: Core) -> dict[str, str]:
         "capacity_blocked": "No account: invoice export",
     }
     ids = {
-        world: core.create_task(title, "app", body=BRIEF, workflow="deliver").id
+        world: create_history_task(core, title, "app", body=BRIEF).id
         for world, title in titles.items()
     }
     status = {"draft": "draft", "pr_failing_checks": "done", "merged": "done",

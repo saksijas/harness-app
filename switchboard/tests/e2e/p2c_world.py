@@ -19,6 +19,7 @@ the draft startable.
 
 from switchboard.core.service import Core
 from tests.e2e.p2e_tasks import BRIEF, _Seed
+from tests.workflow_fixtures import create_history_task  # 031 Task 14
 
 HOSTILE_BRIEF = (
     "Review the queue change.\n"
@@ -40,8 +41,8 @@ def seed(core: Core) -> dict[str, dict[str, str]]:
         review_child = core.create_task(
             f"Helper review for Queue fix for {who}", "app"
         ).id
-        draft = core.create_task(
-            f"Implement for Queue fix for {who}", "app", body=BRIEF, workflow="deliver"
+        draft = create_history_task(core, 
+            f"Implement for Queue fix for {who}", "app", body=BRIEF
         ).id
         ids = {
             "parent": parent,
