@@ -1,7 +1,10 @@
 """M5 Task 3: the executor seam in DeliveryEngine (`workflow/executors.py`,
 `advance` dispatch, the public aliases, the executor choice at admission),
 over M4's shared `world` (real Core + RunManager + engine, FakeRuntime, the
-bare "GitHub" remote, the fake gh). A workflow is pinned to a test executor
+bare "GitHub" remote, the fake gh). 031 Task 14: Deliver went with B, so the
+workflows here are the test kind's (`workflow_fixtures.RunKind`, a
+`review_stack` workflow with real step runs) or real stack reviews. A
+workflow is pinned to a test executor
 with raw SQL (`executor = 'fake'`; `admit_tx` only admits python/langgraph)
 and `EXECUTORS["fake"]` pointing at `FakeExecutor` below or at a module that
 does not exist.
@@ -25,14 +28,14 @@ Failure modes, written down before the code (plan Task 3):
 (6) `choose_for_admission` picks LangGraph when the setting is python, when
     LangGraph's acceptance did not pass or never ran, or when there is no
     graph for the kind; it ever refuses;
-(7) an admission choke point (dashboard and Linear deliveries through
-    `start_delivery`; stack reviews through `create_stack_review(start=True)`,
-    `start_stack_review` and `rerun_stack_review`) does not record the
-    choice on the workflow and its `workflow.admitted` event;
+(7) an admission choke point (stack reviews through
+    `create_stack_review(start=True)`, `start_stack_review` and
+    `rerun_stack_review`; 031 Task 14: Deliver's went with it) does not
+    record the choice on the workflow and its `workflow.admitted` event;
 (8) a draft takes the setting it was created under instead of the one at
     its start;
-(9) `decide_for` differs from `_decide` (deliver and review_stack, a
-    terminal workflow, a closed task).
+(9) `decide_for` differs from `_decide` (a kind's workflow, a terminal
+    workflow, a closed task).
 """
 
 import asyncio
@@ -42,14 +45,14 @@ from typing import Any, ClassVar
 import pytest
 
 from switchboard.workflow import executors, transitions
-from switchboard.workflow import intake as i
 from switchboard.workflow import records as rec
 from switchboard.workflow.engine import _fingerprint
 from switchboard.workflow.stack import intake as si
 from tests import workflow_fixtures
 
 world = workflow_fixtures.world  # the shared fixture (M4 Task 11b)
-linear_world = workflow_fixtures.linear_world
+run_kind = workflow_fixtures.run_kind  # 031 Task 14
+kind_wf = workflow_fixtures.kind_wf
 
 FAKE = "tests.test_executors:FakeExecutor"
 MISSING = "tests.no_such_executor_module:Nothing"
@@ -163,21 +166,25 @@ def assert_choice(world, wf_id: str, executor: str, version, reason: str) -> Non
     )
 
 
-def lg_delivery(world, *, status: str | None = None, thread: bool = True) -> str:
-    """A deliver workflow admitted on langgraph (deliver/1) with its thread;
-    `status` set by raw SQL (a terminal one)."""
-    task = world.core.create_task("LG", "app", mode="code", workflow="deliver")
+def lg_workflow(world, *, status: str | None = None, thread: bool = True) -> str:
+    """A `review_stack` workflow admitted on langgraph (review_stack/1) with
+    its thread; `status` set by raw SQL (a terminal one). 031 Task 14: was a
+    Deliver workflow on deliver/1."""
+    task = world.core.create_task("LG", "app", mode="review", workflow="review_stack")
+    reviewer = world.personas["review"]
     wf = transitions.create_workflow(
-        world.core, task_id=task.id, personas=dict(world.personas), cycle_cap=5,
-        branch=f"sb/{task.id}", base_ref="main", repo_slug="octo/app",
+        world.core, task_id=task.id, personas={"pr": reviewer, "stack": reviewer},
+        cycle_cap=0, branch="", base_ref="", repo_slug="octo/app",
+        kind="review_stack",
     )  # fmt: skip
     transitions.admit(
         world.core, wf, by="operator", via="api", start_sha=world.remote_main(),
-        message_id=None, executor="langgraph", executor_version="deliver/1",
-        executor_reason="setting",
+        message_id=None, first_step="review_pr",
+        first_input={"position": 1, "count": 2}, executor="langgraph",
+        executor_version="review_stack/1", executor_reason="setting",
     )  # fmt: skip
     if thread:
-        transitions.ensure_graph_thread(world.core, wf, graph="deliver/1")
+        transitions.ensure_graph_thread(world.core, wf, graph="review_stack/1")
     if status is not None:
         world.core.conn.execute(
             "UPDATE workflows SET status = ? WHERE id = ?", (status, wf)
@@ -192,45 +199,47 @@ def ended(world, wf_id: str) -> list[dict]:
     ]  # fmt: skip
 
 
-async def planned(world):
-    d = world.deliver()
-    await world.advance(d.wf_id)
-    world.agent.write_plan(d.first_step_id)
-    await world.agent.finish(d.first_step_id)
-    assert world.question(d.wf_id) is not None  # the plan gate
-    return d
+async def gated(world) -> tuple[str, str, str | None]:
+    """A kind's workflow asking at its gate (was Deliver's plan gate)."""
+    task_id, wf, step = kind_wf(world, first_step="stack_gate")
+    await world.advance(wf)
+    assert world.question(wf) is not None  # the gate
+    return task_id, wf, step
 
 
 # --- (1) the Python path ----------------------------------------------------
 
 
-async def test_a_python_workflow_loads_no_executor(world):
-    d = world.deliver()
-    await world.advance(d.wf_id)
+async def test_a_python_workflow_loads_no_executor(world, run_kind):
+    _, wf, _ = kind_wf(world)
+    await world.advance(wf)
     assert world.engine._executors == {}
-    step = world.open_step(d.wf_id)
-    assert step.kind == "plan" and world.run_of(step.id) is not None
+    step = world.open_step(wf)
+    assert step.kind == "review_pr" and world.run_of(step.id) is not None
     assert world.engine._executor_waits == {}
 
 
-async def test_python_executor_runs_m4s_loop(world):
-    d = world.deliver()
-    ex = world.engine.executor_for(rec.get_workflow(world.core, d.wf_id))
+async def test_python_executor_runs_m4s_loop(world, run_kind):
+    _, wf, _ = kind_wf(world)
+    ex = world.engine.executor_for(rec.get_workflow(world.core, wf))
     assert isinstance(ex, executors.PythonExecutor) and ex.name == "python"
-    assert world.engine.executor_for(rec.get_workflow(world.core, d.wf_id)) is ex
+    assert world.engine.executor_for(rec.get_workflow(world.core, wf)) is ex
     assert ex.describe(world.engine, None) == {"name": "python", "version": None}
-    await ex.run(world.engine, d.wf_id)
+    await ex.run(world.engine, wf)
     await world.settle()
-    step = world.open_step(d.wf_id)
-    assert step.kind == "plan" and world.run_of(step.id) is not None
+    step = world.open_step(wf)
+    assert step.kind == "review_pr" and world.run_of(step.id) is not None
 
 
 # --- (2) an executor problem waits ------------------------------------------
 
 
 @pytest.mark.parametrize("problem", ["unknown", "missing_module", "status_failed"])
-async def test_an_executor_problem_waits_with_its_reason(world, monkeypatch, problem):
-    d = await planned(world)
+async def test_an_executor_problem_waits_with_its_reason(
+    world, run_kind, monkeypatch, problem
+):
+    _, wf_id, _ = await gated(world)
+    d = SimpleNamespace(wf_id=wf_id)
     gate_reason = world.engine.waiting_reason(d.wf_id)
     gate = world.question(d.wf_id)
     steps = [(s.id, s.state) for s in world.steps(d.wf_id)]
@@ -264,7 +273,7 @@ async def test_an_executor_problem_waits_with_its_reason(world, monkeypatch, pro
 
 async def test_a_langgraph_workflow_is_never_run_by_python(world, monkeypatch):
     monkeypatch.setitem(executors.EXECUTORS, "langgraph", MISSING)
-    wf = lg_delivery(world)
+    wf = lg_workflow(world)
     step = world.open_step(wf)
     await world.advance(wf)
     assert world.open_step(wf) == step and world.run_of(step.id) is None
@@ -275,10 +284,13 @@ async def test_a_langgraph_workflow_is_never_run_by_python(world, monkeypatch):
 # --- (3) X1 -------------------------------------------------------------------
 
 
-async def test_x1_advance_holds_no_lock_while_the_executor_runs(world, monkeypatch):
+async def test_x1_advance_holds_no_lock_while_the_executor_runs(
+    world, run_kind, monkeypatch
+):
     monkeypatch.setitem(executors.EXECUTORS, "fake", FAKE)
     FakeExecutor.script = "lock"
-    d = world.deliver()
+    _, wf_id, _ = kind_wf(world)
+    d = SimpleNamespace(wf_id=wf_id)
     pin(world, d.wf_id)
     await world.advance(d.wf_id)
     (seen,) = FakeExecutor.seen
@@ -295,11 +307,12 @@ async def test_x1_advance_holds_no_lock_while_the_executor_runs(world, monkeypat
 
 
 async def test_e29_an_executor_error_is_a_failure_question_under_the_lock(
-    world, monkeypatch
+    world, run_kind, monkeypatch
 ):
     monkeypatch.setitem(executors.EXECUTORS, "fake", FAKE)
     FakeExecutor.script = "raise"
-    d = world.deliver()
+    _, wf_id, first = kind_wf(world)
+    d = SimpleNamespace(wf_id=wf_id, first_step_id=first)
     pin(world, d.wf_id)
     locked: list[bool] = []
     fail_step = world.engine.fail_step
@@ -323,10 +336,11 @@ async def test_e29_an_executor_error_is_a_failure_question_under_the_lock(
     assert world.question(d.wf_id).id == q.id
 
 
-async def test_e29_an_unavailable_executor_only_waits(world, monkeypatch):
+async def test_e29_an_unavailable_executor_only_waits(world, run_kind, monkeypatch):
     monkeypatch.setitem(executors.EXECUTORS, "fake", FAKE)
     FakeExecutor.script = "unavailable"
-    d = world.deliver()
+    _, wf_id, _ = kind_wf(world)
+    d = SimpleNamespace(wf_id=wf_id)
     pin(world, d.wf_id)
     step = world.open_step(d.wf_id)
     before = counts(world.core)
@@ -352,7 +366,7 @@ async def test_x3_advance_ends_a_terminal_threads_once_without_the_executor(
     world.engine.executor_status["langgraph"] = SimpleNamespace(
         passed=False, reason="never consulted"
     )
-    wf = lg_delivery(world, status="manual")
+    wf = lg_workflow(world, status="manual")
     await world.advance(wf)
     await world.advance(wf)
     thread = rec.graph_thread(world.core, wf)
@@ -364,12 +378,14 @@ async def test_x3_advance_ends_a_terminal_threads_once_without_the_executor(
     assert world.engine._executor_waits == {}
 
 
-async def test_x3_recover_ends_every_terminal_langgraph_thread_once(world, monkeypatch):
+async def test_x3_recover_ends_every_terminal_langgraph_thread_once(
+    world, run_kind, monkeypatch
+):
     monkeypatch.setitem(executors.EXECUTORS, "langgraph", FAKE)
-    done = [lg_delivery(world, status="manual") for _ in range(2)]
-    no_thread = lg_delivery(world, status="manual", thread=False)
-    live = lg_delivery(world)
-    python = world.deliver().wf_id
+    done = [lg_workflow(world, status="manual") for _ in range(2)]
+    no_thread = lg_workflow(world, status="manual", thread=False)
+    live = lg_workflow(world)
+    python = kind_wf(world)[1]
     world.core.conn.execute(
         "UPDATE workflows SET status = 'manual' WHERE id = ?", (python,)
     )
@@ -395,7 +411,7 @@ async def test_x3_recover_ends_every_terminal_langgraph_thread_once(world, monke
 def test_choice_python_setting(world):
     use_setting(world, "python")
     world.engine.executor_status["langgraph"] = SimpleNamespace(passed=True, reason="")
-    got = executors.choose_for_admission(world.engine, "deliver")
+    got = executors.choose_for_admission(world.engine, "review_stack")
     assert got == executors.ExecutorChoice("python", None, "setting")
 
 
@@ -413,11 +429,11 @@ def test_choice_langgraph_not_passed_falls_back_to_python(world, status, why):
     use_setting(world, "langgraph")
     if status is not None:
         world.engine.executor_status["langgraph"] = status
-    got = executors.choose_for_admission(world.engine, "deliver")
+    got = executors.choose_for_admission(world.engine, "review_stack")
     assert got == executors.ExecutorChoice("python", None, why)
 
 
-@pytest.mark.parametrize("kind", ["deliver", "review_stack"])
+@pytest.mark.parametrize("kind", ["review_stack"])
 def test_choice_langgraph_passed(world, monkeypatch, kind):
     langgraph_passed(world, monkeypatch)
     got = executors.choose_for_admission(world.engine, kind)
@@ -427,81 +443,17 @@ def test_choice_langgraph_passed(world, monkeypatch, kind):
 def test_choice_langgraph_without_a_graph_for_the_kind(world, monkeypatch):
     langgraph_passed(world, monkeypatch)
     monkeypatch.setattr(executors, "current_graph", lambda kind: None)
-    got = executors.choose_for_admission(world.engine, "deliver")
+    got = executors.choose_for_admission(world.engine, "composed")
     assert got == executors.ExecutorChoice(
-        "python", None, "langgraph has no graph for deliver"
+        "python", None, "langgraph has no graph for composed"
     )
 
 
 # --- (7) and (8) every admission choke point records the choice --------------
 
 
-async def admit(world, *, start: bool):
-    return await i.admit_delivery(
-        world.engine, i.FormSource().capture(
-            title="t", repo="app", body="b", now=world.clock()
-        ),
-        personas=i.DeliveryPersonas(), admitted_by="operator", via="api",
-        start=start,
-    )  # fmt: skip
-
-
-async def test_dashboard_delivery_records_the_python_choice(world):
-    world.admittable()
-    kicked = spy_kicks(world)
-    got = await admit(world, start=True)
-    assert got.started
-    assert_choice(world, got.workflow_id, "python", None, "setting")
-    assert kicked == [got.workflow_id]
-
-
-async def test_dashboard_delivery_records_the_langgraph_choice(world, monkeypatch):
-    world.admittable()
-    kicked = spy_kicks(world)
-    langgraph_passed(world, monkeypatch)
-    got = await admit(world, start=True)
-    assert got.started
-    assert_choice(world, got.workflow_id, "langgraph", "deliver/1", "setting")
-    assert kicked == [got.workflow_id]
-
-
-async def test_a_draft_takes_the_setting_at_its_start(world, monkeypatch):
-    world.admittable()
-    spy_kicks(world)
-    got = await admit(world, start=False)
-    assert rec.get_workflow(world.core, got.workflow_id).status == "draft"
-    langgraph_passed(world, monkeypatch)
-    await i.start_delivery(world.engine, got.task.id, by="operator", via="api")
-    assert_choice(world, got.workflow_id, "langgraph", "deliver/1", "setting")
-
-
-async def test_a_refused_langgraph_choice_is_recorded_with_its_reason(
-    world, monkeypatch
-):
-    world.admittable()
-    spy_kicks(world)
-    langgraph_passed(world, monkeypatch, passed=False)
-    got = await admit(world, start=True)
-    assert got.started  # never a refusal
-    assert_choice(
-        world,
-        got.workflow_id,
-        "python",
-        None,
-        "langgraph unavailable: acceptance failed",
-    )
-
-
-async def test_linear_delivery_records_the_choice(linear_world, monkeypatch):
-    w = linear_world
-    spy_kicks(w.w)
-    langgraph_passed(w.w, monkeypatch)
-    issue = w.issue("Refuse queueing", labelled_by="me")
-    await w.poll()
-    row = w.row(issue.id)
-    assert row.intake == "admitted"
-    wf = rec.workflow_for_task(w.core, row.task_id)
-    assert_choice(w.w, wf.id, "langgraph", "deliver/1", "setting")
+# 031 Task 14: Deliver's choke points (the dashboard's and Linear's
+# deliveries through `start_delivery`) went with Deliver.
 
 
 def stack_urls() -> list[str]:
@@ -569,15 +521,15 @@ def _same(world, wf_id: str) -> Any:
     return got
 
 
-def test_decide_for_is_decide_for_deliver(world):
+def test_decide_for_is_decide_for_a_kind(world, run_kind):
     from switchboard.workflow.engine import StartAgentStep, TaskClosed, Wait
 
-    d = world.deliver()
-    assert isinstance(_same(world, d.wf_id), StartAgentStep)
-    _close_task(world, d.task_id)
-    assert _same(world, d.wf_id) == TaskClosed("done")
-    _set_status(world, d.wf_id, "manual")
-    assert isinstance(_same(world, d.wf_id), Wait)
+    task_id, wf, _ = kind_wf(world)
+    assert isinstance(_same(world, wf), StartAgentStep)
+    _close_task(world, task_id)
+    assert _same(world, wf) == TaskClosed("done")
+    _set_status(world, wf, "manual")
+    assert isinstance(_same(world, wf), Wait)
 
 
 def test_decide_for_is_decide_for_review_stack(world):
@@ -592,11 +544,11 @@ def test_decide_for_is_decide_for_review_stack(world):
     assert _same(world, adm.wf_id) == Wait("completed")
 
 
-async def test_workflow_lock_is_the_reentrant_workflow_lock(world):
-    d = world.deliver()
+async def test_workflow_lock_is_the_reentrant_workflow_lock(world, run_kind):
+    _, wf, _ = kind_wf(world)
     engine = world.engine
-    async with engine.workflow_lock(d.wf_id):
-        assert engine._owners.get(d.wf_id) is asyncio.current_task()
-        async with engine._wf_lock(d.wf_id):  # re-entered, no deadlock
+    async with engine.workflow_lock(wf):
+        assert engine._owners.get(wf) is asyncio.current_task()
+        async with engine._wf_lock(wf):  # re-entered, no deadlock
             pass
-    assert engine._owners.get(d.wf_id) is None
+    assert engine._owners.get(wf) is None

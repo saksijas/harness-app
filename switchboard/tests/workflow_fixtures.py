@@ -1646,7 +1646,36 @@ async def outbox_world(world: World) -> OutboxWorld:
 def make_task(
     core: Core, *, workflow: str = "deliver", mode: str = "deliver", title: str = "t"
 ) -> str:
+    # 031 Task 14: a Deliver task is history now (Core refuses a new one)
+    if workflow == "deliver":
+        return history_task(core, mode=mode, title=title)
+    # end 031 Task 14
     return core.create_task(title, "app", mode=mode, workflow=workflow).id
+
+
+# 031 Task 14
+def history_task(
+    core: Core, *, mode: str = "deliver", title: str = "t", repo: str = "app"
+) -> str:
+    """A task of a retired workflow kind (Deliver), written raw as an older
+    daemon wrote it, with its `task.created` event: Core refuses to create
+    one now, and its rows must still load."""
+    task_id = new_id("t")
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO tasks (id, title, body, repo, status, phase,"
+            " default_runtime, created_at, mode, workflow) VALUES"
+            " (?, ?, '', ?, 'draft', 'brainstorm', 'claude', ?, ?, 'deliver')",
+            (task_id, title, repo, core.now(), mode),
+        )
+        core._event(
+            "task", task_id, "task.created", title=title, queued=False,
+            mode=mode, persona_id=None, workflow="deliver",
+        )  # fmt: skip
+    return task_id
+
+
+# end 031 Task 14
 
 
 @pytest.fixture
@@ -1848,7 +1877,8 @@ async def stack_world(world: World) -> StackWorld:
 # `run_kind` fixture. Its steps are the real `AgentSteps` base (a real step
 # run through `engine.start_step_run`, the adoption after a crash, the
 # follow-ups), with one checkout per step (or `steps.workspace`, shared) and
-# a read that closes the step to `kind.next[step.kind]`.
+# a read that closes the step to `kind.next[step.kind]`; a `stack_gate` step
+# raises the stack kind's approval (allow opens `review_pr` 1).
 #   kind_wf(world, first_step=)  a `review_stack` task and workflow, admitted
 #                                with `first_step` (None: left a draft)
 RUN_KIND = "tests.workflow_fixtures:RunKind"
@@ -1956,6 +1986,8 @@ class RunKind:
             return e.Finish("completed")
         if self.action is not None:
             return self.action(s)
+        if s.kind == "stack_gate":
+            return e.RaiseGate(s.id)
         if s.state == "pending":
             return e.StartAgentStep(s.id)
         if s.state == "waiting_capacity":
@@ -1971,7 +2003,32 @@ class RunKind:
         return e.Wait("working")
 
     async def raise_gate(self, view: WorkflowView, step: Step) -> None:
+        """The stack kind's gate, shape only: allow opens `review_pr` 1."""
+        from switchboard.workflow import questions
+
         self.calls.append(("gate", step.kind))
+        core = self.engine.core
+        body = {
+            "gate": "stack_config",
+            "actions": ["allow", "cancel"],
+            "plan": {
+                "allow": {
+                    "next": "review_pr",
+                    "purpose": "initial",
+                    "input": {"position": 1, "count": 2},
+                }
+            },
+        }
+        with core.tx():
+            if not transitions.cas_step_tx(
+                core, step.id, ("pending", "running"), "running"
+            ):
+                return
+            questions.raise_tx(
+                core, wf_id=view.workflow.id, step_id=step.id, kind="approval",
+                body=body,
+            )  # fmt: skip
+        await self.engine.notify_workflow_question(view.workflow.id)
 
     async def finish(self, view: WorkflowView, status: str) -> None:
         self.calls.append(("finish", status))
