@@ -1176,16 +1176,19 @@ PAIR_RETIRED = "pair.* is retired; remove it"
 # end 031 Task 14
 
 
-# 031 Task 1: composed tasks (design B), beside Deliver, off by default.
+# 031 Task 1: composed tasks (design B). 031 Task 14: B replaced Deliver, so
+# they are on by default on a laptop.
 class ComposeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = False
+    # 031 Task 14: unset reads as on for a laptop and off for a server
+    # (Settings resolves it: no worker_user); an explicit `true` with
+    # worker_user set is still refused until roadmap 036.
+    enabled: bool | None = None
     # 031 Task 13 (B-R22): with `enabled`, a labelled Linear or GitHub issue,
-    # the operator's Start or pick (start=true) and an Improve Start admit a
-    # composed task with one compose.resume wake; a draft pick (start=false)
-    # stays a Deliver draft. Off: they all start Deliver, as before.
-    intake: bool = False
+    # the operator's Start or pick and an Improve Start admit a composed
+    # task. 031 Task 14: on by default; off, those sources admit nothing.
+    intake: bool = True
     # end 031 Task 13
 
 
@@ -1233,6 +1236,15 @@ class Settings(BaseModel):
     # `auto_approve_plan` (config.repo_auto_approve_plan). Off by default.
     auto_approve_plan: bool = False
     # end 041
+
+    # 031 Task 14: compose.enabled unset is on for a laptop, off for a server
+    @model_validator(mode="after")
+    def _compose_default(self) -> "Settings":
+        if self.compose.enabled is None:
+            self.compose.enabled = not self.worker_user
+        return self
+
+    # end 031 Task 14
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":

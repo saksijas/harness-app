@@ -60,6 +60,7 @@ from tests.e2e.compose_harness import (
 from tests.e2e.deliver_history import history_db, seed_delivery
 from tests.e2e.m4_harness import ARTIFACTS, SLUG, commit_files, git
 from tests.e2e.m4s_security_harness import run_cli
+from tests.e2e.test_m4s_egress import write_server_config
 
 ARTIFACT = ARTIFACTS / "compose_replaces_deliver.e2e.json"
 LINEAR_FENCE = "brief_linear_issue_untrusted"
@@ -738,13 +739,9 @@ def test_compose_and_intake_default_on_and_server_mode_refuses_without_deliver(
     assert laptop.settings.compose.enabled is True
     assert laptop.settings.compose.intake is True
 
-    server_cfg = tmp_path / "server_cfg"
-    server_cfg.mkdir()
-    for name in ("switchboard.yaml", "accounts.yaml", "repos.yaml"):
-        (server_cfg / name).write_text((w.cfg / name).read_text())
+    server_cfg = write_server_config(tmp_path / "server")
     data = yaml.safe_load((server_cfg / "switchboard.yaml").read_text())
-    data["worker_user"] = "sbworker"
-    (server_cfg / "switchboard.yaml").write_text(yaml.safe_dump(data))
+    assert data["worker_user"] and "compose" not in data
     server = load_config(server_cfg)
     assert server.settings.compose.enabled is False
     data["compose"] = {"enabled": True}

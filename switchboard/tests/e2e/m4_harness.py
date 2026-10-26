@@ -571,6 +571,10 @@ class World:
             "skip_permissions": False,
             # end skip permissions
             "account_fallback": self.account_fallback,  # fullaccess accounts
+            # 031 Task 14: compose is on by default on a laptop; these worlds
+            # pin it off (ComposeWorld turns it on)
+            "compose": {"enabled": False},
+            # end 031 Task 14
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),
