@@ -30,16 +30,16 @@
     ],
     "copy": [
       {
+        "copied": [
+          "DB=local",
+          "0o640"
+        ],
         "copied_events": [
           [
             ".env.test"
           ]
         ],
-        "hook_saw": [
-          "DB=local",
-          "-rw-r-----"
-        ],
-        "step": "1 an ignored file is in the worktree before after_create"
+        "step": "1 an ignored file is in the new worktree"
       }
     ],
     "manual": [
@@ -50,18 +50,11 @@
         "step": "1 failed copy, then a retry copies"
       }
     ],
-    "parallel": [
-      {
-        "status": 201,
-        "step": "1 a parallel repo refuses nothing"
-      }
-    ],
     "runtime_link-out": [
       {
         "copied_events": [],
-        "detail": "could not start the build step: workspace.copy entry 'link-out': it is a symlink (links are never followed)",
-        "error_kind": "start_failed",
-        "step": "2 link-out: the build does not start, the question names entry + reason"
+        "detail": "workspace.copy entry 'link-out': it is a symlink (links are never followed)",
+        "step": "2 link-out: the run does not start, the refusal names entry + reason"
       },
       {
         "copied": true,
@@ -71,22 +64,12 @@
     "runtime_missing.env": [
       {
         "copied_events": [],
-        "detail": "could not start the build step: workspace.copy entry 'missing.env': it does not exist in the repo checkout",
-        "error_kind": "start_failed",
-        "step": "2 missing.env: the build does not start, the question names entry + reason"
+        "detail": "workspace.copy entry 'missing.env': it does not exist in the repo checkout",
+        "step": "2 missing.env: the run does not start, the refusal names entry + reason"
       },
       {
         "copied": true,
         "step": "3 a retry after the fix copies"
-      }
-    ],
-    "serial": [
-      {
-        "reason": "repo app is serial; delivery Queue answers 409 is open",
-        "step": "1 the second is held with the reason"
-      },
-      {
-        "step": "2 the second starts by itself once the first is delivered"
       }
     ],
     "worktreeinclude": [

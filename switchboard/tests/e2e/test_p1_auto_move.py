@@ -18,13 +18,16 @@ Ways it can fail, written before the code:
    no resume time, or is not sent again after an account frees and the
    runtime is exhausted again; `capacity.out.<runtime>` is not set while out
    or not cleared when an account can start work again.
+
+031 Task 14: 2 went with Deliver's reviewer (a composed review agent is not
+kept off the build agent's account: gap G8).
 """
 
 import json
 from datetime import timedelta
 
 from switchboard.core import account_state
-from tests.e2e.m4_harness import QUEUE_FILES, write_world_artifact
+from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4r_harness import M4RWorld
 
 ARTIFACT = "p1_auto_move"
@@ -152,63 +155,6 @@ def test_auto_move_off_asks(tmp_path, monkeypatch):
             other_accounts=q.body["other_accounts"],
         )
         write_world_artifact(w, ARTIFACT, "off_asks")
-    finally:
-        w.stop()
-
-
-def test_review_never_moves_to_builder_account(tmp_path, monkeypatch):
-    w = M4RWorld(tmp_path, monkeypatch, accounts=("claude-a", "claude-b"))
-    w.start()
-    try:
-        a = w.agents
-        p = w.api(
-            "POST",
-            "/api/personas",
-            json={
-                "name": "Claude Reviewer",
-                "role": "review",
-                "runtime": "claude",
-                "capability": "read_only",
-            },
-        )
-        assert p.status_code == 201, p.text
-        tid = w.admit(
-            "Queue 409",
-            "Make POST /queue answer 409 for a runtime-locked task.",
-            review=p.json()["id"],
-        )
-        plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-        prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-        a.plan(prun, criteria=["POST /queue answers 409 for a locked task"])
-        a.finish(prun)
-        gate = w.wait(w.question, "the plan gate")
-        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-        build = w.wait(lambda: w.step("build", "running"), "the build run")
-        brun = w.wait(lambda: w.run_of(build), "the build run row")
-        a.build(brun, files=QUEUE_FILES, message="queue: 409 for a locked task")
-        a.finish(brun)
-        review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
-        rrun = w.wait(lambda: w.run_of(review), "the review run row")
-        builder = w.call(w.core.get_run, brun["id"]).account
-        reviewer = w.call(w.core.get_run, rrun["id"]).account
-        assert builder != reviewer
-        w.call(w.manager.failed, rrun["id"], "rate_limit", LIMIT)
-        w.settle()
-        q = w.call(w.core.pending_question_for, rrun["id"])
-        assert q is not None, "the review must ask, not move"
-        assert "retry_other_account" not in q.body["actions"]
-        after = w.call(w.core.get_run, rrun["id"])
-        assert after.account == reviewer and after.status == "waiting"
-        assert _events(w, rrun["id"], "run.auto_moved") == []
-        w.record(
-            "2 a review never moves onto its builder's account",
-            builder=builder,
-            reviewer=reviewer,
-            task=tid,
-            run={"account": after.account, "status": after.status},
-            actions=q.body["actions"],
-        )
-        write_world_artifact(w, ARTIFACT, "review_stays")
     finally:
         w.stop()
 
