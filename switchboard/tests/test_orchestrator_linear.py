@@ -1,5 +1,6 @@
 """M4L Task 10: the app wiring, the orchestrator's `deliver_linear_issue`
-tool and the status snapshot's `linear` block, over M4's `world` plus Task
+tool (031 Task 14: `open_task` with `issue`, which replaced it) and the
+status snapshot's `linear` block, over M4's `world` plus Task
 7's `linear_world` (real Core, RunManager, DeliveryEngine, LinearIntake and
 LinearOutbox; FakeLinear behind httpx.MockTransport).
 
@@ -17,9 +18,9 @@ rulings D4 and D5):
 (3) The Linear loop starts when `linear_autopoll=False` (tests drive
     polls), does not start when it is True, or survives shutdown.
 (4) The key ends up on `app.state` (it is read per poll only).
-(5) `deliver_linear_issue` does anything outside a user-message wake (M4L
-    final fixes (5): not even a draft), starts a delivery with an unknown
-    message id (M4 final security M4);
+(5) `open_task` with a Linear issue (was `deliver_linear_issue`) does
+    anything outside a user-message wake (M4L final fixes (5): not even a
+    draft), or with an unknown message id (M4 final security M4);
     a routine-question wake (or an events wake holding one) runs it at all
     (M4 final security I2); it starts in a user wake without
     `admitted_via == "orchestrator"` or loses the message id.
@@ -42,6 +43,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from switchboard.app import build
+from switchboard.compose.tools import ISSUE_NOTE  # 031 Task 14
 from switchboard.core.snapshot import status_snapshot
 from switchboard.linear import auth
 from switchboard.linear import intake as li
@@ -52,7 +54,6 @@ from switchboard.orchestrator.policy import MCP_PREFIX, TOOL_NAMES, orchestrator
 from switchboard.orchestrator.prompt import system_prompt
 from switchboard.orchestrator.tools import (
     ALREADY_CREATED,
-    DRAFT_NOTE,
     TOOL_SPECS,
     OrchestratorTools,
 )
@@ -94,6 +95,11 @@ def _deliveries(lw) -> int:
     return lw.count("tasks")
 
 
+async def open_issue(t, args: dict) -> dict:
+    """031 Task 14: `open_task` with `issue` (`deliver_linear_issue` went)."""
+    return await t.open_task({"repo": "app", **args})
+
+
 def _admitted(lw, task_id: str) -> dict:
     wf = lw.workflow(task_id)
     rows = lw.core.events_for("workflow", wf["id"])
@@ -107,17 +113,16 @@ def _admitted(lw, task_id: str) -> dict:
 # refused entirely (it used to make a draft): a run_idle or events wake is
 # about worker-written text, which must not pick Linear issues at all.
 @pytest.mark.parametrize("kind", ["run_idle", "question", "events", None])
-@pytest.mark.parametrize("start", [True, False])
-async def test_outside_a_user_wake_it_is_refused(tools, kind, start):
+async def test_outside_a_user_wake_it_is_refused(tools, kind):
     lw, t = tools
     issue = lw.issue(SECRET_TITLE, labelled_by=None)
     before = list(lw.linear_fake.requests)
-    args = {"issue": issue.identifier, "start": start}
+    args = {"issue": issue.identifier}
     if kind is None:
-        text = error_text(await t.deliver_linear_issue(args))
+        text = error_text(await open_issue(t, args))
     else:
         with t.in_wake(kind):
-            text = error_text(await t.deliver_linear_issue(args))
+            text = error_text(await open_issue(t, args))
     assert "only during a wake caused by a user message" in text
     # Linear untouched
     assert _deliveries(lw) == 0 and lw.linear_fake.requests == before
@@ -129,11 +134,10 @@ async def test_an_unknown_message_id_starts_nothing(tools):
     lw, t = tools
     issue = lw.issue(SECRET_TITLE, labelled_by=None)
     with t.in_wake("user_message", None):  # a user wake whose id is unknown
-        r = payload(
-            await t.deliver_linear_issue({"issue": issue.identifier, "start": True})
-        )
-    assert (r["status"], r["started"]) == ("draft", False)
-    assert r["note"] == DRAFT_NOTE
+        text = error_text(await open_issue(t, {"issue": issue.identifier}))
+    # 031 Task 14: refused (deliver_linear_issue made a draft)
+    assert "only during a wake caused by a user message" in text
+    assert _deliveries(lw) == 0
 
 
 async def test_a_user_wake_starts_it(tools):
@@ -141,25 +145,17 @@ async def test_a_user_wake_starts_it(tools):
     issue = lw.issue(SECRET_TITLE, labelled_by=None, assignee=None)
     m = lw.core.record_message("user_to_orch", "telegram", f"deliver {issue.url}")
     with t.in_wake("user_message", m.id):
-        r = payload(await t.deliver_linear_issue({"issue": issue.url, "start": True}))
+        r = payload(await open_issue(t, {"issue": issue.url}))
     await lw.w.settle()
-    assert (r["status"], r["started"], r["issue"]) == ("active", True, issue.identifier)
-    assert "note" not in r and SECRET_TITLE not in json.dumps(r)
+    # 031 Task 14: a composed task the operator started, composed in its
+    # own wake from the issue's goal
+    assert (r["issue"], r["note"]) == (issue.identifier, ISSUE_NOTE)
+    assert SECRET_TITLE not in json.dumps(r)
     wf = lw.workflow(r["task_id"])
-    assert (wf["admitted_by"], wf["admitted_via"]) == ("orchestrator", "orchestrator")
-    assert _admitted(lw, r["task_id"])["message_id"] == m.id
+    assert (wf["kind"], wf["status"]) == ("composed", "active")
+    assert lw.core.get_task(r["task_id"]).started_by == "operator"
     (ev,) = lw.events("linear.admitted")
     assert ev["via"] == "orchestrator" and ev["task"] == r["task_id"]
-    assert lw.step("plan") is not None
-
-
-async def test_start_false_in_a_user_wake_is_a_draft_without_a_note(tools):
-    lw, t = tools
-    issue = lw.issue(SECRET_TITLE, labelled_by=None)
-    m = lw.core.record_message("user_to_orch", "telegram", "make a draft")
-    with t.in_wake("user_message", m.id):
-        r = payload(await t.deliver_linear_issue({"issue": issue.identifier}))
-    assert (r["status"], r["started"]) == ("draft", False) and "note" not in r
 
 
 @pytest.mark.parametrize("kind", ["routine_question", "events"])
@@ -169,7 +165,7 @@ async def test_a_routine_wake_refuses_the_tool(tools, kind):
     before = list(lw.linear_fake.requests)
     with t.in_wake(kind, question_ids=("q_000000000001",)):
         text = error_text(
-            await t.deliver_linear_issue({"issue": issue.identifier, "start": True})
+            await open_issue(t, {"issue": issue.identifier})
         )
     assert "routine question" in text
     # Linear untouched
@@ -183,19 +179,19 @@ async def test_a_replayed_message_creates_no_second_delivery(tools, linear_world
     lw, t = tools
     issue = lw.issue(SECRET_TITLE, labelled_by=None)
     m = lw.core.record_message("user_to_orch", "telegram", "deliver it")
-    args = {"issue": issue.identifier, "start": True}
+    args = {"issue": issue.identifier}
     with t.in_wake("user_message", m.id):
-        first = payload(await t.deliver_linear_issue(args))
-        again = payload(await t.deliver_linear_issue(args))
-    assert again["task_id"] == first["task_id"] and again["note"] == ALREADY_CREATED
-    assert again["issue"] == issue.identifier
+        first = payload(await open_issue(t, args))
+        again = error_text(await open_issue(t, args))
+    # 031 Task 14: an error naming the task (open_task), never a second one
+    assert first["task_id"] in again and ALREADY_CREATED in again
     # A restart: a new tools object (no in-memory state); Core's events decide.
     fresh = OrchestratorTools(
         lw.w.manager, _noop, engine=lw.w.engine, wake=WakeContext(), linear=lw.intake
     )
     with fresh.in_wake("user_message", m.id):
-        replay = payload(await fresh.deliver_linear_issue(args))
-    assert replay["task_id"] == first["task_id"] and replay["note"] == ALREADY_CREATED
+        replay = error_text(await open_issue(fresh, args))
+    assert first["task_id"] in replay and ALREADY_CREATED in replay
     assert _deliveries(lw) == 1
 
 
@@ -203,14 +199,15 @@ async def test_parallel_calls_in_one_turn_create_one_delivery(tools):
     lw, t = tools
     issue = lw.issue(SECRET_TITLE, labelled_by=None)
     m = lw.core.record_message("user_to_orch", "telegram", "deliver it")
-    args = {"issue": issue.identifier, "start": True}
+    args = {"issue": issue.identifier}
     with t.in_wake("user_message", m.id):
         a, b = await asyncio.gather(
-            t.deliver_linear_issue(args), t.deliver_linear_issue(args)
+            open_issue(t, args), open_issue(t, args)
         )
-    ra, rb = payload(a), payload(b)
-    assert ra["task_id"] == rb["task_id"] and _deliveries(lw) == 1
-    assert ALREADY_CREATED in (ra.get("note"), rb.get("note"))
+    ok = [r for r in (a, b) if not r.get("is_error")]
+    refused = [r for r in (a, b) if r.get("is_error")]
+    assert len(ok) == 1 and len(refused) == 1 and _deliveries(lw) == 1
+    assert ALREADY_CREATED in error_text(refused[0])
 
 
 async def test_a_second_issue_in_the_same_message_is_refused(tools):
@@ -219,11 +216,11 @@ async def test_a_second_issue_in_the_same_message_is_refused(tools):
     two = lw.issue("two", labelled_by=None)
     m = lw.core.record_message("user_to_orch", "telegram", "deliver both")
     with t.in_wake("user_message", m.id):
-        payload(await t.deliver_linear_issue({"issue": one.identifier, "start": True}))
+        payload(await open_issue(t, {"issue": one.identifier}))
         text = error_text(
-            await t.deliver_linear_issue({"issue": two.identifier, "start": True})
+            await open_issue(t, {"issue": two.identifier})
         )
-    assert "one delivery per user message" in text and one.identifier in text
+    assert "one task per user message" in text and one.identifier in text
     assert _deliveries(lw) == 1 and lrecords.get_issue(lw.core, two.id) is None
 
 
@@ -233,29 +230,24 @@ async def test_a_second_issue_in_the_same_message_is_refused(tools):
 async def test_linear_off_is_an_error_with_the_fix(linear_world):
     lw = linear_world
     t = OrchestratorTools(lw.w.manager, _noop, engine=lw.w.engine, wake=WakeContext())
-    text = error_text(await t.deliver_linear_issue({"issue": "ENG-1", "start": True}))
+    m = lw.core.record_message("user_to_orch", "telegram", "deliver ENG-1")
+    with t.in_wake("user_message", m.id):
+        text = error_text(await open_issue(t, {"issue": "ENG-1"}))
     assert "Linear is off" in text and "switchboard linear login" in text
     assert "restart" in text
 
 
 async def test_refusals_carry_the_reason_and_the_fix(tools):
     lw, t = tools
-    ops = lw.issue("ops work", team="OPS", labelled_by=None)
-    m = lw.core.record_message("user_to_orch", "telegram", "deliver")
-    with t.in_wake("user_message", m.id):
-        text = error_text(await t.deliver_linear_issue({"issue": ops.identifier}))
-    assert "team OPS is not mapped" in text
-    assert "Fix: set `linear_team: OPS` on a repo in repos.yaml" in text
+    # 031 Task 14: open_task names its repo (041: a Linear issue builds in it
+    # whatever its team), so an unmapped team is no refusal; nor is `start`
     m2 = lw.core.record_message("user_to_orch", "telegram", "deliver")
     with t.in_wake("user_message", m2.id):
-        text = error_text(await t.deliver_linear_issue({"issue": "not an issue"}))
+        text = error_text(await open_issue(t, {"issue": "not an issue"}))
     assert "not a Linear issue" in text and "Fix: paste an issue id" in text
     with t.in_wake("user_message", m2.id):
-        text = error_text(await t.deliver_linear_issue({"issue": ""}))
+        text = error_text(await open_issue(t, {"issue": ""}))
     assert "issue is empty" in text
-    with t.in_wake("user_message", m2.id):
-        text = error_text(await t.deliver_linear_issue({"issue": "ENG-1", "start": 1}))
-    assert "start must be true or false" in text
     assert _deliveries(lw) == 0
 
 
@@ -267,7 +259,7 @@ async def test_an_issue_already_delivered_is_a_conflict(tools):
     m = lw.core.record_message("user_to_orch", "telegram", "deliver again")
     with t.in_wake("user_message", m.id):
         text = error_text(
-            await t.deliver_linear_issue({"issue": issue.identifier, "start": True})
+            await open_issue(t, {"issue": issue.identifier})
         )
     assert f"already delivered as task {task_id}" in text
     assert SECRET_TITLE not in text and _deliveries(lw) == 1
@@ -282,7 +274,7 @@ async def test_no_free_slot_is_refused(tools):
     second = lw.issue("second", labelled_by=None)
     m = lw.core.record_message("user_to_orch", "telegram", "deliver")
     with t.in_wake("user_message", m.id):
-        text = error_text(await t.deliver_linear_issue({"issue": second.identifier}))
+        text = error_text(await open_issue(t, {"issue": second.identifier}))
     assert "1 Linear deliveries are open" in text and _deliveries(lw) == 1
 
 
@@ -326,35 +318,16 @@ async def test_the_snapshot_shows_identifiers_only(linear_world):
 
 def test_tool_list_policy_and_prompt_agree():
     names = tuple(name for name, _, _ in TOOL_SPECS)
-    # M4b Task 13, a deliberate change: the two stack tools follow it.
-    # yolo mode, a deliberate change: propose_grant follows them.
-    # P2b Task 8, a deliberate change: deliver_github_issue is last.
-    # Orchestrator repo tools, a deliberate change: sync_repo, github_read last.
-    # Orchestrator control, a deliberate change: five control tools after them.
-    # config changes, a deliberate change: change_config too.
-    # Orchestrator push_branch, a deliberate change: push_branch last.
-    # 031 Task 2, a deliberate change: note and notebook_read after them.
-    # 031 Task 3, a deliberate change: the two question tools after those.
-    # 031 Task 5, a deliberate change: Task 4's open_task and linear_read,
-    # then open_pr and finish, after those.
-    # 031 Task 6, a deliberate change: the three agent tools after them.
-    # 031 Task 7, a deliberate change: wait_for after those.
-    # fullaccess, a deliberate change: the five chores and reads last.
-    # 041, a deliberate change: add_repo after them.
-    assert names == TOOL_NAMES and names[-34] == "deliver_linear_issue"
-    # end 031 Task 7
-    # end 031 Task 6
-    # end 031 Task 5
-    # end 031 Task 3
-    # end 031 Task 2
-    assert orchestrator_allows(f"{MCP_PREFIX}deliver_linear_issue", {}, [])
+    # 031 Task 14, a deliberate change: deliver_linear_issue went with
+    # Deliver; open_task's `issue` starts a Linear issue's composed task.
+    assert names == TOOL_NAMES and "deliver_linear_issue" not in names
+    assert orchestrator_allows(f"{MCP_PREFIX}open_task", {}, [])
     text = " ".join(system_prompt([]).split())
-    assert "deliver_linear_issue" in text
+    assert "deliver_linear_issue" not in text
+    assert "open_task(repo=<alias>, issue=<KEY-n>)" in text
     assert "Never paste issue text into other tools" in text
-    spec = dict((n, s) for n, _, s in TOOL_SPECS)["deliver_linear_issue"]
-    assert spec["required"] == ["issue"]
-    # 041, a deliberate change: + repo (the alias the message or issue names)
-    assert set(spec["properties"]) == {"issue", "start", "repo"}
+    spec = dict((n, s) for n, _, s in TOOL_SPECS)["open_task"]
+    assert spec["required"] == ["repo"] and "issue" in spec["properties"]
     source = inspect.getsource(tools_module)
     for needle in (".conn", "execute(", "sqlite3", ".tx("):
         assert needle not in source
@@ -458,9 +431,12 @@ async def test_final_project_name_never_reaches_the_orchestrator(tools):
     issue = lw.issue(SECRET_TITLE, labelled_by=None, project=hostile)
     m = lw.core.record_message("user_to_orch", "telegram", "deliver")
     with t.in_wake("user_message", m.id):
-        text = error_text(await t.deliver_linear_issue({"issue": issue.identifier}))
-    assert "this issue's project is not mapped to a repo" in text
+        got = await open_issue(t, {"issue": issue.identifier})
+    # 031 Task 14: open_task names the repo (041), so it builds there; the
+    # project's name reaches the orchestrator in nothing it answers
+    text = json.dumps(got)
     assert hostile not in text and "IGNORE" not in text
+    other = lw.issue("other", labelled_by=None, project=hostile)
     with pytest.raises(li.LinearPickRefused) as exc:
-        await lw.intake.deliver(issue.identifier, start=True, by="operator", via="api")
+        await lw.intake.deliver(other.identifier, start=True, by="operator", via="api")
     assert hostile in exc.value.reason  # the operator sees the real name

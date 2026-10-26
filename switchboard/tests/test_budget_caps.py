@@ -85,7 +85,7 @@ import switchboard.app as app_module
 from switchboard.core import caps, usage
 from switchboard.runtimes.base import UsageSample
 from switchboard.workflow import engine as engine_mod
-from switchboard.workflow import prompting, records
+from switchboard.workflow import prompting
 from tests.e2e.m4_harness import (
     World,
 )
@@ -201,28 +201,6 @@ def run_statuses(w: World, run_id: str) -> list[tuple]:
     ]
 
 
-def workflow_questions(w: World) -> list[dict]:
-    rows = w.call(
-        lambda: w.core.conn.execute(
-            "SELECT id, status, body_json FROM workflow_questions"
-            " WHERE workflow_id = ? ORDER BY rowid",
-            (w._wf(),),
-        ).fetchall()
-    )
-    return [{**dict(r), "body": json.loads(r["body_json"])} for r in rows]
-
-
-def not_silent(w: World) -> None:
-    """F14: after a stop, the operator has a question or work goes on."""
-    pending = w.question()
-    open_steps = [s for s in w.steps() if s["state"] in records.OPEN_STATES]
-    assert pending is not None or open_steps, "a silent stop"
-
-
-def budget_of(w: World, tid: str) -> usage.Budget:
-    return w.call(usage.budget, w.core, tid, w.config.settings.budget)
-
-
 def hook_spy(w: World, monkeypatch) -> list[tuple[str, str, dict]]:
     """Records what reaches Task 11's `engine.hooks.fire_event` (then lets
     it through): (event, task id, the facts it was given)."""
@@ -236,22 +214,6 @@ def hook_spy(w: World, monkeypatch) -> list[tuple[str, str, dict]]:
 
     monkeypatch.setattr(hooks, "fire_event", spy)
     return fired
-
-
-def interrupt_ends_turn(w: World, monkeypatch, *, tokens: int = 0) -> list[str]:
-    """The fake Claude's interrupt ends the turn the way the CLI does: the
-    turn's last usage message, then its result (on the loop: `report`)."""
-    fake = w.fake("claude")
-    seen: list[str] = []
-
-    async def interrupt(run_id: str) -> None:
-        seen.append(run_id)
-        if tokens:
-            await report(w, run_id, tokens=tokens)
-        await w.manager.turn_finished(run_id, "interrupted")
-
-    monkeypatch.setattr(fake, "interrupt", interrupt)
-    return seen
 
 
 # --- 1-4: tokens over the cap mid-run --------------------------------------------

@@ -722,9 +722,10 @@ async def _routine_settle(self: World) -> None:
 async def _start_step_run(
     self: World, runtime: str = "claude", *, step: str = "plan"
 ) -> Run:
-    """A fresh delivery's step run: the plan step (Planner on `runtime`) or,
-    with step="build", the build step after the plan was approved."""
-    personas = dict(self.personas)
+    """A fresh step run: a plan step (Planner on `runtime`) or, with
+    step="build", a build step. 031 Task 14: Deliver went with B, so the
+    step is the test kind's (`_t14_step_run`), with the same personas."""
+    personas = {}
     if runtime == "codex":
         personas["plan"] = self.persona(
             f"Codex planner {new_id('p')}",
@@ -732,21 +733,7 @@ async def _start_step_run(
             runtime="codex",
             capability="read_only",
         )
-    d = self.deliver(personas=personas, title=f"routine {new_id('t')}")
-    await self.advance(d.wf_id)
-    step_id = d.first_step_id
-    if step == "build":
-        self.agent.write_plan(step_id)
-        await self.agent.finish(step_id)
-        q = self.question(d.wf_id)
-        assert q is not None
-        await self.answer(q.id, {"action": "approve"})
-        build = self.open_step(d.wf_id)
-        assert build is not None and build.kind == "build"
-        step_id = build.id
-    run = self.run_of(step_id)
-    assert run is not None, f"step {step_id} has no run"
-    return run
+    return await _t14_step_run(self, personas, step)
 
 
 async def _spec_for_step_run(self: World, runtime: str) -> Any:
@@ -835,7 +822,7 @@ async def _start_codex_step_run(self: World, fake: Any, *, step: str = "plan") -
     runtime.callbacks = self.manager
     self.__dict__.setdefault("_t13b_runtimes", []).append(runtime)
     self.runtimes["codex"] = runtime  # type: ignore[assignment]  # the manager's dict
-    personas = dict(self.personas)
+    personas = {}
     if step == "plan":
         personas["plan"] = self.persona(
             f"Codex planner {new_id('p')}",
@@ -850,20 +837,13 @@ async def _start_codex_step_run(self: World, fake: Any, *, step: str = "plan") -
             runtime="codex",
             capability="build",
         )
-    d = self.deliver(personas=personas, title=f"codex routine {new_id('t')}")
-    await self.advance(d.wf_id)
-    step_id = d.first_step_id
-    if step == "build":
-        self.agent.write_plan(step_id)
-        await self.agent.finish(step_id)
-        q = self.question(d.wf_id)
-        assert q is not None
-        await self.answer(q.id, {"action": "approve"})
-        build = self.open_step(d.wf_id)
-        assert build is not None and build.kind == "build"
-        step_id = build.id
-    run = self.run_of(step_id)
-    assert run is not None, f"step {step_id} has no run"
+    # 031 Task 14: the test kind's step (Deliver went with B); a turn's end
+    # reads nothing (the run stays, as an unread Deliver step's did)
+    async def keep_open(view: WorkflowView, step_: Step) -> None:
+        return None
+
+    _t14_run_kind(self).on_read = keep_open
+    run = await _t14_step_run(self, personas, step)
     await _t13b_wait_until(lambda: fake.received("turn/start"), "the first turn")
     return run
 
@@ -1205,11 +1185,11 @@ def _t16_workflow_of(self: World, task_id: str) -> records.Workflow:
 
 
 async def _t16_raise_workflow_question(self: World) -> str:
-    d = self.deliver(title=f"gate {new_id('t')}")
-    await self.advance(d.wf_id)
-    self.agent.write_plan(d.first_step_id)
-    await self.agent.finish(d.first_step_id)
-    q = self.question(d.wf_id)
+    """031 Task 14: the test kind's gate (was Deliver's plan gate)."""
+    _t14_run_kind(self)
+    _, wf, _ = kind_wf(self, first_step="stack_gate", title=f"gate {new_id('t')}")
+    await self.advance(wf)
+    q = self.question(wf)
     assert q is not None and q.run_id is None
     return q.id
 
@@ -1912,12 +1892,27 @@ class RunSteps:
             def launch_for(
                 self, view: WorkflowView, step: Step, ws_path: Path, **_: Any
             ) -> tuple[Any, Any]:
+                from switchboard.core import persona_store
+                from switchboard.workflow import engine as e
+                from switchboard.workflow import prompting
+
                 wf = view.workflow
-                text = f"do the {step.kind}"
+                slot = e.PERSONA_SLOT.get(step.kind) or kinds.PERSONA_SLOTS[step.kind]
+                # Core's routine line, as a composed step prompt carries it
+                # (an unknown persona: the start's own refusal says so)
+                try:
+                    persona = persona_store.get_persona(self.core, wf.personas[slot])
+                except Exception:
+                    persona = None
+                runtime = persona.runtime if persona is not None else ""
+                on = self.routine(view, step, runtime)
+                line = prompting.ROUTINE_ON if on else prompting.ROUTINE_OFF
+                text = f"do the {step.kind}\n{line}"
                 launch = StepLaunch(
                     step_id=step.id,
-                    persona_id=wf.personas[kinds.PERSONA_SLOTS[step.kind]],
-                    mode="review",  # the world's Reviewer persona
+                    persona_id=wf.personas[slot],
+                    # the world's personas: Planner, Builder, Reviewer
+                    mode=e.STEP_MODE.get(step.kind, "review"),
                     workspace=ws_path,
                     branch=None,
                     prompt=text,
@@ -2037,17 +2032,24 @@ def run_kind(world: World, monkeypatch: pytest.MonkeyPatch) -> RunKind:
 
 
 def kind_wf(
-    world: World, *, first_step: str | None = "review_pr", title: str = "stack"
+    world: World,
+    *,
+    first_step: str | None = "review_pr",
+    title: str = "stack",
+    personas: dict[str, str] | None = None,
 ) -> tuple[str, str, str | None]:
     """A `review_stack` task and workflow; admitted with `first_step` (None:
-    left a draft). Returns (task_id, wf_id, first step id or None)."""
+    left a draft). Returns (task_id, wf_id, first step id or None). Its
+    personas: the stack slots and the world's plan, build and review ones
+    (`personas` overrides them)."""
     core = world.core
     task = core.create_task(title, "app", mode="review", workflow="review_stack")
     reviewer = world.personas["review"]
+    slots = {"pr": reviewer, "stack": reviewer, **world.personas}
     wf = transitions.create_workflow(
         core,
         task_id=task.id,
-        personas={"pr": reviewer, "stack": reviewer},
+        personas={**slots, **(personas or {})},
         cycle_cap=0,
         branch="",
         base_ref="",
@@ -2205,4 +2207,35 @@ async def _t14_linear_pr_opened(self: Any, task_id: str, number: int = 1) -> str
 
 
 LinearWorld.pr_opened = _t14_linear_pr_opened  # type: ignore[attr-defined]
+# end 031 Task 14
+
+
+# 031 Task 14
+# `_t14_step_run(world, personas, step)`: a step run of the test kind
+# (registered in the world's engine: `_t14_run_kind`) for the tests that
+# drove a Deliver plan or build step run.
+def _t14_run_kind(self: World) -> "RunKind":
+    kind = self.engine._kinds.get("review_stack")
+    if kind is None:
+        kind = RunKind(self.engine)
+        self.engine._kinds["review_stack"] = kind
+    assert isinstance(kind, RunKind), "a world's step runs are the test kind's"
+    return kind
+
+
+async def _t14_step_run(self: World, personas: dict[str, str], step: str) -> Run:
+    _t14_run_kind(self)
+    _, wf, first = kind_wf(
+        self, first_step="plan", title=f"routine {new_id('t')}", personas=personas
+    )
+    assert first is not None
+    if step == "build":
+        first = transitions.close_and_next(self.core, first, "succeeded", "build")
+        assert first is not None
+    await self.advance(wf)
+    run = self.run_of(first)
+    assert run is not None, f"step {first} has no run"
+    return run
+
+
 # end 031 Task 14
