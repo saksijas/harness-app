@@ -2134,9 +2134,10 @@ class OrchestratorTools(ComposeTools):
     # 031 Task 14: create_task's mode deliver, and start_run of a draft
     async def _create_composed(self, title: str, body: str, repo: str) -> ToolResult:
         """A composed task (the brief: title and body). On the operator's
-        message, started by them with its one wake, and it joins this
-        wake's tasks (as open_task); one per message. From any other wake,
-        a draft the operator starts (its title fenced, NON_USER_DRAFT)."""
+        message, started by them with its one `compose.resume` wake, which
+        composes it in its own turn (open_task composes in this one); one
+        per message. From any other wake, a draft the operator starts (its
+        title fenced, NON_USER_DRAFT)."""
         from switchboard.compose import admit
         from switchboard.core.snapshot import NON_USER_DRAFT
 
@@ -2181,12 +2182,11 @@ class OrchestratorTools(ComposeTools):
             )  # fmt: skip
         except AdmissionRefused as exc:
             return _error(f"task not created: {exc.reason}. Fix: {exc.fix}")
+        from switchboard.compose.tools import WOKEN_NOTE
+
         task = got.task
-        if user:
-            self.wake.task_ids = (*self.wake.task_ids, task.id)
         out = {"task_id": task.id, "status": task.status, "workflow": "composed"}
-        if not user:
-            out["note"] = DRAFT_NOTE
+        out["note"] = WOKEN_NOTE if user else DRAFT_NOTE
         return _ok(out)
 
     async def _start_composed(self, task_id: str) -> ToolResult:
@@ -2203,8 +2203,10 @@ class OrchestratorTools(ComposeTools):
             )  # fmt: skip
         except AdmissionRefused as exc:
             return _error(f"not started: {exc.reason}. Fix: {exc.fix}")
-        self.wake.task_ids = (*self.wake.task_ids, task_id)
-        return _ok({"task_id": task_id, "status": "active", "workflow": "composed"})
+        from switchboard.compose.tools import WOKEN_NOTE
+
+        return _ok({"task_id": task_id, "status": "active", "workflow": "composed",
+                    "note": WOKEN_NOTE})  # fmt: skip
 
     # end 031 Task 14
 

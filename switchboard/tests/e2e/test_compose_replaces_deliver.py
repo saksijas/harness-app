@@ -147,6 +147,7 @@ def test_dashboard_and_cli_deliver_mode_start_a_composed_task(tmp_path, monkeypa
     w = ComposeWorld(tmp_path, monkeypatch)
     w.start()
     try:
+        composes_on_resume(w)
         r = w.api(
             "POST", "/api/tasks",
             json={"title": "Fix redirect", "repo": "app", "body": BODY,
@@ -200,6 +201,7 @@ def test_chat_create_task_deliver_mode_is_open_task_on_a_user_wake_and_a_draft_o
     w = ComposeWorld(tmp_path, monkeypatch)
     w.start()
     try:
+        composes_on_resume(w)
         args = {"title": "Fix redirect", "body": BODY, "repo": "app",
                 "mode": "deliver"}  # fmt: skip
         got = w.brain_user_wake("deliver the redirect fix", [("create_task", args)])
@@ -211,7 +213,7 @@ def test_chat_create_task_deliver_mode_is_open_task_on_a_user_wake_and_a_draft_o
             "composed", "active", "operator",
         )  # fmt: skip
         assert f["wakes"] == ["compose.resume"]
-        assert t in w.wake_task_ids[-1]  # it joined the user wake's tasks
+        assert resume_wakes(w, t) == ["compose.resume"]  # its own turn
         w.record("1 a user wake: composed, operator-started, one wake", **f)
 
         other = w.open_composed("Other", "Other, tested")
@@ -256,7 +258,7 @@ def test_open_task_with_a_linear_issue_on_any_repo_links_and_writes_back(
         assert not got["is_error"], got
         out = json.loads(got["result"])
         t = out["task_id"]
-        assert out["issue"] == ident and t in w.wake_task_ids[-1]
+        assert out["issue"] == ident
         settle_orchestrator(w)
         f = facts(w, t)
         assert (f["workflow"], f["started_by"]) == ("composed", "operator")
@@ -377,6 +379,7 @@ def test_drafts_wait_without_a_wake_until_start(tmp_path, monkeypatch, source):
         w.edit_settings(helpers={"enabled": True})
     w.start()
     try:
+        composes_on_resume(w)
         t, data = make(w)
         settle_orchestrator(w)
         f = facts(w, t)
@@ -513,6 +516,7 @@ def test_pr_fixup_of_a_historic_deliver_pr_is_accepted(tmp_path, monkeypatch):
     conn.close()
     w.start()
     try:
+        composes_on_resume(w)
         branch = str(old["branch"])
         sha = commit_files(w.src, {"app/old.py": "x = 1\n"}, "old work", w.clock)
         git("fetch", "-q", str(w.src), f"{sha}:refs/heads/{branch}", cwd=w.bare)
@@ -541,12 +545,20 @@ def test_pr_fixup_of_a_historic_deliver_pr_is_accepted(tmp_path, monkeypatch):
 # --- 6. auto_approve_plan on composed plans -----------------------------------------
 
 
-def _plan_asked(w: ComposeWorld, t: str, agent: str) -> dict:
-    w.agents.commit_plan(agent, PLAN_PATH, PLAN)
-    return w.brain_user_wake(
+def _plan_asked(w: ComposeWorld, t: str, agent: str, text: str = PLAN) -> dict:
+    """The plan committed and asked for on the operator's message, and the
+    build agent told to go on (so the turn ends with it at work, not idle:
+    the idle rule's interrupt is not this scenario's). The ask's record."""
+    w.agents.commit_plan(agent, PLAN_PATH, text)
+    w.brain_user_wake(
         f"plan of {t}",
-        [("request_plan_approval", {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"})],
+        [
+            ("request_plan_approval", {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"}),
+            ("message_agent", {"agent_id": agent, "text": "Build it."}),
+        ],
     )
+    return next(c for c in reversed(w.brain_calls)
+                if c["tool"] == "request_plan_approval")  # fmt: skip
 
 
 def test_auto_approve_plan_approves_composed_plans_without_an_interrupt(
@@ -587,9 +599,9 @@ def test_auto_approve_plan_approves_composed_plans_without_an_interrupt(
         assert edited["is_error"] and "the plan changed" in edited["result"], edited
         w.record("3 the plan edited: refused", result=edited["result"])
 
-        # a CI file still asks the CI question
-        w.agents.commit(agent, {PLAN_PATH: PLAN})
-        _plan_asked(w, t, agent)
+        # a new plan approved, then a CI file: the CI question still asks
+        again = _plan_asked(w, t, agent, PLAN + "\nAnd the logout.\n")
+        assert not again["is_error"] and "auto-approved" in again["result"]
         w.agents.commit(agent, {".github/workflows/ci.yml": "on: push\njobs: {}\n"})
         ci = w.brain_task_wake(t, [("push_branch", {"task": t, "agent_id": agent})])
         asked = [i["event_kind"] for i in w.interrupts(t, open_only=True)]
@@ -675,7 +687,10 @@ def test_open_deliver_workflows_are_retired_once_at_boot(tmp_path, monkeypatch):
         assert git("ls-remote", str(w.bare), cwd=tmp_path) == heads_before
         assert json.dumps(w.gh_state()["prs"], sort_keys=True) == prs_before
         (item,) = unread(w, "deliver.retired")
-        (ev,) = w.events(kind="deliver.retired")
+        (ev,) = listing(w)
+        retired_tasks = [e["subject_id"] for e in w.events(kind="deliver.retired")
+                         if e["subject_type"] == "task"]  # fmt: skip
+        assert retired_tasks == [d["task_id"] for d in open_three]
         assert [x["task_id"] for x in ev["tasks"]] == [
             d["task_id"] for d in open_three
         ]
@@ -690,13 +705,18 @@ def test_open_deliver_workflows_are_retired_once_at_boot(tmp_path, monkeypatch):
         w.restart()
         w.settle()
         assert len(unread(w, "deliver.retired")) == 1
-        assert len(w.events(kind="deliver.retired")) == 1
+        assert len(listing(w)) == 1
+        assert len(w.events(kind="deliver.retired")) == 4  # three tasks, one list
         assert (tree / "work.txt").read_text() == "half done\n"
-        w.record("2 a second boot: nothing more",
-                 retired_events=len(w.events(kind="deliver.retired")))  # fmt: skip
+        w.record("2 a second boot: nothing more", listings=len(listing(w)))
         section(w, "open_deliver_workflows_are_retired")
     finally:
         w.stop()
+
+
+def listing(w: Any) -> list[dict]:
+    """The `deliver.retired` events that list the retired tasks (Core's)."""
+    return [e for e in w.events(kind="deliver.retired") if e["subject_type"] == "core"]
 
 
 # --- 8. defaults and server mode ------------------------------------------------------
@@ -736,6 +756,7 @@ def test_compose_and_intake_default_on_and_server_mode_refuses_without_deliver(
 
     w.start()
     try:
+        composes_on_resume(w)
         label_issue(w, 12, body=BODY)
         settle_orchestrator(w)
         (t,) = top_tasks(w)

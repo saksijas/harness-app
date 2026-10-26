@@ -35,6 +35,10 @@ log = logging.getLogger(__name__)  # 031 Task 3 correction
 # 031 Task 3: an agent id, ":" and a path of at most approval.PATH_MAX.
 PLAN_REF_MAX = 400
 # end 031 Task 3
+# 031 Task 14
+ISSUE_NOTE = "opened; you will be woken to compose it from the issue's goal"
+WOKEN_NOTE = "started; you will be woken to compose it from its goal"
+# end 031 Task 14
 
 
 class ComposeTools:
@@ -281,8 +285,10 @@ class ComposeTools:
     # 031 Task 14: open_task's issue (041 parity: a Linear link on any repo)
     async def _open_issue_task(self, repo: str, ref: str) -> dict[str, Any]:
         """The issue's composed task, through its intake source's pick (its
-        routing, slot, dedupe and link), started by the operator. One per
-        user message, as the delivery tools were (Core's events under the
+        routing, slot, dedupe and link), started by the operator with its
+        one `compose.resume` wake, as an intake issue is: it is composed in
+        that turn, from its captured goal, not in this one. One per user
+        message, as the delivery tools were (Core's events under the
         message's lock)."""
         from switchboard.orchestrator.tools import (
             ALREADY_CREATED,
@@ -365,12 +371,11 @@ class ComposeTools:
             )
         except AdmissionRefused as exc:
             return _error(f"task not opened: {exc.reason}. Fix: {exc.fix}")
-        self.wake.task_ids = (*self.wake.task_ids, task_id)
         c = records.get(self.core, task_id)
         task = self.core.get_task(task_id)
         return _ok({
             "task_id": task_id, "branch": c.branch, "pr_number": c.pr_number,
-            "issue": task.linear_id or task.github_issue,
+            "issue": task.linear_id or task.github_issue, "note": ISSUE_NOTE,
         })  # fmt: skip
 
     # end 031 Task 14
