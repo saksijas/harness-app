@@ -634,33 +634,37 @@ def workflow_router(manager: RunManager, engine: "DeliveryEngine | None") -> API
         out_id = edit_plan(core, wf_id, body.markdown, body.summary_plain)
         return output_out(records.get_output(core, out_id))
 
+    # 031 Task 14: a composed draft's Start (the URL is the dashboard's own)
     @router.post(
         "/tasks/{task_id}/start-delivery",
         responses={
-            409: {"description": "not a draft delivery"},
-            422: {"description": "admission refused: reason and fix"},
+            409: {"description": "not a draft composed task"},
+            422: {"description": "start refused: reason and fix"},
         },
     )
-    async def start_delivery(task_id: str) -> TaskOut:
+    async def start_draft(task_id: str) -> TaskOut:
+        from switchboard.compose import admit
         from switchboard.workflow import intake
 
         try:
-            task = core.get_task(task_id)
+            core.get_task(task_id)
         except NotFound as exc:
             raise HTTPException(404, f"not found: {task_id}") from exc
         wf = records.workflow_for_task(core, task_id)
-        if wf is None:
-            raise HTTPException(409, f"task {task_id} is not a delivery")
+        if wf is None or wf.kind != "composed":
+            raise HTTPException(409, f"task {task_id} is not a draft composed task")
         if wf.status != "draft":
-            raise HTTPException(409, f"delivery {task_id} is {wf.status}, not a draft")
+            raise HTTPException(409, f"task {task_id} is already started ({wf.status})")
         if engine is None:
             raise HTTPException(409, "delivery workflows are not running")
         try:
-            await intake.start_delivery(engine, task.id, by="operator", via="api")
+            admit.start_draft(engine, task_id, by="operator", via="api")
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, refusal(exc, task_id=task_id)) from exc
         from switchboard.web.task_stage import task_out  # P2e Task 3
 
         return TaskOut(**task_out(core, core.get_task(task_id)))  # P2e Task 3
+
+    # end 031 Task 14
 
     return router

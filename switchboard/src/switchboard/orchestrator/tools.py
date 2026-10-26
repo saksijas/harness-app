@@ -151,8 +151,8 @@ USER_WAKE = "user_message"
 ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question")
 ROUTINE_WAKE = "routine_question"  # M4S final fix C
 DRAFT_NOTE = (
-    "created as a draft: deliveries start only from a user message; the "
-    "operator can press Start delivery"
+    "created as a draft: composed tasks start only from a user message; the "
+    "operator can press Start"
 )
 ALREADY_CREATED = "already created for this message; do not create it again"
 # 031 Task 4: propose_grant's answers on the operator's message (grants.
@@ -1478,14 +1478,10 @@ class OrchestratorTools(ComposeTools):
                 f"persona is longer than {PERSONA_NAME_MAX} characters"
             )
         queue, start = _bool_arg(args, "queue"), _bool_arg(args, "start")
-        # M4 Task 16: a delivery is planned and approved first; a manual
-        # `deliver` builder would skip both.
+        # 031 Task 14: mode deliver is a composed task (B replaces Deliver)
         if mode == "deliver":
-            return _error(
-                "mode deliver is not a manual task: use create_delivery (it "
-                "plans first and the user approves the plan before building)"
-            )
-        # end M4 Task 16
+            return await self._create_composed(title, body, repo)
+        # end 031 Task 14
         if runtime_arg is not None and runtime_arg not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         # M4 final security review (I2): refused before anything is created.
@@ -1676,18 +1672,20 @@ class OrchestratorTools(ComposeTools):
         # M4 final security review (I2): every start, delivery or manual.
         if refused := self._needs_user_message(f"start_run of {task_id} runs"):
             return refused
-        # M4 Task 16: a delivery starts through intake, never as a manual run.
+        # 031 Task 14: a composed draft starts with its Start; any other
+        # workflow is Switchboard's to drive, never a manual run
         wf = records.workflow_for_task(self.core, task_id)
-        # M4b Task 2: a stack review is neither a delivery nor a manual run.
-        if wf is not None and wf.kind != "deliver":
+        if wf is not None and wf.kind == "composed" and wf.status == "draft":
+            return await self._start_composed(task_id)
+        if wf is not None:
+            what = "a stack review" if wf.kind == "review_stack" else (
+                f"a {wf.kind} task"
+            )  # fmt: skip
             return _error(
-                f"task {task_id} is a stack review ({wf.status}); Switchboard "
-                "starts and drives it, never as a delivery or a manual run"
+                f"task {task_id} is {what} ({wf.status}); Switchboard starts "
+                "and drives it, never as a manual run"
             )
-        # end M4b Task 2
-        if wf is not None and wf.status in OPEN_DELIVERY:
-            return await self._start_delivery(task_id, wf)
-        # end M4 Task 16
+        # end 031 Task 14
         if task.default_runtime not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         for run in self.core.list_runs(task_id=task_id):
@@ -2132,6 +2130,83 @@ class OrchestratorTools(ComposeTools):
         if self.wake.kind != USER_WAKE:
             return None
         return self.wake.message_id or ""
+
+    # 031 Task 14: create_task's mode deliver, and start_run of a draft
+    async def _create_composed(self, title: str, body: str, repo: str) -> ToolResult:
+        """A composed task (the brief: title and body). On the operator's
+        message, started by them with its one wake, and it joins this
+        wake's tasks (as open_task); one per message. From any other wake,
+        a draft the operator starts (its title fenced, NON_USER_DRAFT)."""
+        from switchboard.compose import admit
+        from switchboard.core.snapshot import NON_USER_DRAFT
+
+        if self._compose_off():
+            return _error(admit.off_reason(self.manager.config))
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        msg = self._user_wake()
+        user = msg is not None
+        if msg:  # one per user message, as open_task's issue
+            lock = self._admit_locks.setdefault(msg, asyncio.Lock())
+            async with lock:
+                done = intake.delivery_for_message(self.core, msg)
+                if done is None:
+                    return await self._admit_composed(title, body, repo, msg, user)
+            return _error(
+                f"one task per user message: this message already opened task "
+                f"{done}; {ALREADY_CREATED}"
+            )
+        event = None if user else (NON_USER_DRAFT, {"wake": self.wake.kind})
+        return await self._admit_composed(title, body, repo, msg, user, event)
+
+    async def _admit_composed(
+        self,
+        title: str,
+        body: str,
+        repo: str,
+        msg: str | None,
+        user: bool,
+        event: tuple[str, dict[str, Any]] | None = None,
+    ) -> ToolResult:
+        from switchboard.compose import admit
+
+        brief = intake.FormSource().capture(
+            title=title, repo=repo, body=body or title, now=self.core.clock()
+        )
+        try:
+            got = await admit.admit_brief(
+                self.engine, brief, started_by="operator", origin="orchestrator",
+                via="orchestrator", start=user, message_id=msg or None,
+                task_event=event,
+            )  # fmt: skip
+        except AdmissionRefused as exc:
+            return _error(f"task not created: {exc.reason}. Fix: {exc.fix}")
+        task = got.task
+        if user:
+            self.wake.task_ids = (*self.wake.task_ids, task.id)
+        out = {"task_id": task.id, "status": task.status, "workflow": "composed"}
+        if not user:
+            out["note"] = DRAFT_NOTE
+        return _ok(out)
+
+    async def _start_composed(self, task_id: str) -> ToolResult:
+        """start_run of a composed draft (the operator's message only): its
+        Start, with its one wake."""
+        from switchboard.compose import admit
+
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        try:
+            admit.start_draft(
+                self.engine, task_id, by="operator", via="orchestrator",
+                message_id=self._user_wake() or None,
+            )  # fmt: skip
+        except AdmissionRefused as exc:
+            return _error(f"not started: {exc.reason}. Fix: {exc.fix}")
+        self.wake.task_ids = (*self.wake.task_ids, task_id)
+        return _ok({"task_id": task_id, "status": "active", "workflow": "composed"})
+
+    # end 031 Task 14
 
     def _delivery_personas(self, raw: Any) -> DeliveryPersonas | ToolResult:
         if raw is None:

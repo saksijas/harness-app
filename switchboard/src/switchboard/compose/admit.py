@@ -81,7 +81,10 @@ def admit_composed(
     via: str | None = None,
     message_id: str | None = None,
     # end 031 Task 13
-    draft: bool = False,  # 031 Task 14
+    # 031 Task 14
+    draft: bool = False,
+    task_event: tuple[str, dict[str, Any]] | None = None,
+    # end 031 Task 14
 ) -> Admitted:
     """The composed task, active, with `started_by` as its callers judged it
     (B-R3); its branch is `sb/<task id>` or the adopted target's (B-R28).
@@ -89,7 +92,9 @@ def admit_composed(
     event in the same transaction (a second admission of one issue raises
     sqlite3.IntegrityError and writes nothing).
     031 Task 14: `draft` leaves the task and its workflow `draft`, as a
-    Deliver draft was, with `started_by` unset until `start_draft`."""
+    Deliver draft was, with `started_by` unset until `start_draft`;
+    `task_event` (kind, data) is written on the task in the same
+    transaction (a non-user wake's draft: its title is fenced)."""
     if started_by not in ("operator", "core"):
         raise ValueError(f"started_by must be operator or core, not {started_by!r}")
     if not config.settings.compose.enabled:
@@ -143,6 +148,8 @@ def admit_composed(
         # end 031 Task 13
         # Here, not in _insert_task, so Core's task writer stays as it is.
         # 031 Task 14: a draft stays `draft`, not started by anyone yet
+        if task_event is not None:
+            core._event("task", task_id, task_event[0], **task_event[1])
         if not draft:
             core.conn.execute(
                 "UPDATE tasks SET started_by = ?, status = 'active' WHERE id = ?",
@@ -296,6 +303,7 @@ async def admit_brief(
     message_id: str | None = None,
     goal: str | None = None,
     wake_line: str | None = None,
+    task_event: tuple[str, dict[str, Any]] | None = None,
 ) -> intake.Admitted:
     """031 Task 14 (D1): a composed task from a captured brief, for every
     former Deliver entry point. With `start`, active with `started_by` and
@@ -320,7 +328,7 @@ async def admit_brief(
             brief.external_label if brief.source == "github_issue" else None
         ),
         target=target, brief=brief, via=via, message_id=message_id,
-        draft=not start,
+        draft=not start, task_event=task_event,
     )  # fmt: skip
     if got.error is not None or got.task is None or got.workflow_id is None:
         raise _refused(got)
