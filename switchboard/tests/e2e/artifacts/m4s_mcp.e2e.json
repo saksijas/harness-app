@@ -41,7 +41,7 @@
           "switchboard_worker"
         ],
         "outcome": "started",
-        "step": "3 retried: started with the pinned server",
+        "step": "3 the next run: started with the pinned server",
         "strict_mcp_config": true
       },
       {

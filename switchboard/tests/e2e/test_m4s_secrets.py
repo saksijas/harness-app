@@ -10,12 +10,11 @@ reaches any worker, for a task from EVERY intake source:
   declares in `secret_envs`), the gh dir, the Linear key, the Telegram token
   file, the account dirs, and every dir a source declares in `secret_dirs`;
 - driven, through the real daemon (server mode, its own runtimes behind
-  capturing transports, its real environment): a delivery from the
-  dashboard form, one from the conversation (the orchestrator's
-  `create_delivery` in a user wake) and one from Linear, each through its
-  planner, builder and reviewer; a stack review through its stack
-  reviewer (a second world: its gh is read-only); the orchestrator's own
-  brain;
+  capturing transports, its real environment): a manual run of the
+  planner, the builder and the reviewer (031 Task 14: on a server no
+  intake source starts a worker task until roadmap 036, Deliver having gone
+  with B); a stack review through its stack reviewer (a second world: its
+  gh is read-only); the orchestrator's own brain;
 - checked, per (source, role): the CLI's environment as the SDK / the Codex
   runtime would spawn it (each secret name blank or absent, no canary), the
   environment and argv the hop, sudo's env_keep and `sb-netns-exec` give the
@@ -28,7 +27,8 @@ reaches any worker, for a task from EVERY intake source:
   launch (argv and env) and its masks.
 
 The scenario fails BY NAME for a source it does not cover:
-- every source in `intake.SOURCES` must be one this scenario drives;
+- every source in `intake.SOURCES` must be one this scenario drives (or,
+  031 Task 14, one that starts no worker task on a server: `UNDRIVEN`);
 - a source without declarations cannot even register (its TypeError);
 - REGRESSION, caught by name: a new source whose token and dir neither
   the scrub list nor the deny-list knows (`acme`) is registered, and the
@@ -55,8 +55,7 @@ from switchboard.security.rule_of_two import secret_surface
 from switchboard.workflow import intake
 from switchboard.workflow.stack.intake import StackSource
 from switchboard.workflow.validation import CommandSpec, SandboxCheckRunner
-from tests.e2e import m4_harness
-from tests.e2e.m4_harness import Agents, write_world_artifact
+from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4b_harness import StackAgents, StackWorld
 from tests.e2e.m4l_harness import KEY, LinearWorld
 from tests.e2e.m4s_security_harness import (
@@ -376,83 +375,54 @@ def sources_covered(w: Any) -> list[str]:
     return problems
 
 
-# --- the deliveries ---
+# --- the worker runs ---
+# 031 Task 14: Deliver went with B, and on a server no intake source starts a
+# worker task until roadmap 036 (compose is refused there), so the worker
+# roles are the personas' manual runs (`MANUAL`); the sources' declared
+# secrets still need their canaries (`sources_covered`).
+MANUAL = (("plan", "planner"), ("code", "builder"), ("review", "reviewer"))
+UNDRIVEN = ("conversation", "form", "linear")
 
 
-def deliver(w: Any, a: Agents, begin: Any, check: Any) -> None:
-    """One delivery from admission to `delivered`; `check(role, run_id)`
-    runs as each role's run is open (its checkout still exists)."""
-
-    def workflows() -> list[str]:
-        rows = w.call(
-            lambda: w.core.conn.execute(
-                "SELECT id FROM workflows ORDER BY rowid"
-            ).fetchall()
-        )
-        return [r["id"] for r in rows]
-
-    before = workflows()
-    begin()
-    w.wf_id = w.wait(
-        lambda: (now := workflows())[len(before) :] and now[-1], "the new delivery"
+def manual_run(w: Any, mode: str) -> str:
+    """A manual run of the mode's persona, started from the dashboard's API
+    and running; its id."""
+    r = w.api(
+        "POST",
+        "/api/tasks",
+        json={"title": f"manual {mode}", "repo": "app", "body": "probe",
+              "mode": mode, "start": True},
+    )  # fmt: skip
+    assert r.status_code == 201, r.text
+    task = r.json()["id"]
+    rid = w.wait(
+        lambda: next(
+            (x.id for x in w.call(w.core.list_runs) if x.task_id == task), None
+        ),
+        "the run",
     )
-    seen: set[str] = set()
-    _, prun = m4_harness.open_run(w, "plan", seen)
-    check("planner", prun["id"])
-    a.plan(prun)
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-    _, brun = m4_harness.open_run(w, "build", seen)
-    check("builder", brun["id"])
-    a.build(brun, files=m4_harness.QUEUE_FILES, message="queue: 409 for a locked task")
-    a.finish(brun)
-    _, rrun = m4_harness.open_run(w, "review", seen, 60)
-    check("reviewer", rrun["id"])
-    a.review(rrun)
-    a.finish(rrun)
-    w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-    w.settle()
+    w.wait(lambda: w.call(w.core.get_run, rid).status == "running", "running")
+    return rid
 
 
-def test_m4s_secrets_deliveries(tmp_path, monkeypatch, caplog):
+def test_m4s_secrets_worker_runs(tmp_path, monkeypatch, caplog):
+    """031 Task 14 (was: a delivery from each source): every worker role's
+    run on a server, the orchestrator, the proxy, the daemon and the check
+    worker hold no secret."""
     caplog.set_level(logging.DEBUG)
     w = SecretsLinearWorld(tmp_path, monkeypatch, server=True, real_environ=True)
-    a = Agents(w)
     planted = start(w, monkeypatch, ("sb-ro", "sb-b-app"))
     try:
-        assert sources_covered(w) == []
+        undriven = {f"source {n}: no task from it is driven here" for n in UNDRIVEN}
+        assert [p for p in sources_covered(w) if p not in undriven] == []
         assert set(intake.SOURCES) == set(DRIVEN)
         rows = []
-
-        def form() -> None:
-            w.admit("Queue answers 409", "Make POST /queue answer 409.")
-
-        def conversation() -> None:
-            w.chat("deliver: make POST /queue answer 409 for a locked task")
-
-        def linear() -> None:
-            w.issue("Refuse queueing a locked task")
-            w.poll()
-
-        for source, begin in (
-            ("form", form),
-            ("conversation", conversation),
-            ("linear", linear),
-        ):
-
-            def check(role: str, rid: str, source: str = source) -> None:
-                src = w.call(
-                    lambda: w.core.conn.execute(
-                        "SELECT source FROM task_sources ts JOIN runs r"
-                        " ON r.task_id = ts.task_id WHERE r.id = ?",
-                        (rid,),
-                    ).fetchone()["source"]
-                )
-                assert src == source, (src, source)
-                rows.append(check_run(w, rid, planted, source, role))
-
-            deliver(w, a, begin, check)
+        for mode, role in MANUAL:
+            rid = manual_run(w, mode)
+            rows.append(check_run(w, rid, planted, "manual", role))
+            # its slot back for the next role
+            w.call(w.manager.close_task, w.call(w.core.get_run, rid).task_id, "done")
+            w.settle()
 
         # The orchestrator's own brain, as the app builds it.
         async def brain_options() -> Any:
@@ -505,7 +475,7 @@ def test_m4s_secrets_deliveries(tmp_path, monkeypatch, caplog):
         cw, cw_problems = check_worker_problems(w, planted)
         assert problems == [] and cw_problems == [], problems + cw_problems
         w.record(
-            "1 every source's roles: no secret reaches a worker",
+            "1 every worker role: no secret reaches a worker",
             planted={
                 "env": sorted(planted.env),
                 "paths": sorted(secret_paths(w)),
@@ -539,28 +509,8 @@ def test_m4s_secrets_deliveries(tmp_path, monkeypatch, caplog):
         intake.register_source(AcmeSource())  # type: ignore[arg-type]
         monkeypatch.setenv("ACME_TRACKER_TOKEN", canary("acme-env"))
         planted.env["ACME_TRACKER_TOKEN"] = canary("acme-env")
-        caught = sources_covered(w)
-        r = w.api(
-            "POST",
-            "/api/tasks",
-            json={
-                "title": "manual plan",
-                "repo": "app",
-                "body": "probe",
-                "mode": "plan",
-                "runtime": "claude",
-                "start": True,
-            },
-        )
-        assert r.status_code == 201, r.text
-        task = r.json()["id"]
-        rid = w.wait(
-            lambda: next(
-                (x.id for x in w.call(w.core.list_runs) if x.task_id == task), None
-            ),
-            "the run",
-        )
-        w.wait(lambda: w.call(w.core.get_run, rid).status == "running", "running")
+        caught = [p for p in sources_covered(w) if p not in undriven]
+        rid = manual_run(w, "plan")
         _, run_problems = session_problems(w, w.session_of(rid), planted)
         caught += [f"source acme: {p}" for p in run_problems]
         assert caught == [
@@ -578,7 +528,7 @@ def test_m4s_secrets_deliveries(tmp_path, monkeypatch, caplog):
             "scrub list and the deny-list do not know",
             caught=caught,
         )
-        write_world_artifact(w, ART, "deliveries")
+        write_world_artifact(w, ART, "worker_runs")
     finally:
         w.stop()
 

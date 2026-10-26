@@ -13,8 +13,8 @@ Ways it can fail, written down before the code:
 4. a 5xx storm fails a delivery or an op, hammers GitHub every tick, or backs
    off beyond 30 min (`test_5xx_storm_backs_off_never_fails_a_delivery`);
 5. (031 Task 14: retired. It drove a Deliver task from an issue in server
-   mode; server mode admits no issue task until roadmap 036, and composed
-   agents' secrecy is tests/e2e/test_m4s_secrets.py's.)
+   mode; server mode admits no issue task until roadmap 036, and the
+   server's worker roles are tests/e2e/test_m4s_secrets.py's manual runs.)
 
 Each scenario is one world of `artifacts/p2b_resilience.e2e.json`.
 """

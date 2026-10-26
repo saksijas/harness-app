@@ -250,20 +250,6 @@
     ],
     "offline_validation": [
       {
-        "api": {
-          "detail": {
-            "fix": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
-            "message": "repo app: validation commands deps ask for the network; fix: validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
-            "reason": "repo app: validation commands deps ask for the network"
-          },
-          "status": 422
-        },
-        "fix": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
-        "reason": "repo app: validation commands deps ask for the network",
-        "step": "1 admission refused: a network: true validation command",
-        "tasks": 0
-      },
-      {
         "backstop": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
         "check_worker": {
           "exit": 64,
@@ -281,13 +267,6 @@
           "-q"
         ],
         "step": "2 the server runner and check-worker stay offline"
-      },
-      {
-        "caught": [
-          "delivery t1 admitted on app, whose validation asks for the network"
-        ],
-        "mutation": "workflow.validation.network_commands returns []",
-        "step": "3 REGRESSION caught: the admission network check disabled"
       }
     ],
     "proxy": [
@@ -775,6 +754,7 @@
         "question": {
           "actions": [
             "retry",
+            "requeue",
             "stop"
           ],
           "detail": "[switchboard] refused to start the run: the egress namespace sb-b-app is not installed. Fix: run `sudo /usr/local/libexec/switchboard/egress-setup` after `switchboard egress render`",
@@ -809,7 +789,7 @@
           "mode": "netns",
           "ns": "sb-b-app"
         },
-        "step": "4 retried after egress-setup: the build run in sb-b-app"
+        "step": "4 after egress-setup: the build run in sb-b-app"
       },
       {
         "caught": [

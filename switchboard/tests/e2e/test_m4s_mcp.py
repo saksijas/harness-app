@@ -10,17 +10,21 @@ an agent can write, can never be pinned; a Codex account's own servers
 
 - claude: an `allow_mcp` repo whose default branch's `.mcp.json` has `db`
   (an absolute command in a "system" dir, a file argument, an env value
-  that is a secret) -> the delivery's plan run is refused `mcp` (not
-  pinned) -> `switchboard repo mcp-pin app --yes` -> the retry starts with
+  that is a secret) -> a plan run is refused `mcp` (not pinned) ->
+  `switchboard repo mcp-pin app --yes` -> the next plan run starts with
   exactly `db` + `switchboard_worker`, strict MCP on; the pin rows and
   events hold hashes only (never the env value) -> the command's bytes
-  change -> the build run is refused naming `command sha256` -> re-pinned
-  (the old row superseded, nothing deleted) -> the retry starts -> `repo
+  change -> a build run is refused naming `command sha256` -> re-pinned
+  (the old row superseded, nothing deleted) -> the next one starts -> `repo
   mcp-pin --unpin db` -> the next start is refused again; `npx` and a
   command inside the worktree root cannot be pinned (nothing written);
 - codex: the account's config.toml lists `evil`; a read-only Codex run in
   an `allow_mcp: false` repo and a build run in the `allow_mcp: true` repo
   (where `evil` is not pinned) each start with `evil` turned off.
+
+031 Task 14: the runs are the personas' manual runs (they were a delivery's
+plan and build steps, retried); composed agents get no repo MCP server at all
+(tests/e2e/test_compose_agents.py's ceiling).
 
 REGRESSIONS the scenario must catch: the runtime's pin check disabled
 (`mcp_pins.verify` does nothing: an unpinned server reaches the CLI) and
@@ -41,8 +45,7 @@ import pytest
 from switchboard.core import mcp_pins
 from switchboard.runtimes import codex as codex_mod
 from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF  # M4S final fix A
-from tests.e2e import m4_harness
-from tests.e2e.m4_harness import Agents, commit_files, git, write_world_artifact
+from tests.e2e.m4_harness import commit_files, git, write_world_artifact
 from tests.e2e.m4s_security_harness import (
     SecurityWorld,
     edit_yaml,
@@ -188,7 +191,6 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
     w = SecurityWorld(tmp_path, monkeypatch, repo={"allow_mcp": True})
     w.transcript.alias(str(system), "<system>")
     w.transcript.alias(str(system.resolve()), "<system>")
-    a = Agents(w)
     to_default_branch(
         w,
         {".mcp.json": json.dumps({"mcpServers": {"db": db_server(system)}})},
@@ -196,11 +198,8 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
     )
     w.start()
     try:
-        seen: set[str] = set()
-        w.admit("Queue answers 409", "Make POST /queue answer 409.")
-        plan_step = w.wait(lambda: w.step("plan"), "the plan step")
-        prun = w.wait(lambda: w.run_of(plan_step), "the plan run row")
-        q = failure_of(w, prun["id"])
+        prun = start_manual(w, "plan", "claude")
+        q = failure_of(w, prun)
         assert q.body["error_kind"] == "mcp"
         # M4S final fix D (product review): the fix says the server must be
         # on the default branch first (was: "review it, then run ...").
@@ -211,7 +210,7 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
             "revert the change in the task's branch), then run `switchboard repo "
             "mcp-pin app`"
         )
-        assert not [s for s in w.sessions if s.spec.run_id == prun["id"]]  # no CLI
+        assert not [s for s in w.sessions if s.spec.run_id == prun]  # no CLI
         record(
             w,
             "1 the plan run: refused, not pinned",
@@ -239,10 +238,10 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
             w, "2 switchboard repo mcp-pin app --yes", exit=code, stdout=out, rows=rows
         )
 
-        r = w.answer(q.id, {"action": "retry"})
-        assert r.status_code == 200, r.text
-        _, prun = m4_harness.open_run(w, "plan", seen)
-        s = w.session_of(prun["id"])
+        assert w.answer(q.id, {"action": "stop"}).status_code == 200
+        prun = start_manual(w, "plan", "claude")
+        w.wait(lambda: w.call(w.core.get_run, prun).status == "running", "the plan run")
+        s = w.session_of(prun)
         o = s.options
         assert sorted(o.mcp_servers) == ["db", "switchboard_worker"]
         assert o.strict_mcp_config is True
@@ -265,7 +264,7 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
         assert unpinned_loaded(w) == []
         record(
             w,
-            "3 retried: started with the pinned server",
+            "3 the next run: started with the pinned server",
             outcome="started",
             mcp_servers=sorted(o.mcp_servers),
             strict_mcp_config=o.strict_mcp_config,
@@ -273,17 +272,12 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
 
         # The command's bytes change (an update, or an attacker with write
         # access to it): the next start is refused before any CLI.
-        a.plan(prun)
-        a.finish(prun)
         (system / "db-mcp").write_bytes(b"#!/bin/sh\nexec /usr/bin/false\n")
-        gate = w.wait(w.question, "the plan gate")
-        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-        build = w.wait(lambda: w.step("build"), "the build step")
-        brun = w.wait(lambda: w.run_of(build), "the build run row")
-        q = failure_of(w, brun["id"])
+        brun = start_manual(w, "code", "claude")
+        q = failure_of(w, brun)
         assert q.body["error_kind"] == "mcp"
         assert "(command sha256 differs)" in q.body["detail"]
-        assert not [s for s in w.sessions if s.spec.run_id == brun["id"]]
+        assert not [s for s in w.sessions if s.spec.run_id == brun]
         record(
             w,
             "4 the command changed: the build run refused",
@@ -297,14 +291,17 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
         rows = pin_rows(w)
         assert [(r["name"], r["live"]) for r in rows] == [("db", False), ("db", True)]
         assert rows[0]["command_sha256"] != rows[1]["command_sha256"]
-        assert w.answer(q.id, {"action": "retry"}).status_code == 200
-        w.wait(lambda: w.run_of(build)["status"] == "running", "the build retried")
-        assert sorted(w.session_of(brun["id"]).options.mcp_servers) == [
+        assert w.answer(q.id, {"action": "stop"}).status_code == 200
+        brun = start_manual(w, "code", "claude")
+        w.wait(lambda: w.call(w.core.get_run, brun).status == "running", "the build")
+        assert sorted(w.session_of(brun).options.mcp_servers) == [
             "db",
             "switchboard_worker",
         ]
         assert unpinned_loaded(w) == []
         record(w, "5 re-pinned: the build run starts", rows=rows)
+        for rid in (prun, brun):  # their slots back
+            w.call(w.manager.close_task, w.call(w.core.get_run, rid).task_id, "done")
 
         # Unpinned (repo mcp-pin --unpin, mcp_pins.unpin): the next start of
         # anything on the repo is refused.
