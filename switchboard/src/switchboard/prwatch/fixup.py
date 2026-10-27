@@ -24,12 +24,13 @@ Refusals (`FixupRefused.reason`):
 - `base_changed`: the PR's base is not the branch the original delivery
   targeted (publication lists the PR by its base: it would open a second one).
 
-Trust (ruling R7): the fix task's agents start at the PR head, but the base
-Core's push checks compare with (the agent and CI configuration question,
-the scan's range) is the pushed commit's merge-base with the default branch
-(compose/publish.py), a commit of that branch. A hook or CLAUDE.md
-committed to the PR branch is therefore a difference the operator is asked
-about, never a trusted base.
+Trust (ruling R7): the fix task's agents start at the PR head, but nothing
+committed there is trusted. Their sessions load no setting source and get
+the repo's instructions from the default branch, and the base the push's
+agent and CI configuration question compares with is the pushed commit's
+merge-base with the default branch (push_branch.adopted_target), a commit
+of that branch. A hook or CLAUDE.md committed to the PR branch is therefore
+a difference the operator is asked about, never a trusted base.
 """
 
 import json

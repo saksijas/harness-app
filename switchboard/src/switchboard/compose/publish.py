@@ -633,7 +633,11 @@ async def _capture_push(
     if allow is None:
         await push_ci.supersede_for(core, task.id, target, m.source, src.id)
     # no protection read: nothing is protected in the capture
-    chk = await asyncio.to_thread(push_branch.check_range, repo, m)
+    # 031 Task 14 (ruling R7): an adopted PR's configuration from main's side
+    adopted_branch = push_branch.adopted_target(core, task, target, src)
+    chk = await asyncio.to_thread(
+        push_branch.check_range, repo, m, adopted=adopted_branch
+    )
     hard = [f for f in chk.findings if push_branch.blocking(f)]
     if hard:  # the floor: never captured, whoever asks
         shown = "; ".join(exfil_scan.display(f) for f in hard[: push_branch.SHOWN])

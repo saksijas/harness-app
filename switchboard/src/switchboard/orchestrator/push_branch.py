@@ -283,10 +283,15 @@ class Checked:
     findings: list[exfil_scan.Finding]
 
 
-def check_range(repo: RepoConfig, m: Measured) -> Checked:
+def check_range(repo: RepoConfig, m: Measured, *, adopted: bool = False) -> Checked:
     """The gated agent/CI configuration paths of the change (Deliver's set,
-    symlinks into it included) and the pre-PR scan's findings. Blocking."""
-    if m.remote_sha:
+    symlinks into it included) and the pre-PR scan's findings. Blocking.
+    031 Task 14 (ruling R7): `adopted`, a composed task pushing to the PR or
+    branch it adopted (`adopted_target`): the configuration is compared with
+    the merge-base with the default branch, never the remote head, so what
+    someone else committed there is asked about too. The scan reads what the
+    push uploads either way."""
+    if m.remote_sha and not adopted:
         base = m.remote_sha
     else:
         base = gitops._sha(gitops._read(repo, "merge-base", m.default_sha, m.source))
@@ -296,6 +301,22 @@ def check_range(repo: RepoConfig, m: Measured) -> Checked:
         repo, m.remote_sha or m.default_sha, m.source, target=m.default_sha
     )
     return Checked(agent, ci, list(scan.findings))
+
+
+# 031 Task 14 (ruling R7)
+def adopted_target(core: Core, task: Task, target: str, source: Task | None) -> bool:
+    """`target` is the branch a composed task adopted (open_task's target,
+    a PR fix-up: `composed_tasks.target_json` set) and `source` its agent:
+    `check_range(adopted=True)`. SQLite: on the loop."""
+    if source is None:
+        return False
+    from switchboard.compose import records as compose_records
+
+    c = compose_records.get(core, task.id)
+    return c.target_json is not None and target == c.branch
+
+
+# end 031 Task 14
 
 
 def blocking(f: exfil_scan.Finding) -> bool:
@@ -629,7 +650,9 @@ async def _push(
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):
         raise Refused(why)
-    chk = await asyncio.to_thread(check_range, repo, m)
+    # 031 Task 14 (ruling R7): an adopted PR's configuration from main's side
+    adopted_branch = adopted_target(core, task, target, src if agent_id else None)
+    chk = await asyncio.to_thread(check_range, repo, m, adopted=adopted_branch)
     hard = [f for f in chk.findings if blocking(f)]
     if hard:  # the floor: never pushed, whoever asks
         shown = "; ".join(exfil_scan.display(f) for f in hard[:SHOWN])
