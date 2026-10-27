@@ -20,13 +20,18 @@ alone: the startup workspace sweep skips a retired task
 composed task (`open_task` with `target`), or clean it up from the
 Worktrees page. One Unread `deliver.retired` item, with a `deliver.retired`
 event listing every task retired, tells the operator. A second boot finds
-nothing open and does nothing.
+nothing open and does nothing. A retired task's Linear or GitHub issue hears
+nothing of it (`is_retired`: the outboxes skip it), and a retirement that
+fails still stops the runs (`_hold_runs`) and is tried again at the next
+boot.
 
 Ways this could go wrong, written down before the code:
 1. a worktree, a branch or a PR removed (the close path, the startup sweep);
 2. a run resumed by RunManager.recover, or a question left pending;
 3. half the workflows retired and the list lost (one transaction for all);
-4. a second boot retiring, or saying, anything again.
+4. a second boot retiring, or saying, anything again;
+5. (review) an issue told "cancelled by the operator" for what the upgrade
+   stopped, or a failed retirement leaving the runs to be resumed.
 """
 
 import json

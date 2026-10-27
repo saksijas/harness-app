@@ -324,10 +324,13 @@ def test_tool_list_policy_and_prompt_agree():
     assert orchestrator_allows(f"{MCP_PREFIX}open_task", {}, [])
     text = " ".join(system_prompt([]).split())
     assert "deliver_linear_issue" not in text
+    # review finding: a Linear issue follows its team's routing; repo only
+    # when the user names one (or the team maps to no repo)
+    assert "open_task(issue=<KEY-n>)" in text
     assert "open_task(repo=<alias>, issue=<KEY-n>)" in text
     assert "Never paste issue text into other tools" in text
     spec = dict((n, s) for n, _, s in TOOL_SPECS)["open_task"]
-    assert spec["required"] == ["repo"] and "issue" in spec["properties"]
+    assert spec["required"] == [] and "issue" in spec["properties"]
     source = inspect.getsource(tools_module)
     for needle in (".conn", "execute(", "sqlite3", ".tx("):
         assert needle not in source

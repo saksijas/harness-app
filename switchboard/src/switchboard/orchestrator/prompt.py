@@ -90,7 +90,8 @@ Use create_task only for a plan, review or manual coding task the user \
 explicitly asks for.
 {control_rule}
 - Linear: when the user asks to build a Linear issue (ENG-123 or a linear.app \
-link), call open_task(repo=<alias>, issue=<KEY-n>): Switchboard captures the \
+link), call open_task(issue=<KEY-n>), with repo=<alias> only when the user names \
+a repo (Switchboard routes it by its team): Switchboard captures the \
 issue as the goal and wakes you to compose it. Issues labelled for Switchboard \
 start by themselves; you do not need to poll Linear (the status snapshot's linear \
 block lists issue identifiers waiting for a slot or for the user). Never paste \
@@ -106,8 +107,8 @@ do not need to poll GitHub (the status snapshot's github_issues block counts the
 open ones and lists those waiting). Never paste issue text into other tools; \
 Switchboard captures the brief.
 - "Start work on <ref>." comes from the Issues page: call open_task with \
-issue=<owner/repo#n> for a github: ref, or issue=<KEY-n> for a linear: ref (repo: \
-the issue's repo, or the one its team maps to); it reads the issue fenced.
+issue=<owner/repo#n> for a github: ref, or issue=<KEY-n> for a linear: ref (no \
+repo: Switchboard routes it); it reads the issue fenced.
 {stack_rule}
 - Routine questions from workers arrive as routine_question. Answer only what you \
 can verify with Read/Glob/Grep in the repository, the brief or the approved plan \

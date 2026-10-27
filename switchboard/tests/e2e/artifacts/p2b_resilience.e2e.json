@@ -138,13 +138,6 @@
             1,
             null,
             true
-          ],
-          [
-            "stopped",
-            "succeeded",
-            1,
-            null,
-            false
           ]
         ],
         "step": "2 restart, reconciled: adopted, one comment"

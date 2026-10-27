@@ -294,13 +294,14 @@ def test_lost_answer_then_daemon_restart_posts_once(tmp_path, monkeypatch):
         w.restart()
         assert [o[1] for o in ops(w, tid)][:1] == ["uncertain"]
         w.tick(minutes=5)
-        # 031 Task 14: the restart stops the retired Deliver workflow, so its
-        # `stopped` comment follows; the plan's comment is still posted once.
+        # 031 Task 14: the restart retires the open Deliver workflow, and its
+        # issue hears nothing of that (review finding: no "cancelled by the
+        # operator" comment); the plan's comment is still posted once.
         posted = comments(w)
-        assert len(posted) == 2 and "plan approved" in posted[0], posted
+        assert len(posted) == 1 and "plan approved" in posted[0], posted
         final = ops(w, tid)
         assert [(o[0], o[1]) for o in final] == [
-            ("plan_approved", "succeeded"), ("stopped", "succeeded"),
+            ("plan_approved", "succeeded"),
         ] and final[0][4] is True  # fmt: skip
         check_clean(w)
         w.record("2 restart, reconciled: adopted, one comment", ops=final)
