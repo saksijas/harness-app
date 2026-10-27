@@ -8,9 +8,17 @@
 
 The Switchboard end-to-end harness lives in `switchboard/tests/e2e/`. Each
 milestone has a world (`World` in `m4_harness.py`, `m4b_harness.py`,
-`m4r_harness.py`, `m5_harness.py` and so on) that runs the real daemon in-process
-against a throwaway state dir and config, with fakes only at external
-boundaries (agent runtimes, GitHub, Telegram, Linear). `run_cli(...)` drives the
+`m4r_harness.py`, `m5_harness.py`, `ComposeWorld` in `compose_harness.py` and so
+on) that runs the real daemon in-process against a throwaway state dir and
+config, with fakes only at external boundaries (agent runtimes, GitHub,
+Telegram, Linear).
+<!-- 031 Task 14 -->
+Deliver is gone: new work is a composed task (`ComposeWorld`, its
+`ComposeIssuesWorld`, `ComposeLinearWorld` and `ComposeImproveWorld`), or a
+manual run. A scenario that needs a delivery's rows writes them as history
+(`m4_harness.history_delivered`), and one that needs a workflow step run uses
+the test kind (`m4_harness.kind_step`).
+<!-- end 031 Task 14 --> `run_cli(...)` drives the
 `switchboard` CLI in-process. Each scenario writes a deterministic
 `tests/e2e/artifacts/*.e2e.json` artifact and compares it with the committed
 file; `SWITCHBOARD_UPDATE_ARTIFACTS=1` rewrites the artifacts after an intended

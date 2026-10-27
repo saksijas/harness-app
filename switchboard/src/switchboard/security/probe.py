@@ -23,10 +23,8 @@ What the probe does NOT decide, each a doctor line of its own (Task 14):
 whether a namespace is installed and current (`check_ready`: skipped here),
 whether a repo is hardened (`RepoGuard`: skipped here), and whether a real
 repo's MCP servers match their pins (the probe's clones have no
-`.mcp.json`). Without a delivery engine or Linear in the throwaway world,
-`create_delivery`, `deliver_linear_issue` and the stack-review tools answer
-"off" there; tests/test_rule_of_two.py probes `create_delivery` with an
-engine.
+`.mcp.json`). Without an engine or Linear in the throwaway world, the
+stack-review tools answer "off" there (031 Task 14: Deliver's tools are gone).
 
 The captured objects may hold environment values (a leaked token would be
 in them): `RoleVerdict.captured` is for tests and never printed; doctor
