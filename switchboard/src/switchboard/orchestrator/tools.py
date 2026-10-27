@@ -802,11 +802,13 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "branch of the repo, never the default one). "
         # 031 Task 14: an issue (041 parity)
         "issue, instead of title and goal: a Linear issue (ENG-123, its UUID "
-        "or linear.app link), built in repo whatever its team maps to (take "
-        "repo from the issue's GitHub links or the user's message; add_repo "
-        "first when it is not registered), or a GitHub issue (owner/repo#12, "
-        "alias#12 or its link) of a repo that takes issues: Core captures it "
-        "as the goal, fenced, links it, and finishing writes back to it. "
+        "or linear.app link), built in the repo its team maps to; pass repo "
+        "only when the user's message names one or the team maps to no repo "
+        "(then take it from the issue's GitHub links or the user's message; "
+        "add_repo first when it is not registered). Or a GitHub issue "
+        "(owner/repo#12, alias#12 or its link) of a repo that takes issues, "
+        "built in its own repo. Core captures the issue as the goal, fenced, "
+        "links it, and finishing writes back to it. "
         # end 031 Task 14
         "Returns task_id, branch and pr_number (and issue). Only while you "
         "handle a user message.",
@@ -832,7 +834,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "additionalProperties": False,
                 },
             },
-            ["repo"],  # 031 Task 14: title and goal, or issue
+            [],  # 031 Task 14: repo, title and goal; or issue (repo optional)
         ),
     ),
     (
@@ -1901,7 +1903,9 @@ class OrchestratorTools(ComposeTools):
         if self.engine is None:
             return _error(NO_ENGINE)
         msg = self._user_wake()
-        user = msg is not None
+        # review finding: an unknown message id ("") is not the operator's
+        # (M4 final security review M4): a draft, as from any other wake
+        user = bool(msg)
         if msg:  # one per user message, as open_task's issue
             lock = self._admit_locks.setdefault(msg, asyncio.Lock())
             async with lock:

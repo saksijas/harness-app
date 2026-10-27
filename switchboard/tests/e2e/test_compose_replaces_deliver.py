@@ -57,7 +57,7 @@ from tests.e2e.compose_harness import (
     publish_pr,
     settle_orchestrator,
 )
-from tests.e2e.deliver_history import history_db, seed_delivery
+from tests.e2e.deliver_history import history_db, link_issue, seed_delivery
 from tests.e2e.m4_harness import ARTIFACTS, SLUG, commit_files, git
 from tests.e2e.m4s_security_harness import run_cli
 from tests.e2e.test_m4s_egress import write_server_config
@@ -238,6 +238,51 @@ def test_chat_create_task_deliver_mode_is_open_task_on_a_user_wake_and_a_draft_o
         w.stop()
 
 
+# Review finding: a user wake whose message id is unknown ("") does not act
+# for the operator (M4 final security review: create_delivery started only
+# with a known id); create_task's mode deliver makes a draft there.
+def test_create_task_deliver_mode_with_an_unknown_message_id_is_a_draft(
+    tmp_path, monkeypatch
+):
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        args = {"title": "No id", "body": BODY, "repo": "app", "mode": "deliver"}
+        got = w.tool_call("create_task", args)  # a user wake with no message id
+        assert not got["is_error"], got
+        t = json.loads(got["result"])["task_id"]
+        settle_orchestrator(w)
+        f = facts(w, t)
+        assert (f["status"], f["wf_status"], f["started_by"]) == (
+            "draft", "draft", None,
+        )  # fmt: skip
+        assert f["wakes"] == []
+    finally:
+        w.stop()
+
+
+# Review finding: a draft's Start checks the repo again, as Deliver's did;
+# a draft captured for one GitHub repo is never built and pushed to another
+# the alias was re-pointed at meanwhile.
+def test_a_draft_whose_repo_was_repointed_is_refused_at_start(tmp_path, monkeypatch):
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        args = {"title": "Old draft", "body": BODY, "repo": "app", "mode": "deliver"}
+        t = json.loads(w.tool_call("create_task", args)["result"])["task_id"]
+        w.call(lambda: w.core.conn.execute(
+            "UPDATE workflows SET repo_slug = 'octo/elsewhere' WHERE task_id = ?",
+            (t,),
+        ))  # fmt: skip
+        r = w.api("POST", f"/api/tasks/{t}/start-delivery")
+        assert r.status_code == 422, r.text
+        assert "now points at octo/app" in r.text, r.text
+        assert "created for octo/elsewhere" in r.text, r.text
+        assert facts(w, t)["status"] == "draft"
+    finally:
+        w.stop()
+
+
 # --- 3. open_task with an issue -----------------------------------------------------
 
 
@@ -293,6 +338,31 @@ def test_open_task_with_a_linear_issue_on_any_repo_links_and_writes_back(
         w.record("2 finish(pr): Deliver's write-back", ops=ops, pr=pr["number"],
                  linear=w.linear_snapshot())  # fmt: skip
         section(w, "open_task_with_a_linear_issue")
+    finally:
+        w.stop()
+
+
+# Review finding: open_task with a Linear issue and no repo follows the
+# operator's team -> repo routing (041 parity: deliver_linear_issue's repo
+# was optional); a repo is passed only when the user's message names one.
+def test_open_task_with_a_linear_issue_and_no_repo_follows_team_routing(
+    tmp_path, monkeypatch
+):
+    w = ComposeLinearWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        composes_on_resume(w)
+        issue = w.issue("Fix the login redirect", labelled_by=None,
+                        description=BODY)  # fmt: skip
+        ident = w.linear_fake.issues[issue.id]["identifier"]
+        got = w.brain_user_wake(f"build {ident}", [("open_task", {"issue": ident})])
+        assert not got["is_error"], got
+        t = json.loads(got["result"])["task_id"]
+        assert w.task(t)["repo"] == "app" and w.task(t)["linear_id"] == ident
+        plain = w.brain_user_wake(
+            "open a task", [("open_task", {"title": "t", "goal": "g"})]
+        )
+        assert plain["is_error"] and "repo" in plain["result"], plain
     finally:
         w.stop()
 
@@ -711,6 +781,102 @@ def test_open_deliver_workflows_are_retired_once_at_boot(tmp_path, monkeypatch):
         assert (tree / "work.txt").read_text() == "half done\n"
         w.record("2 a second boot: nothing more", listings=len(listing(w)))
         section(w, "open_deliver_workflows_are_retired")
+    finally:
+        w.stop()
+
+
+# Review finding: a retired delivery's issue is not told "cancelled by the
+# operator" (the upgrade retired it, and its work is kept for the operator).
+@pytest.mark.parametrize("source", ["linear", "github"])
+def test_a_retired_delivery_writes_no_stopped_comment(tmp_path, monkeypatch, source):
+    world = ComposeLinearWorld if source == "linear" else ComposeIssuesWorld
+    w = world(tmp_path, monkeypatch)
+    conn = history_db(w.state / "sb.db")
+    running = seed_delivery(conn, 1, "running")
+    link_issue(conn, running, source)
+    conn.close()
+    table = "linear_ops" if source == "linear" else "gh_issue_ops"
+    w.start()
+    try:
+        w.settle()
+        assert w.task(str(running["task_id"]))["status"] == "cancelled"
+        if source == "linear":
+            w.pump()
+        else:
+            w.issues_pump()
+        w.settle()
+        ops = w.rows(f"SELECT milestone, state FROM {table} ORDER BY rowid")
+        assert ops == [{"milestone": "plan_approved", "state": "succeeded"}], ops
+    finally:
+        w.stop()
+
+
+# Review finding (operator's ruling: dedupe the same task only): a user
+# message replayed after a crash runs its open_task again; the same task
+# (repo, title, target) of one message is not opened twice, another task of
+# the same message is (create_delivery refused any second delivery).
+def test_open_task_does_not_open_the_same_task_twice_for_one_message(
+    tmp_path, monkeypatch
+):
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        args = {"repo": "app", "title": "Fix the login", "goal": "Fix it"}
+        w.brain_user_wake(
+            "open the login and logout fixes",
+            calls=[
+                ("open_task", args),
+                ("open_task", {**args, "goal": "Fix it, replayed"}),
+                ("open_task", {"repo": "app", "title": "Fix the logout", "goal": "g"}),
+            ],
+        )
+        calls = w.brain_calls[-3:]
+        assert not any(c["is_error"] for c in calls), calls
+        first, again, other = (json.loads(c["result"]) for c in calls)
+        assert again["task_id"] == first["task_id"], (first, again)
+        assert other["task_id"] != first["task_id"]
+        assert w.rows("SELECT count(*) AS n FROM composed_tasks") == [{"n": 2}]
+    finally:
+        w.stop()
+
+
+# Review finding: a retirement that fails (rolled back, tried again at the
+# next boot) still stops the open deliveries' runs, so recovery never
+# resumes a Deliver run whose output nothing reads.
+def test_a_failed_retirement_still_keeps_deliver_runs_from_resuming(
+    tmp_path, monkeypatch
+):
+    from switchboard.compose import retire_deliver
+
+    w = ComposeWorld(tmp_path, monkeypatch)
+    tree = tmp_path / "worktrees" / "app" / "t_hist00000001"
+    tree.mkdir(parents=True)
+    conn = history_db(w.state / "sb.db")
+    running = seed_delivery(conn, 1, "running", worktree=tree)
+    conn.execute("UPDATE runs SET session_id = 'sess-old' WHERE id = ?",
+                 (running["run_id"],))  # fmt: skip
+    conn.close()
+
+    def broken(core: Any, row: Any) -> dict:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(retire_deliver, "_retire_tx", broken)
+    w.start()
+    try:
+        w.settle()
+        run = str(running["run_id"])
+        assert w.rows("SELECT status FROM runs WHERE id = ?", run) == [
+            {"status": "stopped"}
+        ]
+        assert not w.call(lambda: w.manager.runtimes["claude"].has_session(run))
+        assert w.events(kind="deliver.retired") == []  # tried again next boot
+        wf = w.rows("SELECT status FROM workflows WHERE id = ?", running["wf_id"])
+        assert wf == [{"status": "active"}]
+        monkeypatch.undo()
+        w.restart()
+        w.settle()
+        assert w.task(str(running["task_id"]))["status"] == "cancelled"
+        assert len(unread(w, "deliver.retired")) == 1
     finally:
         w.stop()
 

@@ -49,6 +49,20 @@ WHY = "Deliver was replaced by composed tasks (031)"
 SUBJECT = ("core", "deliver")  # the listing event's subject
 
 
+def is_retired(core: Core, task_id: str) -> bool:
+    """Whether the boot retired the task's delivery. Its issue hears nothing
+    more (review finding: no "cancelled by the operator" comment for what the
+    upgrade stopped; the work is kept for the operator)."""
+    return (
+        core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = ? LIMIT 1",
+            (task_id, RETIRED),
+        ).fetchone()
+        is not None
+    )
+
+
 def _open(core: Core) -> list[Any]:
     marks = ",".join("?" * len(OPEN_WORKFLOW))
     return core.conn.execute(
@@ -113,6 +127,24 @@ def _retire_tx(core: Core, row: Any) -> dict[str, Any]:
     return retired
 
 
+def _hold_runs(core: Core, rows: list[Any]) -> None:
+    """The retirement failed (it is tried again at the next boot): its runs
+    are still stopped, in their own transaction and with the plainest write,
+    so recovery never resumes a Deliver run whose output nothing reads
+    (review finding; failure mode 2)."""
+    marks = ",".join("?" * len(LIVE_RUNS))
+    try:
+        with core.tx():
+            for row in rows:
+                core.conn.execute(
+                    f"UPDATE runs SET status = 'stopped' WHERE task_id = ?"
+                    f" AND status IN ({marks})",
+                    (row["task_id"], *LIVE_RUNS),
+                )
+    except Exception:
+        log.exception("the open Deliver workflows' runs were not stopped either")
+
+
 def retire_open_deliveries(engine: Any) -> list[str]:
     """Retire every open Deliver workflow (see the module docstring); the
     ids of the tasks retired, oldest first. Nothing open: nothing written.
@@ -136,6 +168,7 @@ def retire_open_deliveries(engine: Any) -> list[str]:
             )
     except Exception:
         log.exception("the open Deliver workflows were not retired")
+        _hold_runs(core, rows)  # review finding
         return []
     ids = [r["task_id"] for r in retired]
     log.warning(

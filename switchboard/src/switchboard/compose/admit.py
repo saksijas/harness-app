@@ -384,6 +384,22 @@ def start_draft(
         )
     if not engine.config.settings.compose.enabled:
         raise intake.AdmissionRefused(off_reason(engine.config), INTAKE_FIX)
+    # review finding: the repo is checked again, as Deliver's start did, so
+    # a draft is never built and pushed to a repo its alias was re-pointed at
+    repo = core.get_task(task_id).repo
+    try:
+        slug = intake.slug_for(engine.config.repo(repo))
+    except KeyError:
+        raise intake.AdmissionRefused(
+            f"repo {repo!r} is not registered any more",
+            "add it again with `switchboard repo add owner/name`",
+        ) from None
+    if slug.lower() != (wf.repo_slug or "").lower():
+        raise intake.AdmissionRefused(
+            f"repo {repo!r} now points at {slug}, but this task was created for "
+            f"{wf.repo_slug}",
+            "cancel this draft and create the task again",
+        )
     started = "operator" if by == "operator" else "core"
     with core.tx():
         cur = core.conn.execute(

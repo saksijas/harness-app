@@ -413,6 +413,9 @@ remains:
   cancelled, and one Unread "deliver.retired" item lists the tasks. Its worktree, its
   branch and its PR are kept (the startup sweep skips them), so you can reopen the work
   as a composed task (`open_task` with `target`) or clean it up on the Worktrees page.
+  Its Linear or GitHub issue hears nothing of the retirement and stays linked to the
+  cancelled task, so `open_task` with that `issue` refuses it ("already delivered"):
+  reopen it with `target` (its branch or PR), which keeps no issue link.
 - **History.** Finished deliveries read as history: the task page's timeline, Home's PR
   links, the report and the digest still show them, and no engine path starts them.
   `GET /api/workflows/<id>`, `GET /api/workflows/<id>/candidates`,

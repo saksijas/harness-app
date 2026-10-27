@@ -9,6 +9,7 @@ group in a fence (`# 031 Task <n>` ... `# end 031 Task <n>`).
 """
 
 import asyncio  # 031 Task 3
+import json  # 031 Task 14
 import logging  # 031 Task 3 correction
 from pathlib import Path  # 031 Task 3
 from typing import Any
@@ -38,6 +39,31 @@ PLAN_REF_MAX = 400
 # 031 Task 14
 ISSUE_NOTE = "opened; you will be woken to compose it from the issue's goal"
 WOKEN_NOTE = "started; you will be woken to compose it from its goal"
+# end 031 Task 14
+
+
+# 031 Task 14 (review finding): plain open_task's record of the user message
+# that opened a task, so a replay of that message finds it (`_opened_for`)
+OPENED = "compose.opened"
+ALREADY_OPENED = "already opened from this message: the same task"
+
+
+def _opened_for(core: Any, opened: dict[str, Any]) -> str | None:
+    """The task a plain open_task opened for the same message, repo, title
+    and target, else None."""
+    rows = core.conn.execute(
+        "SELECT subject_id, data_json FROM events WHERE subject_type = 'task'"
+        " AND kind = ? AND json_extract(data_json, '$.message_id') = ?"
+        " ORDER BY id",
+        (OPENED, opened["message_id"]),
+    ).fetchall()
+    for r in rows:
+        seen = json.loads(r["data_json"])
+        if all(seen.get(k) == v for k, v in opened.items()):
+            return str(r["subject_id"])
+    return None
+
+
 # end 031 Task 14
 
 
@@ -242,12 +268,10 @@ class ComposeTools:
             NO_ENGINE,
             REPO_MAX,
             TITLE_MAX,
+            ToolInputError,
             _error,
-            _ok,
             _str_arg,
         )
-        from switchboard.workflow import targets
-        from switchboard.workflow.intake import AdmissionRefused
 
         if self._compose_off():
             return _error(admit.off_reason(self.manager.config))  # 031 Task 14
@@ -255,14 +279,48 @@ class ComposeTools:
             return refused
         if self.engine is None:
             return _error(NO_ENGINE)
-        repo = _str_arg(args, "repo", max_length=REPO_MAX).strip()
-        # 031 Task 14: an issue is its own title and goal
+        repo = _str_arg(args, "repo", "", max_length=REPO_MAX).strip()
+        # 031 Task 14: an issue is its own title and goal; its repo is
+        # optional (review finding, 041 parity: a Linear issue follows the
+        # team routing unless the user's message names a repo)
         if args.get("issue") is not None:
             ref = _str_arg(args, "issue", max_length=ISSUE_REF_MAX).strip()
-            return await self._open_issue_task(repo, ref)
+            return await self._open_issue_task(repo or None, ref)
+        if not repo:
+            raise ToolInputError("missing argument 'repo'")
         # end 031 Task 14
         title = _str_arg(args, "title", max_length=TITLE_MAX)
         goal = _str_arg(args, "goal", max_length=admit.GOAL_MAX_CHARS)
+        # 031 Task 14 (review finding; the operator's ruling): a message
+        # replayed after a crash does not open the same task twice; another
+        # task of the same message is opened
+        msg = self.wake.message_id or ""
+        if not msg:
+            return await self._open_plain(args, repo, title, goal, None)
+        lock = self._admit_locks.setdefault(msg, asyncio.Lock())
+        async with lock:
+            return await self._open_plain(args, repo, title, goal, msg)
+        # end 031 Task 14
+
+    async def _open_plain(
+        self, args: dict[str, Any], repo: str, title: str, goal: str, msg: str | None
+    ) -> dict[str, Any]:
+        """open_task without an issue; with `msg`, once per (message, repo,
+        title, target): the same task again returns the first one."""
+        from switchboard.orchestrator.tools import _error, _ok
+        from switchboard.workflow import targets
+        from switchboard.workflow.intake import AdmissionRefused
+
+        # 031 Task 14 (review finding): the same task of one message once
+        opened = {"message_id": msg, "repo": repo, "title": title,
+                  "target": args.get("target")}  # fmt: skip
+        if msg and (done := _opened_for(self.core, opened)) is not None:
+            if done not in self.wake.task_ids:  # a replay's new wake
+                self.wake.task_ids = (*self.wake.task_ids, done)
+            c = records.get(self.core, done)
+            return _ok({"task_id": done, "branch": c.branch,
+                        "pr_number": c.pr_number, "note": ALREADY_OPENED})  # fmt: skip
+        # end 031 Task 14
         target = None
         if args.get("target") is not None:
             # Checked against GitHub now; nothing is written on a refusal.
@@ -274,6 +332,7 @@ class ComposeTools:
         got = admit.admit_composed(
             self.core, self.manager.config, title=title, repo=repo, goal=goal,
             started_by="operator", origin="orchestrator", target=target,
+            task_event=(OPENED, opened) if msg else None,  # 031 Task 14
         )  # fmt: skip
         if got.error is not None or got.task is None:
             return _error(f"task not opened: {got.error}")
@@ -283,7 +342,7 @@ class ComposeTools:
         return _ok({"task_id": task_id, "branch": c.branch, "pr_number": c.pr_number})
 
     # 031 Task 14: open_task's issue (041 parity: a Linear link on any repo)
-    async def _open_issue_task(self, repo: str, ref: str) -> dict[str, Any]:
+    async def _open_issue_task(self, repo: str | None, ref: str) -> dict[str, Any]:
         """The issue's composed task, through its intake source's pick (its
         routing, slot, dedupe and link), started by the operator with its
         one `compose.resume` wake, as an intake issue is: it is composed in
@@ -317,7 +376,7 @@ class ComposeTools:
         )
 
     async def _issue_task(
-        self, repo: str, ref: str, message_id: str | None
+        self, repo: str | None, ref: str, message_id: str | None
     ) -> dict[str, Any]:
         from switchboard.github_issues import brief as gh_brief
         from switchboard.github_issues.records import GhIssueConflict, GhPickRefused
@@ -345,7 +404,7 @@ class ComposeTools:
                      if (r.github or "").casefold() == slug.casefold()),
                     None,
                 )  # fmt: skip
-                if owner is not None and owner != repo:
+                if owner is not None and repo and owner != repo:
                     return _error(
                         f"task not opened: the issue is in repo {owner}, not "
                         f"{repo}. Fix: pass repo {owner}"

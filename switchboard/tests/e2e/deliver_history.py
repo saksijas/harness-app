@@ -135,3 +135,34 @@ def seed_delivery(
             seq=2, kind="publish", state="succeeded", created_at=AT,
             started_at=AT, finished_at=AT)  # fmt: skip
     return out
+
+
+def link_issue(conn: sqlite3.Connection, ids: dict, source: str) -> None:
+    """The seeded delivery `ids` (a `running` one) came from an issue
+    (`source`: "linear" or "github") and had its plan approved: the plan
+    comment reached the issue (a succeeded `plan_approved` op), as M4L's and
+    P2b's outboxes left it."""
+    task_id, wf_id = ids["task_id"], ids["wf_id"]
+    plan = "so_hist" + str(wf_id)[-4:]
+    conn.execute("UPDATE workflows SET approved_plan_id = ? WHERE id = ?",
+                 (plan, wf_id))  # fmt: skip
+    if source == "linear":
+        _insert(conn, "linear_issues", issue_id="lin-hist-1", identifier="ENG-1",
+                url="https://linear.app/acme/issue/ENG-1", title="Old issue",
+                team_key="ENG", state_type="started", state_name="In Progress",
+                assigned_to_me=1, labelled=1, intake="admitted", task_id=task_id,
+                linear_updated_at=AT, first_seen_at=AT, updated_at=AT)  # fmt: skip
+        _insert(conn, "linear_ops", issue_id="lin-hist-1", task_id=task_id,
+                kind="comment", milestone="plan_approved",
+                op_key="comment:lin-hist-1:plan_approved", state="succeeded",
+                request_json="{}", created_at=AT, updated_at=AT)  # fmt: skip
+        return
+    _insert(conn, "gh_issues", node_id="I_hist1", repo="app", slug="octo/app",
+            number=7, url="https://github.com/octo/app/issues/7", title="Old issue",
+            state="OPEN", assigned_to_operator=1, labelled=1, intake="admitted",
+            task_id=task_id, gh_updated_at=AT, first_seen_at=AT,
+            updated_at=AT)  # fmt: skip
+    _insert(conn, "gh_issue_ops", node_id="I_hist1", task_id=task_id,
+            kind="comment", milestone="plan_approved",
+            op_key="I_hist1:plan_approved", state="succeeded", request_json="{}",
+            created_at=AT, updated_at=AT)  # fmt: skip
