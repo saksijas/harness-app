@@ -18,6 +18,7 @@
     "e2e": "pnpm run build && playwright test",
     "e2e:m4l": "pnpm run build && playwright test -c playwright.m4l.config.ts",
     "e2e:m4b": "pnpm run build && playwright test -c playwright.m4b.config.ts",
+    "e2e:m4r": "pnpm run build && playwright test -c playwright.m4r.config.ts",
     "e2e:rp": "pnpm run build && playwright test -c playwright.rp.config.ts",
     "e2e:p1": "pnpm run build && playwright test -c playwright.p1.config.ts",
     "e2e:p2": "pnpm run build && playwright test -c playwright.p2.config.ts",

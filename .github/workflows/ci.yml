@@ -130,7 +130,7 @@ jobs:
               playwright.m4b.config.ts playwright.p5a.config.ts
           - group: 4
             configs: >-
-              playwright.config.ts
+              playwright.config.ts playwright.m4r.config.ts
               playwright.attachments.config.ts
               playwright.mockups.config.ts playwright.p2c.config.ts
     defaults:

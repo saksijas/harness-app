@@ -1,0 +1,356 @@
+[
+  {
+    "failures": [
+      "Queue answers 409",
+      "no output, tool call or worktree change for 20 min"
+    ],
+    "step": "1 two stalls: Home lists one question",
+    "world": {
+      "question_id": "q1",
+      "task_id": "t1"
+    }
+  },
+  {
+    "card": {
+      "buttons": [
+        "Continue (restart from checkpoint)",
+        "Stop: the worktree is kept for you",
+        "Back to the queue"
+      ],
+      "lines": [
+        "\u26d4 Run stalled again (silent): no output, tool call or worktree change for 20 min.",
+        "Most likely fix: Continue (restart from checkpoint). The session went quiet; a fresh session usually picks up.",
+        "Earlier stalls: #1 silent"
+      ],
+      "note_field": 0,
+      "primary": [
+        "Continue (restart from checkpoint)"
+      ],
+      "title": "Run stalled",
+      "top_runs": []
+    },
+    "step": "2 the second-stall card reads the cause and the fix",
+    "telegram": {
+      "buttons": [
+        "Continue (restart from checkpoint)",
+        "Stop: the worktree is kept for you",
+        "Back to the queue"
+      ],
+      "lines": [
+        "\u2753 Builder \u00b7 Queue answers 409",
+        "\u26d4 Run stalled again (silent): no output, tool call or worktree change for 20 min.",
+        "Most likely fix: Continue (restart from checkpoint). The session went quiet; a fresh session usually picks up.",
+        "Earlier stalls: #1 silent",
+        "Details: https://box.ts.net/q/q1"
+      ]
+    }
+  },
+  {
+    "answered": "Answered by user via api.",
+    "restart": {
+      "checkpoint_in_prompt": true,
+      "fresh_session": true,
+      "run_id": "r1",
+      "status": "running"
+    },
+    "step": "3 Continue restarts the run from a checkpoint"
+  },
+  {
+    "health": {
+      "bars": [
+        "Agent time: 42 of 600 min",
+        "Tokens: 900,000 of 2.0M",
+        "Cost: $4.20 of $50.00"
+      ],
+      "meters": [
+        [
+          "Agent time",
+          "42",
+          "600",
+          "7%",
+          false
+        ],
+        [
+          "Tokens",
+          "900000",
+          "2000000",
+          "45%",
+          false
+        ],
+        [
+          "Cost",
+          "4.2",
+          "50",
+          "8.4%",
+          false
+        ]
+      ],
+      "notes": [],
+      "stalls": [
+        [
+          "#1 silent \u00b7 restarted",
+          "no output, tool call or worktree change for 20 min",
+          "2026-10-05 09:20 UTC"
+        ],
+        [
+          "#2 silent \u00b7 asked",
+          "no output, tool call or worktree change for 20 min",
+          "2026-10-05 09:40 UTC \u00b7 Its question"
+        ]
+      ],
+      "top_runs": [
+        "Manual run \u00b7 claude-a \u00b7 900,000 tokens \u00b7 r1"
+      ]
+    },
+    "step": "4 the Health card: bars, stalls"
+  },
+  {
+    "heartbeat": "last output 3 min ago \u00b7 last tool 3 min ago \u00b7 running: Bash 3 min, CPU advancing \u00b7 2 stalls",
+    "step": "5 the run page's heartbeat line"
+  },
+  {
+    "after": {
+      "extensions": [
+        [
+          "tokens",
+          1000000,
+          "user"
+        ]
+      ],
+      "run_id": "r1",
+      "status": "running"
+    },
+    "capped": {
+      "question_id": "q2"
+    },
+    "card": {
+      "buttons": [
+        "Extend by 50% and continue",
+        "Stop: the worktree is kept for you"
+      ],
+      "lines": [
+        "\u26d4 Token cap reached: 2.2M of 2.0M tokens.",
+        "The run was stopped; its worktree is kept.",
+        "Extend adds 1.0M tokens (50%).",
+        "Agent time: 42.5 of 600 min \u00b7 cost: $8.20 of $50.00",
+        "Top runs by tokens:"
+      ],
+      "note_field": 0,
+      "primary": [],
+      "title": "Budget cap reached",
+      "top_runs": [
+        "Manual run \u00b7 claude-a \u00b7 2.2M tokens"
+      ]
+    },
+    "step": "6 the cap card; Extend by 50% restarts",
+    "telegram": {
+      "buttons": [
+        "Extend by 50% and continue",
+        "Stop: the worktree is kept for you"
+      ],
+      "lines": [
+        "\u2753 Builder \u00b7 Queue answers 409",
+        "\u26d4 Token cap reached: 2.2M of 2.0M tokens.",
+        "The run was stopped; its worktree is kept.",
+        "Extend adds 1.0M tokens (50%).",
+        "Agent time: 42.5 of 600 min \u00b7 cost: $8.20 of $50.00",
+        "Top runs by tokens:",
+        "\u2022 Manual run \u00b7 claude-a \u00b7 2.2M tokens",
+        "Details: https://box.ts.net/q/q2"
+      ]
+    }
+  },
+  {
+    "bars": [
+      "Agent time: 42.5 of 600 min",
+      "Tokens: 2.2M of 3.0M (extended by 1.0M)",
+      "Cost: $8.20 of $50.00"
+    ],
+    "meters": [
+      [
+        "Agent time",
+        "42.5",
+        "600",
+        "7.1%",
+        false
+      ],
+      [
+        "Tokens",
+        "2200000",
+        "3000000",
+        "73.3%",
+        false
+      ],
+      [
+        "Cost",
+        "8.2",
+        "50",
+        "16.4%",
+        false
+      ]
+    ],
+    "notes": [],
+    "step": "7 the Health card shows the extended cap"
+  },
+  {
+    "answers": [
+      {
+        "body": {
+          "answer": {
+            "action": "retry"
+          }
+        },
+        "path": "/api/questions/q1/answer",
+        "status": 200
+      },
+      {
+        "body": {
+          "answer": {
+            "action": "retry"
+          }
+        },
+        "path": "/api/questions/q2/answer",
+        "status": 200
+      }
+    ],
+    "dialogs": [],
+    "pages": {
+      "cap question card": {
+        "injected": {
+          "bold": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "home with the stall question": {
+        "injected": {
+          "bold": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "run page with the heartbeat": {
+        "injected": {
+          "bold": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "stall question card": {
+        "injected": {
+          "bold": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page after Extend": {
+        "injected": {
+          "bold": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page with the Health card": {
+        "injected": {
+          "bold": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      }
+    },
+    "step": "8 the answers sent, every page fits the phone"
+  },
+  {
+    "questions": [
+      {
+        "actions": [
+          "retry",
+          "stop",
+          "requeue"
+        ],
+        "answer": {
+          "action": "retry"
+        },
+        "error_kind": "stalled",
+        "labels": "stall",
+        "recommended": "retry",
+        "scope": "run",
+        "status": "answered"
+      },
+      {
+        "actions": [
+          "retry",
+          "stop"
+        ],
+        "answer": {
+          "action": "retry"
+        },
+        "error_kind": "budget",
+        "labels": "budget",
+        "recommended": null,
+        "scope": "run",
+        "status": "answered"
+      }
+    ],
+    "stalls": [
+      [
+        1,
+        "silent",
+        "restarted",
+        "r1"
+      ],
+      [
+        2,
+        "silent",
+        "asked",
+        "r1"
+      ]
+    ],
+    "step": "server facts",
+    "telegram": [
+      {
+        "buttons": [
+          "Continue (restart from checkpoint)",
+          "Stop: the worktree is kept for you",
+          "Back to the queue"
+        ],
+        "lines": [
+          "\u2753 Builder \u00b7 Queue answers 409",
+          "\u26d4 Run stalled again (silent): no output, tool call or worktree change for 20 min.",
+          "Most likely fix: Continue (restart from checkpoint). The session went quiet; a fresh session usually picks up.",
+          "Earlier stalls: #1 silent",
+          "Details: https://box.ts.net/q/q1"
+        ]
+      },
+      {
+        "buttons": [
+          "Extend by 50% and continue",
+          "Stop: the worktree is kept for you"
+        ],
+        "lines": [
+          "\u2753 Builder \u00b7 Queue answers 409",
+          "\u26d4 Token cap reached: 2.2M of 2.0M tokens.",
+          "The run was stopped; its worktree is kept.",
+          "Extend adds 1.0M tokens (50%).",
+          "Agent time: 42.5 of 600 min \u00b7 cost: $8.20 of $50.00",
+          "Top runs by tokens:",
+          "\u2022 Manual run \u00b7 claude-a \u00b7 2.2M tokens",
+          "Details: https://box.ts.net/q/q2"
+        ]
+      }
+    ],
+    "telegram_has_agent_text": false
+  }
+]

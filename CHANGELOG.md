@@ -222,8 +222,9 @@ All notable changes to Switchboard are recorded here. The format follows
 - **Pair mode** (never live): the `pair` kind and the `pair.*` settings (a `pair:` block
   is accepted and ignored for one release; doctor WARNs), and migration 27 drops the
   `pair_state` and `pair_messages` tables.
-- The M4, M5 and M4R browser flows, which drove a delivery; the Linear and GitHub issue
-  browser flows end at Start.
+- The M4 and M5 browser flows, which drove a delivery; the Linear and GitHub issue
+  browser flows end at Start. The M4R phone flow (a stall, Continue, the cap and Extend)
+  and M4's long-path cap card move to a manual run (`pnpm run e2e:m4r`).
 <!-- end 031 Task 14 -->
 
 ### Fixed

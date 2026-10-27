@@ -689,6 +689,87 @@ class M4RAgents(Agents):
         self.w.call(self.w.manager.session_started, rid, session_id)
 
 
+# M4R Task 13: the phone flow's world (scenario 10), served by uvicorn for
+# Playwright (tests/e2e/m4r_server.py), as browser_world.BrowserWorld serves
+# M4's. 031 Task 14 review p2: back for the manual run's phone flow.
+class PhoneWorld(M4RWorld):
+    """`M4RWorld` on uvicorn: `make_app` is `start` without the TestClient
+    (the same fake process probe, tick gate, probe wait, verdict spy and
+    launch log), the test controls run on the daemon's own event loop, so
+    `call` runs synchronous readers in place, and `atick` is `tick`'s async
+    twin (the same gate, 30 s steps and settling)."""
+
+    def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        out = fn(*args, **kwargs)
+        if asyncio.iscoroutine(out):
+            out.close()
+            raise TypeError("await coroutines directly on the server's loop")
+        return out
+
+    def make_app(self, dashboard: Path) -> Any:
+        from switchboard.config import load_config
+
+        self.edit_settings(dashboard_dir=str(dashboard))
+        self.gate = TickGate()
+        self.config = load_config(self.cfg)
+        self.runtimes = self._runtimes(self.config)
+        app, manager = app_module.build(
+            self.config,
+            self.runtimes,
+            telegram_api=self.telegram,
+            environ={},
+            telegram_min_interval=0.0,
+            check_runner=self.check_runner,
+            monotonic=self.monotonic,
+            process_probe=self.probe,
+        )
+        self.app, self.manager = app, manager
+        self.core = manager.core
+        self.engine = app.state.engine
+        hb = manager.heartbeat
+        hb.probe_wait = PROBE_WAIT
+        monitor_tick = hb.tick
+
+        async def spied(now: datetime) -> list[Any]:
+            got = await monitor_tick(now)
+            self.verdict_log.append((now, [(v.run_id, v.cause, v.detail) for v in got]))
+            return got
+
+        hb.tick = spied  # type: ignore[method-assign]
+        self._log_launches()
+        return app
+
+    async def atick(
+        self,
+        minutes: float = 0,
+        seconds: float = 0,
+        *,
+        until: Callable[[list[tuple[str, str, str]]], bool] | None = None,
+    ) -> list[tuple[str, str, str]]:
+        """`tick` on the server's loop: the clock in 30 s steps, one released
+        iteration of the daemon's tick loop per step, the engine settled."""
+        total = timedelta(minutes=minutes, seconds=seconds)
+        assert total > timedelta(0), "atick needs a positive span"
+        assert self.gate is not None, "make_app first"
+        left, out = total, []
+        while left > timedelta(0):
+            d = min(timedelta(seconds=STEP_SECONDS), left)
+            self.clock.advance(d)
+            left -= d
+            before = len(self.verdict_log)
+            await self.gate.run_once()
+            await self.engine.settle()
+            await self.app.state.jobs.drain()  # final-fix 6: jobs run as tasks
+            for _, got in self.verdict_log[before:]:
+                out.extend(got)
+            if until is not None and until(out):
+                break
+        return out
+
+
+# end M4R Task 13
+
+
 # M4R Task 16
 # Scenarios 7-9 (usage and caps, operator hooks, the worktree hook guard).
 # `M4R16World` is the M4R world with three things Task 15's world lacks:

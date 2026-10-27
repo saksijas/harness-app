@@ -2164,9 +2164,12 @@ and stalls are `tests/e2e/test_run_recovery.py`'s) run on `tests/e2e/m4r_harness
 world with a scripted clock that a test advances (the tick is called by the test, never
 by wall time), a fake process probe with scripted CPU per pid, scripted agents, and hook
 commands through `DirectCheckRunner`; the usage and caps scenario runs the real Claude
-runtime against a scripted SDK client and the real Codex app-server path. (031 Task
-14: the M4R browser flow, a delivery's stalled build on the phone, went with Deliver,
-and the scenarios run on manual runs.) `tests/test_docs_m4r.py` checks these docs and the
+runtime against a scripted SDK client and the real Codex app-server path. `pnpm run
+e2e:m4r` runs the M4R browser flow (`tests/e2e/m4r_server.py`, artifact
+`m4r_browser.e2e.json`): a manual run's second-stall card, Continue, the Health card, the
+cap card and Extend, on a phone-sized screen, and a cap card with long paths that must fit
+it (031 Task 14: the flow drove a delivery's build before; the scenarios run on manual
+runs). `tests/test_docs_m4r.py` checks these docs and the
 config examples. The M4R live checklist (deploy/README.md, item 20) has an opt-in
 `tests/live/test_m4r_live.py` for the items a test can drive (`-m live`, spends no quota
 unless run); nothing has run against real accounts or the server yet.
