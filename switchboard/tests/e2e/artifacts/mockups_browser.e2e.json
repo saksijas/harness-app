@@ -36,33 +36,6 @@
       "beacon_hits": 0,
       "content_type": "text/html; charset=utf-8",
       "step": "3 a direct navigation runs no script"
-    },
-    {
-      "gate": [
-        [
-          "settings-a.svg",
-          "img",
-          null
-        ],
-        [
-          "settings-b.png",
-          "img",
-          null
-        ]
-      ],
-      "plan_page": [
-        [
-          "settings-a.svg",
-          "img",
-          null
-        ],
-        [
-          "settings-b.png",
-          "img",
-          null
-        ]
-      ],
-      "step": "4 the plan gate card and the plan page"
     }
   ],
   "phone": [
@@ -102,33 +75,6 @@
       "beacon_hits": 0,
       "content_type": "text/html; charset=utf-8",
       "step": "3 a direct navigation runs no script"
-    },
-    {
-      "gate": [
-        [
-          "settings-a.svg",
-          "img",
-          null
-        ],
-        [
-          "settings-b.png",
-          "img",
-          null
-        ]
-      ],
-      "plan_page": [
-        [
-          "settings-a.svg",
-          "img",
-          null
-        ],
-        [
-          "settings-b.png",
-          "img",
-          null
-        ]
-      ],
-      "step": "4 the plan gate card and the plan page"
     }
   ]
 }

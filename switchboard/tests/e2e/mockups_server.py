@@ -5,13 +5,12 @@
 agents, the real API with its Tailscale and same-origin checks) plus
 controls:
 
-`POST /_test/mockups_world` -> `{question, gate, task, html}`: once per
+`POST /_test/mockups_world` -> `{question, html}`: once per
 server (later calls return the same ids). A planner's manual run writes
 three mockups into its worktree and asks an AskUserQuestion naming them
 (option A's preview, option B's description, the question); the HTML one
-carries a script that would retitle the dashboard and call the beacon. Then
-a delivery's planner writes two mockups and a plan.md naming them, and its
-turn ends: the plan gate waits.
+carries a script that would retitle the dashboard and call the beacon. (031
+Task 14: a delivery's plan with two mockups at its gate went with Deliver.)
 
 `GET /_test/beacon` counts a request (nothing on the page may reach it);
 `GET /_test/beacon_count` -> `{hits}`.
@@ -33,11 +32,9 @@ import httpx
 import uvicorn
 from fastapi import APIRouter, FastAPI, HTTPException, Query
 
-from switchboard.workflow import intake, records
-from tests.e2e.m4_harness import Agents
-from tests.e2e.m4_server import DIST, BrowserWorld
+from tests.e2e.browser_world import DIST, BrowserWorld  # 031 Task 14
 from tests.e2e.test_m1_flow import H
-from tests.e2e.test_mockups import HTML_B, PNG_C, SVG_A, png
+from tests.e2e.test_mockups import HTML_B, PNG_C, SVG_A
 
 ARTIFACT = Path(__file__).parent / "artifacts" / "mockups_browser.e2e.json"
 QUESTION = "Which layout for settings? Today: .switchboard/mockups/today.png"
@@ -47,10 +44,6 @@ HOSTILE = (
     "fetch('/_test/beacon?from=script').catch(function(){});"
     "document.body.style.background='red'</script>"
     "<img src='/_test/beacon?from=img' alt=''>"
-)
-PLAN_MD = (
-    "# Plan\n\n1. Two columns, as drawn in .switchboard/mockups/settings-a.svg.\n"
-    "2. Keep the header from .switchboard/mockups/settings-b.png.\n"
 )
 
 
@@ -73,7 +66,6 @@ def make_app(state: Path) -> FastAPI:
     w = BrowserWorld(state, pytest.MonkeyPatch())
     w.mockup_renderer = NoRender()  # Telegram is a fake here: no browser runs
     app = w.make_app()
-    agents = Agents(w)
     control = APIRouter(prefix="/_test")
     beacon: list[str] = []
     made: dict[str, Any] = {}
@@ -150,38 +142,10 @@ def make_app(state: Path) -> FastAPI:
         rt = w.runtimes[run.runtime]
         pending.append(rt.ask(run.id, "decision", body))
         q = await until(lambda: w.core.pending_question_for(run.id), "the question")
-        # A delivery's plan with two mockups: the plan gate waits.
-        brief = intake.FormSource().capture(
-            title="Settings two columns", repo="app",
-            body="Redesign the settings page.", now=w.core.clock(),
-        )  # fmt: skip
-        got = await intake.admit_delivery(
-            w.engine, brief, personas=intake.DeliveryPersonas(),
-            admitted_by="operator", via="api", start=True,
-        )  # fmt: skip
-        w.wf_id = got.workflow_id
-
-        def plan_run() -> Any:
-            step = records.open_step(w.core, got.workflow_id)
-            if step is None or step.kind != "plan" or step.state != "running":
-                return None
-            return records.run_for_step(w.core, step.id)
-
-        prun = await until(plan_run, "the plan run")
-        ws = agents.workspace(prun)
-        _write(ws, "settings-a.svg", SVG_A.replace(b"Cards", b"Two columns"))
-        _write(ws, "settings-b.png", png(96, 48, (40, 120, 200)))
-        agents.plan(prun, md=PLAN_MD, summary="Settings in two columns.",
-                    criteria=["The settings page has two columns"])  # fmt: skip
-        await w.manager.turn_finished(prun.id, "plan written")
-        await w.engine.settle()
-        gate = await until(
-            lambda: records.pending_question(w.core, got.workflow_id), "the gate"
-        )
         html = next(
             m.id for m in w.core.mockups_for("question", q.id) if m.kind == "html"
         )
-        made.update(question=q.id, gate=gate.id, task=got.task.id, html=html)
+        made.update(question=q.id, html=html)
         return made
 
     @control.post("/finish_mockups")

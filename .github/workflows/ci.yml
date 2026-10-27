@@ -126,12 +126,12 @@ jobs:
               playwright.p2b.config.ts playwright.p1.config.ts
           - group: 3
             configs: >-
-              playwright.rp.config.ts playwright.m5.config.ts
+              playwright.rp.config.ts
               playwright.m4b.config.ts playwright.p5a.config.ts
           - group: 4
             configs: >-
-              playwright.m4.config.ts playwright.config.ts
-              playwright.m4r.config.ts playwright.attachments.config.ts
+              playwright.config.ts
+              playwright.attachments.config.ts
               playwright.mockups.config.ts playwright.p2c.config.ts
     defaults:
       run:

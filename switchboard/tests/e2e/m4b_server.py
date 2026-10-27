@@ -86,8 +86,8 @@ from switchboard.app import build
 from switchboard.config import load_config
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.workflow import records
+from tests.e2e.browser_world import DIST, BrowserWorld  # 031 Task 14
 from tests.e2e.m4_harness import ScriptedBrain
-from tests.e2e.m4_server import DIST, BrowserWorld
 from tests.e2e.m4b_harness import (
     DEFAULT_STACK,
     StackAgents,
