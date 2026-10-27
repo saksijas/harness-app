@@ -49,15 +49,12 @@ from switchboard.orchestrator.policy import (
 )
 from switchboard.runtimes.policy import (
     DENY_YOLO_OUTSIDE,
-    DENY_YOLO_SKILL,
     DENY_YOLO_UNSANDBOXED,
 )
 from tests.e2e.m4_harness import (
-    Agents,
     codex_received,
     codex_script,
     git,
-    to_build_gated,
 )
 from tests.e2e.pair_harness import PairGuardWorld
 
@@ -174,9 +171,10 @@ def test_yolo_everywhere(tmp_path, monkeypatch) -> None:
         assert w.config.settings.yolo is True
         assert [repo_yolo(w.config, a) for a in ("app", "lib")] == [True, False]
 
-        # 2-3. app's delivery Builder (its worktree's skills checked against
-        # the delivery's base): every remaining ask is a deny with a reason
-        b = to_build_gated(w, Agents(w), "Queue 409 (yolo everywhere)")["build_run"]
+        # 2-3. app's Builder (its worktree's skills checked against its
+        # base; 031 Task 14: its manual run, a delivery's build before):
+        # every remaining ask is a deny with a reason
+        _, b = w.start_task("Queue 409 (yolo everywhere)", mode="code")
         wt = Path(w.run_row(b["id"]).worktree)
         (wt / SKILL_FILE).parent.mkdir(parents=True)
         (wt / SKILL_FILE).write_text("---\nname: deploy\n---\nchanged\n")
@@ -185,7 +183,8 @@ def test_yolo_everywhere(tmp_path, monkeypatch) -> None:
             ("Bash", {"command": "docker ps"}, DENY_YOLO_UNSANDBOXED),
             ("Bash", {"command": "ls", "dangerouslyDisableSandbox": True},
              DENY_YOLO_UNSANDBOXED),
-            ("Skill", {"skill": "deploy"}, DENY_YOLO_SKILL),
+            # (031 Task 14: the changed-skill deny needs the hook guard's base
+            # of a build worktree, which only Deliver's build read: gap G2)
         ]  # fmt: skip
         denied = []
         for tool, inp, reason in rows:

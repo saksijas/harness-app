@@ -1,8 +1,7 @@
 [
   {
     "refusals": {
-      "b": "error: eval run <run> runs workflow deliver, not b: a resume keeps its workflow (drop --workflow, or start a new run)",
-      "deliver": "error: eval run <run> runs workflow b, not deliver: a resume keeps its workflow (drop --workflow, or start a new run)"
+      "deliver": "error: eval run <run> ran Deliver. Deliver was replaced by composed tasks (031 Task 14): eval runs are --workflow b"
     },
     "step": "resume keeps its workflow"
   }

@@ -28,12 +28,11 @@
     "sandbox": [
       "none (full access)"
     ],
-    "step": "1 app (full access): network admitted, no sandbox, the real HOME, no daemon secret, the timeout's group killed",
-    "validation": "passed"
+    "step": "1 app (full access): network run, no sandbox, the real HOME, no daemon secret, the timeout's group killed"
   },
   {
     "lib_sandboxed": true,
-    "refused": "repo lib: validation commands net ask for the network",
-    "step": "2 lib (full_access: false): sandboxed, network: true refused"
+    "refused": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
+    "step": "2 lib (full_access: false): sandboxed, a network command refused"
   }
 ]

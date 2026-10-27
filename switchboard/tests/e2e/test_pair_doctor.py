@@ -24,6 +24,11 @@ Failure modes, written down first:
    it is refused;
 7. the reviewer's write leg reads as the shared worktree instead of its
    throwaway checkout.
+
+031 Task 14: Pair is retired, so 1, 2, 3, 6 and 7 (its dormant rows, the
+`pair_state` check and the `pair.enabled` refusal) went with it; doctor's
+rule-of-two line shows the composed agents' rows
+(tests/e2e/test_compose_doctor.py). The GitHub checks (4, 5) stay.
 """
 
 import json
@@ -33,7 +38,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from switchboard import doctor
 from switchboard.config import (
@@ -48,10 +52,8 @@ from switchboard.core.store import connect
 from switchboard.runtimes import tool_profiles
 from switchboard.runtimes.codex import CodexRuntime
 from switchboard.security import probe
-from switchboard.security import rule_of_two as r2
 from tests.e2e.m4_harness import write_world_artifact
-from tests.e2e.m4s_security_harness import Sheet, run_cli
-from tests.e2e.test_m4s_egress import write_server_config
+from tests.e2e.m4s_security_harness import Sheet
 
 ART = "pair_doctor"
 SLUG = "o/app"
@@ -309,71 +311,6 @@ def test_push_rights(w, monkeypatch):
         lines=[f"{level(c)} {c.name}: {c.detail}" for c in (yes, no)],
     )
     write_world_artifact(w.sheet, ART, "push_rights")
-
-
-def test_dormant_pair_rows_never_pass(w):
-    line = rule_of_two_line(w)
-    assert line.startswith("PASS rule of two: "), line
-    assert "pair_author, pair_reviewer: dormant" in line, line
-    assert "accepted risk" not in line, line
-    assert "design B, roadmap 031" in line
-    # each dormant row is printed with its legs, never as "at most two legs"
-    assert "pair_author (claude, repo app): dormant" in line, line
-    assert "pair_reviewer (codex, repo app): dormant" in line, line
-    assert {"pair_author", "pair_reviewer"} == r2.DORMANT_ROLES
-    assert r2.DORMANT_NOTE.startswith("dormant: no workflow starts this role")
-    lines = {"baseline": line}
-    for name, mutate in (
-        ("builder gains WebFetch", give_builder("WebFetch")),
-        ("pair reviewer network on", reviewer_network(True)),
-        ("a pair_state row", pair_state_row(w)),
-    ):
-        c = rule_of_two_check(w, mutate)
-        assert c.ok is False, (name, c.detail)
-        lines[name] = f"{level(c)} {c.name}: {c.detail}"
-    assert "builder (claude, repo app): holds all three legs" in lines[
-        "builder gains WebFetch"
-    ]
-    assert "pair_reviewer (codex, repo app): dormant, holds all three legs" in lines[
-        "pair reviewer network on"
-    ]
-    assert lines["a pair_state row"].startswith(
-        "FAIL rule of two: a dormant role is live: pair_state has rows; "
-        "Pair is not built"
-    ), lines["a pair_state row"]
-    # F21: Pair on a server is refused at config load, and doctor says so.
-    cfg = write_server_config(w.tmp / "server")
-    path = cfg / "switchboard.yaml"
-    data = yaml.safe_load(path.read_text())
-    data["pair"] = {"enabled": True}
-    path.write_text(yaml.safe_dump(data))
-    code, out, err = run_cli("doctor", "--config", str(cfg))
-    assert code != 0
-    assert "pair.enabled: true is refused in server mode" in out + err
-    w.record("1 the rule-of-two line and each mutation", lines=lines)
-    w.record(
-        "2 a server with pair.enabled: true",
-        exit_code=code,
-        refused="pair.enabled: true is refused in server mode" in out + err,
-    )
-    write_world_artifact(w.sheet, ART, "rule_of_two")
-
-
-def test_pair_reviewer_write_leg_is_the_throwaway_checkout(w):
-    v = verdict(w, "pair_reviewer")
-    assert v.dormant and v.error is None, v.summary()
-    assert "throwaway checkout only" in v.write_leg, v.write_leg
-    assert "writes_worktree" not in v.legs.sensitive_access
-    assert not v.violates(), v.summary()
-    author = verdict(w, "pair_author")
-    assert author.dormant and author.error is None, author.summary()
-    w.record(
-        "1 the dormant rows",
-        reviewer=v.to_json(),
-        reviewer_write_leg=v.write_leg,
-        author=author.to_json(),
-    )
-    write_world_artifact(w.sheet, ART, "dormant_rows")
 
 
 @pytest.fixture(autouse=True)

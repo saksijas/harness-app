@@ -24,6 +24,9 @@ scenarios (Review Focus 1 and 2):
 7. the eval leasing ports from the live range (fix round 1);
 8. a server-mode live config (R5), or a state dir inside live state;
 9. a Codex worker in laptop mode, which can read anything (R9).
+
+031 Task 14: the eval task is a composed task (Deliver went with B): the
+workspace is its build agent's worktree, and the delivery its PR, captured.
 """
 
 import asyncio
@@ -34,10 +37,11 @@ import pytest
 from switchboard.evals import capture as capture_mod
 from switchboard.evals import instance as instance_mod
 from tests.e2e import m5_harness
-from tests.e2e.m4_harness import git
+from tests.e2e.m4_harness import commit_files, git
 from tests.e2e.p3_harness import EvalDriver, P3World, git_lines
 
 BRIEF = "Add mul(a, b) to calc.py, with a test."
+PLAN_PATH = "docs/plans/mul.md"  # 031 Task 14: the agent's committed plan
 
 
 def _world(tmp_path, monkeypatch) -> P3World:
@@ -85,8 +89,7 @@ def test_workspace_sees_only_ancestors(tmp_path, monkeypatch):
             task_dir / "accept",
         ):
             assert must.absolute() in forbidden, must
-        brun = d.drive_to_build("Add mul", BRIEF)
-        ws = d.agents.workspace(brun)
+        _, _, ws = d.drive_composed("Add mul", BRIEF)  # 031 Task 14
         ancestors = git_lines(w.fixture_path, "rev-list", w.c0)
         ancestor_objects = git_lines(w.fixture_path, "rev-list", "--objects", w.c0)
         # rev-list --objects prints "<sha> <path>"; keep the SHAs
@@ -145,20 +148,17 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     state = tmp_path / "eval-state"
     d = EvalDriver(w, state)
     try:
-        a = d.agents
         mirror_before = git("--git-dir", str(d.mirror), "for-each-ref", cwd=tmp_path)
-        brun = d.drive_to_build("Add mul", BRIEF)
-        head = a.build(brun, files=w.solution_files, message=w.solution_message)
-        a.finish(brun)
-        review = d.wait(lambda: d.step("review", "running"), "the review run", 60)
-        rrun = d.wait(lambda: d.run_of(review), "the review run row")
-        a.review(rrun)
-        a.finish(rrun)
+        # 031 Task 14: a composed task's agent builds; Core publishes
+        task_id, agent, wt = d.drive_composed("Add mul", BRIEF)
+        commit_files(wt, {PLAN_PATH: "# Add mul\n"}, "the plan", w.clock)
+        commit_files(wt, w.solution_files, w.solution_message, w.clock)
+        head = git("rev-parse", "HEAD", cwd=wt)
+        published = d.finish_composed(task_id, agent, PLAN_PATH)
+        assert not any(c["is_error"] for c in published), published
         wf = d.wait(
             lambda: (x := d.workflow()).status == "delivered" and x, "delivered", 30
         )
-        publish = d.step("publish")
-        task_id = wf.task_id
         captured = capture_mod.read_capture(d.instance.capture_dir, task_id)
         task = d.call(d.core.get_task, task_id)
         mirror_after = git("--git-dir", str(d.mirror), "for-each-ref", cwd=tmp_path)
@@ -179,14 +179,15 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     live_remote_after = git("--git-dir", str(w.bare), "for-each-ref", cwd=tmp_path)
     refused_log = state / "gh-refused.log"
 
-    assert wf.status == "delivered" and publish.state == "succeeded"
+    assert wf.status == "delivered"
     assert captured is not None and captured["head_sha"] == head
     assert captured["target_sha"] == w.c0 and captured["bundle"] == "candidate.bundle"
     assert head in bundle_heads
     # Pair Task 8: the Pair reviewer (Codex) is switched too
     assert runtimes == ["claude"] and switched == ["Reviewer", "Pair Reviewer"]
     assert task.status == "done"
-    assert gh_calls and all(c == instance_mod.LOGIN_ARGS for c in gh_calls), gh_calls
+    # 031 Task 14: none at all (Deliver's admission made the login check)
+    assert all(c == instance_mod.LOGIN_ARGS for c in gh_calls), gh_calls
     assert mirror_after == mirror_before
     assert in_mirror != "commit"
     assert live_after == live_before
@@ -226,7 +227,9 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     }
     assert off["port_ranges_apart"]
     assert off["laptop_only"]["server_mode"] == instance_mod.LAPTOP_ONLY
-    assert off["telegram_chat_id"] is None and not off["orchestrator_on"]
+    # 031 Task 14: B's instance runs its own orchestrator (it composes the
+    # task; test_compose_eval.py checks it talks to no world)
+    assert off["telegram_chat_id"] is None and off["orchestrator_on"]
     assert not off["pr_watch_enabled"] and off["db_in_eval_state"]
     # P2b x P3
     assert off["github_issues_enabled"] is False
@@ -242,7 +245,6 @@ def test_eval_instance_cannot_publish_or_touch_live(tmp_path, monkeypatch):
     w.record(
         "eval delivery",
         workflow=wf.status,
-        publish_step=publish.state,
         task=task.status,
         capture=json.loads(json.dumps(captured)),
         bundle_heads=bundle_heads.split(),

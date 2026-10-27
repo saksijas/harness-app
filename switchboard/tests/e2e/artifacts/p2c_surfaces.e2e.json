@@ -115,7 +115,7 @@
         "second_start": "That task has already started.",
         "state": "started",
         "step": "6 Start starts the draft delivery once; a second tap is a 409",
-        "workflow": "active"
+        "workflow": "waiting_operator"
       },
       {
         "all_requests": 5,

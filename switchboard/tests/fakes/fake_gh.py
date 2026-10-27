@@ -441,6 +441,11 @@ def p2_row(state: dict, repo: str | None, target: str) -> dict | None:
     rows = state.get("pr_reads") or {}
     if repo and target.isdigit():
         return rows.get(f"{repo}#{target}")
+    # 031 Task 14: a PR's URL too (a target read: the fix task adopts the PR)
+    m = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)", target)
+    if repo and m and m.group(1).casefold() == repo.casefold():
+        return rows.get(f"{repo}#{m.group(2)}")
+    # end 031 Task 14
     return None
 
 

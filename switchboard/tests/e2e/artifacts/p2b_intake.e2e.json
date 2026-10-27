@@ -1,7 +1,6 @@
 {
   "brief_is_fenced_and_clean": [
     {
-      "capability": "read_only",
       "step": "fenced",
       "transcript": [
         [
@@ -53,7 +52,7 @@
         ]
       ],
       "step": "detached",
-      "workflow": "active"
+      "workflow": "waiting_operator"
     }
   ],
   "labelled_issue_becomes_one_task": [
@@ -64,7 +63,6 @@
         "issues",
         "issues/events",
         "issues/comments",
-        "user",
         "issues"
       ],
       "cursor": "2026-10-05T09:00:00Z",

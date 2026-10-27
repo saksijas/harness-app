@@ -259,6 +259,39 @@ def test_orchestrator_push_branch(tmp_path: Path, monkeypatch) -> None:
     w.write_artifact(ARTIFACT)
 
 
+def _composed_task(w: World, title: str, goal: str) -> str:
+    """031 Task 14 (D5): an open composed task, its rows written by Core's
+    admission (a config copy with compose on; nothing else of the world
+    changes)."""
+    from switchboard.compose import admit
+
+    config = w.config.model_copy(deep=True)
+    config.settings.compose.enabled = True
+    got = w.call(
+        admit.admit_composed, w.core, config, title=title, repo="app", goal=goal,
+        started_by="operator", origin="dashboard",
+    )  # fmt: skip
+    assert got.error is None and got.task is not None, got.error
+    return got.task.id
+
+
+def _stack_review_task(w: World) -> str:
+    """031 Task 14 (D5): a task its workflow drives (a stack review's rows)."""
+    from switchboard.workflow import transitions
+
+    def write() -> str:
+        task = w.core.create_task(
+            "Review the stack", "app", mode="review", workflow="review_stack"
+        )
+        transitions.create_workflow(
+            w.core, task_id=task.id, personas={}, cycle_cap=0, branch="",
+            base_ref="", repo_slug="octo/app", kind="review_stack",
+        )  # fmt: skip
+        return task.id
+
+    return w.call(write)
+
+
 def _scenario(w: World) -> None:
     seed = w.remote_sha("main")
     assert seed
@@ -550,11 +583,12 @@ def _scenario(w: World) -> None:
         result=got,
     )
 
-    # 11. deliveries: a delivery's own task, and a target a live delivery
-    # owns (mode 8)
+    # 11. a workflow's task, and a target an open workflow owns (mode 8).
+    # 031 Task 14 (D5, a deliberate change): Deliver went with B, so the
+    # task is a stack review's and the owned branch an open composed task's.
     w.stop_runs()
-    e = w.admit("Deliver a thing", "please")
-    msg_own = _err(w.push("user_message", task=e))
+    e = _composed_task(w, "Deliver a thing", "please")
+    msg_own = _err(w.push("user_message", task=_stack_review_task(w)))
     msg_owned = _err(w.push("user_message", task=a, target_branch=f"sb/{e}"))
     # the same branch in another case is the same file on a case-insensitive
     # disk: owned too

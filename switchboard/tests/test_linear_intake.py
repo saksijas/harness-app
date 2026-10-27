@@ -87,11 +87,12 @@ async def test_my_labelled_issue_is_admitted_once(linear_world):
     assert row.intake == "admitted" and row.task_id is not None
     assert row.label_added_by_me is True and row.repo == "app"
     task = w.core.get_task(row.task_id)
-    assert (task.linear_id, task.workflow) == (issue.identifier, "deliver")
+    # 031 Task 14: a composed task (B replaced Deliver)
+    assert (task.linear_id, task.workflow) == (issue.identifier, "composed")
     assert task.title == "Refuse queueing"
     brief = w.w.brief_of(task.id)
     assert (brief["source"], brief["external_ref"]) == ("linear", issue.id)
-    assert w.step("plan") is not None
+    assert w.workflow()["kind"] == "composed"
     assert w.workflow()["status"] == "active"
     (admitted,) = w.events("linear.admitted")
     assert admitted["via"] == "linear-label" and admitted["task"] == task.id
@@ -245,43 +246,32 @@ async def test_issue_closed_while_waiting_is_closed(linear_world):
 
 # (7)
 async def test_refused_admission_writes_nothing_then_succeeds(linear_world):
+    from switchboard.compose import admit
+
     w = linear_world
-    w.w.break_("no_validation")
+    # 031 Task 14 (was: a repo with no validation block, Deliver's refusal):
+    # composed intake switched off refuses it
+    compose = w.w.config.settings.compose
+    compose.intake = False
     issue = w.issue("x", labelled_by="me")
     await w.poll()
     row = w.row(issue.id)
     assert row.intake == "refused"
-    assert row.reason == "repo 'app' has no validation block"
-    assert row.fix.startswith("add a `validation:` block to repos.yaml")
+    assert row.reason == admit.INTAKE_OFF and row.fix == admit.INTAKE_ON
     assert [w.count(t) for t in ("tasks", "workflows", "task_sources")] == [0, 0, 0]
     assert w.notices == [
-        f"Linear {issue.identifier} was not started: repo 'app' has no validation "
-        f"block. Fix: {row.fix}."
+        f"Linear {issue.identifier} was not started: {admit.INTAKE_OFF}. "
+        f"Fix: {row.fix}."
     ]
     await w.poll(force=True)
     assert len(w.notices) == 1 and w.count("tasks") == 0
-    w.w.fix("no_validation")
+    compose.intake = True
     await w.poll(force=True)
     assert w.row(issue.id).intake == "admitted" and w.count("tasks") == 1
 
 
-# (8)
-async def test_failed_start_is_retried(linear_world):
-    w = linear_world
-    w.w.break_("remote_gone")
-    issue = w.issue("x", labelled_by="me")
-    await w.poll()
-    row = w.row(issue.id)
-    assert row.intake == "admitted" and row.task_id is not None
-    assert row.reason and "could not fetch origin/main" in row.reason
-    assert w.workflow()["status"] == "draft"
-    await w.poll(force=True)
-    assert w.workflow()["status"] == "draft" and w.row(issue.id).reason
-    w.w.fix("remote_gone")
-    await w.poll(force=True)
-    assert w.workflow()["status"] == "active"
-    assert w.row(issue.id).reason is None and w.step("plan") is not None
-    assert w.count("tasks") == 1
+# (8) 031 Task 14: a Deliver start that failed after admission (a fetch
+# of origin/main) went with Deliver; a composed task starts with its wake.
 
 
 # (9)
@@ -507,7 +497,7 @@ async def test_manual_pick_admission_refused_raises_m4s_refusal(linear_world):
     from switchboard.workflow.intake import AdmissionRefused
 
     w = linear_world
-    w.w.break_("no_validation")
+    w.w.config.settings.compose.intake = False  # 031 Task 14 (was: no validation)
     issue = w.issue("x", labelled_by=None)
     with pytest.raises(AdmissionRefused):
         await w.intake.deliver(issue.identifier, start=True, by="operator", via="api")
@@ -752,19 +742,20 @@ async def test_pump_now_runs_only_the_outbox(linear_world):
     assert pumps == [1]
 
 
-# The real outbox (Task 8) inside the poll: the plan-approved write-back
-# goes out on the next poll, and Switchboard's own comment never counts as
-# a change of the issue.
+# The real outbox (Task 8) inside the poll: the PR's write-back goes out on
+# the next poll, and Switchboard's own comment never counts as a change of
+# the issue. 031 Task 14: a composed task's first write-back is its PR's (it
+# records no approved plan id; Deliver's plan-approved one went with it).
 async def test_poll_pumps_the_outbox_and_ignores_its_own_comment(linear_world):
     w = linear_world
     issue = w.issue("x", labelled_by="me")
     await w.poll()
     task_id = w.row(issue.id).task_id
-    await w.approve_plan(task_id)
+    await w.pr_opened(task_id)
     w.clock.tick(61)
     await w.poll()
     heads = w.linear_fake.comment_heads(issue.id)
-    assert len(heads) == 1 and w.linear_fake.state_of(issue.id) == "In Progress"
+    assert len(heads) == 1 and w.linear_fake.state_of(issue.id) == "In Review"
     assert len(lrecords.own_comment_ids(w.core, issue.id)) == 1
     w.clock.tick(61)
     await w.poll()
@@ -782,11 +773,13 @@ async def test_poll_pumps_the_outbox_and_ignores_its_own_comment(linear_world):
 # for good; a same-key re-login does nothing; "Poll now" does nothing; one
 # stray 401 on a mutation pauses Linear although the key works.
 async def _approved(w, title: str = "x"):
+    """031 Task 14: the issue's composed task opened its PR (its write-back
+    milestone; Deliver's plan approval went with Deliver)."""
     issue = w.issue(title, labelled_by="me")
     await w.poll()
     task_id = w.row(issue.id).task_id
     assert task_id is not None
-    await w.approve_plan(task_id)
+    await w.pr_opened(task_id)
     w.clock.tick(61)
     return issue, task_id
 
@@ -800,12 +793,12 @@ async def test_final_forbidden_write_fails_that_op_only(linear_world):
     st = await w.poll()
     assert st.signed_in and st.auth_failed_fingerprint is None and st.problem is None
     ops = {(o.kind, o.milestone): o for o in ob.ops_for_task(w.core, task_id)}
-    comment = ops[("comment", "plan_approved")]
+    comment = ops[("comment", "pr_opened")]
     assert (comment.state, comment.error) == (
         "failed",
         "Linear refused it (FORBIDDEN)",
     )
-    assert ops[("state", "plan_approved")].state == "succeeded"
+    assert ops[("state", "pr_opened")].state == "succeeded"
     assert w.notices == []  # no "key rejected" notice
     other = w.issue("second", labelled_by="me")
     w.clock.tick(61)

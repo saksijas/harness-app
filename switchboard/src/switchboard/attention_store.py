@@ -122,15 +122,9 @@ def presence_of(core: Core) -> Presence:
 
 
 def owner_task(core: Core, task_id: str | None) -> str | None:
-    """A Pair reviewer child reports under its Pair task."""
-    if task_id is None:
-        return None
-    row = core.conn.execute(
-        "SELECT w.task_id FROM pair_state p JOIN workflows w ON w.id = p.workflow_id"
-        " WHERE p.reviewer_task_id = ?",
-        (task_id,),
-    ).fetchone()
-    return str(row["task_id"]) if row else task_id
+    """The task an item reports under: itself (031 Task 14: a Pair reviewer
+    child reported under its Pair task; Pair is retired, B-R21)."""
+    return task_id
 
 
 def task_facts(

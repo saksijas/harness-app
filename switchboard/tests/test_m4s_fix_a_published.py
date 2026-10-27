@@ -46,13 +46,12 @@ from switchboard import attention_store  # Pair Task 21
 from switchboard.cli import main
 from switchboard.linear import writeback
 from switchboard.linear.outbox import LinearOutbox
-from switchboard.workflow import body, exfil_scan, publication, records
+from switchboard.workflow import body, exfil_scan, records
 from switchboard.workflow.stack import export
 from switchboard.workflow.stack import records as srec
 from tests import workflow_fixtures
 from tests.telegram_fakes import BASE, make_env, post
 from tests.test_api_stack import api, complete, pr_packet  # noqa: F401
-from tests.test_publication import _count_pushes
 from tests.test_stack_cli import started  # noqa: F401
 from tests.test_stack_export import finding, view
 
@@ -68,7 +67,6 @@ TOKEN = (
 )
 ENCODED = base64.b64encode(TOKEN.encode()).decode()
 LEAK = "Possible secret or data leak"
-EXFIL_ACTIONS = ["allow_publish", "back_to_builder", "cancel"]
 
 
 def _clean(*blobs: object) -> None:
@@ -117,15 +115,9 @@ def test_a_long_path_is_not_a_blob_but_an_opaque_token_is() -> None:
     assert [f.kind for f in got.findings] == ["high_entropy"]
 
 
-async def test_a_clean_pr_body_has_no_findings(world) -> None:
-    p = world.publishable()
-    view_ = records.load_view(world.core, p.wf_id)
-    step = world.step(p.step_id)
-    cand = records.get_candidate(world.core, p.candidate_id)
-    rows = publication.body_rows(world.core, view_, step, cand)
-    text = body.render(publication.body_git(world.repo, rows))
-    title = body.title(view_.task.title)
-    assert publication.pr_text_findings(title, text).findings == []
+# 031 Task 14: (1), (3)-(5) and (9) for Deliver's publish step went with it; a
+# composed task's PR text is scanned by compose/publish.py (publication.
+# pr_text_findings: tests/e2e/test_compose_publish.py).
 
 
 # --- (1) (3) (4) the PR title and body ------------------------------------------
@@ -137,98 +129,6 @@ def _summary(world, cid: str, text: str) -> None:
             "UPDATE verdicts SET summary_plain = ? WHERE candidate_id = ?",
             (text, cid),
         )
-
-
-async def test_a_token_in_the_verdict_summary_stops_before_the_push(
-    world, monkeypatch
-) -> None:
-    pushes = _count_pushes(monkeypatch)
-    p = world.publishable()
-    _summary(world, p.candidate_id, f"Looks right. Context: {TOKEN}")
-    await world.advance(p.wf_id)
-    assert pushes == [] and world.bare_sha(p.branch) is None
-    assert world.prs() == []
-    q = world.question(p.wf_id)
-    assert q is not None and q.kind == "failure"
-    assert q.body["error_kind"] == "exfil_scan"
-    assert q.body["detail"].startswith(LEAK)
-    assert "pull request" in q.body["detail"]
-    assert q.body["actions"] == EXFIL_ACTIONS
-    assert q.body["published_sha256"]
-    found = [(f["kind"], f["path"]) for f in q.body["findings"]]
-    assert ("secret", "(pull request body)") in found
-    events = world.core.events_for("workflow", p.wf_id)
-    _clean(q.body, world.step(p.step_id).error, events, world.telegram_notices)
-
-
-async def test_allow_publishes_the_text_it_was_asked_about(world) -> None:
-    p = world.publishable()
-    _summary(world, p.candidate_id, f"Looks right. Context: {TOKEN}")
-    await world.advance(p.wf_id)
-    q = world.question(p.wf_id)
-    with pytest.raises(ValueError):  # never the orchestrator's call
-        await world.answer(q.id, {"action": "allow_publish"}, by="orchestrator")
-    await world.answer(q.id, {"action": "allow_publish"})
-    await world.settle()
-    [pr] = world.prs()  # the operator's call: published as asked
-    assert records.get_workflow(world.core, p.wf_id).status == "delivered"
-    assert "Looks right" in pr["body"]
-
-
-async def test_allow_does_not_cover_a_text_that_changed(world) -> None:
-    p = world.publishable()
-    _summary(world, p.candidate_id, f"Looks right. Context: {TOKEN}")
-    await world.advance(p.wf_id)
-    first = world.question(p.wf_id)
-    _summary(world, p.candidate_id, f"Changed afterwards: {ENCODED}")
-    await world.answer(first.id, {"action": "allow_publish"})
-    await world.settle()
-    assert world.prs() == []
-    again = world.question(p.wf_id)
-    assert again is not None and again.id != first.id
-    assert again.body["error_kind"] == "exfil_scan"
-    assert again.body["published_sha256"] != first.body["published_sha256"]
-
-
-async def test_back_to_the_builder_carries_the_redacted_findings(world) -> None:
-    p = world.publishable()
-    _summary(world, p.candidate_id, f"Looks right. Context: {TOKEN}")
-    await world.advance(p.wf_id)
-    q = world.question(p.wf_id)
-    await world.answer(q.id, {"action": "back_to_builder"})
-    await world.settle()
-    step = world.open_step(p.wf_id)
-    assert step is not None and step.kind == "build"
-    assert step.purpose == "correction"
-    cs = step.input["correction_set"]
-    assert cs["source"] == "exfil_scan" and cs["source_id"] == q.id
-    [packet] = cs["packets"]
-    assert "(pull request body)" in packet["evidence"]
-    assert "pull request" in packet["required_correction"]
-    _clean(step.input)
-
-
-async def test_a_text_that_changes_after_the_push_is_scanned_before_gh_pr_create(
-    world, monkeypatch
-) -> None:
-    p = world.publishable()
-    real_push = publication.PublishStep._push
-
-    async def push_then_change(self, view, step, cand, repo):
-        ok = await real_push(self, view, step, cand, repo)
-        _summary(world, cand.id, f"Rewritten after the push: {TOKEN}")
-        return ok
-
-    monkeypatch.setattr(publication.PublishStep, "_push", push_then_change)
-    await world.advance(p.wf_id)
-    assert world.bare_sha(p.branch) == p.head_sha  # the clean diff went
-    assert world.prs() == []
-    calls = [c[:2] for c in world.gh_state()["calls"]]
-    assert ["pr", "create"] not in calls
-    q = world.question(p.wf_id)
-    assert q.body["error_kind"] == "exfil_scan"
-    assert "no pull request was opened" in q.body["detail"]
-    _clean(q.body)
 
 
 # --- (6) Linear write-back -------------------------------------------------------

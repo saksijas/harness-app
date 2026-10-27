@@ -141,8 +141,6 @@ def externals(report: probe.Assessment) -> dict[str, tuple[str, ...]]:
     out = {}
     for v in report.verdicts:
         assert v.error is None, v.summary()
-        if v.dormant:  # Pair Task 15: the mutations judge the live roles
-            continue
         if v.legs is None and v.uncounted:  # 031 Task 10: not run (server)
             continue
         out[key(v)] = v.legs.external
@@ -153,22 +151,17 @@ def check_clean(report: probe.Assessment) -> None:
     """Every role, the orchestrator included, holds A and B and no C."""
     for v in report.verdicts:
         assert v.error is None, v.summary()
-        # Pair Task 15 (ruling S6): the dormant author's design holds all
-        # three legs; it is printed, never counted while no Pair run is live.
-        if v.role == "pair_author":
-            assert v.dormant and v.violates() and v not in report.violations()
-            continue
-        # end Pair Task 15
-        # 031 Task 10: the composed rows are judged while compose is off (not
-        # counted) and not run on a server (config refuses compose there).
-        # Research reads the web (A) and its web tools are its C, with no
-        # checkout and no Bash (no B): at most two legs.
+        # 031 Task 10: the composed rows are not run on a server (config
+        # refuses compose there). 031 Task 14: on a laptop compose is on by
+        # default, so they are counted like any role. Research reads the web
+        # (A) and its web tools are its C, with no checkout and no Bash (no
+        # B): at most two legs.
         if v.role in COMPOSE_ROLES:
-            assert v.uncounted and v not in report.violations(), v.summary()
             if v.legs is None:
+                assert v.uncounted and v not in report.violations(), v.summary()
                 assert v.note == probe.COMPOSE_SERVER, v.summary()
                 continue
-            assert v.note == probe.COMPOSE_OFF and not v.violates(), v.summary()
+            assert not v.uncounted and not v.violates(), v.summary()
             if v.role == "compose_research":
                 assert v.legs.sensitive_access == (), v.summary()
                 assert v.legs.external == ("tool:WebFetch", "tool:WebSearch")
@@ -262,8 +255,6 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
         # M4S final fix A (deliberate change): validation is a role too.
         "validation/check",
         "scout/claude",  # P5a final (deliberate): Scout is judged too
-        "pair_author/claude",  # Pair Task 15 (deliberate): dormant rows
-        "pair_reviewer/codex",  # Pair Task 15
         *COMPOSE_KEYS,  # 031 Task 10 (deliberate): not run on a server
         "orchestrator/claude",
     ]

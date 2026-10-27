@@ -2,9 +2,10 @@ import { existsSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, chromium, expect, type Locator, type Page, test } from "@playwright/test";
 
-// mockups Task 6: design mockups on the question card, the plan gate card and
-// the plan page, at phone and desktop width, against the M4 browser world
-// (tests/e2e/mockups_server.py).
+// mockups Task 6: design mockups on the question card, at phone and desktop
+// width, against the M4 browser world (tests/e2e/mockups_server.py). 031 Task
+// 14: the plan gate card's and the plan page's (a delivery's plan) went with
+// Deliver.
 //
 // Ways it can fail, written first:
 // 1. an option's mockup is not under its option, or the question's is not
@@ -14,8 +15,7 @@ import { type APIRequestContext, chromium, expect, type Locator, type Page, test
 // 3. a direct navigation to /api/mockups/{id} runs the same script;
 // 4. a thumbnail does not enlarge on click or Enter, or Escape and Close do
 //    not shut the dialog;
-// 5. the plan gate card or the plan page does not show the plan's mockups;
-// 6. the thumbnails scroll the phone sideways, or axe finds a serious
+// 5. the thumbnails scroll the phone sideways, or axe finds a serious
 //    problem on the card in light or dark.
 
 const NO_CHROMIUM = "Chromium is not installed: run `pnpm exec playwright install chromium`";
@@ -26,8 +26,6 @@ if (!existsSync(chromium.executablePath())) {
 
 interface World {
   question: string;
-  gate: string;
-  task: string;
   html: string;
 }
 
@@ -81,7 +79,7 @@ async function loaded(scope: Locator) {
   }
 }
 
-test("Mockups: thumbnails per option, sandboxed HTML, the dialog, the plan", async ({ page, request }, info) => {
+test("Mockups: thumbnails per option, sandboxed HTML, the dialog", async ({ page, request }, info) => {
   const project = info.project.name;
   const steps: Record<string, unknown>[] = [];
   const world = await control<World>(request, "/_test/mockups_world");
@@ -169,26 +167,6 @@ test("Mockups: thumbnails per option, sandboxed HTML, the dialog, the plan", asy
     step: "3 a direct navigation runs no script",
     content_type: direct?.headers()["content-type"],
     beacon_hits: hitsDirect - hitsBefore,
-  });
-
-  // 4. The plan gate card and the plan page show the plan's mockups.
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.goto(`/app/questions/${world.gate}`);
-  const gate = page.locator(`article[data-question-id="${world.gate}"]`);
-  await expect(gate.locator(".mockup")).toHaveCount(2);
-  await loaded(gate);
-  const gateThumbs = await thumbs(gate);
-  await page.goto(`/app/tasks/${world.task}/plan`);
-  const plan = page.locator(".plan-page");
-  await expect(plan.locator(".mockup")).toHaveCount(2);
-  await loaded(plan);
-  const planThumbs = await thumbs(plan);
-  await page.screenshot({ path: `e2e/screens/mockups-plan-${project}.png`, fullPage: true });
-  await checkPage(page, "plan page", ".plan-page");
-  steps.push({
-    step: "4 the plan gate card and the plan page",
-    gate: gateThumbs,
-    plan_page: planThumbs,
   });
 
   const done = await control<{ match: boolean; rendered: string }>(request, "/_test/finish_mockups", { project, steps });

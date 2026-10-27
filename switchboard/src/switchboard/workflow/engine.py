@@ -1,6 +1,13 @@
-"""The delivery engine core (M4 Task 11a): the pure `decide(view)`, the
-recipe, the idempotent `advance` loop, the RunManager `WorkflowGuard`,
-failure questions with an answerable `retry_step`, answers and recovery.
+"""The workflow engine core (M4 Task 11a): the idempotent `advance` loop,
+the RunManager `WorkflowGuard`, failure questions with an answerable
+`retry_step`, answers and recovery. Each workflow kind (`workflow/kinds.py`:
+stack reviews, composed tasks) decides for itself.
+
+031 Task 14: B replaced Deliver. Its recipe (`decide`, the plan gate, its
+agent steps, the freeze, validate and publish Core steps, the steer
+hand-offs) went with it; a `deliver` workflow from before the upgrade
+loads as history, and advancing one waits with `KindNotBuilt` (no step
+starts).
 
 Rules this module keeps:
 - A step advances only in the transaction that records its result; `decide`
@@ -11,10 +18,8 @@ Rules this module keeps:
 - SQLite never leaves the event-loop thread: git, sandbox and file IO run in
   `asyncio.to_thread` (here: worktree release and the remote gitconfig);
   every read and write of `core.conn` stays on the loop.
-- The agent steps (Task 11b), the Core step runners and the verdict acceptor
-  (Tasks 14, 15) are resolved lazily from the tables below, so they plug in
-  without editing this file; until they exist the step fails with a failure
-  question saying so ("not built in this daemon").
+- Each kind's module is resolved lazily (`kinds.kind_for`), so a daemon
+  without it waits with the reason instead of crashing.
 - A workflow is never left stuck silently: an unexpected exception fails the
   open step with a failure question whose `retry_step` is answerable.
 """
@@ -26,10 +31,10 @@ import importlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from switchboard.config import Config
 from switchboard.core import (  # M4R Task 8: hook_guard
@@ -45,7 +50,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
 )
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.heartbeat import JUDGED, Verdict  # M4R Task 9
-from switchboard.core.models import Question, Run, Task, agent_title  # P1 Task 3
+from switchboard.core.models import Question, Run, Task  # P1 Task 3
 from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.runs import (
     STOP_REASON_CLOSE,
@@ -87,7 +92,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-CORE_KINDS = ("freeze", "validate", "publish")
 TASK_CLOSED = ("done", "cancelled")
 # Run statuses that still hold a session or a question (never done/stopped).
 _LIVE_RUN = ("starting", "running", "waiting", "idle", "failed")
@@ -179,95 +183,8 @@ _KIND_ACTIONS = (StartAgentStep, ReadOutput, RaiseGate, Finish, RunCoreStep)
 # end M4b Task 2
 
 
-# --- decide and the recipe ---------------------------------------------------
-
-
-def decide(view: WorkflowView) -> Action:
-    """The next action for a workflow, from its rows alone (pure; first match
-    wins). `S` is the open step, `R` its newest run."""
-    wf = view.workflow
-    if wf.status in TERMINAL:
-        return Wait(wf.status)
-    if view.task.status in TASK_CLOSED:
-        return TaskClosed(view.task.status)
-    if wf.status == "draft":
-        return Wait("not admitted")
-    if view.question is not None or wf.status == "waiting_operator":
-        return Wait("waiting for the operator")
-    # Orchestrator control: a paused delivery starts and reads nothing.
-    if view.paused:
-        return Wait(control.wait_reason({"by": view.paused_by}))
-    # end Orchestrator control
-    s = view.open_step
-    if s is None:
-        last = view.last_step
-        if last is not None and last.kind == "publish" and last.state == "succeeded":
-            return Finish("delivered")
-        if last is not None and last.state == "failed":
-            return RaiseFailure(last.id)
-        return Wait("no open step")
-    if s.kind in AGENT_KINDS:
-        r = view.run
-        if s.state == "pending":
-            return StartAgentStep(s.id)
-        if s.state == "waiting_capacity":
-            return Wait("capacity")
-        if r is None:
-            return StartAgentStep(s.id)
-        if r.status in ("idle", "done"):
-            return ReadOutput(s.id)
-        if r.status == "stopped":
-            return StepRunEnded(s.id, "stopped")
-        if r.status == "failed":
-            return Wait("the run's failure question")
-        return Wait("agent working")
-    if s.kind == "plan_gate":
-        return RaiseGate(s.id)
-    if s.kind in CORE_KINDS:
-        return RunCoreStep(s.id, s.kind)
-    return Wait(f"unknown step kind {s.kind}")
-
-
-RECIPE: dict[tuple[str, str], str | None] = {
-    ("plan", "accepted"): "plan_gate",
-    ("plan_gate", "approve"): "build",
-    ("plan_gate", "request_changes"): "plan",  # purpose "revision"
-    ("build", "accepted"): "freeze",
-    ("freeze", "frozen"): "validate",
-    ("freeze", "refused"): "build",  # purpose "fixup" (no cycle; cap)
-    ("validate", "passed"): "review",  # agent-config gate first (Task 14)
-    ("validate", "failed"): "build",  # purpose "correction" (cycle) or cap
-    ("review", "approved"): "publish",
-    ("review", "corrections_required"): "build",  # "correction" (cycle) or cap
-    ("publish", "published"): None,  # Finish("delivered")
-}
-
-
-def next_after(kind: str, outcome: str) -> str | None:
-    """The step kind after `kind` ends with `outcome` (KeyError: unknown)."""
-    return RECIPE[(kind, outcome)]
-
-
 # --- lazily resolved plug-ins -----------------------------------------------
 
-# Each runner class is built as `cls(engine)` and has `async run(view, step)`.
-STEP_RUNNERS: dict[str, str] = {
-    "freeze": "switchboard.workflow.core_steps:FreezeStep",
-    "validate": "switchboard.workflow.core_steps:ValidateStep",
-    "publish": "switchboard.workflow.publication:PublishStep",
-}
-# `async accept_verdict(engine, view, step, got) -> list[str]` (Task 14).
-VERDICT_ACCEPTOR = "switchboard.workflow.core_steps:accept_verdict"
-# `AgentSteps(engine)` with `start`, `read`, `raise_gate` (Task 11b).
-AGENT_STEPS = "switchboard.workflow.agent_steps:AgentSteps"
-# `return_to_builder_tx(engine, view, step, *, packets, source, source_id,
-# outcome) -> str | None` (Task 14), for the `return_to_builder` plan entry.
-RETURN_TO_BUILDER = "switchboard.workflow.core_steps:return_to_builder_tx"
-# `recover(engine) -> None` (Task 14: interrupted validations).
-CORE_RECOVER = "switchboard.workflow.core_steps:recover"
-# M4 Task 15: `recover(engine) -> None` (ops left `attempted` -> `uncertain`).
-PUBLICATION_RECOVER = "switchboard.workflow.publication:recover"
-# end M4 Task 15
 # `SOURCES: dict[str, IntakeSource]` (Task 12), for `on_delivered`.
 INTAKE_SOURCES = "switchboard.workflow.intake:SOURCES"
 
@@ -324,33 +241,6 @@ def _resolve(path: str) -> Any | None:
             return None
         raise
     return getattr(mod, name, None)
-
-
-class StepRunner(Protocol):
-    async def run(self, view: WorkflowView, step: Step) -> None: ...
-
-
-class _NotBuiltRunner:
-    def __init__(self, kind: str) -> None:
-        self.kind = kind
-
-    async def run(self, view: WorkflowView, step: Step) -> None:
-        raise NotBuilt(f"the {self.kind} step is not built in this daemon")
-
-
-class _NotBuiltAgentSteps:
-    async def start(self, view: WorkflowView, step: Step) -> None:
-        raise NotBuilt(f"the {step.kind} agent step is not built in this daemon")
-
-    async def read(self, view: WorkflowView, step: Step) -> None:
-        raise NotBuilt(f"reading {step.kind} outputs is not built in this daemon")
-
-    async def raise_gate(self, view: WorkflowView, step: Step) -> None:
-        raise NotBuilt("the plan gate is not built in this daemon")
-
-
-async def _verdicts_not_built(*_: Any, **__: Any) -> list[str]:
-    raise NotBuilt("verdict acceptance is not built in this daemon")
 
 
 # --- failure questions -------------------------------------------------------
@@ -411,11 +301,9 @@ def _check_entry(action: str, entry: Any) -> None:
     if action == "extend_budget" or "extend" in entry:
         caps.check_extend(entry.get("extend"))
     # end M4R Task 12
+    # 031 Task 14: `return_to_builder` (Deliver's correction) went with it
     if "return_to_builder" in entry:
-        spec = entry["return_to_builder"]
-        if not isinstance(spec, dict) or not {"source", "source_id"} <= set(spec):
-            raise ValueError(f"the return_to_builder plan for {action!r} is malformed")
-        return
+        raise ValueError(f"the plan for {action!r} returns to Deliver's builder")
     nxt = entry.get("next")
     if nxt is not None and nxt not in STEP_KINDS:
         raise ValueError(f"the plan for {action!r} names an unknown step kind {nxt!r}")
@@ -479,14 +367,7 @@ class DeliveryEngine:
         self.gh_runner = gh_runner
         self.monotonic = monotonic
         self.notify_operator = notify_operator
-        delivery = config.settings.delivery
         self.state_dir: Path = config.settings.db_path.parent
-        self.validation_log_dir: Path = (
-            delivery.validation_log_dir or self.state_dir / "validation"
-        )
-        self.runners: dict[str, StepRunner] = {}
-        self._agent_steps: Any = None
-        self._verdict_acceptor: Callable[..., Awaitable[list[str]]] | None = None
         self._remote: RemoteAuth | None = None
         self._locks: dict[str, asyncio.Lock] = {}
         # Task 11b review M2: tasks holding or waiting for each lock; a lock
@@ -535,34 +416,8 @@ class DeliveryEngine:
 
     # --- plug-ins --------------------------------------------------------
 
-    @property
-    def agent_steps(self) -> Any:
-        if self._agent_steps is None:
-            cls = _resolve(AGENT_STEPS)
-            if cls is None:
-                return _NotBuiltAgentSteps()
-            self._agent_steps = cls(self)
-        return self._agent_steps
-
-    @agent_steps.setter
-    def agent_steps(self, value: Any) -> None:
-        self._agent_steps = value
-
-    @property
-    def verdict_acceptor(self) -> Callable[..., Awaitable[list[str]]]:
-        if self._verdict_acceptor is None:
-            fn = _resolve(VERDICT_ACCEPTOR)
-            if fn is None:
-                return _verdicts_not_built
-            self._verdict_acceptor = fn
-        return self._verdict_acceptor
-
-    @verdict_acceptor.setter
-    def verdict_acceptor(self, value: Callable[..., Awaitable[list[str]]]) -> None:
-        self._verdict_acceptor = value
-
-    # M4R Task 11: the operator hooks in the lifecycle, resolved like the
-    # agent steps (`hook_lifecycle` imports this module).
+    # M4R Task 11: the operator hooks in the lifecycle, resolved lazily
+    # (`hook_lifecycle` imports this module).
     @property
     def hooks(self) -> "HookLifecycle":
         if self._hooks is None:
@@ -577,17 +432,6 @@ class DeliveryEngine:
         await self.hooks.before_remove(task, path)
 
     # end M4R Task 11
-
-    def runner_for(self, kind: str) -> StepRunner:
-        """The Core step runner for `kind` (tests replace `runners[kind]`)."""
-        if kind in self.runners:
-            return self.runners[kind]
-        cls = _resolve(STEP_RUNNERS[kind])
-        if cls is None:
-            return _NotBuiltRunner(kind)
-        runner = cls(self)
-        self.runners[kind] = runner
-        return runner
 
     async def remote_auth(self) -> "RemoteAuth":
         """The auth every delivery remote git call uses (carry-over: never a
@@ -988,18 +832,15 @@ class DeliveryEngine:
 
     # M4b Task 2
     def _decide(self, view: WorkflowView) -> Action:
-        """M4's `decide` for a delivery. For another kind: a terminal
-        workflow waits and a closed task closes the workflow (M4's
-        `TaskClosed`, whether the kind is built or not), then the kind
-        decides. KindNotBuilt when it is not in this daemon."""
-        if view.workflow.kind == "deliver":
-            return decide(view)
+        """A terminal workflow waits and a closed task closes the workflow
+        (M4's `TaskClosed`, whether the kind is built or not), then the kind
+        decides. KindNotBuilt when it is not in this daemon (031 Task 14: a
+        `deliver` workflow from before B, which never moves again)."""
         if view.workflow.status in TERMINAL:
             return Wait(view.workflow.status)
         if view.task.status in TASK_CLOSED:
             return TaskClosed(view.task.status)
-        kind = kinds.kind_for(self, view.workflow.kind)
-        return decide(view) if kind is None else kind.decide(view)
+        return kinds.kind_for(self, view.workflow.kind).decide(view)
 
     async def _perform_kind(
         self, kind: "kinds.WorkflowKind", view: WorkflowView, action: Action
@@ -1027,23 +868,14 @@ class DeliveryEngine:
     # end M4b Task 2
 
     async def _perform(self, view: WorkflowView, action: Action) -> None:
-        # M4b Task 2: another kind's own actions; the rest (StepRunEnded,
-        # RaiseFailure, TaskClosed) falls through without resolving it.
-        if view.workflow.kind != "deliver" and isinstance(action, _KIND_ACTIONS):
+        # M4b Task 2: the kind's own actions; the rest (StepRunEnded,
+        # RaiseFailure, TaskClosed) without resolving it.
+        if isinstance(action, _KIND_ACTIONS):
             kind = kinds.kind_for(self, view.workflow.kind)
-            if kind is not None and await self._perform_kind(kind, view, action):
-                return
+            await self._perform_kind(kind, view, action)
+            return
         # end M4b Task 2
-        if isinstance(action, StartAgentStep):
-            await self._start_agent_step(view, self._step(view, action.step_id))
-        elif isinstance(action, ReadOutput):
-            await self.agent_steps.read(view, self._step(view, action.step_id))
-        elif isinstance(action, RaiseGate):
-            await self.agent_steps.raise_gate(view, self._step(view, action.step_id))
-        elif isinstance(action, RunCoreStep):
-            step = self._step(view, action.step_id)
-            await self.runner_for(action.kind).run(view, step)
-        elif isinstance(action, StepRunEnded):
+        if isinstance(action, StepRunEnded):
             await self.fail_step(
                 view,
                 self._step(view, action.step_id),
@@ -1053,8 +885,6 @@ class DeliveryEngine:
             )
         elif isinstance(action, RaiseFailure):
             await self._raise_failure(view, self._step(view, action.step_id))
-        elif isinstance(action, Finish):
-            await self._finish(view)
         elif isinstance(action, TaskClosed):
             await self._close_workflow(view.task, action.status)
         else:  # pragma: no cover - decide returns only the types above
@@ -1071,12 +901,12 @@ class DeliveryEngine:
         self,
         view: WorkflowView,
         step: Step,
-        steps: Any = None,  # M4b Task 2: a kind's own steps object
+        steps: Any,  # M4b Task 2: the kind's own steps object
     ) -> None:
         """The agent step's start (Task 11b), with every start refusal turned
         into an answerable failure question (carry-over: a refusal is never
         silent, and the engine owns the operator-facing question). `steps`:
-        whose `start` runs (default M4's `agent_steps`)."""
+        the kind's, whose `start` runs."""
         # Task 11a review M5: an unregistered repo is named here; a KeyError
         # anywhere else is a bug (an "internal" failure), never a refusal.
         if view.task.repo not in {r.alias for r in self.config.repos}:
@@ -1092,11 +922,6 @@ class DeliveryEngine:
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
             return
-        # P1 Task 3: a serial repo runs one delivery; the later waits here.
-        if (why := self._serial_hold(view)) is not None:
-            self._retry_later(view.workflow.id, why)
-            return
-        # end P1 Task 3
         # M4R Task 12: a step that would start over one of the task's caps
         # does not start (no workspace, no reservation, no run): the cap
         # question is raised on it instead (spec §7.4).
@@ -1104,8 +929,7 @@ class DeliveryEngine:
             return
         # end M4R Task 12
         try:
-            starter = steps if steps is not None else self.agent_steps  # M4b T2
-            await starter.start(view, step)
+            await steps.start(view, step)  # M4b Task 2
         except WorkspaceBusy as exc:
             self._busy_wait(view.workflow.id, exc)
             return
@@ -1142,38 +966,6 @@ class DeliveryEngine:
                 detail=f"could not start the {step.kind} step: {exc}",
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
-
-    # P1 Task 3
-    def _serial_hold(self, view: WorkflowView) -> str | None:
-        """`concurrency: serial` (018 W5): the reason this delivery waits, when
-        an earlier-admitted delivery of the repo is still open (admission
-        order, so exactly one runs and no check races another). Core's title
-        only (M4L ruling D2)."""
-        task, wf = view.task, view.workflow
-        try:
-            if self.config.repo(task.repo).concurrency != "serial":
-                return None
-        except KeyError:
-            return None
-        # Admission order is the `workflow.admitted` event's id: the clock
-        # can tie, the event ids never do.
-        row = self.core.conn.execute(
-            "SELECT t.id FROM workflows w JOIN tasks t ON t.id = w.task_id"
-            " JOIN events e ON e.subject_type = 'workflow' AND e.subject_id = w.id"
-            "  AND e.kind = 'workflow.admitted'"
-            " WHERE t.repo = ? AND w.kind = 'deliver' AND w.id != ?"
-            " AND w.status IN ('active', 'waiting_operator')"
-            " AND e.id < (SELECT MAX(id) FROM events WHERE subject_type = 'workflow'"
-            "  AND subject_id = ? AND kind = 'workflow.admitted')"
-            " ORDER BY e.id LIMIT 1",
-            (task.repo, wf.id, wf.id),
-        ).fetchone()
-        if row is None:
-            return None
-        title = agent_title(self.core.get_task(row["id"]))
-        return f"repo {task.repo} is serial; delivery {title} is open"
-
-    # end P1 Task 3
 
     def _busy_wait(self, wf_id: str, exc: WorkspaceBusy) -> None:
         """Task 11a review I2: the reservation is held by another holder,
@@ -1541,26 +1333,6 @@ class DeliveryEngine:
             ),
         )
 
-    async def _finish(self, view: WorkflowView) -> None:
-        """The publish step succeeded but the workflow was not delivered
-        (Task 15's `deliver_tx` normally does both at once)."""
-        with self.core.tx():
-            if not transitions.set_status_tx(
-                self.core,
-                view.workflow.id,
-                "delivered",
-                expect=("active",),
-                reason="publish step succeeded",
-            ):
-                raise Conflict(f"workflow {view.workflow.id} is not active")
-        # M4R Task 11: the `delivered` event hooks, at the transition only
-        # (recover's finish_delivered never fires them again).
-        self.hooks.fire_event(
-            "delivered", view.task, workflow_id=view.workflow.id, step=view.last_step
-        )
-        # end M4R Task 11
-        await self.finish_delivered(view.workflow.id)
-
     # --- delivered ---------------------------------------------------------
 
     def _delivered_event(self, wf_id: str) -> dict[str, Any] | None:
@@ -1692,8 +1464,6 @@ class DeliveryEngine:
             if q.workflow_id and self._publishing(q.workflow_id):
                 raise ValueError("publication in progress; try again in a minute")
             return
-        if questions.is_plan_gate(q):
-            return
         entry = q.body.get("plan", {}).get(action)
         _check_entry(action, entry)
         # Task 11a review M3, moved here by Task 11b review M4 (so
@@ -1766,13 +1536,6 @@ class DeliveryEngine:
         if current.body.get("compose") and self.compose_waker is not None:
             self.compose_waker.answered(view.task.id, current.id)
         # end 031 Task 7
-        # Pair Task 18 (F11): answering a config error's question (Retry,
-        # Manual, Cancel) releases every delivery waiting on its key.
-        if current.body.get("error_kind") == "config_error":
-            from switchboard.workflow.core_steps import release_config_waits
-
-            release_config_waits(self)
-        # end Pair Task 18
         return self.core.get_question(question.id)
 
     def _close_open_step_tx(self, wf_id: str, state: str, why: str) -> None:
@@ -1797,34 +1560,6 @@ class DeliveryEngine:
                 )
             return kind.answer_tx(view, q, answer)
         # end 031 Task 3
-        if questions.is_plan_gate(q) and action in ("approve", "request_changes"):
-            gate = records.open_step(core, wf_id)
-            if gate is None or gate.kind != "plan_gate":
-                raise Conflict("the plan gate is not open")
-            if action == "approve":
-                plan_id = answer["plan_output_id"]
-                transitions.set_approved_plan_tx(core, wf_id, plan_id)
-                transitions.close_and_next_tx(
-                    core,
-                    gate.id,
-                    "succeeded",
-                    "build",
-                    input={"plan_output_id": plan_id},
-                )
-                return None
-            latest = records.latest_plan(core, wf_id)
-            transitions.close_and_next_tx(
-                core,
-                gate.id,
-                "succeeded",
-                "plan",
-                purpose="revision",
-                input={
-                    "feedback": answer["feedback"],
-                    "previous_plan_id": latest.id if latest else None,
-                },
-            )
-            return None
         # M4R Task 12: any answer to the cap question frees the task's one
         # cap question; Extend adds its `budget_extensions` row too, in this
         # transaction, before its plan entry restarts or retries the step.
@@ -1863,26 +1598,6 @@ class DeliveryEngine:
             core._set_task_status_tx(view.task.id, "draft")
             return None
         entry = q.body["plan"][action]
-        if "return_to_builder" in entry:
-            fn = _resolve(RETURN_TO_BUILDER)
-            if fn is None:
-                raise NotBuilt("returning to the builder is not built in this daemon")
-            spec = entry["return_to_builder"]
-            step = (
-                records.get_step(core, q.step_id)
-                if q.step_id is not None
-                else view.last_step
-            )
-            fn(
-                self,
-                view,
-                step,
-                packets=list(spec.get("packets", [])),
-                source=spec["source"],
-                source_id=spec["source_id"],
-                outcome=spec.get("outcome", action),
-            )
-            return None
         # Task 11b review M4: the cycle cap is checked by _check_answerable
         # (in `validate_answer` and again in this transaction).
         if entry.get("extend_cap"):
@@ -2141,12 +1856,6 @@ class DeliveryEngine:
                 "cancelled", task, workflow_id=wf.id, cause=f"task_{status}"
             )
         # end M4R Task 11
-        # Pair Task 18 (F11): a config error's question cancelled with its
-        # task releases the deliveries waiting on it.
-        from switchboard.workflow.core_steps import release_config_waits
-
-        release_config_waits(self)
-        # end Pair Task 18
         await self._release_workspaces(task, status)
 
     async def _release_workspaces(self, task: Task, status: str) -> None:
@@ -3039,38 +2748,18 @@ class DeliveryEngine:
             except Exception:
                 log.exception("after_run hooks of %s could not be started", run.id)
         # end M4R Task 11
-        # Orchestrator control: an interrupt-mode steer waits for this run's
-        # interrupted turn to end; it goes now (the delivery is held until).
-        if control.steer_waiting(self.core, wf_id, run.id):
-            self._spawn(control.deliver_steer(self, wf_id, run.id))
-        # end Orchestrator control
         self.kick(wf_id)
 
     # --- recovery ----------------------------------------------------------
 
     def recover(self) -> None:
         """Daemon start (after RunManager.recover): only kicks, never awaits
-        `advance` (plan review I11). Interrupted Core steps (Task 14), every
-        active workflow, open workflows whose task closed, delivered
-        workflows whose task is still open (I10), cancelled workflows whose
-        task is still open, and close failures recorded by close_task."""
-        hook = _resolve(CORE_RECOVER)
-        if hook is not None:
-            try:
-                out = hook(self)
-                if asyncio.iscoroutine(out):
-                    self._spawn(out)
-            except Exception:
-                log.exception("core step recovery failed")
-        # M4 Task 15: publication ops a crash left `attempted` become
-        # `uncertain` before any workflow is kicked (reconciled, never blind).
-        publication_hook = _resolve(PUBLICATION_RECOVER)
-        if publication_hook is not None:
-            try:
-                publication_hook(self)
-            except Exception:
-                log.exception("publication recovery failed")
-        # end M4 Task 15
+        `advance` (plan review I11). Every active workflow, open workflows
+        whose task closed, delivered workflows whose task is still open
+        (I10), cancelled workflows whose task is still open, and close
+        failures recorded by close_task. 031 Task 14: Deliver's Core-step and
+        publication recovery and its hand-offs went with it (the open
+        Deliver workflows were retired before this, at boot)."""
         # M4b Task 2: each other kind with workflows recovers its own half
         # done work (spawned: recover() never awaits).
         try:
@@ -3107,11 +2796,6 @@ class DeliveryEngine:
                 self._spawn(self._close_cancelled(wf.task_id))
         for task_id, status in self._unreplayed_close_failures():
             self._spawn(self._replay_close(task_id, status))
-        # Orchestrator control: hand-offs and deferred re-plans left waiting
-        # (only when one is: a delivery-only daemon spawns its kicks alone)
-        if control.has_handoffs(self.core):
-            self._spawn(control.recover(self))
-        # end Orchestrator control
         # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
         # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
         # M5 wave review fix: only threads not already at END are selected,

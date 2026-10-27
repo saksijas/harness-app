@@ -196,6 +196,7 @@ def host(config, tmp_path, monkeypatch, claude_homes):
     cli.chmod(0o755)
     s = config.settings
     s.worker_user, s.worker_cli = "sbworker", cli
+    s.compose.enabled = False  # 031 Task 14: what a server's config resolves to
     s.bind_socket = Path("/run/switchboard/switchboard.sock")
     s.telegram_chat_id = 42
     s.dashboard_dir = tmp_path / "dist"

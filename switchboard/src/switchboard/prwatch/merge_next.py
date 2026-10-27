@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from switchboard.compose import admit  # 031 Task 14
 from switchboard.config import RepoConfig
 from switchboard.core.service import Core
 from switchboard.prwatch import gh_reads, notices
@@ -163,14 +164,11 @@ async def on_merged(core: Core, watch: WatchRow, *, now: datetime) -> list[str]:
             now=now,
         )
         try:
-            got = await intake.admit_delivery(
-                engine,
-                brief,
-                personas=intake.DeliveryPersonas(),
-                admitted_by="operator",
-                via="pr_watch",
-                start=False,
-            )
+            # 031 Task 14: a composed draft, started by its button
+            got = await admit.admit_brief(
+                engine, brief, started_by="operator", origin="workflow",
+                via="pr_watch", start=False,
+            )  # fmt: skip
         except intake.AdmissionRefused as exc:
             refused.append(f"{title} ({exc.reason})")
             continue

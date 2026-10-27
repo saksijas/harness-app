@@ -5,9 +5,9 @@ a real repo behind a bare "GitHub" remote, the fake gh, FakeRuntime).
 
 Failure modes, written down before the code (plan Task 2 plus the drift
 audit's controller rulings):
-(1) a `deliver` workflow leaves M4's path: `kind_for(engine, "deliver")` is
-    not None, or the engine's decide differs from M4's `decide` for it
-    (every `m4_*` E2E artifact must stay byte-identical);
+(1) (031 Task 14) a `deliver` workflow is advanced at all: B replaced
+    Deliver, so `kind_for(engine, "deliver")` refuses it and the engine
+    leaves its rows as history;
 (2) a kind whose module is not in the daemon (or an unknown kind name)
     raises out of `advance` (which would fail the step), raises a failure
     question, or leaves no waiting reason; `waiting_reason` reports
@@ -24,7 +24,7 @@ audit's controller rulings):
 (6) a stack review's failure question offers "take over manually" (from
     `fail_step`, `AgentSteps.reject`'s `_failure`, or `_raise_failure`), its
     plan keeps an entry for an action it does not offer, or an empty
-    intersection offers nothing; a delivery's actions change at all;
+    intersection offers nothing;
 (7) the persona of a stack step is not found (`PERSONA_SLOT` has no
     `review_pr`), so `queued_runtime` is None, `_still_waiting` says "try
     it" and every pump flips the step `waiting_capacity -> pending ->
@@ -32,13 +32,12 @@ audit's controller rulings):
     capacity reason reads "Review_pr";
 (8) `recover()` awaits (it is sync, plan review I11) or a kind's recovery
     that raises breaks the daemon start; a daemon with no kind workflows
-    spawns anything (M4 recovery must be unchanged);
+    spawns anything;
 (9) `questions.validate` refuses the `stack_config` gate or accepts an
     action it does not offer, or lets the orchestrator answer it;
-(10) a `review_stack` workflow reaches publication (an op row, a gh call);
+(10) (031 Task 14: no publication step is left; Deliver's went with it)
 (11) `start-delivery` (API) or the orchestrator's `start_run` on a stack
-    review draft runs delivery admission (a 500 from `fetch_target`, or a
-    `plan` step), instead of a clear refusal;
+    review draft starts anything, instead of a clear refusal;
 (12) a stack review step run gets `ask_orchestrator` (M4 final M2 extended
     to every review kind, ruling S4): `runs._routine_allowed` or
     `AgentSteps.routine` checks `kind == "review"` only.
@@ -55,7 +54,7 @@ from switchboard.core.runs import RuntimeLocked, RuntimeUnavailable, WorkspaceBu
 from switchboard.orchestrator.agent import WakeContext
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.web.api import api_router, install_error_handlers
-from switchboard.workflow import intake, kinds, questions, records, transitions
+from switchboard.workflow import kinds, questions, records, transitions
 from switchboard.workflow.agent_steps import AgentSteps
 from switchboard.workflow.engine import (
     DEFAULT_FAILURE_ACTIONS,
@@ -67,13 +66,13 @@ from switchboard.workflow.engine import (
     StartAgentStep,
     StepRunEnded,
     Wait,
-    decide,
     failure_body,
 )
 from switchboard.workflow.records import OPEN_STATES
 from tests import workflow_fixtures
 
 world = workflow_fixtures.world  # the shared fixture (Task 11b)
+run_kind = workflow_fixtures.run_kind  # 031 Task 14
 
 FAKE = "tests.test_workflow_kinds:FakeKind"
 MISSING = "switchboard.workflow.stack.not_here:StackKind"
@@ -177,16 +176,12 @@ def gh_calls(world) -> list:
     return list(world.gh_state().get("calls", []))
 
 
-# --- (1) deliveries take M4's path -------------------------------------------
+# --- (1) a delivery is history (031 Task 14) ---------------------------------
 
 
-async def test_deliver_is_not_a_kind_and_decides_as_m4(world):
-    assert kinds.kind_for(world.engine, "deliver") is None
-    d = world.deliver()
-    view = world.view(d.wf_id)
-    assert world.engine._decide(view) == decide(view) == StartAgentStep(d.first_step_id)
-    await world.advance(d.wf_id)
-    assert world.run_of(d.first_step_id) is not None  # the planner started
+async def test_deliver_is_not_a_kind_any_more(world):
+    with pytest.raises(kinds.KindNotBuilt, match="replaced by composed tasks"):
+        kinds.kind_for(world.engine, "deliver")
 
 
 # --- (2) a kind that is not built --------------------------------------------
@@ -347,16 +342,6 @@ async def test_failure_bodies_of_a_stack_step_never_offer_manual(world):
     assert rejected["actions"] == ["retry_step", "cancel"]
 
 
-async def test_a_delivery_keeps_every_failure_action(world):
-    d = world.deliver()
-    step = world.step(d.first_step_id)
-    body = failure_body(
-        step, error_kind="x", detail="d", actions=list(DEFAULT_FAILURE_ACTIONS)
-    )
-    assert body["actions"] == DEFAULT_FAILURE_ACTIONS
-    assert set(body["plan"]) == {"retry_step"}
-
-
 # --- (7) personas and capacity of stack steps --------------------------------
 
 
@@ -406,13 +391,12 @@ async def test_an_unbuilt_kind_recovery_only_warns(world, monkeypatch, caplog):
     assert any("not built" in r.getMessage() for r in caplog.records)
 
 
-async def test_a_delivery_only_daemon_recovers_as_m4(world, monkeypatch):
+async def test_a_daemon_with_no_kind_workflows_spawns_nothing(world, monkeypatch):
     monkeypatch.setitem(kinds.KINDS, "review_stack", FAKE)
-    world.deliver()  # a draft-free active delivery: kicked as before
     world.engine.recover()
     spawned = len(world.engine._tasks)
     await world.settle()
-    assert spawned == 1  # the delivery's kick only
+    assert spawned == 0
     assert "review_stack" not in world.engine._kinds  # never resolved
 
 
@@ -443,38 +427,7 @@ async def test_the_stack_config_gate_is_answerable(world, fake):
     assert nxt is not None and nxt.kind == "review_pr"
 
 
-# --- (10) no publication for another kind -------------------------------------
-
-
-async def test_a_stack_workflow_never_publishes(world):
-    from switchboard.workflow.publication import PublishStep
-
-    _, wf, step = stack_wf(world)
-    publish = transitions.close_and_next(world.core, step, "succeeded", "publish")
-    before = gh_calls(world)
-    await PublishStep(world.engine).run(world.view(wf), world.step(publish))
-    assert world.step(publish).state == "failed"
-    q = world.question(wf)
-    assert q is not None and q.body["error_kind"] == "internal"
-    assert q.body["actions"] == ["cancel"]
-    assert "never publishes" in q.body["detail"]
-    assert records.ops_of(world.core, wf) == []
-    assert gh_calls(world) == before
-
-
-# --- (11) delivery starts refuse a stack review -------------------------------
-
-
-async def test_start_delivery_refuses_a_stack_review(world):
-    world.admittable()
-    task_id, wf, _ = stack_wf(world, first_step=None)
-    before = gh_calls(world)
-    with pytest.raises(intake.AdmissionRefused) as exc:
-        await intake.start_delivery(world.engine, task_id, by="operator", via="api")
-    assert "stack review" in exc.value.reason
-    assert records.get_workflow(world.core, wf).status == "draft"
-    assert world.steps(wf) == []
-    assert gh_calls(world) == before
+# --- (11) starts refuse a stack review -----------------------------------------
 
 
 async def test_the_start_delivery_route_refuses_a_stack_review(world):
@@ -487,8 +440,9 @@ async def test_the_start_delivery_route_refuses_a_stack_review(world):
         transport=httpx.ASGITransport(app=app), base_url="http://sb", headers=H
     ) as api:
         r = await api.post(f"/api/tasks/{task_id}/start-delivery")
-    assert r.status_code == 422, r.text
-    assert "stack review" in json.dumps(r.json())
+    # 031 Task 14: the route starts a draft composed task only
+    assert r.status_code == 409, r.text
+    assert "not a draft composed task" in json.dumps(r.json())
     assert records.get_workflow(world.core, wf).status == "draft"
     assert world.steps(wf) == []
 
@@ -517,8 +471,17 @@ async def test_start_run_refuses_a_stack_review(world, admitted):
 
 
 @pytest.mark.parametrize("kind", ["review", "review_pr", "review_combined"])
-async def test_review_kinds_get_no_routine_tool(world, kind):
-    run = await world.start_step_run()
+async def test_review_kinds_get_no_routine_tool(world, run_kind, kind):
+    # 031 Task 14: a stack step run (Deliver's plan step run is gone)
+    _, wf, step = stack_wf(world)
+    await world.advance(wf)
+    run = world.run_of(step)
+    assert run is not None
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE workflow_steps SET kind = 'plan' WHERE id = ?", (run.step_id,)
+        )
+    world.config.settings.delivery.codex_routine_tool = True  # the Reviewer's codex
     assert world.manager._spec(run).routine_tool is True  # a plan step: yes
     with world.core.tx():
         world.core.conn.execute(

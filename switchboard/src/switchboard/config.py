@@ -1169,28 +1169,26 @@ class MockupSettings(BaseModel):
 # end mockups Task 4
 
 
-# Pair Task 1: pair mode (spec 2026-10-19).
-class PairSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool | None = None  # None: true on a laptop, false on a server
-    default_for_intake: bool = True
-    max_rounds: int = Field(default=5, ge=1, le=20)
+# 031 Task 14: Pair mode (Pair Task 1, dormant) is retired with B (B-R21):
+# its `pair:` block is accepted and ignored for one release, so a
+# switchboard.yaml that has one still loads; doctor WARNs (`pair`).
+PAIR_RETIRED = "pair.* is retired; remove it"
+# end 031 Task 14
 
 
-# end Pair Task 1
-
-
-# 031 Task 1: composed tasks (design B), beside Deliver, off by default.
+# 031 Task 1: composed tasks (design B). 031 Task 14: B replaced Deliver, so
+# they are on by default on a laptop.
 class ComposeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = False
+    # 031 Task 14: unset reads as on for a laptop and off for a server
+    # (Settings resolves it: no worker_user); an explicit `true` with
+    # worker_user set is still refused until roadmap 036.
+    enabled: bool | None = None
     # 031 Task 13 (B-R22): with `enabled`, a labelled Linear or GitHub issue,
-    # the operator's Start or pick (start=true) and an Improve Start admit a
-    # composed task with one compose.resume wake; a draft pick (start=false)
-    # stays a Deliver draft. Off: they all start Deliver, as before.
-    intake: bool = False
+    # the operator's Start or pick and an Improve Start admit a composed
+    # task. 031 Task 14: on by default; off, those sources admit nothing.
+    intake: bool = True
     # end 031 Task 13
 
 
@@ -1212,7 +1210,7 @@ class Settings(BaseModel):
     # end P2b Task 1
     helpers: HelperSettings = Field(default_factory=HelperSettings)  # P2c Task 1
     improve: ImproveSettings = Field(default_factory=ImproveSettings)  # P5a Task 1
-    pair: PairSettings = Field(default_factory=PairSettings)  # Pair Task 1
+    pair: Any = None  # 031 Task 14: retired, ignored (PAIR_RETIRED)
     # 031 Task 1
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
     # end 031 Task 1
@@ -1238,6 +1236,15 @@ class Settings(BaseModel):
     # `auto_approve_plan` (config.repo_auto_approve_plan). Off by default.
     auto_approve_plan: bool = False
     # end 041
+
+    # 031 Task 14: compose.enabled unset is on for a laptop, off for a server
+    @model_validator(mode="after")
+    def _compose_default(self) -> "Settings":
+        if self.compose.enabled is None:
+            self.compose.enabled = not self.worker_user
+        return self
+
+    # end 031 Task 14
 
     @model_validator(mode="after")
     def _port_range_fits(self) -> "Settings":
@@ -1638,18 +1645,6 @@ class Config(BaseModel):
 
     # end M4S Task 4
 
-    # Pair Task 1
-    @model_validator(mode="after")
-    def _pair_not_on_server(self) -> Self:
-        if self.settings.worker_user and self.settings.pair.enabled is True:
-            raise ValueError(
-                "pair.enabled: true is refused in server mode until per-task "
-                "scoped tokens exist"
-            )
-        return self
-
-    # end Pair Task 1
-
     # 031 Task 1: the same rule as pair (a server worker would hold the
     # daemon's tokens).
     @model_validator(mode="after")
@@ -2032,17 +2027,6 @@ def check_new_repo_paths(candidate: Config, repos: list[RepoConfig]) -> None:
 
 
 # end M3c Task 9 fixes
-
-
-# Pair Task 1
-def pair_enabled(settings: Settings) -> bool:
-    """pair.enabled, else on for a laptop and off for a server."""
-    if settings.pair.enabled is not None:
-        return settings.pair.enabled
-    return not settings.worker_user
-
-
-# end Pair Task 1
 
 
 # Pair Task 20

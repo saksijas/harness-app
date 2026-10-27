@@ -457,7 +457,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 031 Task 7, a deliberate change: + wait_for.
     # fullaccess, a deliberate change: + five tools last.
     # 041, a deliberate change: + add_repo last.
-    assert names[-33:-31] == ("create_stack_review", "rerun_stack_review")
+    # 031 Task 14, a deliberate change: - deliver_github_issue, amend_delivery.
+    assert names[-31:-29] == ("create_stack_review", "rerun_stack_review")
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
@@ -514,7 +515,7 @@ async def test_the_snapshot_lists_stack_reviews_not_as_deliveries(stack_world):
     w = sw.w
     a = sw.admit(prs=(11,), first_step="review_pr")
     snap = status_snapshot(sw.core)
-    assert snap["deliveries"] == [] and snap["deliveries_total"] == 0
+    assert "deliveries" not in snap  # 031 Task 14: Deliver's list went
     assert snap["stack_reviews_total"] == 1
     [entry] = snap["stack_reviews"]
     assert entry == {
@@ -554,18 +555,8 @@ async def test_the_snapshot_keeps_only_the_latest_snapshot_of_a_review(stack_wor
     assert status_snapshot(sw.core)["stack_reviews"] == []
 
 
-async def test_a_delivery_is_still_listed(world):
-    world.admittable()
-    t = OrchestratorTools(world.manager, _noop, engine=world.engine, wake=WakeContext())
-    with t.in_wake("user_message", message(world, "make it")):
-        r = payload(
-            await t.create_delivery(
-                {"title": "x", "repo": "app", "request": "do x", "start": False}
-            )
-        )
-    snap = status_snapshot(world.core)
-    assert [d["task_id"] for d in snap["deliveries"]] == [r["task_id"]]
-    assert snap["stack_reviews"] == [] and snap["stack_reviews_total"] == 0
+# 031 Task 14: test_a_delivery_is_still_listed went with Deliver (the
+# snapshot lists no deliveries; a composed task is its own wake's).
 
 
 # --- (9) no wakes for stack review steps --------------------------------------------

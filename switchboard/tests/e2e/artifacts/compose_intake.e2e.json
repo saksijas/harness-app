@@ -52,20 +52,20 @@
       "watches": 1
     }
   ],
-  "draft_pick_keeps_deliver_draft": [
+  "draft_pick_is_a_composed_draft": [
     {
-      "composed_row": false,
-      "origin": "workflow",
+      "composed_row": true,
+      "origin": "github_issue",
       "sources": [
         "github_issue"
       ],
       "started_by": null,
-      "step": "1 a draft pick with intake on: a Deliver draft",
+      "step": "1 a draft pick: a composed draft",
       "task": "t1",
       "wakes": [],
-      "wf_kind": "deliver",
+      "wf_kind": "composed",
       "wf_status": "draft",
-      "workflow": "deliver"
+      "workflow": "composed"
     }
   ],
   "finish_pr_writes_back_to_the_issue": [
@@ -118,18 +118,8 @@
   ],
   "improve_start_with_intake_off": [
     {
-      "composed_row": false,
-      "origin": "workflow",
-      "sources": [
-        "form"
-      ],
-      "started_by": null,
-      "step": "1 intake off: today's Deliver path",
-      "task": "t1",
-      "wakes": [],
-      "wf_kind": "deliver",
-      "wf_status": "active",
-      "workflow": "deliver"
+      "reason": "compose.intake is off",
+      "step": "1 intake off: refused"
     }
   ],
   "improve_task_answered_frees_its_finding": [
@@ -155,36 +145,16 @@
       "step": "2 the finding can be dismissed"
     }
   ],
-  "intake_off_keeps_deliver_compose_off": [
+  "intake_off_refuses_compose_off": [
     {
-      "composed_row": false,
-      "origin": "workflow",
-      "sources": [
-        "github_issue"
-      ],
-      "started_by": null,
-      "step": "1 compose_off: a Deliver workflow",
-      "task": "t1",
-      "wakes": [],
-      "wf_kind": "deliver",
-      "wf_status": "active",
-      "workflow": "deliver"
+      "intake": "refused",
+      "step": "1 compose_off: refused, no task"
     }
   ],
-  "intake_off_keeps_deliver_intake_off": [
+  "intake_off_refuses_intake_off": [
     {
-      "composed_row": false,
-      "origin": "workflow",
-      "sources": [
-        "github_issue"
-      ],
-      "started_by": null,
-      "step": "1 intake_off: a Deliver workflow",
-      "task": "t1",
-      "wakes": [],
-      "wf_kind": "deliver",
-      "wf_status": "active",
-      "workflow": "deliver"
+      "intake": "refused",
+      "step": "1 intake_off: refused, no task"
     }
   ],
   "labelled_issue_starts_a_composed_task_and_one_wake": [

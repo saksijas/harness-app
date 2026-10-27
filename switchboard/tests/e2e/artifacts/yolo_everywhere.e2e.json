@@ -30,13 +30,6 @@
           "dangerouslyDisableSandbox": true
         },
         "this command would run outside the Bash sandbox: denied (yolo: nobody is asked); drop the escape flag or the excluded program"
-      ],
-      [
-        "Skill",
-        {
-          "skill": "deploy"
-        },
-        "this skill changed since it was checked: denied (yolo: nobody is asked)"
       ]
     ],
     "questions": [],

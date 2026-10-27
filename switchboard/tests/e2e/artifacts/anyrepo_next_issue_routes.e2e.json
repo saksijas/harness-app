@@ -51,30 +51,11 @@
               "GitHub"
             ]
           ],
-          "comments": [
-            "**Switchboard** \u00b7 plan approved, building now"
-          ],
-          "state": "In Progress"
+          "comments": [],
+          "state": "Todo"
         }
       },
-      "ops": [
-        [
-          "OPS-1",
-          "comment",
-          "plan_approved",
-          "succeeded",
-          1,
-          false
-        ],
-        [
-          "OPS-1",
-          "state",
-          "plan_approved",
-          "succeeded",
-          1,
-          false
-        ]
-      ],
+      "ops": [],
       "requests": [
         "SbViewer",
         "SbDiscover",
@@ -85,11 +66,7 @@
         "SbViewer",
         "SbIssue",
         "SbDiscover",
-        "SbTracked",
-        "SbCommentCreate",
-        "SbIssueState",
-        "SbTeamStates",
-        "SbIssueUpdateState"
+        "SbTracked"
       ],
       "rows": [
         [
@@ -107,33 +84,18 @@
     "prs": [],
     "receipts": [],
     "step": "2 add_repo(linear_team=OPS): the poller admits it to widget",
-    "steps": [
-      [
-        1,
-        "plan",
-        "initial",
-        "succeeded"
-      ],
-      [
-        2,
-        "plan_gate",
-        "initial",
-        "succeeded"
-      ],
-      [
-        3,
-        "build",
-        "initial",
-        "running"
-      ]
-    ],
+    "steps": [],
     "telegram": [
       [
         "Linear OPS-1 was not started: team OPS is not mapped to a repo. Fix: set `linear_team: OPS` on a repo in repos.yaml."
+      ],
+      [
+        "Nothing running: Widget: count queued tasks",
+        "https://box.ts.net/app/tasks/t1"
       ]
     ],
     "validations": [],
     "verdicts": [],
-    "workflow": "active"
+    "workflow": "waiting_operator"
   }
 ]

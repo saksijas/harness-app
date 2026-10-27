@@ -6,7 +6,8 @@ client, the real Telegram channel against the fake Bot API, the real API);
 the test plays the CLI (`can_use_tool`) and the operator.
 
 World `planners`, the operator's story behind this feature:
-1. Two deliveries plan at once; each Planner asks to run a chained read
+1. Two Planners plan at once (031 Task 14: their manual runs, grant role
+   `manual`; two deliveries before); each asks to run a chained read
    (`cat ... | head`, `ls ... && cat ...`): two permission questions wait.
 2. The chat shows ONE card for both: "2 Planner requests to read code",
    Core's kind label, each exact command, Allow all 2 / Review each and
@@ -76,14 +77,14 @@ def test_chat_approvals_planners(tmp_path, monkeypatch):
     w.edit_settings(max_concurrent_runs=4)
     w.start()
     try:
-        w.admit("Ledger 009", "Summarise the ledger.")
-        first = w.wait(lambda: w.step("plan", "running"), "the first plan run")
-        w.wf_id = None  # the harness follows the newest delivery
-        w.admit("Readme 010", "Tidy the readme.")
-        second = w.wait(lambda: w.step("plan", "running"), "the second plan run")
-        assert second["id"] != first["id"]
-        plans = [first, second]
-        runs = [w.wait(lambda s=s: w.run_of(s), "a plan run row") for s in plans]
+        # 031 Task 14: the Planners' manual runs (two deliveries' plan steps
+        # before)
+        runs = [
+            w.start_task(title, mode="plan", body=body)[1]
+            for title, body in (("Ledger 009", "Summarise the ledger."),
+                                ("Readme 010", "Tidy the readme."))
+        ]  # fmt: skip
+        assert runs[0]["id"] != runs[1]["id"]
         opts = [w.claude_client(r["id"]).options for r in runs]
 
         # 1. both Planners ask for a chained read
@@ -119,7 +120,7 @@ def test_chat_approvals_planners(tmp_path, monkeypatch):
                 (
                     m
                     for m in w.telegram.sent
-                    if m["text"].startswith("❓ 2 Planner requests")
+                    if m["text"].startswith("❓ 2 ")
                 ),
                 None,
             ),
@@ -142,7 +143,7 @@ def test_chat_approvals_planners(tmp_path, monkeypatch):
         )
         assert tg_labels == [
             ["Allow all 2", "Review each"],
-            ["Always allow reading code for Planner on app"],
+            ["Always allow reading code for manual on app"],  # 031 Task 14
         ]
 
         # 3. "Always allow reading code for Planner on app" in the chat
@@ -183,7 +184,7 @@ def test_chat_approvals_planners(tmp_path, monkeypatch):
             telegram_batch_last_line=batch_edit.splitlines()[-1],
         )
         assert sorted(out["answered_questions"]) == sorted(q.id for q in qs)
-        assert g.kinds == ("read", "bash_read") and g.roles == ("planner",)
+        assert g.kinds == ("read", "bash_read") and g.roles == ("manual",)
 
         # 4. later reads run unasked; running code and the network still ask
         later = w.call(opts[0].can_use_tool, "Bash", {"command": LATER}, CTX)

@@ -833,6 +833,12 @@ def build(
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # 031 Task 14 (D3): open Deliver workflows are retired (work kept)
+        # before anything recovers: no run of theirs is resumed
+        from switchboard.compose.retire_deliver import retire_open_deliveries
+
+        retire_open_deliveries(engine)
+        # end 031 Task 14
         # Orchestrator control: a paused delivery's run is held before
         # recovery resumes live runs (its turn ended with the old daemon).
         from switchboard.workflow import control as delivery_control

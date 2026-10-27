@@ -30,8 +30,8 @@ test("creates a task in the chosen mode and opens it", async () => {
     "POST /api/tasks": () => json(task({ id: "t_new", status: "queued" }), 201),
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "app (main)" });
   await userEvent.type(screen.getByLabelText("Title"), "Add a changelog");
   await userEvent.type(screen.getByLabelText("What should the agent do?"), "Keep a Changelog");
   await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
@@ -104,8 +104,8 @@ test("without a title nothing can be sent", async () => {
     "GET /api/personas": () => json([]),
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "app (main)" });
   for (const name of ["Start now", "Add to queue", "Save as draft"]) {
     expect(screen.getByRole("button", { name })).toBeDisabled();
   }
@@ -148,8 +148,8 @@ const posted = (calls: ReturnType<typeof mockApi>) =>
 test("mode filters the persona choices and plan sends mode and persona_id, never runtime", async () => {
   const calls = setup();
   open();
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "app (main)" });
   expect(await screen.findByRole("option", { name: "Builder (claude)" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "Planner (claude)" })).not.toBeInTheDocument();
   await chooseMode("plan");
@@ -167,8 +167,8 @@ test("mode filters the persona choices and plan sends mode and persona_id, never
 test("a codex persona is sent without a runtime, so the server derives codex", async () => {
   const calls = setup();
   open();
-  await screen.findByRole("option", { name: "Codex Builder (codex)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "Codex Builder (codex)" });
   await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_codex");
   await userEvent.type(screen.getByLabelText("Title"), "T");
   await userEvent.click(screen.getByRole("button", { name: "Start now" }));
@@ -181,8 +181,8 @@ test("a codex persona is sent without a runtime, so the server derives codex", a
 test("changing the mode drops a persona that no longer fits", async () => {
   const calls = setup();
   open();
-  await screen.findByRole("option", { name: "Builder (claude)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "Builder (claude)" });
   await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_build");
   await chooseMode("plan");
   expect(screen.getByLabelText("Persona")).toHaveValue("");
@@ -195,9 +195,8 @@ test("changing the mode drops a persona that no longer fits", async () => {
 test("unavailable personas are disabled with the reason; the repo skill hint is shown", async () => {
   setup();
   open();
-  await screen.findByRole("option", { name: "Builder (claude)" });
   await chooseMode("review");
-  const option = screen.getByRole("option", { name: /Reviewer \(codex\)/ });
+  const option = await screen.findByRole("option", { name: /Reviewer \(codex\)/ });
   expect(option).toBeDisabled();
   expect(option).toHaveTextContent("unavailable");
   expect(option).toHaveTextContent("no account configured for runtime 'codex'");
@@ -209,10 +208,10 @@ test("unavailable personas are disabled with the reason; the repo skill hint is 
 test("a read-only mode with no persona cannot be submitted", async () => {
   setup({ "GET /api/personas": () => json([persona({ id: "p_build", name: "Builder", role: "build", capability: "build" })]) });
   open();
-  await screen.findByRole("option", { name: "Builder (claude)" });
   await chooseMode("plan");
+  await screen.findByRole("option", { name: "app (main)" });
   await userEvent.type(screen.getByLabelText("Title"), "T");
-  expect(screen.getByText(/No persona for this mode/)).toBeInTheDocument();
+  expect(await screen.findByText(/No persona for this mode/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Save as draft" })).toBeDisabled();
 });
@@ -228,8 +227,8 @@ test("an older repos payload without roles does not break the page", async () =>
 test("personas that fail to load leave the mode's default and say so", async () => {
   const calls = setup({ "GET /api/personas": () => json({ detail: "boom" }, 500) });
   open();
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "app (main)" });
   expect(await screen.findByText(/Personas could not be loaded/)).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Title"), "T");
   await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
@@ -255,8 +254,8 @@ test("the repo skill hint says whether the chosen persona's runtime can see the 
     "GET /api/repos/app/setup": repoSetup(true, false),
   });
   open();
-  await screen.findByRole("option", { name: "Builder (claude)" });
   await chooseMode("plan");
+  await screen.findByRole("option", { name: "Codex Planner (codex)" });
   // Default: the server picks the persona, so the hint is conditional.
   const hint = () => screen.getByText(/maps the plan role to its own skill/);
   await waitFor(() => expect(hint()).toHaveTextContent(/Claude personas can see it; Codex personas cannot/));
@@ -273,8 +272,8 @@ async function loseThePickedPersona() {
   let personas = [...PERSONAS];
   const calls = setup({ "GET /api/personas": () => json(personas) });
   const { client } = open();
-  await screen.findByRole("option", { name: "Builder (claude)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "Builder (claude)" });
   await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_build");
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   personas = PERSONAS.map((p) => (p.id === "p_build" ? { ...p, archived: true } : p));
@@ -306,8 +305,8 @@ test("choosing the default after a persona left clears the notice", async () => 
 test("Mode and Persona have exact accessible names, matched by one label each", async () => {
   setup();
   open();
-  await screen.findByRole("option", { name: "Builder (claude)" });
   await chooseMode("code"); // P2e Task 5: Deliver is the default now
+  await screen.findByRole("option", { name: "Builder (claude)" });
   expect(screen.getByRole("group", { name: "Mode" })).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Persona" })).toHaveValue("");
   // Each label holds its text only: wrapping the select would pull the option
@@ -329,7 +328,7 @@ test("Deliver is first and preselected, and the modes read in plain words", asyn
     "Plan, build and open a PR", "Just make the change", "Investigate", "Review a PR", "Review a stack",
   ]);
   expect(radios[0]).toBeChecked();
-  expect(screen.getByText(/A planner writes a plan you approve/)).toBeInTheDocument();
+  expect(screen.getByText(/The orchestrator composes it/)).toBeInTheDocument();
   await chooseMode("plan");
   expect(screen.getByRole("radio", { name: "Investigate" })).toBeChecked();
 });
@@ -344,32 +343,25 @@ const DELIVER_PERSONAS = [
   persona({ id: "p_rev2", name: "Claude Reviewer", role: "review", runtime: "claude" }),
 ];
 
-test("deliver mode: three persona pickers, defaults preselected, runtimes from the persona", async () => {
+// 031 Task 14: deliver mode is a composed task: the orchestrator picks its
+// agents, so the form names no persona and sends none.
+test("deliver mode: no persona picker, and none is sent", async () => {
   const calls = setup({ "GET /api/personas": () => json(DELIVER_PERSONAS) });
   open();
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("deliver");
-  expect(screen.getByText(/A planner writes a plan you approve/)).toBeInTheDocument();
+  await screen.findByRole("option", { name: "app (main)" });
+  expect(screen.getByText(/The orchestrator composes it/)).toBeInTheDocument();
   expect(screen.queryByLabelText("Persona")).toBeNull();
-  await waitFor(() => expect(screen.getByLabelText("Plan persona")).toHaveValue("p_plan"));
-  expect(screen.getByLabelText("Build persona")).toHaveValue("p_build");
-  // The first review persona is unavailable: the next available one is preselected.
-  expect(screen.getByLabelText("Review persona")).toHaveValue("p_rev2");
-  expect(screen.getByRole("option", { name: /Reviewer \(codex\) - unavailable/ })).toBeDisabled();
-  await userEvent.selectOptions(screen.getByLabelText("Build persona"), "p_codex");
+  expect(screen.queryByLabelText("Plan persona")).toBeNull();
   expect(screen.queryByRole("button", { name: "Add to queue" })).toBeNull();
   await userEvent.type(screen.getByLabelText("Title"), "Add health");
   await userEvent.click(screen.getByRole("button", { name: "Start now" }));
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
   const body = posted(calls);
-  expect(body).toMatchObject({
-    mode: "deliver",
-    start: true,
-    queue: false,
-    personas: { plan: "p_plan", build: "p_codex", review: "p_rev2" },
-  });
-  expect("runtime" in body).toBe(false);
+  expect(body).toMatchObject({ mode: "deliver", start: true, queue: false });
+  expect("personas" in body).toBe(false);
   expect("persona_id" in body).toBe(false);
+  expect("runtime" in body).toBe(false);
 });
 
 test("deliver mode: an admission refusal shows its reason and fix", async () => {
@@ -388,8 +380,8 @@ test("deliver mode: an admission refusal shows its reason and fix", async () => 
       ),
   });
   open();
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("deliver");
+  await screen.findByRole("option", { name: "app (main)" });
   await userEvent.type(screen.getByLabelText("Title"), "Add health");
   await userEvent.click(screen.getByRole("button", { name: "Start now" }));
   const alert = await screen.findByRole("alert");
@@ -412,8 +404,8 @@ test("deliver mode: created but not started says so and links the task", async (
       ),
   });
   open();
-  await screen.findByRole("option", { name: "app (main)" });
   await chooseMode("deliver");
+  await screen.findByRole("option", { name: "app (main)" });
   await userEvent.type(screen.getByLabelText("Title"), "Add health");
   await userEvent.click(screen.getByRole("button", { name: "Start now" }));
   const status = await screen.findByRole("alert");

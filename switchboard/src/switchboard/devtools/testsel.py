@@ -78,7 +78,9 @@ ESCALATE = frozenset(
 
 SMOKE = tuple(
     f"tests/e2e/test_{name}_harness_smoke.py"
-    for name in ("m4", "m4b", "m4l", "m4r", "m4s", "m5")
+    # 031 Task 14: M4's and M4L's smokes drove Deliver and went with it
+    for name in ("m4b", "m4r", "m4s", "m5")
+    # end 031 Task 14
 )
 
 # `from tests.e2e import x`-style names in strings (`python -m tests.e2e.x`,
@@ -95,18 +97,13 @@ class DynamicEdge:
 
 
 DYNAMIC_EDGES = (
-    # workflow/engine.py `_resolve` (importlib.import_module): STEP_RUNNERS,
-    # AGENT_STEPS, VERDICT_ACCEPTOR, RETURN_TO_BUILDER, the recover hooks and
-    # INTAKE_SOURCES.
+    # workflow/engine.py `_resolve` (importlib.import_module): INTAKE_SOURCES
+    # (031 Task 14: Deliver's step runners, agent steps, verdict acceptor,
+    # returns to the builder and recover hooks went with it).
     DynamicEdge(
         "switchboard/workflow/engine.py",
         "switchboard.workflow.engine",
-        (
-            "switchboard.workflow.agent_steps",
-            "switchboard.workflow.core_steps",
-            "switchboard.workflow.intake",
-            "switchboard.workflow.publication",
-        ),
+        ("switchboard.workflow.intake",),
     ),
     # workflow/executors.py `load` (importlib.import_module): EXECUTORS.
     DynamicEdge(
@@ -125,7 +122,6 @@ DYNAMIC_EDGES = (
         "switchboard.workflow.kinds",
         (
             "switchboard.compose.kind",
-            "switchboard.workflow.pair.kind",
             "switchboard.workflow.stack.kind",
         ),
         calls=0,

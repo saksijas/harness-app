@@ -84,10 +84,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     rn.add_argument("--yes", action="store_true", help="spend the quota")
     rn.add_argument("--resume", metavar="RUN", help="finish a run that stopped")
     # end P3 Task 5
-    # P3 Task 7: review evals replay the review step on harvested PRs
+    # P3 Task 7 (031 Task 14: review evals were retired with Deliver)
     rn.add_argument(
         "--kind", choices=["delivery", "review"], default="delivery",
-        help="which tasks to run (default delivery)",
+        help="which tasks to run: delivery (review evals were retired with "
+        "Deliver, 031 Task 14)",
     )  # fmt: skip
     # end P3 Task 7
     # P3 Task 6: eval report | list | cite
@@ -104,10 +105,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     ct.add_argument("--against", metavar="RUN|last", default="last")
     # end P3 Task 6
     # 031 Task 12: B's runs, and the gate B must pass against Deliver
+    # 031 Task 14: b is the only workflow (Deliver was replaced by it)
     rn.add_argument(
-        "--workflow", choices=["deliver", "b"], default=None,
-        help="deliver (default) or b: composed tasks, the orchestrator driving; "
-        "a --resume keeps its run's own",
+        "--workflow", choices=["b"], default=None,
+        help="b (the default): composed tasks, the orchestrator driving; "
+        "Deliver was replaced by them (031 Task 14)",
     )  # fmt: skip
     gt = cmds.add_parser(
         "gate", help="whether a --workflow b run passes against a Deliver run"

@@ -1,6 +1,5 @@
 [
   {
-    "brief_line": true,
     "env": {
       "ANTHROPIC_API_KEY blanked": true,
       "CLAUDE_CONFIG_DIR is the account": true,

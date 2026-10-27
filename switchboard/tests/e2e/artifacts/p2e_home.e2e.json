@@ -42,7 +42,7 @@
         "needs_you": [
           [
             "question",
-            "A plan is ready for your approval",
+            "An agent has a question",
             "Answer"
           ]
         ],
@@ -111,7 +111,7 @@
           "needs_you": [
             [
               "question",
-              "A plan is ready for your approval",
+              "An agent has a question",
               "Answer"
             ]
           ],

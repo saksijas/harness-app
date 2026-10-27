@@ -805,7 +805,7 @@ def test_every_pin_turns_the_commit_graph_off():
     assert ("core.commitGraph", "false") in worktrees.BUILD_GIT_CONFIG
 
 
-def test_planted_loose_object_refuses_the_freeze(remote, tmp_path):
+def test_planted_loose_object_is_refused(remote, tmp_path):
     import zlib
 
     repo, _auth, _src, bare, start, path, branch = _start(remote, tmp_path, "t_lo")
@@ -841,13 +841,12 @@ def test_planted_loose_object_refuses_the_freeze(remote, tmp_path):
     (repo.path / ".git" / "refs" / "heads" / branch).write_text(evil + "\n")
     git("reset", "-q", "--hard", evil, cwd=path)
     assert (path / "a.txt").read_text() == "benign\n"  # what every read sees
+    # 031 Task 14: Deliver's freeze (gitops.measure) went with it; the same
+    # check guards push_branch and a stack snapshot (gitops.verify_objects)
     with pytest.raises(gitops.FreezeRefusal) as err:
-        gitops.measure(repo, path, branch, start)
+        gitops.verify_objects(repo, evil, "--not", start)
     assert err.value.kind == "objects"
     assert evil[:12] in str(err.value) or "hash mismatch" in str(err.value)
-    from switchboard.workflow import prompting
-
-    assert "objects" in prompting.FIXUP_KINDS
 
 
 def test_worktree_maintenance_ignores_the_global_config(remote, tmp_path):

@@ -14,10 +14,10 @@ Blocking and bounded: every git call has a timeout (the part is then
 first bytes (the diff is capped at DIFF_CAP, cut at a file boundary). Call it
 with asyncio.to_thread.
 
-`previous_session` and `approved_plan` read Core's records (SQLite: the
-event-loop thread). `prompting.restart_prompt` composes a step's restart
-prompt from all three; `manual_checkpoint` is the text a manual run's fresh
-session gets after `RunManager._deliver` restates the task."""
+`previous_session` reads Core's records (SQLite: the event-loop thread).
+`prompting.restart_prompt` composes a step's restart prompt from them;
+`manual_checkpoint` is the text a manual run's fresh session gets after
+`RunManager._deliver` restates the task."""
 
 import contextlib
 import json
@@ -35,7 +35,7 @@ from typing import Any
 from switchboard.config import RepoConfig
 from switchboard.core import worktrees
 from switchboard.core.worktrees import NO_GLOBAL_GIT_CONFIG, WorktreeError
-from switchboard.workflow import gitops, records
+from switchboard.workflow import gitops
 from switchboard.workflow.prompting import (
     RECENT_TOOLS,
     SAME_WORKTREE,
@@ -397,26 +397,7 @@ def previous_session(core: Any, run_id: str) -> PreviousSession:
     )
 
 
-@dataclass(frozen=True)
-class ApprovedPlan:
-    output_id: str
-    text: str
-    criteria: list[str]
-
-
-def approved_plan(core: Any, workflow: records.Workflow) -> ApprovedPlan | None:
-    """The plan output the operator approved at the plan gate
-    (`workflows.approved_plan_id`), never the latest plan: a later revision
-    nobody approved is not the plan. None before the gate."""
-    if workflow.approved_plan_id is None:
-        return None
-    out = records.get_output(core, workflow.approved_plan_id)
-    criteria = (out.body or {}).get("acceptance_criteria", [])
-    return ApprovedPlan(
-        out.id,
-        out.text or "",
-        [str(c) for c in criteria] if isinstance(criteria, list) else [],
-    )
+# 031 Task 14: `approved_plan` (Deliver's plan gate approval) went with it.
 
 
 # --- the manual checkpoint ------------------------------------------------------

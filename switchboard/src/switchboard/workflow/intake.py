@@ -1,6 +1,6 @@
-"""Intake and admission (M4 Task 12; spec §11).
+"""Intake (M4 Task 12; spec §11): the brief a task starts from.
 
-A delivery starts from a brief. Two sources ship in M4:
+Two sources ship in M4:
 
 - `ConversationSource`: Core captures the user<->orchestrator transcript
   itself (spec §11.1, option A); the orchestrator only names the request,
@@ -13,24 +13,18 @@ M4L plugs `LinearSource` into `SOURCES` through the same `IntakeSource`
 protocol (`capture`, `on_delivered`); the engine resolves `SOURCES` lazily
 for `on_delivered`.
 
-Admission (spec §11.4) checks everything before any row is written; each
-refusal is an `AdmissionRefused` with the reason and the fix, shown to the
-operator. No substitution: a default persona whose runtime cannot run here is
-refused, never swapped for another runtime. `admit_delivery` writes the task,
-its draft workflow and its brief in one transaction and, with `start`, admits
-it (`start_delivery`: fetch the target SHA from the remote, then
-`draft -> active` and the plan step). A start refused after the task exists
-returns the task id and the error (spec §11.5), so nobody creates it twice.
+Admission refusals are `AdmissionRefused` (the reason and the fix, shown to
+the operator). 031 Task 14: Deliver's admission (`admit_delivery`, its
+start, its personas and checks) went with Deliver; a composed task is
+admitted by `compose.admit.admit_brief` from the same `Brief`, and stack
+reviews keep the GitHub login check here (`_check_github`).
 
 SQLite stays on the event loop; git and gh run in threads / subprocesses.
 """
 
-import asyncio
-import json
 import os
 import re
 import subprocess
-import sys
 import weakref
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -39,28 +33,19 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from switchboard.config import (  # M4S Task 4: Config
     Config,
-    RepoConfig,
-    repo_full_access,  # fullaccess
+    RepoConfig,  # fullaccess
 )
-from switchboard.core import persona_resolve, worktrees
+from switchboard.core import worktrees
 from switchboard.core.attachments import human_size  # attachments Task 4
 from switchboard.core.github import GitHubError
 from switchboard.core.models import Message, Task
-from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso, new_id
 from switchboard.workflow import (  # M5 Task 3: executors
-    executors,
     github_pr,
-    gitops,
-    records,
-    transitions,
-    validation,
 )
-from switchboard.workflow.transitions import Conflict
 
 if TYPE_CHECKING:
-    from switchboard.core.runs import RunManager
     from switchboard.workflow.engine import DeliveryEngine
 
 BRIEF_SCHEMA = "switchboard.brief/1"
@@ -75,10 +60,8 @@ TITLE_LIMIT = 200
 CUT = "\n\n(cut: the rest is in the stored brief)"
 CHAT = ("user_to_orch", "orch_to_user")
 # Roles of a delivery and the mode each resolves its persona with.
-ROLE_MODES = {"plan": "plan", "build": "code", "review": "review"}
 LOGIN_TTL = 60.0  # plan decision: the GitHub login check is cached 60 s
 # The platform the daemon runs on; a module value so tests can stand in macOS.
-PLATFORM = sys.platform
 
 _GITHUB_URL = re.compile(
     r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
@@ -624,25 +607,6 @@ def unregister_source(source: IntakeSource) -> None:
 # --- admission -----------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class DeliveryPersonas:
-    """Persona ids; None: the role's default persona."""
-
-    plan: str | None = None
-    build: str | None = None
-    review: str | None = None
-
-
-@dataclass(frozen=True)
-class Admission:
-    repo: RepoConfig
-    slug: str
-    base_ref: str
-    personas: dict[str, str]
-    runtimes: dict[str, str]
-    cycle_cap: int
-
-
 def _origin_url(repo: RepoConfig) -> str | None:
     """remote.origin.url from <repo>/.git/config, read as a file (no
     includes, no global or system config). Blocking."""
@@ -700,52 +664,6 @@ def slug_for(repo: RepoConfig) -> str:
     return slug
 
 
-def resolve_personas(
-    core: Core, manager: "RunManager", chosen: DeliveryPersonas
-) -> tuple[dict[str, str], dict[str, str]]:
-    """role -> persona id and role -> runtime. Explicit choices must fit the
-    role and not be archived; defaults are each role's first persona in
-    creation order, whatever runtime it is on (never a swap). Every runtime
-    must be registered and have a configured account."""
-    personas: dict[str, str] = {}
-    runtimes: dict[str, str] = {}
-    pick = "pick another persona for this delivery"
-    for role, mode in ROLE_MODES.items():
-        pid = getattr(chosen, role)
-        if pid is not None:
-            try:
-                p = persona_resolve._explicit(core, mode, pid, None)
-            except PersonaMismatch as exc:
-                raise AdmissionRefused(f"{role} persona: {exc}", pick) from None
-            if p.archived:
-                raise AdmissionRefused(
-                    f"{role} persona {p.name} is archived",
-                    f"restore it on the Personas page, or {pick}",
-                )
-        else:
-            found = persona_resolve.default_persona(core, mode)
-            if found is None:
-                raise AdmissionRefused(
-                    f"no {role} persona exists",
-                    "create or restore one on the Personas page",
-                )
-            p = found
-        if role == "build" and p.capability != "build":
-            raise AdmissionRefused(
-                f"build persona {p.name} is read-only and cannot write code", pick
-            )
-        if reason := manager.unavailable_reason(p.runtime):
-            raise AdmissionRefused(
-                f"{role} persona {p.name}: {reason}",
-                f"add a {p.runtime} account to accounts.yaml and log it in "
-                "(`switchboard account login ALIAS`), or pick a "
-                f"{role} persona on another runtime",
-            )
-        personas[role] = p.id
-        runtimes[role] = p.runtime
-    return personas, runtimes
-
-
 # Per engine: (monotonic time, auth) of the last successful login check.
 _LOGINS: "weakref.WeakKeyDictionary[Any, tuple[float, Any]]" = (
     weakref.WeakKeyDictionary()
@@ -770,73 +688,6 @@ async def _check_github(engine: "DeliveryEngine") -> None:
             f"GitHub is not logged in ({exc})", "`switchboard github login`"
         ) from None
     _LOGINS[engine] = (now, auth)
-
-
-def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
-    if repo.validation is None:
-        raise AdmissionRefused(
-            f"repo {repo.alias!r} has no validation block",
-            "add a `validation:` block to repos.yaml (an empty `commands: []` is "
-            "allowed)",
-        )
-    cmds = repo.validation.commands
-    if not cmds:
-        return
-    # M4S Task 9: validation is always offline, on every host. This replaces
-    # M4's macOS opt-in (plan review I3) and the Linux laptop one (final
-    # review I3): `macos_network`/`linux_network` are UNUSED, and a server
-    # refuses too (it used to pass `1` to check-worker).
-    # fullaccess: a full-access repo's validation runs online
-    online = repo_full_access(engine.config, repo.alias)
-    if not online and (names := validation.network_commands(repo.validation)):
-        raise AdmissionRefused(
-            f"repo {repo.alias}: validation commands {', '.join(names)} ask for "
-            "the network",
-            validation.NETWORK_REFUSED,
-        )
-    # end M4S Task 9
-    if problem := validation.sandbox_problem(
-        engine.config, PLATFORM, repo=repo.alias  # fullaccess
-    ):
-        raise _refused(problem, "run `switchboard doctor`")
-
-
-async def check_admission(
-    engine: "DeliveryEngine", repo_alias: str, chosen: DeliveryPersonas
-) -> Admission:
-    """Every admission check, in order (plan Task 12); no writes."""
-    config = engine.config
-    try:
-        repo = config.repo(repo_alias)
-    except KeyError:
-        raise AdmissionRefused(
-            f"repo {repo_alias!r} is not registered",
-            "add it with `switchboard repo add owner/name`",
-        ) from None
-    if problem := await engine.manager.repo_guard.problem(repo):
-        raise _refused(problem, "run the commands above as root, then try again")
-    slug = await asyncio.to_thread(slug_for, repo)
-    _check_validation(engine, repo)
-    await _check_github(engine)
-    personas, runtimes = resolve_personas(engine.core, engine.manager, chosen)
-    if runtimes["review"] == runtimes["build"]:
-        provider = runtimes["build"]
-        n = sum(1 for a in config.accounts if a.provider == provider)
-        if n < 2:
-            raise AdmissionRefused(
-                f"the reviewer runs on {provider} like the builder, and there is no "
-                f"second {provider} account (an independent review needs one)",
-                f"add a second {provider} account, or pick a reviewer on the other "
-                "runtime",
-            )
-    return Admission(
-        repo=repo,
-        slug=slug,
-        base_ref=repo.default_branch,
-        personas=personas,
-        runtimes=runtimes,
-        cycle_cap=config.settings.delivery.max_correction_cycles,
-    )
 
 
 @dataclass(frozen=True)
@@ -878,211 +729,3 @@ def delivery_for_message(core: Core, message_id: str) -> str | None:
         (message_id,),
     ).fetchone()
     return str(row["task_id"]) if row else None
-
-
-async def admit_delivery(
-    engine: "DeliveryEngine",
-    brief: Brief,
-    *,
-    personas: DeliveryPersonas,
-    admitted_by: Literal["operator", "orchestrator", "improve"],  # P5a Task 5
-    via: str,
-    start: bool,
-    message_id: str | None = None,
-    # P2 Task 6: a fix delivery continues an existing branch (`sb/<original
-    # task>`): its checkouts start at `checkout_sha` (the PR head Core fetched
-    # and checked), while `start_sha`, the trusted base every guard compares
-    # with, stays the original delivery's (a target-branch commit). All three
-    # or none; `base_ref` (the PR's base) replaces the repo's default.
-    branch: str | None = None,
-    start_sha: str | None = None,
-    checkout_sha: str | None = None,
-    base_ref: str | None = None,
-    # end P2 Task 6
-    target_pr: int | None = None,  # Orchestrator control: the PR it adopts
-) -> Admitted:
-    """Check, then write the task, its draft workflow and its brief in one
-    transaction; with `start`, start it. Raises AdmissionRefused before any
-    write; a start refused afterwards returns the draft with the error."""
-    # P2 Task 6
-    pinned = (branch, start_sha, checkout_sha)
-    if any(v is None for v in pinned) and any(v is not None for v in pinned):
-        raise ValueError("branch, start_sha and checkout_sha go together")
-    for sha in (start_sha, checkout_sha):
-        if sha is not None and not gitops.HEX40.fullmatch(sha):
-            raise ValueError(f"not a 40-hex SHA: {sha!r}")
-    # end P2 Task 6
-    adm = await check_admission(engine, brief.repo, personas)
-    core = engine.core
-    task_id = new_id("t")
-    with core.tx():
-        core._insert_task(
-            task_id,
-            brief.title[:TITLE_LIMIT],
-            brief.repo,
-            body=brief.markdown()[:BODY_BUDGET],
-            # M4L Task 1: a Linear delivery records its issue's identifier.
-            linear_id=brief.external_label if brief.source == "linear" else None,
-            # end M4L Task 1
-            # P2b Task 1
-            github_issue=(
-                brief.external_label if brief.source == "github_issue" else None
-            ),
-            # end P2b Task 1
-            runtime=adm.runtimes["build"],
-            queued=False,
-            mode="deliver",
-            persona_id=adm.personas["build"],
-            workflow="deliver",
-            # repolish Task 24
-            # Pair Task 24: a delivery the orchestrator admitted reads "orchestrator"
-            origin=(
-                "linear"
-                if brief.source == "linear"
-                else "orchestrator"
-                if admitted_by == "orchestrator"
-                else "workflow"
-            ),
-            # end Pair Task 24
-            # end repolish Task 24
-        )
-        wf_id = transitions.create_workflow_tx(
-            core,
-            task_id=task_id,
-            personas=adm.personas,
-            cycle_cap=adm.cycle_cap,
-            branch=branch or f"sb/{task_id}",  # P2 Task 6: branch
-            base_ref=base_ref or adm.base_ref,  # P2 Task 6: base_ref
-            repo_slug=adm.slug,
-        )
-        # P2 Task 6: the draft carries its pinned trusted base (start_delivery
-        # uses it) and, apart from it, where its checkouts start.
-        if start_sha is not None and checkout_sha is not None:
-            core.conn.execute(
-                "UPDATE workflows SET start_sha = ? WHERE id = ?", (start_sha, wf_id)
-            )
-            records.set_checkout_sha_tx(core, task_id, checkout_sha)
-        # end P2 Task 6
-        # Orchestrator control: a delivery targeting an existing PR adopts
-        # it at publication (workflow/targets.py, publication._pr).
-        if target_pr is not None:
-            core.conn.execute(
-                "INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
-                (TARGET_PR_KV + wf_id, json.dumps({"number": target_pr}), core.now()),
-            )
-        # end Orchestrator control
-        core.conn.execute(
-            "INSERT INTO task_sources (task_id, source, external_ref, brief_json,"
-            " created_at) VALUES (?, ?, ?, ?, ?)",
-            (
-                task_id,
-                brief.source,
-                brief.external_ref,
-                json.dumps(brief.to_json(), sort_keys=True),
-                core.now(),
-            ),
-        )
-        core._event(
-            "workflow",
-            wf_id,
-            "intake.brief",
-            source=brief.source,
-            messages=len(brief.transcript),
-            admitted_by=admitted_by,
-            via=via,
-            # M4 Wave 3 review B (I3): the user message this delivery came
-            # from, so a draft dedupes like a started one.
-            message_id=message_id,
-        )
-    if not start:
-        return Admitted(core.get_task(task_id), wf_id, False, None)
-    try:
-        await start_delivery(
-            engine, task_id, by=admitted_by, via=via, message_id=message_id
-        )
-    except AdmissionRefused as exc:
-        # Spec §11.5: the task exists; say so, so nobody creates it again.
-        return Admitted(core.get_task(task_id), wf_id, False, str(exc))
-    return Admitted(core.get_task(task_id), wf_id, True, None)
-
-
-async def start_delivery(
-    engine: "DeliveryEngine",
-    task_id: str,
-    *,
-    by: str,
-    via: str,
-    message_id: str | None = None,
-) -> None:
-    """A draft delivery -> `active` with its plan step, at the SHA the
-    remote reports now. Admission is checked again (personas, GitHub and the
-    repo may have changed since the draft). Raises AdmissionRefused and
-    leaves the draft untouched."""
-    core = engine.core
-    wf = records.workflow_for_task(core, task_id)
-    if wf is None:
-        raise AdmissionRefused(
-            f"task {task_id} is not a delivery", "start it as an ordinary task"
-        )
-    # M4b Task 2: another workflow kind (a stack review draft) never runs
-    # delivery admission (it would fetch an empty base ref and open a plan
-    # step).
-    if wf.kind != "deliver":
-        raise AdmissionRefused(
-            f"task {task_id} is a stack review, not a delivery",
-            "start or rerun it from its stack review, not as a delivery",
-        )
-    # end M4b Task 2
-    if wf.status in ("active", "waiting_operator"):
-        raise AdmissionRefused(
-            f"delivery {task_id} is already started",
-            "nothing to do; follow it on the task page",
-        )
-    if wf.status != "draft":
-        raise AdmissionRefused(
-            f"delivery {task_id} is {wf.status}", "create a new delivery instead"
-        )
-    task = core.get_task(task_id)
-    chosen = DeliveryPersonas(**{r: wf.personas.get(r) for r in ROLE_MODES})
-    adm = await check_admission(engine, task.repo, chosen)
-    if adm.slug.lower() != wf.repo_slug.lower():
-        raise AdmissionRefused(
-            f"repo {task.repo!r} now points at {adm.slug}, but this delivery was "
-            f"created for {wf.repo_slug}",
-            "cancel this draft and create the delivery again",
-        )
-    auth = await engine.remote_auth()
-    try:
-        fetched = await asyncio.to_thread(
-            gitops.fetch_target, auth, adm.repo, wf.repo_slug, wf.base_ref
-        )
-    except (worktrees.WorktreeError, OSError) as exc:
-        raise AdmissionRefused(
-            f"could not fetch origin/{wf.base_ref}: {str(exc)[:300]}",
-            f"check `switchboard doctor` (github auth, delivery {task.repo})",
-        ) from None
-    # M5 Task 3: the executor is chosen at the start (a draft takes the
-    # setting in force now) and pinned in admission's compare-and-set.
-    choice = executors.choose_for_admission(engine, wf.kind)
-    # end M5 Task 3
-    try:
-        transitions.admit(
-            core,
-            wf.id,
-            by=by,
-            via=via,
-            # P2 Task 6: a fix delivery's draft pinned its trusted base.
-            start_sha=wf.start_sha or fetched.target_sha,
-            message_id=message_id,
-            # M5 Task 3
-            executor=choice.executor,
-            executor_version=choice.version,
-            executor_reason=choice.reason,
-            # end M5 Task 3
-        )
-    except Conflict:
-        raise AdmissionRefused(
-            f"delivery {task_id} is already started",
-            "nothing to do; follow it on the task page",
-        ) from None
-    engine.kick(wf.id)

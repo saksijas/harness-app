@@ -25,6 +25,7 @@ from typing import Any
 
 from switchboard.core import persona_store
 from switchboard.core.service import Core
+from tests.workflow_fixtures import create_history_task  # 031 Task 14
 
 LONG = "a-very-long-repository-name-without-breaks" * 3
 SLUG = f"octo/{LONG}"
@@ -209,13 +210,11 @@ class _Rows:
 
 def seed(core: Core) -> dict[str, str]:
     """Write both deliveries; returns {"delivered": task id, "gate": task id}."""
-    shipped = core.create_task(
+    shipped = create_history_task(core, 
         "Ship the health endpoint", "app", body="**You** (web): add GET /health",
-        workflow="deliver",
     )  # fmt: skip
-    gated = core.create_task(
+    gated = create_history_task(core, 
         "Plan the export", "app", body="**You** (web): add a CSV export",
-        workflow="deliver",
     )  # fmt: skip
     with core.tx():
         core.conn.execute(

@@ -33,7 +33,7 @@ from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.core.store import iso
 from switchboard.web import feed_api
-from tests.e2e.m4_harness import Agents, admit_to_review, write_world_artifact
+from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2_harness import P2World
 
 ARTIFACT = "look_feed"
@@ -101,12 +101,9 @@ def end_turn(w: P2World, run: dict) -> None:
 
 
 def deliver(w: P2World, title: str = "Queue answers 409") -> dict:
-    a = Agents(w)
-    f = admit_to_review(w, a, title)
-    a.review(f["review_run"], verdict="approved")
-    a.finish(f["review_run"])
-    w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-    w.settle()
+    """031 Task 14: a composed task that finished with its PR (a delivery
+    through review before)."""
+    f = w.deliver(title)
     f["branch"] = f"sb/{f['task']}"
     return f
 
@@ -164,17 +161,16 @@ def test_entries_by_kind_threaded_by_task(tmp_path, monkeypatch):
         t = f["task"]
         th = thread(w, t)
         kinds = [e["kind"] for e in th["entries"]]
-        # a worktree, three turns (plan, build, review), the PR: every kind
-        assert kinds == ["pr_opened", *["turn_finished"] * 3, "worktree_created"]
+        # 031 Task 14: a composed task's own thread is its PR (its agents'
+        # turns and worktrees are their own tasks'); the turn and worktree
+        # entries are the manual task's below
+        assert kinds == ["pr_opened"]
         assert th["more"] == 0
         texts = {e["kind"]: e["text"] for e in th["entries"]}
-        assert texts["pr_opened"] == "PR #1 opened"
-        assert texts["worktree_created"] == f"Worktree created on {f['branch']}"
-        assert {e["text"] for e in th["entries"] if e["kind"] == "turn_finished"} == {
-            "Planner finished its turn",
-            "Builder finished its turn",
-            "Reviewer finished its turn",
-        }
+        # no number: the Feed reads a delivery's PR receipt (gap G13)
+        assert texts["pr_opened"] == "PR opened"
+        o = thread(w, other)
+        assert [e["kind"] for e in o["entries"]][-1] == "worktree_created", o
         w.record("delivered", **facts(th))
         w.pr_read(1, headRefOid=f["head"], headRefName=f["branch"])
         w.poll()
@@ -184,8 +180,7 @@ def test_entries_by_kind_threaded_by_task(tmp_path, monkeypatch):
         w.settle()
         th = thread(w, t)
         kinds = [e["kind"] for e in th["entries"]]
-        assert len(kinds) == 5 and th["more"] == 1  # the worktree is past five
-        assert kinds[:2] == ["pr_merged", "pr_opened"]  # newest first
+        assert kinds == ["pr_merged", "pr_opened"] and th["more"] == 0  # newest first
         assert th["entries"][0]["text"] == "PR #1 merged"
         ats = [e["at"] for e in th["entries"]]
         assert ats == sorted(ats, reverse=True)
@@ -203,28 +198,28 @@ def test_entries_by_kind_threaded_by_task(tmp_path, monkeypatch):
 # --- 1. waiting shows only after the delay -----------------------------------------
 
 
-def reach_plan_approval(w: P2World) -> tuple[str, dict]:
-    a = Agents(w)
-    tid = w.admit("Add login", "Add a login page.")
-    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-    a.plan(prun, criteria=["a login page"])
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    return tid, gate
+def reach_a_decision(w: P2World) -> tuple[str, str, Any]:
+    """031 Task 14: a run waiting on the operator's decision (a delivery at
+    its plan gate before; a composed task's questions are not Feed entries:
+    gap G15): (task id, question id, the asking call)."""
+    from tests.e2e.m4_harness import asked
+
+    tid, run = manual(w, "Add login")
+    call, qid = asked(w, run["id"], "decision", {"question": "Email or SSO?"})
+    return tid, qid, call
 
 
 def test_waiting_shows_only_after_the_delay(tmp_path, monkeypatch):
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
-        t, _ = reach_plan_approval(w)
+        t, _, _ = reach_a_decision(w)
         assert "waiting" not in kinds_of(w, t)  # 1: not at once
         w.tick(seconds=59)
         assert "waiting" not in kinds_of(w, t)
         w.tick(seconds=2)
         assert "waiting" in kinds_of(w, t)  # 1: and not never
         [entry] = [e for e in thread(w, t)["entries"] if e["kind"] == "waiting"]
-        assert entry["text"] == "Waiting for you: Plan ready"
+        assert entry["text"] == "Waiting for you: A decision"
         assert thread(w, t)["dot"] == "attention"
         w.record("waiting after 61 s", **facts(thread(w, t)))
         write_world_artifact(w, ARTIFACT, "waiting")
@@ -238,9 +233,9 @@ def test_waiting_shows_only_after_the_delay(tmp_path, monkeypatch):
 def test_answered_in_time_is_never_waiting(tmp_path, monkeypatch):
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
-        t, gate = reach_plan_approval(w)
+        t, qid, _ = reach_a_decision(w)
         w.tick(seconds=30)
-        r = w.answer(gate["id"], {"action": "approve"})
+        r = w.answer(qid, {"answers": {"Email or SSO?": "Email"}})
         assert r.status_code == 200, r.text
         w.tick(seconds=60)
         assert "waiting" not in kinds_of(w, t)  # 2

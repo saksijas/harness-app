@@ -212,6 +212,36 @@ def met(core: Core, task_id: str, until: str) -> bool:
     return agent.state == "idle" or agent.state in records.ENDED_STATES
 
 
+# 031 Task 14: a composed task admitted outside the daemon (`switchboard task
+# add --mode deliver`) asks for its one wake with this task event; the
+# daemon's tick gives it (`ComposeWaker.tick`), and the boot's resume
+# (compose/recover.py) counts as it.
+DUE_EVENT = "compose.wake_due"
+
+
+def due_wakes(core: Core) -> list[tuple[str, str]]:
+    """(task id, line) of each active composed task whose latest
+    `compose.wake_due` has no `compose.wake` after it, oldest first."""
+    rows = core.conn.execute(
+        "SELECT e.subject_id, e.data_json FROM events e"
+        " JOIN tasks t ON t.id = e.subject_id"
+        " WHERE e.subject_type = 'task' AND e.kind = ?"
+        " AND t.status = 'active' AND NOT EXISTS (SELECT 1 FROM events w"
+        "  WHERE w.subject_type = 'task' AND w.subject_id = e.subject_id"
+        "  AND w.kind = ? AND w.id > e.id)"
+        " ORDER BY e.id",
+        (DUE_EVENT, WAKE_EVENT),
+    ).fetchall()
+    out: dict[str, str] = {}
+    for row in rows:
+        line = str(json.loads(row["data_json"]).get("line") or "")
+        out[row["subject_id"]] = line or f"Task {row['subject_id']}: compose it"
+    return list(out.items())
+
+
+# end 031 Task 14
+
+
 class ComposeWaker:
     """Built by app.build when compose is on and the orchestrator exists;
     `Orchestrator.compose`, `RunManager.compose_waker` and
@@ -309,7 +339,8 @@ class ComposeWaker:
 
     async def tick(self) -> None:
         """Each armed wait past its deadline fires as `timeout` and wakes
-        its task once (B-R16); a finished task's is cancelled, no wake."""
+        its task once (B-R16); a finished task's is cancelled, no wake.
+        031 Task 14: then each wake asked for from outside the daemon."""
         now = self.clock()
         rows = self.core.conn.execute(
             "SELECT * FROM compose_waits WHERE fired_at IS NULL ORDER BY deadline, id"
@@ -322,6 +353,14 @@ class ComposeWaker:
                 self._timeout(wait)  # 031 Task 9
             except Exception:
                 log.exception("the wait %s did not time out", wait.id)
+        # 031 Task 14
+        try:
+            for task_id, line in due_wakes(self.core):
+                if not self.held(task_id):  # a paused one: after its resume
+                    self.wake((task_id,), "compose.resume", line)
+        except Exception:
+            log.exception("the composed tasks' due wakes were not given")
+        # end 031 Task 14
 
     # 031 Task 9: the deadline's firing (tick, and compose/recover at boot),
     # and whether a task's wake is already on its way

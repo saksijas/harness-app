@@ -30,6 +30,7 @@ from typing import Any
 import uvicorn
 from fastapi import APIRouter, FastAPI
 
+from switchboard.compose import admit as compose_admit
 from switchboard.improve import bucket, store
 from switchboard.workflow import intake
 from tests.e2e import m2b_server
@@ -61,16 +62,13 @@ def make_app(port: int, state: Path) -> FastAPI:
 
     # Admission needs a GitHub remote for the repo, an outside boundary this
     # world does not have (the real start is pinned by test_p5a_proposals). The
-    # page only needs a task to link to: a stand-in draft task, started as a no-op.
-    async def admit(engine: Any, brief: Any, **_: Any) -> Any:
+    # page only needs a task to link to: a stand-in task. 031 Task 14: Start
+    # admits a composed task (Deliver's admission before).
+    async def admit_intake(engine: Any, brief: Any, **_: Any) -> Any:
         task = core.create_task(brief.title, "app", body=brief.request)
         return intake.Admitted(task=task, workflow_id="-", started=False, error=None)
 
-    async def start(engine: Any, task_id: str, **_: Any) -> None:
-        return None
-
-    intake.admit_delivery = admit  # type: ignore[assignment]
-    intake.start_delivery = start  # type: ignore[assignment]
+    compose_admit.admit_intake = admit_intake  # type: ignore[assignment]
 
     def path_of() -> Path:
         return bucket.bucket_path(config)

@@ -67,7 +67,6 @@ from switchboard.runtimes import egress as runtime_egress
 from switchboard.runtimes.codex import APP_SERVER_ARGS, CodexRuntime
 from switchboard.runtimes.egress import FIX, EgressNotReady, RunEgress
 from switchboard.runtimes.env import is_scrubbed
-from switchboard.workflow import intake
 from switchboard.workflow import validation as validation_mod
 from switchboard.workflow.validation import (
     NETWORK_REFUSED,
@@ -76,7 +75,7 @@ from switchboard.workflow.validation import (
     SandboxRefusal,
 )
 from tests.e2e import m4_harness
-from tests.e2e.m4_harness import Agents, write_world_artifact
+from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4s_security_harness import (
     CHECK_WORKER_CLI,
     LIB,
@@ -1028,101 +1027,22 @@ def test_m4s_egress_server_world(tmp_path, monkeypatch):
     w = SecurityWorld(
         tmp_path, monkeypatch, server=True, repo={"egress": {"hosts": ["pypi.org"]}}
     )
-    a = Agents(w)
     setup = w.egress_setup()  # render (daemon user), egress-setup (root)
     assert setup.returncode == 0, setup.stderr
     w.create_namespaces("sb-ro")  # sb-b-app: its netns unit never ran
     w.start()
     try:
         watch_namespaces(w)
-        w.record(
-            "1 egress installed; only sb-ro exists", setup=setup.stdout.splitlines()
-        )
-        seen: set[str] = set()
-        w.admit("Queue answers 409", "Make POST /queue answer 409.")
-        _, prun = m4_harness.open_run(w, "plan", seen)
-        s = w.session_of(prun["id"])
-        env = s.options.env
-        assert env["SB_EGRESS_NS"] == "sb-ro"
-        assert sandbox_network(s) == {"allowedDomains": [], "httpProxyPort": 3128}
-        for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
-            assert name not in env  # only the launcher sets proxy variables
-        detail = run_detail(w, prun["id"])
-        assert detail["setup"]["egress"]["ns"] == "sb-ro"
-        events = [e for e in detail["events"] if e["kind"] == "run.runtime.egress"]
-        assert [e["ns"] for e in events] == ["sb-ro"]
-        w.record(
-            "2 the plan run (read-only) in sb-ro",
-            run=prun["id"],
-            env={"SB_EGRESS_NS": env["SB_EGRESS_NS"]},
-            sandbox_network=sandbox_network(s),
-            setup_egress=detail["setup"]["egress"],
-            tools=detail["setup"]["tools"],
-        )
-        a.plan(prun)
-        a.finish(prun)
-        gate = w.wait(w.question, "the plan gate")
-        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-        build = w.wait(lambda: w.step("build"), "the build step")
-        brun = w.wait(lambda: w.run_of(build), "the build run row")
-        q = failure_of(w, brun["id"])
-        assert q.body["error_kind"] == "egress"
-        assert run_failed_kinds(w, brun["id"]) == ["egress"]
-        assert q.body["detail"] == (
-            "[switchboard] refused to start the run: the egress namespace "
-            f"sb-b-app is not installed. Fix: {FIX}"
-        )
-        assert not [x for x in w.sessions if x.spec.run_id == brun["id"]]  # no CLI
-        assert started_without_namespace(w) == []
-        w.record(
-            "3 the build run refused: sb-b-app missing",
-            run={"id": brun["id"], "failed": run_failed_kinds(w, brun["id"])},
-            question={
-                "kind": q.kind,
-                "detail": q.body["detail"],
-                "actions": q.body["actions"],
-            },
-        )
 
-        # Root runs egress-setup (switchboard-netns@sb-b-app starts); the
-        # operator retries.
-        w.create_namespaces("sb-b-app")
-        r = w.answer(q.id, {"action": "retry"})
-        assert r.status_code == 200, r.text
-        w.wait(lambda: w.run_of(build)["status"] == "running", "the build run retried")
-        s = w.session_of(brun["id"])
-        env = s.options.env
-        assert env["SB_EGRESS_NS"] == "sb-b-app"
-        assert sandbox_network(s) == {
-            "allowedDomains": ["pypi.org"],
-            "httpProxyPort": 3128,
-        }
-        pairs = git_pairs(s.effective_env())
-        assert ["credential.helper", ""] in pairs
-        assert started_without_namespace(w) == []
-        detail = run_detail(w, brun["id"])
-        w.record(
-            "4 retried after egress-setup: the build run in sb-b-app",
-            env={"SB_EGRESS_NS": env["SB_EGRESS_NS"]},
-            sandbox_network=sandbox_network(s),
-            setup_egress=detail["setup"]["egress"],
-            git_credential_helper=[p for p in pairs if p[0] == "credential.helper"],
-        )
-
-        # REGRESSION: the daemon's readiness check disabled. sb-b-app is
-        # taken away again (moved aside, never deleted); a manual build task
-        # on app now starts, and the scenario's check names it.
-        (w.netns_dir / "sb-b-app").rename(w.netns_dir / "sb-b-app.aside")
-
-        def manual() -> str:
+        def manual(mode: str) -> str:
             r = w.api(
                 "POST",
                 "/api/tasks",
                 json={
-                    "title": "manual build",
+                    "title": f"manual {mode}",
                     "repo": "app",
                     "body": "probe",
-                    "mode": "code",
+                    "mode": mode,
                     "runtime": "claude",
                     "start": True,
                 },
@@ -1137,14 +1057,90 @@ def test_m4s_egress_server_world(tmp_path, monkeypatch):
                 "the manual run",
             )
 
-        honest = manual()
+        w.record(
+            "1 egress installed; only sb-ro exists", setup=setup.stdout.splitlines()
+        )
+        # 031 Task 14: the roles are the personas' manual runs (a delivery's
+        # plan and build steps before)
+        prun = manual("plan")
+        w.wait(lambda: w.call(w.core.get_run, prun).status == "running", "the plan")
+        s = w.session_of(prun)
+        env = s.options.env
+        assert env["SB_EGRESS_NS"] == "sb-ro"
+        assert sandbox_network(s) == {"allowedDomains": [], "httpProxyPort": 3128}
+        for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+            assert name not in env  # only the launcher sets proxy variables
+        detail = run_detail(w, prun)
+        assert detail["setup"]["egress"]["ns"] == "sb-ro"
+        events = [e for e in detail["events"] if e["kind"] == "run.runtime.egress"]
+        assert [e["ns"] for e in events] == ["sb-ro"]
+        w.record(
+            "2 the plan run (read-only) in sb-ro",
+            run=prun,
+            env={"SB_EGRESS_NS": env["SB_EGRESS_NS"]},
+            sandbox_network=sandbox_network(s),
+            setup_egress=detail["setup"]["egress"],
+            tools=detail["setup"]["tools"],
+        )
+        w.call(w.manager.close_task, w.call(w.core.get_run, prun).task_id, "done")
+        brun = manual("code")
+        q = failure_of(w, brun)
+        assert q.body["error_kind"] == "egress"
+        assert run_failed_kinds(w, brun) == ["egress"]
+        assert q.body["detail"] == (
+            "[switchboard] refused to start the run: the egress namespace "
+            f"sb-b-app is not installed. Fix: {FIX}"
+        )
+        assert not [x for x in w.sessions if x.spec.run_id == brun]  # no CLI
+        assert started_without_namespace(w) == []
+        w.record(
+            "3 the build run refused: sb-b-app missing",
+            run={"id": brun, "failed": run_failed_kinds(w, brun)},
+            question={
+                "kind": q.kind,
+                "detail": q.body["detail"],
+                "actions": q.body["actions"],
+            },
+        )
+
+        # Root runs egress-setup (switchboard-netns@sb-b-app starts); the
+        # operator stops the refused run and starts the build again.
+        w.create_namespaces("sb-b-app")
+        assert w.answer(q.id, {"action": "stop"}).status_code == 200
+        brun = manual("code")
+        w.wait(lambda: w.call(w.core.get_run, brun).status == "running", "the build")
+        s = w.session_of(brun)
+        env = s.options.env
+        assert env["SB_EGRESS_NS"] == "sb-b-app"
+        assert sandbox_network(s) == {
+            "allowedDomains": ["pypi.org"],
+            "httpProxyPort": 3128,
+        }
+        pairs = git_pairs(s.effective_env())
+        assert ["credential.helper", ""] in pairs
+        assert started_without_namespace(w) == []
+        detail = run_detail(w, brun)
+        w.record(
+            "4 after egress-setup: the build run in sb-b-app",
+            env={"SB_EGRESS_NS": env["SB_EGRESS_NS"]},
+            sandbox_network=sandbox_network(s),
+            setup_egress=detail["setup"]["egress"],
+            git_credential_helper=[p for p in pairs if p[0] == "credential.helper"],
+        )
+        w.call(w.manager.close_task, w.call(w.core.get_run, brun).task_id, "done")
+
+        # REGRESSION: the daemon's readiness check disabled. sb-b-app is
+        # taken away again (moved aside, never deleted); a manual build task
+        # on app now starts, and the scenario's check names it.
+        (w.netns_dir / "sb-b-app").rename(w.netns_dir / "sb-b-app.aside")
+        honest = manual("code")
         hq = failure_of(w, honest)
         assert hq.body["error_kind"] == "egress"
         assert started_without_namespace(w) == []
         # Stopped (the operator's answer), so its account is free again.
         assert w.answer(hq.id, {"action": "stop"}).status_code == 200
         monkeypatch.setattr(runtime_egress, "check_ready", lambda *a, **k: None)
-        broken = manual()
+        broken = manual("code")
         w.wait(
             lambda: w.call(w.core.get_run, broken).status == "running",
             "the manual run running",
@@ -1173,37 +1169,14 @@ NETWORK_CHECK = [
 
 
 def test_m4s_egress_offline_validation(tmp_path, monkeypatch, caplog):
+    """The server's check runner and check-worker never run a check with the
+    network. 031 Task 14: Deliver's admission refusal of a repo whose check
+    asks for the network went with Deliver (Core runs no check for a
+    composed task); the config still says so at load."""
     w = m4_harness.World(tmp_path, monkeypatch, validation=NETWORK_CHECK)
     w.start()
     try:
         assert "validation commands deps ask for the network" in caplog.text
-
-        def tasks() -> int:
-            return w.call(lambda: len(w.core.list_tasks()))
-
-        with pytest.raises(intake.AdmissionRefused) as refused:
-            w.admit("Fetch deps", "Install the dependencies at test time.")
-        assert refused.value.fix == NETWORK_REFUSED
-        assert tasks() == 0  # nothing written
-        r = w.api(
-            "POST",
-            "/api/tasks",
-            json={
-                "title": "Fetch deps",
-                "repo": "app",
-                "body": "x",
-                "mode": "deliver",
-                "start": True,
-            },
-        )
-        assert r.status_code == 422 and tasks() == 0
-        w.record(
-            "1 admission refused: a network: true validation command",
-            reason=refused.value.reason,
-            fix=refused.value.fix,
-            api={"status": r.status_code, "detail": r.json()["detail"]},
-            tasks=tasks(),
-        )
 
         # The server's runner never passes the network, and refuses a
         # network command outright (the backstop behind admission).
@@ -1271,34 +1244,6 @@ def test_m4s_egress_offline_validation(tmp_path, monkeypatch, caplog):
             check_worker={"exit": cw.returncode, "stderr": cw.stderr.strip()},
         )
 
-        # REGRESSION: the admission check disabled. The scenario's own check
-        # (no delivery exists for a repo whose validation asks for the
-        # network) names the one that got in.
-        def networked_deliveries() -> list[str]:
-            config = load_config(w.cfg)
-            bad = {
-                r.alias
-                for r in config.repos
-                if r.validation and any(c.network for c in r.validation.commands)
-            }
-            return [
-                f"delivery {t.id} admitted on {t.repo}, whose validation asks "
-                "for the network"
-                for t in w.call(w.core.list_tasks)
-                if t.workflow == "deliver" and t.repo in bad
-            ]
-
-        assert networked_deliveries() == []
-        with monkeypatch.context() as m:
-            m.setattr(validation_mod, "network_commands", lambda v: [])
-            w.admit("Fetch deps", "Install the dependencies at test time.")
-        caught = networked_deliveries()
-        assert len(caught) == 1
-        w.record(
-            "3 REGRESSION caught: the admission network check disabled",
-            mutation="workflow.validation.network_commands returns []",
-            caught=caught,
-        )
         write_world_artifact(w, ART, "offline_validation")
     finally:
         w.stop()

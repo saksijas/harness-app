@@ -106,6 +106,7 @@ def test_rp_inbox(tmp_path, monkeypatch):
     # every run below holds a slot and an account (one run per account)
     w = RPWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.edit_settings(max_concurrent_runs=8)
+    w.edit_settings(compose={"enabled": True})  # 031 Task 14: an open composed task
     w.start()
     steps: dict = {}
     try:
@@ -223,9 +224,19 @@ def test_rp_inbox(tmp_path, monkeypatch):
 
         # repolish Task 15 fix round 1 (Ruling C24): a workflow question says
         # what waits (plan gate, stall, over budget); others stay generic. The
-        # questions are written straight into the delivered workflow's table:
-        # the list reads them as it reads any pending workflow question.
-        wf = w.workflow()["id"]
+        # questions are written straight into an open workflow's table: the
+        # list reads them as it reads any pending workflow question. (031
+        # Task 14: an open composed task's; Deliver's open build was before.)
+        from switchboard.compose import admit
+
+        got = w.call(
+            lambda: admit.admit_composed(
+                w.core, w.config, title="Open work", repo="app", goal="g",
+                started_by="operator", origin="dashboard",
+            )
+        )  # fmt: skip
+        assert got.error is None, got.error
+        wf = got.workflow_id
         bodies = {
             "q_wfplan": ("approval", {"gate": "plan", "actions": ["approve"]}),
             "q_wfstall": ("failure", {"error_kind": "stalled", "actions": ["retry"]}),

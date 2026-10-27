@@ -144,7 +144,8 @@ def make_app(state: Path, port: int) -> FastAPI:
                     (late.isoformat(timespec="seconds"), step["id"]),
                 )
             )
-        return {"task_id": tid, "pr_url": w.prs()[0]["url"]}
+        # 031 Task 14: the delivery's history rows; its PR is its receipt's
+        return {"task_id": tid, "pr_url": "https://github.com/octo/app/pull/1"}
 
     @control.post("/report_world")
     async def report_world() -> dict[str, Any]:

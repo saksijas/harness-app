@@ -42,7 +42,10 @@ REPOS = [
 # The chat's system prompt for REPOS at 6ef78b59 (031 Task 10's base). A
 # deliberate change of the chat prompt updates this hash in the same commit.
 # 041, a deliberate change: the add_repo rule and the unmapped-team Linear rule.
-CHAT_PROMPT_SHA256 = "c4eec4bde1edbdf3eb5db4174f77175e8b576949f356489b598664fc9ba5fe30"
+# 031 Task 14, a deliberate change: Deliver's tools and their rules are gone
+# (open_task starts the work, its `issue` an issue's). Its review finding: a
+# Linear issue's open_task passes repo only when the user names one.
+CHAT_PROMPT_SHA256 = "c023507f31b62c7f16169ef2d5db5cd58de04f78d5ca8d2bc8b0b4d265167977"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip

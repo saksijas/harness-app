@@ -15,17 +15,16 @@ WORKFLOW_KINDS = ("manual", "deliver")
 # M4b Task 1: a read-only review of an existing PR stack (M4b spec §1).
 WORKFLOW_KINDS = (*WORKFLOW_KINDS, "review_stack")
 # end M4b Task 1
-# Pair Task 1: two agents write and review one change.
-WORKFLOW_KINDS = (*WORKFLOW_KINDS, "pair")
-# end Pair Task 1
 # 031 Task 1: the orchestrator composes the workflow (design B). Not dormant:
 # admit_composed creates one, behind `compose.enabled`.
 WORKFLOW_KINDS = (*WORKFLOW_KINDS, "composed")
 # end 031 Task 1
-# final review M3: kinds whose blocks exist but no engine drives them yet. A
-# task of one is refused at creation (`Core._insert_task`) until design B
-# ships Pair (roadmap 031); the name stays above for the schema and records.
-DORMANT_WORKFLOW_KINDS = ("pair",)
+# 031 Task 14: B replaced Deliver. `deliver` stays above so old rows load as
+# history; a new one is refused (`Core._insert_task`). Pair, dormant until
+# now (no task of it was ever written), is retired with its tables (B-R21).
+WORKFLOW_KINDS_STARTABLE = ("manual", "review_stack", "composed")
+DELIVER_REPLACED = "Deliver was replaced by composed tasks; use open_task"
+# end 031 Task 14
 
 
 @dataclass(frozen=True)

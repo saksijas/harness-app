@@ -1,12 +1,14 @@
 """The gh rule line in agents' prompts (D7, workflow/prompting.gh_line).
 
-Live, on GhWorld: the delivery's planner and builder prompts (no PR yet,
-then PR #7 adopted), a manual planner's, a helper's and a composed read
-agent's first prompts, a Codex reviewer's (with the escalation note), and
-`lib`'s (byte-identical to before). Composed, with the line: every step
-template (plan, revision, build, fixup, correction, review, rereview,
-follow-up, restart), the stack review prompts, the helper prompts and the
-composed agent's prompt.
+Live, on GhWorld: the builder's prompts (no PR yet, then PR #7 its own), a
+manual planner's, a helper's and a composed read agent's first prompts, a
+Codex reviewer's (with the escalation note), and `lib`'s (byte-identical to
+before). Composed, with the line: the follow-up, restart, stack review and
+helper prompts and the composed agent's prompt.
+
+031 Task 14: the builder is its manual run (a delivery's build step before),
+and Deliver's step templates (plan, revision, build, fixup, correction,
+review, rereview) went to docs/reference with Deliver.
 
 Failure modes written down before the code:
 1. a prompt promises gh on a run that has none (`lib`, a Pair run, C0's
@@ -26,8 +28,7 @@ from switchboard.core import agent_gh
 from switchboard.core.runs import build_prompt
 from switchboard.workflow import prompting as p
 from tests.e2e.gh_harness import GhWorld, write_steps_artifact
-from tests.e2e.m4_harness import Agents, codex_received, codex_script, to_build_gated
-from tests.test_prompting import every_prompt
+from tests.e2e.m4_harness import codex_received, codex_script
 from tests.test_stack_prompts import combined, per_pr
 
 ARTIFACT = "agents_gh_prompts"
@@ -58,31 +59,24 @@ def test_agents_gh_prompts_live(tmp_path, monkeypatch) -> None:
     w.compose_titles.add("Composed read agent on app")
     w.start()
     try:
-        # 1. the delivery: the planner reads; the builder has no PR yet
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (gh prompts)")
-        plan_step = next(s for s in w.steps() if s["kind"] == "plan")
-        planner = w.claude_client(w.run_of(plan_step)["id"]).queries[0]
-        builder = w.claude_client(f["build_run"]["id"]).queries[0]
-        assert has_line(planner, READ) and p.GH_NO_PR_LINE not in planner
+        # 1. the builder has no PR yet
+        _, brun = w.manual_builder("Queue 409 (gh prompts)")
+        builder = w.claude_client(brun).queries[0]
         assert has_line(builder, READ) and has_line(builder, p.GH_NO_PR_LINE)
-        assert p.FULL_ACCESS_LINE in builder  # still says Core publishes
-        w.record("1 the delivery: planner reads; builder has no PR yet",
-                 planner=has_line(planner, READ),
+        w.record("1 the builder has no PR yet",
                  builder=[has_line(builder, READ),
                           has_line(builder, p.GH_NO_PR_LINE)])  # fmt: skip
+        w.call(w.manager.stop, brun)
 
-        # 2. a delivery whose PR was adopted before the build: #7
-        f2 = to_build_gated(
-            w, a, "Queue 410 (gh prompts)",
-            on_gate=lambda gate: w.own_pr(w.workflow()["task_id"], 7),
-        )  # fmt: skip
-        b2 = w.claude_client(f2["build_run"]["id"]).queries[0]
+        # 2. a builder whose own PR is #7
+        _, b2run = w.manual_builder("Queue 410 (gh prompts)", pr=7)
+        b2 = w.claude_client(b2run).queries[0]
         own = p.GH_ACT_LINE.format(n=7, slug="octo/app")
         assert "gh pr comment 7 -R octo/app" in own  # correction p2: pinned
         assert has_line(b2, own) and p.GH_NO_PR_LINE not in b2
         w.record("2 a builder with its own PR: the line names #7",
                  builder=has_line(b2, own))  # fmt: skip
+        w.call(w.manager.stop, b2run)
 
         # 3. manual runs: a planner, a helper and a composed read agent
         manual = {}
@@ -154,15 +148,9 @@ def test_agents_gh_prompts_composed() -> None:
     steps.append({"step": "1 the lines", "read": read, "act": act,
                   "no_pr": none_yet, "codex": codex})  # fmt: skip
 
-    # 2. the step templates, as tests/test_prompting.every_prompt composes
-    # them: with the line, and byte-identical without it
+    # 2. every composer that stays (031 Task 14: Deliver's step templates
+    # went to docs/reference): with the line, and byte-identical without it
     rows = {}
-    for before, after in zip(every_prompt(True), every_prompt_with(read, act),
-                             strict=True):  # fmt: skip
-        line = act if after.template in BUILD_TEMPLATES else read
-        assert has_line(after.text, line), after.template
-        assert after.text.replace(f"\n- {line}", "", 1) == before.text, after.template
-        rows[after.template] = "act" if line == act else "read"
     fu = dict(step_id="st_b", expected=[".switchboard/out/st_b/build.json"],
               problems=["x"])  # fmt: skip
     assert p.followup_prompt(**fu).text == p.followup_prompt(**fu, gh=None).text
@@ -179,18 +167,15 @@ def test_agents_gh_prompts_composed() -> None:
         assert compose().text == compose(gh=None).text
         assert has_line(compose(gh=read).text, read), name
         rows[name] = "read"
-    original = p.build_prompt(
-        title="t", branch="sb/t_1", step_id="st_rs", plan_md="# plan",
-        criteria=["c"], brief_md="b", qa_skill=None, routine=True, gh=act,
-    )  # fmt: skip
+    original = per_pr(gh=read, step_id="st_rs")  # a stalled stack review step's
     restart = p.restart_prompt(
         title="t", step_id="st_rs", cause="silent", detail="quiet",
         last_tool=None, original=original, plan_md="# plan", criteria=["c"],
         diff=None, last_summary="", recent_tools=[], operator_note=None,
-        routine=True,
+        routine=False,  # a stack review step has no routine line
     )  # fmt: skip
-    assert has_line(restart.text, act)
-    rows[restart.template] = "act"
+    assert has_line(restart.text, read)
+    rows[restart.template] = "read"
     agent = SimpleNamespace(agent_id="t_child", capability="read", task_id="t_parent")
     core = SimpleNamespace(
         get_task=lambda tid: SimpleNamespace(body="look at PR 5"),
@@ -202,54 +187,3 @@ def test_agents_gh_prompts_composed() -> None:
     steps.append({"step": "2 every prompt carries the line, unchanged without",
                   "templates": rows})  # fmt: skip
     write_steps_artifact(ARTIFACT + "_composed", steps)
-
-
-BUILD_TEMPLATES = ("build-v1", "fixup-v1", "correction-v1")
-
-
-def every_prompt_with(read: str, act: str) -> list[p.Composed]:
-    """tests/test_prompting.every_prompt(True), each with its gh line."""
-    import tests.test_prompting as tp
-
-    out = []
-    for c in every_prompt(True):
-        line = act if c.template in BUILD_TEMPLATES else read
-        out.append(_recompose(c.template, line, tp))
-    return out
-
-
-def _recompose(template: str, gh: str, tp) -> p.Composed:
-    common = dict(routine=True, operator_note=None)
-    if template == "plan-v1":
-        return p.plan_prompt(title="t", repo="app", task_id="t_1", step_id="st_p",
-                             brief_md="b", gh=gh, **common)  # fmt: skip
-    if template == "revision-v1":
-        return p.revision_prompt(title="t", step_id="st_p2", feedback="shorter",
-                                 previous_plan_md="# old", brief_md="b", gh=gh,
-                                 **common)  # fmt: skip
-    if template == "build-v1":
-        return p.build_prompt(title="t", branch="sb/t_1", step_id="st_b",
-                              plan_md="# plan", criteria=["c"], brief_md="b",
-                              qa_skill="platform-qa", gh=gh, **common)  # fmt: skip
-    if template == "fixup-v1":
-        return p.fixup_prompt(step_id="st_b2", branch="sb/t_1", kind="dirty",
-                              reason="uncommitted files", paths=["x.py"],
-                              target_ref="main", target_sha="c" * 40, gh=gh,
-                              **common)  # fmt: skip
-    if template == "correction-v1":
-        return p.correction_prompt(title="t", branch="sb/t_1", step_id="st_b3",
-                                   packets=[tp.PACKET], source="review", cycle=1,
-                                   cap=5, gh=gh, **common)  # fmt: skip
-    if template == "review-v1":
-        return p.review_prompt(binding=tp.BINDING, step_id="st_r", plan_md="# plan",
-                               criteria=["c"], brief_md="b",
-                               receipts=[tp.RECEIPT], checklist="- races", gh=gh,
-                               **common)  # fmt: skip
-    return p.rereview_prompt(
-        binding=tp.BINDING, step_id="st_r", prior_packets=[tp.PACKET],
-        dispositions=[{"packet_id": tp.PACKET["ref"], "status": "fixed",
-                       "note": "locked"}],
-        delta_range="c" * 40 + ".." + "a" * 40, delta_files=["a.py"],
-        delta_kind="semantic", receipts=[tp.RECEIPT], checklist=None, gh=gh,
-        **common,
-    )  # fmt: skip

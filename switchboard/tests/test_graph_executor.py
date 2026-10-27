@@ -5,13 +5,18 @@ FakeRuntime workers, a real git repo behind a bare "GitHub" remote, the fake
 gh) with ``delivery.executor: langgraph``, a real graph saves file in the
 state dir and ``await engine.start_executors()`` (the lifespan's call).
 
+031 Task 14: Deliver (deliver/1) went with B, so the executor is driven
+through a real stack review (review_stack/1, the world's fixture stack):
+its gate stands for Deliver's plan gate, its per-PR reviews for the plan
+and build runs, and a stack's finish for the publish that closes the task.
+
 Failure modes, written down before the code (plan Task 8, the as-built notes):
-1. a LangGraph delivery does not reach the plan gate with one plan run and one
-   ``graph_threads`` row, or its thread is not parked at ``await_outcome``
-   with the gate's question id in the payload;
+1. a LangGraph workflow does not reach its gate with one ``graph_threads``
+   row, or its thread is not parked at ``await_outcome`` with the gate's
+   question id in the payload;
 2. a kick with nothing changed resumes the thread: a save or a Core row per
    kick (E8);
-3. an answer resumes the thread more than once, or starts two build runs;
+3. an answer resumes the thread more than once, or starts two runs;
 4. a node left pending by a crash is not replayed (``None`` input), or its
    effect happens twice;
 5. an unreadable save (junk blob, or a ``json`` type tag) stops the workflow
@@ -30,7 +35,7 @@ Failure modes, written down before the code (plan Task 8, the as-built notes):
 11. ``engine.stop()`` leaves the store open, a rebuilt app cannot reopen it;
     a daemon set to python with no pinned workflow imports LangGraph, runs
     the acceptance or creates a saves file (E25);
-12. (X1) a publish that closes the task inside its node deadlocks; a kick
+12. (X1) a finish that closes the task inside its node deadlocks; a kick
     spawned inside a node runs a second invocation beside the first;
 13. (X2) a start meeting ``WorkspaceBusy`` spins, or its parked hold (a save)
     keeps later kicks from retrying: reservations are not in the
@@ -64,10 +69,9 @@ from switchboard.core import capacity
 from switchboard.core.runs import StartWaiting
 from switchboard.core.service import NotFound
 from switchboard.runtimes.fake import FakeRuntime
-from switchboard.workflow import executors, publication, records, transitions
+from switchboard.workflow import executors, records, transitions
 from switchboard.workflow.graph import acceptance, deps, saves
 from switchboard.workflow.graph import executor as gx
-from switchboard.workflow.questions import is_plan_gate
 from tests import workflow_fixtures
 
 deps.require_langgraph()
@@ -86,14 +90,6 @@ class Crash(BaseException):
     """A simulated process death inside a node (m4_harness.Crash's kind)."""
 
 
-@pytest.fixture(autouse=True)
-def _no_backoff(monkeypatch):
-    async def no_sleep(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(publication.PublishStep, "sleep", staticmethod(no_sleep))
-
-
 def use_setting(w, executor: str) -> None:
     cfg = w.config
     delivery = cfg.settings.delivery.model_copy(update={"executor": executor})
@@ -110,17 +106,40 @@ async def lg(world):
     return world
 
 
-def lg_deliver(w, **kw) -> workflow_fixtures.Delivery:
-    """`world.deliver()` admitted on langgraph (deliver/1)."""
-    real = transitions.admit
+# 031 Task 14: a stack review stands in for Deliver's delivery.
+GRAPH = "review_stack/1"
 
-    def admit(*a, **k):
-        return real(*a, **k, executor="langgraph", executor_version="deliver/1",
+
+def stack_of(w, *, gate: bool = False) -> workflow_fixtures.StackWorld:
+    """The world's fixture stack, made once per world (`gate`: PR 13 carries
+    agent configuration, so each review opens at `stack_gate`)."""
+    sw = getattr(w, "_t14_stack", None)
+    if sw is None:
+        sw = workflow_fixtures.StackWorld(w, agent_config=gate)
+        w._t14_stack = sw
+    return sw
+
+
+def lg_stack(
+    w, *, gate: bool = False, prs: tuple[int, ...] = (11, 12, 13)
+) -> workflow_fixtures.StackAdmitted:
+    """A stack review admitted on langgraph (review_stack/1)."""
+    real = transitions.admit_tx
+
+    def admit_tx(*a, **k):
+        return real(*a, **k, executor="langgraph", executor_version=GRAPH,
                     executor_reason="setting")  # fmt: skip
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(transitions, "admit", admit)
-        return w.deliver(**kw)
+        mp.setattr(transitions, "admit_tx", admit_tx)
+        return stack_of(w, gate=gate).admit(prs=prs)
+
+
+def py_stack(
+    w, *, gate: bool = False, prs: tuple[int, ...] = (11, 12, 13)
+) -> workflow_fixtures.StackAdmitted:
+    """A stack review admitted on python (the raw admit)."""
+    return stack_of(w, gate=gate).admit(prs=prs)
 
 
 def ex_of(w) -> gx.LangGraphExecutor:
@@ -145,9 +164,9 @@ class GraphSpy:
 
 def spy_graph(w) -> GraphSpy:
     ex = ex_of(w)
-    ex._graph("deliver/1")
-    spy = GraphSpy(ex._compiled["deliver/1"])
-    ex._compiled["deliver/1"] = spy
+    ex._graph(GRAPH)
+    spy = GraphSpy(ex._compiled[GRAPH])
+    ex._compiled[GRAPH] = spy
     return spy
 
 
@@ -170,20 +189,24 @@ def failed_steps(w, wf_id: str) -> list:
 
 
 async def to_gate(w, d) -> records.Question:
+    """A gated stack review asks at its gate (Deliver's plan gate's stand-in)."""
     await w.advance(d.wf_id)
-    w.agent.write_plan(d.first_step_id)
-    await w.agent.finish(d.first_step_id)
     q = w.question(d.wf_id)
-    assert q is not None
+    assert q is not None and q.body["gate"] == "stack_config"
     return q
 
 
-async def approved(w, d):
+async def allowed(w, d):
     q = await to_gate(w, d)
-    await w.answer(q.id, {"action": "approve"})
-    build_step = w.open_step(d.wf_id)
-    assert build_step.kind == "build" and build_step.state == "running"
-    return build_step
+    await w.answer(q.id, {"action": "allow"})
+    review = w.open_step(d.wf_id)
+    assert review.kind == "review_pr" and review.state == "running"
+    return review
+
+
+async def reviewed(w, step_id: str) -> None:
+    """The step's reviewer approves and ends its turn."""
+    await stack_of(w).review(step_id)
 
 
 def runs_of_step(w, step_id: str) -> list:
@@ -197,14 +220,14 @@ def runs_of_step(w, step_id: str) -> list:
 # --- 1, 2, 3, 15 --------------------------------------------------------------
 
 
-async def test_a_delivery_parks_at_the_plan_gate_and_resumes_once(lg):
+async def test_a_workflow_parks_at_its_gate_and_resumes_once(lg):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w, gate=True)
     q = await to_gate(w, d)
-    assert len(runs_of_step(w, d.first_step_id)) == 1
+    assert runs_of_step(w, d.first_step_id) == []  # a gate runs no agent
     assert w.core.conn.execute("SELECT COUNT(*) FROM graph_threads").fetchone()[0] == 1
     t = thread(w, d.wf_id)
-    assert t.thread_id == d.wf_id and t.generation == 1 and t.graph == "deliver/1"
+    assert t.thread_id == d.wf_id and t.generation == 1 and t.graph == GRAPH
     assert t.position["node"] == "await_outcome"
     assert t.position["interrupt"]["question_id"] == q.id
     # 15: the pause's reason is the waiting reason, as on the python path
@@ -215,7 +238,7 @@ async def test_a_delivery_parks_at_the_plan_gate_and_resumes_once(lg):
     assert history[0]["interrupt"]["question_id"] == q.id
     assert (
         ex_of(w).describe(w.engine, records.get_workflow(w.core, d.wf_id))["version"]
-        == "deliver/1"
+        == GRAPH
     )
 
     # 2: ten kicks with nothing changed: no save, no Core row
@@ -229,14 +252,14 @@ async def test_a_delivery_parks_at_the_plan_gate_and_resumes_once(lg):
     assert thread(w, d.wf_id) == t
     assert w.engine.waiting_reason(d.wf_id) == wait.reason
 
-    # 3: the answer resumes once and starts one build run
-    await w.answer(q.id, {"action": "approve"})
+    # 3: the answer resumes once and starts one review run
+    await w.answer(q.id, {"action": "allow"})
     resumes = [i for i in spy.inputs if isinstance(i, Command)]
     assert len(resumes) == 1 and resumes[0].resume == {"cause": "kick"}
     assert len(spy.inputs) == 1
-    build_step = w.open_step(d.wf_id)
-    assert build_step.kind == "build" and build_step.state == "running"
-    assert len(runs_of_step(w, build_step.id)) == 1
+    review = w.open_step(d.wf_id)
+    assert review.kind == "review_pr" and review.state == "running"
+    assert len(runs_of_step(w, review.id)) == 1
     assert thread(w, d.wf_id).position["node"] == "await_outcome"
     assert failed_steps(w, d.wf_id) == []
 
@@ -246,7 +269,7 @@ async def test_a_delivery_parks_at_the_plan_gate_and_resumes_once(lg):
 
 async def test_a_node_pending_at_a_crash_is_replayed_once(lg, monkeypatch):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w)
     spy = spy_graph(w)
     real = w.engine.perform
     crashed: list[str] = []
@@ -276,7 +299,7 @@ async def test_a_node_pending_at_a_crash_is_replayed_once(lg, monkeypatch):
 
 async def test_no_resume_is_sent_to_a_thread_without_a_save(lg):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w)
     spy = spy_graph(w)
     await w.advance(d.wf_id)
     assert len(spy.inputs) == 1 and not isinstance(spy.inputs[0], Command)
@@ -306,8 +329,8 @@ def _rows(path: Path, thread_id: str) -> int:
 @pytest.mark.parametrize("damage", ["junk", "json"])
 async def test_an_unreadable_save_starts_a_new_generation(lg, damage):
     w = lg
-    d = lg_deliver(w)
-    await w.advance(d.wf_id)  # the plan run is started; the thread parks
+    d = lg_stack(w)
+    await w.advance(d.wf_id)  # PR 11's review run is started; the thread parks
     path = saves.saves_path(w.config.settings)
     newest = _newest_save(path, d.wf_id)
     old_rows = _rows(path, d.wf_id)
@@ -318,8 +341,7 @@ async def test_an_unreadable_save_starts_a_new_generation(lg, damage):
     )
     with sqlite3.connect(path) as conn:
         conn.execute(sql, (newest,))
-    w.agent.write_plan(d.first_step_id)
-    await w.agent.finish(d.first_step_id)  # run_idle kicks the workflow
+    await reviewed(w, d.first_step_id)  # run_idle kicks the workflow
     t = thread(w, d.wf_id)
     assert (t.generation, t.thread_id) == (2, f"{d.wf_id}:g2")
     resets = [
@@ -328,9 +350,10 @@ async def test_an_unreadable_save_starts_a_new_generation(lg, damage):
     ]  # fmt: skip
     assert len(resets) == 1 and resets[0]["old_thread_id"] == d.wf_id
     assert _rows(path, d.wf_id) == old_rows  # nothing deleted
-    q = w.question(d.wf_id)  # the workflow went on: the plan gate
-    assert q is not None and is_plan_gate(q)
-    assert t.position["interrupt"]["question_id"] == q.id
+    nxt = w.open_step(d.wf_id)  # the workflow went on: PR 12's review
+    assert nxt.kind == "review_pr" and nxt.input["position"] == 2
+    assert nxt.state == "running" and len(runs_of_step(w, nxt.id)) == 1
+    assert t.position["node"] == "await_outcome"
     assert failed_steps(w, d.wf_id) == []
 
 
@@ -340,7 +363,7 @@ async def test_an_unreadable_save_starts_a_new_generation(lg, damage):
 @pytest.mark.parametrize("where", ["aget_tuple", "aput"])
 async def test_a_graph_store_error_waits_with_the_reason(lg, monkeypatch, where):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w)
 
     async def broken(self, *a, **k):
         raise sqlite3.OperationalError("disk I/O error")
@@ -362,7 +385,7 @@ async def test_a_graph_store_error_waits_with_the_reason(lg, monkeypatch, where)
 
 async def test_a_closed_store_is_not_an_unreadable_save(lg):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w)
     await w.advance(d.wf_id)
     await ex_of(w).store.conn.close()
     for _ in range(3):
@@ -386,13 +409,14 @@ def _shape(w, wf_id: str) -> dict:
 
 async def test_a_python_workflow_beside_langgraph_stays_python(world):
     w = world
-    alone = w.deliver(title="python alone")  # before LangGraph started
+    # each reviews PR 13, whose agent configuration opens a gate
+    alone = py_stack(w, gate=True, prs=(13,))  # before LangGraph started
     await to_gate(w, alone)
     use_setting(w, "langgraph")
     await w.engine.start_executors(env={})
     assert w.engine.executor_status["langgraph"].passed
-    lgd = lg_deliver(w, title="on langgraph")
-    py = w.deliver(title="python beside")  # admitted python (raw admit)
+    lgd = lg_stack(w, prs=(13,))
+    py = py_stack(w, prs=(13,))  # admitted python (raw admit)
     await to_gate(w, lgd)
     await to_gate(w, py)
     assert thread(w, py.wf_id) is None and thread(w, alone.wf_id) is None
@@ -401,7 +425,7 @@ async def test_a_python_workflow_beside_langgraph_stays_python(world):
     # the graph's gate reads the same as the python one (15)
     lg_shape = _shape(w, lgd.wf_id)
     assert lg_shape["steps"] == _shape(w, py.wf_id)["steps"]
-    assert is_plan_gate(w.question(lgd.wf_id))
+    assert w.question(lgd.wf_id).body["gate"] == "stack_config"
     assert lg_shape["waiting"] == _shape(w, py.wf_id)["waiting"]
 
 
@@ -410,7 +434,7 @@ async def test_a_python_workflow_beside_langgraph_stays_python(world):
 
 async def test_a_failed_acceptance_parks_langgraph_and_admits_python(world):
     w = world
-    d = lg_deliver(w)  # pinned before the daemon started
+    d = lg_stack(w, gate=True)  # pinned before the daemon started
     use_setting(w, "langgraph")
     await w.engine.start_executors(env={"LANGSMITH_TRACING": "true"})
     status = w.engine.executor_status["langgraph"]
@@ -428,20 +452,17 @@ async def test_a_failed_acceptance_parks_langgraph_and_admits_python(world):
     assert w.step(d.first_step_id).state == "pending"
     assert failed_steps(w, d.wf_id) == [] and w.question(d.wf_id) is None
     assert thread(w, d.wf_id) is None
-    choice = executors.choose_for_admission(w.engine, "deliver")
+    choice = executors.choose_for_admission(w.engine, "review_stack")
     assert (choice.executor, choice.version) == ("python", None)
     assert choice.reason == f"langgraph unavailable: {status.reason}"
     # the operator's repair, picked up by the tick's re-kick
     transitions.set_executor(w.core, d.wf_id, to="python", by="operator")
     assert w.engine.rekick_executor_waits() == [d.wf_id]
     await w.settle()
-    assert w.step(d.first_step_id).state == "running"
-    w.agent.write_plan(d.first_step_id)
-    await w.agent.finish(d.first_step_id)
     q = w.question(d.wf_id)
-    assert q is not None and is_plan_gate(q)
-    await w.answer(q.id, {"action": "approve"})
-    assert w.open_step(d.wf_id).kind == "build"
+    assert q is not None and q.body["gate"] == "stack_config"
+    await w.answer(q.id, {"action": "allow"})
+    assert w.open_step(d.wf_id).kind == "review_pr"
     assert thread(w, d.wf_id) is None
     assert not path.exists() or _rows(path, d.wf_id) == 0
 
@@ -451,15 +472,14 @@ async def test_a_failed_acceptance_parks_langgraph_and_admits_python(world):
 
 async def test_a_capacity_wait_writes_nothing_per_tick(lg, monkeypatch):
     w = lg
-    d = lg_deliver(w)
-    build_step = await approved(w, d)
-    w.fake_core_steps()
-    capacity.set_cooldown(w.core, "codex-a", w.core.clock().replace(year=2030))
-    w.agent.commit(build_step.id, "src/health.py", "OK = 200\n", "feat: health")
-    w.agent.write_build(build_step.id)
-    await w.agent.finish(build_step.id)
+    d = lg_stack(w, gate=True)
+    q = await to_gate(w, d)
+    until = w.core.clock().replace(year=2030)
+    for alias in ("claude-a", "claude-b"):  # the Stack Reviewer's accounts
+        capacity.set_cooldown(w.core, alias, until)
+    await w.answer(q.id, {"action": "allow"})
     review = w.open_step(d.wf_id)
-    assert (review.kind, review.state) == ("review", "waiting_capacity")
+    assert (review.kind, review.state) == ("review_pr", "waiting_capacity")
     assert thread(w, d.wf_id).position["node"] == "await_outcome"
     ex = ex_of(w)
     calls: list[str] = []
@@ -489,7 +509,7 @@ async def test_a_recursion_error_is_logged_and_the_next_kick_continues(
     lg, monkeypatch, caplog
 ):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w)
     monkeypatch.setattr(gx, "RECURSION_LIMIT", 1)
     with caplog.at_level(logging.ERROR):
         await w.advance(d.wf_id)
@@ -623,24 +643,24 @@ def test_python_with_nothing_pinned_imports_no_langgraph_module(tmp_path):
 # --- 12 -----------------------------------------------------------------------
 
 
-async def test_x1_a_publish_closes_the_task_inside_its_node(lg):
+async def test_x1_a_finish_closes_the_task_inside_its_node(lg):
     w = lg
-    d = lg_deliver(w)
-    p = w.publishable(delivery=d)
-    await asyncio.wait_for(w.advance(p.wf_id), 30)
-    assert records.get_workflow(w.core, p.wf_id).status == "delivered"
-    assert w.core.get_task(p.task_id).status == "done"
-    t = thread(w, p.wf_id)
+    d = lg_stack(w, prs=(11,))  # one PR: its review, then the finish
+    await w.advance(d.wf_id)
+    await asyncio.wait_for(reviewed(w, d.first_step_id), 30)
+    assert records.get_workflow(w.core, d.wf_id).status == "completed"
+    assert w.core.get_task(d.task_id).status == "done"
+    t = thread(w, d.wf_id)
     assert t.position["node"] == "__end__" and t.diverged == 0
-    assert w.engine._waiting.get(p.wf_id) in (None, "delivered")
+    assert w.engine._waiting.get(d.wf_id) in (None, "completed")
 
 
 async def test_x1_a_kick_spawned_inside_a_node_waits_for_the_invocation(
     lg, monkeypatch
 ):
     w = lg
-    d = lg_deliver(w)
-    await w.advance(d.wf_id)  # the plan run is running
+    d = lg_stack(w)
+    await w.advance(d.wf_id)  # PR 11's review run is running
     ex = ex_of(w)
     inflight, peak, calls = [0], [0], [0]
     real = ex._run
@@ -658,11 +678,11 @@ async def test_x1_a_kick_spawned_inside_a_node_waits_for_the_invocation(
         raise RuntimeError("the reader broke")
 
     monkeypatch.setattr(ex, "_run", counted)
-    # ReadOutput raises inside the plan node: fail_unexpected -> fail_step
-    # stops the idle run -> run_stopped -> a kick spawned inside the node.
-    monkeypatch.setattr(w.engine.agent_steps, "read", broken_read)
-    w.agent.write_plan(d.first_step_id)
-    await asyncio.wait_for(w.agent.finish(d.first_step_id), 30)
+    # ReadOutput raises inside the review_pr node: fail_unexpected ->
+    # fail_step stops the idle run -> run_stopped -> a kick spawned inside
+    # the node.
+    monkeypatch.setattr(stack_of(w).kind.steps, "read", broken_read)
+    await asyncio.wait_for(reviewed(w, d.first_step_id), 30)
     run = w.run_of(d.first_step_id)
     assert w.core.get_run(run.id).status == "stopped"  # fail_step stopped it
     q = w.question(d.wf_id)
@@ -691,8 +711,8 @@ async def test_x2_a_busy_workspace_retries_once_per_kick(lg, monkeypatch):
     no save, no Core row); the Python twin retries its start per kick. Once
     the holder released, both start their step once."""
     w = lg
-    d = lg_deliver(w, title="on langgraph")
-    py = w.deliver(title="on python")
+    d = lg_stack(w, prs=(11,))
+    py = py_stack(w, prs=(12,))
     performed: dict[str, list[str]] = {d.wf_id: [], py.wf_id: []}
     real = w.engine._perform
 
@@ -744,7 +764,7 @@ async def test_x2_a_busy_workspace_retries_once_per_kick(lg, monkeypatch):
 
 async def test_not_found_inside_the_graph_is_logged_not_asked(lg, monkeypatch, caplog):
     w = lg
-    d = lg_deliver(w)
+    d = lg_stack(w)
     real = w.engine.decide_for
     seen = [0]
 

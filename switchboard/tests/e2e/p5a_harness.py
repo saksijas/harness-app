@@ -137,6 +137,8 @@ class ImproveWorld(M4RWorld):
 
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
+        # 031 Task 14: Improve starts composed tasks (B replaced Deliver)
+        self.edit_settings(compose={"enabled": True})
         self.transcripts_dir = tmp_path / "transcripts"
         self.transcripts_dir.mkdir()
         self.model = FakeImproveModel()
@@ -234,19 +236,35 @@ class ImproveWorld(M4RWorld):
 
     # asks Task 1: questions raised and answered through the real paths.
     def planner_run(self, title: str) -> dict[str, Any]:
-        """A new dashboard delivery, started: its running plan run."""
-        self.wf_id = None
-        self.admit(title, "Make POST /queue answer 409.")
-        plan = self.wait(lambda: self.step("plan", "running"), "the plan run")
-        return self.wait(lambda: self.run_of(plan), "the plan run row")  # type: ignore[no-any-return]
+        """The Planner's manual run, started from the dashboard: its run row.
+        031 Task 14: a delivery's plan run before."""
+        return self._manual_run(title, "plan")
 
     def builder_run(self, title: str) -> dict[str, Any]:
-        """A new delivery taken to its build step (plan written, the gate
-        approved by the operator): the running build run."""
-        from tests.e2e.m4_harness import Agents, to_build_gated
+        """The Builder's manual run, started from the dashboard: its run
+        row. 031 Task 14: a delivery's build run before."""
+        return self._manual_run(title, "code")
 
-        self.wf_id = None
-        return to_build_gated(self, Agents(self), title)["build_run"]  # type: ignore[no-any-return]
+    def _manual_run(self, title: str, mode: str) -> dict[str, Any]:
+        r = self.api(
+            "POST",
+            "/api/tasks",
+            json={"title": title, "repo": "app", "body": "Make POST /queue answer 409.",
+                  "mode": mode, "start": True},
+        )  # fmt: skip
+        assert r.status_code == 201, r.text
+        tid = r.json()["id"]
+        run = self.wait(
+            lambda: next(
+                iter(self.api("GET", f"/api/tasks/{tid}").json()["runs"]), None
+            ),
+            f"{title}'s run",
+        )
+        self.wait(
+            lambda: self.call(self.core.get_run, run["id"]).status == "running",
+            f"{title}'s run running",
+        )
+        return run  # type: ignore[no-any-return]
 
     def ask(self, run: dict[str, Any], kind: str, body: dict[str, Any]) -> Any:
         """The run's FakeRuntime raises a question (`RunManager.question`):
@@ -276,11 +294,21 @@ class ImproveWorld(M4RWorld):
         return self.ask_answered(run, "permission", body, {"allow": allow})
 
     def raise_workflow_question(self, kind: str, body: dict[str, Any]) -> str:
-        """A workflow question on the current delivery, as an engine raiser
-        stores it (`workflow.questions.raise_tx`)."""
+        """A workflow question on an open composed task's workflow (031 Task
+        14: a delivery's before), as an engine raiser stores it
+        (`workflow.questions.raise_tx`)."""
+        from switchboard.compose import admit
         from switchboard.workflow import questions
 
-        wf_id = self._wf()
+        got = self.call(
+            lambda: admit.admit_composed(
+                self.core, self.config, title="Asks", repo="app", goal="g",
+                started_by="operator", origin="dashboard",
+            )
+        )  # fmt: skip
+        assert got.error is None, got.error
+        wf_id = got.workflow_id
+        self.wf_id = wf_id
 
         def write() -> str:
             with self.core.tx():

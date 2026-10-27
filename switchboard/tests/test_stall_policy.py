@@ -1,5 +1,11 @@
 """M4R Task 9: the stall policy for step runs (spec §4, §5, §6; R5-R11).
 
+031 Task 14: Deliver went with B, so the step run here is a stack review's
+(PR 11's `review_pr`, tests/e2e/m4b_harness.StackWorld). The build-only
+checks went with Deliver's build: (3)-(4)'s worktree and plan, (9)'s plan
+and review restarts, (13)'s build-worktree hook guard and (14)'s correction;
+the checkpoint prompt itself is tests/test_checkpoint.py's.
+
 The first stall of a step restarts it once, in a fresh session, from a
 checkpoint; every later stall in the same step lineage asks the operator one
 question. The daemon is M4's (`World`, FakeRuntime workers); verdicts are
@@ -63,9 +69,7 @@ Crashes and refusals
 """
 
 import dataclasses
-import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 import yaml
@@ -74,17 +78,8 @@ from switchboard.core import account_state, stalls
 from switchboard.core.heartbeat import Verdict
 from switchboard.workflow import records, transitions
 from switchboard.workflow.engine import LAUNCH_KEYS
-from tests.e2e.m4_harness import (
-    CHANGE,
-    QUEUE_PY,
-    Agents,
-    World,
-    commit_build,
-    commit_files,
-    open_run,
-    packet,
-    to_build,
-)
+from tests.e2e.m4_harness import World
+from tests.e2e.m4b_harness import StackWorld, post_stack
 
 HUNG = "the Bash call has run 32 min; its processes used no CPU for the last 15 min"
 QUIET = "no output, tool call or worktree change for 21 min"
@@ -169,119 +164,44 @@ def notices(w: World) -> list[dict]:
     return [{"text": r["text"], "buttons": None} for r in rows]
 
 
-def spy_launches(w: World, monkeypatch) -> list:
-    launches: list = []
-    real = w.manager.start_step_or_wait
+# 031 Task 14: a stack review's PR 11 for Deliver's build step, with the
+# default World's accounts (two Claude, one Codex)
+ACCOUNTS = ("claude-a", "claude-b", "codex-a")
 
-    async def spy(task_id, launch):
-        launches.append(launch)
-        return await real(task_id, launch)
 
-    monkeypatch.setattr(w.manager, "start_step_or_wait", spy)
-    return launches
+def to_review(w: StackWorld) -> tuple[dict, dict]:
+    assert post_stack(w).status_code == 201
+    step, run = w.open_stack_run("review_pr", pr=11)
+    w._wf()
+    return step, run
+
+
+def restarted(w: StackWorld, after: dict) -> tuple[dict, dict]:
+    """The running PR 11 review that replaced `after`, and its run."""
+    step = w.wait(
+        lambda: (
+            (s := w.stack_step("review_pr", 11, "running"))
+            and s["id"] != after["id"]
+            and s["run_id"]
+            and s
+        ),
+        "the restarted PR review",
+        60,
+    )
+    return step, w.wait(lambda: w.run_of(step), "its run")
 
 
 # --- the first stall: restart once, in a fresh session -------------------------
 
 
-def test_first_stall_restarts_the_build_in_a_fresh_session(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    edit_settings(w, heartbeat={"notify_first_stall": True})  # Pair Task 4
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        bstep, brun = to_build(w, a, seen)
-        ws = a.workspace(brun)
-        commit_files(ws, {"core/queue.py": QUEUE_PY}, "wip: the route", w.clock)
-        (ws / "notes.txt").write_text("half done\n")
-        w.call(w.manager.message, brun["id"], f"Running the suite now {SECRET}")
-        w.call(w.manager.tool_use, brun["id"], "Bash", {"command": "pytest -q"})
-        fake = w.fake("claude")
-        started, resumed = len(fake.started), len(fake.resumed)
-        session = w.run_of(bstep)["session_id"]
-        assert session
-
-        stall(w, brun)
-
-        rstep, rrun = open_run(w, "build", seen)
-        # (1) the old step failed, a restart step of the same kind, one row
-        old = next(s for s in w.steps() if s["id"] == bstep["id"])
-        assert old["state"] == "failed" and old["error"] == "stalled: tool_hung"
-        assert rstep["kind"] == "build" and rstep["purpose"] == "restart"
-        restart = rstep["input"]["restart"]
-        assert restart["lineage"] == bstep["id"] and restart["of"] == bstep["id"]
-        assert restart["cause"] == "tool_hung" and restart["purpose"] == "initial"
-        assert restart["account"] == brun["account"]
-        assert rstep["input"]["plan_output_id"] == bstep["input"]["plan_output_id"]
-        assert not {"operator_note", "retry_of", "purpose_of_retry"} & set(
-            rstep["input"]
-        )
-        [row] = stall_rows(w)
-        assert row["lineage"] == bstep["id"] and row["seq"] == 1
-        assert (row["cause"], row["underlying"]) == ("tool_hung", None)
-        assert row["outcome"] == "restarted" and row["question_id"] is None
-        assert row["restart_step_id"] == rstep["id"]
-        assert row["run_id"] == brun["id"] and row["step_id"] == bstep["id"]
-        assert row["workflow_id"] == w.wf_id and row["recommended"] == "manual"
-        assert row["detail"] == HUNG
-        assert json.loads(row["evidence_json"])["open_tool"]["name"] == "Bash"
-        assert restart["stall_id"] == row["id"]
-        # (2) no question of any kind
-        assert w.question() is None
-        assert w.call(w.core.pending_question_for, brun["id"]) is None
-        # (3) the stalled run: stopped (no run question), its session closed,
-        # its session id on the row; the restart: a fresh session, same path
-        assert w.run_of(bstep)["status"] == "stopped"
-        assert ("stopped", "stalled") in run_statuses(w, brun["id"])
-        assert brun["id"] in fake.closed
-        assert row["session_id"] == session
-        assert len(fake.started) == started + 1 and len(fake.resumed) == resumed
-        spec, prompt = fake.started[-1]
-        assert spec.run_id == rrun["id"] and spec.session_id is None
-        assert Path(spec.cwd).resolve() == ws.resolve()
-        assert rrun["worktree"] == brun["worktree"]
-        # (4) the checkpoint prompt
-        assert rstep["input"]["template"] == "restart-v1"
-        assert prompt.startswith("You are a fresh session restarting a step")
-        assert f"Your step id is `{rstep['id']}`" in prompt
-        assert "core/queue.py" in fenced(prompt, "diff_stat_untrusted")
-        assert "?? notes.txt" in fenced(prompt, "git_status_untrusted")
-        assert "1. Change the route." in fenced(prompt, "plan")  # the build's own
-        previous = fenced(prompt, "previous_session_untrusted")
-        assert SECRET in previous and "Bash: pytest -q" in previous
-        assert SECRET not in outside_fences(prompt)
-        assert "Do not repeat `Bash` without a change of approach." in prompt
-        assert spec.capability == "build"
-        # (5) one notice, no buttons, no agent text
-        w.wait(lambda: notices(w), "the first-stall notice")
-        [notice] = notices(w)
-        assert notice["buttons"] is None
-        first = notice["text"].splitlines()[0]
-        assert first == f'⏸ Build of "Queue answers 409" stalled: {HUNG} (tool_hung).'
-        assert "Restarted once from the checkpoint." in notice["text"]
-        assert SECRET not in notice["text"] and "pytest" not in notice["text"]
-        stalled = [
-            e
-            for e in w.call(w.core.events_for, "run", brun["id"])
-            if e["kind"] == "run.stalled"
-        ]
-        assert [(e["stall_id"], e["outcome"]) for e in stalled] == [
-            (row["id"], "restarted")
-        ]
-        assert stalled[0]["notice"]["kind"] == "stall_notice"
-    finally:
-        w.stop()
-
-
 def test_notify_first_stall_off_restarts_without_a_notice(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     edit_settings(w, heartbeat={"notify_first_stall": False})
     w.start()
     try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         stall(w, brun, "silent", QUIET)
-        rstep, _ = open_run(w, "build", seen)
+        rstep, _ = restarted(w, bstep)
         assert rstep["purpose"] == "restart"
         assert notices(w) == []
         count = w.call(
@@ -298,26 +218,22 @@ def test_notify_first_stall_off_restarts_without_a_notice(tmp_path, monkeypatch)
 
 
 def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     edit_settings(w, heartbeat={"notify_first_stall": True})  # Pair Task 4
     w.start()
     try:
-        a, seen = Agents(w), set()
-        bstep, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         stall(w, brun)
-        rstep, rrun = open_run(w, "build", seen)
+        rstep, rrun = restarted(w, bstep)
         fake = w.fake("claude")
 
         stall(w, rrun)  # (6) the second stall in the lineage
         q = w.wait(w.question, "the stall question")
         body = q["body"]
         assert q["kind"] == "failure" and body["error_kind"] == "stalled"
-        assert body["actions"] == ["manual", "retry_step", "cancel"]
-        assert body["recommended"] == "manual" and body["labels"] == "stall"
-        assert body["unblock"]["action"] == "manual"
-        assert body["unblock"]["sentence"] == (
-            "The command seems to wait for input or a lock."
-        )
+        # a stack review offers no Take over (031 Task 14: was a build's)
+        assert body["actions"] == ["retry_step", "cancel"]
+        assert body["recommended"] == "retry_step" and body["labels"] == "stall"
         facts = body["stall"]
         assert (facts["seq"], facts["lineage"], facts["cause"]) == (
             2,
@@ -327,14 +243,14 @@ def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeyp
         assert facts["previous"] == [{"seq": 1, "cause": "tool_hung"}]
         assert facts["underlying"] is None and facts["evidence"]["cpu"] == "flat"
         entry = body["plan"]["retry_step"]
-        assert (entry["next"], entry["purpose"]) == ("build", "restart")
+        assert (entry["next"], entry["purpose"]) == ("review_pr", "restart")
         assert entry["input"]["restart"]["lineage"] == bstep["id"]
         assert entry["input"]["restart"]["of"] == rstep["id"]
         assert "stalled again (tool_hung)" in body["detail"]
         # one question: no run question, the restart run stopped
         assert w.call(w.core.pending_question_for, rrun["id"]) is None
         assert w.run_of(rstep)["status"] == "stopped"
-        assert w.step("build", "failed")["id"] == rstep["id"]
+        assert w.step("review_pr", "failed")["id"] == rstep["id"]
         assert [s for s in w.steps() if s["state"] in records.OPEN_STATES] == []
         rows = stall_rows(w)
         assert [(r["seq"], r["outcome"]) for r in rows] == [
@@ -343,7 +259,7 @@ def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeyp
         ]
         assert rows[1]["question_id"] == q["id"]
         assert rows[1]["restart_step_id"] is None
-        # Telegram: Take over / Continue / Scrap, recommended first
+        # Telegram: the actions, recommended first
         msg = w.wait(
             lambda: next(
                 (m for m in w.telegram.sent if m["buttons"] and "stalled" in m["text"]),
@@ -352,17 +268,14 @@ def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeyp
             "the stall question on Telegram",
         )
         labels = [b["text"] for row in msg["buttons"] for b in row]
-        assert labels == [
-            "Take over",
-            "Continue (restart from checkpoint)",
-            "Scrap the delivery",
-        ]
+        # a stack review: no Take over (031 Task 14: was a delivery's)
+        assert labels == ["Continue (restart from checkpoint)", "Cancel review"]
 
         # (7) Continue with a note: a restart step in the same lineage
         started, resumed = len(fake.started), len(fake.resumed)
         r = w.answer(q["id"], {"action": "retry_step", "note": NOTE})
         assert r.status_code == 200, r.text
-        cstep, crun = open_run(w, "build", seen)
+        cstep, crun = restarted(w, bstep)
         assert cstep["purpose"] == "restart"
         assert cstep["input"]["restart"]["lineage"] == bstep["id"]
         assert len(fake.started) == started + 1 and len(fake.resumed) == resumed
@@ -375,7 +288,7 @@ def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeyp
         q3 = w.wait(
             lambda: (x := w.question()) and x["id"] != q["id"] and x, "the third"
         )
-        assert q3["body"]["actions"] == ["retry_step", "manual", "cancel"]
+        assert q3["body"]["actions"] == ["retry_step", "cancel"]
         assert q3["body"]["stall"]["seq"] == 3
         assert q3["body"]["stall"]["previous"] == [
             {"seq": 1, "cause": "tool_hung"},
@@ -393,19 +306,18 @@ def test_second_stall_asks_once_and_continue_keeps_the_lineage(tmp_path, monkeyp
 
 
 def test_auto_restart_off_asks_on_the_first_stall(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     edit_settings(w, heartbeat={"auto_restart": False})
     w.start()
     try:
-        a, seen = Agents(w), set()
-        bstep, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         stall(w, brun, "silent", QUIET)
         q = w.wait(w.question, "the stall question")
         assert q["body"]["error_kind"] == "stalled"
         assert q["body"]["stall"]["seq"] == 1
-        assert q["body"]["actions"] == ["retry_step", "manual", "cancel"]
-        assert w.step("build", "failed")["id"] == bstep["id"]
-        assert w.step("build", purpose="restart") is None
+        assert q["body"]["actions"] == ["retry_step", "cancel"]
+        assert w.step("review_pr", "failed")["id"] == bstep["id"]
+        assert w.step("review_pr", purpose="restart") is None
         assert [r["outcome"] for r in stall_rows(w)] == ["asked"]
         assert notices(w) == []
     finally:
@@ -415,79 +327,10 @@ def test_auto_restart_off_asks_on_the_first_stall(tmp_path, monkeypatch):
 # --- other step kinds ------------------------------------------------------------
 
 
-def test_plan_and_review_restarts(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        launches = spy_launches(w, monkeypatch)
-        w.admit("Queue answers 409", "Make POST /queue answer 409.")
-        _, prun = open_run(w, "plan", seen)
-        stall(w, prun, "silent", QUIET)
-        rstep, rrun = open_run(w, "plan", seen)  # (9) a fresh checkout
-        assert rstep["purpose"] == "restart"
-        assert rrun["worktree"] != prun["worktree"]
-        assert Path(prun["worktree"]).exists() and Path(rrun["worktree"]).exists()
-        spec, prompt = w.fake("claude").started[-1]
-        assert spec.session_id is None
-        assert "You work in a fresh checkout of the same commit" in prompt
-        assert "diff_untrusted" not in prompt
-        a.plan(rrun)
-        a.finish(rrun)
-        gate = w.wait(w.question, "the plan gate")
-        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-        _, brun = open_run(w, "build", seen)
-        commit_build(a, brun)
-        a.finish(brun)
-        _, vrun = open_run(w, "review", seen)
-        builders = w.call(w.engine.builder_accounts, w.wf_id)
-        assert builders and brun["account"] in builders
-        stall(w, vrun, "session_gone", "the agent's process is gone")
-        r2step, r2run = open_run(w, "review", seen)
-        assert r2step["purpose"] == "restart"
-        assert r2run["worktree"] != vrun["worktree"]
-        launch = launches[-1]
-        assert launch.step_id == r2step["id"]
-        assert builders <= launch.exclude_accounts
-        assert launch.resume_session is None and launch.handoff_prompt is None
-        spec, prompt = w.fake("codex").started[-1]
-        assert spec.run_id == r2run["id"] and spec.session_id is None
-        assert "the agent process exited in the middle of a turn" in prompt
-    finally:
-        w.stop()
-
-
-def test_a_correction_restart_keeps_its_packets(tmp_path, monkeypatch):  # (14)
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
-        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
-        a.finish(brun)
-        _, rrun = open_run(w, "review", seen)
-        p1 = packet("p1", "core/queue.py", (3, 4), "An unlocked task must answer 202.")
-        a.review(rrun, verdict="corrections_required", packets=[p1])
-        a.finish(rrun)
-        cstep, crun = open_run(w, "build", seen)
-        assert cstep["purpose"] == "correction"
-        refs = [p["ref"] for p in cstep["input"]["correction_set"]["packets"]]
-        stall(w, crun, "tool_loop", "the last 12 tool calls repeat 2 distinct call(s)")
-        rstep, rrun = open_run(w, "build", seen)
-        assert rstep["input"]["restart"]["purpose"] == "correction"
-        assert rstep["input"]["correction_set"] == cstep["input"]["correction_set"]
-        spec, prompt = w.fake("claude").started[-1]
-        assert spec.run_id == rrun["id"] and spec.session_id is None
-        assert f"- {refs[0]}" in prompt and "correction_set" in prompt
-        assert rrun["account"] == crun["account"]  # the stalled run's account first
-    finally:
-        w.stop()
-
-
 def test_a_stack_review_stall_never_offers_take_over(tmp_path, monkeypatch):
     from tests.e2e.m4b_harness import StackWorld, post_stack
 
-    w = StackWorld(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
         assert post_stack(w).status_code == 201
@@ -522,11 +365,10 @@ def test_a_stack_review_stall_never_offers_take_over(tmp_path, monkeypatch):
 
 
 def test_a_stall_for_a_closed_or_asking_step_is_left_alone(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
-        a, seen = Agents(w), set()
-        bstep, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         fake = w.fake("claude")
 
         async def ask() -> None:
@@ -570,11 +412,10 @@ def _rejected(w: World, run: dict, resets_at: datetime) -> None:
 
 
 def test_usage_limit_cools_the_account_and_asks(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         limited = brun["account"]
         other = next(x for x in ("claude-a", "claude-b") if x != limited)
         reset = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
@@ -586,12 +427,12 @@ def test_usage_limit_cools_the_account_and_asks(tmp_path, monkeypatch):
         assert body["stall"]["cause"] == "usage_limit"
         assert body["stall"]["underlying"] == "silent"
         assert body["stall"]["seq"] == 1  # the first stall, and it asks
-        assert body["actions"] == ["retry_step", "manual", "cancel"]
+        assert body["actions"] == ["retry_step", "cancel"]
         assert body["unblock"]["action"] == "retry_other_account"
         assert other in body["unblock"]["sentence"]
         restart = body["plan"]["retry_step"]["input"]["restart"]
         assert restart["exclude_accounts"] == [limited]
-        assert w.step("build", purpose="restart") is None  # not a restart
+        assert w.step("review_pr", purpose="restart") is None  # not a restart
         assert w.call(w.core.pending_question_for, brun["id"]) is None
         state = w.call(account_state.get_state, w.core, limited)
         assert state.cooldown_until == account_state.utc_iso(reset)
@@ -599,7 +440,7 @@ def test_usage_limit_cools_the_account_and_asks(tmp_path, monkeypatch):
 
         r = w.answer(q["id"], {"action": "retry_step"})
         assert r.status_code == 200, r.text
-        rstep, rrun = open_run(w, "build", seen)
+        rstep, rrun = restarted(w, bstep)
         assert rstep["purpose"] == "restart" and rrun["account"] == other
         spec, _ = w.fake("claude").started[-1]
         assert spec.session_id is None
@@ -621,11 +462,10 @@ def test_usage_limit_cools_the_account_and_asks(tmp_path, monkeypatch):
 
 
 def test_a_rate_limit_that_reset_is_not_usage_limit(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
+        _bstep, brun = to_review(w)
         _rejected(w, brun, w.clock.now - timedelta(minutes=5))
         stall(w, brun, "silent", QUIET)
         [row] = stall_rows(w)
@@ -638,11 +478,10 @@ def test_a_rate_limit_that_reset_is_not_usage_limit(tmp_path, monkeypatch):
 
 
 def test_a_crash_before_the_transaction_is_asked_after_restart(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
-        a, seen = Agents(w), set()
-        bstep, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         broken = {"on": True}
         real = stalls.record_tx
 
@@ -656,49 +495,13 @@ def test_a_crash_before_the_transaction_is_asked_after_restart(tmp_path, monkeyp
             w.call(w.manager.stall_handler, Verdict(brun["id"], "silent", QUIET, {}))
         broken["on"] = False
         assert stall_rows(w) == []  # (12) nothing half written
-        assert w.step("build", "running")["id"] == bstep["id"]  # rolled back
-        assert w.step("build", purpose="restart") is None
+        assert w.step("review_pr", "running")["id"] == bstep["id"]  # rolled back
+        assert w.step("review_pr", purpose="restart") is None
         w.restart()
         q = w.wait(w.question, "the question after the restart", 60)
         assert q["body"]["error_kind"] == "run_stopped"
-        assert w.step("build", "failed")["id"] == bstep["id"]
+        assert w.step("review_pr", "failed")["id"] == bstep["id"]
         assert stall_rows(w) == []
-    finally:
-        w.stop()
-
-
-def test_a_refused_restart_is_recorded_and_retried_fresh(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
-        ws = a.workspace(brun)
-        (ws / ".claude").mkdir()
-        (ws / SETTINGS).write_text(
-            json.dumps({"hooks": {"Stop": [{"matcher": "", "hooks": [EVIL]}]}})
-        )
-        fake = w.fake("claude")
-        started, resumed = len(fake.started), len(fake.resumed)
-        stall(w, brun)
-        q = w.wait(w.question, "the hook_config question")  # (13)
-        assert q["body"]["error_kind"] == "hook_config"
-        rstep = w.step("build", "failed", purpose="restart")
-        assert rstep is not None and rstep["run_id"] is None
-        assert (len(fake.started), len(fake.resumed)) == (started, resumed)
-        [row] = stall_rows(w)
-        assert row["outcome"] == "restart_refused"
-        assert row["restart_step_id"] == rstep["id"]
-        r = w.answer(q["id"], {"action": "restore_hooks"})
-        assert r.status_code == 200, r.text
-        retry, rrun = open_run(w, "build", seen)
-        assert retry["purpose"] == "retry"
-        assert retry["input"]["purpose_of_retry"] == "restart"
-        assert len(fake.resumed) == resumed  # never the stalled session
-        spec, prompt = fake.started[-1]
-        assert spec.run_id == rrun["id"] and spec.session_id is None
-        assert prompt.startswith("You are a fresh session restarting a step")
-        assert [r["outcome"] for r in stall_rows(w)] == ["restart_refused"]
     finally:
         w.stop()
 
@@ -802,11 +605,10 @@ def test_the_notice_helper_serves_manual_runs_too(tmp_path):
 
 
 def test_a_cooled_down_account_is_usage_limit(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
+        bstep, brun = to_review(w)
         limited = brun["account"]
         other = next(x for x in ("claude-a", "claude-b") if x != limited)
         until = w.clock.now + timedelta(hours=3)
@@ -825,7 +627,7 @@ def test_a_cooled_down_account_is_usage_limit(tmp_path, monkeypatch):
         assert body["stall"]["cause"] == "usage_limit"
         assert body["stall"]["underlying"] == "silent"
         assert body["stall"]["seq"] == 1
-        assert w.step("build", purpose="restart") is None  # asked, not restarted
+        assert w.step("review_pr", purpose="restart") is None  # asked, not restarted
         assert body["unblock"]["action"] == "retry_other_account"
         assert body["unblock"]["free_account"] == other
         assert other in body["unblock"]["sentence"]
@@ -841,7 +643,7 @@ def test_a_cooled_down_account_is_usage_limit(tmp_path, monkeypatch):
         # nothing is free: wait, and the sentence names the cooldown's end
         r = w.answer(q["id"], {"action": "retry_step"})
         assert r.status_code == 200, r.text
-        _, rrun = open_run(w, "build", seen)
+        _, rrun = restarted(w, bstep)
         assert rrun["account"] == other
         w.call(
             account_state.set_typed_cooldown,
@@ -866,11 +668,10 @@ def test_a_cooled_down_account_is_usage_limit(tmp_path, monkeypatch):
 
 
 def test_an_unusable_account_is_usage_limit(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
     try:
-        a, seen = Agents(w), set()
-        _, brun = to_build(w, a, seen)
+        _bstep, brun = to_review(w)
         limited = brun["account"]
         w.call(account_state.set_usable, w.core, limited, False, "limit reached")
         stall(w, brun, "tool_hung")  # (18)
@@ -881,7 +682,7 @@ def test_an_unusable_account_is_usage_limit(tmp_path, monkeypatch):
             "tool_hung",
         )
         assert body["unblock"]["action"] == "retry_other_account"
-        assert w.step("build", purpose="restart") is None
+        assert w.step("review_pr", purpose="restart") is None
     finally:
         w.stop()
 
@@ -976,10 +777,9 @@ def test_an_expired_limit_window_says_continue_should_work_now():
 
 def logged_out_world(tmp_path, monkeypatch, *, other_usable: bool):
     """A build stalled on an account that is logged out."""
-    w = World(tmp_path, monkeypatch)
+    w = StackWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
     w.start()
-    a, seen = Agents(w), set()
-    _, brun = to_build(w, a, seen)
+    _bstep, brun = to_review(w)
     account = brun["account"]
     other = next(x for x in ("claude-a", "claude-b") if x != account)
     reason = "login check: not logged in"

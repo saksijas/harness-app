@@ -35,7 +35,6 @@ Failure modes pinned here (written before the code):
 
 import pytest
 
-from switchboard.core.store import new_id
 from switchboard.runtimes import worker_tools as wt
 from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF  # M4S final fix A
 from switchboard.workflow import routine
@@ -379,75 +378,9 @@ async def test_thread_start_failure_without_the_tool_still_fails_the_start(tmp_p
 # --- (8) the prompt (Core side: AgentSteps.codex_routine) ----------------------------
 
 
-async def _codex_planned(w, *, build_on_codex: bool = False):
-    """A delivery whose Planner (and Builder) are Codex on the FakeRuntime,
-    its plan step run started."""
-    personas = dict(w.personas)
-    personas["plan"] = w.persona(
-        f"Codex planner {new_id('p')}",
-        role="plan",
-        runtime="codex",
-        capability="read_only",
-    )
-    if build_on_codex:
-        personas["build"] = w.persona(
-            f"Codex builder {new_id('p')}",
-            role="build",
-            runtime="codex",
-            capability="build",
-        )
-    d = w.deliver(personas=personas)
-    await w.advance(d.wf_id)
-    return d, w.run_of(d.first_step_id)
-
-
-def _registered(w, run, registered: bool) -> None:
-    w.core.record_event(
-        "run", run.id, ROUTINE_EVENT, registered=registered, thread=run.session_id
-    )
-
-
-async def _revision_prompt(w, d) -> str:
-    w.agent.write_plan(d.first_step_id)
-    await w.agent.finish(d.first_step_id)
-    q = w.question(d.wf_id)
-    await w.answer(q.id, {"action": "request_changes", "feedback": "smaller"})
-    rev = w.open_step(d.wf_id)
-    assert (rev.kind, rev.purpose) == ("plan", "revision")
-    return w.agent.prompt(rev.id)
-
-
-@pytest.mark.parametrize(
-    ("recorded", "expected"),
-    [(True, ROUTINE_ON), (False, ROUTINE_OFF), (None, ROUTINE_OFF)],
-)
-async def test_prompt_follows_the_thread_on_resume(world, recorded, expected):
-    # (one delivery per test: the single Codex account runs one step at once)
-    world.config.settings.delivery.codex_routine_tool = True
-    d, run = await _codex_planned(world)
-    assert ROUTINE_ON in world.agent.prompt(d.first_step_id)  # a fresh thread
-    if recorded is not None:  # None: its start recorded nothing
-        _registered(world, run, recorded)
-    assert expected in await _revision_prompt(world, d)
-
-
-async def test_prompt_is_off_after_a_refusal_in_the_workflow(world):
-    world.config.settings.delivery.codex_routine_tool = True
-    d, run = await _codex_planned(world, build_on_codex=True)
-    _registered(world, run, False)
-    world.agent.write_plan(d.first_step_id)
-    await world.agent.finish(d.first_step_id)
-    await world.answer(world.question(d.wf_id).id, {"action": "approve"})
-    build = world.open_step(d.wf_id)
-    assert build.kind == "build"
-    assert ROUTINE_OFF in world.agent.prompt(build.id)
-
-
-async def test_prompt_is_off_with_the_setting_off(world):
-    d, run = await _codex_planned(world)
-    _registered(world, run, True)  # whatever an earlier start recorded
-    assert ROUTINE_OFF in world.agent.prompt(d.first_step_id)
-    assert ROUTINE_OFF in await _revision_prompt(world, d)
+# 031 Task 14: the prompt and resumed-spec tests followed a Deliver planner's
+# thread into its plan revision (Deliver's composers and revision step went
+# with it); the routine line of a fresh step's prompt is tested above.
 
 
 # --- M4 Wave 3 review B (M2): the resumed spec follows the thread --------------
@@ -457,20 +390,3 @@ async def test_prompt_is_off_with_the_setting_off(world):
 # not there, and Core would answer as if it were.
 
 
-@pytest.mark.parametrize(
-    ("recorded", "expected"), [(True, True), (False, False), (None, False)]
-)
-async def test_resumed_codex_spec_serves_the_tool_only_if_registered(
-    world, recorded, expected
-):
-    world.config.settings.delivery.codex_routine_tool = True
-    d, run = await _codex_planned(world)
-    if recorded is not None:
-        _registered(world, run, recorded)
-    await _revision_prompt(world, d)
-    rev = world.open_step(d.wf_id)
-    rrun = world.run_of(rev.id)
-    rt = world.agent.runtime(rrun)
-    specs = [s for s, _ in rt.resumed if s.run_id == rrun.id]
-    assert specs, "the revision did not resume the planner's thread"
-    assert specs[-1].routine_tool is expected

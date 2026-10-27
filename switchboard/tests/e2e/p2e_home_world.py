@@ -17,12 +17,13 @@ from datetime import UTC, datetime, timedelta
 from switchboard.core import account_state
 from switchboard.core.service import Core
 from tests.e2e.p2e_tasks import BRIEF, _Seed
+from tests.workflow_fixtures import create_history_task  # 031 Task 14
 
 READY_TITLE = "Ready: invoice export"
 
 
 def seed(core: Core) -> dict[str, str]:
-    tid = core.create_task(READY_TITLE, "app", body=BRIEF, workflow="deliver").id
+    tid = create_history_task(core, READY_TITLE, "app", body=BRIEF).id
     with core.tx():
         core.conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
         s = _Seed(core, "p2e_home_ready")

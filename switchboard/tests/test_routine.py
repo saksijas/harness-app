@@ -209,19 +209,15 @@ async def test_orchestrator_never_answers_failure_or_workflow_questions(world):
         await world.manager.answer(
             failure.id, {"action": "stop"}, by="orchestrator", via="orchestrator"
         )
-    # A workflow question (the plan gate).
-    d = world.deliver(title="second")
-    await world.advance(d.wf_id)
-    world.agent.write_plan(d.first_step_id)
-    await world.agent.finish(d.first_step_id)
-    gate = world.question(d.wf_id)
+    # A workflow question (a gate; 031 Task 14: was Deliver's plan gate).
+    gate = world.core.get_question(await world.raise_workflow_question())
     with pytest.raises(routine.NotRoutine, match="workflow"):
         await routine.answer_routine(world.manager, gate.id, "ok", by="orchestrator")
     with pytest.raises(routine.NotRoutine):
         await world.manager.answer(
-            gate.id, {"action": "approve"}, by="orchestrator", via="orchestrator"
+            gate.id, {"action": "allow"}, by="orchestrator", via="orchestrator"
         )
-    assert world.question(d.wf_id).status == "pending"
+    assert world.core.get_question(gate.id).status == "pending"
 
 
 async def test_routine_answers_need_text(world):
@@ -474,9 +470,9 @@ async def test_routine_wake_names_the_brief_and_the_approved_plan(world):
     event = orch._describe("question", {"question_id": q.id})
     assert event is not None and event.kind == "routine_question"
     task = world.core.get_task(run.task_id)
-    wf = workflow_fixtures.records.workflow_for_task(world.core, task.id)
-    assert wf.approved_plan_id
-    for text in (q.id, run.id, task.id, wf.approved_plan_id, "which port?",
+    # 031 Task 14: the test kind's step records no approved plan (Deliver's
+    # did); the wake names the rest
+    for text in (q.id, run.id, task.id, "which port?",
                  "answer_question", "escalate_question"):  # fmt: skip
         assert text in event.text, text
     assert "cannot answer" not in event.text

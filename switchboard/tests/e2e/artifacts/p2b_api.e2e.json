@@ -129,7 +129,7 @@
             "task_id": "t1",
             "title": "Refuse queueing a locked task",
             "url": "https://github.com/octo/app/issues/1",
-            "workflow_status": "active"
+            "workflow_status": "waiting_operator"
           }
         ],
         "step": "2 issues: only the allowed fields"

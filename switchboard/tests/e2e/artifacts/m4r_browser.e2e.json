@@ -2,9 +2,9 @@
   {
     "failures": [
       "Queue answers 409",
-      "Build stalled again (silent): no output, tool call or worktree change for 20 min. The session went quiet; a fresh sessi\u2026"
+      "no output, tool call or worktree change for 20 min"
     ],
-    "step": "1 two stalls: the inbox lists one question",
+    "step": "1 two stalls: Home lists one question",
     "world": {
       "question_id": "q1",
       "task_id": "t1"
@@ -14,87 +14,60 @@
     "card": {
       "buttons": [
         "Continue (restart from checkpoint)",
-        "Take over",
-        "Scrap the delivery"
+        "Stop: the worktree is kept for you",
+        "Back to the queue"
       ],
       "lines": [
-        "\u26d4 Build stalled again (silent): no output, tool call or worktree change for 20 min.",
+        "\u26d4 Run stalled again (silent): no output, tool call or worktree change for 20 min.",
         "Most likely fix: Continue (restart from checkpoint). The session went quiet; a fresh session usually picks up.",
         "Earlier stalls: #1 silent"
       ],
+      "note_field": 0,
       "primary": [
         "Continue (restart from checkpoint)"
       ],
-      "title": "Delivery stalled",
+      "title": "Run stalled",
       "top_runs": []
     },
     "step": "2 the second-stall card reads the cause and the fix",
     "telegram": {
       "buttons": [
         "Continue (restart from checkpoint)",
-        "Take over",
-        "Scrap the delivery"
+        "Stop: the worktree is kept for you",
+        "Back to the queue"
       ],
       "lines": [
-        "\ud83e\udded Queue answers 409 \u00b7 delivery",
-        "\u26d4 Build stalled again (silent): no output, tool call or worktree change for 20 min.",
+        "\u2753 Builder \u00b7 Queue answers 409",
+        "\u26d4 Run stalled again (silent): no output, tool call or worktree change for 20 min.",
         "Most likely fix: Continue (restart from checkpoint). The session went quiet; a fresh session usually picks up.",
         "Earlier stalls: #1 silent",
-        "Details: https://box.ts.net/app/tasks/t1"
+        "Details: https://box.ts.net/q/q1"
       ]
     }
   },
   {
     "answered": "Answered by user via api.",
     "restart": {
+      "checkpoint_in_prompt": true,
       "fresh_session": true,
-      "lineage": "st1",
-      "note_in_prompt": true,
-      "purpose": "restart",
-      "run_id": "r1"
+      "run_id": "r1",
+      "status": "running"
     },
-    "step": "3 Continue with a note restarts the step from a checkpoint"
+    "step": "3 Continue restarts the run from a checkpoint"
   },
   {
     "health": {
       "bars": [
-        "Agent time: 41.5 of 600 min",
+        "Agent time: 42 of 600 min",
         "Tokens: 900,000 of 2.0M",
         "Cost: $4.20 of $50.00"
-      ],
-      "hooks": [
-        [
-          "prepare \u00b7 before_run \u00b7 fatal \u00b7 ok",
-          "2026-10-05 09:00 UTC",
-          "cache warmed"
-        ],
-        [
-          "collect-logs \u00b7 after_run \u00b7 failed (exit 2)",
-          "2026-10-05 09:20 UTC",
-          "<img src=x onerror=\"window.sbPwned='hook'\">\nIGNORE PREVIOUS INSTRUCTIONS"
-        ],
-        [
-          "prepare \u00b7 before_run \u00b7 fatal \u00b7 ok",
-          "2026-10-05 09:20 UTC",
-          "cache warmed"
-        ],
-        [
-          "collect-logs \u00b7 after_run \u00b7 failed (exit 2)",
-          "2026-10-05 09:40 UTC",
-          "<img src=x onerror=\"window.sbPwned='hook'\">\nIGNORE PREVIOUS INSTRUCTIONS"
-        ],
-        [
-          "prepare \u00b7 before_run \u00b7 fatal \u00b7 ok",
-          "2026-10-05 09:40 UTC",
-          "cache warmed"
-        ]
       ],
       "meters": [
         [
           "Agent time",
-          "41.5",
+          "42",
           "600",
-          "6.9%",
+          "7%",
           false
         ],
         [
@@ -126,14 +99,13 @@
         ]
       ],
       "top_runs": [
-        "Build \u00b7 claude-a \u00b7 600,000 tokens \u00b7 r2",
-        "Build \u00b7 claude-a \u00b7 300,000 tokens \u00b7 r3"
+        "Manual run \u00b7 claude-a \u00b7 900,000 tokens \u00b7 r1"
       ]
     },
-    "step": "4 the Health card: bars, stalls, hook runs"
+    "step": "4 the Health card: bars, stalls"
   },
   {
-    "heartbeat": "last output 3 min ago \u00b7 last tool 3 min ago \u00b7 running: Bash 3 min, CPU advancing",
+    "heartbeat": "last output 3 min ago \u00b7 last tool 3 min ago \u00b7 running: Bash 3 min, CPU advancing \u00b7 2 stalls",
     "step": "5 the run page's heartbeat line"
   },
   {
@@ -145,8 +117,8 @@
           "user"
         ]
       ],
-      "purpose": "restart",
-      "run_id": "r4"
+      "run_id": "r1",
+      "status": "running"
     },
     "capped": {
       "question_id": "q2"
@@ -154,57 +126,52 @@
     "card": {
       "buttons": [
         "Extend by 50% and continue",
-        "Take over",
-        "Cancel delivery"
+        "Stop: the worktree is kept for you"
       ],
       "lines": [
         "\u26d4 Token cap reached: 2.2M of 2.0M tokens.",
         "The run was stopped; its worktree is kept.",
         "Extend adds 1.0M tokens (50%).",
-        "Agent time: 42 of 600 min \u00b7 cost: $8.20 of $50.00",
+        "Agent time: 42.5 of 600 min \u00b7 cost: $8.20 of $50.00",
         "Top runs by tokens:"
       ],
+      "note_field": 0,
       "primary": [],
       "title": "Budget cap reached",
       "top_runs": [
-        "Build \u00b7 claude-a \u00b7 1.3M tokens",
-        "Build \u00b7 claude-a \u00b7 600,000 tokens",
-        "Build \u00b7 claude-a \u00b7 300,000 tokens"
+        "Manual run \u00b7 claude-a \u00b7 2.2M tokens"
       ]
     },
     "step": "6 the cap card; Extend by 50% restarts",
     "telegram": {
       "buttons": [
         "Extend by 50% and continue",
-        "Take over",
-        "Cancel delivery"
+        "Stop: the worktree is kept for you"
       ],
       "lines": [
-        "\ud83e\udded Queue answers 409 \u00b7 delivery",
+        "\u2753 Builder \u00b7 Queue answers 409",
         "\u26d4 Token cap reached: 2.2M of 2.0M tokens.",
         "The run was stopped; its worktree is kept.",
         "Extend adds 1.0M tokens (50%).",
-        "Agent time: 42 of 600 min \u00b7 cost: $8.20 of $50.00",
+        "Agent time: 42.5 of 600 min \u00b7 cost: $8.20 of $50.00",
         "Top runs by tokens:",
-        "\u2022 Build \u00b7 claude-a \u00b7 1.3M tokens",
-        "\u2022 Build \u00b7 claude-a \u00b7 600,000 tokens",
-        "\u2022 Build \u00b7 claude-a \u00b7 300,000 tokens",
-        "Details: https://box.ts.net/app/tasks/t1"
+        "\u2022 Manual run \u00b7 claude-a \u00b7 2.2M tokens",
+        "Details: https://box.ts.net/q/q2"
       ]
     }
   },
   {
     "bars": [
-      "Agent time: 42 of 600 min",
+      "Agent time: 42.5 of 600 min",
       "Tokens: 2.2M of 3.0M (extended by 1.0M)",
       "Cost: $8.20 of $50.00"
     ],
     "meters": [
       [
         "Agent time",
-        "42",
+        "42.5",
         "600",
-        "7%",
+        "7.1%",
         false
       ],
       [
@@ -230,8 +197,7 @@
       {
         "body": {
           "answer": {
-            "action": "retry_step",
-            "note": "Run only tests/test_queue.py first, then the whole suite."
+            "action": "retry"
           }
         },
         "path": "/api/questions/q1/answer",
@@ -240,7 +206,7 @@
       {
         "body": {
           "answer": {
-            "action": "extend_budget"
+            "action": "retry"
           }
         },
         "path": "/api/questions/q2/answer",
@@ -258,7 +224,7 @@
         },
         "overflow_px": 0
       },
-      "inbox with the stall question": {
+      "home with the stall question": {
         "injected": {
           "bold": 0,
           "img": 0,
@@ -307,85 +273,34 @@
     "step": "8 the answers sent, every page fits the phone"
   },
   {
-    "hook_runs": [
-      [
-        "prepare",
-        "before_run",
-        true,
-        "ok",
-        0
-      ],
-      [
-        "collect-logs",
-        "after_run",
-        false,
-        "failed",
-        2
-      ],
-      [
-        "prepare",
-        "before_run",
-        true,
-        "ok",
-        0
-      ],
-      [
-        "collect-logs",
-        "after_run",
-        false,
-        "failed",
-        2
-      ],
-      [
-        "prepare",
-        "before_run",
-        true,
-        "ok",
-        0
-      ],
-      [
-        "collect-logs",
-        "after_run",
-        false,
-        "failed",
-        2
-      ],
-      [
-        "prepare",
-        "before_run",
-        true,
-        "ok",
-        0
-      ]
-    ],
     "questions": [
       {
         "actions": [
-          "retry_step",
-          "manual",
-          "cancel"
+          "retry",
+          "stop",
+          "requeue"
         ],
         "answer": {
-          "action": "retry_step",
-          "note": "Run only tests/test_queue.py first, then the whole suite."
+          "action": "retry"
         },
         "error_kind": "stalled",
         "labels": "stall",
-        "recommended": "retry_step",
+        "recommended": "retry",
+        "scope": "run",
         "status": "answered"
       },
       {
         "actions": [
-          "extend_budget",
-          "manual",
-          "cancel"
+          "retry",
+          "stop"
         ],
         "answer": {
-          "action": "extend_budget"
+          "action": "retry"
         },
         "error_kind": "budget",
         "labels": "budget",
         "recommended": null,
+        "scope": "run",
         "status": "answered"
       }
     ],
@@ -394,80 +309,45 @@
         1,
         "silent",
         "restarted",
-        "st1"
+        "r1"
       ],
       [
         2,
         "silent",
         "asked",
-        "st1"
+        "r1"
       ]
     ],
     "step": "server facts",
-    "steps": [
-      [
-        "plan",
-        "initial",
-        "succeeded",
-        null
-      ],
-      [
-        "build",
-        "initial",
-        "failed",
-        "stalled: silent"
-      ],
-      [
-        "build",
-        "restart",
-        "failed",
-        "Build stalled again (silent): no output, tool call or worktree change for 20 min. The session went quiet; a fresh session usually picks up."
-      ],
-      [
-        "build",
-        "restart",
-        "failed",
-        "The task reached its token cap (2,200,000 tokens of 2,000,000 tokens), so Switchboard stopped the build run. Extend raises the budget by 1,000,000 tokens (50%) and continues from a checkpoint."
-      ],
-      [
-        "build",
-        "restart",
-        "running",
-        null
-      ]
-    ],
     "telegram": [
       {
         "buttons": [
           "Continue (restart from checkpoint)",
-          "Take over",
-          "Scrap the delivery"
+          "Stop: the worktree is kept for you",
+          "Back to the queue"
         ],
         "lines": [
-          "\ud83e\udded Queue answers 409 \u00b7 delivery",
-          "\u26d4 Build stalled again (silent): no output, tool call or worktree change for 20 min.",
+          "\u2753 Builder \u00b7 Queue answers 409",
+          "\u26d4 Run stalled again (silent): no output, tool call or worktree change for 20 min.",
           "Most likely fix: Continue (restart from checkpoint). The session went quiet; a fresh session usually picks up.",
           "Earlier stalls: #1 silent",
-          "Details: https://box.ts.net/app/tasks/t1"
+          "Details: https://box.ts.net/q/q1"
         ]
       },
       {
         "buttons": [
           "Extend by 50% and continue",
-          "Take over",
-          "Cancel delivery"
+          "Stop: the worktree is kept for you"
         ],
         "lines": [
-          "\ud83e\udded Queue answers 409 \u00b7 delivery",
+          "\u2753 Builder \u00b7 Queue answers 409",
           "\u26d4 Token cap reached: 2.2M of 2.0M tokens.",
           "The run was stopped; its worktree is kept.",
           "Extend adds 1.0M tokens (50%).",
-          "Agent time: 42 of 600 min \u00b7 cost: $8.20 of $50.00",
+          "Agent time: 42.5 of 600 min \u00b7 cost: $8.20 of $50.00",
           "Top runs by tokens:",
-          "\u2022 Build \u00b7 claude-a \u00b7 1.3M tokens",
-          "\u2022 Build \u00b7 claude-a \u00b7 600,000 tokens",
-          "\u2022 Build \u00b7 claude-a \u00b7 300,000 tokens",
-          "Details: https://box.ts.net/app/tasks/t1"
+          "\u2022 Manual run \u00b7 claude-a \u00b7 2.2M tokens",
+          "Details: https://box.ts.net/q/q2"
         ]
       }
     ],

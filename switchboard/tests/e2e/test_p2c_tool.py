@@ -39,14 +39,11 @@ from switchboard.runtimes import worker_tools as wt
 from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.security import rule_of_two
 from tests.e2e.m4_harness import (
-    Agents,
     asked,
     codex_received,
     codex_reply,
     codex_script,
-    open_run,
     packet,
-    to_build,
     write_world_artifact,
 )
 from tests.e2e.p2c_harness import HelperWorld
@@ -127,48 +124,9 @@ def test_p2c_tool_gating(tmp_path, monkeypatch):
     w = HelperWorld(tmp_path, monkeypatch)
     w.start()
     try:
-        a = Agents(w)
-        seen: set[str] = set()
-        _, brun = to_build(w, a, seen)
-        plan = next(s for s in w.steps() if s["kind"] == "plan")
-        pspec = _spec_of(w, plan["run_id"])
-        bspec = _spec_of(w, brun["id"])
-        assert _tools(pspec) == {"helper_tool": True, "routine_tool": True}
-        assert _tools(bspec) == {"helper_tool": True, "routine_tool": True}
-        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
-        a.finish(brun)
-        _, r1run = open_run(w, "review", seen)
-        r1spec = _spec_of(w, r1run["id"])
-        assert _tools(r1spec) == {"helper_tool": False, "routine_tool": False}
-        a.review(r1run, verdict="corrections_required", packets=[P1])
-        a.finish(r1run)
-        cstep, crun = open_run(w, "build", seen)
-        assert cstep["purpose"] == "correction"
-        cspec = _spec_of(w, crun["id"], "resumed")
-        assert _tools(cspec) == {"helper_tool": True, "routine_tool": True}
-        a.build(
-            crun,
-            files={"core/queue.py": CHANGE["core/queue.py"] + "\nUNLOCKED = 202\n"},
-            message="queue: name the unlocked status",
-            addressed=[
-                {"packet_id": f"{_verdict(w)}/p1", "status": "fixed", "note": "ok"}
-            ],
-        )
-        a.finish(crun)
-        r2step, r2run = open_run(w, "review", seen)
-        assert r2step["input"].get("rereview_of")
-        r2spec = _spec_of(w, r2run["id"])
-        assert _tools(r2spec) == {"helper_tool": False, "routine_tool": False}
-        w.record(
-            "1 delivery steps: planner, builder and correction get request_agent;"
-            " review and re-review get neither tool",
-            plan=_tools(pspec),
-            build=_tools(bspec),
-            review=_tools(r1spec),
-            correction=_tools(cspec),
-            rereview=_tools(r2spec),
-        )
-
+        # (031 Task 14: 1, which of a delivery's steps get request_agent and
+        # ask_orchestrator, went with Deliver; a composed task's agents get
+        # neither: tests/e2e/test_compose_agents.py)
         # 2. a plain task run: request_agent only; its real Claude options
         # carry the worker server, and only Switchboard's tool is allowed.
         plain = _plain_run(w, "Plain run")
@@ -508,8 +466,9 @@ def _helper_call(name: str, kind: str, brief: str) -> dict:
 
 
 def test_p2c_tool_codex(tmp_path, monkeypatch):
-    from tests.e2e.test_m4_routine import _codex_plan, _plan_write
-
+    """031 Task 14: a manual Codex run (a delivery's Codex plan run before,
+    which got ask_orchestrator too: routine questions have no producer now,
+    gap G4)."""
     w = HelperWorld(
         tmp_path,
         monkeypatch,
@@ -523,7 +482,6 @@ def test_p2c_tool_codex(tmp_path, monkeypatch):
             "turns": [
                 [
                     _helper_call("h1", "research", "Where is the queue?"),
-                    *_plan_write(),
                     {"complete": {}},
                 ]
             ]
@@ -531,13 +489,33 @@ def test_p2c_tool_codex(tmp_path, monkeypatch):
     )
     w.start()
     try:
-        f = _codex_plan(w)
-        rid = f["plan_run"]["id"]
+        from switchboard.core import persona_store
+        from switchboard.core.personas import PersonaSpec
+
+        w.call(
+            lambda: persona_store.create_persona(
+                w.core,
+                PersonaSpec(name="Codex planner", role="plan", runtime="codex",
+                            capability="read_only"),
+            )
+        )  # fmt: skip
+        r = w.api("POST", "/api/tasks", json={
+            "title": "Queue 409", "repo": "app", "mode": "plan",
+            "runtime": "codex", "start": True,
+        })  # fmt: skip
+        assert r.status_code == 201, r.text
+        rid = w.wait(
+            lambda: next(
+                iter(w.api("GET", f"/api/tasks/{r.json()['id']}").json()["runs"]), None
+            ),
+            "the Codex run",
+        )["id"]
+        w.wait(lambda: codex_received(log, "thread/start"), "the Codex thread")
         [start] = codex_received(log, "thread/start")
         names = [t["name"] for t in start["dynamicTools"]]
-        assert names == [wt.TOOL, wt.HELPER_TOOL]
-        assert start["dynamicTools"][1] == wt.codex_helper_tool()
-        reply = codex_reply(log, "h1")
+        assert names == [wt.HELPER_TOOL]
+        assert start["dynamicTools"][0] == wt.codex_helper_tool()
+        reply = w.wait(lambda: codex_reply(log, "h1"), "the request_agent reply")
         assert reply["result"] == {
             "contentItems": [{"type": "inputText", "text": LIMIT}],  # P2c T3
             "success": True,
@@ -562,7 +540,7 @@ def test_p2c_tool_codex(tmp_path, monkeypatch):
             "dynamic_tool:shell"
         ]
         w.record(
-            "Codex: request_agent next to ask_orchestrator; rule of two passes",
+            "Codex: request_agent; rule of two passes",
             dynamic_tools=names,
             reply=reply["result"],
             row={k: row[k] for k in ("kind", "state")},

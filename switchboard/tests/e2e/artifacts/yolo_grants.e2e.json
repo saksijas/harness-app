@@ -27,15 +27,15 @@
         "step": "2 propose_grant: a proposal only; the question still waits",
         "telegram": [
           "Permission grant proposed by the orchestrator:",
-          "Allow Bash for Planner runs on app without asking?"
+          "Allow Bash for manual runs on app without asking?"
         ]
       },
       {
-        "ack": "\u2713 Grant: Bash for Planner runs on app; answered 1 waiting request(s)",
+        "ack": "\u2713 Grant: Bash for manual runs on app; answered 1 waiting request(s)",
         "first_call": "allow",
         "grant": [
           "active",
-          "Bash for Planner runs on app",
+          "Bash for manual runs on app",
           "operator"
         ],
         "step": "3 the tap creates the grant and answers the waiting question"

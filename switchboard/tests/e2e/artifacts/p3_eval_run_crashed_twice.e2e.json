@@ -43,10 +43,7 @@
         "plan_revisions": 0,
         "rebuilds": 0,
         "restarts": 0,
-        "review_verdict": {
-          "status": "accepted",
-          "verdict": "approved"
-        },
+        "review_verdict": null,
         "runtimes": [
           "claude"
         ],

@@ -71,7 +71,6 @@ from switchboard.channels.telegram_api import TelegramError
 from switchboard.core import mockups
 from switchboard.workflow import routine
 from tests.e2e.m4_harness import (
-    Agents,
     World,
     asked,
     git,
@@ -799,12 +798,19 @@ def _held_batches(w: World, run: dict) -> None:
 
 
 def _routine_and_plan(w: World) -> None:
-    """10, 11: a routine question in a delivery's plan run, then its plan."""
-    a = Agents(w)
-    tid = w.admit("Settings layout", "Redesign the settings page.")
-    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-    ws = a.workspace(prun)
+    """10: a routine question in a Planner's run (031 Task 14: its manual
+    run; a delivery's plan run before)."""
+    r = w.api("POST", "/api/tasks", json={
+        "title": "Settings layout", "repo": "app", "mode": "plan",
+        "body": "Redesign the settings page.", "start": True,
+    })  # fmt: skip
+    assert r.status_code == 201, r.text
+    tid = r.json()["id"]
+    prun = w.wait(
+        lambda: next(iter(w.api("GET", f"/api/tasks/{tid}").json()["runs"]), None),
+        "the plan run",
+    )
+    ws = Path(w.call(w.core.get_run, prun["id"]).worktree)
     write(ws, "settings-a.svg", SVG_A)
     write(ws, "settings-b.png", PNG_C)
 
@@ -839,61 +845,9 @@ def _routine_and_plan(w: World) -> None:
         photos=[[p["method"], p["items"]] for p in shots],
         tail=tail_lines(msg["text"]),
     )
-
-    # 11. the plan names two mockups.
-    md = (
-        "# Plan\n\n1. Two columns, as in .switchboard/mockups/settings-a.svg.\n"
-        "2. The current page is .switchboard/mockups/settings-b.png; again"
-        " .switchboard/mockups/settings-a.svg.\n"
-    )
-    _, plan_prompt = next(
-        (sp, p) for sp, p in w.fake("claude").started if sp.run_id == prun["id"]
-    )
-    plan_told = (
-        "draw the options" in plan_prompt
-        and "`.switchboard/mockups/` (a plain file name" in plan_prompt
-        and "anywhere but `.switchboard/out/" in plan_prompt
-        and "and `.switchboard/mockups/`." in plan_prompt
-    )
-    assert plan_told
-    a.plan(prun, criteria=["The settings page has two columns"], md=md)
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    gate_mockups = brief(gate["mockups"])
-    assert gate_mockups == [
-        ["settings-a.svg", "svg", None, None, None],
-        ["settings-b.png", "png", None, None, None],
-    ]
-    task = w.api("GET", f"/api/tasks/{tid}").json()
-    plans = task["delivery"]["plans"]
-    assert [brief(p["mockups"]) for p in plans] == [gate_mockups]
-    msg = w.wait(lambda: next(
-        (m for m in w.telegram.sent if "ready for approval" in m["text"]), None
-    ), "the gate on Telegram")  # fmt: skip
-    shots = photos_before(w, msg)
-    assert [[p["method"], [i[1] for i in p["items"]]] for p in shots] == [
-        ["sendMediaGroup", ["settings-a.svg", "settings-b.png"]]
-    ]
-    assert tail_lines(msg["text"]) == ["🖼 2 mockups above"]
-    wf = w.workflow()["id"]
-    r = w.api("PUT", f"/api/workflows/{wf}/plan",
-              json={"markdown": "# Plan\n\nTwo columns.\n"})  # fmt: skip
-    assert r.status_code == 200, r.text
-    plans = w.api("GET", f"/api/tasks/{tid}").json()["delivery"]["plans"]
-    edited = [[p["version"], p["author"], brief(p["mockups"])] for p in plans]
-    assert edited == [[1, "agent", gate_mockups], [2, "operator", gate_mockups]]
-    approve = w.answer(gate["id"], {"action": "approve"})
-    assert approve.status_code == 200, approve.text
-    build = w.wait(lambda: w.step("build", "running"), "the build run")
-    w.record(
-        "11 a plan with two mockups: gate, versions, Telegram, edit, approve",
-        gate=gate_mockups,
-        versions=edited,
-        photos=[[p["method"], p["items"]] for p in shots],
-        tail=tail_lines(msg["text"]),
-        build=build["state"],
-        plan_prompt_rule=plan_told,
-    )
+    # (031 Task 14: 11, a delivery's plan with two mockups at its plan gate,
+    # went with Deliver; a composed plan approval's mockups are
+    # tests/e2e/test_compose_questions.py's)
     w.__dict__["plan_ws"] = ws
 
 

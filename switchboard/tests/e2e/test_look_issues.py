@@ -2,8 +2,8 @@
 
 One list of GitHub issues and PRs (every repo with a `github` slug) and
 Linear issues, and a Start work button that is the operator's own chat
-message `Start work on <ref>.`: the orchestrator then uses the existing
-`deliver_github_issue` / `deliver_linear_issue` tools (ruling S10).
+message `Start work on <ref>.`: the orchestrator then uses `open_task` with
+`issue` (031 Task 14: the delivery tools before; ruling S10).
 
 Ways it could fail, written down before the code:
 1. a PR missing from the list, or an issue counted twice;
@@ -221,17 +221,19 @@ def test_start_work_goes_through_the_orchestrator(tmp_path, monkeypatch):
         # the orchestrator is told what the message means
         prompt = system_prompt(w.config.repos)
         assert '"Start work on <ref>." comes from the Issues page' in prompt
-        assert "deliver_github_issue(issue=<owner/repo#n>, start=true)" in prompt
-        assert "deliver_linear_issue(issue=<KEY-n>, start=true)" in prompt
+        # 031 Task 14: open_task with `issue` (the two delivery tools went)
+        flat = " ".join(prompt.split())
+        assert "open_task with issue=<owner/repo#n> for a github: ref" in flat
+        assert "issue=<KEY-n> for a linear: ref" in flat
         w.script_tool(
             f"Start work on {gh_ref}.",
-            "deliver_github_issue",
-            {"issue": f"{SLUG}#12", "start": True},
+            "open_task",
+            {"repo": "app", "issue": f"{SLUG}#12"},
         )
         w.script_tool(
             f"Start work on {lin_ref}.",
-            "deliver_linear_issue",
-            {"issue": "ENG-1", "start": True},
+            "open_task",
+            {"repo": "app", "issue": "ENG-1"},
         )
         assert w.row(gh_ref)["task_id"] is None
         w.start_work(gh_ref)
@@ -239,7 +241,7 @@ def test_start_work_goes_through_the_orchestrator(tmp_path, monkeypatch):
         assert w.operator_messages() == [f"Start work on {gh_ref}."]
         tid = w.row(gh_ref)["task_id"]
         assert tid is not None
-        assert w.api("GET", f"/api/tasks/{tid}").json()["delivery"] is not None
+        assert w.api("GET", f"/api/tasks/{tid}").json()["workflow"] == "composed"
         assert w.row(gh_ref)["status"] in ("Needs you", "Working", "Idle", "Done")
         # a linked row: no second Start, and nothing more is sent
         w.start_work(gh_ref, status=409)

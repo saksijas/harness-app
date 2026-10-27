@@ -228,7 +228,8 @@ def test_helper_surfaces(tmp_path, monkeypatch):
         [wf] = w.rows(
             "SELECT * FROM workflows WHERE task_id = ?", proposal["child_task_id"]
         )
-        assert wf["status"] == "active"
+        # 031 Task 14: a composed task, waiting for its compose wake
+        assert wf["status"] in ("active", "waiting_operator"), wf["status"]
         assert _proposal_items(w) == []
         twice = w.api("POST", f"/api/helpers/{proposal['id']}/start")
         assert twice.status_code == 409
@@ -394,7 +395,12 @@ def test_helper_children_leave_top_level_lists(tmp_path, monkeypatch):
         assert started.status_code == 200, started.text
         w.settle()
         home, rows = lists()
-        assert implement["child_task_id"] in [t["id"] for t in home["moving"]]
+        # 031 Task 14: a started composed task is on Home (moving, or needing
+        # the operator while it waits for its compose wake)
+        shown = [t["id"] for t in home["moving"]] + [
+            i["task_id"] for i in home["needs_you"]
+        ]
+        assert implement["child_task_id"] in shown, home
         assert rows[implement["child_task_id"]]["helper_of"] is None
         w.record(
             "2 a started implement delivery shows normally",
@@ -403,7 +409,7 @@ def test_helper_children_leave_top_level_lists(tmp_path, monkeypatch):
         )
 
         # P2c final fix: a draft started from its OWN task page (the request
-        # still `proposed`) also shows on Home's Moving list.
+        # still `proposed`) also shows on Home (Moving, or Needs you).
         w.request(parent["id"], "implement", "do a second thing")
         second = w.helpers()[-1]
         assert second["state"] == "proposed"
@@ -412,7 +418,10 @@ def test_helper_children_leave_top_level_lists(tmp_path, monkeypatch):
         assert own.status_code in (200, 201, 202), own.text
         w.settle()
         home, rows = lists()
-        assert second["child_task_id"] in [t["id"] for t in home["moving"]]
+        shown = [t["id"] for t in home["moving"]] + [
+            i["task_id"] for i in home["needs_you"]
+        ]  # 031 Task 14: a composed task waiting for its compose wake
+        assert second["child_task_id"] in shown, home
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "lists")
