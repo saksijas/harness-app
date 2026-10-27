@@ -36,6 +36,7 @@ import pytest
 import yaml
 
 from switchboard.compose import admit, records
+from switchboard.compose import questions as compose_questions
 from switchboard.config import load_config
 from switchboard.helpers import proposals as helper_proposals
 from switchboard.helpers import store as helper_store
@@ -696,6 +697,97 @@ def test_auto_approve_plan_off_raises_the_plan_interrupt(tmp_path, monkeypatch):
         w.record("1 auto_approve_plan off: the plan interrupt",
                  interrupts=["compose.plan_ready"])  # fmt: skip
         section(w, "auto_approve_plan_off")
+    finally:
+        w.stop()
+
+
+# Review finding (vd_37c1de5c57d9/p3): the auto path refuses exactly as the
+# asked path does (compose_questions.askable_tx), writing nothing.
+def _writes(w: ComposeWorld, t: str) -> dict:
+    """What a request_plan_approval could write for `t`."""
+    c = w.rows("SELECT * FROM composed_tasks WHERE task_id = ?", t)[0]
+    return {
+        "composed": {k: c[k] for k in ("plan_ref", "plan_commit", "plan_blob",
+                                       "plan_question_id", "plan_approved_at",
+                                       "plan_approved_by")},
+        "events": w.rows(  # the task's own (the wake writes its message's)
+            "SELECT COUNT(*) AS n FROM events WHERE subject_id = ?", t
+        )[0]["n"],
+        "attention": w.rows("SELECT COUNT(*) AS n FROM attention_items")[0]["n"],
+        "questions": w.rows("SELECT id, status FROM workflow_questions ORDER BY id"),
+    }  # fmt: skip
+
+
+def _auto_on(w: ComposeWorld) -> None:
+    """auto_approve_plan turned on for the running daemon (switchboard.yaml's,
+    which the repo inherits), as an approved change_config leaves it."""
+    w.call(lambda: setattr(w.manager.config.settings, "auto_approve_plan", True))
+
+
+def _ask_plan(w: ComposeWorld, t: str, agent: str) -> dict:
+    w.brain_user_wake(
+        f"plan of {t}",
+        [("request_plan_approval", {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"})],
+    )
+    return next(c for c in reversed(w.brain_calls)
+                if c["tool"] == "request_plan_approval")  # fmt: skip
+
+
+def test_auto_approve_plan_turned_on_while_a_plan_question_is_pending_refuses(
+    tmp_path, monkeypatch
+):
+    w = ComposeWorld(tmp_path, monkeypatch)  # auto_approve_plan off at first
+    w.start()
+    try:
+        t, agent = w.composed_with_build_agent(w.agents, title="Add login")
+        asked = _plan_asked(w, t, agent)
+        assert asked["result"].startswith("approval asked: "), asked
+        qid = asked["result"].removeprefix("approval asked: ").split()[0]
+        _auto_on(w)
+        w.agents.commit_plan(agent, PLAN_PATH, PLAN + "\nAnd the logout.\n")
+        before = _writes(w, t)
+        again = _ask_plan(w, t, agent)
+        assert again["is_error"] and compose_questions.ONE_OPEN in again["result"]
+        assert _writes(w, t) == before
+        assert w.events(kind="compose.plan_auto_approved") == []
+        assert before["composed"]["plan_question_id"] == qid
+        w.record("1 on while a plan question waits: refused ONE_OPEN, no write",
+                 result=again["result"],
+                 plan_question_pending=[q["status"] for q in before["questions"]])
+        # the waiting question can still be approved
+        assert w.tap_label(t, "Approve") == "✓ Approve"
+        c = w.call(records.get, w.core, t)
+        assert c.plan_approved_by == "operator" and c.plan_approved_at
+        w.record("2 the waiting question approves", by=c.plan_approved_by)
+        section(w, "auto_approve_plan_refuses_while_a_question_waits")
+    finally:
+        w.stop()
+
+
+def test_auto_approve_plan_on_a_cancelled_composed_task_is_refused(
+    tmp_path, monkeypatch
+):
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.edit_repo(auto_approve_plan=True)
+    w.start()
+    try:
+        t, agent = w.composed_with_build_agent(w.agents, title="Add login")
+        w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+        got = w.brain_user_wake(
+            f"cancel {t}", calls=[("finish", {"task": t, "outcome": "cancelled"})]
+        )
+        assert not got["is_error"], got
+        assert w.task(t)["status"] == "cancelled"
+        before = _writes(w, t)
+        refused = _ask_plan(w, t, agent)
+        assert refused["is_error"], refused
+        assert "is cancelled: nothing can be asked about it" in refused["result"]
+        assert _writes(w, t) == before
+        assert w.events(kind="compose.plan_auto_approved") == []
+        assert unread(w, "compose.plan_auto_approved") == []
+        w.record("1 a cancelled task: refused, nothing written",
+                 result=refused["result"])  # fmt: skip
+        section(w, "auto_approve_plan_refuses_a_cancelled_task")
     finally:
         w.stop()
 

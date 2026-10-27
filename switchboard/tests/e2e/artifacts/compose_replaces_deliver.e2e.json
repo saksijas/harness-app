@@ -32,6 +32,25 @@
       "step": "4 a CI file: the CI question"
     }
   ],
+  "auto_approve_plan_refuses_a_cancelled_task": [
+    {
+      "result": "task t1 is cancelled: nothing can be asked about it",
+      "step": "1 a cancelled task: refused, nothing written"
+    }
+  ],
+  "auto_approve_plan_refuses_while_a_question_waits": [
+    {
+      "plan_question_pending": [
+        "pending"
+      ],
+      "result": "one open question per task: wait for the answer",
+      "step": "1 on while a plan question waits: refused ONE_OPEN, no write"
+    },
+    {
+      "by": "operator",
+      "step": "2 the waiting question approves"
+    }
+  ],
   "chat_create_task_deliver_mode": [
     {
       "started_by": "operator",

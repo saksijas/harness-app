@@ -152,13 +152,21 @@ class ComposeTools:
                 repo = self.manager.config.repo(self.core.get_task(task_id).repo)
             except KeyError:
                 raise ValueError(f"task {task_id}'s repo is not registered") from None
+            # 031 Task 14 (D2): the repo's auto_approve_plan approves at once,
+            # only where the asked path could ask (review p3): checked before
+            # the git read, and again in the transaction (the read awaits)
+            auto = repo_auto_approve_plan(self.manager.config, repo.alias)
+            if auto:
+                compose_questions.askable(self.core, task_id)
+            # end 031 Task 14
             commit, blob, data = await asyncio.to_thread(
                 approval.read_committed, repo, ref
             )
-            # 031 Task 14 (D2): the repo's auto_approve_plan approves at once
-            if repo_auto_approve_plan(self.manager.config, repo.alias):
+            # 031 Task 14 (D2)
+            if auto:
                 source = auto_approve_plan_source(self.manager.config, repo.alias)
                 with self.core.tx():
+                    compose_questions.askable(self.core, task_id)
                     kept.append(
                         approval.record_plan_tx(
                             self.core, task_id, plan_ref=ref.ref, path=ref.path,
