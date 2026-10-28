@@ -129,6 +129,27 @@ def test_github_rows_reuse_the_doctor_probes(tmp_path, monkeypatch):
         )
         gh.reply(f"repos/{SLUG}/rules/branches/main", 1, "", "gh: forbidden (HTTP 403)")
         assert integrations(w)["github"]["repos"][0]["protection"] == "unreadable"
+        # rulesets plan fix: a free-plan private repo has neither rulesets
+        # nor branch protection; GitHub's plan 403 for both is not unreadable
+        plan = (
+            '{"message":"Upgrade to GitHub Pro or make this repository public '
+            'to enable this feature.","status":"403"}'
+        )
+        plan_err = (
+            "gh: Upgrade to GitHub Pro or make this repository public to enable "
+            "this feature. (HTTP 403)"
+        )
+        gh.reply(f"repos/{SLUG}/branches/main/protection", 1, plan, plan_err)
+        gh.reply(f"repos/{SLUG}/rules/branches/main", 1, plan, plan_err)
+        row = integrations(w)["github"]["repos"][0]
+        assert row["protection"] == "unprotected", row
+        assert "rulesets not available on this plan" in row["detail"]
+        # the plan 403 for rulesets, another 403 for protection: unreadable
+        gh.reply(
+            f"repos/{SLUG}/branches/main/protection", 1, "", "gh: forbidden (HTTP 403)"
+        )
+        assert integrations(w)["github"]["repos"][0]["protection"] == "unreadable"
+        # end rulesets plan fix
         gh.protection(200, ruleset=None)
         assert integrations(w)["github"]["repos"][0]["protection"] == "protected"
         gh.protection(404, ruleset=[{"type": "pull_request"}])

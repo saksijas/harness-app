@@ -665,6 +665,63 @@ def _scenario(w: World) -> None:
     )
 
 
+# --- rulesets plan fix: a private repo on GitHub's free plan --------------------
+
+FREE_PLAN = "orch_push_branch_free_plan"
+
+
+def test_free_plan_private_repo(tmp_path: Path, monkeypatch) -> None:
+    """GitHub answers the rulesets read of a free-plan private repo with a
+    403 "Upgrade to GitHub Pro" (it has none). Ways it can fail: every push
+    is refused (the bug); the classic branch-protection read is skipped so a
+    protected branch is pushed; another failure of the rulesets read pushes
+    (it must still fail closed)."""
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.set_gh(free_plan=True)
+        a, wt_a = w.manual_task("Fix the login form")
+        c1 = commit_files(wt_a, {"login.py": "x = 1\n"}, "login", w.clock)
+        # 1. its own new sb/ branch: pushed
+        n = len(w.gh_calls)
+        got = _ok(w.push("user_message", task=a))
+        assert got["sha"] == c1 == w.remote_sha(f"sb/{a}") and got["created"]
+        assert w.spied(n, f"repos/octo/app/rules/branches/sb/{a}")
+        w.record("1 free plan: pushed to a new sb/ branch", result=got)
+        # 2. an existing sb/ branch: the classic protection read runs, pushed
+        c2 = commit_files(wt_a, {"b.txt": "two\n"}, "b", w.clock)
+        n = len(w.gh_calls)
+        got = _ok(w.push("user_message", task=a))
+        assert got["sha"] == c2 == w.remote_sha(f"sb/{a}") and not got["created"]
+        assert w.spied(n, f"repos/octo/app/branches/sb/{a}")
+        w.record("2 free plan: pushed to an existing sb/ branch", result=got)
+        # 3. regression: a branch with classic protection is still refused
+        # (at main: a fast-forward, so only the protection refuses it)
+        seed = w.remote_sha("main")
+        git("--git-dir", str(w.bare), "update-ref", "refs/heads/sb/guarded", seed,
+            cwd=w.tmp)  # fmt: skip
+        w.set_gh(protected_branches=["sb/guarded"])
+        before = w.remote_sha("sb/guarded")
+        msg = _err(w.push("user_message", task=a, target_branch="sb/guarded"))
+        assert "protected on GitHub (branch protection)" in msg
+        assert w.remote_sha("sb/guarded") == before
+        w.record("3 free plan: a protected branch is refused", error=msg)
+        # 4. any other failure of the rulesets read still fails closed
+        c3 = commit_files(wt_a, {"c.txt": "three\n"}, "c", w.clock)
+        w.set_gh(fail={"endpoint": "branch_rules", "mode": "http_403"})
+        msg = _err(w.push("user_message", task=a))
+        assert "could not read whether" in msg and w.remote_sha(f"sb/{a}") == c2
+        w.set_gh(fail={})
+        assert _ok(w.push("user_message", task=a))["sha"] == c3
+        w.record("4 another 403 still refuses", error=msg)
+    finally:
+        w.stop()
+    w.write_artifact(FREE_PLAN)
+
+
+# end rulesets plan fix
+
+
 # --- Round 4: an Allow racing the worker or a supersede (deterministic hooks) --
 
 RACES = "orch_push_branch_races"

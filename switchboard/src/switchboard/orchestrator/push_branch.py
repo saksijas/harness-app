@@ -312,11 +312,12 @@ async def protection_problem(
     auth: GitHubAuth, slug: str, target: str, exists: bool, runner: Runner
 ) -> str | None:
     """Why GitHub protects `target` (rulesets; branch protection when it
-    exists), or None. A read that fails is a refusal (fail closed)."""
+    exists), or None. A read that fails is a refusal (fail closed), except
+    GitHub's plan 403 for rulesets: a free-plan private repo has none, and
+    branch protection is still read."""
     try:
-        rules = await github_pr.gh_json_strict(
-            auth, ["api", f"repos/{slug}/rules/branches/{target}"], runner=runner
-        )
+        # rulesets plan fix
+        rules = (await github_pr.branch_rules(auth, slug, target, runner=runner)).rules
         branch = None
         if exists:
             branch = await github_pr.gh_json_strict(
