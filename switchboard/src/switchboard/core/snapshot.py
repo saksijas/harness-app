@@ -329,8 +329,9 @@ OPEN_WORKFLOWS = ("draft", "active", "waiting_operator")
 def _routine_questions(core: Core, pending: list[Any]) -> dict[str, Any]:
     """Pending routine questions that were not escalated (a merged wake must
     not lose one). 031 Task 14: the open deliveries it listed went with
-    Deliver (composed tasks are in every wake's own index)."""
-    from switchboard.core.models import held_by_orchestrator  # orch. first
+    Deliver (composed tasks are in every wake's own index). orchestrator
+    first: a held decision or failure question too."""
+    from switchboard.core.models import held_by_orchestrator
 
     routine = [q for q in pending if held_by_orchestrator(q)]
     return {

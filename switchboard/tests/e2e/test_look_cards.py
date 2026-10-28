@@ -262,6 +262,7 @@ def test_stopped_task_is_needs_you_with_a_red_dot(tmp_path, monkeypatch):
     """031 Task 14: a manual run that failed (a delivery's build that stalled
     twice before): its failure question."""
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.edit_settings(auto_retry_crash=False)
     w.start()
     try:

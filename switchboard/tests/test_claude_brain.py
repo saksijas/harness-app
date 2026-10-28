@@ -217,7 +217,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # M4 Task 16: + 3 delivery tools; fullaccess: + 4 chores and status, and
     # the PR list; 041, a deliberate change: + add_repo
     # orchestrator first, a deliberate change: + fetch_ref, gh_api, place_file
-    assert len(options.allowed_tools) == 49
+    # 031 Task 14, a deliberate change: - the four Deliver tools
+    assert len(options.allowed_tools) == 45
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
