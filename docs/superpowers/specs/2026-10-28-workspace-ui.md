@@ -65,11 +65,12 @@ run_transcript(
     - Claude: `UserMessage` `ToolResultBlock`s in `_pump`;
     - Codex: `item/completed` for `commandExecution` (`aggregatedOutput`, exit code), `fileChange` (its `changes`, unified diffs) and `mcpToolCall` (result);
     - the fake runtime: scripted.
-- **Redaction:** every string in an input or result goes through `activity.redact` (the same regexes and token shapes as the summaries). Edit/Write content is kept, because diffs need it, but redacted.
-- **Size:**
-  - text messages are never capped;
-  - a tool body is kept whole up to `TRANSCRIPT_BODY_CAP = 1 MiB`;
-  - above that, the first 1 MiB is kept and `body_bytes` says how big it was, and the UI says "output was 14.2 MB; the first 1 MB was kept". "Never truncated" holds for everything the agent *says*. Tool output that big is shown honestly instead of silently cut.
+- **Redaction:** every string in an input or result goes through `activity.redact` (the same regexes and token shapes as the summaries). Edit/Write content is kept, because diffs need it, but redacted. This depends on slice 0: before it, `redact` takes super-linear time on some inputs, and it has no input cap.
+- **Size** (revised after slice 0):
+  - text messages are never capped. They are not redacted either, the same as `run.message` today;
+  - each string of a tool input, and each tool result, is at most `REDACT_CAP = 256 KiB` (UTF-8 bytes), because `redact` never looks past that (§2.3). Text past the cap is **dropped, never stored raw**. The kept part ends with the cap's marker, and `body_bytes` gives the original size;
+  - the whole stored body (the JSON of a tool input with several strings) is at most `TRANSCRIPT_BODY_CAP = 1 MiB`. That cut applies only to text that is already redacted, and it adds the same kind of marker;
+  - the UI reads the marker and `body_bytes` and says "output was 14.2 MB; the first 256 KB was kept". "Never truncated" holds for everything the agent *says*. Tool output that big is shown honestly instead of silently cut.
 - **Retention:** rows go with the run's task when its worktree is swept (`workspace_sweep.sweep_task`) plus `transcript_keep_days` (default 30) for closed tasks. One `DELETE` in the existing 10-minute sweep.
 - **Old runs** (before migration 27) have no rows. The session view falls back to `run.message` + `run.tool` events and shows one line: "Tool details were not recorded for this run."
 
@@ -87,6 +88,40 @@ run_transcript(
 | `ended` | done / stopped | success / neutral |
 
 The tree, the session header and the phone list all use this one function (Orca: one glyph per state everywhere).
+
+### 2.3 Redaction: linear time and an input cap (slice 0)
+
+**Found while starting slice 1.** I timed `activity.redact` on input built by repeating one unit:
+
+| Input | 25 KB | 50 KB | 100 KB |
+|---|---|---|---|
+| dotted `a.b-c.` | 14.1 s | 116.4 s | 376.4 s |
+| log lines, JSON, plain words, base64 without separators | ≤0.003 s | ≤0.007 s | ≤0.018 s |
+
+- The cause is two patterns in `src/switchboard/activity.py`:
+  - `_SECRETS[2]`: `(?i)\b([A-Z0-9_.-]*(?:TOKEN|SECRET|PASS|…|_KEY)[A-Z0-9_.-]*\s*[=:]\s*)(…)`. It has a star on each side of an alternation and restarts at every word boundary. On 6 KB of dotted text it takes 1.57 s.
+  - `_SECRETS[1]`: the URL `user:pass@` pattern. It is also super-linear, but milder (0.05 s on 6 KB).
+- Inputs that trigger it are long runs of `[A-Za-z0-9_.-]` broken by `.` or `-`: base64url and JWTs, `sha512-…` lockfile hashes, long hostnames and dotted module lists, and minified files.
+- Python's `re` holds the GIL, so a worker thread doesn't help: one such tool result would freeze the daemon's event loop.
+- Today's callers pass only short strings (tool summaries ≤200 chars, `record_runtime_event` data, hook reasons, `codex_rpc` stderr, `repo_registry`), so the bug is real but harmless until the transcript passes it large bodies.
+
+**Fix 1: linear patterns, same matches.**
+- Rewrite `_SECRETS[2]` and `_SECRETS[1]` so their run time is linear in the input and their output is **byte-for-byte the same** as today's on every input the tests try.
+- The approach for `_SECRETS[2]`: one pass finds each candidate `NAME\s*[=:]\s*VALUE`, where NAME is a run of `[A-Za-z0-9_.-]` that starts at a word boundary, the same as today. A replacement callback then checks whether NAME holds one of the secret words (case-insensitive) and hides VALUE only when it does. Each character is visited a bounded number of times.
+- `_SECRETS[1]` is rewritten the same way: bounded classes and no nested stars, so a failed match never rescans.
+- The old patterns stay in the test file only, as the reference implementation.
+
+**Fix 2: an input cap of 256 KiB inside `redact`.**
+- `redact(text)` never runs its patterns on more than `REDACT_CAP = 256 KiB` (UTF-8 bytes). Every caller gets the bound, not only the transcript.
+- Longer text is cut **before** redaction, as follows:
+  1. cut at `REDACT_CAP` bytes, on a character boundary (never broken UTF-8);
+  2. if there is a newline in the last 64 KiB before the cut, cut back to it, so a `"password": "two words` or `NAME=value` line is never half-kept;
+  3. otherwise drop the trailing run of non-whitespace characters, which could be the front of a token cut in half. A body that is one giant blob is then dropped completely, leaving only the marker;
+  4. redact what is left;
+  5. append the marker `\n[switchboard: <N> bytes past the 256 KB redaction limit were not kept]`.
+- Text past the cap is never returned and never stored, raw or redacted.
+- A private key that begins before the cut is still hidden: `_PRIVATE_KEY` already runs to `\Z` when there is no END line.
+- Text at or under the cap behaves exactly as it does today.
 
 ## 3. New endpoints
 
@@ -202,10 +237,35 @@ Each screen keeps its scroll position on back (react-router scroll restoration k
 
 Following `AGENTS.md`: E2E first, artifacts committed, failure modes written before code, and unit tests only for pure pieces, written **before** the code.
 
+**Redaction, slice 0** (`switchboard/tests/test_activity.py`, extended). `redact` is a pure function, so it is tested in isolation, with the failure modes written first:
+1. **Same behaviour.** The rewritten patterns change what is hidden on some input:
+   - a golden corpus pins today's `redact` output, captured from the current code **before** the rewrite. It holds every case already in `tests/test_activity.py` plus new edge cases: names with `.`/`-`/`_`, `_KEY` suffixes, quoted values, `=` vs `:`, URL user:pass with and without `@`, several secrets on one line, mixed case;
+   - a differential test runs the old patterns, kept in the test file, against the new ones on a seeded generated corpus of a few thousand strings. The strings are built from the characters that matter (`A-Za-z0-9_.-=:"'/@ \n`) and the secret words. Both must give identical output.
+2. **Linear time.** With the cap bypassed (the patterns called directly on 1 MiB), each of these takes under 1 s on CI:
+   - dotted text (`a.b-c.` repeated);
+   - JWT-like text (`eyJ…` base64url segments joined by `.`);
+   - `sha512-…` lockfile integrity lines;
+   - long hostnames.
+
+   One more check: 1 MiB takes no more than 8 times as long as 256 KiB. That is a loose bound, so the test isn't flaky on CI, but cubic growth (64 times) fails it.
+3. **The cap:**
+   - text at or under 256 KiB is unchanged by the cap;
+   - longer text ends with the marker, which gives the right count of bytes not kept, and the output is never more than the cap plus the marker;
+   - a token (`ghp_…`, `sk-…`), a `NAME=value` or a `"password": "…"` that straddles the cut never appears, neither whole nor in part;
+   - a private key that starts before the cut is hidden up to the marker;
+   - one 1 MiB blob without whitespace becomes the marker only;
+   - multi-byte characters at the cut never give broken UTF-8;
+   - nothing past the cap is ever in the output.
+
 **API, E2E world** (`switchboard/tests/e2e/`, a new `ws_harness.py` built on the Look world, which already makes real git worktrees in `look_server.py` `/_test/worktrees_world`):
 - The fake runtime gains scripted `tool_result`s and an Edit with old/new strings.
 - Scenarios, each writing `tests/e2e/artifacts/workspace-*.e2e.json`:
-  1. `transcript-capture`: a run says a 40 KB markdown message, edits a file, runs a command with 2 MB of output and a fake token in it. The artifact shows: the message whole; the edit input whole; the output capped at 1 MiB with `body_bytes`; the token redacted. Nothing appears in `events` beyond today's rows.
+  1. `transcript-capture`: a run says a 40 KB markdown message, edits a file, and runs a command with 2 MB of output, with a fake token both inside the first 256 KB and past it. The artifact shows:
+     - the message whole;
+     - the edit input whole;
+     - the output cut to its first 256 KiB with the redaction-limit marker, and `body_bytes` = 2 MB;
+     - the token redacted where it is kept, and absent past the cap;
+     - nothing in `events` beyond today's rows.
   2. `transcript-stream`: SSE resume from `Last-Event-ID`, `reset` past the backlog, a `state` frame on a turn end, a slot refused at the cap.
   3. `tree`: two repos, main plus three task worktrees, a composed task with two agents, and a leftover. It checks the states (one each of running, quiet, waiting, idle, failed), ahead/behind and the folded ended runs.
   4. `worktree-detail`: files, commits, a diff of a changed file, the diff of an unlisted path refused (404), a `file` read through a symlink refused, and checks from a PR watch.
@@ -236,10 +296,15 @@ Following `AGENTS.md`: E2E first, artifacts committed, failure modes written bef
 
 Fence shared-file edits with `# workspace Task <n>`.
 
-1. **Transcript capture.**
+0. **Redaction: linear patterns and a 256 KiB input cap** (§2.3).
+   - Tests first: the golden corpus (captured from today's code before any change), the differential test, the timing tests on 1 MiB, and the cap tests.
+   - Then rewrite `_SECRETS[2]` and `_SECRETS[1]`, and add `REDACT_CAP` with its cut and marker inside `activity.redact`.
+   - Only `src/switchboard/activity.py` and `tests/test_activity.py` change. Every existing caller keeps its behaviour on input at or under 256 KiB, and none passes more today.
+   - This must merge before slice 1.
+1. **Transcript capture** (needs slice 0).
    - Migration 27 `run_transcript`;
    - `tool_result` on the runtime callbacks (Claude `_pump`, Codex `item/completed`, fake);
-   - the writers in `RunManager` with redaction and the cap;
+   - the writers in `RunManager`, with redaction through the capped `redact`: each tool string or result is at most 256 KiB plus the marker, and each body at most 1 MiB (§2.1);
    - the sweep and retention.
    - E2E: `transcript-capture`.
    - Nothing visible yet.
@@ -273,11 +338,11 @@ Fence shared-file edits with `# workspace Task <n>`.
 9. **File view and links.** `GET /worktrees/file`, `FileView`, file:line links wired from markdown and diffs. Optionally a Notes tab from `task_notes`.
 10. **Phone polish and the nav decision.** Scroll restoration, the segmented Transcript | Worktree switch, the safe areas, and the screenshots refreshed. Then a product review against the Orca screenshots.
 
-Slices 1→2→6 are the critical path. 3→5, 4 and 8 can run in parallel once 1 has merged (8 touches only `worktrees_api.py` and new components).
+Slices 0→1→2→6 are the critical path. 3→5, 4 and 8 can run in parallel once 1 has merged (8 touches only `worktrees_api.py` and new components).
 
 ## 8. Open questions for the operator
 
 1. **"Projects" above repos.** Switchboard has repos only. Should the top level be repos (this plan), or a grouping by GitHub owner?
 2. **Phone bar.** Should Workspace replace Feed in the bottom bar (Home · Workspace · Chat · More), or live in More?
-3. **Retention.** Full tool I/O for 30 days after a task closes, capped at 1 MiB per tool body. Is that acceptable for disk, and is redacted tool output acceptable to keep at all?
+3. **Retention.** Full tool I/O for 30 days after a task closes, capped at 256 KiB per tool string or result (1 MiB per body). Is that acceptable for disk, and is redacted tool output acceptable to keep at all?
 4. **Take over semantics.** This plan pauses the delivery so the operator drives the run by hand, and Hand back resumes it. Should Take over also interrupt the current turn?
