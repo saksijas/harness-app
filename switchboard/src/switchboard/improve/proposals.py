@@ -127,10 +127,10 @@ def _release(core: Core, finding_id: str, to: str, task_id: str | None = None) -
 async def start_finding(
     core: Core, engine: Any, finding_id: str, *, confirm_unmeasured: bool = False
 ) -> str:
-    """Draft a delivery for a `new` finding (or a `started` one whose delivery
-    died), then start it. Returns the task id. The finding is claimed
-    (`starting`) before the first await, so concurrent starts make one
-    delivery; a refused start puts it back."""
+    """Start a composed task for a `new` finding (or a `started` one whose
+    task died). Returns the task id. The finding is claimed (`starting`)
+    before the first await, so concurrent starts make one task; a refused
+    start puts it back."""
     row = _row(core, finding_id)
     # asks Task 4: a grant idea is applied by Make this grant, never built
     from switchboard.improve.asks import stored_offer
@@ -148,32 +148,20 @@ async def start_finding(
     if not _claim(core, finding_id, expect=(prev,)):
         raise FindingError(f"finding {finding_id} is being started or changed")
     try:
+        # 031 Task 13: the operator's choice admits a composed task (B-R22,
+        # B-R3). 031 Task 14: always (Deliver is gone); a leftover draft of
+        # it is started instead
         wf = _delivery(core, row)
-        if wf is not None and wf.status == "draft":
-            task_id = row["task_id"]  # a refused earlier start left this draft
-        # 031 Task 13: with compose.intake, the operator's choice admits a
-        # composed task (B-R22, B-R3); a leftover Deliver draft keeps its path
-        elif admit.intake_workflow(engine.config) == "composed":
+        if wf is not None and wf.status == "draft" and wf.kind == "composed":
+            task_id = row["task_id"]
+            admit.start_draft(engine, task_id, by="operator", via="improve")
+        else:
             got = await admit.admit_intake(
                 engine, _brief(core, engine, row), started_by="operator",
                 origin="improve", via="improve",
             )  # fmt: skip
-            _release(core, finding_id, "started", got.task.id)
-            return got.task.id
-        # end 031 Task 13
-        else:
-            brief = _brief(core, engine, row)  # 031 Task 13: shared
-            got = await intake.admit_delivery(
-                engine, brief, personas=intake.DeliveryPersonas(),
-                admitted_by="operator", via="improve", start=False,
-            )  # fmt: skip
             task_id = got.task.id
-            with core.tx():  # relink now, so a refused start keeps the draft
-                core.conn.execute(
-                    "UPDATE improve_findings SET task_id = ? WHERE id = ?",
-                    (task_id, finding_id),
-                )
-        await intake.start_delivery(engine, task_id, by="operator", via="improve")
+        # end 031 Task 13
     except BaseException:
         _release(core, finding_id, prev)
         raise

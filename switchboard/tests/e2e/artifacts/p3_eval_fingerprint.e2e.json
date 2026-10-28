@@ -22,7 +22,8 @@
       "switchboard_version",
       "task_budget",
       "task_budget_overrides",
-      "warm"
+      "warm",
+      "workflow"
     ],
     "prompt_file": [
       "prompts_digest"

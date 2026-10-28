@@ -316,9 +316,8 @@ def test_create_workflow_kind(tmp_path):
     core = Core(connect(tmp_path / "db.sqlite"))
     # Pair Task 1
     # 031 Task 1: design B appends `composed`
-    assert WORKFLOW_KINDS == (
-        "manual", "deliver", "review_stack", "pair", "composed"
-    )  # fmt: skip
+    # 031 Task 14: Pair is retired; `deliver` rows are history (written raw)
+    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack", "composed")
     # end 031 Task 1
     assert records.get_workflow(core, _wf(core)).kind == "deliver"
     wf2 = _wf(core, personas={"pr": "p"}, cycle_cap=0, branch="", base_ref="",

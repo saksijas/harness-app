@@ -104,7 +104,7 @@ def test_a_switchboard_push_is_not_a_delta(tmp_path, monkeypatch):
     w = P2World(tmp_path, monkeypatch, pr_watch={"delta_enabled": True})
     w.start()
     try:
-        f = w.deliver("Own delivery")
+        f = w.deliver_history("Own delivery")  # 031 Task 14: Deliver's own head
         w.pr_read(1, headRefOid=f["head"], headRefName=f"sb/{f['task']}")
         w.poll()
         w.advance(60)

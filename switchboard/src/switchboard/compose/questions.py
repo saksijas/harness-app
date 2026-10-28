@@ -66,6 +66,25 @@ def summary_lines(plan_text: str) -> tuple[str, str]:
     return lines[0], lines[1]
 
 
+def askable(core: Core, task_id: str) -> str:
+    """The task's workflow id when the operator can be asked about it (reads
+    only): ValueError(ONE_OPEN) while a question is pending, ValueError when
+    the workflow is not active. `_raise_tx`'s check, and the auto_approve_plan
+    path's (031 Task 14), which approves only where a question could be
+    asked."""
+    wf_id = records.get(core, task_id).workflow_id
+    if wf_id is None:
+        raise ValueError(f"task {task_id} has no workflow")
+    # Checked first: raise_tx's own Conflict for a workflow that is not
+    # active comes after it inserted its row (pending, until the rollback).
+    if wrecords.pending_question(core, wf_id) is not None:
+        raise ValueError(ONE_OPEN)
+    status = wrecords.get_workflow(core, wf_id).status
+    if status != "active":
+        raise ValueError(f"task {task_id} is {status}: nothing can be asked about it")
+    return wf_id
+
+
 def _raise_tx(
     core: Core,
     task_id: str,
@@ -74,13 +93,7 @@ def _raise_tx(
 ) -> str:
     """One approval question for the task's workflow; ValueError(ONE_OPEN)
     while one is pending, ValueError when the workflow is not active."""
-    wf_id = records.get(core, task_id).workflow_id
-    if wf_id is None:
-        raise ValueError(f"task {task_id} has no workflow")
-    # Checked first: raise_tx's own Conflict for a workflow that is not
-    # active comes after it inserted its row (pending, until the rollback).
-    if wrecords.pending_question(core, wf_id) is not None:
-        raise ValueError(ONE_OPEN)
+    wf_id = askable(core, task_id)
     try:
         return wq.raise_tx(
             core, wf_id=wf_id, step_id=None, kind=kind, body=body  # 031 Task 8

@@ -2,7 +2,8 @@
 
 `python -m switchboard.devtools.testsel touched` picks the tests a branch
 affects, runs them, then ruff, then the web checks the change needs. The full
-suite is CI's job (.github/workflows/ci.yml); this tier never falls back to it.
+suite is CI's job (.github/workflows/ci.yml, started by hand with `gh workflow
+run ci`); this tier never falls back to it.
 
 The changed set is the union of the branch's commits since its merge-base with
 `--base` (default `main`, else `origin/main`; renames give both paths), the
@@ -34,9 +35,9 @@ Rules, for a changed path (each selected test carries its reasons):
    `tsconfig.json` and other app files give tsc and vitest; a spec, its
    helpers, a Playwright config, or a `tests/` module its server imports give
    that config's Playwright run after one build. `web-ui/src/` alone never
-   selects Playwright: CI runs it.
+   selects Playwright: CI (started by hand) runs it.
 7. `ESCALATE` files (and any `tests/**/conftest.py`) run nothing: exit 3, the
-   full suite runs on CI.
+   full suite runs on CI (started by hand).
 
 Exit codes: 0 passed, the first failing step's code, 2 for a usage or base
 error, 3 when escalated.
@@ -77,7 +78,9 @@ ESCALATE = frozenset(
 
 SMOKE = tuple(
     f"tests/e2e/test_{name}_harness_smoke.py"
-    for name in ("m4", "m4b", "m4l", "m4r", "m4s", "m5")
+    # 031 Task 14: M4's and M4L's smokes drove Deliver and went with it
+    for name in ("m4b", "m4r", "m4s", "m5")
+    # end 031 Task 14
 )
 
 # `from tests.e2e import x`-style names in strings (`python -m tests.e2e.x`,
@@ -94,18 +97,13 @@ class DynamicEdge:
 
 
 DYNAMIC_EDGES = (
-    # workflow/engine.py `_resolve` (importlib.import_module): STEP_RUNNERS,
-    # AGENT_STEPS, VERDICT_ACCEPTOR, RETURN_TO_BUILDER, the recover hooks and
-    # INTAKE_SOURCES.
+    # workflow/engine.py `_resolve` (importlib.import_module): INTAKE_SOURCES
+    # (031 Task 14: Deliver's step runners, agent steps, verdict acceptor,
+    # returns to the builder and recover hooks went with it).
     DynamicEdge(
         "switchboard/workflow/engine.py",
         "switchboard.workflow.engine",
-        (
-            "switchboard.workflow.agent_steps",
-            "switchboard.workflow.core_steps",
-            "switchboard.workflow.intake",
-            "switchboard.workflow.publication",
-        ),
+        ("switchboard.workflow.intake",),
     ),
     # workflow/executors.py `load` (importlib.import_module): EXECUTORS.
     DynamicEdge(
@@ -124,7 +122,6 @@ DYNAMIC_EDGES = (
         "switchboard.workflow.kinds",
         (
             "switchboard.compose.kind",
-            "switchboard.workflow.pair.kind",
             "switchboard.workflow.stack.kind",
         ),
         calls=0,

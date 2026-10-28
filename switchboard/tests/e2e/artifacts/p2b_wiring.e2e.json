@@ -166,25 +166,25 @@
     "tool": [
       {
         "step": "1 run_idle wake: refused, nothing made",
-        "text": "a GitHub issue is delivered only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
+        "text": "open_task runs only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
       },
       {
         "step": "2 a bad reference is a tool error",
-        "text": "GitHub issue not delivered: not a GitHub issue reference. Fix: paste an issue like owner/repo#12 or its github.com issue URL"
+        "text": "Linear is off in this daemon (linear_config_dir is not set). Fix: switchboard linear login, then restart Switchboard"
       },
       {
         "result": {
-          "started": true,
-          "status": "active",
-          "task_id": "t1",
-          "title": "GitHub issue octo/app#22",
-          "workflow_id": "wf1"
+          "branch": "<branch>",
+          "issue": "octo/app#22",
+          "note": "opened; you will be woken to compose it from the issue's goal",
+          "pr_number": null,
+          "task_id": "<task>"
         },
-        "step": "3 user wake: started, title is Switchboard's"
+        "step": "3 user wake: started, the issue linked"
       },
       {
-        "again": "already created for this message; do not create it again",
-        "other": "one delivery per user message: this message already created delivery t1 (octo/app#22). Ask the user to send the other issue in a new message",
+        "again": "task <task> (octo/app#22) is already created for this message; do not create it again",
+        "other": "one task per user message: this message already opened task <task> (octo/app#22). Ask the user to send the other issue in a new message",
         "step": "4 the same message: the same issue again is not new, another is refused"
       }
     ]

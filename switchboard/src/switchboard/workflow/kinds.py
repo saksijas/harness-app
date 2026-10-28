@@ -1,16 +1,19 @@
-"""Workflow kinds other than M4's delivery (M4b Task 2, spec §1.4).
+"""Workflow kinds (M4b Task 2, spec §1.4): stack reviews and composed tasks.
 
 A kind decides its own recipe and runs its own agent steps, gates and finish;
-everything else is M4's: run start and completion (agent starts go through
-`DeliveryEngine._start_agent_step`, so its refusal handling holds),
+everything else is the engine's: run start and completion (agent starts go
+through `DeliveryEngine._start_agent_step`, so its refusal handling holds),
 reservations, capacity, output follow-ups, failure questions, the generic
 answer applier, the close of a workflow whose task closed (`TaskClosed`,
 decided by the engine before the kind) and recovery of runs.
 
-`kind_for(engine, "deliver")` is None: the delivery path never changes.
-Kinds are resolved lazily (the engine's `_resolve`, as for its other
-plug-ins), so a daemon built before a kind's module exists waits with a
-reason instead of crashing.
+031 Task 14: Deliver (M4's own recipe, which had no kind object) was
+replaced by composed tasks: `kind_for(engine, "deliver")` raises
+KindNotBuilt, so a `deliver` workflow from before the upgrade loads as
+history and never advances. Pair, dormant since shared blocks, is retired
+(B-R21). Kinds are resolved lazily (the engine's `_resolve`), so a daemon
+built before a kind's module exists waits with a reason instead of
+crashing.
 
 The tables below are static on purpose: the engine reads them where it has
 no kind object (the pure `failure_body`, capacity reasons), and they hold
@@ -30,14 +33,10 @@ log = logging.getLogger(__name__)
 KINDS: dict[str, str] = {
     "review_stack": "switchboard.workflow.stack.kind:StackKind",
 }
-# Pair Task 1. Dormant: `workflow/pair/kind.py` arrives with design B
-# (roadmap 031); until then `Core.create_task` refuses a pair task.
-KINDS["pair"] = "switchboard.workflow.pair.kind:PairKind"
 # The step kinds each kind owns (a step kind belongs to one workflow kind).
 KIND_STEPS: dict[str, tuple[str, ...]] = {
     "review_stack": ("stack_gate", "review_pr", "review_combined"),
 }
-KIND_STEPS["pair"] = ("pair_plan", "pair_code", "published")  # Pair Task 1
 # The failure-question actions each kind can apply (M4's generic applier);
 # anything else (`manual`: a stack review has nothing to take over) is
 # dropped by `failure_body`, and an empty intersection offers `cancel`.
@@ -48,7 +47,6 @@ FAILURE_ACTIONS: dict[str, tuple[str, ...]] = {
 # (the engine's plan entry) after the extension.
 FAILURE_ACTIONS["review_stack"] += ("extend_budget",)
 # end M4R Task 12
-FAILURE_ACTIONS["pair"] = ("retry_step", "cancel", "extend_budget")  # Pair Task 1
 # 031 Task 1: a composed task (design B). Its kind never starts a step: the
 # orchestrator drives it through Core-checked tools. `compose/kind.py` arrives
 # in Task 3; until then a composed workflow waits with KindNotBuilt.
@@ -59,18 +57,15 @@ FAILURE_ACTIONS["composed"] = ("cancel", "extend_budget")
 # The `workflows.personas` slot of each agent step kind of a kind (M4's own
 # kinds are `engine.PERSONA_SLOT`).
 PERSONA_SLOTS: dict[str, str] = {"review_pr": "pr", "review_combined": "stack"}
-# Pair Task 1: `plan_gate` stays M4's step kind (PairKind.decide raises it).
-PERSONA_SLOTS |= {"pair_plan": "author", "pair_code": "author"}
-# end Pair Task 1
 # How the operator reads a step kind in waiting reasons.
 STEP_LABELS: dict[str, str] = {
     "stack_gate": "Agent-config gate",
     "review_pr": "PR review",
     "review_combined": "Whole-stack review",  # M4b final fix 14
 }
-# Pair Task 1
-STEP_LABELS |= {"pair_plan": "Planning", "pair_code": "Coding", "published": "PR"}
-# end Pair Task 1
+# 031 Task 14: B replaced Deliver (and Pair, dormant, is retired, B-R21)
+DELIVER_REPLACED = "Deliver was replaced by composed tasks (031)"
+# end 031 Task 14
 
 
 class KindNotBuilt(RuntimeError):
@@ -102,12 +97,12 @@ class WorkflowKind(Protocol):
         ...
 
 
-def kind_for(engine: Any, wf_kind: str) -> WorkflowKind | None:
-    """The kind object of a workflow kind (None: `deliver`, M4's own),
-    built once per engine and cached in `engine._kinds`. KindNotBuilt for an
-    unknown kind or one whose module is not in this daemon."""
+def kind_for(engine: Any, wf_kind: str) -> WorkflowKind:
+    """The kind object of a workflow kind, built once per engine and cached
+    in `engine._kinds`. KindNotBuilt for an unknown kind, one whose module is
+    not in this daemon, and `deliver` (031 Task 14: its rows are history)."""
     if wf_kind == "deliver":
-        return None
+        raise KindNotBuilt(DELIVER_REPLACED)  # 031 Task 14
     cache: dict[str, Any] = engine._kinds
     if wf_kind in cache:
         return cache[wf_kind]
@@ -177,8 +172,6 @@ async def recover_kinds(engine: Any, names: list[str] | None = None) -> None:
             kind = kind_for(engine, name)
         except KindNotBuilt as exc:
             log.warning("%s; its workflows wait", exc)
-            continue
-        if kind is None:
             continue
         try:
             await kind.recover()

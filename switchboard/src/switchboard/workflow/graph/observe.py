@@ -179,7 +179,9 @@ async def graph_out(engine: Any, wf_id: str) -> GraphOut:
     wf = records.get_workflow(engine.core, wf_id)
     position = executor_out(engine, wf)
     if (wf.executor or "python") == "python":
-        display = gspec.GRAPHS.get(gspec.CURRENT.get(wf.kind, ""))
+        # 031 Task 14: a retired kind's history (deliver) shows its last graph
+        name = gspec.CURRENT.get(wf.kind) or gspec.RETIRED.get(wf.kind, "")
+        display = gspec.GRAPHS.get(name)
         nodes = nodes_of(display) if display is not None else []
         return GraphOut(graph="python", nodes=nodes, position=position, history=[])
     spec = gspec.GRAPHS.get(wf.executor_version or "")
@@ -198,7 +200,8 @@ def executor_status(engine: Any) -> ExecutorStatusOut:
     """The setting, what new admissions get and why (§7.2), and the last
     acceptance's checks (empty: not started). The saves size is a stat of the
     open store; nothing is opened or created to answer."""
-    choice = executors.choose_for_admission(engine, "deliver")
+    # 031 Task 14: stack reviews are the kind executors admit (Deliver went)
+    choice = executors.choose_for_admission(engine, "review_stack")
     status = engine.executor_status.get("langgraph")
     checks = [
         AcceptanceCheckOut(name=c.name, ok=c.ok, detail=c.detail, fix=c.fix)

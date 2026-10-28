@@ -23,13 +23,24 @@ Ways it can fail, written before the code:
 """
 
 from switchboard.core import usage
+from switchboard.runtimes.base import UsageSample
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2c_harness import HelperWorld
-from tests.e2e.test_m4r_usage_caps import report
 from tests.e2e.test_p2c_helpers import CHANGE, _child_run, _commit, _plain_run, _row
 
 ARTIFACT = "p2c_budget"
 CAP = 10_000
+
+
+def report(w: HelperWorld, run_id: str, tokens: int, cost: float) -> None:
+    """The fake Claude CLI's turn result: one running total for the run
+    (031 Task 14: from the deleted test_m4r_usage_caps)."""
+    sample = UsageSample(
+        segment=f"{run_id}:s-1", seq=1, kind="running_total",
+        input_tokens=tokens, output_tokens=0, cache_read_tokens=0,
+        cache_write_tokens=0, reasoning_tokens=0, cost_usd=cost,
+    )  # fmt: skip
+    w.call(w.fake("claude").report_usage, run_id, sample)
 
 
 def _budget(w: HelperWorld, task_id: str) -> usage.Budget:

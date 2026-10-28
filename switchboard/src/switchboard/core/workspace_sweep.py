@@ -27,6 +27,11 @@ def _candidates(core: Core) -> list[Any]:
         "SELECT t.id FROM tasks t WHERE t.status IN ('done', 'cancelled')"
         " AND (t.id IN (SELECT task_id FROM port_leases)"
         "      OR (t.worktree IS NOT NULL AND t.worktree != ''))"
+        # 031 Task 14 (D3): a retired Deliver task's work is kept for the
+        # operator (compose/retire_deliver.py); the Worktrees page cleans it
+        " AND t.id NOT IN (SELECT subject_id FROM events"
+        "      WHERE subject_type = 'task' AND kind = 'deliver.retired')"
+        # end 031 Task 14
         " ORDER BY t.created_at, t.id"
     ).fetchall()
 

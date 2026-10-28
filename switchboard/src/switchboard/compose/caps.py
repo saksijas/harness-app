@@ -267,6 +267,11 @@ def _end_tx(
         return None
     if control.is_paused(core, str(c.workflow_id)):
         return None
+    # 031 Task 14: a wake of the task already on its way (open_task's issue,
+    # admitted with its own compose.resume) decides in its turn, as at boot
+    if waker is not None and waker.pending(task_id):
+        return None
+    # end 031 Task 14
     questions.raise_idle_tx(core, task_id)
     notebook.core_line_tx(core, task_id, IDLE_LINE)
     return c.workflow_id

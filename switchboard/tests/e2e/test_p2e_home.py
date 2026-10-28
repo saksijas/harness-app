@@ -33,9 +33,11 @@ Ways this could lie, written down before the code:
 
 from datetime import timedelta
 
-from tests.e2e.m4_harness import Agents, World, open_run, write_world_artifact
-from tests.e2e.p2_harness import P2World
-from tests.e2e.test_p2_fixup import deliver_original
+from tests.e2e.m4_harness import Agents, World, write_world_artifact
+from tests.e2e.p2_harness import (
+    P2World,
+    deliver_original,  # 031 Task 14
+)
 from tests.e2e.test_p2_poller import CHECK_FAIL
 
 ARTIFACT = "p2e_home"
@@ -82,13 +84,25 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         delivered = f["task"]
         w.pr_read(1, headRefOid=f["head"], headRefName=f["branch"])
         w.poll()
-        # Needs you: a second delivery waiting at its plan gate.
-        w.wf_id = None
-        gate_task = w.admit("Plan the export", "Add a CSV export.")
-        _, prun = open_run(w, "plan", set())
-        a.plan(prun)
-        a.finish(prun)
-        w.wait(w.question, "the plan gate")
+        # Needs you: a second task waiting on the operator's answer (031 Task
+        # 14: a composed task's question; a delivery's plan gate before).
+        from switchboard.compose import admit
+        from switchboard.compose import questions as compose_questions
+
+        def needs_you() -> str:
+            got = admit.admit_composed(
+                w.core, w.config, title="Plan the export", repo="app",
+                goal="Add a CSV export.", started_by="operator", origin="dashboard",
+            )  # fmt: skip
+            assert got.error is None and got.task is not None, got.error
+            with w.core.tx():
+                compose_questions.raise_ask_tx(
+                    w.core, got.task.id, question="CSV or XLSX?",
+                    options=["CSV", "XLSX"],
+                )  # fmt: skip
+            return got.task.id
+
+        gate_task = w.call(needs_you)
         w.settle()
 
         def draft(title: str, mode: str = "deliver") -> str:
@@ -129,7 +143,9 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         # Home answers the four questions (fail modes 1, 4, 7).
         home = _home(w)
         s = _summary(home)
-        assert [i[1] for i in s["needs_you"]] == ["A plan is ready for your approval"]
+        # 031 Task 14: the composed task's question (a plan gate's was "A plan
+        # is ready for your approval")
+        assert [i[1] for i in s["needs_you"]] == ["An agent has a question"]
         assert home["needs_you"][0]["task_id"] == gate_task
         assert (
             home["counts"]["needs_you"]

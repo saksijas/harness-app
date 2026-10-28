@@ -76,7 +76,6 @@ from switchboard.web.models import (
     PersonaSnapshotOut,
     QuestionOut,
     QueueOut,
-    RefusedStartOut,  # M4 Task 17
     RepoOut,
     RunDetailOut,
     RunEgressOut,  # M4S Task 11
@@ -363,11 +362,10 @@ def api_router(
             manager.config.repo(body.repo)
         except KeyError as exc:
             raise HTTPException(422, f"unknown repo {body.repo}") from exc
-        # M4 Task 17: a delivery is admitted through intake (one transaction:
-        # task, draft workflow, brief) and started, never queued.
+        # 031 Task 14: a composed task, admitted through its brief
         if body.mode == "deliver":
-            return await create_delivery(body)
-        # end M4 Task 17
+            return await create_composed(body)
+        # end 031 Task 14
         try:
             persona, runtime = choose_for_new_task(
                 core,
@@ -410,60 +408,30 @@ def api_router(
         # P2e Task 3
         return CreatedTaskOut(**task_out(core, core.get_task(task.id)), note=note)
 
-    # M4 Task 17
-    async def create_delivery(body: NewTask) -> CreatedTaskOut:
+    # 031 Task 14: mode deliver is a composed task (B replaces Deliver): the
+    # form's brief, started by the operator with one wake (`start`), else a
+    # draft its Start button starts. Personas and runtime are the agents'
+    # business (the orchestrator spawns them), so they are not taken here.
+    async def create_composed(body: NewTask) -> CreatedTaskOut:
+        from switchboard.compose import admit
         from switchboard.workflow import intake
 
         if engine is None:
             raise HTTPException(409, "delivery workflows are not running")
-        if body.runtime is not None:  # W3 review B M6: the refusal object
-            raise HTTPException(
-                422,
-                wapi.refusal(
-                    intake.AdmissionRefused(
-                        "a delivery takes each runtime from its persona",
-                        "leave runtime out",
-                    )
-                ),
-            )
-        chosen = body.personas or DeliveryPersonasIn()
-        build = chosen.build
-        if body.persona_id is not None:
-            if build is not None and build != body.persona_id:
-                raise HTTPException(
-                    422,
-                    wapi.refusal(
-                        intake.AdmissionRefused(
-                            "persona_id and personas.build name different personas",
-                            "give the builder persona once (personas.build)",
-                        )
-                    ),
-                )
-            build = body.persona_id
         brief = intake.FormSource().capture(
-            title=body.title, repo=body.repo, body=body.body, now=core.clock()
-        )
+            title=body.title, repo=body.repo, body=body.body or body.title,
+            now=core.clock(),
+        )  # fmt: skip
         try:
-            admitted = await intake.admit_delivery(
-                engine,
-                brief,
-                personas=intake.DeliveryPersonas(
-                    plan=chosen.plan, build=build, review=chosen.review
-                ),
-                admitted_by="operator",
-                via="api",
-                start=body.start,
-            )
+            admitted = await admit.admit_brief(
+                engine, brief, started_by="operator", origin="dashboard",
+                via="api", start=body.start,
+            )  # fmt: skip
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, wapi.refusal(exc)) from exc
-        reply = admitted.refused_reply()
-        return CreatedTaskOut(
-            **task_out(core, core.get_task(admitted.task.id)),  # P2e Task 3
-            note=admitted.error,
-            refused=RefusedStartOut(**reply) if reply else None,
-        )
+        return CreatedTaskOut(**task_out(core, core.get_task(admitted.task.id)))
 
-    # end M4 Task 17
+    # end 031 Task 14
 
     @router.get("/tasks/{task_id}")
     async def task(task_id: str) -> TaskDetailOut:

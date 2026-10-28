@@ -107,8 +107,8 @@ def main(argv: list[str] | None = None) -> int:
         default="code",
         help=(
             "what the task is for; picks the role (default: code, the "
-            "Builder). Not deliver: create deliveries from the dashboard or "
-            "chat"
+            "Builder). deliver: a composed task the orchestrator builds "
+            "(031 Task 14)"
         ),
     )
     add.add_argument(
@@ -550,22 +550,16 @@ def main(argv: list[str] | None = None) -> int:
         return helpers_cli.run(args, config)
     # end P2c Task 7
 
-    # M4 final product: a deliver-mode task made here was a plain task (a
-    # manual builder), never a delivery; refused before anything is written.
-    if args.mode == "deliver":
-        print(
-            "task add cannot make a delivery: create deliveries from the "
-            "dashboard or chat (New task, mode deliver; or ask the orchestrator)",
-            file=sys.stderr,
-        )
-        return 2
-    # end M4 final product
-
     try:
         config.repo(args.repo)
     except KeyError:
         print(f"unknown repo: {args.repo}", file=sys.stderr)
         return 2
+    # 031 Task 14: mode deliver is a composed task (B replaces Deliver),
+    # started by the operator; the running daemon's tick gives its one wake
+    if args.mode == "deliver":
+        return _add_composed(args, config)
+    # end 031 Task 14
     core = _core(config)
     persona_seed.seed_personas(core)
     persona_id = None
@@ -614,6 +608,40 @@ def main(argv: list[str] | None = None) -> int:
 def _core(config: Config) -> Core:
     config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     return Core(connect(config.settings.db_path))
+
+
+# 031 Task 14
+def _add_composed(args: argparse.Namespace, config: Config) -> int:
+    """`task add --mode deliver`: a composed task, active and started by the
+    operator, its brief the title and body. Its one `compose.resume` wake is
+    asked for with `compose.wake_due` (the daemon's tick gives it, or its
+    next start's resume). Refused (exit 2, nothing written) as admission
+    refuses: compose off (a server until 036), an empty body."""
+    from switchboard.compose import admit
+    from switchboard.compose.wakes import DUE_EVENT
+    from switchboard.workflow import intake
+
+    core = _core(config)
+    brief = intake.FormSource().capture(
+        title=args.title, repo=args.repo, body=args.body or args.title,
+        now=core.clock(),
+    )  # fmt: skip
+    got = admit.admit_composed(
+        core, config, title=args.title, repo=args.repo,
+        goal=admit.intake_goal(brief, "dashboard"), started_by="operator",
+        origin="dashboard", brief=brief, via="cli",
+    )  # fmt: skip
+    if got.error is not None or got.task is None:
+        print(f"task not created: {got.error}", file=sys.stderr)
+        return 2
+    core.record_task_event(
+        got.task.id, DUE_EVENT, line="New task from the CLI: compose it from the goal."
+    )
+    print(got.task.id)
+    return 0
+
+
+# end 031 Task 14
 
 
 if __name__ == "__main__":

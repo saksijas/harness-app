@@ -145,7 +145,13 @@ class GhIssueOutbox:
             "  AND o.milestone IN ('pr_opened', 'stopped'))"
             " ORDER BY g.first_seen_at, g.node_id"
         ).fetchall()
+        # 031 Task 14: a delivery the boot retired is not written back
+        from switchboard.compose.retire_deliver import is_retired
+
+        # end 031 Task 14
         for task_id, node_id in tasks:
+            if is_retired(self.core, task_id):  # 031 Task 14
+                continue
             specs = writeback.desired_ops(self.core, task_id, self._settings)
             if not specs:
                 continue

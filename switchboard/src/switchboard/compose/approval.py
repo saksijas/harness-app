@@ -247,3 +247,40 @@ async def publish_gate(
 
 
 # end 031 Task 5
+
+
+# 031 Task 14 (D2): `auto_approve_plan` applies to composed plans
+AUTO_EVENT = "compose.plan_auto_approved"  # attention: Unread on the task
+AUTO_BY = "auto_approve_plan"
+AUTO_LINE = "Plan {ref} auto-approved: auto_approve_plan is on for {alias}"
+
+
+def auto_approve_tx(core: Core, task_id: str, *, alias: str, source: str) -> None:
+    """Inside core.tx(), right after `record_plan_tx`: what the operator's
+    Approve does, with no question. The approval is recorded as
+    `plan_approved_by="auto_approve_plan"`, audited (`compose.plan_auto_approved`
+    with the plan's ref, commit and blob, and where the setting comes from),
+    said in the notebook and raised as one Unread item. The floor is not
+    touched: `publish_gate` still compares the plan's blob at every publish
+    (B-R4), and the secrets scan and the CI question still hold."""
+    from switchboard import attention_store
+    from switchboard.attention import Event
+    from switchboard.compose import notebook
+
+    records._need_tx(core, "auto_approve_tx")
+    c = records.get(core, task_id)
+    if not (c.plan_ref and c.plan_commit and c.plan_blob):
+        raise ValueError(f"task {task_id} has no recorded plan to approve")
+    records.update_tx(
+        core, task_id, plan_approved_at=core.now(), plan_approved_by=AUTO_BY
+    )
+    core._event(
+        "task", task_id, AUTO_EVENT, plan_ref=c.plan_ref, plan_commit=c.plan_commit,
+        plan_blob=c.plan_blob, source=source, alias=alias,
+    )  # fmt: skip
+    notebook.core_line_tx(core, task_id, AUTO_LINE.format(ref=c.plan_ref, alias=alias))
+    key = f"{AUTO_EVENT}:{task_id}:{c.plan_commit}:{c.plan_blob}"
+    attention_store.record_tx(core, Event(AUTO_EVENT, key, task_id, core.clock()))
+
+
+# end 031 Task 14

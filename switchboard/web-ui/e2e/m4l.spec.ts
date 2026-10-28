@@ -1,16 +1,16 @@
 import { existsSync } from "node:fs";
 import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
-import { closeDetails, details, openSteps } from "./taskPage"; // P2e Task 4
-import { column, openGateQuestion, primary, titles } from "./board"; // gate: Home is a board
+import { closeDetails, details } from "./taskPage"; // P2e Task 4
 
 // M4L Task 15: an issue a teammate (Ana) labelled `switchboard` in Linear ->
-// the inbox's "From Linear" item -> Start -> plan gate -> approve -> build,
-// validation, review -> PR, with the Linear write-back rows on the task page.
-// Phone width (390 px) throughout, against the real daemon, delivery engine,
-// Linear intake and outbox (tests/e2e/m4l_server.py on the M4L E2E harness).
+// the inbox's "From Linear" item -> Start -> the task page naming the issue.
+// 031 Task 14: Start admits a composed task; the plan gate, build and PR of a
+// Deliver task (and their write-backs) went with Deliver.
+// Phone width (390 px) throughout, against the real daemon, Linear intake and
+// outbox (tests/e2e/m4l_server.py on the M4L E2E harness).
 // Fakes only at the edges: Linear (FakeLinear, driven through
-// /_test/linear/*), the agents (/_test/agent/*), the orchestrator's model,
-// gh, the GitHub remote, the validation sandbox. The issue's title carries
+// /_test/linear/*), the agents, the orchestrator's model, gh, the GitHub
+// remote. The issue's title carries
 // HTML on purpose: it must stay text everywhere. Every page is checked for
 // horizontal overflow and injected elements. Facts go to
 // tests/e2e/artifacts/m4l_browser.e2e.json through the server; screenshots
@@ -33,30 +33,6 @@ const IMG = (who: string) => `<img src=x onerror="window.sbPwned='${who}'">`;
 const SCRIPT = (who: string) => `<script>window.sbPwned='${who}'</script>`;
 const TITLE = `Queueing a locked task ${IMG("title")} answers 202 ${SCRIPT("title")}`;
 const DESCRIPTION = `POST /queue on a locked task should be a 409. ${IMG("description")}`;
-
-const PLAN_MD = [
-  "# Queue answers 409 for a locked task",
-  "",
-  "1. Return 409 from `queue_status` when the task is locked.",
-  "2. Add a test for the locked and the unlocked case.",
-  "",
-].join("\n");
-
-const QUEUE_PY = [
-  "def queue_status(locked: bool) -> int:",
-  '    """POST /queue on a runtime-locked task answers 409."""',
-  "    return 409 if locked else 202",
-  "",
-].join("\n");
-const QUEUE_TEST = [
-  "from core.queue import queue_status",
-  "",
-  "",
-  "def test_locked_task_is_409():",
-  "    assert queue_status(True) == 409",
-  "    assert queue_status(False) == 202",
-  "",
-].join("\n");
 
 async function control(request: APIRequestContext, path: string, data?: unknown) {
   const response =
@@ -96,12 +72,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 
-
-/** The Linear write-back rows on the task page ("comment: plan approved · succeeded"). */
-const opRows = (page: Page) =>
-  page.getByRole("list", { name: "Linear write-back" }).getByRole("listitem").locator("> span").allInnerTexts();
-
-test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-backs", async ({
+test("M4L: a teammate's Linear issue -> Start -> the task names the issue", async ({
   page,
 }) => {
   const steps: Step[] = [];
@@ -156,8 +127,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     title_is_text: (await item.locator(".linear-title").innerText()) === TITLE,
   });
 
-  // 3. Start admits it and opens the task; the planner hands in plan v1 and
-  //    the gate waits under "Needs you".
+  // 3. Start admits it and opens the task, which names the issue.
   await start.click();
   await expect(page).toHaveURL(/\/app\/tasks\/[^/]+$/);
   const taskUrl = new URL(page.url()).pathname;
@@ -171,129 +141,17 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     heading,
     badge: await badge.locator("> p").first().innerText(),
   };
-  await control(page.request, "/_test/agent/plan", {
-    md: PLAN_MD,
-    summary: "Answer 409 when a locked task is queued.",
-    criteria: ["POST /queue answers 409 for a locked task"],
-  });
-  const gateState = await control(page.request, "/_test/agent/finish", {});
   await closeDetails(page); // P2e Task 4
   await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
-  const gateLink = primary(needsYou.locator("li[data-task] > article.task-card").first()); // gate: the board card's Approve
-  await expect(gateLink).toBeVisible();
-  await expect(gateLink).toHaveText("Approve");
-  await expect(gateLink).toHaveAttribute("href", /^\/app\/tasks\/t_[^/]+\/plan$/);
   // Started: the issue left the Linear list.
   await expect(fromLinear).toHaveCount(0);
-  await checkPage(page, "inbox with the gate", pages);
+  await checkPage(page, "inbox after Start", pages);
   steps.push({
-    step: "3 Start admits the issue; plan v1 waits at the gate under Needs you",
+    step: "3 Start admits the issue; the task page names it",
     task_page: { ...started, url_is_task: taskUrl.startsWith("/app/tasks/") },
-    after_finish: gateState,
-    needs_you: await titles(page, "Needs you"), // gate: the board's card titles
-    needs_you_detail: await needsYou.locator(".card-step, .card-preview").allInnerTexts(),
   });
 
-  // 4. The gate names the issue; approve the plan; a pump sends the plan
-  //    write-backs and the task page's Linear rows refresh.
-  await openGateQuestion(page); // gate: the board's Approve skips this page
-  const gateCard = page.getByRole("article", { name: "Plan approval question" });
-  const openPlan = gateCard.getByRole("link", { name: "Open the plan (v1)" });
-  await expect(openPlan).toBeVisible();
-  await checkPage(page, "plan gate question", pages);
-  const gateCardText = (await gateCard.innerText()).split("\n").filter(Boolean);
-  await openPlan.click();
-  await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
-  const planBanner = page.getByRole("region", { name: "Linear", exact: true });
-  const bar = page.getByRole("group", { name: "Plan decision" });
-  await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
-  await checkPage(page, "plan v1", pages);
-  // The plan page names the issue (the inbox gate shows the task's title).
-  await expect(planBanner.getByText(`From Linear ${issue.identifier}`)).toBeVisible();
-  const planLinear = await planBanner.innerText();
-  await bar.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("group", { name: "Plan decision" })).toHaveCount(0);
-  await expect(page.locator("#plan-heading + p")).toContainText("Approved");
-  await page.goto(taskUrl);
-  await details(page); // P2e Task 4
-  await expect(badge.getByText(`From Linear ${issue.identifier}`)).toBeVisible();
-  // Nothing is sent before the pump (the daemon's Linear loop is off here).
-  const ops = page.getByRole("list", { name: "Linear write-back" });
-  await expect(ops).toHaveCount(0);
-  const pumped1 = await control(page.request, "/_test/linear/pump", {});
-  await expect(ops.getByText("comment: plan approved · succeeded")).toBeVisible();
-  await expect(ops.getByText("state: plan approved · succeeded")).toBeVisible();
-  await checkPage(page, "task page after the plan write-backs", pages);
-  steps.push({
-    step: "4 the gate names the issue; approved; the plan write-backs succeed",
-    gate_card: gateCardText,
-    plan_linear: planLinear,
-    pump: pumped1,
-    linear_rows: await opRows(page),
-  });
-
-  // 5. Build -> validation ✓ -> review approved -> PR; a pump sends the PR
-  //    write-backs (attachment, comment, In Review).
-  const rail = await openSteps(page); // P2e Task 4
-  await expect(rail).toBeVisible();
-  const build = await control(page.request, "/_test/agent/build", {
-    files: { "core/queue.py": QUEUE_PY, "tests/test_queue.py": QUEUE_TEST },
-    message: "queue: 409 for a runtime-locked task",
-    summary: "Queueing a locked task answers 409; a test covers both cases.",
-  });
-  const afterBuild = await control(page.request, "/_test/agent/finish", {});
-  await expect(rail.getByRole("heading", { name: "Review r1" })).toBeVisible();
-  await expect(rail.locator("li.phase-validate").first().getByText("✓ 1/1")).toBeVisible();
-  await control(page.request, "/_test/agent/review", {
-    verdict: "approved",
-    summary: "The change matches the plan.",
-  });
-  const afterReview = await control(page.request, "/_test/agent/finish", {});
-  const pr = rail.getByRole("link", { name: "PR #1" });
-  await expect(pr).toBeVisible();
-  // The PR write-backs wait for the pump.
-  await expect(ops.getByRole("listitem")).toHaveCount(2);
-  const pumped2 = await control(page.request, "/_test/linear/pump", {});
-  await expect(ops.getByText("attachment: pr opened · succeeded")).toBeVisible();
-  await expect(ops.getByText("comment: pr opened · succeeded")).toBeVisible();
-  await expect(ops.getByText("state: pr opened · succeeded")).toBeVisible();
-  await checkPage(page, "task page delivered", pages);
-  await shot(page, "m4l-task");
-  steps.push({
-    step: "5 build, validation, review approved -> PR #1; the PR write-backs succeed",
-    build: { purpose: build.purpose },
-    after_build: afterBuild,
-    after_review: afterReview,
-    headings: await rail.getByRole("heading").allInnerTexts(),
-    pr: { text: await pr.innerText(), href: await pr.getAttribute("href") },
-    pump: pumped2,
-    linear_rows: await opRows(page),
-    delivery: await page.locator("#delivery-heading").innerText(),
-  });
-
-  // 6. repolish Task 15: the inbox lists the delivery under "Ready to review"
-  //    (Review opens the task page and its PR link); nothing from Linear waits.
-  await closeDetails(page); // P2e Task 4
-  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
-  // gate: the open PR is the one Needs you card (pr.ready); nothing from Linear waits
-  const deliveryRow = needsYou.locator("li[data-task] > article.task-card");
-  await expect(deliveryRow).toHaveCount(1);
-  await expect(primary(deliveryRow)).toHaveText("Open PR");
-  await expect(fromLinear).toHaveCount(0);
-  await expect(column(page, "Done").locator("li[data-task]")).toHaveCount(0);
-  await checkPage(page, "inbox delivered", pages);
-  const readyTitles = await titles(page, "Needs you");
-  await deliveryRow.locator(".card-title a").click();
-  await page.waitForURL(/\/app\/tasks\/t_/); // P2e Task 5: Home's h1 must not stand in for the task page's
-  await page.getByRole("button", { name: "Details", exact: true }).or(page.getByRole("region", { name: "Details" })).first().waitFor();
-  await expect((await openSteps(page)).getByRole("link", { name: "PR #1" })).toBeVisible(); // P2e Task 4
-  steps.push({
-    step: "6 the PR waits under Needs you; the card's title opens the task",
-    needs_you: readyTitles,
-  });
-  // end repolish Task 15
-
-  steps.push({ step: "7 every page fits the phone and kept Linear HTML as text", pages, dialogs });
+  steps.push({ step: "4 every page fits the phone and kept Linear HTML as text", pages, dialogs });
   const result = await control(page.request, "/_test/finish", { steps });
   expect(
     result.match,

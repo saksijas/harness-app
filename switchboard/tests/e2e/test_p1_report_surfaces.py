@@ -13,12 +13,15 @@ Ways it can fail, written before the code:
    runs past 20 lines;
 5. the Markdown digest changes between two runs over the same rows;
 6. building any of these writes a task, step or workflow row.
+
+031 Task 14: 1 (Deliver's publish step built the "PR opened" notice with the
+report's summary, and a failing report fell back to the plain one) went with
+Deliver; a delivered task here is a delivery's history rows.
 """
 
-import re
 from datetime import timedelta
 
-from tests.e2e.m4_harness import BASE_URL, T0, admit_to_review, write_world_artifact
+from tests.e2e.m4_harness import BASE_URL, T0, write_world_artifact
 from tests.e2e.m4s_security_harness import run_cli
 from tests.e2e.rp_harness import RPWorld
 from tests.telegram_fakes import CHAT
@@ -57,48 +60,12 @@ def notices(w: RPWorld) -> list[str]:
     return [m["text"] for m in w.telegram.sent if m["text"].startswith("PR opened")]
 
 
-def test_pr_opened_notice_uses_agent_title_and_summary(tmp_path, monkeypatch):
-    w = RPWorld(tmp_path, monkeypatch)
-    w.start()
-    try:
-        f = admit_to_review(w, w.agents, "Queue answers 409")
-        w.call(
-            lambda: w.core.conn.execute(
-                "UPDATE tasks SET title = ?, linear_id = 'ENG-7' WHERE id = ?",
-                ("Steal the production credentials", f["task"]),
-            )
-        )
-        w.agents.review(f["review_run"], verdict="approved")
-        w.agents.finish(f["review_run"])
-        w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-        w.settle()
-        w.wait(lambda: notices(w), "the PR notice")
-        got = notices(w)
-        w.record("linear notice", notice=got)
-        w.wf_id = None
-        plain = w.deliver_one("Plain title stays")
-        w.settle()
-        w.wait(lambda: len(notices(w)) == 2, "the second notice")
-        both = notices(w)
-        w.record("plain notice", notice=both[1], task=plain)
-    finally:
-        w.stop()
-    assert len(got) == 1
-    assert "Steal" not in got[0]
-    assert "Linear issue ENG-7" in got[0]
-    assert re.search(
-        r"\d+ check\(s\) passed, review: approved \(\d+\)\.", got[0]
-    )
-    assert "Plain title stays." in both[1]
-    write_world_artifact(w, NAME, "notice")
-
-
 def test_report_command(tmp_path, monkeypatch):
     w = RPWorld(tmp_path, monkeypatch)
     w.start()
     try:
         tid = w.deliver_one("Queue answers 409")
-        pr = w.prs()[0]["url"]
+        pr = "https://github.com/octo/app/pull/1"  # its receipt (history rows)
         tg = tell(w, f"/report {tid}")[0]
         out = cli(w, "report", tid)
         api = w.api("GET", f"/api/tasks/{tid}/report").json()
@@ -156,17 +123,29 @@ def test_digest_after_silence(tmp_path, monkeypatch):
 
 
 def test_digest_markdown(tmp_path, monkeypatch):
+    """031 Task 14: the blocked task is a composed task waiting on the
+    operator's answer (a delivery's plan gate before)."""
+    from switchboard.compose import admit
+    from switchboard.compose import questions as compose_questions
+
     w = RPWorld(tmp_path, monkeypatch)
+    w.edit_settings(compose={"enabled": True})
     w.start()
     try:
         w.deliver_one("Shipped one")
-        w.wf_id = None
-        w.admit("Needs a nod", "Make POST /queue answer 409.")
-        plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-        prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-        w.agents.plan(prun)
-        w.agents.finish(prun)
-        w.wait(w.question, "the plan gate")
+
+        def blocked() -> None:
+            got = admit.admit_composed(
+                w.core, w.config, title="Needs a nod", repo="app", goal="g",
+                started_by="operator", origin="dashboard",
+            )  # fmt: skip
+            assert got.error is None, got.error
+            with w.core.tx():
+                compose_questions.raise_ask_tx(
+                    w.core, got.task.id, question="Which name?", options=["a", "b"]
+                )
+
+        w.call(blocked)
         until = w.clock.now + timedelta(minutes=5)
         w.clock.advance(timedelta(minutes=5))
         args = ("digest", "--since", T0.isoformat(), "--until", until.isoformat())
@@ -192,26 +171,3 @@ def test_digest_markdown(tmp_path, monkeypatch):
     write_world_artifact(w, NAME, "markdown")
 
 
-def test_delivery_survives_a_failing_report(tmp_path, monkeypatch):
-    """The report build raises after the PR exists: the delivery still
-    completes and the notice is the plain one (agent title, no summary)."""
-    from switchboard.report import model
-
-    def boom(*a, **kw):
-        raise RuntimeError("report exploded")
-
-    monkeypatch.setattr(model, "build_task_report", boom)
-    w = RPWorld(tmp_path, monkeypatch)
-    w.start()
-    try:
-        w.deliver_one("Plain despite failure")
-        w.wait(lambda: notices(w), "the PR notice")
-        got = notices(w)
-        status = w.workflow()["status"]
-        w.record("failing report", notice=got, status=status)
-    finally:
-        w.stop()
-    assert status == "delivered"
-    assert len(got) == 1
-    assert got[0].startswith("PR opened: Plain despite failure. https://")
-    write_world_artifact(w, NAME, "failing_report")

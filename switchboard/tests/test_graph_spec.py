@@ -29,7 +29,6 @@ from types import SimpleNamespace
 import pytest
 
 from switchboard.core.service import Core
-from switchboard.workflow import engine as eng
 from switchboard.workflow import records, transitions
 from switchboard.workflow.engine import (
     Finish,
@@ -48,10 +47,10 @@ from switchboard.workflow.graph.spec import (
     DELIVER_V1,
     END,
     GRAPHS,
+    RETIRED,  # 031 Task 14
     SPECIAL,
     STACK_V1,
     START,
-    edges_from_recipe,
 )
 from switchboard.workflow.stack import verdicts
 from tests import workflow_fixtures
@@ -124,10 +123,12 @@ def _every_stack_kind(core: Core) -> tuple[str, dict[str, str]]:
 # --- 1, 2: the specs are the recipes ---
 
 
-def test_deliver_v1_is_m4s_recipe():
-    assert DELIVER_V1.edges == edges_from_recipe(eng.RECIPE)
+# 031 Task 14: M4's RECIPE went with Deliver; deliver/1 is a shipped spec,
+# kept unchanged for pinned history, and no admission gets it.
+def test_deliver_v1_is_kept_for_history_and_never_current():
     assert set(DELIVER_V1.phase_nodes) == set(records.STEP_KINDS[:7])
     assert DELIVER_V1.name == "deliver/1"
+    assert RETIRED == {"deliver": "deliver/1"} and "deliver" not in CURRENT
 
 
 def test_stack_v1_covers_every_transition_of_the_stack_recipe():
@@ -153,7 +154,7 @@ def test_stack_v1_covers_every_transition_of_the_stack_recipe():
 
 def test_the_tables_name_the_shipped_graphs_and_specials_are_nodes():
     assert GRAPHS == {"deliver/1": DELIVER_V1, "review_stack/1": STACK_V1}
-    assert CURRENT == {"deliver": "deliver/1", "review_stack": "review_stack/1"}
+    assert CURRENT == {"review_stack": "review_stack/1"}  # 031 Task 14
     assert SPECIAL == ("await_outcome", "failure", "finish", "close")
     for spec in GRAPHS.values():
         assert spec.nodes == (*spec.phase_nodes, *SPECIAL)
@@ -175,7 +176,7 @@ def test_spec_and_state_import_no_langgraph():
         "import sys\n"
         "import switchboard.workflow.graph.spec, switchboard.workflow.graph.state\n"
         "from switchboard.workflow import executors\n"
-        "assert executors.current_graph('deliver') == 'deliver/1'\n"
+        "assert executors.current_graph('review_stack') == 'review_stack/1'\n"
         "bad = sorted(m for m in sys.modules\n"
         "             if m.startswith(('langgraph', 'langchain')))\n"
         "assert not bad, bad\n"

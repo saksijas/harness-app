@@ -27,7 +27,7 @@ import os
 import pytest
 
 from switchboard.core import worktrees
-from switchboard.workflow import gitops, publication
+from switchboard.workflow import gitops
 from switchboard.workflow.stack import snapshot
 from tests import workflow_fixtures
 from tests.stack_fixtures import SLUG, build_stack
@@ -191,25 +191,6 @@ def test_ci_config_on_the_bottom_base_is_not_gated(tmp_path):
 # --- (7) the draft-publish question names CI configuration ---------------------
 
 
-@pytest.fixture
-def _no_backoff(monkeypatch):
-    async def no_sleep(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(publication.PublishStep, "sleep", staticmethod(no_sleep))
-
-
-async def test_question_text(world, _no_backoff):
-    p = world.publishable(
-        not_approved=True,
-        status="corrections_required",
-        verdict="corrections_required",
-        files={".travis.yml": "script: make\n", "health.py": "ok\n"},
-    )
-    await world.advance(p.wf_id)
-    q = world.question(p.wf_id)
-    assert q is not None and q.body["gate"] == "agent_config"
-    assert q.body["paths"] == [".travis.yml"]
-    assert "agent or CI configuration" in q.body["detail"]
-    assert ".travis.yml" in q.body["detail"]
-    assert world.prs() == []
+# 031 Task 14: the publish step's gate question (Deliver's) went with
+# Deliver; a stack review's gate text is test_m4s_gate_kinds.py's and
+# tests/e2e/test_m4s_stack_ci.py's.

@@ -207,6 +207,43 @@ All notable changes to Switchboard are recorded here. The format follows
   [Connectors](HOW-IT-WORKS.md#connectors) and the deploy guide's
   [upgrade note](switchboard/deploy/README.md#upgrading-for-connectors).
 
+### Changed
+
+- **CI is manual-only.** `.github/workflows/ci.yml` no longer runs on pull requests or
+  pushes to main; start it with `gh workflow run ci`. The touched tier is unchanged.
+
+<!-- 031 Task 14 -->
+- **Composed tasks replace Deliver (031 Task 14).** Work that should end in a PR is a
+  composed task: the orchestrator composes it (`open_task`; an issue too, with `issue`),
+  its agents build it and Core opens the PR. `compose.enabled` is on by default on a
+  laptop (unset reads as on there, off on a server; `true` is still refused in server
+  mode until roadmap 036, so a server has no automated workflow until then), and
+  `compose.intake` is on by default: Linear, GitHub issues and Improve start composed
+  tasks, draft picks make composed drafts, and with either key off they admit nothing.
+  The dashboard's Deliver mode and `POST /api/tasks/<id>/start-delivery` admit and start
+  composed tasks. `auto_approve_plan` now approves a composed task's plan
+  (`compose.plan_auto_approved`, one Unread item). `switchboard eval run` runs composed
+  tasks only (`--workflow b`).
+- **Open deliveries are retired at the upgrade.** The first boot cancels every open
+  delivery (its runs stopped, its questions cancelled) and posts one Unread
+  `deliver.retired` item listing them; their worktrees, branches and PRs are kept.
+  Finished deliveries stay readable as history (task page, Home, report, digest).
+
+### Removed
+
+- **Deliver** (031 Task 14): the plan -> plan gate -> build -> validate -> review ->
+  publish recipe, its plan page decisions and `PUT /api/workflows/<id>/plan`, and the
+  orchestrator tools `create_delivery`, `deliver_linear_issue`, `deliver_github_issue`
+  and `amend_delivery`. Its prompt texts move to `docs/reference/deliver-prompts/` as
+  reference. Review evals (`eval run --kind review`) are retired with it.
+- **Pair mode** (never live): the `pair` kind and the `pair.*` settings (a `pair:` block
+  is accepted and ignored for one release; doctor WARNs), and migration 27 drops the
+  `pair_state` and `pair_messages` tables.
+- The M4 and M5 browser flows, which drove a delivery; the Linear and GitHub issue
+  browser flows end at Start. The M4R phone flow (a stall, Continue, the cap and Extend)
+  and M4's long-path cap card move to a manual run (`pnpm run e2e:m4r`).
+<!-- end 031 Task 14 -->
+
 ### Fixed
 
 - A builder's test run no longer corrupts the shared repository. Full-access build runs

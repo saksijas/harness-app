@@ -64,22 +64,6 @@
         "step": "4 one provider-out notice per episode",
         "total": 2
       }
-    ],
-    "review_stays": [
-      {
-        "actions": [
-          "retry",
-          "stop"
-        ],
-        "builder": "claude-a",
-        "reviewer": "claude-b",
-        "run": {
-          "account": "claude-b",
-          "status": "waiting"
-        },
-        "step": "2 a review never moves onto its builder's account",
-        "task": "t1"
-      }
     ]
   }
 }

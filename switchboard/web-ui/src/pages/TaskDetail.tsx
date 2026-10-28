@@ -25,18 +25,15 @@ import { DetailsButton, DetailsPanel } from "../components/DetailsPanel";
 import { NamedIcon } from "../components/icons";
 import { NextActionButton, PageHeader } from "../components/PageHeader";
 import { ACCOUNTS_HREF } from "../components/TaskRow"; // P2e Task 5
-import { PlanGateActions, planGateOf } from "../components/PlanGateActions";
 import { QuestionCard } from "../components/QuestionCard";
 import { Fold, StageCard } from "../components/StageCard";
 import { StageStepper } from "../components/StageStepper";
-import { StickyActionBar } from "../components/StickyActionBar";
 import { Timeline } from "../components/Timeline";
 import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 import { NotebookPanel } from "../components/NotebookPanel"; // 031 Task 10
 // Pair Task 16: the shared card heads the page; opening the page is a look
 import { useAckOnOpen, useTaskCard } from "../api/queries";
 import { TaskCard, type CardHandlers } from "../components/TaskCard";
-import { useAnswer } from "../components/QuestionCard";
 // end Pair Task 16
 
 /** A task: a header that says where it is and what to do next (one sentence,
@@ -118,8 +115,6 @@ export function TaskDetail() {
   // Pair Task 16: the card, the ack, and the card's Approve and Start here
   const card = useTaskCard(taskId);
   useAckOnOpen(taskId);
-  const gateId = planGateOf(task.data?.delivery ?? null)?.id ?? "";
-  const approveGate = useAnswer(gateId);
   // end Pair Task 16
 
   if (task.isPending) return <CardSkeleton />;
@@ -131,9 +126,9 @@ export function TaskDetail() {
   const error = queue.error ?? close.error;
   const delivery = t.delivery ?? null; // M4 Task 19
   const stage = t.stage ?? null;
-  const gate = planGateOf(delivery);
-  const phoneGate = !desktop && gate && delivery;
-  const pending = (delivery?.questions ?? []).filter((q) => q.status === "pending" && q !== gate);
+  // 031 Task 14: Deliver's plan gate went with it (a composed plan is asked
+  // as a question of its own, answered on its card)
+  const pending = (delivery?.questions ?? []).filter((q) => q.status === "pending");
   const lastError = newestError(t.events);
 
   // The one primary action: the server's next action; a draft's start; a stack's page.
@@ -167,16 +162,8 @@ export function TaskDetail() {
     } else primary = null;
   }
 
-  // Pair Task 16: Approve answers the plan this page shows (its version, so a
-  // newer plan is never approved unseen); Start starts the draft its way.
+  // Pair Task 16: Start starts the draft its way.
   const handlers: CardHandlers = {};
-  if (gate && delivery?.latest_plan_id) {
-    handlers.approve = () =>
-      approveGate.mutate(
-        { action: "approve", plan_output_id: delivery.latest_plan_id },
-        { onSettled: refresh },
-      );
-  }
   if (delivery?.status === "draft") handlers.start = () => startDelivery.mutate();
   else if (t.status === "draft" && !delivery) handlers.start = () => queue.mutate();
   const header = card.data && !t.stack_review_id && (
@@ -185,7 +172,7 @@ export function TaskDetail() {
   // end Pair Task 16
 
   return (
-    <div className={`task-page${phoneGate ? " with-bar" : ""}`}>
+    <div className="task-page">
       <div className="task-main">
         <PageHeader
           back={{ to: "/tasks", label: "Tasks" }} // P2e Task 5: the Tasks list exists now
@@ -197,7 +184,6 @@ export function TaskDetail() {
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
         {header /* Pair Task 16 */}
-        {approveGate.error && <ErrorNotice error={approveGate.error} />}
         {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
         {/* P2c Task 7: whose helper this task is */}
         {t.helper_of && <HelperOfLine of={t.helper_of} />}
@@ -210,7 +196,7 @@ export function TaskDetail() {
           <QuestionCard key={q.id} question={q} showRunLink />
         ))}
         {delivery && stage?.kind === "delivery" && (
-          <DeliveryStages task={t} delivery={delivery} stage={stage} phone={!desktop} />
+          <DeliveryStages task={t} delivery={delivery} stage={stage} />
         )}
         {!delivery && stage?.kind === "manual" && <ManualStage task={t} stage={stage} />}
         {t.stack_review_id && stage?.kind === "stack" && <StackStages task={t} stage={stage} />}
@@ -273,11 +259,6 @@ export function TaskDetail() {
           </div>
         )}
       </DetailsPanel>
-      {phoneGate && (
-        <StickyActionBar label="Plan decision">
-          <PlanGateActions taskId={t.id} delivery={delivery} />
-        </StickyActionBar>
-      )}
     </div>
   );
 }

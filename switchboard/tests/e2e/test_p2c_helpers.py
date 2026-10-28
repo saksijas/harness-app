@@ -36,7 +36,7 @@ from switchboard.helpers import store as helper_store
 from switchboard.runtimes import policy
 from switchboard.runtimes.tool_profiles import profile_for
 from switchboard.workflow import gitops
-from tests.e2e.m4_harness import commit_files, git, write_world_artifact
+from tests.e2e.m4_harness import commit_files, git, kind_step, write_world_artifact
 from tests.e2e.p2c_harness import HelperWorld
 
 ARTIFACT = "p2c_helpers"
@@ -727,6 +727,8 @@ def test_helper_failures(tmp_path, monkeypatch):
 
 
 def test_delivery_step_takes_the_slot_a_waiting_parent_lends(tmp_path, monkeypatch):
+    """031 Task 14: the step is the test kind's (a delivery's plan step
+    before; a stack review's steps take the same path)."""
     w = HelperWorld(tmp_path, monkeypatch)
     w.edit_settings(max_concurrent_runs=1)
     w.start()
@@ -734,13 +736,11 @@ def test_delivery_step_takes_the_slot_a_waiting_parent_lends(tmp_path, monkeypat
         run = _plain_run(w, "Waits on its helper")
         rid = run["id"]
         _commit(w, run)
-        # the parent runs: the one slot is taken, the plan step waits
-        w.admit("Queue answers 409", "Make POST /queue answer 409.")
-        w.settle()
+        # the parent runs: the one slot is taken, the step waits
+        wf_id = kind_step(w)
         queued = w.wait(
-            lambda: w.step("plan", "waiting_capacity"), "the plan step waiting"
+            lambda: w.step("review_pr", "waiting_capacity"), "the step waiting"
         )
-        wf_id = w.workflow()["id"]
         full = w.call(w.engine.waiting_reason, wf_id)
         assert "every run slot is taken (1)" in full, full
         w.hold_helpers()  # the helper stays at work, with no run of its own
@@ -756,9 +756,9 @@ def test_delivery_step_takes_the_slot_a_waiting_parent_lends(tmp_path, monkeypat
         assert "every run slot is taken" not in lent, lent
         w.tick(minutes=1)
         w.settle()
-        started = w.step("plan", "running")
+        started = w.step("review_pr", "running")
         assert started is not None, (
-            "the plan step stayed queued while the waiting parent lends its slot"
+            "the step stayed queued while the waiting parent lends its slot"
         )
         prun = w.wait(lambda: w.run_of(started), "the plan run row")
         assert prun["status"] == "running"

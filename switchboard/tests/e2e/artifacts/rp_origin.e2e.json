@@ -13,7 +13,7 @@
       "active"
     ],
     "delivery": [
-      "workflow",
+      "dashboard",
       "draft"
     ],
     "orchestrator draft": [
@@ -33,7 +33,7 @@
     ],
     [
       "Deliver it",
-      "workflow"
+      "dashboard"
     ],
     [
       "Old task",
@@ -51,7 +51,7 @@
     ],
     [
       "Deliver it",
-      "workflow"
+      "dashboard"
     ],
     [
       "Old task",

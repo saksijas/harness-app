@@ -12,6 +12,10 @@ kind's typical time less its elapsed time, at least 0) and the typical time
 of each kind still ahead on the happy path; it is None when any of those is
 unknown, or when the delivery waits on someone (the user's plan gate, a
 question, a pause).
+
+031 Task 14: B replaced Deliver, so no delivery is open any more: the
+overview lists manual runs and composed tasks, and a delivery's own
+progress reads its history.
 """
 
 import statistics
@@ -22,7 +26,6 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.snapshot import (
     LIST_CAP,
     OPEN_RUN_STATUSES,
-    OPEN_WORKFLOWS,
     non_user_titles,
     shown_title,
 )
@@ -245,36 +248,11 @@ def _composed_overview(core: Core, now: datetime) -> dict[str, Any]:
 
 
 def _overview(core: Core, now: datetime) -> dict[str, Any]:
-    from switchboard.workflow import records
-
-    wfs = [
-        wf
-        for wf in records.workflows_with_status(core, OPEN_WORKFLOWS)
-        if wf.kind == "deliver"
-    ]
-    deliveries = []
-    for wf in wfs[:LIST_CAP]:
-        got = _delivery(core, core.get_task(wf.task_id), wf, now)
-        open_ = next((s for s in got["steps"] if "elapsed_seconds" in s), None)
-        deliveries.append(
-            {
-                "task_id": got["task_id"],
-                "workflow_id": got["workflow_id"],
-                "title": got["title"],
-                "status": got["status"],
-                "paused": got["paused"],
-                "step": open_["kind"] if open_ else None,
-                "step_state": open_["state"] if open_ else None,
-                "elapsed_seconds": open_["elapsed_seconds"] if open_ else None,
-                "eta_seconds": got["eta_seconds"],
-            }
-        )
+    # 031 Task 14: no delivery is open any more (B replaced Deliver)
     runs = [r for r in core.list_runs(statuses=OPEN_RUN_STATUSES) if r.step_id is None]
     # 031 Task 10: a composed task's agents are listed under `composed`
     runs = [r for r in runs if not _composed_child(core, r.task_id)]
     return {
-        "deliveries": deliveries,
-        "deliveries_total": len(wfs),
         "runs": [
             {"task_id": r.task_id, **_run_facts(core, r, now)} for r in runs[:LIST_CAP]
         ],
@@ -284,10 +262,10 @@ def _overview(core: Core, now: datetime) -> dict[str, Any]:
 
 
 def progress(core: Core, task_id: str | None, now: datetime) -> dict[str, Any]:
-    """One task's progress (a delivery's steps, a manual task's runs or
-    (031 Task 10) a composed task's agents), or an overview of every open
-    delivery, manual run and composed task. NotFound for an unknown task
-    id."""
+    """One task's progress (a manual task's runs, (031 Task 10) a composed
+    task's agents, or a delivery's steps from before B replaced it), or an
+    overview of every open manual run and composed task. NotFound for an
+    unknown task id."""
     from switchboard.workflow import records
 
     if task_id is None:

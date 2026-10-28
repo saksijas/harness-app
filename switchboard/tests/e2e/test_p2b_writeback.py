@@ -20,6 +20,7 @@ Each scenario is one world of `artifacts/p2b_writeback.e2e.json`.
 """
 
 import asyncio
+import json
 
 import pytest
 
@@ -33,74 +34,122 @@ from switchboard.github_issues.outbox import (
     ops_for_task,
 )
 from switchboard.prwatch.gh_reads import RateLimited, ReadError
-from switchboard.workflow import intake
-from tests.e2e import m4_harness
+from switchboard.workflow import records, transitions
 from tests.e2e.m4_harness import Agents, write_world_artifact
 from tests.e2e.p2b_harness import SLUG, IssuesWorld
+from tests.workflow_fixtures import history_task  # 031 Task 14
 
 ARTIFACT = "p2b_writeback"
 NUMBER = 7
 KEY = f"{SLUG}#{NUMBER}"
 
 
+# 031 Task 14: the outbox's mechanics are read on a Deliver workflow's
+# history rows (an older daemon's: a retired delivery's approved plan, its
+# PR or its stop are what Core still writes back for it); a composed task's
+# write-back is tests/e2e/test_compose_intake.py's.
+PR_URL = f"https://github.com/{SLUG}/pull/1"
+
+
 def seed(w: IssuesWorld, number: int = NUMBER) -> tuple[str, str]:
-    """The fake's issue, an admitted `github_issue` delivery (started) and the
-    `gh_issues` row Task 6's poller would have written; (task id, node id)."""
+    """The fake's issue, a `github_issue` delivery's rows (admitted, its plan
+    step open) and the `gh_issues` row Task 6's poller would have written;
+    (task id, node id)."""
     node = w.set_issue(SLUG, number, title="Queue answers 409")["node_id"]
 
-    async def go():
-        brief = intake.Brief(
-            source="github_issue",
-            external_ref=node,
-            title="Queue answers 409",
-            request="Make POST /queue answer 409 for a locked task.",
-            transcript=(),
-            repo="app",
-            captured_at=w.clock().isoformat(timespec="seconds"),
-            external_label=f"{SLUG}#{number}",
-        )
-        return await intake.admit_delivery(
-            w.engine, brief, personas=intake.DeliveryPersonas(),
-            admitted_by="operator", via="api", start=True,
+    def write() -> tuple[str, str]:
+        core = w.core
+        tid = history_task(core, title="Queue answers 409", mode="code")
+        wf = transitions.create_workflow(
+            core, task_id=tid, personas={}, cycle_cap=5, branch=f"sb/{tid}",
+            base_ref="main", repo_slug=SLUG,
         )  # fmt: skip
-
-    tid = w._admitted(w.call(go))
-
-    def insert() -> None:
-        with w.core.tx():
-            w.core.conn.execute(
+        transitions.admit(
+            core, wf, by="operator", via="api", start_sha="0" * 40, message_id=None
+        )
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+            core.conn.execute(
                 "INSERT INTO gh_issues (node_id, repo, slug, number, url, title,"
                 " state, assigned_to_operator, labelled, intake, task_id,"
                 " gh_updated_at, first_seen_at, updated_at) VALUES (?, 'app', ?, ?,"
                 " ?, 'Queue answers 409', 'open', 1, 1, 'started', ?, ?, ?, ?)",
                 (node, SLUG, number, f"https://github.com/{SLUG}/issues/{number}",
-                 tid, w.core.now(), w.core.now(), w.core.now()),
+                 tid, core.now(), core.now(), core.now()),
             )  # fmt: skip
+        return tid, wf
 
-    w.call(insert)
+    tid, wf = w.call(write)
+    w.wf_id = wf
     w.set_gh(issues_write=True)
     return tid, node
 
 
-def approve_plan(w: IssuesWorld, a: Agents, seen: set[str]) -> dict:
-    _, prun = m4_harness.open_run(w, "plan", seen)
-    a.plan(prun, criteria=["POST /queue answers 409"],
-           summary="Make POST /queue answer 409 for a locked task.")  # fmt: skip
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    r = w.answer(gate["id"], {"action": "approve"})
-    assert r.status_code == 200, r.text
-    return gate
+def approve_plan(w: IssuesWorld, *_: object) -> None:
+    """The plan approved, as the engine recorded it (its accepted output is
+    the workflow's approved plan; the build step opens)."""
+    wf_id = w._wf()
+
+    def write() -> None:
+        core = w.core
+        step = records.steps_of(core, wf_id)[0]
+        with core.tx():
+            out = transitions.record_output_tx(
+                core, wf_id=wf_id, step_id=step.id, run_id=None, kind="plan",
+                schema="switchboard.plan/1", author="agent", status="accepted",
+                body={"summary_plain": "Make POST /queue answer 409 for a locked task.",
+                      "acceptance_criteria": ["POST /queue answers 409"]},
+                text="# Plan\n", sha256="e" * 64, problems=[], version=1,
+            )  # fmt: skip
+            transitions.close_and_next_tx(
+                core, step.id, "succeeded", "build", output_id=out
+            )
+            transitions.set_approved_plan_tx(core, wf_id, out)
+
+    w.call(write)
 
 
-def deliver(w: IssuesWorld, a: Agents, seen: set[str]) -> None:
-    _, brun = m4_harness.open_run(w, "build", seen)
-    m4_harness.commit_build(a, brun)
-    a.finish(brun)
-    _, rrun = m4_harness.open_run(w, "review", seen)
-    a.review(rrun, verdict="approved")
-    a.finish(rrun)
-    w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
+def deliver(w: IssuesWorld, *_: object) -> None:
+    """The delivery delivered, as its publish step left it: a candidate, a
+    succeeded `pr` op with the receipt, the workflow `delivered`, the task
+    done."""
+    wf_id = w._wf()
+
+    def write() -> None:
+        core = w.core
+        wf = records.get_workflow(core, wf_id)
+        build = records.open_step(core, wf_id)
+        now = core.now()
+        with core.tx():
+            if build is not None:
+                transitions.cas_step_tx(
+                    core, build.id, records.OPEN_STATES, "succeeded"
+                )
+            publish = transitions.insert_step_tx(core, wf_id, "publish")
+            core.conn.execute(
+                "INSERT INTO candidates (id, workflow_id, step_id, seq, branch,"
+                " head_sha, tree_sha, base_sha, target_ref, target_sha,"
+                " changed_json, files_changed, status, created_at, updated_at)"
+                " VALUES (?, ?, ?, 1, ?, ?, ?, ?, 'refs/switchboard/target/main', ?,"
+                " '[]', 1, 'frozen', ?, ?)",
+                (f"cd_{wf_id}", wf_id, publish, wf.branch, "a" * 40, "b" * 40,
+                 "0" * 40, "0" * 40, now, now),
+            )  # fmt: skip
+            receipt = {"kind": "pr", "number": 1, "url": PR_URL, "draft": False,
+                       "not_approved": False, "adopted": False,
+                       "head_sha": "a" * 40, "base_ref": "main"}  # fmt: skip
+            core.conn.execute(
+                "INSERT INTO publication_ops (id, workflow_id, candidate_id, kind,"
+                " op_key, state, attempts, request_json, receipt_json, created_at,"
+                " updated_at) VALUES (?, ?, ?, 'pr', ?, 'succeeded', 1, '{}', ?, ?, ?)",
+                (f"op_{wf_id}", wf_id, f"cd_{wf_id}", f"pr:{wf_id}",
+                 json.dumps(receipt), now, now),
+            )  # fmt: skip
+            transitions.cas_step_tx(core, publish, ("pending",), "succeeded")
+            transitions.set_status_tx(core, wf_id, "delivered", expect=("active",))
+            core._set_task_status_tx(wf.task_id, "done")
+
+    w.call(write)
     w.settle()
 
 

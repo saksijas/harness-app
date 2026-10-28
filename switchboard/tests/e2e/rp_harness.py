@@ -9,7 +9,7 @@ from typing import Any
 
 import yaml
 
-from tests.e2e.m4_harness import H, admit_to_review, asked, to_build  # repolish Task 14
+from tests.e2e.m4_harness import H, asked, history_delivered  # 031 Task 14
 from tests.e2e.m4r_harness import M4RWorld
 
 CANARY = '<img src=x onerror="alert(1)">'
@@ -63,10 +63,14 @@ class RPWorld(M4RWorld):
     """M4RWorld plus the repolish script."""
 
     def scripted_build(self) -> dict:
-        """A delivery through plan and gate to its build; the build runs
-        SCRIPT; returns the build's run row."""
-        a, seen = self.agents, set()
-        _, brun = to_build(self, a, seen)
+        """A build run runs SCRIPT; returns its run row. 031 Task 14: the
+        Builder's manual run (a delivery's build step before)."""
+        a = self.agents
+        brun = self.manual_run("Queue answers 409", mode="code")
+        self.wait(
+            lambda: self.call(self.core.get_run, brun["id"]).status == "running",
+            "the build run running",
+        )
         for item in SCRIPT:
             if item[0] == "say":
                 a.say(brun, item[1])
@@ -118,9 +122,10 @@ class RPWorld(M4RWorld):
             streams.lifetime = lifetime
 
     # repolish Task 14: the Inbox world's helpers.
-    def manual_run(self, title: str) -> dict:
-        """A manual task started through POST /api/tasks; its run row."""
-        body = {"title": title, "repo": "app", "start": True}
+    def manual_run(self, title: str, **more: Any) -> dict:
+        """A manual task started through POST /api/tasks (`more`: its mode,
+        runtime...); its run row."""
+        body = {"title": title, "repo": "app", "start": True, **more}
         r = self.api("POST", "/api/tasks", json=body)
         assert r.status_code == 201, r.text
         tid = r.json()["id"]
@@ -150,14 +155,10 @@ class RPWorld(M4RWorld):
         self.settle()
 
     def deliver_one(self, title: str) -> str:
-        """A delivery through plan, build and an approved review to
-        `delivered` with its PR; the task id."""
-        f = admit_to_review(self, self.agents, title)
-        self.agents.review(f["review_run"], verdict="approved")
-        self.agents.finish(f["review_run"])
-        self.wait(lambda: self.workflow()["status"] == "delivered", "delivered", 60)
-        self.settle()
-        return f["task"]
+        """A delivery `delivered` with its PR, its review approved; the task
+        id. 031 Task 14: Deliver's history rows (`history_delivered`), as an
+        older daemon left them."""
+        return history_delivered(self, title)
 
     def events_of_kind(self, prefix: str) -> list[dict]:
         """Every event whose kind starts with `prefix`, oldest first."""

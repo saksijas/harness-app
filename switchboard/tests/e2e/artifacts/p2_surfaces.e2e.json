@@ -81,7 +81,7 @@
           "task_id": null,
           "url": "https://github.com/octo/app/pull/7"
         },
-        "fix": "This PR was not opened by a Switchboard delivery, so there is no builder to send it to.",
+        "fix": "This PR was not opened by a Switchboard task, so there is no builder to send it to.",
         "missing": [
           404,
           404,
@@ -211,7 +211,7 @@
     "send_to_builder_refusals": [
       {
         "answers": {
-          "manual watch": "This PR was not opened by a Switchboard delivery, so there is no builder to send it to.",
+          "manual watch": "This PR was not opened by a Switchboard task, so there is no builder to send it to.",
           "merged and stopped": "This watch has stopped.",
           "nothing to fix": "There is nothing open to fix: no open comment and no failed check."
         },
@@ -220,10 +220,10 @@
     ],
     "start_draft_button": [
       {
-        "again": "That delivery has already started.",
+        "again": "That task has already started.",
         "data": "pw:start:t1",
         "note": "Started: Build the docs plan",
-        "status": "active",
+        "status": "waiting_operator",
         "step": "1 start a draft delivery",
         "unknown": "That draft no longer exists."
       }

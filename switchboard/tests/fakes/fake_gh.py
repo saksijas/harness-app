@@ -441,6 +441,11 @@ def p2_row(state: dict, repo: str | None, target: str) -> dict | None:
     rows = state.get("pr_reads") or {}
     if repo and target.isdigit():
         return rows.get(f"{repo}#{target}")
+    # 031 Task 14: a PR's URL too (a target read: the fix task adopts the PR)
+    m = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)", target)
+    if repo and m and m.group(1).casefold() == repo.casefold():
+        return rows.get(f"{repo}#{m.group(2)}")
+    # end 031 Task 14
     return None
 
 
@@ -821,12 +826,22 @@ def p3_merged_list(state: dict, argv: list[str]) -> int:
 
 
 # Orchestrator push_branch
+# rulesets plan fix
+FREE_PLAN_403 = {
+    "message": "Upgrade to GitHub Pro or make this repository public to enable "
+    "this feature.",
+    "documentation_url": "https://docs.github.com/rest/repos/rules"
+    "#get-rules-for-a-branch",
+    "status": "403",
+}
+# end rulesets plan fix
 _BRANCH_API = re.compile(r"^repos/([^/]+/[^/]+)/(rules/branches|branches)/(.+)$")
 
 
 def push_branch_api(state: dict, argv: list[str]) -> int | None:
     """`api repos/<slug>/rules/branches/<b>` (the rulesets that apply:
-    `branch_rules["<b>"]`, default none) and `api repos/<slug>/branches/<b>`
+    `branch_rules["<b>"]`, default none; `free_plan`: GitHub's plan 403)
+    and `api repos/<slug>/branches/<b>`
     (`protected`: whether `<b>` is in `protected_branches`); GET only.
     Faults: fail = {"endpoint": "branch_rules"|"branch", "mode": ...}."""
     if argv[:1] != ["api"] or api_method(argv) != "GET":
@@ -839,6 +854,13 @@ def push_branch_api(state: dict, argv: list[str]) -> int | None:
     if m[2] == "rules/branches":
         if (code := p2_fault(state, "branch_rules", 1)) is not None:
             return code
+        # rulesets plan fix: a private repo on the free plan has no rulesets;
+        # GitHub's recorded answer (body on stdout, gh's line on stderr)
+        if state.get("free_plan"):
+            print(json.dumps(FREE_PLAN_403, separators=(",", ":")))
+            print(f"gh: {FREE_PLAN_403['message']} (HTTP 403)", file=sys.stderr)
+            return 1
+        # end rulesets plan fix
         print(json.dumps((state.get("branch_rules") or {}).get(branch, [])))
         return 0
     if (code := p2_fault(state, "branch", 1)) is not None:

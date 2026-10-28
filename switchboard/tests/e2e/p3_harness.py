@@ -192,7 +192,7 @@ class EvalDriver:
         start_sha: str | None = None,
         accept_dirs: tuple[Path, ...] = (),
         # 031 Task 12: a B instance (compose on, its orchestrator this brain)
-        workflow: str = "deliver",
+        workflow: str = "b",  # 031 Task 14: B, the one workflow
         brain_factory: Any = None,
         # end 031 Task 12
     ) -> None:
@@ -233,6 +233,8 @@ class EvalDriver:
         self.mirror = mirror.mirror_path(state_dir, "fixture")
         world.gate = TickGate()  # the eval daemon's tick never runs
         self.runtimes = {"claude": FakeRuntime(), "codex": FakeRuntime()}
+        if brain_factory is None:  # 031 Task 14: an orchestrator with no rules
+            brain_factory, _ = compose_brains(list)
         self.instance = EvalInstance(
             self.live_config,
             state_dir=state_dir,
@@ -326,33 +328,8 @@ class EvalDriver:
 
         return self.call(records.get_workflow, self.core, self.wf_id)
 
-    def drive_to_build(self, title: str, brief: str) -> Any:
-        """Admitted, planned, the plan gate approved: the build run (started,
-        nothing committed yet)."""
-        a = self.agents
-        self.admit(title, brief)
-        plan = self.wait(lambda: self.step("plan", "running"), "the plan run")
-        prun = self.wait(lambda: self.run_of(plan), "the plan run row")
-        a.plan(prun, criteria=["mul(2, 3) == 6"], summary="Add mul().")
-        a.finish(prun)
-        gate = self.wait(self.question, "the plan gate")
-        self.answer(gate.id, {"action": "approve"})
-        build = self.wait(lambda: self.step("build", "running"), "the build run")
-        return self.wait(lambda: self.run_of(build), "the build run row")
-
-    # P3 Task 4
-    def tend(self, operator: Any) -> list[dict]:
-        """The eval operator answers whatever this delivery is waiting on."""
-        done = self.call(operator.tend, self.wf_id)
-        self.settle()
-        return done
-
-    def latest_head(self) -> str | None:
-        from switchboard.workflow import records
-
-        cand = self.call(records.latest_candidate, self.core, self.wf_id)
-        return cand.head_sha if cand is not None else None
-
+    # P3 Task 4 (031 Task 14: Deliver's drive_to_build, tend and latest_head
+    # went with it; drive_composed and finish_composed below)
     def prompts(self) -> list[str]:
         """Every prompt the eval instance's runtimes were started or resumed
         with."""
@@ -411,6 +388,49 @@ class EvalDriver:
         from switchboard.evals import capture
 
         return capture.read_capture(self.instance.capture_dir, task_id)
+
+    # 031 Task 14: Deliver's drive_to_build, for a composed task
+    def drive_composed(self, title: str, brief: str) -> tuple[str, str, Path]:
+        """Admitted, and the operator's wake spawned its build agent: (the
+        task, its agent, the agent's worktree, nothing committed yet)."""
+        import json
+
+        task_id = self.admit_composed(title, brief)
+        spawn = {"task": task_id, "runtime": "claude", "capability": "build",
+                 "brief": "build it"}  # fmt: skip
+        [spawned] = self.brain_wake("user_message", task_id, [("spawn_agent", spawn)])
+        assert not spawned["is_error"], spawned
+        agent = json.loads(spawned["result"])["agent_id"]
+        return task_id, agent, Path(self.call(self.core.get_task, agent).worktree)
+
+    def finish_composed(
+        self, task_id: str, agent: str, plan_path: str, operator: Any = None
+    ) -> list:
+        """The agent's committed plan approved by the operator (the eval
+        operator `operator` when given), then Core pushes its branch, opens
+        the PR and finishes the task with it (the real tools, in a worker
+        wake): those three calls' records."""
+        from switchboard.orchestrator.policy import TASK_WAKE
+        from switchboard.workflow import records
+
+        ask = {"task": task_id, "plan_ref": f"{agent}:{plan_path}"}
+        [asked] = self.brain_wake(TASK_WAKE, task_id, [("request_plan_approval", ask)])
+        assert not asked["is_error"], asked
+        q = self.call(records.pending_question, self.core, self.wf_id)
+        assert q is not None, "the plan question"
+        if operator is not None:
+            self.call(operator.tend_composed, task_id)
+            self.settle()
+        else:
+            self.answer(q.id, {"action": "approve"})
+        return self.brain_wake(TASK_WAKE, task_id, [
+            ("push_branch", {"task": task_id, "agent_id": agent}),
+            ("open_pr", {"task": task_id, "title": "Add mul", "body": "mul()"}),
+            ("finish", {"task": task_id, "outcome": "pr",
+                        "pr_url": f"eval-capture:{task_id}"}),
+        ])  # fmt: skip
+
+    # end 031 Task 14
 
     def github_calls(self) -> list[str]:
         return github_calls(self.instance)

@@ -969,7 +969,9 @@ class RunManager:
             model, effort = improve.scout_model, improve.scout_effort
             budget = scout.run_budget(self.core, self.config.settings, run.task_id)
         # end P5a final
-        pair_role, pair_ctx = self._pair_of(run, task, repo)  # Pair Task 6
+        # 031 Task 14: Pair is retired (B-R21): no run opens as a pair role
+        # but a composed agent's, through its ceiling above
+        pair_role, pair_ctx = None, None
         # Connectors Task 5: an opted-in repo's planner and builder only
         connectors = self._connectors_for(run, repo, snap, helper, scout_run, pair_role)
         # end Connectors Task 5
@@ -1214,41 +1216,12 @@ class RunManager:
     # end Connectors Task 5
 
     # Pair Task 6
-    def _pair_of(
-        self, run: Run, task: Task, repo: RepoConfig
-    ) -> tuple[Literal["author", "reviewer"] | None, PairContext | None]:
-        """The run's pair role and context, read at every open: each phase
-        starts fresh runs (R14), so `pr_number` is the current one."""
-        from switchboard.workflow.pair import records as pair_records
-
-        state = pair_records.state_for_run(self.core, run.id)
-        if state is None:
-            return None, None
-        role: Literal["author", "reviewer"] | None = None
-        if state.author_run_id == run.id:
-            role = "author"
-        elif state.reviewer_run_id == run.id:
-            role = "reviewer"
-        if role is None:
-            return None, None
-        cwd = Path(run.worktree or "")
-        ctx = PairContext(
-            task_id=task.id,
-            repo_slug=repo.github or repo.alias,
-            default_branch=repo.default_branch,
-            pr_number=state.pr_number,
-            cwd=cwd,
-            scratch=(cwd / ".switchboard",),
-        )
-        return role, ctx
-
     async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
         """RuntimeCallbacks: a pair tool call. `linear_*` are Core's own
         (workflow/pair/linear_tools); the rest go to the Pair engine. A run
         that stopped meanwhile is told so."""
         from switchboard.runtimes import worker_tools
         from switchboard.runtimes.worker_tools import STOPPED
-        from switchboard.workflow.pair import linear_tools
 
         try:
             # 031 Task 6: a composed agent's tools are its capability's, and
@@ -1264,27 +1237,9 @@ class RunManager:
                     return "Compose is off; this tool has no effect."
                 return await self.compose.handle_tool(run_id, name, body)
             # end 031 Task 6
-            run = self.core.get_run(run_id)
-            # Core checks the role itself; the runtime's tool list is not
-            # the only gate (a reviewer never gets Linear write tools).
-            task = self.core.get_task(run.task_id)
-            role, _ = self._pair_of(run, task, self.config.repo(task.repo))
-            if role is None:
-                return NOT_A_PAIR_RUN
-            if name not in worker_tools.pair_tools_for(role):
-                return NOT_FOR_ROLE.format(tool=name, role=role)
-            if name.startswith("linear_"):
-                return await linear_tools.handle(
-                    self.core,
-                    self.config,
-                    run,
-                    name,
-                    body,
-                    transport=self.linear_transport,
-                )
-            if self.pair is None:
-                return "Pair mode is not running; this tool has no effect."
-            return await self.pair.handle_tool(run_id, name, body)
+            # 031 Task 14: Pair is retired (B-R21): no other run has these
+            self.core.get_run(run_id)
+            return NOT_A_PAIR_RUN
         except RunClosed:
             return STOPPED
 

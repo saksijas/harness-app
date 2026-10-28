@@ -24,11 +24,12 @@ def _task_row(task: Any, non_user: Container[str] = ()) -> dict[str, str]:
 
 
 # M4S final fix C2
-# A non-user wake may still write a draft (create_task, create_delivery:
-# draft only, M4S Task 21), and its session wrote the title after reading
-# worker text. Such a title is data wherever it reaches an orchestrator
-# session: fenced in `status_snapshot` (the queue, drafts, runs and
-# deliveries lists: every wake's prompt, `status`, `reorder_queue`) and in
+# A non-user wake may still write a draft (create_task: draft only, M4S
+# Task 21; 031 Task 14: its mode deliver too, a composed draft), and its
+# session wrote the title after reading worker text. Such a title is data
+# wherever it reaches an orchestrator session: fenced in `status_snapshot`
+# (the queue, drafts and runs lists: every wake's prompt, `status`,
+# `reorder_queue`) and in
 # the wake texts that name the task (orchestrator/agent.py). It stays fenced
 # for the task's life, queued or started later. Titles from a user wake,
 # the operator and Linear (`agent_title`) are unchanged.
@@ -42,10 +43,10 @@ _ID_CHUNK = 400  # SQLite's parameter limit, with room
 def non_user_titles(core: Core, task_ids: Iterable[str]) -> set[str]:
     """Of `task_ids`, the tasks whose title a non-user wake's session wrote:
     - create_task: the task's NON_USER_DRAFT event;
-    - create_delivery: its `intake.brief` event says the orchestrator
-      admitted it and names no user message (M4 Wave 3 review B wrote
-      `message_id` for that; a user wake whose message id is unknown counts
-      too, which only fences more)."""
+    - a delivery from before 031 Task 14: its `intake.brief` event says
+      the orchestrator admitted it and names no user message (M4 Wave 3
+      review B wrote `message_id` for that; a user wake whose message id is
+      unknown counts too, which only fences more)."""
     ids = list(dict.fromkeys(task_ids))
     found: set[str] = set()
     for at in range(0, len(ids), _ID_CHUNK):
@@ -177,7 +178,7 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
             for p in active[:LIST_CAP]
         ],
         "personas_total": len(active),
-        **_deliveries(core, pending),  # M4 Task 16
+        **_routine_questions(core, pending),  # M4 Task 16 (031 Task 14)
         "linear": _linear(core),  # M4L Task 10
         **_stack_reviews(core),  # M4b Task 13
         # P1 Task 5
@@ -325,44 +326,14 @@ ROUTINE_TEXT_CAP = 300
 OPEN_WORKFLOWS = ("draft", "active", "waiting_operator")
 
 
-def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
-    """Open deliveries (the orchestrator gets no wakes for their steps, so
-    this is how it follows them) and pending routine questions that were not
-    escalated (a merged wake must not lose one)."""
-    from switchboard.workflow import records
-
-    wfs = records.workflows_with_status(core, OPEN_WORKFLOWS)
-    # M4b Task 13: a stack review is not a delivery (stack_reviews below).
-    wfs = [wf for wf in wfs if wf.kind == "deliver"]
-    # end M4b Task 13
-    non_user = non_user_titles(core, [wf.task_id for wf in wfs[:LIST_CAP]])  # C2
-    rows = []
-    for wf in wfs[:LIST_CAP]:
-        task = core.get_task(wf.task_id)
-        step = records.open_step(core, wf.id)
-        rows.append(
-            {
-                "task_id": task.id,
-                # M4L Task 6; M4S final fix C2: shown_title (was agent_title)
-                "title": shown_title(task, non_user),
-                "repo": task.repo,
-                "status": wf.status,
-                "step": step.kind if step else None,
-                "cycles_used": wf.cycles_used,
-                "cycle_cap": wf.cycle_cap,
-            }
-        )
-        # Orchestrator control: only on a paused row (every other snapshot
-        # keeps its exact shape).
-        if core.get_kv(f"workflow.paused.{wf.id}") is not None:
-            rows[-1]["paused"] = True
-        # end Orchestrator control
+def _routine_questions(core: Core, pending: list[Any]) -> dict[str, Any]:
+    """Pending routine questions that were not escalated (a merged wake must
+    not lose one). 031 Task 14: the open deliveries it listed went with
+    Deliver (composed tasks are in every wake's own index)."""
     from switchboard.core.models import held_by_orchestrator  # orch. first
 
     routine = [q for q in pending if held_by_orchestrator(q)]
     return {
-        "deliveries": rows,
-        "deliveries_total": len(wfs),
         "routine_questions": [
             {
                 "question_id": q.id,

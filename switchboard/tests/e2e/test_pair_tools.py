@@ -4,8 +4,9 @@ tools, the policy that allows them, and Core's Linear tools.
 
 Task 6 runs before the Pair kind exists, so the runtime scenarios start the
 REAL ClaudeRuntime and CodexRuntime (capture client / scripted app-server)
-with a hand-built `RunSpec(pair_role=...)`; the Linear scenario runs the real
-daemon (`LinearWorld`, FakeLinear). One artifact, `pair_tools`, world `linear`.
+with a hand-built `RunSpec(pair_role=...)`. (031 Task 14: the Linear scenario,
+a Pair author's `linear_comment` through the retired `pair_state`, went with
+Pair; the orchestrator's `linear_read` is tests/e2e/test_compose_*'s.)
 
 Ways it can fail, written before the code:
 1. the author's server lacks a tool, or lists one it must not have (the
@@ -41,12 +42,10 @@ from switchboard.runtimes import worker_tools as wt
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.security import rule_of_two
-from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4l_harness import LinearWorld
 from tests.test_claude_runtime import FakeClient, Recorder
 from tests.test_codex_runtime import Callbacks, make, settle
 
-ARTIFACT = "pair_tools"
 PR = "https://github.com/acme/app/pull/12"
 AUTHOR_SERVER = {
     "send_to_peer",
@@ -410,81 +409,6 @@ def _pair_roles(w: LinearWorld, task_id: str, author: str, reviewer: str) -> Non
             )
 
     w.call(go)
-
-
-def test_pair_linear_tools(tmp_path, monkeypatch):
-    w = LinearWorld(tmp_path, monkeypatch, linear={})
-    w.start()
-    try:
-        issue = w.issue("Refuse queueing a locked task", description="Return 409.")
-        w.poll()
-        [row] = w.linear_rows()
-        task_id = row[4]
-        assert task_id, w.linear_rows()
-        rid = _create_run(w, task_id)
-        plain = w.call(w.manager.pair_tool, rid, "linear_comment", {"body": "x"})
-        assert "not part of a pair" in plain and w.linear_ops() == []
-        rev = _create_run(w, task_id)
-        _pair_roles(w, task_id, rid, rev)
-        refused = w.call(w.manager.pair_tool, rev, "linear_comment", {"body": "x"})
-        assert "not available to the pair reviewer" in refused
-        assert w.linear_ops() == []
-        refused_read = w.call(w.manager.pair_tool, rev, "linear_read", {"ref": "ENG-1"})
-        assert "<<<DATA" not in refused_read
-
-        read = w.call(w.manager.pair_tool, rid, "linear_read", {"ref": "ENG-1"})
-        assert "<<<DATA linear_issue_untrusted" in read
-        assert "Refuse queueing a locked task" in read and "Return 409." in read
-        missing = w.call(w.manager.pair_tool, rid, "linear_read", {"ref": "ENG-99"})
-        assert "<<<DATA" not in missing
-        reads_before = [r for r in w.linear_fake.requests if r == "SbIssue"]
-
-        out = w.call(
-            w.manager.pair_tool, rid, "linear_comment", {"body": "Pair: PR up"}
-        )
-        assert "Queued" in out
-        again = w.call(
-            w.manager.pair_tool, rid, "linear_comment", {"body": "Pair: PR up"}
-        )
-        assert "already" in again
-        assert w.linear_fake.comments_on(issue.id) == []  # not sent by the call
-        ops = w.linear_ops()
-        assert [o[1:4] for o in ops] == [["comment", "pair_comment_1", "pending"]]
-        w.pump()
-        assert w.linear_fake.comment_heads(issue.id) == ["Pair: PR up"]
-        assert [o[3] for o in w.linear_ops()] == ["succeeded"]
-        w.pump()
-        assert len(w.linear_fake.comments_on(issue.id)) == 1  # never twice
-
-        # a comment that looks like a leak is held by the outbox, not sent
-        w.call(
-            w.manager.pair_tool,
-            rid,
-            "linear_comment",
-            {"body": "key lin_api_" + "E" * 40},
-        )
-        w.pump()
-        assert len(w.linear_fake.comments_on(issue.id)) == 1
-        # no pair engine yet: the other tools have nobody to answer them
-        none = w.call(w.manager.pair_tool, rid, "send_to_peer", {"text": "hi"})
-        assert "not running" in none
-
-        w.record(
-            "Core's Linear tools for a pair author",
-            read_is_fenced="<<<DATA linear_issue_untrusted" in read,
-            read_missing=missing,
-            reads=len(reads_before),
-            comment_answers=[out, again],
-            ops=w.linear_ops(),
-            posted=w.linear_fake.comment_heads(issue.id),
-            no_pair_engine=none,
-            non_pair_run=plain,
-            reviewer_refused=[refused, refused_read],
-        )
-        w.record("tool lists", **asyncio.run(_runtime_facts(tmp_path / "rt")))
-    finally:
-        w.stop()
-    write_world_artifact(w, ARTIFACT, "linear")
 
 
 async def _runtime_facts(base: Path) -> dict[str, Any]:

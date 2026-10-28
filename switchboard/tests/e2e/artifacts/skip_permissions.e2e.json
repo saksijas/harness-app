@@ -105,7 +105,10 @@
           "reviewer/claude on platform",
           "stack_reviewer/claude on platform",
           "scout/claude on platform",
-          "pair_author/claude on platform",
+          "compose_build/claude on platform",
+          "compose_review/claude on platform",
+          "compose_read/claude on platform",
+          "compose_research/claude on platform",
           "orchestrator/claude"
         ],
         "ok": true,
@@ -159,16 +162,6 @@
             "scout",
             "claude",
             true
-          ],
-          [
-            "pair_author",
-            "claude",
-            true
-          ],
-          [
-            "pair_reviewer",
-            "codex",
-            false
           ],
           [
             "compose_build",
@@ -263,12 +256,6 @@
     "workers": [
       {
         "events": {
-          "builder (delivery)": [
-            {
-              "on": true,
-              "source": "inherited"
-            }
-          ],
           "composed": [
             {
               "on": true,
@@ -294,12 +281,6 @@
             }
           ],
           "planner": [
-            {
-              "on": true,
-              "source": "inherited"
-            }
-          ],
-          "planner (delivery)": [
             {
               "on": true,
               "source": "inherited"
@@ -319,10 +300,6 @@
           ]
         },
         "modes": {
-          "builder (delivery)": [
-            "bypassPermissions",
-            "bypassPermissions"
-          ],
           "composed": [
             "bypassPermissions",
             "bypassPermissions"
@@ -340,10 +317,6 @@
             "bypassPermissions"
           ],
           "planner": [
-            "bypassPermissions",
-            "bypassPermissions"
-          ],
-          "planner (delivery)": [
             "bypassPermissions",
             "bypassPermissions"
           ],

@@ -14,6 +14,11 @@ Ways it can fail, written before the code:
 6. a `serial` repo admits a second delivery while one is open, names the
    open delivery with the task's raw title, or still refuses after the open
    one is delivered; a `parallel` repo (the default) refuses nothing.
+
+031 Task 14: the worktrees are manual runs' (a delivery's build worktree
+before; a composed task's agents copy nothing: gap G3). Workspace hooks run
+for no task now (G3), so the copy is read in the worktree itself; 6 went
+with Deliver's admission (`concurrency: serial` is enforced nowhere: gap G9).
 """
 
 import os
@@ -22,27 +27,19 @@ import pytest
 from pydantic import ValidationError
 
 from switchboard.config import load_config
-from tests.e2e.m4_harness import (
-    Agents,
-    admit_to_review,
-    open_run,
-    to_build,
-    write_world_artifact,
-)
+from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.m4r_harness import M4RWorld
 
 ARTIFACT = "p1_workspace_copy"
-# The dump goes under .switchboard/ (ignored scratch), not the worktree root.
-HOOK = {
-    "name": "seen",
-    "phase": "after_create",
-    "run": [
-        "sh",
-        "-c",
-        "cat .env.test > .switchboard/seen-env;"
-        " ls -l .env.test | cut -c1-10 >> .switchboard/seen-env",
-    ],
-}
+
+
+def _manual(w: M4RWorld, title: str = "Queue answers 409") -> object:
+    """A manual build task started from the dashboard's API (the response)."""
+    return w.api(
+        "POST",
+        "/api/tasks",
+        json={"title": title, "repo": "app", "mode": "code", "start": True},
+    )
 
 
 def _repo_file(w: M4RWorld, rel: str, text: str, mode: int = 0o640) -> None:
@@ -54,24 +51,16 @@ def _repo_file(w: M4RWorld, rel: str, text: str, mode: int = 0o640) -> None:
 def test_copy_list_copies_ignored_file(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
     _repo_file(w, ".env.test", "DB=local\n", 0o640)
-    w.edit_repo(workspace={"copy": [".env.test"]}, hooks=[HOOK])
+    w.edit_repo(workspace={"copy": [".env.test"]})
     w.start()
     try:
-        w.admit("Queue answers 409", "Make POST /queue answer 409.")
-        w.wait(lambda: w.step("plan", "running"), "the plan run")
-
-        a, seen = Agents(w), set()
-        _, prun = open_run(w, "plan", seen)
-        a.plan(prun)
-        a.finish(prun)
-        gate = w.wait(w.question, "the plan gate")
-        assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-        open_run(w, "build", seen)
-        # the hook read the copy: the file was there before after_create ran
-        seen_env = w.read_worktree(".switchboard/seen-env")
-        assert seen_env.splitlines()[0] == "DB=local"
-        assert seen_env.splitlines()[1] == "-rw-r-----"  # the mode was kept
-        task_id = w.workflow()["task_id"]
+        r = _manual(w)
+        assert r.status_code == 201, r.text
+        task_id = r.json()["id"]
+        copied = w.worktree_of(task_id) / ".env.test"
+        assert copied.read_text() == "DB=local\n"
+        mode = oct(copied.stat().st_mode & 0o777)
+        assert mode == "0o640"  # the mode was kept
         events = [
             e["entries"]
             for e in w.call(w.core.events_for, "task", task_id)
@@ -79,8 +68,8 @@ def test_copy_list_copies_ignored_file(tmp_path, monkeypatch):
         ]
         assert events == [[".env.test"]]
         w.record(
-            "1 an ignored file is in the worktree before after_create",
-            hook_saw=seen_env.splitlines(),
+            "1 an ignored file is in the new worktree",
+            copied=[copied.read_text().strip(), mode],
             copied_events=events,
         )
     finally:
@@ -101,22 +90,6 @@ def test_copy_list_rejects_escape_at_config_load(tmp_path, monkeypatch, bad):
     write_world_artifact(w, ARTIFACT, f"config_{bad.replace('/', '_') or 'empty'}")
 
 
-def _first_failure(w: M4RWorld) -> dict:
-
-    a, seen = Agents(w), set()
-    w.admit("Queue answers 409", "Make POST /queue answer 409.")
-    _, prun = open_run(w, "plan", seen)
-    a.plan(prun)
-    a.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    assert w.answer(gate["id"], {"action": "approve"}).status_code == 200
-    return w.wait(
-        lambda: (q := w.question()) and q["body"].get("error_kind") and q,
-        "the start_failed question",
-        60,
-    )
-
-
 @pytest.mark.parametrize("bad", ["link-out", "missing.env"])
 def test_copy_list_rejects_runtime_failures(tmp_path, monkeypatch, bad):
     w = M4RWorld(tmp_path, monkeypatch)
@@ -127,17 +100,18 @@ def test_copy_list_rejects_runtime_failures(tmp_path, monkeypatch, bad):
     w.edit_repo(workspace={"copy": [".env.test", bad]})
     w.start()
     try:
-        q = _first_failure(w)
-        assert q["body"]["error_kind"] == "start_failed"
-        detail = q["body"]["detail"]
+        r = _manual(w)
+        assert r.status_code == 409, r.text
+        detail = r.json()["detail"]
         assert repr(bad) in detail
-        task_id = w.workflow()["task_id"]
-        # nothing was copied: the good entry is not there either
-        wt = w.worktree_of(task_id)
+        task_id = w.rows("SELECT id FROM tasks")[0]["id"]
+        # nothing was copied: the good entry is not there either (the
+        # refused start recorded no worktree on the task)
+        wt = w.config.settings.worktree_root / "app" / task_id
         assert not (wt / ".env.test").exists()
+        assert not w.rows("SELECT 1 FROM runs WHERE task_id = ?", task_id)
         w.record(
-            f"2 {bad}: the build does not start, the question names entry + reason",
-            error_kind=q["body"]["error_kind"],
+            f"2 {bad}: the run does not start, the refusal names entry + reason",
             detail=detail,
             copied_events=[
                 e
@@ -149,8 +123,8 @@ def test_copy_list_rejects_runtime_failures(tmp_path, monkeypatch, bad):
         w.stop()
         w.edit_repo(workspace={"copy": [".env.test"]})
         w.start()
-        retry = w.answer(q["id"], {"action": "retry_step"})
-        assert retry.status_code == 200, retry.text
+        q = w.api("POST", f"/api/tasks/{task_id}/queue")
+        assert q.status_code == 200, q.text
         w.wait(lambda: (wt / ".env.test").exists(), "the copy after the retry", 60)
         assert (wt / ".env.test").read_text() == "DB=local\n"
         w.record("3 a retry after the fix copies", copied=True)
@@ -167,9 +141,9 @@ def test_repo_worktreeinclude_ignored(tmp_path, monkeypatch):
     w.edit_repo(workspace={"copy": [".env.test"]})
     w.start()
     try:
-        a, seen = Agents(w), set()
-        to_build(w, a, seen)
-        wt = w.worktree_of(w.workflow()["task_id"])
+        r = _manual(w)
+        assert r.status_code == 201, r.text
+        wt = w.worktree_of(r.json()["id"])
         assert (wt / ".env.test").exists()
         assert not (wt / ".env.secret").exists()
         w.record(
@@ -179,61 +153,6 @@ def test_repo_worktreeinclude_ignored(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "worktreeinclude")
-
-
-def _start(w: M4RWorld, title: str) -> object:
-    return w.api(
-        "POST",
-        "/api/tasks",
-        json={"title": title, "repo": "app", "mode": "deliver", "start": True},
-    )
-
-
-def test_serial_repo_admits_one(tmp_path, monkeypatch):
-    w = M4RWorld(tmp_path, monkeypatch)
-    w.edit_repo(concurrency="serial")
-    w.start()
-    w.call(setattr, w.engine, "busy_retry_seconds", 0.2)
-    try:
-        first = admit_to_review(w, w.agents, "Queue answers 409")
-        held = _start(w, "Second one")
-        assert held.status_code == 201, held.text  # admitted, then held
-        second = held.json()["id"]
-        w.settle()
-        reason = "repo app is serial; delivery Queue answers 409 is open"
-        wf2 = w.rows("SELECT id FROM workflows WHERE task_id = ?", second)[0]["id"]
-        w.wait(
-            lambda: w.call(w.engine.waiting_reason, wf2) == reason,
-            "the held reason",
-        )
-        assert (
-            w.rows("SELECT COUNT(*) AS n FROM runs WHERE task_id = ?", second)[0]["n"]
-            == 0
-        )
-        w.record("1 the second is held with the reason", reason=reason)
-
-        w.agents.review(first["review_run"], verdict="approved")
-        w.agents.finish(first["review_run"])
-        w.wait(
-            lambda: (
-                w.rows("SELECT status FROM workflows ORDER BY admitted_at")[0]["status"]
-                == "delivered"
-            ),
-            "the first delivered",
-            60,
-        )
-        started = w.wait(
-            lambda: w.rows(
-                "SELECT 1 FROM runs WHERE task_id = ? AND role = 'plan'", second
-            ),
-            "the second starting by itself",
-            30,
-        )
-        assert started
-        w.record("2 the second starts by itself once the first is delivered")
-    finally:
-        w.stop()
-    write_world_artifact(w, ARTIFACT, "serial")
 
 
 def test_manual_run_copy_and_retry(tmp_path, monkeypatch):
@@ -272,14 +191,3 @@ def test_manual_run_copy_and_retry(tmp_path, monkeypatch):
     write_world_artifact(w, ARTIFACT, "manual")
 
 
-def test_parallel_repo_is_the_default(tmp_path, monkeypatch):
-    w = M4RWorld(tmp_path, monkeypatch)
-    w.start()
-    try:
-        admit_to_review(w, w.agents, "Queue answers 409")
-        other = _start(w, "Second one")
-        assert other.status_code == 201, other.text
-        w.record("1 a parallel repo refuses nothing", status=other.status_code)
-    finally:
-        w.stop()
-    write_world_artifact(w, ARTIFACT, "parallel")

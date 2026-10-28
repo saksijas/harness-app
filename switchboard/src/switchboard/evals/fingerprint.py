@@ -192,7 +192,7 @@ def build(
     task_locks: Mapping[str, str | None],
     versions: Callable[[], dict[str, str | None]] = runtime_versions,
     package: Path = PACKAGE,
-    workflow: str = "deliver",  # 031 Task 12
+    workflow: str = "b",  # 031 Task 12 (031 Task 14: the default)
 ) -> dict[str, Any]:
     """The fingerprint before any attempt ran (`prompts_digest.personas`
     and `runtimes.models` are filled as attempts run). `task_locks`: task id

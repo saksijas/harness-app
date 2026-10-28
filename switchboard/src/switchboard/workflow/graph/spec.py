@@ -90,4 +90,9 @@ STACK_V1 = GraphSpec(
 )
 
 GRAPHS: dict[str, GraphSpec] = {s.name: s for s in (DELIVER_V1, STACK_V1)}
-CURRENT: dict[str, str] = {"deliver": DELIVER_V1.name, "review_stack": STACK_V1.name}
+# 031 Task 14: B replaced Deliver, so no new admission gets deliver/1; it
+# stays in GRAPHS (a shipped spec is never edited) for pinned history, and
+# RETIRED names it for a retired kind's display (graph/observe.graph_out).
+CURRENT: dict[str, str] = {"review_stack": STACK_V1.name}
+RETIRED: dict[str, str] = {"deliver": DELIVER_V1.name}
+# end 031 Task 14

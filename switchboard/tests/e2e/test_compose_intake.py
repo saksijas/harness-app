@@ -199,22 +199,22 @@ def test_labelled_issue_starts_a_composed_task_and_one_wake(tmp_path, monkeypatc
         ("compose_off", {"enabled": False, "intake": True}),
     ],
 )
-def test_intake_off_keeps_deliver(tmp_path, monkeypatch, name, compose):
+def test_intake_off_refuses_the_issue(tmp_path, monkeypatch, name, compose):
+    """031 Task 14 (was: intake off keeps Deliver): Deliver is gone, so a
+    labelled issue with compose or its intake off is refused, nothing
+    written, and nothing wakes."""
     w = ComposeIssuesWorld(tmp_path, monkeypatch, **compose)
     w.start()
     try:
-        assert w.call(admit.intake_workflow, w.config) == "deliver"
+        assert w.call(admit.intake_workflow, w.config) == "composed"
         label_issue(w, 12, body=BODY)
         w.settle()
-        (t,) = top_tasks(w)
-        f = facts(w, t)
-        assert (f["workflow"], f["wf_kind"], f["started_by"]) == (
-            "deliver", "deliver", None,
-        )  # fmt: skip
-        assert not f["composed_row"] and f["sources"] == ["github_issue"]
+        assert top_tasks(w) == []
+        row = gh_row(w, 12)
+        assert (row["intake"], row["task_id"]) == ("refused", None)
         assert w.events(kind="compose.wake") == []
-        w.record(f"1 {name}: a Deliver workflow", **f)
-        section(w, f"intake_off_keeps_deliver_{name}")
+        w.record(f"1 {name}: refused, no task", intake=row["intake"])
+        section(w, f"intake_off_refuses_{name}")
     finally:
         w.stop()
 
@@ -283,7 +283,9 @@ def test_teammate_label_waits_and_the_operators_start_is_operator_started(
         w.stop()
 
 
-def test_draft_pick_keeps_deliver_draft(tmp_path, monkeypatch):
+def test_draft_pick_is_a_composed_draft(tmp_path, monkeypatch):
+    """031 Task 14 (was: a Deliver draft): a draft pick is a composed draft,
+    with no wake until it starts."""
     w = ComposeIssuesWorld(tmp_path, monkeypatch)
     w.start()
     try:
@@ -292,12 +294,12 @@ def test_draft_pick_keeps_deliver_draft(tmp_path, monkeypatch):
         settle_orchestrator(w)
         f = facts(w, t)
         assert (f["workflow"], f["wf_kind"], f["wf_status"]) == (
-            "deliver", "deliver", "draft",
+            "composed", "composed", "draft",
         )  # fmt: skip
-        assert f["started_by"] is None and not f["composed_row"]
+        assert f["started_by"] is None and f["composed_row"]
         assert w.events(kind="compose.wake") == []
-        w.record("1 a draft pick with intake on: a Deliver draft", **f)
-        section(w, "draft_pick_keeps_deliver_draft")
+        w.record("1 a draft pick: a composed draft", **f)
+        section(w, "draft_pick_is_a_composed_draft")
     finally:
         w.stop()
 
@@ -442,17 +444,20 @@ def test_improve_start_admits_a_composed_task_and_done_on_pr(tmp_path, monkeypat
         w.stop()
 
 
-def test_improve_start_with_intake_off_keeps_deliver(tmp_path, monkeypatch):
+def test_improve_start_with_intake_off_is_refused(tmp_path, monkeypatch):
+    """031 Task 14 (was: Deliver's path): with compose.intake off an Improve
+    start is refused, nothing written, the finding new again."""
+    from switchboard.workflow.intake import AdmissionRefused
+
     w = ComposeImproveWorld(tmp_path, monkeypatch, intake=False)
     w.start()
     try:
         fid = w.add_finding("a", "Cache the lint step", "Lint runs twice per push.")
-        t = w.call(proposals.start_finding, w.core, w.engine, fid)
-        f = facts(w, t)
-        assert (f["workflow"], f["wf_status"], f["started_by"]) == (
-            "deliver", "active", None,
-        )  # fmt: skip
-        w.record("1 intake off: today's Deliver path", **f)
+        with pytest.raises(AdmissionRefused) as exc:
+            w.call(proposals.start_finding, w.core, w.engine, fid)
+        assert exc.value.reason == admit.INTAKE_OFF
+        assert top_tasks(w) == []
+        w.record("1 intake off: refused", reason=exc.value.reason)
         section(w, "improve_start_with_intake_off")
     finally:
         w.stop()

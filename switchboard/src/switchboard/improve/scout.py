@@ -408,8 +408,9 @@ async def collect(core: Core, engine: Any, *, now: datetime) -> int | None:
 
 
 async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> None:
-    """The report as a DRAFT delivery (never started, never written to the repo
-    by Core). Refused admission only means no draft; the findings stay."""
+    """The report as a DRAFT composed task (never started, never written to
+    the repo by Core). Refused admission only means no draft; the findings
+    stay."""
     if not report:
         return
     day = now.date().isoformat()
@@ -438,15 +439,15 @@ async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> 
         repo=repo.alias,
         captured_at=iso(now),
     )
+    # 031 Task 14: a composed draft (B replaces Deliver), started by the
+    # operator's Start; refused only means no draft
+    from switchboard.compose import admit
+
     try:
-        await intake.admit_delivery(
-            engine,
-            brief,
-            personas=intake.DeliveryPersonas(),
-            admitted_by="improve",
-            via="scout",
-            start=False,
-        )
+        await admit.admit_brief(
+            engine, brief, started_by="operator", origin="workflow",
+            via="scout", start=False,
+        )  # fmt: skip
     except intake.AdmissionRefused as exc:
         log.warning("scout: no draft report: %s", exc)
         return

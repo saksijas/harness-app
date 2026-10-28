@@ -84,7 +84,7 @@ def _entries(
     nested: bool = True,  # 031 Task 10: a composed task's agents too
     live_dir: Path | None = None,  # 031 Task 10: else _live_path's
 ) -> list[tuple[Doc, Loader]]:
-    from switchboard.workflow import control, records
+    from switchboard.workflow import records
 
     task = core.get_task(task_id)  # NotFound
     wf = records.workflow_for_task(core, task_id)
@@ -94,7 +94,7 @@ def _entries(
         out.append((Doc(name, kind, len(text), approved), lambda: text))
 
     brief = task.body or task.title
-    if wf is not None and (extra := control.amendments_md(core, wf.id)):
+    if wf is not None and (extra := _amendments_md(core, wf.id)):
         brief = f"{brief}\n\n{extra}"
     add("brief", "brief", brief)
     if wf is not None:
@@ -197,6 +197,30 @@ def _agent_entries(
 
 
 # end 031 Task 10
+
+
+# 031 Task 14: a delivery's notes after approval (amend_delivery, gone with
+# Deliver), read from its history for its brief
+AMENDMENTS_MAX = 20
+
+
+def _amendments_md(core: Core, wf_id: str) -> str:
+    """The brief's `## Amendments after approval` section ("" with none)."""
+    rows = core.conn.execute(
+        "SELECT at, data_json FROM events WHERE subject_type = 'workflow'"
+        " AND subject_id = ? AND kind = 'workflow.amended' ORDER BY id LIMIT ?",
+        (wf_id, AMENDMENTS_MAX),
+    ).fetchall()
+    if not rows:
+        return ""
+    lines = ["## Amendments after approval", ""]
+    for n, row in enumerate(rows, 1):
+        note = json.loads(row["data_json"]).get("note", "")
+        lines.append(f"{n}. ({row['at']}) {note}")
+    return "\n".join(lines)
+
+
+# end 031 Task 14
 
 
 def list_docs(core: Core, state_dir: Path, task_id: str) -> list[Doc]:

@@ -54,13 +54,11 @@ from typing import Any
 from switchboard.core import restart, worktrees
 from switchboard.orchestrator import operator_ask, push_branch
 from switchboard.orchestrator.agent import LAST_USER_MSG_KEY
-from switchboard.workflow import control, routine
+from switchboard.workflow import routine
 from tests.e2e.m4_harness import (
     CHAT,
-    Agents,
     World,
     asked,
-    to_build_gated,
     write_world_artifact,
 )
 
@@ -474,13 +472,24 @@ def start_manual(w: World, title: str) -> tuple[dict, dict]:
 # --- answer_question (escalated) and amend_delivery (cancel_question) ----------
 
 
-def test_answer_escalated_and_amend_cancel_question(tmp_path, monkeypatch) -> None:
+def test_answer_escalated_question(tmp_path, monkeypatch) -> None:
+    """031 Task 14: on the Builder's manual run (a delivery's build before);
+    the re-plan past a pending decision (`amend_delivery`'s
+    `cancel_question`) went with Deliver."""
     w = World(tmp_path, monkeypatch)
     w.start()
     try:
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (full control)")
-        brun = f["build_run"]
+        r = w.api(
+            "POST", "/api/tasks",
+            json={"title": "Queue 409 (full control)", "repo": "app",
+                  "mode": "code", "start": True},
+        )  # fmt: skip
+        assert r.status_code == 201, r.text
+        brun = w.wait(
+            lambda: (got := w.api("GET", f"/api/tasks/{r.json()['id']}").json()["runs"])
+            and got[0],
+            "the build run",
+        )
         # 1. a routine question the orchestrator escalated
         _, qid = asked(w, brun["id"], "routine", {"question": "Which status code?"})
         w.call(routine.escalate_routine, w.manager, qid, "not sure", by="orchestrator")
@@ -502,42 +511,6 @@ def test_answer_escalated_and_amend_cancel_question(tmp_path, monkeypatch) -> No
             answered=got["status"],
         )
 
-        # 2. a re-plan past the builder's pending decision question
-        decision = {"questions": [{"question": "Which?", "options": []}]}
-        _, dq = asked(w, brun["id"], "decision", decision)
-        note = {"task_id": f["task"], "note": "Return JSON too.", "then": "replan"}
-        no_flag = err(user_tool(w, "replan with JSON", "amend_delivery", note))
-        assert "answers it first" in no_flag
-        assert control.CANCEL_HINT in no_flag
-        assert w.call(w.core.get_question, dq).status == "pending"
-        replace = {**note, "cancel_question": True}
-        done = ok(user_tool(w, "replace it: replan", "amend_delivery", replace))
-        assert done["then"] == "replan"
-        q = w.call(w.core.get_question, dq)
-        assert q.status == "cancelled", q.status
-        dismissed = [
-            e for e in w.call(w.core.events_for, "question", dq)
-            if e["kind"] == "question.dismissed"
-        ]  # fmt: skip
-        assert [d["by"] for d in dismissed] == ["operator_ask"]
-        [amend] = acted(w, "amend_delivery")
-        assert amend["detail"]["dismissed"] == [dq]
-        # the new plan waits for the operator's gate
-        plan = w.wait(lambda: w.step("plan", "running"), "the re-plan run")
-        prun = w.wait(lambda: w.run_of(plan), "the re-plan run row")
-        a.plan(prun, criteria=["POST /queue answers 409 with JSON"])
-        a.finish(prun)
-        gate = w.wait(w.question, "the new plan gate")
-        assert gate["kind"] == "approval" and gate["status"] == "pending"
-        w.record(
-            "2 a re-plan with a pending decision: refused without the flag; with"
-            " cancel_question dismissed by operator_ask; the new plan waits at"
-            " the plan gate",
-            no_flag="answers it first" in no_flag,
-            question=q.status,
-            dismissed_by=[d["by"] for d in dismissed],
-            gate=[gate["kind"], gate["status"]],
-        )
     finally:
         w.stop()
     write_world_artifact(w, ART, "questions")

@@ -6,16 +6,13 @@ answers routine questions a worker raised with `ask_orchestrator`; Core
 refuses every other kind (`routine.refuse_orchestrator`, checked again in
 `RunManager.answer`), whatever the model passes.
 
-Deliveries (M4 Task 16): `create_delivery` admits one through
-`workflow.intake` (Core captures the conversation as the brief) and starts
-planning only during a wake caused by a user message (`WakeContext`, set by
-the Orchestrator around each turn); otherwise it is a draft the operator
-starts. Building always waits for the operator's plan approval.
-
-Linear (M4L Task 10): `deliver_linear_issue` is `create_delivery` for a
-Linear issue (`LinearIntake.deliver`: routing, the slot and M4's admission),
-under the same wake rules and per-message duplicate guard; its result names
-the issue by identifier only, never its title.
+Composed tasks (031): `open_task` admits one on the operator's message (a
+Linear or GitHub issue too: its intake source's routing, slot and link,
+under a per-message duplicate guard); `create_task` with mode deliver
+admits one too, started on the operator's message and a draft from any
+other wake (`WakeContext`, set by the Orchestrator around each turn). 031
+Task 14: Deliver's tools (`create_delivery`, `deliver_linear_issue`,
+`deliver_github_issue`, `amend_delivery`) went with Deliver.
 
 Stack reviews (M4b Task 13): `create_stack_review` and `rerun_stack_review`
 run only in a user-message wake with a known message id (stricter than
@@ -74,14 +71,6 @@ from switchboard.core.snapshot import (  # M4S final fix C: worker_notes
     worker_notes,
 )
 from switchboard.core.worktrees import WorktreeError
-from switchboard.github_issues import brief as gh_brief  # P2b Task 8
-from switchboard.github_issues.records import (  # P2b Task 8
-    GhIssueConflict,
-    GhPickRefused,
-)
-from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
-from switchboard.linear.outbox import LinearConflict  # M4L Task 10
-from switchboard.linear.records import LinearPickRefused  # M4L Task 10
 from switchboard.orchestrator import (
     operator_ask,  # 031 Task 4
     repo_tools,  # Orchestrator repo tools
@@ -105,12 +94,10 @@ from switchboard.workflow import (  # M4 Task 16
     control,  # Orchestrator control
     intake,
     records,
-    routine,
-    targets,  # Orchestrator control
+    routine,  # Orchestrator control
 )
 from switchboard.workflow.intake import (  # M4 Task 16
     AdmissionRefused,
-    DeliveryPersonas,
 )
 
 # M4b Task 13
@@ -137,14 +124,11 @@ TEXT_MAX = 32000  # task body, follow-ups, replies to the user
 # A run in these states is blocked on a question only the user may answer.
 USER_ONLY_RUN_STATUSES = ("failed", "waiting")
 # M4 Task 16
-REQUEST_MAX = 8000  # create_delivery's summary of the request
 ANSWER_MAX = 8000  # a routine answer (RunManager.validate_answer's bound)
 NOTE_MAX = routine.MAX_NOTE  # an escalation note
 ID_MAX = 64  # question, message and task ids are short
 REPO_MAX = 200
 BRANCH_MAX = 200  # Orchestrator push_branch (gitops.BRANCH_RE's bound)
-DELIVERY_ROLES = ("plan", "build", "review")
-OPEN_DELIVERY = ("draft", "active", "waiting_operator")
 NO_ENGINE = "delivery workflows are not running in this daemon"
 USER_WAKE = "user_message"
 # M4 final security review (I2): what a routine question's wake may run.
@@ -154,8 +138,8 @@ ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question")
 ROUTINE_WAKE_TOOLS = (*ROUTINE_WAKE_TOOLS, *READ_FETCH_TOOLS)  # orchestrator first
 ROUTINE_WAKE = "routine_question"  # M4S final fix C
 DRAFT_NOTE = (
-    "created as a draft: deliveries start only from a user message; the "
-    "operator can press Start delivery"
+    "created as a draft: composed tasks start only from a user message; the "
+    "operator can press Start"
 )
 ALREADY_CREATED = "already created for this message; do not create it again"
 # 031 Task 4: propose_grant's answers on the operator's message (grants.
@@ -390,7 +374,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "and start work only while you handle a user message. mode "
         "(default code) picks the role; persona is a name from the status "
         "snapshot (default: the mode's persona); runtime follows the persona. "
-        "Work to be delivered as a pull request is create_delivery instead.",
+        # 031 Task 14
+        "mode deliver: a composed task you compose from the body (on the "
+        "user's message started, with a wake of its own; else a draft the "
+        "operator starts); queue, persona and runtime do not apply.",
+        # end 031 Task 14
         _schema(
             {
                 "title": _TITLE,
@@ -418,12 +406,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     ),
     (
         "send_to_run",
-        # Orchestrator control: a delivery's Planner or Builder step too.
-        "Send a follow-up or steering message to a run: a manual run, or the "
-        "running Planner or Builder step run of a delivery (recorded in the "
-        "delivery's history; a review step is never steered). mode=interrupt "
+        # 031 Task 14: a manual run only (a workflow's step runs are Core's;
+        # message_agent steers a composed task's agents)
+        "Send a follow-up or steering message to a manual run. mode=interrupt "
         "stops its current turn first and redirects it. A run with a pending "
-        "question is the user's.",
+        "question is the user's; a workflow's step run is never steered.",
         _schema(
             {
                 "run_id": _STR,
@@ -435,11 +422,9 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     ),
     (
         "interrupt_run",
-        # Orchestrator control: on a step run it pauses the delivery too.
-        "Stop a running run's current turn; the session stays open. On a "
-        "delivery's Planner or Builder step run it also pauses the delivery, "
-        "so the half-done turn is never read as the step's output: steer it "
-        "with send_to_run, continue with resume_delivery.",
+        # 031 Task 14: a manual run only
+        "Stop a manual run's current turn; the session stays open. A "
+        "workflow's step run is never interrupted.",
         _schema({"run_id": _STR}, ["run_id"]),
     ),
     # Orchestrator control: dismiss_question
@@ -477,51 +462,6 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"text": _TEXT}, ["text"]),
     ),
     # M4 Task 16
-    (
-        "create_delivery",
-        "Deliver work as a reviewed pull request: Switchboard captures the "
-        "conversation from from_message_id (the [m_...] id of the user's "
-        "first message about it) as the brief, a Planner writes a plan, and "
-        "the user approves it before anything is built. request is your "
-        "one-paragraph summary. Planning starts now (start, default true) "
-        "only when this wake is a user message; otherwise it stays a draft. "
-        "personas optionally names the plan, build and review personas. "
-        # Orchestrator control
-        "target continues an existing branch of the repo instead of a new "
-        "one: {pr: alias#N} (an open PR of this repo, never a fork: "
-        "Switchboard pushes to its branch, fast-forward only, and updates "
-        "that PR) or {branch: name} (a pushed branch with no PR, not the "
-        "default branch: Switchboard opens one PR from it). A target needs a "
-        "user message and start=true.",
-        _schema(
-            {
-                "title": _TITLE,
-                "repo": {"type": "string", "maxLength": REPO_MAX},
-                "request": {"type": "string", "maxLength": REQUEST_MAX},
-                "from_message_id": {"type": "string", "maxLength": ID_MAX},
-                "personas": {
-                    "type": "object",
-                    "properties": {
-                        role: {"type": "string", "maxLength": PERSONA_NAME_MAX}
-                        for role in DELIVERY_ROLES
-                    },
-                    "additionalProperties": False,
-                },
-                "start": {"type": "boolean"},
-                # Orchestrator control
-                "target": {
-                    "type": "object",
-                    "properties": {
-                        "pr": {"type": ["string", "integer"]},
-                        "branch": {"type": "string", "maxLength": 200},
-                    },
-                    "additionalProperties": False,
-                },
-                # end Orchestrator control
-            },
-            ["title", "repo", "request"],
-        ),
-    ),
     (
         "answer_question",
         "Answer a pending routine question a worker asked you (wake "
@@ -578,31 +518,6 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end M4 Task 16
-    # M4L Task 10
-    (
-        "deliver_linear_issue",
-        "Deliver a Linear issue as a reviewed pull request: issue is its "
-        "identifier (ENG-123), UUID or linear.app URL. Switchboard reads the "
-        "issue as the brief, routes it to its repo and plans; the user "
-        "approves the plan before anything is built. start (default false) "
-        "starts planning only when this wake is a user message; otherwise it "
-        "stays a draft."
-        # 041
-        " repo (a registered alias) delivers it in that repo whatever the "
-        "issue's team maps to: for a team mapped to no repo, take the repo from "
-        "the issue's GitHub links or the user's message (add_repo first when "
-        "it is not registered).",
-        # end 041
-        _schema(
-            {
-                "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},
-                "start": {"type": "boolean"},
-                "repo": {"type": "string", "maxLength": REPO_MAX},  # 041
-            },
-            ["issue"],
-        ),
-    ),
-    # end M4L Task 10
     # M4b Task 13
     (
         "create_stack_review",
@@ -736,25 +651,6 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
     ),
     # end P2 Task 5
-    # P2b Task 8
-    (
-        "deliver_github_issue",
-        "Deliver a GitHub issue as a reviewed pull request: issue is owner/"
-        "repo#12, alias#12 or a github.com issue URL of a repo that takes "
-        "issues. Switchboard reads the issue as the brief and plans; the user "
-        "approves the plan before anything is built, and the pull request "
-        "closes the issue when merged. start (default false) starts planning. "
-        "Works only while you handle a user message: in any other wake it "
-        "refuses and creates nothing.",
-        _schema(
-            {
-                "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},
-                "start": {"type": "boolean"},
-            },
-            ["issue"],
-        ),
-    ),
-    # end P2b Task 8
     # Orchestrator repo tools
     (
         "sync_repo",
@@ -779,11 +675,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     # Orchestrator control
     (
         "pause_delivery",
-        "Pause a delivery (task_id) when the user asks: nothing new starts "
-        "and the running Planner or Builder turn is interrupted (its session "
-        "kept). It holds until resume_delivery: it never times out and "
-        "survives a restart. Refused during publication. Questions stay "
-        "answerable. Only while you handle a user message.",
+        # 031 Task 14: a composed task (Deliver is gone)
+        "Pause a composed task (task_id) when the user asks: nothing new "
+        "starts and its agents at work are interrupted (their sessions kept). "
+        "It holds until resume_delivery: it never times out and survives a "
+        "restart. Questions stay answerable. Only while you handle a user "
+        "message.",
         _schema(
             {
                 "task_id": {"type": "string", "maxLength": ID_MAX},
@@ -794,38 +691,10 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     ),
     (
         "resume_delivery",
-        "Resume a paused delivery: the agent the pause interrupted is told "
-        "to carry on with its full context, and the delivery goes on. Only "
-        "while you handle a user message.",
+        "Resume a paused composed task: the agents the pause interrupted are "
+        "told to carry on with their full context, and the task goes on. "
+        "Only while you handle a user message.",
         _schema({"task_id": {"type": "string", "maxLength": ID_MAX}}, ["task_id"]),
-    ),
-    (
-        "amend_delivery",
-        "Amend a started delivery with the user's change (note, at most 8000 "
-        "characters). then=continue adds the note to the brief every later "
-        "step reads. then=replan also stops the current step and plans again "
-        "with the note as feedback (an open plan gate is cancelled, never "
-        "answered); the new plan goes to the user's plan gate, which only the "
-        "user approves. At most 20 notes and 3 re-plans per delivery; a "
-        "re-plan is refused while planning (steer the Planner with "
-        "send_to_run instead), while it publishes, and while another question "
-        "waits for the user; asked while it checks a candidate, the delivery "
-        "is held and the re-plan runs as soon as the check ends. Only while "
-        "you handle a user message. "
-        # fullaccess
-        "cancel_question=true (with then=replan, only when the operator asked "
-        "to replace the question that waits): that question is cancelled, "
-        "never answered, logged with their message, and the re-plan goes on.",
-        # end fullaccess
-        _schema(
-            {
-                "task_id": {"type": "string", "maxLength": ID_MAX},
-                "note": {"type": "string", "maxLength": REQUEST_MAX},
-                "then": {"type": "string", "enum": ["continue", "replan"]},
-                "cancel_question": {"type": "boolean"},  # fullaccess
-            },
-            ["task_id", "note", "then"],
-        ),
     ),
     (
         "read_task_notes",
@@ -874,20 +743,14 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "On a composed task: agent_id (required) names the build agent whose "
         "committed branch goes to the task's branch (default) or "
         "sb/<task>-<name>; outside the user's message only with the "
-        "operator's approved plan unchanged at that commit. "
+        "operator's approved plan unchanged at that commit.",
         # end 031 Task 5
-        # fullaccess
-        "A delivery (a stuck one, on the operator's own message only): Core "
-        "pushes its committed branch the same way, and open_pr=true opens its "
-        "PR before the independent review passed (the PR says so).",
-        # end fullaccess
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "target_branch": {"type": "string", "maxLength": BRANCH_MAX},
                 "allow_ci": {"type": "boolean"},
                 "agent_id": {"type": "string", "maxLength": ID_MAX},  # 031 Task 5
-                "open_pr": {"type": "boolean"},  # fullaccess: a delivery's PR
             },
             ["task"],
         ),
@@ -966,13 +829,25 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "title and its goal (at most 2000 characters). target, optional: "
         "exactly one of pr (alias#N, owner/repo#N or the PR link: continue "
         "that open pull request on its own branch) or branch (an existing "
-        "branch of the repo, never the default one). Returns task_id, branch "
-        "and pr_number. Only while you handle a user message.",
+        "branch of the repo, never the default one). "
+        # 031 Task 14: an issue (041 parity)
+        "issue, instead of title and goal: a Linear issue (ENG-123, its UUID "
+        "or linear.app link), built in the repo its team maps to; pass repo "
+        "only when the user's message names one or the team maps to no repo "
+        "(then take it from the issue's GitHub links or the user's message; "
+        "add_repo first when it is not registered). Or a GitHub issue "
+        "(owner/repo#12, alias#12 or its link) of a repo that takes issues, "
+        "built in its own repo. Core captures the issue as the goal, fenced, "
+        "links it, and finishing writes back to it. "
+        # end 031 Task 14
+        "Returns task_id, branch and pr_number (and issue). Only while you "
+        "handle a user message.",
         _schema(
             {
                 "repo": {"type": "string", "maxLength": REPO_MAX},
                 "title": _TITLE,
                 "goal": {"type": "string", "maxLength": 2000},
+                "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},  # 031 T14
                 "target": {
                     "type": "object",
                     "properties": {
@@ -989,7 +864,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "additionalProperties": False,
                 },
             },
-            ["repo", "title", "goal"],
+            [],  # 031 Task 14: repo, title and goal; or issue (repo optional)
         ),
     ),
     (
@@ -1264,8 +1139,7 @@ LINEAR_FALLBACK = (
     "Linear is off in this daemon (no `switchboard linear login`), so Core "
     "cannot read the issue with its key. Read it with your claude.ai Linear "
     "connector instead (its mcp__claude_ai_Linear__* read tools), and to "
-    "deliver it call create_delivery with the user's message and what the "
-    "issue says"
+    "build it call open_task with what the issue says as its goal"
 )
 
 
@@ -1333,14 +1207,10 @@ class OrchestratorTools(ComposeTools):
         # M4 Task 16
         self.engine = engine
         self.wake = wake if wake is not None else WakeContext()
-        # (message id, repo, title) -> task id: a repeated create_delivery
-        # for the same request in the same user message (a retried wake)
-        # returns the delivery already created instead of a second one.
-        self._delivered: dict[tuple[str, str, str], str] = {}
-        # M4 Wave 3 review B (I3): the dict above is only a fast path; Core's
-        # events are the guard (intake.delivery_for_message), checked and
-        # admitted under one lock per user message, so parallel calls in a
-        # turn cannot both pass the check.
+        # M4 Wave 3 review B (I3): Core's events are the guard against a
+        # second task for one user message (intake.delivery_for_message),
+        # checked and admitted under one lock per user message, so parallel
+        # calls in a turn cannot both pass the check.
         self._admit_locks: dict[str, asyncio.Lock] = {}
         # end M4 Task 16
         self.linear = linear  # M4L Task 10
@@ -1547,14 +1417,10 @@ class OrchestratorTools(ComposeTools):
                 f"persona is longer than {PERSONA_NAME_MAX} characters"
             )
         queue, start = _bool_arg(args, "queue"), _bool_arg(args, "start")
-        # M4 Task 16: a delivery is planned and approved first; a manual
-        # `deliver` builder would skip both.
+        # 031 Task 14: mode deliver is a composed task (B replaces Deliver)
         if mode == "deliver":
-            return _error(
-                "mode deliver is not a manual task: use create_delivery (it "
-                "plans first and the user approves the plan before building)"
-            )
-        # end M4 Task 16
+            return await self._create_composed(title, body, repo)
+        # end 031 Task 14
         if runtime_arg is not None and runtime_arg not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         # M4 final security review (I2): refused before anything is created.
@@ -1745,18 +1611,20 @@ class OrchestratorTools(ComposeTools):
         # M4 final security review (I2): every start, delivery or manual.
         if refused := self._needs_user_message(f"start_run of {task_id} runs"):
             return refused
-        # M4 Task 16: a delivery starts through intake, never as a manual run.
+        # 031 Task 14: a composed draft starts with its Start; any other
+        # workflow is Switchboard's to drive, never a manual run
         wf = records.workflow_for_task(self.core, task_id)
-        # M4b Task 2: a stack review is neither a delivery nor a manual run.
-        if wf is not None and wf.kind != "deliver":
+        if wf is not None and wf.kind == "composed" and wf.status == "draft":
+            return await self._start_composed(task_id)
+        if wf is not None:
+            what = "a stack review" if wf.kind == "review_stack" else (
+                f"a {wf.kind} task"
+            )  # fmt: skip
             return _error(
-                f"task {task_id} is a stack review ({wf.status}); Switchboard "
-                "starts and drives it, never as a delivery or a manual run"
+                f"task {task_id} is {what} ({wf.status}); Switchboard starts "
+                "and drives it, never as a manual run"
             )
-        # end M4b Task 2
-        if wf is not None and wf.status in OPEN_DELIVERY:
-            return await self._start_delivery(task_id, wf)
-        # end M4 Task 16
+        # end 031 Task 14
         if task.default_runtime not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         for run in self.core.list_runs(task_id=task_id):
@@ -1788,56 +1656,18 @@ class OrchestratorTools(ComposeTools):
         # end M4S Task 2
         if blocked := self._user_only(run_id):
             return blocked
-        # Orchestrator control: a delivery's open plan or build step only
-        # (was M4 Wave 3 review B (I2): no step run at all).
-        step = self._steerable_step(run_id, interrupting=mode == "interrupt")
-        if isinstance(step, dict):
-            return step
-        # end Orchestrator control
+        # 031 Task 14: a workflow's step run is Switchboard's (Deliver's
+        # steer went with it; message_agent steers a composed task's agents)
+        if refused := self._step_run(run_id):
+            return refused
+        # end 031 Task 14
         try:
-            # Orchestrator control: a step run's interrupt-mode steer is held
-            # until its interrupted turn ends, so that turn is never read as
-            # the step's output (control.steer_interrupt), on every runtime.
-            if step is not None and mode == "interrupt":
-                if self.engine is None:
-                    return _error(NO_ENGINE)
-                await control.steer_interrupt(
-                    self.engine,
-                    step[0],
-                    run_id,
-                    text=text,
-                    message_id=self._user_wake() or None,
-                )
-            else:
-                await self.manager.send(run_id, text, mode, source="orchestrator")
-            # end Orchestrator control
-        except control.ControlRefused as exc:
-            return _error(f"send_to_run on {run_id} refused: {exc}")
+            await self.manager.send(run_id, text, mode, source="orchestrator")
         except NotFound:
             return _error(f"no run {run_id}")
         except RunClosed:
             return _error(f"run {run_id} is closed")
-        out = {"run_id": run_id, "status": self.core.get_run(run_id).status}
-        # Orchestrator control: the steer is in the delivery's history.
-        if step is not None:
-            wf_id, step_id = step
-            control.record_steer(
-                self.core,
-                wf_id,
-                step_id=step_id,
-                run_id=run_id,
-                mode=mode,
-                text=text,
-                message_id=self._user_wake() or None,
-            )
-            out.update(workflow_id=wf_id, step_id=step_id)
-            if mode == "interrupt":
-                out["note"] = (
-                    "interrupting the current turn; the text is sent as soon as "
-                    "it ends, and the delivery carries on"
-                )
-        # end Orchestrator control
-        return _ok(out)
+        return _ok({"run_id": run_id, "status": self.core.get_run(run_id).status})
 
     @_guarded
     async def interrupt_run(self, args: dict[str, Any]) -> ToolResult:
@@ -1848,13 +1678,8 @@ class OrchestratorTools(ComposeTools):
         # end M4S Task 2
         if blocked := self._user_only(run_id):
             return blocked
-        # Orchestrator control: a step run's interrupt pauses its delivery.
-        step = self._steerable_step(run_id, interrupting=True)
-        if isinstance(step, dict):
-            return step
-        if step is not None:
-            return await self._interrupt_step(run_id, *step)
-        # end Orchestrator control
+        if refused := self._step_run(run_id):  # 031 Task 14
+            return refused
         try:
             await self.manager.interrupt(run_id)
         except NotFound:
@@ -1863,14 +1688,10 @@ class OrchestratorTools(ComposeTools):
             return _error(f"run {run_id} is not running")
         return _ok({"run_id": run_id, "interrupted": True})
 
-    # Orchestrator control (replaces M4 Wave 3 review B (I2)'s _step_run)
-    def _steerable_step(
-        self, run_id: str, *, interrupting: bool
-    ) -> ToolResult | tuple[str, str] | None:
-        """None for a manual run; (workflow id, step id) for a step run the
-        orchestrator may steer: the open plan or build step's own run,
-        running (or idle while its delivery is paused, for a queued message
-        only); an error result for every other step run."""
+    # 031 Task 14 (was Orchestrator control's _steerable_step, and before it
+    # M4 Wave 3 review B (I2)'s _step_run): a workflow's step run is never
+    # steered or interrupted from chat
+    def _step_run(self, run_id: str) -> ToolResult | None:
         try:
             run = self.core.get_run(run_id)
         except NotFound:
@@ -1878,69 +1699,13 @@ class OrchestratorTools(ComposeTools):
         if run.step_id is None:
             return None
         step = records.get_step(self.core, run.step_id)
-        what = f"run {run_id} is the {step.kind} step {step.id} of a delivery"
-        if step.kind in records.REVIEW_KINDS:
-            return _error(
-                f"{what}: review steps are never steered or interrupted "
-                "(reviewer independence)"
-            )
-        if step.kind not in control.STEERABLE_KINDS:
-            return _error(f"{what}: only a Planner or Builder step is steered")
-        current = records.open_step(self.core, step.workflow_id)
-        if current is None or current.id != step.id or current.run_id != run.id:
-            return _error(
-                f"{what}: the step is no longer open; follow the delivery in "
-                "the status snapshot"
-            )
-        if run.status == "running":
-            return step.workflow_id, step.id
-        paused = control.is_paused(self.core, step.workflow_id)
-        if run.status == "idle" and paused and not interrupting:
-            return step.workflow_id, step.id
-        if run.status == "idle" and paused:
-            return _error(f"{what}: its turn already ended; send with mode queue")
         return _error(
-            f"{what} and is {run.status}: Switchboard is handling its turn; use "
-            "pause_delivery to stop a delivery between steps"
+            f"run {run_id} is the {step.kind} step {step.id} of a workflow: "
+            "Switchboard drives it, and it is never steered or interrupted "
+            "(message_agent steers a composed task's agents)"
         )
 
-    async def _interrupt_step(
-        self, run_id: str, wf_id: str, step_id: str
-    ) -> ToolResult:
-        """interrupt_run on a step run: the delivery is paused first, so the
-        idle run its interrupt leaves is never read as the step's output."""
-        if self.engine is None:
-            return _error(NO_ENGINE)
-        run = self.core.get_run(run_id)
-        try:
-            got = await control.pause(
-                self.engine,
-                run.task_id,
-                by="orchestrator",
-                via="orchestrator",
-                message_id=self._user_wake() or None,
-                reason="interrupted by the orchestrator",
-            )
-        except control.ControlRefused as exc:
-            return _error(str(exc))
-        if got["already_paused"]:  # running again after a steer while paused
-            try:
-                await self.manager.interrupt(run_id)
-            except RunClosed:
-                return _error(f"run {run_id} is not running")
-        return _ok(
-            {
-                "run_id": run_id,
-                "interrupted": True,
-                "paused": True,
-                "workflow_id": wf_id,
-                "step_id": step_id,
-                "note": "delivery paused; send_to_run to steer, resume_delivery "
-                "to continue",
-            }
-        )
-
-    # end Orchestrator control
+    # end 031 Task 14
 
     def _user_only(self, run_id: str) -> ToolResult | None:
         """Refuse to touch a run blocked on a question only the user answers.
@@ -2202,230 +1967,95 @@ class OrchestratorTools(ComposeTools):
             return None
         return self.wake.message_id or ""
 
-    def _delivery_personas(self, raw: Any) -> DeliveryPersonas | ToolResult:
-        if raw is None:
-            return DeliveryPersonas()
-        if not isinstance(raw, dict):
-            raise ToolInputError(
-                "personas must be an object with plan, build and/or review "
-                "persona names"
-            )
-        if set(raw) - set(DELIVERY_ROLES):
-            raise ToolInputError("personas takes only plan, build and review")
-        ids: dict[str, str] = {}
-        for role in DELIVERY_ROLES:
-            name = raw.get(role)
-            if name is None:
-                continue
-            if not isinstance(name, str) or len(name) > PERSONA_NAME_MAX:
-                raise ToolInputError(
-                    f"personas.{role} must be a persona name of at most "
-                    f"{PERSONA_NAME_MAX} characters"
-                )
-            found = self._persona_named(name)
-            if isinstance(found, dict):
-                return found
-            ids[role] = found
-        return DeliveryPersonas(**ids)
+    # 031 Task 14: create_task's mode deliver, and start_run of a draft
+    async def _create_composed(self, title: str, body: str, repo: str) -> ToolResult:
+        """A composed task (the brief: title and body). On the operator's
+        message, started by them with its one `compose.resume` wake, which
+        composes it in its own turn (open_task composes in this one); one
+        per message. From any other wake, a draft the operator starts (its
+        title fenced, NON_USER_DRAFT)."""
+        from switchboard.compose import admit
+        from switchboard.core.snapshot import NON_USER_DRAFT
 
-    def _delivery_state(self, task_id: str, note: str | None = None) -> ToolResult:
-        """A delivery's result; `status` is its workflow's (draft, active,
-        waiting_operator, ...), which says more than the task's."""
-        task = self.core.get_task(task_id)
-        wf = records.workflow_for_task(self.core, task_id)
-        out: dict[str, Any] = {
-            "task_id": task_id,
-            "workflow_id": wf.id if wf else None,
-            "status": wf.status if wf else task.status,
-            "started": wf is not None and wf.status != "draft",
-        }
-        if note is not None:
-            out["note"] = note
-        # Orchestrator control: a targeted delivery says what it continues
-        # (the PR number, or that it is a branch), never the branch's name.
-        if wf is not None and (number := targets.target_pr(self.core, wf.id)):
-            out["target"] = {"pr": number}
-        elif wf is not None and wf.branch != f"sb/{task_id}":
-            out["target"] = {"branch": True}
-        # end Orchestrator control
-        return _ok(out)
-
-    @_guarded
-    async def create_delivery(self, args: dict[str, Any]) -> ToolResult:
-        title = _str_arg(args, "title", max_length=TITLE_MAX).strip()
-        if not title:
-            raise ToolInputError("title is empty")
-        repo = _str_arg(args, "repo", max_length=REPO_MAX).strip()
-        request = _str_arg(args, "request", max_length=REQUEST_MAX).strip()
-        if not request:
-            raise ToolInputError("request is empty")
-        from_id = args.get("from_message_id")
-        if from_id is not None and (
-            not isinstance(from_id, str) or len(from_id) > ID_MAX
-        ):
-            raise ToolInputError("from_message_id must be a message id string")
-        start = args.get("start", True)  # planning starts now (operator, D14)
-        if not isinstance(start, bool):
-            raise ToolInputError("start must be true or false")
-        personas = self._delivery_personas(args.get("personas"))
-        if isinstance(personas, dict):
-            return personas
+        if self._compose_off():
+            return _error(admit.off_reason(self.manager.config))
         if self.engine is None:
             return _error(NO_ENGINE)
-        # Orchestrator control: an existing branch or PR to continue.
-        target: dict[str, Any] | None = None
-        if args.get("target") is not None:
-            # A target is checked against GitHub now and pushed to later: only
-            # on the user's own message, and started at once (never a draft
-            # whose target could go stale before anyone starts it).
-            if not self._user_wake():
-                return _error(
-                    "create_delivery with target runs only during a wake caused "
-                    f"by a user message (this wake: {self.wake.kind or 'none'}); "
-                    "nothing was created"
-                )
-            if not start:
-                return _error(
-                    "a delivery with a target starts at once (start=true): its "
-                    "target is checked now; nothing was created"
-                )
-            try:
-                target = targets.parse(args["target"], self.manager.config, repo)
-            except AdmissionRefused as exc:
-                return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
-        # end Orchestrator control
-        wake_msg = self._user_wake()
-        key = (wake_msg or "", repo, " ".join(title.split()).casefold())
-        if wake_msg and key in self._delivered:  # the fast path
-            return self._delivery_state(self._delivered[key], ALREADY_CREATED)
-        args5 = (title, repo, request, from_id, start, personas, target)
-        if not wake_msg:  # not a user wake, or its message id is unknown
-            # M4S Task 21: here only an unqueued draft, as create_task: _admit
-            # passes start on only with a known user message id, and
-            # admit_delivery always writes queued=False (pinned in
-            # test_orchestrator_delivery, the daemon's tick included).
-            result, _ = await self._admit(*args5, wake_msg=wake_msg)
-            return result
-        # M4 Wave 3 review B (I3): Core's record decides, under the lock.
-        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
-        async with lock:
-            if (done := intake.delivery_for_message(self.core, wake_msg)) is not None:
-                self._delivered[key] = done
-                return self._delivery_state(done, ALREADY_CREATED)
-            result, task_id = await self._admit(*args5, wake_msg=wake_msg)
-            if task_id is not None:
-                self._delivered[key] = task_id
-            return result
+        msg = self._user_wake()
+        # review finding: an unknown message id ("") is not the operator's
+        # (M4 final security review M4): a draft, as from any other wake
+        user = bool(msg)
+        if msg:  # one per user message, as open_task's issue
+            lock = self._admit_locks.setdefault(msg, asyncio.Lock())
+            async with lock:
+                done = intake.delivery_for_message(self.core, msg)
+                if done is None:
+                    return await self._admit_composed(title, body, repo, msg, user)
+            return _error(
+                f"one task per user message: this message already opened task "
+                f"{done}; {ALREADY_CREATED}"
+            )
+        event = None if user else (NON_USER_DRAFT, {"wake": self.wake.kind})
+        return await self._admit_composed(title, body, repo, msg, user, event)
 
-    async def _admit(
+    async def _admit_composed(
         self,
         title: str,
+        body: str,
         repo: str,
-        request: str,
-        from_id: str | None,
-        start: bool,
-        personas: DeliveryPersonas,
-        target: dict[str, Any] | None = None,  # Orchestrator control
-        *,
-        wake_msg: str | None,
-    ) -> tuple[ToolResult, str | None]:
-        """Capture the brief and admit the delivery (create_delivery's
-        effect; the caller holds the message's lock in a user wake). The
-        result and the new task's id (None when refused)."""
-        # Orchestrator control: the target is checked before anything is
-        # written (a refusal leaves no task, no workflow, no brief).
-        pinned: dict[str, Any] = {}
-        if target is not None:
-            try:
-                got_target = await targets.resolve(self.engine, repo, target)
-            except AdmissionRefused as exc:
-                why = f"delivery not created: {exc.reason}. Fix: {exc.fix}"
-                return _error(why), None
-            pinned = {
-                "branch": got_target.branch,
-                "start_sha": got_target.start_sha,
-                "checkout_sha": got_target.head_sha,
-                "base_ref": got_target.base_ref,
-                "target_pr": got_target.pr_number,
-            }
-        # end Orchestrator control
-        if from_id is not None:
-            try:
-                self.core.message_rowid(from_id)
-            except NotFound:
-                from_id = None  # the recent conversation instead (plan T16)
-        brief = intake.ConversationSource().capture(
-            self.core,
-            title=title,
-            repo=repo,
-            request=request,
-            from_message_id=from_id,
-            now=self.core.clock(),
+        msg: str | None,
+        user: bool,
+        event: tuple[str, dict[str, Any]] | None = None,
+    ) -> ToolResult:
+        from switchboard.compose import admit
+
+        brief = intake.FormSource().capture(
+            title=title, repo=repo, body=body or title, now=self.core.clock()
         )
         try:
-            got = await intake.admit_delivery(
-                self.engine,
-                brief,
-                personas=personas,
-                admitted_by="orchestrator",
-                via="orchestrator",
-                # M4 final security review (M4): an unknown id ("") is no start.
-                start=start and bool(wake_msg),
-                message_id=wake_msg or None,
-                **pinned,  # Orchestrator control
-            )
+            got = await admit.admit_brief(
+                self.engine, brief, started_by="operator", origin="orchestrator",
+                via="orchestrator", start=user, message_id=msg or None,
+                task_event=event,
+            )  # fmt: skip
         except AdmissionRefused as exc:
-            # 041: the orchestrator's fix for a repo that is not registered
-            fix = (
-                NOT_REGISTERED_FIX
-                if exc.reason.endswith("is not registered")
-                else exc.fix
-            )
-            return _error(f"delivery not created: {exc.reason}. Fix: {fix}"), None
-        if (refused := got.refused_reply()) is not None:
-            return _ok(
-                {**refused, "workflow_id": got.workflow_id, "started": False}
-            ), got.task.id
-        draft_only = start and not wake_msg
-        state = self._delivery_state(got.task.id, DRAFT_NOTE if draft_only else None)
-        return state, got.task.id
+            return _error(f"task not created: {exc.reason}. Fix: {exc.fix}")
+        from switchboard.compose.tools import WOKEN_NOTE
 
-    async def _start_delivery(self, task_id: str, wf: records.Workflow) -> ToolResult:
-        if wf.status != "draft":
-            return _error(
-                f"delivery {task_id} is already started ({wf.status}); "
-                "Switchboard drives it, follow it in the status snapshot"
-            )
-        # P2c Task 5 (ruling R9): a worker's proposal starts only on the
-        # operator's own tap or the dashboard; a chat message is not that.
+        task = got.task
+        out = {"task_id": task.id, "status": task.status, "workflow": "composed"}
+        out["note"] = WOKEN_NOTE if user else DRAFT_NOTE
+        return _ok(out)
+
+    async def _start_composed(self, task_id: str) -> ToolResult:
+        """start_run of a composed draft (the operator's message only): its
+        Start, with its one wake."""
+        from switchboard.compose import admit
+
+        # P2c Task 5 (ruling R9), kept for a composed draft: a worker's
+        # proposal starts only on the operator's own tap or the dashboard; a
+        # chat message is not that.
         source = records.task_source(self.core, task_id)
         if source is not None and source.source == "helper":
             return _error(
                 f"task {task_id} is a worker's proposal: the operator must tap "
                 "Start on the proposal or start it on the dashboard; leave it"
             )
-        # end P2c Task 5
         if self.engine is None:
             return _error(NO_ENGINE)
-        wake_msg = self._user_wake()
-        if not wake_msg:  # M4 final security review (M4): "" too
-            return _error(
-                "a delivery starts only from a user message or the dashboard; "
-                "leave it a draft and tell the user they can start it"
-            )
         try:
-            await intake.start_delivery(
-                self.engine,
-                task_id,
-                by="orchestrator",
-                via="orchestrator",
-                message_id=wake_msg or None,
-            )
+            admit.start_draft(
+                self.engine, task_id, by="operator", via="orchestrator",
+                message_id=self._user_wake() or None,
+            )  # fmt: skip
         except AdmissionRefused as exc:
-            return _error(
-                f"delivery {task_id} did not start: {exc.reason}. Fix: {exc.fix}"
-            )
-        return self._delivery_state(task_id, "planning started")
+            return _error(f"not started: {exc.reason}. Fix: {exc.fix}")
+        from switchboard.compose.tools import WOKEN_NOTE
+
+        return _ok({"task_id": task_id, "status": "active", "workflow": "composed",
+                    "note": WOKEN_NOTE})  # fmt: skip
+
+    # end 031 Task 14
 
     @_guarded
     async def answer_question(self, args: dict[str, Any]) -> ToolResult:
@@ -2779,11 +2409,6 @@ class OrchestratorTools(ComposeTools):
             stripped = (target or "").strip() or None
             return await self.push_composed_branch(task.id, args, stripped)
         # end 031 Task 5
-        # fullaccess: a stuck delivery, on the operator's own message only
-        open_pr = _bool_arg(args, "open_pr")
-        if (found := push.delivery_source(self.core, task)) is not None:
-            return await self._push_delivery(task, found, target, allow_ci, open_pr)
-        # end fullaccess
         # The wake rule: the user's own message, or a task the operator
         # started (a worker's text must not get Core's work pushed).
         if not self._user_wake() and not push.operator_started(self.core, task):
@@ -2806,54 +2431,6 @@ class OrchestratorTools(ComposeTools):
         except repo_tools.Refused as exc:
             return _error(str(exc))
         return _ok(got)
-
-    # fullaccess
-    async def _push_delivery(
-        self,
-        task: Task,
-        found: tuple[Task, records.Workflow],
-        target: str | None,
-        allow_ci: bool,
-        open_pr: bool,
-    ) -> ToolResult:
-        """push_branch on a delivery: the operator's own message only
-        (audited), every check of a manual push; `open_pr` opens its PR
-        before the independent review passed (the PR says so)."""
-        stand_in, wf = found
-        if not operator_ask.asked(self.wake):
-            return _error(push.DELIVERY_OPERATOR_ONLY.format(task=task.id))
-        detail = {"task": task.id, "delivery": True, "open_pr": open_pr}
-        if self._operator_audit("push_branch", task.id, detail):
-            # no stored message to log it with: a delivery's own publish
-            return _error(push.DELIVERY_OPERATOR_ONLY.format(task=task.id))
-        runner = self.gh_runner or run_cmd
-        try:
-            got = await push.push_task_branch(
-                self.core, self.manager.config, stand_in,
-                (target or "").strip() or None,
-                operator=True, runner=runner, allow_ci=allow_ci, delivery=True,
-            )  # fmt: skip
-        except repo_tools.Refused as exc:
-            if not (open_pr and "nothing to push" in str(exc)):
-                return _error(str(exc))
-            got = {"task": task.id, "target_branch": wf.branch, "pushed": False}
-        if open_pr:
-            if targets.target_pr(self.core, wf.id):
-                got["pr"] = {
-                    "number": targets.target_pr(self.core, wf.id),
-                    "opened": False,
-                    "note": "this delivery continues that PR",
-                }
-            else:
-                try:
-                    got["pr"] = await push.open_delivery_pr(
-                        self.core, self.manager.config, task, wf, runner
-                    )
-                except repo_tools.Refused as exc:
-                    got["pr_error"] = str(exc)
-        return _ok(got)
-
-    # end fullaccess
 
     # end Orchestrator push_branch
 
@@ -2897,192 +2474,6 @@ class OrchestratorTools(ComposeTools):
         return _ok({"question_id": q.id, "escalated": q.body.get("escalated") is True})
 
     # end M4 Task 16
-
-    # M4L Task 10 -------------------------------------------------------------
-
-    def _linear_state(self, task_id: str, note: str | None = None) -> ToolResult:
-        """`_delivery_state` plus the issue's identifier (never its title)."""
-        ident = self.core.get_task(task_id).linear_id
-        return _merge_payload(self._delivery_state(task_id, note), {"issue": ident})
-
-    @_guarded
-    async def deliver_linear_issue(self, args: dict[str, Any]) -> ToolResult:
-        ref = _str_arg(args, "issue", max_length=ISSUE_REF_MAX).strip()
-        if not ref:
-            raise ToolInputError("issue is empty")
-        start = _bool_arg(args, "start")
-        # 041: the repo the operator's message or the issue names
-        repo = args.get("repo")
-        if repo is not None and (not isinstance(repo, str) or len(repo) > REPO_MAX):
-            raise ToolInputError(
-                f"repo must be a repo alias of at most {REPO_MAX} characters"
-            )
-        repo = (repo or "").strip() or None
-        # end 041
-        if self.linear is None:
-            return _error(self._linear_fallback() or LINEAR_OFF)  # fullaccess
-        wake_msg = self._user_wake()
-        # M4L final fixes (5): outside a user-message wake nothing at all
-        # (no draft either): such a wake is about worker-written text.
-        if wake_msg is None:
-            refused = self._needs_user_message("a Linear issue is delivered")
-            assert refused is not None
-            return refused
-        if not wake_msg:  # a user wake whose message id is unknown: a draft
-            return await self._deliver_linear(ref, start, wake_msg, repo)
-        # M4's guard (Wave 3 review B, I3): one delivery per user message,
-        # decided by Core's events under the message's lock, so a replayed
-        # message or a parallel call in the turn is never a second one.
-        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
-        async with lock:
-            done = intake.delivery_for_message(self.core, wake_msg)
-            if done is None:
-                return await self._deliver_linear(ref, start, wake_msg, repo)
-        if self._names_issue_of(done, ref):
-            return self._linear_state(done, ALREADY_CREATED)
-        ident = self.core.get_task(done).linear_id or "from the conversation"
-        return _error(
-            f"one delivery per user message: this message already created "
-            f"delivery {done} ({ident}). Ask the user to send the other issue "
-            "in a new message"
-        )
-
-    def _names_issue_of(self, task_id: str, ref: str) -> bool:
-        """`ref` names the Linear issue of `task_id`: its identifier, its
-        UUID, or a linear.app URL of it (any slug)."""
-        src = records.task_source(self.core, task_id)
-        ident = self.core.get_task(task_id).linear_id
-        if src is None or src.source != "linear" or ident is None:
-            return False
-        if (m := ISSUE_URL_RE.fullmatch(ref)) is not None:
-            ref = m.group(2)
-        names = (ident.casefold(), (src.external_ref or "").casefold())
-        return ref.casefold() in names
-
-    async def _deliver_linear(
-        self, ref: str, start: bool, wake_msg: str | None, repo: str | None = None
-    ) -> ToolResult:
-        try:
-            got = await self.linear.deliver(
-                ref,
-                # M4 final security review (M4): an unknown id ("") is no start.
-                start=start and bool(wake_msg),
-                by="orchestrator",
-                via="orchestrator",
-                message_id=wake_msg or None,
-                repo=repo,  # 041
-            )
-        except LinearPickRefused as exc:
-            # M4L final fixes (4): Switchboard's words only (never a name
-            # Linear supplied, such as the issue's project).
-            return _error(
-                f"Linear issue not delivered: {exc.agent_reason}. Fix: {exc.fix}"
-            )
-        except LinearConflict as exc:
-            return _error(
-                f"Linear issue not delivered: {exc}. Follow the existing delivery "
-                "in the status snapshot"
-            )
-        except AdmissionRefused as exc:
-            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
-        if (refused := got.refused_reply()) is not None:
-            return _ok(
-                {
-                    **refused,
-                    "workflow_id": got.workflow_id,
-                    "started": False,
-                    "issue": got.task.linear_id,
-                }
-            )
-        draft_only = start and not wake_msg
-        return self._linear_state(got.task.id, DRAFT_NOTE if draft_only else None)
-
-    # end M4L Task 10
-
-    # P2b Task 8 -------------------------------------------------------------
-
-    def _github_issue_state(self, task_id: str, note: str | None = None) -> ToolResult:
-        """`_delivery_state` plus the title Switchboard shows for the task
-        (`GitHub issue owner/repo#N`, never the issue's own title)."""
-        from switchboard.core.models import agent_title
-
-        task = self.core.get_task(task_id)
-        return _merge_payload(
-            self._delivery_state(task_id, note),
-            {"title": agent_title(task, "github_issue")},
-        )
-
-    @_guarded
-    async def deliver_github_issue(self, args: dict[str, Any]) -> ToolResult:
-        ref = _str_arg(args, "issue", max_length=ISSUE_REF_MAX).strip()
-        if not ref:
-            raise ToolInputError("issue is empty")
-        start = _bool_arg(args, "start")
-        if self.github_issues is None:
-            return _error(GITHUB_ISSUES_OFF)
-        wake_msg = self._user_wake()
-        # As Linear's: outside a user-message wake nothing at all (no draft
-        # either): such a wake is about worker-written text.
-        if wake_msg is None:
-            refused = self._needs_user_message("a GitHub issue is delivered")
-            assert refused is not None
-            return refused
-        if not wake_msg:  # a user wake whose message id is unknown: a draft
-            return await self._deliver_github_issue(ref, start, wake_msg)
-        # One delivery per user message, decided by Core's events under the
-        # message's lock, so a replayed message or a parallel call is never
-        # a second one.
-        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
-        async with lock:
-            done = intake.delivery_for_message(self.core, wake_msg)
-            if done is None:
-                return await self._deliver_github_issue(ref, start, wake_msg)
-        if self._names_github_issue_of(done, ref):
-            return self._github_issue_state(done, ALREADY_CREATED)
-        label = self.core.get_task(done).github_issue or "from the conversation"
-        return _error(
-            f"one delivery per user message: this message already created "
-            f"delivery {done} ({label}). Ask the user to send the other issue "
-            "in a new message"
-        )
-
-    def _names_github_issue_of(self, task_id: str, ref: str) -> bool:
-        label = self.core.get_task(task_id).github_issue
-        if label is None:
-            return False
-        try:
-            slug, number = gh_brief.parse_issue_ref(ref, self.manager.config.repos)
-        except ValueError:
-            return False
-        return f"{slug}#{number}".casefold() == label.casefold()
-
-    async def _deliver_github_issue(
-        self, ref: str, start: bool, wake_msg: str | None
-    ) -> ToolResult:
-        try:
-            task_id = await self.github_issues.deliver(
-                ref,
-                # An unknown message id ("") is no start (M4 final review).
-                start=start and bool(wake_msg),
-                by="orchestrator",
-                via="orchestrator",
-                message_id=wake_msg or None,
-            )
-        except GhPickRefused as exc:
-            return _error(
-                f"GitHub issue not delivered: {exc.reason}. Fix: {exc.fix}"
-            )
-        except GhIssueConflict as exc:
-            return _error(
-                f"GitHub issue not delivered: {exc}. Follow the existing "
-                "delivery in the status snapshot"
-            )
-        except AdmissionRefused as exc:
-            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
-        draft_only = start and not wake_msg
-        return self._github_issue_state(task_id, DRAFT_NOTE if draft_only else None)
-
-    # end P2b Task 8
 
     # M4b Task 13 -------------------------------------------------------------
 
@@ -3355,54 +2746,6 @@ class OrchestratorTools(ComposeTools):
                 by="orchestrator",
                 via="orchestrator",
                 message_id=self._user_wake() or None,
-            )
-        except control.ControlRefused as exc:
-            return _error(str(exc))
-        return _ok({"task_id": task_id, **got})
-
-    @_guarded
-    async def amend_delivery(self, args: dict[str, Any]) -> ToolResult:
-        if refused := self._needs_user_message("amend_delivery runs"):
-            return refused
-        task_id = self._task_arg(args)
-        note = _str_arg(args, "note", max_length=control.NOTE_MAX)
-        then = _str_arg(args, "then", max_length=MODE_MAX)
-        cancel = _bool_arg(args, "cancel_question")  # fullaccess
-        if self.engine is None:
-            return _error(NO_ENGINE)
-        # fullaccess: the waiting question is dismissed by operator_ask, each
-        # one recorded (control keeps the order), after the audit row
-        dismiss: control.Dismiss | None = None
-        if cancel:
-            if not operator_ask.asked(self.wake):
-                return _error(
-                    "cancel_question needs the operator's own stored message "
-                    "(this wake has none); nothing was changed"
-                )
-            mid = self.wake.message_id
-            audit = {"then": then, "dismissed": []}
-
-            def dismiss(ids: list[str]) -> None:
-                # the audit row first: no message stored, nothing dismissed
-                audit["dismissed"] = list(ids)
-                operator_ask.record(
-                    self.core, self.wake, action="amend_delivery",
-                    task_id=task_id, detail=audit,
-                )  # fmt: skip
-                control.record_dismissed(
-                    self.core, *ids, by="operator_ask", via="orchestrator",
-                    message_id=mid,
-                )  # fmt: skip
-        # end fullaccess
-        try:
-            got = await control.amend(
-                self.engine,
-                task_id,
-                note=note,
-                then=then,
-                by="orchestrator",
-                message_id=self._user_wake() or None,
-                **({"dismiss": dismiss} if dismiss is not None else {}),  # fullaccess
             )
         except control.ControlRefused as exc:
             return _error(str(exc))

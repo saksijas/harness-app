@@ -135,32 +135,35 @@ def test_documented_delivery_doctor_checks_are_ones_doctor_produces() -> None:
     assert doctor.MIN_GIT == (2, 38)
 
 
+# 031 Task 14: Deliver is retired; the README says what replaced it and what
+# of it remains, and names only routes the daemon still serves.
 def test_readme_documents_the_m4_delivery() -> None:
     readme = README.read_text()
+    section = readme[readme.index("## Deliveries (M4, retired)") :]
+    section = section[: section.index("\n## ", 5)]
     for needle in (
-        "## Deliveries (M4)",
-        "plan gate",
-        "Publish draft (not approved)",
-        "one_more_cycle",
-        "publish.draft",
-        "codex_routine_tool",
-        "ask_orchestrator",
-        "PR opened",
-        "/app/tasks/<id>/plan",
+        "open_task",
+        "create_delivery",
+        "amend_delivery",
+        "docs/reference/deliver-prompts/",
+        "deliver.retired",
         "/api/tasks/<id>/start-delivery",
         "max_correction_cycles",
-        "never force",
+        "codex_routine_tool",
+        "auto_approve_plan",
     ):
-        assert needle in readme, needle
-    # Every API route the M4 section names is one the daemon serves.
+        assert needle in section, needle
+    prompts = ROOT.parent / "docs" / "reference" / "deliver-prompts"
+    assert (prompts / "README.md").is_file()
+    # Every API route the section names is one the daemon serves; the plan
+    # edit route is gone.
     paths = json.loads((ROOT / "web-ui" / "openapi.json").read_text())["paths"]
     served = {re.sub(r"\{[^}]+\}", "*", p) for p in paths}
-    section = readme[readme.index("## Deliveries (M4)") :]
-    section = section[: section.index("\n## ", 5)]
     named = re.findall(r"`(?:GET|PUT|POST) (/api/[^`\s]+)`", section)
     assert len(named) >= 5
     for route in named:
         assert re.sub(r"<[^>]+>", "*", route) in served, route
+    assert "/api/workflows/*/plan" not in served
 
 
 def test_the_execution_record_and_index_exist() -> None:

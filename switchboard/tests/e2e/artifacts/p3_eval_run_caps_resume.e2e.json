@@ -1,6 +1,6 @@
 [
   {
-    "agent_steps": 7,
+    "agent_steps": 3,
     "fingerprint_parts": [
       "code_digest",
       "format",
@@ -11,7 +11,8 @@
       "switchboard_version",
       "task_budget",
       "task_budget_overrides",
-      "warm"
+      "warm",
+      "workflow"
     ],
     "models": {
       "build": "default",
@@ -32,7 +33,7 @@
         "failure_kind": "budget",
         "fixups": 0,
         "format": 1,
-        "interrupts": 2,
+        "interrupts": 1,
         "models": [
           "default"
         ],
@@ -87,10 +88,7 @@
         "plan_revisions": 0,
         "rebuilds": 0,
         "restarts": 0,
-        "review_verdict": {
-          "status": "accepted",
-          "verdict": "approved"
-        },
+        "review_verdict": null,
         "runtimes": [
           "claude"
         ],
@@ -149,10 +147,7 @@
         "plan_revisions": 0,
         "rebuilds": 0,
         "restarts": 0,
-        "review_verdict": {
-          "status": "accepted",
-          "verdict": "approved"
-        },
+        "review_verdict": null,
         "runtimes": [
           "claude"
         ],

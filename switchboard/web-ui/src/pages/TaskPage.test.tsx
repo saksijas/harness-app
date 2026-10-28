@@ -6,14 +6,14 @@
 // 3. the current stage's card is folded, or a non-current card is open;
 // 4. on a phone the engineer data (ids, Done, Cancel) is on the first screen, or the
 //    Details button opens nothing; on a desktop Details is not a column;
-// 5. the plan gate has no buttons, or on a phone they are in the card instead of the
-//    sticky bar; Approve does not name the version;
+// 5. (031 Task 14) a delivery from before at the old plan gate offers buttons that
+//    can only fail (B replaced Deliver and its gate);
 // 6. the task body (issue or Linear text) is rendered as HTML or Markdown;
 // 7. the PR card reads a CLI line instead of a PrRow; the Build card hides the notes to fix;
 //    the Check card hides the failed command.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { Stage, TaskDetail as Detail } from "../api/types";
@@ -131,7 +131,7 @@ describe("Details: a column on a desktop, a sheet on a phone", () => {
   });
 });
 
-describe("the plan gate", () => {
+describe("a delivery at the old plan gate", () => {
   const gated = () =>
     detailOf("plan_gate", {
       delivery: delivery({
@@ -149,51 +149,20 @@ describe("the plan gate", () => {
       }),
     });
 
-  test("desktop: the summary list and the gate's buttons in the Plan card; Approve names the version", async () => {
-    mockMatchMedia(true);
-    const calls = serve(gated(), {
+  // 031 Task 14: the gate went with Deliver; the card still reads the plan.
+  test.each([true, false])("desktop %s: the Plan card reads the plan and offers no decision", async (desktop) => {
+    mockMatchMedia(desktop);
+    serve(gated(), {
       "GET /api/workflows/wf_1/outputs/so_1": () => json(output({ id: "so_1", body: { summary_plain: "Add a CSV export", acceptance_criteria: ["a CSV per invoice", "a button"] } })),
-      "POST /api/questions/q_gate/answer": () => json({ status: "answered" }),
     });
     open();
     const plan = await screen.findByTestId("stage-plan");
     expect(await within(plan).findByText("a CSV per invoice")).toBeInTheDocument();
     expect(within(plan).getByRole("link", { name: "Read full plan ›" })).toHaveAttribute("href", "/tasks/t_1/plan");
-    expect(within(plan).getByRole("link", { name: "Request changes" })).toHaveAttribute("href", "/tasks/t_1/plan?changes=1");
-    expect(screen.queryByTestId("sticky-bar")).toBeNull(); // the card's own group is the decision here
-    await userEvent.click(within(plan).getByRole("button", { name: "Approve plan" }));
-    await waitFor(() =>
-      expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/answer"))?.body).toEqual({ answer: { action: "approve", plan_output_id: "so_1" } }), // Pair Task 16: not the ack
-    );
-  });
-
-  test("phone: the gate's buttons are the sticky bar, not the card", async () => {
-    mockMatchMedia(false);
-    serve(gated(), { "GET /api/workflows/wf_1/outputs/so_1": () => json(output({ id: "so_1" })) });
-    open();
-    const bar = await screen.findByRole("group", { name: "Plan decision" });
-    expect(within(bar).getByRole("button", { name: "Approve plan" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("stage-plan")).queryByRole("button", { name: "Approve plan" })).toBeNull();
-  });
-
-  // P2e final fix: Approve on the bar removed the bar and dropped focus on <body>.
-  test("phone: after Approve the bar leaves and focus lands on the page heading", async () => {
-    mockMatchMedia(false);
-    let answered = false;
-    mockApi({
-      "GET /api/tasks/t_1": () => json(answered ? detailOf("build_round_2") : gated()),
-      "GET /api/workflows/wf_1/candidates": () => json([]),
-      "GET /api/workflows/wf_1/outputs/so_1": () => json(output({ id: "so_1" })),
-      "POST /api/questions/q_gate/answer": () => {
-        answered = true;
-        return json({ status: "answered" });
-      },
-    });
-    open();
-    const bar = await screen.findByRole("group", { name: "Plan decision" });
-    await userEvent.click(within(bar).getByRole("button", { name: "Approve plan" }));
-    await waitFor(() => expect(screen.queryByTestId("sticky-bar")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+    expect(screen.queryByRole("button", { name: "Approve plan" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Request changes" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Plan decision" })).toBeNull();
+    expect(screen.queryByTestId("sticky-bar")).toBeNull();
   });
 });
 

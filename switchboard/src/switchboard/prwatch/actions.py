@@ -42,17 +42,19 @@ GONE = "That watch no longer exists."
 BAD_BUTTON = "That button is no longer valid."
 
 REFUSALS = {
-    "not_delivery": "This PR was not opened by a Switchboard delivery, so there is no"
+    # 031 Task 14: a composed task's PR (or a Deliver one from before B)
+    "not_delivery": "This PR was not opened by a Switchboard task, so there is no"
     " builder to send it to.",
     "pr_not_open": "The PR is no longer open.",
-    "not_ours": "That PR's branch was not delivered by Switchboard.",
+    "not_ours": "That PR's branch was not opened by Switchboard.",
     "head_moved": "The PR's branch moved since the last poll. Check it now, then try"
     " again.",
     "nothing_to_fix": "There is nothing open to fix: no open comment and no failed"
     " check.",
     "fixup_running": "A fix for this PR is already running.",
-    "base_changed": "The PR now targets a different branch than the delivery did;"
+    "base_changed": "The PR now targets a different branch than its task did;"
     " fix it by hand.",
+    # end 031 Task 14
 }
 
 
@@ -298,7 +300,8 @@ def notice_buttons(core: Core, watch_id: str, key: str) -> list[notices.Button]:
 
 
 async def send_to_builder(engine, watch_id: str, keys=None) -> str:
-    """Start a fix delivery; the new task's id. ActionError for every refusal."""
+    """Start a fix task (031 Task 14: a composed task on the PR); the new
+    task's id. ActionError for every refusal."""
     from switchboard.workflow.intake import AdmissionRefused
 
     live_or_stopped(engine.core, watch_id)
@@ -350,17 +353,19 @@ async def handle_button(core: Core, engine, data: str) -> str:
 
 
 async def _start_draft(engine, task_id: str) -> str:
-    """Task 9's "Start delivery": the dashboard's own start path."""
+    """Task 9's "Start delivery": the dashboard's own start path. 031 Task
+    14: a composed draft (`compose.admit.start_draft`)."""
+    from switchboard.compose import admit
     from switchboard.workflow import intake, records
 
     core: Core = engine.core
     wf = records.workflow_for_task(core, task_id)
-    if wf is None or wf.kind != "deliver":
+    if wf is None or wf.kind != "composed":
         return "That draft no longer exists."
     if wf.status != "draft":
-        return "That delivery has already started."
+        return "That task has already started."
     try:
-        await intake.start_delivery(engine, task_id, by="operator", via="telegram")
+        admit.start_draft(engine, task_id, by="operator", via="telegram")
     except intake.AdmissionRefused as exc:
         return f"Not started: {exc.reason}. Fix: {exc.fix}"[:200]
     return f"Started: {title_of(core, task_id)}"

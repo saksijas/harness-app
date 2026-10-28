@@ -62,28 +62,14 @@ def test_viewing_acknowledges(core):
     assert core.get_task(t).acknowledged_at is not None
 
 
-def test_reviewer_child_maps_to_pair_task(core):
-    pair = core.create_task("pair", "app").id
+# 031 Task 14: Pair is retired (B-R21, migration 27 drops its tables), so a
+# reviewer child no longer reports under a Pair task: every item is its own.
+def test_every_item_reports_under_its_own_task(core):
     child = core.create_task("reviewer", "app").id
-    now = core.now()
-    with core.tx():
-        core.conn.execute(
-            "INSERT INTO workflows(id, task_id, kind, version, status, personas_json,"
-            " cycle_cap, branch, base_ref, repo_slug, created_at, updated_at)"
-            " VALUES ('w1', ?, 'pair', 1, 'running', '{}', 3, 'b', 'main',"
-            " 'o/r', ?, ?)",
-            (pair, now, now),
-        )
-        core.conn.execute(
-            "INSERT INTO pair_state(workflow_id, round_cap, reviewer_task_id,"
-            " updated_at) VALUES ('w1', 5, ?, ?)",
-            (child, now),
-        )
-    assert owner_task(core, child) == pair
-    assert owner_task(core, pair) == pair
+    assert owner_task(core, child) == child
     assert owner_task(core, None) is None
-    item = gate(core, ev("pair.round", "r:2", child))
-    assert item.task_id == pair
+    item = gate(core, ev("task.note", "r:2", child))
+    assert item.task_id == child
 
 
 def test_closed_task_item_is_dropped_and_not_held(core):

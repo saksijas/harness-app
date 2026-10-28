@@ -32,9 +32,11 @@ from typing import Any
 
 from switchboard.core.github import (
     GH_BASE_ENVS,
+    CmdResult,
     GitHubAuth,
     GitHubError,
     Runner,
+    rules_plan_unavailable,
     run_cmd,
 )
 
@@ -83,6 +85,10 @@ async def _gh(
 ) -> str:
     base = {k: os.environ[k] for k in GH_BASE_ENVS if k in os.environ}
     res = await runner([auth.gh, *args], auth.env(base), timeout)
+    return _out(res, args, timeout)
+
+
+def _out(res: CmdResult, args: Sequence[str], timeout: float) -> str:
     if res.timed_out:
         raise GhUncertain(f"gh {_what(args)} timed out after {timeout:g}s")
     if res.code != 0:
@@ -115,6 +121,47 @@ async def gh_json_strict(
         raise GhUncertain(
             f"gh {_what(args)} returned something that is not JSON"
         ) from exc
+
+
+# rulesets plan fix
+@dataclass(frozen=True)
+class RulesRead:
+    """The rulesets that apply to a branch. `plan_unavailable`: GitHub said
+    the repo's plan has none (a free-plan private repo), so `rules` is []."""
+
+    rules: list[Any]
+    plan_unavailable: bool = False
+
+
+async def branch_rules(
+    auth: GitHubAuth,
+    slug: str,
+    branch: str,
+    *,
+    timeout: float = 30.0,
+    runner: Runner = run_cmd,
+) -> RulesRead:
+    """`gh api repos/<slug>/rules/branches/<branch>`. GitHub's plan 403 is no
+    rulesets; any other failure raises GhFailed or GhUncertain (the caller
+    fails closed), and a 200 that is not a JSON list raises GhUncertain.
+    A `/` in the branch is sent as is: GitHub resolves it on this path."""
+    args = ["api", f"repos/{slug}/rules/branches/{branch}"]
+    base = {k: os.environ[k] for k in GH_BASE_ENVS if k in os.environ}
+    res = await runner([auth.gh, *args], auth.env(base), timeout)
+    if not res.timed_out and rules_plan_unavailable(res.code, res.out, res.err):
+        return RulesRead(rules=[], plan_unavailable=True)
+    try:
+        rules = json.loads(_out(res, args, timeout))
+    except ValueError as exc:
+        raise GhUncertain(
+            f"gh {_what(args)} returned something that is not JSON"
+        ) from exc
+    if not isinstance(rules, list):
+        raise GhUncertain(f"gh {_what(args)} returned something that is not a list")
+    return RulesRead(rules=rules)
+
+
+# end rulesets plan fix
 
 
 def _pr(item: Any, slug: str) -> PrInfo:

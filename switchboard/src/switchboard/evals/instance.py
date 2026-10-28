@@ -11,7 +11,8 @@ boundaries swapped:
 2. GitHub: `LoginOnlyGh` answers `gh api user` and refuses everything
    else; `gh_cli` is a script that refuses and logs, for any call that
    does not go through the engine's runner;
-3. publish: `engine.runners["publish"]` is `EvalCapture`.
+3. publish: a composed task's pushes, PR and finish land in
+   `compose.publish.CAPTURES[core]` (a `ComposeCapture` on `capture_dir`).
 
 The config is built from the live one: accounts, runtimes, budget (or the
 eval's) and egress are kept. Its state dir, worktree root and gh dir are
@@ -23,11 +24,10 @@ database sees only its own leases).
 
 031 Task 12 (F21, B-R23): `workflow="b"` makes the instance compose: the
 orchestrator on (the real `ClaudeBrain`, or the injected `brain_factory`)
-with `compose.enabled` and `compose.intake` off, and no connectors (an eval
-writes nothing to Linear or Notion); its cwd, attachments and mockups are
-under the state dir like every other path. Its composed tasks' pushes, PR
-and finish land in `compose.publish.CAPTURES[core]` (a `ComposeCapture` on
-`capture_dir`). A Deliver instance is unchanged.
+with `compose.enabled` on and `compose.intake` off, and no connectors (an
+eval writes nothing to Linear or Notion); its cwd, attachments and mockups
+are under the state dir like every other path. 031 Task 14: B replaced
+Deliver, so `b` is the only workflow (and the default).
 
 Ruling R5: evals run in laptop mode only for now (a live config with
 `worker_user` or `codex_worker_user` is refused). Ruling R9: in laptop mode
@@ -69,7 +69,6 @@ from switchboard.config import BudgetSettings, Config, RepoConfig, Settings
 from switchboard.core.github import CmdResult
 from switchboard.core.store import iso
 from switchboard.evals import mirror
-from switchboard.evals.capture import EvalCapture
 from switchboard.workflow import intake
 
 log = logging.getLogger(__name__)
@@ -156,7 +155,7 @@ def eval_config(
     state_dir: Path,
     repos: list[RepoConfig],
     budget: BudgetSettings | None = None,
-    workflow: str = "deliver",  # 031 Task 12
+    workflow: str = "b",  # 031 Task 12 (031 Task 14: the only one)
 ) -> Config:
     """The eval instance's Config, built from the live one (see the module
     docstring). Blocking: makes the instance's dirs."""
@@ -294,12 +293,19 @@ class EvalInstance:
         monotonic: Any | None = None,
         process_probe: Any | None = None,
         environ: MutableMapping[str, str] | None = None,
-        # 031 Task 12
-        workflow: str = "deliver",
+        # 031 Task 12 (031 Task 14: b is the only workflow)
+        workflow: str = "b",
         brain_factory: Any | None = None,
         # end 031 Task 12
     ) -> None:
         self.live = config
+        # 031 Task 14: B replaced Deliver; an instance composes or nothing
+        if workflow != "b":
+            raise ValueError(
+                f"workflow {workflow!r}: Deliver was replaced by composed tasks "
+                "(031 Task 14); an eval instance runs workflow b"
+            )
+        # end 031 Task 14
         self.workflow = workflow  # 031 Task 12
         self._turns = 0  # 031 Task 12: orchestrator turns running
         self.state_dir = state_dir.absolute()
@@ -367,8 +373,7 @@ class EvalInstance:
             raise
         self.core = self.manager.core
         self.engine = self.app.state.engine
-        self.engine.runners["publish"] = EvalCapture(self.engine, self.capture_dir)
-        # 031 Task 12: B's publishes are captured too (F21), and its
+        # 031 Task 12: B's publishes are captured (F21), and its
         # orchestrator's turns are counted (`orchestrator_busy`)
         if self.workflow == "b":
             from switchboard.compose import publish
@@ -397,32 +402,6 @@ class EvalInstance:
         finally:
             intake.unregister_source(self.source)
             self.core.conn.close()
-
-    async def admit(
-        self,
-        *,
-        title: str,
-        repo: str,
-        brief: str,
-        external_ref: str | None = None,
-        personas: intake.DeliveryPersonas | None = None,
-    ) -> intake.Admitted:
-        """A delivery from an eval task's brief, admitted and started."""
-        captured = self.source.capture(
-            title=title,
-            repo=repo,
-            brief=brief,
-            now=self.core.clock(),
-            external_ref=external_ref,
-        )
-        return await intake.admit_delivery(
-            self.engine,
-            captured,
-            personas=personas or intake.DeliveryPersonas(),
-            admitted_by="operator",
-            via="eval",
-            start=True,
-        )
 
     # 031 Task 12
     def _count_turns(self, orchestrator: Any) -> None:

@@ -146,7 +146,7 @@ def make_app(state: Path, port: int) -> FastAPI:
         """Everything both tests read, once (see the module docstring)."""
         delivered = w.deliver_one("Fix the docs link")
         build = w.scripted_build()
-        ws = w.agents.workspace(build)
+        ws = Path(w.call(w.core.get_run, build["id"]).worktree)  # 031 Task 14: manual
         commit_files(ws, CHANGE, "docs: match the code", w.clock)
         secret = w.manual_run("Run the tests")
         w.agents.use_tool(secret, "Bash", {"command": SECRET_COMMAND})

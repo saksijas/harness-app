@@ -120,7 +120,7 @@ def test_readme_documents_linear_intake() -> None:
         "require_own_label",
         "max_open",
         "Start",
-        "deliver_linear_issue",
+        "open_task",  # 031 Task 14: deliver_linear_issue went with Deliver
         "brief_linear_issue_untrusted",
         "Linear issue ENG-123",
         "plan approved",

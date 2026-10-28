@@ -100,6 +100,11 @@ def _approval_title(role: str | None, body: Any) -> str:
 # repolish Task 15 fix round 1 (Ruling C24): a workflow question (no run, so no
 # role) says what waits; the kinds not named here keep the generic sentence.
 _GATE_TITLES = {"plan": "A plan is ready for your approval"}
+# compose questions fix: a composed task's questions carry `compose`, not `gate`
+_COMPOSE_TITLES = {
+    "plan": "A plan is ready for your approval",
+    "ask": "The orchestrator has a question",
+}
 _FAILURE_TITLES = {"stalled": "Delivery stalled", "budget": "Over its budget"}
 
 
@@ -109,7 +114,8 @@ def _workflow_title(q: Question) -> str | None:
         return None
     body = q.body if isinstance(q.body, dict) else {}
     if q.kind == "approval":
-        return _GATE_TITLES.get(str(body.get("gate")))
+        compose = _COMPOSE_TITLES.get(str(body.get("compose")))  # compose questions fix
+        return compose or _GATE_TITLES.get(str(body.get("gate")))
     if q.kind == "failure":
         return _FAILURE_TITLES.get(str(body.get("error_kind")))
     return None

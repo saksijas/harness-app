@@ -364,7 +364,7 @@ class _Messages:
 
 def _threaded(task: Task) -> bool:
     """Deliver and manual tasks; a helper child and a Pair task have none."""
-    return task.parent_id is None and task.workflow != "pair"
+    return task.parent_id is None
 
 
 def _items_desc(core: Core, now: datetime, cap: str | None) -> Iterator[tuple]:

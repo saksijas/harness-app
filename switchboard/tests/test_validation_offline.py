@@ -33,7 +33,7 @@ from pathlib import Path
 
 import pytest
 
-from switchboard.config import ValidationCommand, ValidationConfig, load_config
+from switchboard.config import ValidationConfig, load_config
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.workflow import intake as i
@@ -94,46 +94,8 @@ async def admit(world):
     )
 
 
-@pytest.mark.parametrize(
-    ("platform", "worker_user", "opt_in"),
-    [
-        ("linux", "sbworker", {}),  # a server
-        ("darwin", None, {"macos_network": True}),  # the old macOS opt-in
-        ("linux", None, {"linux_network": True}),  # the old Linux opt-in
-        ("darwin", None, {"macos_network": True, "linux_network": True}),
-    ],
-)
-async def test_admission_refuses_network_everywhere(
-    world, monkeypatch, platform, worker_user, opt_in
-):
-    monkeypatch.setattr(i, "PLATFORM", platform)
-    monkeypatch.setattr(i.validation, "sandbox_problem", lambda *a, **k: None)
-    monkeypatch.setattr(world.config.settings, "worker_user", worker_user)
-    cmds = [
-        ValidationCommand(**UNIT),
-        ValidationCommand(**NET),
-        ValidationCommand(name="audit", run=["npm", "audit"], network=True),
-    ]
-    world.set_repo(validation=ValidationConfig(commands=cmds, **opt_in))
-    before = counts(world.core)
-    with pytest.raises(i.AdmissionRefused) as got:
-        await admit(world)
-    assert counts(world.core) == before
-    assert got.value.reason == (
-        "repo app: validation commands deps, audit ask for the network"
-    )
-    assert got.value.fix == v.NETWORK_REFUSED
-
-
-async def test_admission_refuses_an_optional_network_command(world, monkeypatch):
-    monkeypatch.setattr(i.validation, "sandbox_problem", lambda *a, **k: None)
-    lint = ValidationCommand(**{**NET, "name": "lint", "required": False})
-    world.set_repo(validation=ValidationConfig(commands=[lint]))
-    with pytest.raises(i.AdmissionRefused, match="lint ask for the network"):
-        await admit(world)
-    # The same repo without the flag is admitted.
-    world.set_repo(validation=ValidationConfig(commands=[ValidationCommand(**UNIT)]))
-    assert (await admit(world)).task
+# 031 Task 14: Deliver's admission (its network refusal of a repo's
+# commands) went with it; Core's own validation runs keep the refusal (below).
 
 
 # --- (2, 3) the validation step -------------------------------------------------

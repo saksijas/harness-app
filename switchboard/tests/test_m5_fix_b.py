@@ -71,11 +71,17 @@ from switchboard.workflow.graph import build as graph_build
 from switchboard.workflow.graph import observe
 from switchboard.workflow.graph import state as st
 from switchboard.workflow.graph.spec import DELIVER_V1, GRAPHS
-from switchboard.workflow.questions import is_plan_gate
 from tests import test_graph_build as tgb
 from tests import test_graph_executor, test_serve, workflow_fixtures
 from tests.e2e import m5_harness
-from tests.test_graph_executor import ex_of, failed_steps, lg_deliver, thread
+from tests.test_graph_executor import (  # 031 Task 14: stack reviews
+    GRAPH,
+    ex_of,
+    failed_steps,
+    lg_stack,
+    reviewed,
+    thread,
+)
 
 H = {"Tailscale-User-Login": "me@example.com"}
 sock_dir = test_serve.sock_dir
@@ -253,11 +259,12 @@ async def test_a_forged_start_input_runs_the_graph_from_core(core_db) -> None:
 async def test_a_forged_save_is_replayed_and_never_asks(lg) -> None:
     """2a end to end, the review's case: the thread's only save is its input
     (as after a crash before the first step) and that __start__ input carries
-    a list as last_node. The executor replays it; the plan run starts and the
-    delivery reaches the plan gate, with no failed step and no question."""
+    a list as last_node. The executor replays it; the first review starts and
+    the workflow goes on to the next, with no failed step and no question
+    (031 Task 14: a stack review; was a delivery to its plan gate)."""
     w = lg
-    d = lg_deliver(w)
-    spec, graph = ex_of(w)._graph("deliver/1")
+    d = lg_stack(w, prs=(11, 12))
+    spec, graph = ex_of(w)._graph(GRAPH)
     view = records.load_view(w.core, d.wf_id)
     forged = {**st.initial_state(view, spec), "last_node": ["x"]}
     cfg = {"configurable": {"thread_id": d.wf_id, "workflow_id": d.wf_id}}
@@ -267,13 +274,12 @@ async def test_a_forged_save_is_replayed_and_never_asks(lg) -> None:
     await w.advance(d.wf_id)  # the executor replays the pending __start__
     assert thread(w, d.wf_id).thread_id == d.wf_id  # that save, not a reset
     assert failed_steps(w, d.wf_id) == [] and w.question(d.wf_id) is None
-    assert w.step(d.first_step_id).state == "running"  # the plan run started
-    w.agent.write_plan(d.first_step_id)
-    await w.agent.finish(d.first_step_id)
+    assert w.step(d.first_step_id).state == "running"  # PR 11's review started
+    await reviewed(w, d.first_step_id)
     await w.settle()
-    q = w.question(d.wf_id)
-    assert q is not None and is_plan_gate(q), q
-    assert failed_steps(w, d.wf_id) == []
+    nxt = w.open_step(d.wf_id)
+    assert nxt.kind == "review_pr" and nxt.input["position"] == 2, nxt
+    assert w.question(d.wf_id) is None and failed_steps(w, d.wf_id) == []
     assert thread(w, d.wf_id).diverged == 0
 
 
@@ -361,7 +367,7 @@ def test_the_unavailable_reason_reads_once_and_points_at_the_doctor() -> None:
 async def test_the_engine_and_the_api_give_the_same_reason(world) -> None:
     """5b: a failed acceptance; the engine's waiting reason is observe's."""
     w = world
-    d = lg_deliver(w)
+    d = lg_stack(w)  # 031 Task 14: a stack review (was a delivery)
     test_graph_executor.use_setting(w, "langgraph")
     await w.engine.start_executors(env={"LANGSMITH_API_KEY": "x"})
     status = w.engine.executor_status["langgraph"]
@@ -380,7 +386,7 @@ def test_the_api_reasons_before_the_engine_starts() -> None:
     """5b: the other two observe reasons have the same shape."""
 
     class Wf:
-        executor, executor_version = "langgraph", "deliver/1"
+        executor, executor_version = "langgraph", "review_stack/1"
 
     class Engine:
         def __init__(self) -> None:

@@ -30,6 +30,8 @@ class HelperWorld(M4RWorld):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         self.helper_scripts: list[tuple[str, str]] = []
+        # 031 Task 14: an `implement` proposal is a composed draft
+        self.edit_settings(compose={"enabled": True})
 
     def new_parent(self, title: str = "parent") -> str:
         """A plain task row (the parent of helper requests); its id."""

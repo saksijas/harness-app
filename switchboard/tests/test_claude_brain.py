@@ -595,9 +595,9 @@ async def test_other_non_user_sessions_see_only_tools_that_can_act(brain) -> Non
     # Orchestrator control, a deliberate change: + progress (read-only numbers)
     # Orchestrator push_branch, a deliberate change: + push_branch (its own
     # wake rule: operator-started tasks, their own branch)
+    # 031 Task 14, a deliberate change: - create_delivery (went with Deliver)
     assert names == ["status", "create_task", "reorder_queue", "close_task",
-                     "reply_to_user", "create_delivery", "progress",
-                     "push_branch"]  # fmt: skip
+                     "reply_to_user", "progress", "push_branch"]  # fmt: skip
     assert "mcp__switchboard__send_to_run" in options.disallowed_tools
     assert options.system_prompt == brain.options(None).system_prompt
     # the user's own session is unchanged: every tool, nothing hidden

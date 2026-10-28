@@ -3,7 +3,7 @@
     "fenced": true,
     "step": "1 script finding -> delivery",
     "title": "Improve: Fix the flaky xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-    "wf": "active"
+    "wf": "composed"
   },
   {
     "state": "started",

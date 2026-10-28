@@ -60,6 +60,8 @@ class AnyRepoWorld(LinearWorld):
         super().__init__(tmp_path, monkeypatch, **kw)
         self.repos_root = tmp_path / "repos"
         self.edit_settings(
+            # 031 Task 14: an issue's task is a composed task
+            compose={"enabled": True},
             repos_root=str(self.repos_root), auto_approve_plan=auto_approve_plan
         )
         self.widget_bare = seed_remote(self, WIDGET)

@@ -25,7 +25,7 @@ from switchboard import config as config_mod
 from switchboard.activity import REDACTED
 from switchboard.core import agent_gh
 from tests.e2e.gh_harness import SECRET_TOKEN, GhWorld
-from tests.e2e.m4_harness import Agents, codex_script, to_build_gated
+from tests.e2e.m4_harness import codex_script
 
 ARTIFACT = "agents_gh_writes"
 
@@ -54,13 +54,10 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
     codex_script(w, {"turns": []})
     w.start()
     try:
-        a = Agents(w)
-        f = to_build_gated(
-            w, a, "Queue 409 (gh writes)",
-            on_gate=lambda gate: w.own_pr(w.workflow()["task_id"], 7),
-        )  # fmt: skip
-        builder = f["build_run"]["id"]
-        branch = w.branch_of(f["task"])
+        # 031 Task 14: the Builder's manual run, its own PR #7 watched (a
+        # delivery that adopted PR #7 before)
+        task, builder = w.manual_builder("Queue 409 (gh writes)", pr=7)
+        branch = w.branch_of(task)
         assert w.gh_of(builder) == ["act", "octo/app#7"]
         w.agent_writes(
             threads={
@@ -141,10 +138,10 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
 
         # 4: the own PR moved since the session opened (Core adopted #9):
         # the session's guard still says #7, Core's fresh read denies
-        w.own_pr(f["task"], 9)
+        w.own_pr(task, 9)
         stale = call("gh pr comment 7 -R octo/app -b 'still here'")
         assert stale[0] == "deny" and "#9" in stale[1], stale
-        w.own_pr(f["task"], 7)
+        w.own_pr(task, 7)
         w.record("4 Core reads the own PR again for every write", stale=stale)
 
         # 5: a builder with no PR yet (a manual task) writes nothing
@@ -163,7 +160,7 @@ def test_agents_gh_writes(tmp_path, monkeypatch) -> None:
         assert all(SECRET_TOKEN not in str(e) for e in events)
         assert REDACTED in events[-1]["command"]
         task_events = [
-            e for e in w.call(w.core.events_for, "task", f["task"])
+            e for e in w.call(w.core.events_for, "task", task)
             if e["kind"] == agent_gh.TASK_WRITE_EVENT
         ]  # fmt: skip
         assert len(task_events) == len(events)

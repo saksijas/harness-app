@@ -72,18 +72,6 @@
         "answered": "answered",
         "own_wake": true,
         "step": "1 an escalated routine question: refused in its routine wake, answered on the operator's message, audited"
-      },
-      {
-        "dismissed_by": [
-          "operator_ask"
-        ],
-        "gate": [
-          "approval",
-          "pending"
-        ],
-        "no_flag": true,
-        "question": "cancelled",
-        "step": "2 a re-plan with a pending decision: refused without the flag; with cancel_question dismissed by operator_ask; the new plan waits at the plan gate"
       }
     ],
     "restart_daemon": [

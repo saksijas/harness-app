@@ -1,0 +1,7 @@
+[
+  {
+    "reason": "<tmp>/eval-worktree/worktrees/fixture/t1 is a linked worktree (an agent workspace); the score reads only the eval clone or the capture bundle",
+    "step": "the agent's worktree as a source",
+    "workspace_as_source": "infra"
+  }
+]

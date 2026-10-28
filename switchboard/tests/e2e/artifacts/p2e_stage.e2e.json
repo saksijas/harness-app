@@ -160,7 +160,7 @@
     ],
     "merged": [
       {
-        "mode": "deliver",
+        "mode": "code",
         "next_action": {
           "href": "https://github.com/octo/app/pull/1",
           "kind": "open_pr",
@@ -214,7 +214,7 @@
     ],
     "pr_failing_checks": [
       {
-        "mode": "deliver",
+        "mode": "code",
         "next_action": {
           "href": "https://github.com/octo/app/pull/1",
           "kind": "open_pr",

@@ -45,7 +45,7 @@ from switchboard.runtimes.policy import (
     GH_SECRET,
 )
 from tests.e2e.gh_harness import GhWorld
-from tests.e2e.m4_harness import Agents, codex_script, to_build_gated
+from tests.e2e.m4_harness import codex_script
 
 ARTIFACT = "agents_gh_guard"
 GRAPHQL_READ = (
@@ -268,12 +268,9 @@ def test_agents_gh_guard(tmp_path, monkeypatch) -> None:
     w.edit_repo(yolo=True)  # the yolo path sits behind the guard too
     w.start()
     try:
-        a = Agents(w)
-        f = to_build_gated(
-            w, a, "Queue 409 (gh guard)",
-            on_gate=lambda gate: w.own_pr(w.workflow()["task_id"], 7),
-        )  # fmt: skip
-        builder = f["build_run"]["id"]
+        # 031 Task 14: the Builder's manual run, its own PR #7 watched (a
+        # delivery that adopted PR #7 before)
+        task, builder = w.manual_builder("Queue 409 (gh guard)", pr=7)
         assert w.gh_of(builder) == ["act", "octo/app#7"]
         readers = {
             "planner": w.start_on("Planner on app", "app", mode="plan")["id"],
@@ -323,7 +320,7 @@ def test_agents_gh_guard(tmp_path, monkeypatch) -> None:
         all_denied(outside)
         # p2: a bare number or branch is not pinned to a repo (gh would pick
         # one from the shell's cwd): denied, with the pinned form to use
-        branch = w.branch_of(f["task"])
+        branch = w.branch_of(task)
         unpinned = {}
         for row in ("gh pr comment 7 -b x", f"gh pr edit {branch} --add-label x"):
             got = w.can_use_tool(builder, "Bash", {"command": row})
