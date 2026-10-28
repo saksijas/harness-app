@@ -170,6 +170,7 @@ export function QuestionCard({
   // never {allow}, and never by the a/d shortcuts.
   const workflow = !question.run_id && Boolean(question.workflow_id);
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
+  const compose = composeOf(question); // compose questions fix
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
   const title =
     workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? "A question"; // M4R Task 13: runTitle; repolish final fix (B-M4)
@@ -235,6 +236,10 @@ export function QuestionCard({
       {gate === "stack_config" && <AgentConfig body={body} />}
       {question.kind === "routine" && <Routine body={body} mockups={question.mockups} />}
       {/* end M4 Task 19 */}
+      {/* compose questions fix */}
+      {compose === "ask" && <ComposeAsk body={body} />}
+      {compose === "plan" && <ComposePlan body={body} />}
+      {/* end compose questions fix */}
       {question.kind === "decision" && !pending && (
         <DecisionSummary body={body} mockups={question.mockups} />
       )}
@@ -304,6 +309,10 @@ export function QuestionCard({
         <p className="muted">The orchestrator answers routine questions.</p>
       )}
       {/* end M4 Task 19 */}
+      {/* compose questions fix */}
+      {pending && compose === "ask" && <ComposeAskAnswer body={body} busy={busy} onSend={send} />}
+      {pending && compose === "plan" && <ComposePlanActions body={body} busy={busy} onSend={send} />}
+      {/* end compose questions fix */}
       {answer.error && (
         <p role="alert" className="error">
           {answerErrorMessage(answer.error)}
@@ -670,7 +679,7 @@ function isStackQuestion(question: Question): boolean {
 function workflowTitle(question: Question): string | undefined {
   if (question.run_id || !question.workflow_id) return undefined;
   const body = question.body;
-  if (question.kind === "approval") return WORKFLOW_TITLES[str(body.gate)];
+  if (question.kind === "approval") return COMPOSE_TITLES[str(body.compose)] ?? WORKFLOW_TITLES[str(body.gate)]; // compose questions fix
   if (question.kind === "failure" && isStackQuestion(question)) return "Stack review failed";
   if (question.kind === "failure") return WORKFLOW_TITLES[str(body.error_kind)] ?? "Delivery failed";
   return undefined;
@@ -910,6 +919,143 @@ function RoutineAnswer({ busy, onSend }: { busy: boolean; onSend: (answer: Answe
   );
 }
 // end M4 Task 19
+
+// compose questions fix: a composed task's operator questions
+// (compose/questions.py) are workflow approvals with `body.compose`, not
+// `body.gate`. Answers follow compose.questions.validate: an ask is
+// {action: "answer", choice} (one of body.options) or {action: "answer",
+// text}; a plan is {action: "approve" | "stop"} or {action: "comment", text}.
+
+const COMPOSE_TITLES: Record<string, string> = {
+  ask: "Question from the orchestrator",
+  plan: "Plan approval",
+};
+
+/** Telegram's words (channels/render.py COMPOSE_LABELS). */
+const COMPOSE_LABELS: Record<string, string> = { approve: "Approve", comment: "Comment", stop: "Stop" };
+
+const COMPOSE_CONFIRM: Record<string, string> = {
+  stop: "Stop this task? This cancels the task and stops its agents.",
+};
+
+const COMPOSE_TEXT_MAX = 2000; // compose/questions.py COMMENT_MAX
+
+function composeLabel(action: string): string {
+  return COMPOSE_LABELS[action] ?? action;
+}
+
+/** "ask" or "plan" for a composed task's question, else "". */
+function composeOf(question: Question): string {
+  if (question.run_id || !question.workflow_id || question.kind !== "approval") return "";
+  const compose = str(question.body.compose);
+  return compose in COMPOSE_TITLES ? compose : "";
+}
+
+function ComposeAsk({ body }: { body: Body }) {
+  return <p>{str(body.question)}</p>;
+}
+
+/** The plan's summary, its file (plan_ref is "<task id>:<path>") and commit. */
+function ComposePlan({ body }: { body: Body }) {
+  const ref = str(body.plan_ref);
+  const path = ref.slice(ref.indexOf(":") + 1);
+  const commit = str(body.plan_commit).slice(0, 12);
+  return (
+    <>
+      {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
+      {path && (
+        <p className="small">
+          Plan: <code>{path}</code>
+          {commit && (
+            <>
+              {" at "}
+              <code>{commit}</code>
+            </>
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ComposeAskAnswer({ body, busy, onSend }: { body: Body; busy: boolean; onSend: (answer: Answer) => void }) {
+  const [text, setText] = useState("");
+  const ready = text.trim() !== "";
+  return (
+    <>
+      <div className="actions">
+        {stringList(body.options).map((choice) => (
+          <button key={choice} type="button" disabled={busy} onClick={() => onSend({ action: "answer", choice })}>
+            {choice}
+          </button>
+        ))}
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) onSend({ action: "answer", text: text.trim() });
+        }}
+      >
+        <textarea
+          aria-label="Your reply"
+          placeholder="Or reply in words"
+          rows={3}
+          maxLength={COMPOSE_TEXT_MAX}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button type="submit" className="primary" disabled={busy || !ready}>
+          Send reply
+        </button>
+      </form>
+    </>
+  );
+}
+
+function ComposePlanActions({ body, busy, onSend }: { body: Body; busy: boolean; onSend: (answer: Answer) => void }) {
+  const [text, setText] = useState("");
+  const ask = useConfirm();
+  const actions = failureActions(body);
+  const send = (action: string) => {
+    if (action === "comment") return onSend({ action, text: text.trim() });
+    const question = COMPOSE_CONFIRM[action];
+    if (!question) return onSend({ action });
+    void ask
+      .confirm({ title: "Please confirm", consequence: question, confirmLabel: composeLabel(action) })
+      .then((ok) => {
+        if (ok) onSend({ action });
+      });
+  };
+  return (
+    <>
+      {ask.dialog}
+      {actions.includes("comment") && (
+        <textarea
+          aria-label="Comment on the plan"
+          placeholder="Comment on the plan"
+          rows={3}
+          maxLength={COMPOSE_TEXT_MAX}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      )}
+      <div className="actions">
+        {actions.map((action) => (
+          <button
+            key={action}
+            type="button"
+            className={action === "approve" ? "primary" : action === "stop" ? "danger" : undefined}
+            disabled={busy || (action === "comment" && text.trim() === "")}
+            onClick={() => send(action)}
+          >
+            {composeLabel(action)}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+// end compose questions fix
 
 // M4R Task 13: stall, cap and hook questions (spec §6, §7.4, §9.2, §10).
 // The cause line, the one action that unblocks it, the cap numbers and the
@@ -1163,6 +1309,29 @@ function chatChoices(question: Question): { choices: ChatChoice[]; complete: boo
       complete: true,
     };
   }
+  // compose questions fix: the options (ask) or Approve and Stop (plan) in one
+  // tap; a free-text reply or a comment is typed on the question's page.
+  const compose = composeOf(question);
+  if (compose === "ask") {
+    return {
+      choices: stringList(body.options).map((choice) => ({ label: choice, answer: { action: "answer", choice } })),
+      complete: false,
+    };
+  }
+  if (compose === "plan") {
+    return {
+      choices: failureActions(body)
+        .filter((a) => a !== "comment")
+        .map((action) => ({
+          label: composeLabel(action),
+          tone: action === "approve" ? "primary" : action === "stop" ? "danger" : undefined,
+          answer: { action },
+          confirm: COMPOSE_CONFIRM[action],
+        })),
+      complete: false,
+    };
+  }
+  // end compose questions fix
   if (question.kind === "decision") {
     const qs = decisionQuestions(body);
     const one = qs.length === 1 && !qs[0]!.multiSelect ? qs[0]! : null;
@@ -1190,6 +1359,10 @@ function ChatQuestionBody({ question, compact = false }: { question: Question; c
       {gate === "plan" && <PlanGate question={question} />}
       {(gate === "agent_config" || gate === "stack_config") && <AgentConfig body={body} />}
       {question.kind === "routine" && <Routine body={body} mockups={question.mockups} />}
+      {/* compose questions fix */}
+      {composeOf(question) === "ask" && <ComposeAsk body={body} />}
+      {composeOf(question) === "plan" && <ComposePlan body={body} />}
+      {/* end compose questions fix */}
       {question.kind === "decision" &&
         decisionQuestions(body).map((q, i) => <p key={i}>{q.question}</p>)}
       {/* mockups Task 6: a decision's mockups (the plan's and a routine
@@ -1214,6 +1387,7 @@ function chatPreview(question: Question): string {
   const body = question.body;
   const workflow = !question.run_id && Boolean(question.workflow_id);
   if (question.kind === "routine") return firstLine(str(body.question) || str(body.text));
+  if (composeOf(question) === "ask") return firstLine(str(body.question)); // compose questions fix
   if (question.kind === "decision") return firstLine(decisionQuestions(body)[0]?.question ?? "");
   if (!workflow && (question.kind === "permission" || question.kind === "approval")) {
     return firstLine(describeTool(str(body.tool), body.input).heading);
