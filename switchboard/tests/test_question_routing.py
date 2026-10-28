@@ -312,12 +312,54 @@ def test_gh_api_reads_only_registered_repos(world):
     for bad in (
         "repos/evil/app/contents/x", "repos/octo/app/../../user", "user",
         "repos/octo/app/x --method=POST", "graphql",
+        # review: gh reads a percent-encoded `..` and a full URL as given
+        "repos/octo/app/%2e%2e/%2e%2e/user", "repos/octo/app/contents/a%2Fb",
+        "repos/octo/app/x?u=https://evil.example/x", "repos/octo/app/a\\b",
     ):  # fmt: skip
         with pytest.raises(repo_tools.Refused):
             repo_tools.gh_api_path(world.config, bad)
 
 
 # --- (8) place_file -------------------------------------------------------------
+
+APP = {"task_repo": "app"}  # the asking agent's own task repo
+
+
+def _committed_spec(world) -> str:
+    clone = world.repo.path
+    (clone / "docs").mkdir(exist_ok=True)
+    (clone / "docs" / "spec.md").write_text("the spec\n")
+    _git("add", ".", cwd=clone)
+    who = ("-c", "user.name=t", "-c", "user.email=t@t")
+    _git(*who, "commit", "-qm", "spec", cwd=clone)
+    return _git("rev-parse", "HEAD", cwd=clone)
+
+
+def test_place_file_never_writes_through_a_hard_link(world, tmp_path):
+    sha = _committed_spec(world)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me\n")
+    checkout = tmp_path / "agent"
+    target = checkout / ".switchboard" / "fetched" / "docs"
+    target.mkdir(parents=True)
+    os.link(outside, target / "spec.md")  # a worker plants a hard link
+    got = repo_tools.place_file(
+        world.config, checkout, "app", sha, "docs/spec.md", **APP
+    )
+    assert outside.read_text() == "keep me\n"
+    placed = checkout / got["path"]
+    assert placed.read_text() == "the spec\n" and placed.stat().st_nlink == 1
+
+
+def test_place_file_only_from_the_agents_own_repo(world, tmp_path):
+    sha = _committed_spec(world)
+    checkout = tmp_path / "agent"
+    checkout.mkdir()
+    with pytest.raises(repo_tools.Refused, match="its own repo"):
+        repo_tools.place_file(
+            world.config, checkout, "app", sha, "docs/spec.md", task_repo="web"
+        )
+    assert not (checkout / ".switchboard").exists()
 
 
 def test_place_file_writes_under_fetched_only(world, tmp_path):
@@ -330,17 +372,19 @@ def test_place_file_writes_under_fetched_only(world, tmp_path):
     sha = _git("rev-parse", "HEAD", cwd=clone)
     checkout = tmp_path / "agent"
     checkout.mkdir()
-    got = repo_tools.place_file(world.config, checkout, "app", sha, "docs/spec.md")
+    got = repo_tools.place_file(
+        world.config, checkout, "app", sha, "docs/spec.md", **APP
+    )
     assert got["path"] == ".switchboard/fetched/docs/spec.md"
     assert (checkout / got["path"]).read_text() == "the spec\n"
     for bad in ("../x", "/etc/passwd", "docs/../../x", ""):
         with pytest.raises(repo_tools.Refused):
-            repo_tools.place_file(world.config, checkout, "app", sha, bad)
+            repo_tools.place_file(world.config, checkout, "app", sha, bad, **APP)
     with pytest.raises(repo_tools.Refused, match="not a file"):
-        repo_tools.place_file(world.config, checkout, "app", sha, "docs")
+        repo_tools.place_file(world.config, checkout, "app", sha, "docs", **APP)
     with pytest.raises(repo_tools.Refused, match="fetch_ref first"):
         repo_tools.place_file(
-            world.config, checkout, "app", "refs/nope", "docs/spec.md"
+            world.config, checkout, "app", "refs/nope", "docs/spec.md", **APP
         )
     # a planted symlink is refused, never followed
     outside = tmp_path / "outside"
@@ -349,7 +393,7 @@ def test_place_file_writes_under_fetched_only(world, tmp_path):
     (other / ".switchboard").mkdir(parents=True)
     os.symlink(outside, other / ".switchboard" / "fetched")
     with pytest.raises(repo_tools.Refused, match="could not write"):
-        repo_tools.place_file(world.config, other, "app", sha, "docs/spec.md")
+        repo_tools.place_file(world.config, other, "app", sha, "docs/spec.md", **APP)
     assert list(outside.iterdir()) == []
 
 

@@ -1236,7 +1236,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "place_file",
         "Copy one file of a registered clone (repo: alias; ref: a SHA or ref "
         "of the clone, e.g. what fetch_ref returned; path: the file in it) "
-        "into an agent's checkout as .switchboard/fetched/<path>, and tell "
+        "into an agent's checkout as .switchboard/fetched/<path> (only from "
+        "that agent's own task repo), and tell "
         "the agent where it is. The agent: question_id (in a question's own "
         "wake: the run that asked) or agent_id (an agent of this wake's "
         "tasks). At most 1 MB.",
@@ -3760,10 +3761,12 @@ class OrchestratorTools(ComposeTools):
             return _error(str(exc))
         return _ok(got)
 
-    def _placed_worktree(self, args: dict[str, Any]) -> Path | ToolResult:
-        """The checkout place_file writes into: the run of this wake's own
-        question (question_id), or an agent of this wake's tasks (agent_id);
-        the operator's message: any of either."""
+    def _placed_worktree(
+        self, args: dict[str, Any]
+    ) -> tuple[Path, str] | ToolResult:
+        """The checkout place_file writes into, and its task's repo: the run
+        of this wake's own question (question_id), or an agent of this wake's
+        tasks (agent_id); the operator's message: any of either."""
         qid = args.get("question_id")
         agent_id = args.get("agent_id")
         if isinstance(qid, str) == isinstance(agent_id, str):
@@ -3774,17 +3777,19 @@ class OrchestratorTools(ComposeTools):
             q = self.core.get_question(qid.strip())
             if q.run_id is None:
                 return _error(f"{q.id} is not a run's question")
-            worktree = self.core.get_run(q.run_id).worktree
+            run = self.core.get_run(q.run_id)
+            worktree, task_repo = run.worktree, self.core.get_task(run.task_id).repo
         else:
             assert isinstance(agent_id, str)
             agent = compose_records.agent(self.core, agent_id.strip())  # NotFound
             if self.wake.kind != USER_WAKE and agent.task_id not in self.wake.task_ids:
                 ids = ", ".join(self.wake.task_ids) or "none"
                 return _error(NOT_YOUR_TASK.format(ids=ids))
-            worktree = self.core.get_task(agent.agent_id).worktree
+            child = self.core.get_task(agent.agent_id)
+            worktree, task_repo = child.worktree, child.repo
         if not worktree:
             return _error("that agent has no checkout yet")
-        return Path(worktree)
+        return Path(worktree), task_repo
 
     @_guarded
     async def place_file(self, args: dict[str, Any]) -> ToolResult:
@@ -3792,12 +3797,16 @@ class OrchestratorTools(ComposeTools):
         ref = _str_arg(args, "ref", max_length=repo_tools.REF_MAX)
         path = _str_arg(args, "path", max_length=300)
         where = self._placed_worktree(args)
-        if not isinstance(where, Path):
+        if not isinstance(where, tuple):
             return where
+        worktree, task_repo = where
         try:
             got = await asyncio.to_thread(
-                repo_tools.place_file, self.manager.config, where, alias, ref, path
-            )
+                functools.partial(
+                    repo_tools.place_file, self.manager.config, worktree, alias,
+                    ref, path, task_repo=task_repo,
+                )
+            )  # fmt: skip
         except repo_tools.Refused as exc:
             return _error(str(exc))
         except (WorktreeError, ValueError) as exc:

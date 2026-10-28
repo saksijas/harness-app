@@ -601,17 +601,20 @@ GH_API_PATH_MAX = 500
 _GH_PATH = re.compile(
     r"^repos/([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})(/[^\s]*)?$"
 )
-_GH_PATH_CHARS = re.compile(r"^[A-Za-z0-9._~/%?=&,:+@-]*$")
+# No `%` (an encoded `..` or `/` reaches GitHub as given) and no `\`.
+_GH_PATH_CHARS = re.compile(r"^[A-Za-z0-9._~/?=&,:+@-]*$")
 
 
 def gh_api_path(config: Config, path: str) -> str:
     """The checked path: `repos/<registered slug>/...`, no `..`, no
-    whitespace, no character gh could read as an option."""
+    whitespace, no percent-encoding, no `://` (gh takes a full URL as one),
+    no character gh could read as an option."""
     p = path.strip().removeprefix("/")
     m = _GH_PATH.fullmatch(p)
     if (
         not m
         or ".." in p
+        or "://" in p
         or not _GH_PATH_CHARS.fullmatch(p)
         or len(p) > GH_API_PATH_MAX
     ):
@@ -715,8 +718,12 @@ def _blob(repo: RepoConfig, ref: str, path: str) -> bytes:
 
 def _write_under(root: Path, parts: list[str], data: bytes) -> Path:
     """Write `data` at root/<parts>, every directory opened with O_NOFOLLOW
-    from `root` down (a worker-planted symlink is refused, never followed)."""
+    from `root` down (a worker-planted symlink is refused, never followed).
+    The file is a new one (unlink, then O_EXCL), so a worker-planted hard
+    link to a file outside the checkout is replaced, never written through;
+    it must be a regular file with one link once written."""
     import os
+    import stat
 
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open(root, flags)
@@ -727,14 +734,21 @@ def _write_under(root: Path, parts: list[str], data: bytes) -> Path:
             nxt = os.open(name, flags, dir_fd=fd)
             os.close(fd)
             fd = nxt
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(parts[-1], dir_fd=fd)
         out = os.open(
             parts[-1],
-            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
             0o644,
             dir_fd=fd,
         )
         try:
-            os.write(out, data)
+            st = os.fstat(out)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise OSError(f"{parts[-1]} is not a plain new file")
+            view = memoryview(data)
+            while view:
+                view = view[os.write(out, view) :]
         finally:
             os.close(out)
     finally:
@@ -743,12 +757,24 @@ def _write_under(root: Path, parts: list[str], data: bytes) -> Path:
 
 
 def place_file(
-    config: Config, worktree: Path, alias: str, ref: str, path: str
+    config: Config,
+    worktree: Path,
+    alias: str,
+    ref: str,
+    path: str,
+    *,
+    task_repo: str,
 ) -> dict[str, Any]:
     """`place_file`: `ref:path` of the registered clone `alias`, written to
-    `<worktree>/.switchboard/fetched/<path>`. Blocking (git, files)."""
+    `<worktree>/.switchboard/fetched/<path>`. `alias` must be `task_repo`,
+    the asking agent's own task's repo. Blocking (git, files)."""
     from switchboard.core.worktrees import SWITCHBOARD_DIR
 
+    if alias != task_repo:
+        raise Refused(
+            f"repo {alias[:60]!r} is not the agent's task repo: place_file copies "
+            "only from its own repo"
+        )
     repo = _repo(config, alias)
     parts = _rel_parts(path)
     data = _blob(repo, ref.strip(), "/".join(parts))
