@@ -573,6 +573,9 @@ def build(
 
     routine_router = routine.RoutineRouter(manager, orchestrator_up)
     manager.listeners.append(routine_router.listener)
+    # orchestrator first: a run's decision and failure questions too, while
+    # the orchestrator is up (core/runs.RunManager._first)
+    manager.orchestrator_first = orchestrator_up
 
     async def escalate_routine_questions() -> None:
         await routine.escalate_overdue(

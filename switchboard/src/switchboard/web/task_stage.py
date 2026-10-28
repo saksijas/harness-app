@@ -18,10 +18,10 @@ from typing import Any
 
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
-    ROUTINE_KIND,
     Question,
     Run,
     Task,
+    held_by_orchestrator,  # orchestrator first
 )
 from switchboard.core.service import Core
 from switchboard.web.models import NextActionOut, StageOut
@@ -74,8 +74,7 @@ def _run_question(rd: StageReads, task_id: str) -> Question | None:
     """The oldest pending question of one of the task's runs that waits for
     the operator (a routine question the orchestrator still owns does not)."""
     for q in rd.run_questions(task_id):
-        body = q.body if isinstance(q.body, dict) else {}
-        if q.kind == ROUTINE_KIND and body.get("escalated") is not True:
+        if held_by_orchestrator(q):  # orchestrator first: decision, failure too
             continue
         return q
     return None

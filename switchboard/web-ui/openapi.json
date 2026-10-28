@@ -7511,6 +7511,42 @@
         "title": "QuestionOut",
         "type": "object"
       },
+      "QuestionRoutingOut": {
+        "properties": {
+          "by_kind": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RoutedOut"
+            },
+            "title": "By Kind",
+            "type": "object"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "escalated": {
+            "title": "Escalated",
+            "type": "integer"
+          },
+          "orchestrator_answered": {
+            "title": "Orchestrator Answered",
+            "type": "integer"
+          },
+          "reached_operator": {
+            "title": "Reached Operator",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "orchestrator_answered",
+          "reached_operator",
+          "escalated",
+          "by_kind"
+        ],
+        "title": "QuestionRoutingOut",
+        "type": "object"
+      },
       "QueueOut": {
         "properties": {
           "queue": {
@@ -8012,6 +8048,24 @@
           "found_codex"
         ],
         "title": "RoleMapOut",
+        "type": "object"
+      },
+      "RoutedOut": {
+        "properties": {
+          "operator": {
+            "title": "Operator",
+            "type": "integer"
+          },
+          "orchestrator": {
+            "title": "Orchestrator",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "orchestrator",
+          "operator"
+        ],
+        "title": "RoutedOut",
         "type": "object"
       },
       "RunDetailOut": {
@@ -15685,6 +15739,52 @@
           }
         },
         "summary": "Stop"
+      }
+    },
+    "/api/questions/routing": {
+      "get": {
+        "operationId": "get_question_routing_api_questions_routing_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionRoutingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Question Routing"
       }
     },
     "/api/questions/{question_id}": {

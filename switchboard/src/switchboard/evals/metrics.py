@@ -130,7 +130,7 @@ def interrupts(core: Any, task_id: str) -> int:
     """The interrupts of the task and its children, without NOT_COUNTED,
     one per gate key (see the module docstring)."""
     from switchboard import attention_store
-    from switchboard.core.models import ROUTINE_KIND, Question
+    from switchboard.core.models import Question, orchestrator_first
 
     family = "(SELECT id FROM tasks WHERE id = ? OR parent_id = ?)"
     marks = ", ".join("?" * len(NOT_COUNTED))
@@ -159,7 +159,7 @@ def interrupts(core: Any, task_id: str) -> int:
     ]
     for q in asked:
         orchestrator_only = (
-            q.kind == ROUTINE_KIND
+            orchestrator_first(q)  # orchestrator first: decision, failure too
             and q.body.get("escalated") is not True
             and q.answered_by == "orchestrator"
         )

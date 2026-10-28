@@ -329,7 +329,6 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
     """Open deliveries (the orchestrator gets no wakes for their steps, so
     this is how it follows them) and pending routine questions that were not
     escalated (a merged wake must not lose one)."""
-    from switchboard.core.models import ROUTINE_KIND
     from switchboard.workflow import records
 
     wfs = records.workflows_with_status(core, OPEN_WORKFLOWS)
@@ -358,11 +357,9 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
         if core.get_kv(f"workflow.paused.{wf.id}") is not None:
             rows[-1]["paused"] = True
         # end Orchestrator control
-    routine = [
-        q
-        for q in pending
-        if q.kind == ROUTINE_KIND and q.body.get("escalated") is not True
-    ]
+    from switchboard.core.models import held_by_orchestrator  # orch. first
+
+    routine = [q for q in pending if held_by_orchestrator(q)]
     return {
         "deliveries": rows,
         "deliveries_total": len(wfs),

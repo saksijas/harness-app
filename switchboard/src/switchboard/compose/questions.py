@@ -25,6 +25,7 @@ ASK_MAX_OPTIONS = 4
 QUESTION_MAX = 500
 OPTION_MAX = 80
 COMMENT_MAX = 2000
+WHY_MAX, RECOMMENDATION_MAX = 300, 500  # orchestrator first
 SUMMARY_LINE_MAX = 200
 ONE_OPEN = "one open question per task: wait for the answer"
 COMPOSE_KINDS = ("plan", "ask")  # Task 8 adds cap and idle
@@ -113,7 +114,17 @@ def raise_plan_tx(
     return qid
 
 
-def raise_ask_tx(core: Core, task_id: str, *, question: str, options: list[str]) -> str:
+def raise_ask_tx(
+    core: Core,
+    task_id: str,
+    *,
+    question: str,
+    options: list[str],
+    # orchestrator first: why the orchestrator could not resolve it, and
+    # what it recommends (each one line; the operator reads them first)
+    why: str | None = None,
+    recommendation: str | None = None,
+) -> str:
     """`ask_operator`: the question (cleaned, at most QUESTION_MAX) with 1 to
     ASK_MAX_OPTIONS options (one line each, at most OPTION_MAX, distinct),
     and an open point in the notebook that its answer closes. ValueError,
@@ -140,6 +151,12 @@ def raise_ask_tx(core: Core, task_id: str, *, question: str, options: list[str])
         "open_point": point.id,
         "actions": list(ASK_ACTIONS),
     }
+    # orchestrator first
+    if why and _one_line(why):
+        body["why"] = _one_line(why)[:WHY_MAX]
+    if recommendation and _one_line(recommendation):
+        body["recommendation"] = _one_line(recommendation)[:RECOMMENDATION_MAX]
+    # end orchestrator first
     return _raise_tx(core, task_id, body)
 
 

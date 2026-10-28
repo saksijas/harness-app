@@ -221,6 +221,8 @@ export function QuestionCard({
         {/* end M4 Task 9 */}
       </header>
       {yesNo && <ToolRequest body={body} />}
+      {/* orchestrator first: why an escalated question reached you */}
+      <EscalationWhy body={body} />
       {/* M4R Task 13: a stall or cap question reads its facts; a hook
           question adds its output tail or the hooks it refused (as text). */}
       {question.kind === "failure" && !m4r && <Failure body={body} />}
@@ -883,6 +885,18 @@ function Routine({ body, mockups }: { body: Body; mockups?: Mockup[] }) {
         </p>
       )}
     </>
+  );
+}
+
+// orchestrator first: the orchestrator's one-line why and its recommendation
+// on a question it (or Core) escalated, as text.
+function EscalationWhy({ body }: { body: Body }) {
+  if (body.escalated !== true || (!str(body.why) && !str(body.recommendation))) return null;
+  return (
+    <div className="small escalation-why">
+      {str(body.why) && <p>Why it reached you: {str(body.why)}</p>}
+      {str(body.recommendation) && <p>Recommended: {str(body.recommendation)}</p>}
+    </div>
   );
 }
 

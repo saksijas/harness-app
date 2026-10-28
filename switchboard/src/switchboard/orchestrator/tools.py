@@ -36,6 +36,7 @@ import json
 import logging
 import os  # M4S Task 21
 from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path  # orchestrator first
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
@@ -93,6 +94,7 @@ from switchboard.orchestrator.policy import (
     MCP_PREFIX,
     NOT_OPERATOR_STARTED,  # 031 Task 4
     NOT_YOUR_TASK,  # 031 Task 4
+    READ_FETCH_TOOLS,  # orchestrator first
     SERVER_NAME,
     TASK_WAKE_TOOLS,  # 031 Task 4
     TOOL_NAMES,
@@ -149,6 +151,7 @@ USER_WAKE = "user_message"
 # M4S final fix C: reply_to_user no longer (the question's session sees its
 # question, status and the two answering tools, policy.QUESTION_SESSION_TOOLS).
 ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question")
+ROUTINE_WAKE_TOOLS = (*ROUTINE_WAKE_TOOLS, *READ_FETCH_TOOLS)  # orchestrator first
 ROUTINE_WAKE = "routine_question"  # M4S final fix C
 DRAFT_NOTE = (
     "created as a draft: deliveries start only from a user message; the "
@@ -530,27 +533,48 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "message), and any other question for them with answer: the object "
         "the dashboard sends, e.g. {\"allow\": true} (permission), "
         "{\"answers\": {...}} (decision), {\"action\": \"retry_step\"} "
-        "(a failure: retry unblocks a stuck delivery). Never a plan approval.",
+        "(a failure: retry unblocks a stuck delivery). Never a plan approval."
         # end fullaccess
+        # orchestrator first
+        " A worker's decision question in its own wake: answers (question "
+        "text -> the option's label or your words). A worker's failure in its "
+        "own wake: action (retry, requeue or retry_other_account, one it "
+        "offers; account for retry_other_account), once per task, never stop.",
+        # end orchestrator first
         _schema(
             {
                 "question_id": {"type": "string", "maxLength": ID_MAX},
                 "text": {"type": "string", "maxLength": ANSWER_MAX},
                 "answer": {"type": "object"},  # fullaccess
+                # orchestrator first
+                "answers": {"type": "object"},
+                "action": {"type": "string", "maxLength": 40},
+                "account": {"type": "string", "maxLength": 100},
+                # end orchestrator first
             },
             ["question_id"],  # fullaccess: text or answer
         ),
     ),
     (
         "escalate_question",
-        "Hand a routine question to the user (scope, risk, permission or "
-        "approval, or anything you cannot verify), with a short note.",
+        "Hand a worker's question to the user, only for scope, risk, money "
+        "or the user's taste (never for something your tools can find), with "
+        "note (what is needed and the choices, plain words), why (one line: "
+        "why you could not resolve it) and recommendation (what you would "
+        "pick and why). The user reads them first.",
         _schema(
             {
                 "question_id": {"type": "string", "maxLength": ID_MAX},
                 "note": {"type": "string", "maxLength": NOTE_MAX},
+                # orchestrator first
+                "why": {"type": "string", "maxLength": routine.MAX_WHY},
+                "recommendation": {
+                    "type": "string",
+                    "maxLength": routine.MAX_RECOMMENDATION,
+                },
+                # end orchestrator first
             },
-            ["question_id", "note"],
+            ["question_id", "note", "why", "recommendation"],
         ),
     ),
     # end M4 Task 16
@@ -913,7 +937,10 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "Ask the operator one question about a composed task, with 1 to 4 "
         "short options (at most 80 characters each); the operator taps one or "
         "replies in words. The question is at most 500 characters. One open "
-        "question per task.",
+        "question per task. Only for scope, risk, money or the operator's "
+        "taste: resolve everything else with your tools. Outside the "
+        "operator's message pass why (one line: why your tools could not "
+        "resolve it) and recommendation (what you would pick and why).",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
@@ -924,6 +951,9 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "minItems": 1,
                     "maxItems": 4,
                 },
+                # orchestrator first
+                "why": {"type": "string", "maxLength": 300},
+                "recommendation": {"type": "string", "maxLength": 500},
             },
             ["task", "question", "options"],
         ),
@@ -1174,6 +1204,54 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end 041
+    # orchestrator first
+    (
+        "fetch_ref",
+        "Fetch a ref a worker's checkout lacks from a registered repo's "
+        "GitHub into the clone (repo: its alias). ref: a PR (pr:N, #N or N: "
+        "its head), branch:<name> (or a bare branch name) or tag:<name>. Core "
+        "writes only refs/switchboard/fetch/<kind>/<name>, which every agent "
+        "checkout of the repo shares (git show <ref>:<path>); it returns the "
+        "ref and SHA. Never a branch, never GitHub. Any wake.",
+        _schema(
+            {
+                "repo": {"type": "string", "maxLength": REPO_MAX},
+                "ref": {"type": "string", "maxLength": repo_tools.REF_MAX},
+            },
+            ["repo", "ref"],
+        ),
+    ),
+    (
+        "gh_api",
+        "GET one GitHub API endpoint of a registered repo through Core's gh "
+        "login: path is repos/<owner>/<name>/... (e.g. "
+        "repos/o/r/contents/docs/spec.md?ref=feature, repos/o/r/pulls/12/files). "
+        "GitHub's answer comes back fenced as data. GET only. Any wake.",
+        _schema(
+            {"path": {"type": "string", "maxLength": repo_tools.GH_API_PATH_MAX}},
+            ["path"],
+        ),
+    ),
+    (
+        "place_file",
+        "Copy one file of a registered clone (repo: alias; ref: a SHA or ref "
+        "of the clone, e.g. what fetch_ref returned; path: the file in it) "
+        "into an agent's checkout as .switchboard/fetched/<path>, and tell "
+        "the agent where it is. The agent: question_id (in a question's own "
+        "wake: the run that asked) or agent_id (an agent of this wake's "
+        "tasks). At most 1 MB.",
+        _schema(
+            {
+                "repo": {"type": "string", "maxLength": REPO_MAX},
+                "ref": {"type": "string", "maxLength": repo_tools.REF_MAX},
+                "path": {"type": "string", "maxLength": 300},
+                "question_id": {"type": "string", "maxLength": ID_MAX},
+                "agent_id": {"type": "string", "maxLength": ID_MAX},
+            },
+            ["repo", "ref", "path"],
+        ),
+    ),
+    # end orchestrator first
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -2356,6 +2434,10 @@ class OrchestratorTools(ComposeTools):
         if isinstance(args.get("answer"), dict):
             return await self._answer_for_operator(question_id, args["answer"])
         # end fullaccess
+        # orchestrator first: a held decision's answers, a failure's retry
+        if "answers" in args or "action" in args:
+            return await self._answer_first(question_id, args)
+        # end orchestrator first
         text = _str_arg(args, "text", max_length=ANSWER_MAX).strip()
         if not text:
             raise ToolInputError("text is empty")
@@ -2393,6 +2475,51 @@ class OrchestratorTools(ComposeTools):
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
         return _ok({"question_id": q.id, "status": q.status})
 
+    # orchestrator first
+    async def _answer_first(self, question_id: str, args: dict[str, Any]) -> ToolResult:
+        """A decision or failure question the orchestrator holds, answered in
+        its own wake (or, escalated, on the operator's message): Core's
+        refusals first (routine.refuse_orchestrator, refuse_first_answer)."""
+        found = self.core.get_question(question_id)
+        asked = found.body.get("escalated") is True and operator_ask.asked(self.wake)
+        try:
+            routine.refuse_orchestrator(found, escalated_ok=asked)
+        except routine.NotRoutine as exc:
+            return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
+        if refused := self._not_own_question(question_id, "answered"):
+            return refused
+        answer: dict[str, Any]
+        if found.kind == "decision":
+            answers = args.get("answers")
+            if not isinstance(answers, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in answers.items()
+            ):
+                raise ToolInputError("answers must map each question to a string")
+            answer = {"answers": answers}
+        else:
+            answer = {"action": _str_arg(args, "action", max_length=40).strip()}
+            if isinstance(args.get("account"), str):
+                answer["account"] = args["account"].strip()
+        if len(json.dumps(answer)) > ANSWER_MAX:
+            raise ToolInputError(f"the answer is longer than {ANSWER_MAX} characters")
+        if asked and (
+            refused := self._operator_audit(
+                "answer_question", None, {"question_id": question_id}
+            )
+        ):
+            return refused
+        try:
+            q = await routine.answer_first(
+                self.manager, question_id, answer, operator_asked=asked
+            )
+        except routine.NotRoutine as exc:
+            return _error(f"not answered: {exc}")
+        except ValueError as exc:
+            return _error(f"not answered: {str(exc)[:500]}")
+        return _ok({"question_id": q.id, "status": q.status, "kind": q.kind})
+
+    # end orchestrator first
+
     # fullaccess
     async def _answer_for_operator(
         self, question_id: str, answer: dict[str, Any]
@@ -2411,6 +2538,8 @@ class OrchestratorTools(ComposeTools):
             try:
                 routine.refuse_orchestrator(q)
                 why = "pass text for a routine question"
+                if q.kind != "routine":  # orchestrator first
+                    why = f"pass {'answers' if q.kind == 'decision' else 'action'}"
             except routine.NotRoutine as exc:
                 why = str(exc)
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({why})")
@@ -2731,6 +2860,17 @@ class OrchestratorTools(ComposeTools):
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:
         question_id = _str_arg(args, "question_id", max_length=ID_MAX)
         note = _str_arg(args, "note", max_length=NOTE_MAX).strip()
+        # orchestrator first: why it could not resolve it, what it recommends
+        why = _str_arg(args, "why", "", max_length=routine.MAX_WHY).strip()
+        rec = _str_arg(
+            args, "recommendation", "", max_length=routine.MAX_RECOMMENDATION
+        ).strip()
+        if not why or not rec:
+            raise ToolInputError(
+                "escalate_question needs why (one line: why your tools could not "
+                "resolve it) and recommendation (what you would pick and why)"
+            )
+        # end orchestrator first
         # M4S final fix C: Core's refusal first (not a routine question; an
         # escalated one passes: escalating it again is a no-op), then the
         # question's own session only, as answer_question.
@@ -2745,8 +2885,9 @@ class OrchestratorTools(ComposeTools):
         # end M4S final fix C
         try:
             q = await routine.escalate_routine(
-                self.manager, question_id, note, by="orchestrator"
-            )
+                self.manager, question_id, note, by="orchestrator",
+                why=why, recommendation=rec,  # orchestrator first
+            )  # fmt: skip
         except routine.NotRoutine as exc:
             return _error(f"{NOT_ROUTINE.format(verb='escalated')} ({exc})")
         return _ok({"question_id": q.id, "escalated": q.body.get("escalated") is True})
@@ -3586,6 +3727,81 @@ class OrchestratorTools(ComposeTools):
         )
 
     # end 041
+
+    # orchestrator first: read and fetch what a worker lacks ----------------
+
+    @_guarded
+    async def fetch_ref(self, args: dict[str, Any]) -> ToolResult:
+        alias = _str_arg(args, "repo", max_length=REPO_MAX).strip()
+        ref = _str_arg(args, "ref", max_length=repo_tools.REF_MAX)
+        lock = self._sync_locks.setdefault(alias, asyncio.Lock())
+        async with lock:  # one git fetch per clone at a time (as sync_repo)
+            try:
+                got = await asyncio.to_thread(
+                    repo_tools.fetch_ref, self.manager.config, alias, ref
+                )
+            except repo_tools.Refused as exc:
+                return _error(str(exc))
+            except (WorktreeError, ValueError) as exc:
+                return _error(f"fetch_ref could not fetch it: {str(exc)[:300]}")
+        return _ok(got)
+
+    @_guarded
+    async def gh_api(self, args: dict[str, Any]) -> ToolResult:
+        path = _str_arg(args, "path", max_length=repo_tools.GH_API_PATH_MAX)
+        try:
+            got = await repo_tools.gh_api_get(
+                self.manager.config, path, runner=self.gh_runner
+            )
+        except repo_tools.Refused as exc:
+            return _error(str(exc))
+        return _ok(got)
+
+    def _placed_worktree(self, args: dict[str, Any]) -> Path | ToolResult:
+        """The checkout place_file writes into: the run of this wake's own
+        question (question_id), or an agent of this wake's tasks (agent_id);
+        the operator's message: any of either."""
+        qid = args.get("question_id")
+        agent_id = args.get("agent_id")
+        if isinstance(qid, str) == isinstance(agent_id, str):
+            raise ToolInputError("pass exactly one of question_id or agent_id")
+        if isinstance(qid, str):
+            if refused := self._not_own_question(qid.strip(), "served"):
+                return refused
+            q = self.core.get_question(qid.strip())
+            if q.run_id is None:
+                return _error(f"{q.id} is not a run's question")
+            worktree = self.core.get_run(q.run_id).worktree
+        else:
+            assert isinstance(agent_id, str)
+            agent = compose_records.agent(self.core, agent_id.strip())  # NotFound
+            if self.wake.kind != USER_WAKE and agent.task_id not in self.wake.task_ids:
+                ids = ", ".join(self.wake.task_ids) or "none"
+                return _error(NOT_YOUR_TASK.format(ids=ids))
+            worktree = self.core.get_task(agent.agent_id).worktree
+        if not worktree:
+            return _error("that agent has no checkout yet")
+        return Path(worktree)
+
+    @_guarded
+    async def place_file(self, args: dict[str, Any]) -> ToolResult:
+        alias = _str_arg(args, "repo", max_length=REPO_MAX).strip()
+        ref = _str_arg(args, "ref", max_length=repo_tools.REF_MAX)
+        path = _str_arg(args, "path", max_length=300)
+        where = self._placed_worktree(args)
+        if not isinstance(where, Path):
+            return where
+        try:
+            got = await asyncio.to_thread(
+                repo_tools.place_file, self.manager.config, where, alias, ref, path
+            )
+        except repo_tools.Refused as exc:
+            return _error(str(exc))
+        except (WorktreeError, ValueError) as exc:
+            return _error(f"place_file could not copy it: {str(exc)[:300]}")
+        return _ok(got)
+
+    # end orchestrator first
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:

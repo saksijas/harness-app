@@ -20,6 +20,7 @@ makes for it, on Switchboard's own git and gh paths:
 Blocking where it says so (git): call those from a thread.
 """
 
+import contextlib  # orchestrator first
 import re
 from pathlib import Path
 from typing import Any
@@ -503,3 +504,262 @@ async def push_rights(config: Config, slug: str, runner: Runner | None = None) -
 
 
 # end 041
+
+
+# orchestrator first: the read and fetch tools of every wake (question and
+# task wakes too). Each writes nothing to GitHub and no branch of the clone:
+# `fetch_ref` writes only Core's own refs/switchboard/fetch/..., `gh_api`
+# reads, `place_file` writes only under an agent checkout's
+# .switchboard/fetched/.
+FETCH_REF_PREFIX = "refs/switchboard/fetch/"
+_PR_REF = re.compile(r"^(?:pr:|#)?([0-9]{1,9})$")
+_KINDS = ("branch:", "tag:", "pr:")
+
+
+def fetch_spec(text: str) -> tuple[str, str]:
+    """(remote ref, Core's local ref) for `text`: `pr:N`, `#N` or `N` (the
+    PR's head), `tag:<name>`, `branch:<name>` or a bare branch name.
+    Refused for anything git could read as an option or a path trick."""
+    raw = text.strip()
+    if m := _PR_REF.fullmatch(raw):
+        n = int(m[1])
+        if n < 1:
+            raise Refused("a PR number starts at 1")
+        return f"refs/pull/{n}/head", f"{FETCH_REF_PREFIX}pr/{n}"
+    kind, name = "branch", raw
+    for prefix in _KINDS:
+        if raw.startswith(prefix):
+            kind, name = prefix[:-1], raw[len(prefix) :]
+    name = name.removeprefix("refs/heads/") if kind == "branch" else name
+    try:
+        name = gitops._branch(name)
+    except ValueError:
+        raise Refused(
+            f"{raw[:80]!r} is not a branch, tag or PR Core can fetch"
+        ) from None
+    remote = f"refs/tags/{name}" if kind == "tag" else f"refs/heads/{name}"
+    return remote, f"{FETCH_REF_PREFIX}{kind}/{name}"
+
+
+def fetch_into(
+    auth: Any, repo: RepoConfig, remote_ref: str, local_ref: str
+) -> str:
+    """Fetch GitHub's `remote_ref` of `repo` into Core's `local_ref` (the SHA
+    ls-remote reported, checked after the fetch; refused as a symbolic ref
+    before and after, as gitops.fetch_target). The SHA. Blocking (git)."""
+    slug = repo.github or ""
+    url = gitops.remote_url(slug)
+    gitops._refuse_symref(repo, local_ref)
+    listed = gitops._remote(auth, repo, ["ls-remote", url, remote_ref])
+    shas = [
+        sha
+        for sha, _, name in (line.partition("\t") for line in listed.splitlines())
+        if name == remote_ref
+    ]
+    if len(shas) != 1 or not gitops.HEX40.fullmatch(shas[0]):
+        raise Refused(f"{slug} has no {remote_ref.removeprefix('refs/')}")
+    sha = shas[0]
+    gitops._remote(
+        auth, repo,
+        ["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+         "--quiet", url, f"+{sha}:{local_ref}"],
+    )  # fmt: skip
+    gitops._refuse_symref(repo, local_ref)
+    if _local_sha(repo, local_ref) != sha:
+        raise Refused(f"{local_ref} does not hold {sha[:12]} after the fetch")
+    return sha
+
+
+def fetch_ref(config: Config, alias: str, ref: str) -> dict[str, Any]:
+    """`fetch_ref`: one ref of a registered repo's GitHub into the clone's
+    refs/switchboard/fetch/... (agents' checkouts share the clone's refs).
+    Blocking (git)."""
+    repo = _repo(config, alias)
+    if not repo.github:
+        raise Refused(f"repo {repo.alias} has no github: slug in repos.yaml")
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    remote_ref, local_ref = fetch_spec(ref)
+    try:
+        # Switchboard's remote.gitconfig and credential helper (as sync_clone)
+        remote = gitops.remote_auth(auth, config.settings.db_path.parent)
+        sha = fetch_into(remote, repo, remote_ref, local_ref)
+    except WorktreeError as exc:
+        raise Refused(f"git could not fetch it: {_line(str(exc), 300)}") from None
+    return {
+        "repo": repo.alias,
+        "ref": local_ref,
+        "sha": sha,
+        "hint": f"agents read it with git show {local_ref}:<path> or git log "
+        f"{local_ref}; place_file copies a file of it into an agent's checkout",
+    }
+
+
+# gh api GET: a registered repo's own endpoints only.
+GH_API_PATH_MAX = 500
+_GH_PATH = re.compile(
+    r"^repos/([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})(/[^\s]*)?$"
+)
+_GH_PATH_CHARS = re.compile(r"^[A-Za-z0-9._~/%?=&,:+@-]*$")
+
+
+def gh_api_path(config: Config, path: str) -> str:
+    """The checked path: `repos/<registered slug>/...`, no `..`, no
+    whitespace, no character gh could read as an option."""
+    p = path.strip().removeprefix("/")
+    m = _GH_PATH.fullmatch(p)
+    if (
+        not m
+        or ".." in p
+        or not _GH_PATH_CHARS.fullmatch(p)
+        or len(p) > GH_API_PATH_MAX
+    ):
+        raise Refused(
+            "path must be repos/<owner>/<name>/... of a registered repo (GET only)"
+        )
+    slug = m[1]
+    if not any((r.github or "").casefold() == slug.casefold() for r in config.repos):
+        raise Refused(f"{slug} is not a registered repo's GitHub slug")
+    return p
+
+
+async def gh_api_get(
+    config: Config, path: str, *, runner: Runner | None = None
+) -> dict[str, Any]:
+    """`gh_api`: GET one endpoint of a registered repo through Core's gh
+    login; GitHub's answer comes back fenced, capped."""
+    import json
+
+    from switchboard.core.github import GitHubError
+    from switchboard.workflow import github_pr
+
+    p = gh_api_path(config, path)
+    auth = github_auth(config)
+    if auth is None:
+        raise Refused(GITHUB_OFF)
+    try:
+        data = await github_pr.gh_json_strict(
+            auth, ["api", "--method", "GET", p], runner=runner or run_cmd
+        )
+    except GitHubError as exc:
+        raise Refused(f"GitHub could not be read ({_line(str(exc), 200)})") from None
+    text = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    return {"path": p, "untrusted": fence(GITHUB_LABEL, _cut(text))}
+
+
+# place_file: a file of the clone into an agent's checkout.
+PLACED_DIR = ("fetched",)  # under worktrees.SWITCHBOARD_DIR
+PLACE_MAX_BYTES = 1_000_000
+_REL = re.compile(r"^[A-Za-z0-9._@+-][A-Za-z0-9._@+/-]{0,299}$")
+
+
+def _rel_parts(path: str) -> list[str]:
+    parts = [p for p in path.strip().split("/") if p]
+    if (
+        not parts
+        or not _REL.fullmatch(path.strip().strip("/"))
+        or any(p in (".", "..") for p in parts)
+    ):
+        raise Refused(f"path {path[:80]!r} is not a plain relative file path")
+    return parts
+
+
+def _blob(repo: RepoConfig, ref: str, path: str) -> bytes:
+    """The bytes of `ref:path` in the clone (a blob, at most
+    PLACE_MAX_BYTES). Blocking (git)."""
+    import subprocess
+
+    if ref.startswith("-") or not gitops.BRANCH_RE.fullmatch(ref) or ".." in ref:
+        raise Refused(f"ref {ref[:80]!r} is not a ref or SHA of the clone")
+    sha = _local_sha(repo, ref)
+    if sha is None:
+        raise Refused(
+            f"{ref[:80]!r} is not in the {repo.alias} clone: call fetch_ref first"
+        )
+    spec = f"{sha}:{path}"
+    code, out, _ = gitops._git_raw(repo, ["cat-file", "-t", spec])
+    if code != 0 or out.strip() != "blob":
+        raise Refused(f"{path[:120]} is not a file at {sha[:12]}")
+    code, out, _ = gitops._git_raw(repo, ["cat-file", "-s", spec])
+    if code != 0 or not out.strip().isdigit():
+        raise Refused(f"{path[:120]} could not be read at {sha[:12]}")
+    if int(out.strip()) > PLACE_MAX_BYTES:
+        raise Refused(f"{path[:120]} is over {PLACE_MAX_BYTES} bytes")
+    import os
+
+    from switchboard.core import worktrees
+
+    # gitops._git_raw's pin and refusals, with bytes out (a blob may be binary)
+    git_dir = repo.path.absolute() / ".git"
+    worktrees.refuse_planted(git_dir, None)
+    env = {
+        **os.environ,
+        **gitops.NO_GLOBAL_GIT_CONFIG,
+        **worktrees._pinned_env(git_dir, None, None),
+    }
+    argv, env = worktrees.daemon_git(
+        (), ["cat-file", "blob", spec], env, cwd=repo.path, work_tree=None
+    )
+    try:
+        got = subprocess.run(
+            argv, capture_output=True, timeout=gitops.T, env=env, check=False,
+            stdin=subprocess.DEVNULL,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{path[:120]} took too long to read") from None
+    if got.returncode != 0:
+        raise Refused(f"{path[:120]} could not be read at {sha[:12]}")
+    return got.stdout
+
+
+def _write_under(root: Path, parts: list[str], data: bytes) -> Path:
+    """Write `data` at root/<parts>, every directory opened with O_NOFOLLOW
+    from `root` down (a worker-planted symlink is refused, never followed)."""
+    import os
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    try:
+        for name in parts[:-1]:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(name, 0o755, dir_fd=fd)
+            nxt = os.open(name, flags, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        out = os.open(
+            parts[-1],
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+            0o644,
+            dir_fd=fd,
+        )
+        try:
+            os.write(out, data)
+        finally:
+            os.close(out)
+    finally:
+        os.close(fd)
+    return root.joinpath(*parts)
+
+
+def place_file(
+    config: Config, worktree: Path, alias: str, ref: str, path: str
+) -> dict[str, Any]:
+    """`place_file`: `ref:path` of the registered clone `alias`, written to
+    `<worktree>/.switchboard/fetched/<path>`. Blocking (git, files)."""
+    from switchboard.core.worktrees import SWITCHBOARD_DIR
+
+    repo = _repo(config, alias)
+    parts = _rel_parts(path)
+    data = _blob(repo, ref.strip(), "/".join(parts))
+    if not worktree.is_dir() or worktree.is_symlink():
+        raise Refused("the agent has no checkout on disk")
+    try:
+        dest = _write_under(worktree, [SWITCHBOARD_DIR, *PLACED_DIR, *parts], data)
+    except OSError as exc:
+        raise Refused(f"could not write it: {exc.strerror or exc}") from None
+    rel = "/".join([SWITCHBOARD_DIR, *PLACED_DIR, *parts])
+    return {"path": rel, "bytes": len(data), "absolute": str(dest)}
+
+
+# end orchestrator first

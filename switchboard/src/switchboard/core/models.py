@@ -192,6 +192,35 @@ class Question:
     # end M4 Task 1
 
 
+# orchestrator first: a worker's routine, decision or failure question goes
+# to the orchestrator first (workflow/routine.py). Decision and failure ones
+# carry FIRST_KEY, set by Core when it raised them while the orchestrator was
+# up; a routine one always is the orchestrator's. Until it is escalated no
+# channel shows it to the operator (who may still answer it on the web).
+FIRST_KINDS = ("decision", "failure")
+FIRST_KEY = "orchestrator_first"
+
+
+def orchestrator_first(q: Question) -> bool:
+    """A run question the orchestrator handles first (escalated or not)."""
+    if q.run_id is None:
+        return False
+    body = q.body if isinstance(q.body, dict) else {}
+    return q.kind == ROUTINE_KIND or (
+        q.kind in FIRST_KINDS and body.get(FIRST_KEY) is True
+    )
+
+
+def held_by_orchestrator(q: Question) -> bool:
+    """An orchestrator-first question nobody escalated yet: not the
+    operator's (Telegram, the inbox and the attention gate skip it)."""
+    body = q.body if isinstance(q.body, dict) else {}
+    return orchestrator_first(q) and body.get("escalated") is not True
+
+
+# end orchestrator first
+
+
 MESSAGE_DIRECTIONS = ("user_to_orch", "orch_to_user", "core_to_user")
 
 

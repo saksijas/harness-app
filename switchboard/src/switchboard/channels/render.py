@@ -129,8 +129,11 @@ def task_link(base_url: str, task_id: str) -> str:
 
 def operator_facing(q: Question) -> bool:
     """Telegram carries only what needs the operator (D15): a routine
-    question only once escalated (plan review I10)."""
-    return q.kind != "routine" or q.body.get("escalated") is True
+    question only once escalated (plan review I10). orchestrator first: so a
+    decision or failure question the orchestrator holds."""
+    from switchboard.core.models import held_by_orchestrator
+
+    return not held_by_orchestrator(q)
 
 
 def action_label(action: Any, workflow: str | None = None) -> str:
@@ -530,6 +533,12 @@ def _render_compose_question(q: Question, task: Task, link: str) -> Rendered:
     else:
         question = str(q.body.get("question", ""))
         first = f"Question: {title} — {_CONTROL.sub('', question)}"
+        # orchestrator first: why it reached the operator, its recommendation
+        if q.body.get("why"):
+            first += f"\nWhy it reached you: {_flat(q.body['why'], 300)}"
+        if q.body.get("recommendation"):
+            first += f"\nRecommended: {_flat(q.body['recommendation'], 500)}"
+        # end orchestrator first
         hint = "Tap an option, or reply to this message with your answer."
         options = q.body.get("options", [])
         rows = [[_button(_flat(o, 80), q.id, str(i))] for i, o in enumerate(options)]
@@ -682,8 +691,33 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
     else:
         body = json.dumps(q.body, ensure_ascii=False)
         hint = "Answer on the web page."
+    # orchestrator first: why it reached the operator, and what it recommends
+    lead = escalation_lines(q)
+    if lead and q.kind == "routine" and q.body.get("note"):
+        body = "\n".join([body, *lead[1:]])  # its note leads the body already
+    elif lead:
+        body = "\n".join([*lead, body])
+    # end orchestrator first
     parts = (head, body, hint, f"Details: {link}", tail)  # Pair Task 4: tail
     return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons)
+
+
+# orchestrator first
+def escalation_lines(q: Question) -> list[str]:
+    """An escalated question's lead: the note, `Why it reached you: <why>`
+    and `Recommended: <recommendation>` (each only when set)."""
+    body = q.body if isinstance(q.body, dict) else {}
+    if body.get("escalated") is not True:
+        return []
+    lines = [str(body["note"])] if body.get("note") else []
+    if body.get("why"):
+        lines.append(f"Why it reached you: {body['why']}")
+    if body.get("recommendation"):
+        lines.append(f"Recommended: {body['recommendation']}")
+    return lines
+
+
+# end orchestrator first
 
 
 # mockups Task 5: what a question's text says about its mockups on Telegram
