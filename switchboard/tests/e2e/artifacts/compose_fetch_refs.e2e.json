@@ -1,0 +1,12 @@
+[
+  {
+    "agent_state": "running",
+    "notebook_line": "- Core: t1: Core could not fetch pr:999",
+    "prompt_line": "Core fetched these refs from GitHub into this repository (git show <ref>:<path>, git log <ref>): refs/switchboard/fetch/pr/1 (<sha>), refs/switchboard/fetch/branch/feature/spec (<sha>).",
+    "refs": [
+      "refs/switchboard/fetch/branch/feature/spec",
+      "refs/switchboard/fetch/pr/1"
+    ],
+    "step": "fetched before the agent started"
+  }
+]
