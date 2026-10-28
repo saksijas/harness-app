@@ -203,6 +203,17 @@ def admitted_active(w: ComposeWorld) -> str:
     return t
 
 
+# compose questions fix
+def inbox_title(w: ComposeWorld, qid: str) -> str:
+    """The Home row's title of question `qid` (it never says just "An agent")."""
+    r = w.api("GET", "/api/inbox/items")
+    assert r.status_code == 200, r.text
+    return next(i["title"] for i in r.json()["items"] if i["question_id"] == qid)
+
+
+# end compose questions fix
+
+
 def ask_one_interrupt(w: ComposeWorld, t: str) -> str:
     got = ask(w, t)
     assert not got["is_error"], got
@@ -216,6 +227,8 @@ def ask_one_interrupt(w: ComposeWorld, t: str) -> str:
     assert msg["first_line"].startswith("Question: Add login — OAuth or magic link?")
     assert msg["keyboard"] == [["OAuth"], ["Magic link"], ["Open (link)"]]
     assert kinds(w, t) == ["compose.ask"]
+    # compose questions fix
+    assert inbox_title(w, qid) == "The orchestrator has a question"
     point = [e for e in entries(w, t) if e["kind"] == "open_point"]
     assert [(e["text"], e["closed"]) for e in point] == [("OAuth or magic link?", 0)]
     assert workflow_status(w, t) == "waiting_operator"
@@ -301,6 +314,8 @@ def plan_records_and_stop(w: ComposeWorld) -> None:
     assert msg["first_line"] == f"Plan ready: Add login (app) — {SUMMARY}"
     assert msg["keyboard"] == [["Approve", "Comment"], ["Stop"], ["Open (link)"]]
     assert kinds(w, t) == ["compose.plan_ready"]
+    # compose questions fix
+    assert inbox_title(w, qid) == "A plan is ready for your approval"
     state_dir = w.config.settings.db_path.parent
     kept = plan_keep.list_plans(state_dir, t)
     assert len(kept) == 1
